@@ -86,7 +86,9 @@ calibrated rules. Each check is a command or a comparison:
 - **Sweep on the change.** In the same edit session, grep every dispatched and pending prompt for
   the old wording and for the name of each row or file the change touches (a search for the old
   wording misses a prompt that names the row by id only). The step that receives a returned spec
-  runs this as a "conflicts with the spec" pass over the dispatch prompts.
+  runs this as a "conflicts with the spec" pass over the dispatch prompts. Before a prompt names a
+  note, glob that note's folder for a newer note of the same family: one prompt named a note that a
+  second note, written the same day with 28 items against its 10, had already superseded.
 - **Date the plan a session follows.** Record the modification time of each plan file when a
   session starts and again before it hands back, and have the session say which plan version its
   work follows; a plan that changed in between is reconciled before the hand-back is accepted.

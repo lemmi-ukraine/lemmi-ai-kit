@@ -10,6 +10,12 @@ contract in `SKILL.md` and does not repeat them.
   holds your turn until it is answered: one question dialog held a session's turn for about an hour
   while its three background jobs, which took about half an hour, had long finished, and the three
   questions after it took seconds (observed, 2026-11-04).
+- **While a helper you supervise is running, ask in a plain message, not the question dialog, and
+  save your checkpoint first.** The dialog holds your turn, so neither the helper's completion
+  notice nor a stop rule you must act on reaches you until it is answered; a plain message ends
+  the turn, and the notice wakes you ([limit-recovery](limit-recovery.md)). In a consumer project
+  about 45 minutes of two workflow agents' work was redone after a dialog asked while they ran came
+  back rejected (observed once; whether the dialog or the end of the process lost it is unknown).
 - **Ask nothing that a command can answer or that the brief already ruled.** Run the command or
   quote the ruling instead, and keep the operator's attention for what only the operator decides.
 
