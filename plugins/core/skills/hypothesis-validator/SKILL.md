@@ -106,6 +106,11 @@ Partial-but-promising evidence on an elapsed window is `INCONCLUSIVE` with a
 `Validation notes:` line — not a soft "supported" status; those out-of-vocabulary statuses
 are exactly the drift this skill exists to prevent.
 
+On an elapsed window, evidence that exists but this pass has no access to (CI or pull-request
+data behind a token it lacks) is `INCONCLUSIVE` too: name the credential and the read that
+would settle it, so the user can supply that read at the Step 5 gate. Never leave it PENDING
+or mark it DORMANT, which is only for an event that has not occurred.
+
 ### Step 5: Approval gate (mandatory)
 
 Present the proposal as a table — hypothesis title, current window state, evidence summary
