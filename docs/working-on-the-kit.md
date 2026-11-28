@@ -148,6 +148,16 @@ A branch push runs no gate: `.github/workflows/ci.yaml` runs on pull requests an
 retargeted to `main` by itself. Plan one branch and one pull request in commit groups that each
 revert alone, and stack only when a stage must merge before the next exists.
 
+A squash merge keeps the commits only on the branch, so a pull request that may be squashed
+cannot promise that each commit group reverts alone on `main`. After one, merging `main` into a
+branch that had merged the squashed branch and changed its files since conflicts on every such
+file, because git compares the squash commit with the old base; taking `main`'s side of a drained
+learnings buffer brings back every entry the drain removed. When `origin/main^{tree}` equals the
+squashed tip's tree and that tip is an ancestor of `HEAD`, `main` adds nothing: list the conflicts
+with `git merge-tree --write-tree --name-only HEAD origin/main`, which touches neither the working
+tree nor the index, merge with `git merge -s ours origin/main`, and check that `HEAD^{tree}` is
+unchanged. Otherwise resolve the conflicts by hand.
+
 ## Syncing from upstream
 
 The skills were extracted from another repository and still move in both

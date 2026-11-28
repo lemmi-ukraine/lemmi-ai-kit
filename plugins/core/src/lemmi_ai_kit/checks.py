@@ -45,7 +45,13 @@ _PROJECT_MARKERS: tuple[str, ...] = (".ai", ".git")
 
 
 def find_project_root(start: Path | None = None) -> Path:
-    """Nearest ancestor of `start` holding a project marker; `start` itself if none does."""
+    """Nearest ancestor of `start` holding a project marker; `start` itself if none does.
+
+    The fallback is not a project. Under `uv --directory <plugin>/src` the start is
+    the plugin's own folder, so a `lint` or `audit-skills` run without `--project`
+    measures that folder and `lint all` passes over nothing. That is why every
+    printed command names an absolute `--project` (tests/test_printed_commands.py).
+    """
     base = (start or Path.cwd()).resolve()
     candidates = (base, *base.parents)
     for marker in _PROJECT_MARKERS:

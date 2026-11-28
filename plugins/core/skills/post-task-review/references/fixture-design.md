@@ -135,6 +135,12 @@ work, which is exactly the evidence that made the four skips look real.
 > **Assert that every anchor resolves BEFORE running any case.** That is the shape to build in from
 > the start, and it would have caught this immediately.
 
+A shell loader is a reader too. A list file that another tool rewrote with CRLF reached `read -r id`
+with its carriage returns, so every name built from it ended in `\r` and the build stopped on a
+message naming a file that exists, while the Python readers of the same file split on whitespace and
+were unaffected. Strip the carriage return at every shell read of a file another tool may rewrite
+(`${id//$'\r'/}` or `tr -d '\r'`), and fire the loader once at a CRLF copy before trusting it.
+
 ## 6. A compound pattern encodes two guesses at once, and fails silently while returning results
 
 **Measured.** The operator said *"extend our test assistant mode"*. The search pattern was
@@ -243,6 +249,13 @@ make a broken command and an honest zero indistinguishable — and the failure d
 "reports clean". Treat `rc >= 2` as an ERROR, never as a negative result, and assert `res.stderr` is
 empty. Prefer Python's own `re` over shelling out when the pattern needs escapes at all.
 
+The shell can also rewrite an argument before the tool sees it. Git Bash turned
+`origin/main:.github/workflows/ci.yaml` (a slash before the colon, a dot after it) into
+`origin\main;.github\workflows\ci.yaml`, which git refused as an ambiguous argument, and a count
+printed beside that error read 0; `HEAD:.github/...`, `HEAD:./docs/...` and `origin/main:docs/...`
+passed unchanged. Export `MSYS_NO_PATHCONV=1` at the top of any Bash call that passes `<rev>:<path>`
+to git, or run the probe from a script (a Python `subprocess` call is not rewritten).
+
 ## 11. A scripted replacement spliced into a CRLF file silently makes it mixed-ending
 
 §5 covers matching. This is the write path: a Python `"""..."""` literal carries `\n`, so splicing
@@ -263,6 +276,12 @@ the *whole file*, so a script written to change two strings rewrites every line 
 rewrite hazard wearing the clothes of a fix. Normalise only the replacement text, never the document.
 And measure in BYTES: a `grep -c $'\r$'` census can degrade to a bare end-of-line anchor under some
 shells and report every file as 100% CRLF unconditionally.
+
+**A re-run is the other trap.** A replace-once item whose old text is still inside its new text (the
+same sentence plus one more) matches again once applied, so a second run appends the addition again:
+one item of sixteen did, and only the second run showed it. Test whether the new text is present
+before testing the old text, and run every edit script twice before it lands, expecting the second
+run to report nothing to do.
 
 ## 12. A probe certifies the matcher, never the region
 
