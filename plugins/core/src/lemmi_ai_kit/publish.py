@@ -8,7 +8,12 @@ the install looks complete because it is complete, plus extra. The copy does not
 what the extra files are; several sessions write this one checkout, and it has been
 dirty at every measurement taken.
 
-Three probes, and four rules they follow:
+A fourth probe asks history instead of the tree: has a pack's payload changed since its
+version string was set? Kit content moved from 906622e to 42dc8fb under one unchanged
+version, the plugin manager answered "already at latest", and a consumer refreshed all
+five plugin caches by hand. See `version_drift`.
+
+Three file probes, the version probe, and the rules they follow:
 
 **No escape hatch.** The whole-repo probe demands an EMPTY `git status --porcelain` --
 not "only my files", empty. A flag to excuse a path would restore the judgement call
@@ -91,6 +96,19 @@ MARKETPLACE_MANIFESTS: tuple[str, ...] = (
 
 _WORKTREE = "working tree"
 
+# Where a pack keeps its version string. Each host reads only its own manifest, so each
+# is held to the payload separately: restamping one leaves the other host's copies stale.
+HOST_MANIFESTS: tuple[str, ...] = (
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+)
+
+DRIFT_LABEL = "payload changed since its version was set"
+DRIFT_CONSEQUENCE = (
+    "a copy installed at that version is told it is already the latest, "
+    "so these never reach it"
+)
+
 
 class PublishCheckError(RuntimeError):
     """The guard could not measure. Reported as exit 2 -- never as a pass."""
@@ -132,6 +150,33 @@ class ProbeResult:
 
 
 @dataclass(frozen=True)
+class VersionDrift:
+    """One pack's version string, the commits that set it, and what changed since.
+
+    `set_at` is empty while the version is in no commit yet: a restamp still sitting in
+    the working tree, which the working-tree probe already blocks on.
+    """
+
+    pack: str
+    version: str
+    set_at: tuple[str, ...]
+    paths: tuple[str, ...]
+
+    @property
+    def blocks(self) -> bool:
+        return bool(self.paths)
+
+    @property
+    def summary(self) -> str:
+        """One line per pack, printed blocked or not: the probe's scan surface."""
+        if not self.set_at:
+            return f"{self.pack}: {self.version} is in no commit yet, so nothing to compare"
+        where = ", ".join(sha[:7] for sha in self.set_at)
+        since = f"{len(self.paths)} changed since" if self.paths else "unchanged since"
+        return f"{self.pack}: {self.version}, set at {where}: {since}"
+
+
+@dataclass(frozen=True)
 class Report:
     """Everything the guard measured, so the caller renders it without re-running git."""
 
@@ -139,10 +184,15 @@ class Report:
     payload: tuple[str, ...]
     tracked: int
     results: tuple[ProbeResult, ...]
+    drift: tuple[VersionDrift, ...]
 
     @property
     def blocked(self) -> bool:
-        return any(result.blocks for result in self.results)
+        return any(result.blocks for result in self.results) or bool(self.drifted)
+
+    @property
+    def drifted(self) -> tuple[VersionDrift, ...]:
+        return tuple(record for record in self.drift if record.blocks)
 
     @property
     def _payload_probes(self) -> tuple[ProbeResult, ...]:
@@ -172,7 +222,7 @@ class Report:
         return any(result.collapsed for result in self._payload_probes)
 
 
-def _git(root: Path, argv: tuple[str, ...]) -> bytes:
+def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> bytes:
     """Run git in `root`, or raise. Bytes, never `text=True`: that decodes by locale.
 
     `MSYS_NO_PATHCONV` stops a Git-for-Windows shell rewriting the pathspecs into
@@ -183,6 +233,7 @@ def _git(root: Path, argv: tuple[str, ...]) -> bytes:
         completed = subprocess.run(
             ("git", *argv),
             cwd=root,
+            input=stdin,
             capture_output=True,
             env=env,
             timeout=_GIT_TIMEOUT_SECONDS,
@@ -392,8 +443,188 @@ def _probes(
     )
 
 
+def _version_of(raw: bytes | None) -> str | None:
+    """The non-empty `version` string in one manifest's bytes, or None if there is none."""
+    if raw is None:
+        return None
+    try:
+        data = cast(object, json.loads(raw.decode("utf-8-sig")))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    version = cast(dict[str, object], data).get("version")
+    return version if isinstance(version, str) and version else None
+
+
+def _worktree_version(root: Path, manifest: str) -> str | None:
+    """The version an install would copy from `manifest`; None when the file is absent.
+
+    Present but unreadable raises: that version cannot be held to anything.
+    """
+    path = root / manifest
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise PublishCheckError(f"{manifest} could not be read: {exc}") from exc
+    version = _version_of(raw)
+    if version is None:
+        raise PublishCheckError(
+            f"{manifest} carries no readable `version` string, so whether the payload "
+            "changed since it was set cannot be measured"
+        )
+    return version
+
+
+def _blobs(root: Path, names: tuple[str, ...]) -> tuple[bytes | None, ...]:
+    """Each `<commit>:<path>` from one `git cat-file --batch`; None where it is missing.
+
+    One process for a pack's whole manifest history rather than one per commit: a git
+    process costs tens of milliseconds on Windows, and this runs for every pack.
+    """
+    if not names:
+        return ()
+    request = "".join(f"{name}\n" for name in names).encode("utf-8")
+    raw = _git(root, ("cat-file", "--batch"), stdin=request)
+    found: list[bytes | None] = []
+    at = 0
+    try:
+        for _ in names:
+            end = raw.index(b"\n", at)
+            header = raw[at:end].split(b" ")
+            at = end + 1
+            if header[-1] == b"missing":
+                found.append(None)
+                continue
+            size = int(header[2])
+            found.append(raw[at : at + size])
+            at += size + 1
+    except (ValueError, IndexError) as exc:
+        raise PublishCheckError(
+            f"git cat-file --batch answered in a shape this guard cannot read: {exc}"
+        ) from exc
+    return tuple(found)
+
+
+def _run_starts(
+    log: tuple[str, ...], versions: list[str | None], current: str
+) -> tuple[str, ...]:
+    """The oldest commit of every unbroken run of `current` in `log` (newest first).
+
+    A run starts where the next older commit carries anything else, or nothing.
+    """
+    return tuple(
+        sha
+        for index, (sha, version) in enumerate(zip(log, versions, strict=True))
+        if version == current
+        and (versions[index + 1] if index + 1 < len(versions) else None) != current
+    )
+
+
+def _pack_drift(root: Path, spec: str) -> VersionDrift:
+    manifests = tuple(
+        host if spec == "." else f"{spec}/{host}" for host in HOST_MANIFESTS
+    )
+    measured: list[tuple[str, str]] = []
+    for manifest in manifests:
+        version = _worktree_version(root, manifest)
+        if version is not None:
+            measured.append((manifest, version))
+    if not measured:
+        raise PublishCheckError(
+            f"{spec}: no host manifest ({', '.join(HOST_MANIFESTS)}) carries a version, "
+            "so whether its payload changed since that version was set cannot be measured"
+        )
+
+    # `--topo-order` keeps every child ahead of its parents, so a run of one version is
+    # never split by commit-date order. `--no-show-signature` keeps a `log.showSignature`
+    # config from interleaving GPG output with the hashes.
+    log = _records(
+        _git(
+            root,
+            ("log", "--format=%H", "-z", "--topo-order", "--no-show-signature")
+            + ("--", *manifests),
+        )
+    )
+    blobs = _blobs(root, tuple(f"{sha}:{path}" for sha in log for path, _ in measured))
+    set_at: dict[str, None] = {}  # ordered and deduplicated across the hosts
+    for column, (_, current) in enumerate(measured):
+        versions = [
+            _version_of(blobs[row * len(measured) + column]) for row in range(len(log))
+        ]
+        set_at.update(dict.fromkeys(_run_starts(log, versions, current)))
+
+    # Against the WORKING TREE, which is what an install copies: in a fresh clone that is
+    # the commit being pushed, in the real checkout it includes uncommitted edits.
+    excludes = tuple(f":(exclude){manifest}" for manifest in manifests)
+    changed: set[str] = set()
+    for sha in set_at:
+        changed.update(
+            _records(
+                _git(
+                    root,
+                    ("diff", "--name-only", "--no-renames", "--no-color", "-z", sha)
+                    + ("--", spec, *excludes),
+                )
+            )
+        )
+    return VersionDrift(
+        pack=spec,
+        version=" / ".join(dict.fromkeys(current for _, current in measured)),
+        set_at=tuple(set_at),
+        paths=tuple(sorted(changed)),
+    )
+
+
+def version_drift(root: Path, payload: tuple[str, ...]) -> tuple[VersionDrift, ...]:
+    """Per pack: the payload paths changed since its version string was set.
+
+    The version string is the promise an installed copy is updated against. "Set" means
+    every commit where a host manifest's version became the one it holds now -- the
+    oldest commit of each unbroken run of it in that manifest's history. Not the newest
+    commit touching the manifest: an edit to its description moves no version. And not
+    only the newest run: a reverted restamp puts back a string that copies were already
+    installed at, with a payload they never received.
+
+    Each run start is diffed against the working tree, minus the two host manifests
+    themselves, since a restamp is a change to exactly those. A version in no commit
+    yet has nothing to compare against; the working-tree probe blocks on it instead.
+
+    A shallow clone raises: the commit that set a version may be below the cut, and a
+    walk that stops early reports a newer baseline and less drift than there is.
+    """
+    shallow = _git(root, ("rev-parse", "--is-shallow-repository"))
+    answer = shallow.decode("utf-8", "replace").strip()
+    if answer == "true":
+        raise PublishCheckError(
+            "this clone is shallow, so the commit that set a pack's version may be cut "
+            "off and drift cannot be measured -- fetch the full history first (git "
+            "fetch --unshallow; in CI, actions/checkout with fetch-depth: 0)"
+        )
+    if answer != "false":
+        # Before git 2.15, rev-parse echoes an option it does not know and exits 0.
+        raise PublishCheckError(
+            f"git rev-parse --is-shallow-repository answered {answer!a}, so whether "
+            "the history is complete is unknown (git 2.15 or newer is needed)"
+        )
+    return tuple(_pack_drift(root, spec) for spec in payload)
+
+
+def drift_remedy(drifted: tuple[VersionDrift, ...]) -> tuple[str, ...]:
+    """What clears the version probe: which packs, which two files, and why both."""
+    return (
+        "restamp both host manifests of each pack below, in one commit, then re-run:",
+        *(f"  {record.pack}  (now {record.version})" for record in drifted),
+        f"write one new version into {HOST_MANIFESTS[0]} and {HOST_MANIFESTS[1]};",
+        "a new build suffix keeps the release (this kit: <release>+codex.<UTC time>).",
+        "Each host reads only its own manifest, so restamping one is not enough.",
+    )
+
+
 def check(root: Path) -> Report:
-    """Measure the three probes against `root`, or raise `PublishCheckError`."""
+    """Measure the four probes against `root`, or raise `PublishCheckError`."""
     # `rev-parse` is the one probe with no `-z`: it answers in a newline, so it is
     # decoded and stripped here rather than run through the NUL splitter.
     inside = _git(root, ("rev-parse", "--is-inside-work-tree"))
@@ -417,5 +648,9 @@ def check(root: Path) -> Report:
         )
     )
     return Report(
-        root=root, payload=payload, tracked=len(set(tracked)), results=results
+        root=root,
+        payload=payload,
+        tracked=len(set(tracked)),
+        results=results,
+        drift=version_drift(root, payload),
     )

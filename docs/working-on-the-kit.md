@@ -124,9 +124,14 @@ A release-version bump touches `pyproject.toml` and both manifests of every pack
 `plugins/_template/` is the exception. It carries a `{{VERSION}}` placeholder that
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
-version at all. A pack whose content changed between releases can carry a SemVer
-build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, so
-installed copies see a new version while the package release remains `0.2.0`. Tests require the manifest's base release to match
+version at all. A pack whose payload changed since its version was last set must carry a new SemVer
+build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, before the
+change reaches `main`: Claude Code keeps an installed copy while the version string matches
+the one it recorded, so `claude plugin update` reports it already at the latest version.
+One UTC stamp serves every pack bumped together, and the package release remains `0.2.0`.
+`publish-check` blocks a pack whose payload changed since the commit that set its version
+in either host manifest, and it reads that from git history: in a shallow clone it exits 2,
+which is why CI checks out the full history. Tests require the manifest's base release to match
 `pyproject.toml` and the two host manifests to match each other exactly.
 
 The native plugin manager handles installation, enabling, disabling, and updates

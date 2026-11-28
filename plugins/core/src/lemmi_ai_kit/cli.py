@@ -11,7 +11,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `audit-skills` — audit a project's `.claude/skills/` against the mechanical
   subset of the skill-review checklist.
 - `publish-check` — the pre-publish guard: refuse to publish while the plugin
-  payload carries files git does not track. Maintainer-facing, not adopter-facing.
+  payload carries files git does not track, or has changed since its version was
+  set. Maintainer-facing, not adopter-facing.
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
 
@@ -181,12 +182,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     publish_p = sub.add_parser(
         "publish-check",
-        help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files",
+        help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files, or changed under an unchanged version",
         description=(
             "`plugin install` copies the WORKING tree, not the git tree, so anything "
             "sitting under a pack directory ships to whoever installs. Exit 0 clean, "
             "1 blocked, 2 could not be measured. There is deliberately no flag to "
-            "excuse a path: the tree must be EMPTY, not 'only my files'."
+            "excuse a path: the tree must be EMPTY, not 'only my files'. It also "
+            "blocks a pack whose payload changed since its version string was set, "
+            "which needs the full history: a shallow clone exits 2."
         ),
     )
     publish_p.add_argument(
@@ -527,6 +530,36 @@ def _fails_threshold(findings: list[checks.AuditFinding], threshold: str) -> boo
 _MAX_LISTED = 25
 
 
+def _print_refusal(
+    consequence: str,
+    context: tuple[str, ...],
+    paths: tuple[str, ...],
+    remedy: tuple[str, ...],
+) -> None:
+    """The body of one BLOCKED probe: why it matters, what it found, how to clear it."""
+    print(checks.ascii_safe(f"         {consequence}"))
+    for line in context:
+        print(checks.ascii_safe(f"           {line}"))
+    for path in paths[:_MAX_LISTED]:
+        # A trailing slash means git stopped at a nested repository and cannot say
+        # how many files are inside. Marked, because an unmarked directory entry
+        # reads as one file.
+        note = (
+            " <- a whole directory git cannot look inside; all of it ships"
+            if path.endswith("/")
+            else ""
+        )
+        print(checks.ascii_safe(f"           - {path}{note}"))
+    hidden = len(paths) - _MAX_LISTED
+    if hidden > 0:
+        print(checks.ascii_safe(f"           ... and {hidden} more"))
+    # The remedy travels with the refusal. A publisher told only "no", at the moment
+    # they are trying to ship, is a publisher who goes looking for a --force.
+    print(checks.ascii_safe("         to clear it:"))
+    for line in remedy:
+        print(checks.ascii_safe(f"           {line}"))
+
+
 def _cmd_publish_check(args: argparse.Namespace) -> int:
     if args.repo is None:
         root = publish.checkout_root()
@@ -557,26 +590,28 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
         previous_blocked = result.blocks
         status = "BLOCKED" if result.blocks else "ok     "
         print(checks.ascii_safe(f"{status} {result.probe.label} ({len(result.paths)})"))
-        if not result.blocks:
-            continue
-        print(checks.ascii_safe(f"         {result.probe.consequence}"))
-        for path in result.paths[:_MAX_LISTED]:
-            # A trailing slash means git stopped at a nested repository and cannot say
-            # how many files are inside. Marked, because an unmarked directory entry
-            # reads as one file.
-            note = (
-                " <- a whole directory git cannot look inside; all of it ships"
-                if path.endswith("/")
-                else ""
+        if result.blocks:
+            _print_refusal(
+                result.probe.consequence, (), result.paths, result.probe.remedy
             )
-            print(checks.ascii_safe(f"           - {path}{note}"))
-        hidden = len(result.paths) - _MAX_LISTED
-        if hidden > 0:
-            print(checks.ascii_safe(f"           ... and {hidden} more"))
-        # The remedy travels with the refusal. A publisher told only "no", at the moment
-        # they are trying to ship, is a publisher who goes looking for a --force.
-        print(checks.ascii_safe("         to clear it:"))
-        for line in result.probe.remedy:
+
+    # The version probe. Every pack's line prints, blocked or not: it is the scan
+    # surface, so a pack the probe never measured cannot hide inside a green total.
+    changed = tuple(path for record in report.drift for path in record.paths)
+    if previous_blocked:
+        print()
+    status = "BLOCKED" if changed else "ok     "
+    print(checks.ascii_safe(f"{status} {publish.DRIFT_LABEL} ({len(changed)})"))
+    surface = tuple(record.summary for record in report.drift)
+    if changed:
+        _print_refusal(
+            publish.DRIFT_CONSEQUENCE,
+            surface,
+            changed,
+            publish.drift_remedy(report.drifted),
+        )
+    else:
+        for line in surface:
             print(checks.ascii_safe(f"           {line}"))
 
     if report.extra:
@@ -590,12 +625,23 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
             )
         )
 
-    blocking = sum(1 for result in report.results if result.blocks)
+    files_blocking = sum(1 for result in report.results if result.blocks)
+    blocking = files_blocking + (1 if report.drifted else 0)
     if blocking:
+        advice = (
+            "Commit it, delete it, or do not publish -- there is no third option here."
+            if files_blocking
+            else ""
+        )
+        if report.drifted:
+            advice += (
+                " Restamp the changed packs, or do not publish -- an unchanged version "
+                "hides the change from every installed copy."
+            )
         print(
             checks.ascii_safe(
-                f"\nPUBLISH BLOCKED ({blocking} of {len(report.results)} probe(s) non-empty). "
-                "Commit it, delete it, or do not publish -- there is no third option here."
+                f"\nPUBLISH BLOCKED ({blocking} of {len(report.results) + 1} probe(s) "
+                f"non-empty). {advice.strip()}"
             )
         )
         return 1

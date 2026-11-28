@@ -81,7 +81,7 @@ command: it errors and **the variable is not set**, and nothing downstream tells
 The gates still pass, and `git status` still reports a clean tree — the stray
 bytecode is gitignored, so the usual "am I clean?" reflex answers yes while the publish
 path is already blocked. Measured on a fresh clone: six `.pyc` files written, then
-`PUBLISH BLOCKED (1 of 3 probe(s) non-empty)`.
+`PUBLISH BLOCKED` with one probe non-empty.
 
 To check and clear that state:
 
