@@ -352,6 +352,9 @@ survivor names the plant that is missing.
   under test cannot read it.** A re-wrap helper replaced by an identity function left every re-wrap
   case green, because nothing asserted that the plant differed from the text, and a citation plant
   was read by the bare pattern's own `\s*`, so removing the fold under test changed no verdict.
+  Read a plant's bytes back after writing it: escapes typed into a tool argument have arrived changed
+  (a typed `\u00a0` as the bytes C2 A0, recorded twice and not reproduced by a later probe; a typed
+  double backslash as one, inside a quoted shell heredoc, 2026-11-28).
 - **Plant a fixture that only that behaviour rejects, and assert the property the guard needs, not
   that "something changed".** A lead match loosened from `startswith` to `in`, a fourth table
   column and a section cutter that returned the whole text each stayed green until a mutation
