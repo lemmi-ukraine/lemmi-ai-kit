@@ -609,3 +609,80 @@ def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
     assert len(lines) <= 499, (
         "499 lines is the most the audit allows: it counts one more"
     )
+
+
+def _listed(run: _Run) -> set[str]:
+    """The paths section 1 lists, tracked and untracked alike."""
+    return {line.split("\t")[1] for line in _section(run, 1) if "\t" in line}
+
+
+@pytest.mark.parametrize(
+    ("plan_bytes", "shape"),
+    [
+        ("﻿src/app.py\n".encode(), "a UTF-8 plan that opens with a byte-order mark"),
+        (b"src\n", "a directory named without its trailing slash"),
+    ],
+    ids=["bom", "bare-directory"],
+)
+def test_a_plan_in_a_common_shape_still_covers_the_tasks_own_file(
+    tmp_path: Path, plan_bytes: bytes, shape: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = tmp_path / "plan.txt"
+    plan.write_bytes(plan_bytes)
+    run = _run(repo, "--plan", str(plan))
+    assert "src/app.py" in _listed(run), (shape, run.result.stdout)
+
+
+def test_a_plan_entry_with_brackets_covers_its_literal_path(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "app" / "[id]" / "page.py", "def page():\n    return 1\n")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "app/[id]/page.py")))
+    assert "app/[id]/page.py" in _listed(run), run.result.stdout
+
+
+def test_a_plan_in_another_encoding_is_not_checked_and_does_not_crash(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = tmp_path / "plan.txt"
+    # Windows PowerShell 5.1's `>` writes UTF-16 with a byte-order mark.
+    plan.write_bytes("src/app.py\n".encode("utf-16"))
+    run = _run(repo, "--plan", str(plan))
+    assert "Traceback" not in run.result.stderr, run.result.stderr
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(line.startswith("NOT CHECKED: plan") for line in run.lines)
+
+
+def test_a_plan_entry_outside_the_work_tree_is_noted_and_does_not_fail_the_run(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = _plan_file(tmp_path, "src/app.py", "../elsewhere/notes.md", "./")
+    run = _run(repo, "--plan", str(plan))
+    assert run.result.returncode == 0, run.result.stdout
+    assert "src/app.py" in _listed(run)
+    assert any(
+        "outside the work tree" in line and "../elsewhere/notes.md" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "my mod.py", "def omega():\n    return 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a module whose path has a space")
+    _write(
+        repo / "src" / "my mod.py",
+        "def omega():\n    return 2\n\n\ndef sigma():\n    return 3\n",
+    )
+    run = _run(repo)
+    assert any(line.startswith("sigma (added): ") for line in _section(run, 3)), (
+        _section(run, 3)
+    )

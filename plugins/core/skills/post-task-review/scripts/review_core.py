@@ -238,23 +238,38 @@ def _style(data: bytes) -> tuple[str, int, int]:
 
 def _read_plan(path: Path) -> list[str]:
     entries: list[str] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
+    # kept, it glues itself to the first entry, which then matches nothing.
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         line = re.sub(r"^[-*+]\s+", "", line)
         ticked = re.search(r"`([^`]+)`", line)
         token = ticked.group(1) if ticked else line.split()[0]
-        entries.append(token.replace("\\", "/").removeprefix("./"))
+        token = token.replace("\\", "/").removeprefix("./")
+        if token:
+            entries.append(token)
     return list(dict.fromkeys(entries))
 
 
 def _covers(entry: str, path: str) -> bool:
-    if entry.endswith("/"):
-        return path.startswith(entry)
+    # The literal path first: read as a pattern, `app/[id]/page.py` matches `app/i/page.py` and not
+    # itself. A directory is named with or without its trailing slash.
+    if path == entry or path.startswith(entry.rstrip("/") + "/"):
+        return True
     if any(char in entry for char in "*?["):
         return fnmatch.fnmatchcase(path, entry)
-    return path == entry
+    return False
+
+
+def _in_work_tree(entry: str) -> bool:
+    """False for a plan entry git refuses as a pathspec: absolute, or climbing out of the tree."""
+    return not (
+        entry.startswith("/")
+        or re.match(r"^[A-Za-z]:", entry) is not None
+        or ".." in entry.split("/")
+    )
 
 
 def _in_plan(entries: list[str], path: str) -> bool:
@@ -304,7 +319,8 @@ def _derive_symbols(
         if line.startswith("diff --git "):
             current, in_header = "", True
         elif in_header and line.startswith(("--- ", "+++ ")):
-            target = line[4:]
+            # git appends a tab to a header path that holds a space; _read_hunks cuts it the same way
+            target = line[4:].split("\t")[0]
             current = target[2:] if target != "/dev/null" else current
         elif line.startswith("@@"):
             in_header = False
@@ -838,10 +854,13 @@ def main(argv: list[str] | None = None) -> int:
             entries = _read_plan(Path(args.plan))
         except OSError as exc:
             unreadable = exc
+        except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
+            unreadable = OSError(0, f"not UTF-8 text ({exc.reason}); save the plan as UTF-8")
     # A readable plan scopes every section: the tracked diff and the untracked files it covers, plus
     # the git-ignored files it covers, read as new files. Every other changed path is only counted.
     outside: list[str] | None = None
     ignored: list[str] = []
+    beyond: list[str] = []
     unlisted: _GitError | None = None
     if entries is not None:
         outside = sorted(
@@ -851,7 +870,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         tracked = [(ltr, path) for ltr, path in tracked if _in_plan(entries, path)]
         untracked = [path for path in untracked if _in_plan(entries, path)]
-        if entries:  # with no pathspec, the same call lists every ignored file in the tree
+        local = [entry for entry in entries if _in_work_tree(entry)]
+        beyond = [entry for entry in entries if entry not in local]
+        if local:  # with no pathspec, the same call lists every ignored file in the tree
             try:
                 listed = _git(
                     root,
@@ -861,7 +882,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--ignored",
                     "--exclude-standard",
                     "--",
-                    *entries,
+                    *local,
                 )
                 ignored = sorted(
                     path for path in _split_nul(listed) if _in_plan(entries, path)
@@ -891,6 +912,8 @@ def main(argv: list[str] | None = None) -> int:
             f"outside the plan: {len(outside)} changed path(s), not listed "
             "(run without --plan to list them)"
         )
+    for entry in beyond:
+        print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
     if not changed:
         scope = "nothing differs" if outside is None else "nothing the plan covers differs"
         print(
