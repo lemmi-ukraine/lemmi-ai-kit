@@ -46,7 +46,11 @@ disk — and, unless `--proposals-only` says the run applied nothing, that a com
 exists for the same date. A project that keeps P1/P2 as proposals registers them in the entry and
 has no prediction to make, so `check_report.py --check durability --proposals-only` drops the
 hypothesis requirement and only that one: the entry is still required and still has to be
-reachable, because it is the only durable record of the proposals.
+reachable, because it is the only durable record of the proposals. A project whose own rule gives a
+proposal no ledger entry and lets the session commit nothing runs `--check sections` and
+`--check workers` in place of `--check all`, and its report says that durability was not checked and
+why: a check left out is stated, never implied by a zero, and the next run's Phase 4h then has only
+the local report to reconcile against.
 
 *Why:* on 2026-08-29 the changelog entry and 15 learnings existed **only inside a stash**.
 `git show HEAD:.ai/ai-changelog.md | grep -c '## 2026-08-29'` returned **0**, while the report's own

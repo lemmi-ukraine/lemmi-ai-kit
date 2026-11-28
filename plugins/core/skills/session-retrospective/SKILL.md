@@ -95,7 +95,7 @@ python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
 - **Date default:** the extractor has NO built-in default — with no `--since/--until` it processes
   ALL history. To honor the 14-day default, THIS skill computes `--since` (today − 14 days) and
   passes it unless the user gave a range. `--since/--until` filter on date *overlap*, not strict
-  containment.
+  containment. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting.
 
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,
@@ -112,7 +112,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or
    rules the AI violated).
-4. **available skills** — project `.claude/skills/` (if present) plus the lemmi-ai-kit plugin catalog (effectiveness analysis).
+4. **available skills** — project `.claude/skills/` (if present), the `skills/` folder of any plugin the project itself ships, plus the lemmi-ai-kit plugin catalog (effectiveness analysis).
 5. The most recent prior report in `.ai/retrospectives/` (if any) — don't repeat its findings,
    AND extract its **Recommendations** (P1–P5) for the Phase-4h reconciliation.
 6. **`.ai/improvement-hypotheses.md`** — the `PENDING` hypotheses whose Signal window overlaps
@@ -153,7 +153,7 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    > If a category has nothing, write "none observed". Do NOT invent; quote only what is in the file.
 
 3. **Fallback:** if a sub-agent fails or returns nothing, fall back to the JSON metrics for that
-   session and note it. **Never block the whole retrospective on one sub-agent.**
+   session and note it. **Never block the whole retrospective on one sub-agent.** A run that fans out wider than Phases 3 and 3b (more readers, units of several items, a verification fan-out) follows [references/run-design.md](references/run-design.md).
 
 4. **When the user named FOCUS AREAS, three compensations are MANDATORY technique, not
    improvisation.** Keep the ranking deterministic (LLM re-ranking is a known error class), but
@@ -295,7 +295,7 @@ preferences. Significantly more → re-check for false positives.
   a qualifier that reads as "not for you" — a model name, a tool name, a role — and does
   `stats.models` show most sessions outside that qualifier? (b) do its description's trigger
   phrases match how the user actually phrased the work this window? (c) is it blocked, or
-  buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>"` reports the fleet total; a relative `--project` resolves inside the plugin and measures nothing)?
+  buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
   **Worked example — this check exists because the 2026-08-01 run failed it.** That report wrote
   "`a87a6289` orchestrated 5 delegated sessions by hand while `agent-delegate` and
   `fable-orchestrate` went unused", filed it as a Notable aside, and concluded "P3: none — the
@@ -363,7 +363,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
    `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
    `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it).
+   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote.
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names
@@ -376,7 +376,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 ### Phase 6 — Generate Report
 
 Use [references/report-template.md](references/report-template.md). Write to
-`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` (create the dir if needed).
+`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` (create the dir if needed). In a project that consumes the kit, when any finding is owned by an installed kit plugin, alone or with the project, also write `.ai/retrospectives/{YYYY-MM-DD}-kit-report.md` from [references/kit-report.md](references/kit-report.md).
 
 **SETTLED 2026-08-07 (operator decision) — do not re-litigate this per run.** `.ai/retrospectives/`
 is **gitignored**; the report is local scratch and is *expected* to be lost. Three runs offered to

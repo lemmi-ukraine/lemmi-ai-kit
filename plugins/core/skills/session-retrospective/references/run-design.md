@@ -1,0 +1,38 @@
+# A run wider than the default fan-out
+
+Phase 3 reads at most 8 sessions and Phase 3b at most 6 sub-agents, one transcript per analyst, and
+Phase 5 checks quotes by grep. A run that goes wider (more readers, units of several items,
+clusterers, a verification fan-out) is a wave, and a wave is where a retrospective spends its usage
+window. The costs below were measured in a consumer project's retrospective of 2026-11-27, whose
+verification wave of 198 agent checks for 104 candidates was cut by the usage limit with 0 verdicts
+after about 10.2M tokens.
+
+- **Script the mechanical checks before any agent sees a candidate.** Matching each quote verbatim
+  against the emitted digests, and counting the sessions behind each candidate, cost nothing by
+  script: one script checked 1,185 quotes, where the first agent wave had returned no verdict.
+- **Give agents only the judgment lenses, several candidates each.** Every agent pays its start cost
+  once, so batching cuts a wave's cost without cutting its coverage: checkers holding at most 4
+  candidates each settled the remaining 91 for about 6.8M tokens.
+- **Size each wave from a pilot's measured cost against what is left of the usage window.**
+  Run one pilot agent on a unit of the real size first, and check the remaining usage window
+  (whatever the client exposes: a statusline rate-limit feed or the provider's console) just
+  before and just after it: the change is one agent's share of the window. Start no more agents
+  at once than the remaining share divided by that per-agent share, keeping a margin for the main
+  session and for every other live session on the account, and check again before each later
+  wave. About 70 checkers started at once emptied a five-hour window about 8 minutes in, before
+  any of them could finish.
+- **When that cannot be computed, say so.** With no usage reading, or in a project whose rules
+  say the usage window is not a gate, the width comes from the project's own wave rule, and the
+  report states which rule sized each wave and that the window was not measured.
+- **Measure a cheaper model's cost rather than assume it:** pilot it the same way. A re-run on a
+  cheaper model, before batching, spent about 14.3M tokens for 26 verdicts.
+- **Checkpoint one line per item** (a session read, a pattern drafted, a candidate checked), and make
+  a relaunched unit skip the items already in its checkpoint file. Clusterers that checkpointed only
+  settled patterns left 8 empty files at a limit cut, each after about 11 minutes of reading.
+- **Never stop running agents to change pace:** start more runs that claim items from the same
+  queue. Stopping a read run to raise its pool from 6 to 12 restarted the 6 agents in flight, about
+  an hour of agent time.
+- **Finish a cut wave from the checkpoint files:** build new units that hold only the missing items
+  instead of resuming the cut runs (41 such units all returned), and state
+  `dispatched N == returned M + dropped K` before every wave, not only before the report (Phase 5,
+  item 3).
