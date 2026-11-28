@@ -34,6 +34,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 **YAGNI**
 - Is the plan solving the stated problem — or a generalized future version of it?
 - Are "nice to have" features bundled into the core implementation without acknowledgment?
+- Does every requirement, task and work slice trace back to the request, or to a line of a source document that asks for it? One that does not is a proposal for the user to confirm, not scope.
 
 > Challenge trigger: "What breaks if we remove this component?" — if nothing breaks today, justify its presence.
 
@@ -55,7 +56,10 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Are structured logs, metrics, or traces part of the plan for new async or background flows?
 - Can an on-call engineer diagnose a production failure from what this plan produces?
 
-> Automatic flag: any external I/O with no failure handling is an incomplete plan.
+> Automatic flag: any external I/O with no failure handling is an incomplete plan. A stated failure
+> behavior counts: a step that fails as a whole and logs the failure has failure handling and a failure
+> contract. Per-part fallbacks and extra checking or corrective AI calls are themselves a Dimension 2
+> finding unless a measured failure rate supports them.
 
 ---
 

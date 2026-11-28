@@ -4,11 +4,12 @@ user-invocable: false
 metadata:
   type: review
 description: >
-  Implementation Plan Critic & Challenger. Performs a rigorous AI self-review of spec
+  Implementation Plan Critic & Challenger. Performs a rigorous AI self-review of plans and spec
   documents (requirements.md, design.md, tasks.md, spec.md, test-cases.md, test-plan.md) before
   they are presented to the user. Catches security gaps, overengineering, missing failure
   handling, breaking changes, incomplete acceptance criteria, and ungrounded or duplicated
-  test coverage. Use as a silent pre-presentation step inside the spec-driven-dev pipeline.
+  test coverage. Run it before presenting any plan document (a spec, an initiative charter or
+  roadmap, an implementation, audit or improvement plan), then once on the revised document.
 ---
 
 # Implementation Plan Critic & Challenger
@@ -148,6 +149,8 @@ Each question must produce either a confident answer or a finding:
 
 3. **Rollback**: What is the rollback plan if this deploys with a bug?
    If none is stated and this touches DB schema, API contracts, or message and event formats, flag as Major Impact.
+   For any other change a revert or an on/off setting is a sufficient answer. Asking for automatic switch-off
+   triggers, thresholds or levels is itself a Dimension 2 finding unless a measured failure rate supports it.
 
 4. **Problem evidence**: Does the document state — in operator-plain language, before any solution —
    WHAT problem it solves, HOW OFTEN it occurs (a measured figure with its window and source), and

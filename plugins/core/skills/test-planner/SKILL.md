@@ -67,6 +67,10 @@ reworded and the citation dies silently.
 
 ## Pipeline by Size
 
+A project with no `.ai/templates/` copy (kit-setup's scaffold never placed one) reads the kit's own,
+[test-plan.md](../../src/lemmi_ai_kit/assets/ai/templates/test-plan.md) and
+[test-cases.md](../../src/lemmi_ai_kit/assets/ai/templates/test-cases.md), never an earlier spec as the model.
+
 ### Medium — one document
 
 Create `.specs/{task-name}/test-plan.md` from `.ai/templates/test-plan.md`, carrying the case

@@ -107,6 +107,7 @@ Ask at most **2 clarifying questions** to the user when **any** of these trigger
 | A requirement states a goal without specifying constraints | "improve performance" — what target or SLA? |
 | An existing interface is touched and backward compatibility is unclear | "update endpoint X" — must existing consumers keep working? |
 | A scope or ownership assumption is being made | placing work in feature Y without confirmation |
+| The request names a sample, population or case set, and the work would go beyond it | the request names 11 cases to validate on; the plan adds 5 more |
 
 Cap: ask the 2 most architecture-impacting questions if more triggers apply.
 
