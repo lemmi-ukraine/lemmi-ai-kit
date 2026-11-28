@@ -58,7 +58,7 @@ Three refusals that are absolute for a model-initiated switch — stop and hand 
 | Condition | Why | Check |
 |---|---|---|
 | Another worktree holds the target branch | git refuses the checkout, and it fails *after* the stash — the worst moment | `git worktree list` |
-| Files staged by another session | Switching carries or conflicts with an index you did not build; never stash someone else's staged work | `git diff --cached --name-only` non-empty and not yours |
+| Changes another session made: staged, unstaged or new files | The switch moves `HEAD` under that session and carries or conflicts with an index you did not build; Step 2 would stash its edits with yours | `git status --porcelain` lists a path this session did not change or create; unsure counts as not yours, and a file timestamp cannot tell, since any stash or checkout resets it |
 | The switch is part of a cascade, rebase, or force-push | Boundary operation — `lemmi-ai-kit-orchestration:parallel-session-safety` §10 | any of those in the plan |
 
 That boundary route requires the orchestration plugin. If it is not enabled, report
