@@ -383,7 +383,7 @@ If a finding reveals a gap in existing project rules:
 **Rules for updating rules:**
 - Always explain the rationale in the learnings entry first
 - Only add to rules — never modify or remove existing rules without human approval
-- When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: name the file in the entry's `Home` field and leave the change to `learning-consolidator`
+- When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
 - Keep additions concise and consistent with the surrounding style
 - If unsure whether something belongs in rules, record it in learnings only
 

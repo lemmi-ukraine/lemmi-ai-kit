@@ -23,7 +23,8 @@ after about 10.2M tokens.
   any of them could finish.
 - **When that cannot be computed, say so.** With no usage reading, or in a project whose rules
   say the usage window is not a gate, the width comes from the project's own wave rule, and the
-  report states which rule sized each wave and that the window was not measured.
+  report states which rule sized each wave, with the usage reading and its age, or that there was
+  none.
 - **Measure a cheaper model's cost rather than assume it:** pilot it the same way. A re-run on a
   cheaper model, before batching, spent about 14.3M tokens for 26 verdicts.
 - **Checkpoint one line per item** (a session read, a pattern drafted, a candidate checked), and make
@@ -33,6 +34,7 @@ after about 10.2M tokens.
   queue. Stopping a read run to raise its pool from 6 to 12 restarted the 6 agents in flight, about
   an hour of agent time.
 - **Finish a cut wave from the checkpoint files:** build new units that hold only the missing items
-  instead of resuming the cut runs (41 such units all returned), and state
+  instead of resuming the cut Workflow runs (41 such units all returned; a native sub-agent the
+  host can message is resumed in place instead), and state
   `dispatched N == returned M + dropped K` before every wave, not only before the report (Phase 5,
   item 3).

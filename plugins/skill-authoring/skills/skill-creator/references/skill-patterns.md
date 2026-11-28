@@ -122,8 +122,9 @@ combined `description` + `when_to_use` is capped at **1,536 characters**
 (`skillListingMaxDescChars`). Diagnose with `/doctor` (shows shortened/dropped skills). Raise
 the budget via the `skillListingBudgetFraction` setting (e.g. `0.02` = 2%) or a fixed character
 count in the `SLASH_COMMAND_TOOL_CHAR_BUDGET` environment variable. Free budget by setting
-low-priority skills to `"name-only"` in the `skillOverrides` setting (also usable to silence a
-noisy skill without editing its shared SKILL.md).
+low-priority personal or project skills to `"name-only"` in the `skillOverrides` setting (also
+usable to silence a noisy skill without editing its shared SKILL.md); it does not apply to plugin
+skills, so disable an unused plugin with `/plugin` instead.
 
 ## SKILL.md Size Guidelines
 

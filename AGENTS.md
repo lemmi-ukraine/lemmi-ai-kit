@@ -390,7 +390,8 @@ paths and nothing else" above is about sessions that write here.
   venv, because an export has no git and fails tests on both sides (7 of 103 and 23 of 869 existing
   tests did).
 - **Read the usage window before a wave, and have every worker and session save a checkpoint to a
-  file at each milestone and at the latest every hour.** A checkpoint says what is done, what is
+  file at each milestone and at the latest every hour, a worker from its first three tool calls on.**
+  A checkpoint says what is done, what is
   left and where the results are (commit ids, report files), so a worker or session stopped by a
   usage limit is resumed from its latest checkpoint and loses only the work since. Two of three
   workers died to usage-limit and access errors mid-wave, and a worker that dies returns exactly

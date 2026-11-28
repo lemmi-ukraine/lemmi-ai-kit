@@ -154,7 +154,7 @@ home plus a consumer that must not miss it). Three or more means the drain scatt
 A promotion that corrects a fact must correct **every** statement of that fact in the same file and
 its siblings. Grep the *old* claim, not the new one — the stale copy is what you are hunting.
 A rule against a practice makes the practice's own instructions the old claim: grep the
-always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
+intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
 
 The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and

@@ -124,7 +124,8 @@ Assume this checkout is shared and that other sessions are writing to it right n
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
   background job and read its completion notice, or use the host's monitor tool (Monitor) with an
-  until-loop on the condition, then run the command.
+  until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
+  instead: section 4).
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:

@@ -203,7 +203,8 @@ Note: skill descriptions share a listing budget (default **1%** of context windo
 LEAST-INVOKED skills' descriptions first — names survive, auto-invocation degrades silently;
 per-entry `description` + `when_to_use` cap is 1,536 chars). Diagnose with `/doctor`; raise via
 the `skillListingBudgetFraction` setting or the `SLASH_COMMAND_TOOL_CHAR_BUDGET` env var; free
-budget with `skillOverrides: "name-only"` on low-priority skills.
+budget with `skillOverrides: "name-only"` on low-priority personal or project skills (it does not
+apply to plugin skills: disable an unused plugin with `/plugin` instead).
 
 ### Step 7: Tool Grants & Restrictions
 

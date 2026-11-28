@@ -7,8 +7,8 @@ difference this script reports, instead of something to spot by eye in a table o
 
 Usage:
 
-    python "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
-    python "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
         --today <YYYY-MM-DD> --decisions <decisions file>
 
 The command names the project root and never the buffer: the buffer is `.ai/learnings.md` under it,

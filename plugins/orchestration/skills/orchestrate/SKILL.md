@@ -158,8 +158,8 @@ Every delegation gets a written brief. A good brief has exactly:
      nothing returns, so you cannot tell a missing gate from a passing one. In the one recorded
      controlled contrast, the worker given this clause survived the window that killed its sibling.
      Also treat it as a hypothesis with a test: re-measure the no-return rate. A harness may refuse a
-     sub-agent's write of a report file: such a sub-agent returns its findings as text, so "write your
-     report early" applies only to workers allowed to write.
+     sub-agent's write of a report-named file: the worker then returns the report instead and still
+     writes its checkpoint under a name that is not a report's (worker preamble section 3).
 
    Both clauses exist because **a prose rule does not bind, and a seam binds only the exact shape it
    matches.** When you add a guard, match the resulting *state*, not a leading token: guards that
@@ -280,7 +280,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   still states its own cap on simultaneous agents and counts every live session on the account
   toward it; the kit sets no number and no default cap. A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
-  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a worker that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
+  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Epic implementation slices leave the session by default** — the plan-time rule, now owned by
   `initiative-planner` (step 3 assigns each slice a session; step 4 derives what may run at once).
   What still binds you at run time: the orchestrator thread keeps plan, briefs, verification and
@@ -439,7 +439,7 @@ definition-of-done check yourself (or have fast-worker run it), and reconcile ag
 outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)).
 **A verifier is an instrument too.** Give it one to three controls: real claims with one fact changed, planted unmarked by the
 dispatcher or invented by the pass. Trust its confirmations only if it rejected every control; a return without control
-results is unverified. Keep the key out of the artifact. A fresh reader (a new agent that re-derives each claim from the
+results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder). A fresh reader (a new agent that re-derives each claim from the
 pinned source) gets a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the
 repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
 A note's status line and update time, and a workflow's findings, are claims too: [references/reading-returns.md](references/reading-returns.md).

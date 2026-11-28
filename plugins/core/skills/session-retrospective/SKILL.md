@@ -99,7 +99,7 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" 
 
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,
-agents-with-errors, transcripts emitted), and `SELF-CHECK PASSED`. If self-check fails (exit 3),
+agents-with-errors, transcripts emitted, hook denials), and `SELF-CHECK PASSED`. If self-check fails (exit 3),
 STOP — a secret shape leaked; do not proceed. If no sessions match the range, inform the user and
 stop.
 
@@ -184,7 +184,7 @@ emits **redacted** transcripts for the high-signal ones (any error, or the large
 
 1. **Always — report the aggregate sub-agent taxonomy.** Read `subAgentErrorTaxonomy.byCategory`
    (counts + sessions + redacted `[id/sub]` samples) and the totals (`totalAgents`,
-   `agentsWithErrors`, `transcriptsEmitted`). A sub-agent error class that recurs across sessions is
+   `agentsWithErrors`, `transcriptsEmitted`, `hookDenials`). A sub-agent error class that recurs across sessions is
    a finding exactly like a main-thread one — cite it with its `[id/sub]` provenance.
 
    **Decompose the headline by SHAPE before comparing windows.** The ORIGIN-tool classifier is
@@ -392,7 +392,7 @@ either: chat is not a reconciliation source.
 - Every finding: session id(s) + redacted quote/metric + ≥2 occurrences + whether already captured.
 - Every recommendation is specific and actionable ("add rule to AGENTS.md: re-read hot files —
   e.g., frequently-edited prompt templates — immediately before editing" — not "improve editing").
-- Prioritized: P1 convention gaps, P2 skill updates, P3 new skills, P4 learnings, P5 workflow.
+- Prioritized: P1 convention gaps, P2 skill updates, P3 new skills, P4 learnings, P5 workflow. A defect with a known mechanical fix is P1 or P2 work, never a P4 learning.
 - **Required section:** include "Sub-Agent Behavioral Findings" (Phase 3b) — the sub-agent error
   taxonomy + any deep-dive findings, or an explicit "sub-agents ran clean" if none. Never omit it.
 - **Required section:** "Prior-Report Reconciliation" (Phase 4h) whenever a prior report exists —
@@ -441,7 +441,7 @@ that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when
 instead of applying them and step 4 offers the consolidation; steps 2 and 3 run either way.
 
 1. **Apply the P1/P2 recommendations in-session now** — unless the seam applies: then **register
-   them instead**, each named in the changelog entry, applying none and leaving their
+   them instead**, each named in the changelog entry (unless the project's own rule gives proposals no ledger entry), applying none and leaving their
    application to `learning-consolidator`. Applied, they are visible, reviewable edits (AGENTS.md
    rules, skill updates); the momentum to land them is lost once the session ends.
    **Applied, route them through the same completion gates as feature work** — an `ai-changelog`
@@ -451,7 +451,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    automatically for feature work never engages — the 2026-08-02 session's highest-impact changes
    (a hook + two always-loaded rules) shipped with no changelog entry, no hypothesis, and no test
    until an explicit end-of-session audit caught all three.
-   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is).
+   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
 2. **Auto-append the P4 items to `.ai/learnings.md`** following the `task-learnings` placement
    rules (non-destructive intake; feeds `/lemmi-ai-kit-core:learning-consolidator`). Behavioral P4s take
@@ -489,8 +489,8 @@ On autonomous (model-initiated) runs, steps 1–4 ARE the behavior — no ask-me
 - **No sessions for range:** check the session dir exists; timestamps are UTC — widen the range.
 - **Self-check failed (exit 3):** a secret shape reached the output. Do not proceed; inspect the
   reported match and strengthen redaction in the extractor before re-running.
-- **`uv run` fails syncing/building native deps:** expected — don't use `uv run` for this stdlib
-  script. Call the venv/system python directly.
+- **`uv run` tries to sync or build project deps:** the call lacked `--no-project`; run the
+  extractor exactly as Phase 1 prints it (`uv run --no-project python -B "<script path>"`).
 - **Output too large:** narrow the date range, or rely on the aggregate + fewer deep-dives.
 - **A deep-dive sub-agent fails:** that session falls back to JSON-only; the run continues.
 - **`transcriptsEmitted: 0` for a session:** it had no sub-agents, or none were high-signal (no
