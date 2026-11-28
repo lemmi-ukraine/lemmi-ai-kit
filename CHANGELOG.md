@@ -32,6 +32,45 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-11-28
+
+### CONSOLIDATION: A consumer project's first kit report lands in the kit
+
+- **What:** Every finding of the report has an outcome; these are the ones an adopter sees.
+  - Delegation (Orchestration): a worker that may write creates its checkpoint within its first
+    three tool calls and adds to it after each finished item and at least every 15 calls (starting
+    values); it returns through the host's hand-back tool where there is one; a native sub-agent
+    stopped by a limit or by its orchestrator is resumed in place with `SendMessage`; and the text
+    briefs paste now says to write the hand-off from your project's own `.ai/templates/handoff.md`
+    instead of hard-coding contract v3.
+  - Planning (Core): `plan-critic` loads for every plan, not only inside spec-driven-dev, and takes
+    a revert or an on/off setting as a sufficient rollback answer.
+  - Printed commands (Core and Orchestration): every printed script call is
+    `uv run --no-project python -B "<script path>"`, and no printed block opens with a `NAME=value`
+    assignment.
+  - The session extractor writes schema 6 (Core): sub-agent hook denials and skill loads are
+    counted, and a helper digest shows what the helper handed back, up to 600 characters. The
+    kit gate's cd refusal behind the harness's hook-error prefix moves from `runtime-exit` to
+    `environment`, so say so when you compare with a window built by v5.
+  - `review_core.py --plan` (Core) reviews only the plan's paths in a shared checkout and counts
+    the rest, and reads a plan saved with a byte-order mark or naming a directory without its slash.
+  - session-retrospective (Core) sizes a wave wider than its default fan-out from a pilot agent's
+    share of the usage window, can write a kit-facing report, and documents a durability override
+    for a project that commits no ledger entry.
+  - Releases: `publish-check` blocks a pack whose payload changed under an unchanged version, so
+    `claude plugin update` sees new content as a new version; it needs full git history.
+- **Why:** A consumer project's retrospective (2026-10-28 to 2026-11-27, 173 sessions) measured
+  these costs in its own work: 63 workers cut by usage limits, 16 of them with no checkpoint file;
+  about 1,000 foreign paths in every shared-checkout review; 25 of 27 briefs carrying an override
+  sentence; a verification wave that returned 0 verdicts from about 10.2M tokens; and plugin caches
+  refreshed by hand because content shipped under an unchanged version.
+- **Files:** the skills named above; `plugins/core/src/lemmi_ai_kit/publish.py` and `cli.py`;
+  `.github/workflows/ci.yaml`; `docs/working-on-the-kit.md`; `CONTRIBUTING.md`. Core, Orchestration,
+  Python and Skill Authoring are restamped together.
+- **Affected workflows:** delegated work and orchestration, every plan through plan-critic,
+  session-retrospective and its extractor, post-task-review in a shared checkout, and every kit
+  release.
+
 ## 2026-11-10
 
 ### SKILL-MODIFIED: Learning is extracted per task, from every session and sub-agent of it

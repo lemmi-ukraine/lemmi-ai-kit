@@ -58,6 +58,12 @@ uv run python -B -m lemmi_ai_kit audit-skills --fail-on major   # skill audit
 uv run python -B -m lemmi_ai_kit publish-check                  # payload matches the git tree
 ```
 
+**A pull request that changes a pack's files restamps that pack.** `publish-check` blocks any
+pack whose payload changed since the commit that set its version, so write one new version,
+`<release>+codex.<UTC timestamp>`, into both `plugins/<pack>/.claude-plugin/plugin.json` and
+`plugins/<pack>/.codex-plugin/plugin.json` of every pack you touched (see
+`docs/working-on-the-kit.md`, "Versioning and releasing").
+
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
 runs in strict mode over `plugins/core/src/` and `tests/` only — the asset tree
 and all packs' skills trees are excluded, since they are prose, not code.
