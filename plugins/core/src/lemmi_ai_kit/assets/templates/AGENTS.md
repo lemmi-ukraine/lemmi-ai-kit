@@ -153,9 +153,10 @@ Uses: orchestrate (workflow), agent-delegate (task)
 - A worker's summary is a claim: verify the actual output against the definition of done before
   merging. For high-stakes decisions, task independent workers in parallel without showing them
   each other's answers, then synthesize.
-- A session or worker that may write files, on a task that may outlive its turn or usage window (a wave, a delegated
-  task, a hand-off), writes a checkpoint to the file its brief or hand-off names at each milestone and at the latest
-  every hour (starting value, uncalibrated): what is done, what is left, where the results are, and the next wake
+- A session or worker that may write files, on a task that may outlive its turn, its context or its usage window (a
+  wave, a delegated task, a hand-off), writes a checkpoint to the file its brief or hand-off names, else to a notes
+  file it creates: a sub-agent from its first three tool calls on, a session at each milestone and at the latest every
+  hour (starting values, uncalibrated). It says what is done, what is left, where the results are, and the next wake
   condition. One stopped by a usage limit, a network error or a crash resumes from its latest checkpoint, re-checked
   by command, and loses only the work since (Orchestration pack: `agent-delegate` worker preamble, section 3).
 - Pass an explicit `model` on every sub-agent call, because a call that names none inherits its

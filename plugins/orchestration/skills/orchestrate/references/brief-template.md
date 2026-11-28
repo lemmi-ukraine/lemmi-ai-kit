@@ -16,8 +16,9 @@ that names none means the project has none.
 - Shell hook: a leading `NAME=value` assignment before a command can be denied. Put the value inline,
   write multi-step logic to a script file, or use the interpreter's UTF-8 mode flag instead of an
   environment variable.
-- Report file: a harness may refuse a sub-agent's write of a report file. If yours does, return your
-  findings as text; "write your report early" applies only if you are allowed to write.
+- Report file: a harness may refuse a sub-agent's write of a file named like a report (report,
+  findings, summary, analysis). If yours does, return the report instead (preamble section 4); the
+  refusal ends the report file only, and your checkpoint, never named like that, is still written.
 
 ## Goal (one concern)
 <single outcome this worker owns>
@@ -60,9 +61,9 @@ If you may write files, write this report file EARLY and INCREMENTALLY, not at t
 killed mid-run by usage limits often enough that a report written only at the end is often never
 written at all.
 
-- Checkpoint: if you may write files, write one to `<the hand-off file or a checkpoint file>` at each
-  milestone and at the latest every `<cadence>`; section 3 of the worker preamble says what it holds
-  and how a stopped worker is resumed from it.
+- Checkpoint: create `<the hand-off file, or a notes file not named like a report>` within your
+  first three tool calls and add to it after each finished item and at least every 15 tool calls.
+  Section 3 of the worker preamble says what it holds and how a stopped worker is resumed from it.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
