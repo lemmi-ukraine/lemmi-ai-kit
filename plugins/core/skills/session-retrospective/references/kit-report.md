@@ -8,7 +8,7 @@ those findings and nothing else.
 - **Copy each finding whole from its full record,** never from a digest or a per-owner split cut to
   a length: the first such report, from a consumer project, rebuilt all 20 of its statements
   because its split had cut them at 300 to 900 characters.
-- **Ids are stable:** `K-01`, `K-02` and on, in the order written; a revision keeps every id and
+- **Ids are stable:** `KR-01`, `KR-02` and on, in the order written; a revision keeps every id and
   never renumbers, because the kit's learnings cite them.
 - **The build is the one the sessions ran,** named by the transcripts' plugin cache path (Phase 5,
   item 2), not the one installed today.
@@ -18,7 +18,7 @@ those findings and nothing else.
 ````markdown
 # Kit report: {window} ({N} sessions)
 
-## K-01 {the defect in one line}
+## KR-01 {the defect in one line}
 - **Owner:** kit | shared; **Plugin / skill:** {plugin} / {skill}
 - **Kit file:** {path inside the plugin}, heading '{heading}', build {build}
 - **Evidence:** {counts, sessions, and the check that produced them}
@@ -29,7 +29,7 @@ those findings and nothing else.
 
 ## Machine-readable
 ```json
-[{"id": "K-01", "owner": "kit", "plugin": "", "skill": "", "file": "", "heading": "", "build": "",
+[{"id": "KR-01", "owner": "kit", "plugin": "", "skill": "", "file": "", "heading": "", "build": "",
   "problem": "", "change": "", "measure": "", "priority": "", "learning": ""}]
 ```
 ````
