@@ -313,11 +313,11 @@ fields first.
 # <session-dir> is derived from the working directory, which must be the project root — omit it.
 # From anywhere else the run exits 1 and asks for it as the first argument.
 # `generatedFor.sessionDir` records which dir was used.
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
-Pure stdlib (no third-party deps). The project `.venv` python or system `python` both work;
-`uv run` is NOT required (and may trigger an environment sync/rebuild).
+Pure stdlib (no third-party deps), so `uv run --no-project` is all it needs: it does not sync or
+rebuild the project environment, which a bare `uv run` may.
 
 `--since`/`--until` filter on date **overlap** (a session straddling a boundary is included), not
 strict containment. With neither flag, ALL history is processed (the 14-day default is applied by
@@ -326,7 +326,7 @@ the calling skill, not the extractor).
 ### Session scoping (`--session`, `--sessions-from`, `--digest`) — consumed by `task-learnings`
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID|current> --digest --self-check
 ```
 
@@ -404,7 +404,7 @@ parameter, not a constant.
 #### Task mode (`--sessions-from`, or `--session` given twice or more)
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID> \
   --sessions-from <HAND-OFF> --digest --self-check
 ```

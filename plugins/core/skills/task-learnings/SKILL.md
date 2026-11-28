@@ -99,7 +99,7 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   python "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```

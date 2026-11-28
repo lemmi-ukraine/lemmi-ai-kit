@@ -291,11 +291,10 @@ lookbehind/lookahead dies where `LANG` is unset ("-P supports only unibyte and U
 
 ```bash
 # One project's layout, as in the table above: replace these paths from the project's AGENTS.md.
-F=$(git diff --name-only <base>...<layer>)
-MIGRATION=$(printf '%s\n' "$F" | grep -cE '^backend/app/storage/migrations/')
-BACKEND=$(printf   '%s\n' "$F" | grep -E '^backend/' | grep -vcE '^backend/app/storage/migrations/')
-DOCS=$(printf      '%s\n' "$F" | grep -cE '^(docs|tasks|\.specs|\.ai)/')
-TOOLING=$(printf   '%s\n' "$F" | grep -cE '^(\.claude|\.cursor|scripts|tests)/')
+echo "MIGRATION $(git diff --name-only <base>...<layer> | grep -cE '^backend/app/storage/migrations/')"
+echo "BACKEND   $(git diff --name-only <base>...<layer> | grep -E '^backend/' | grep -vcE '^backend/app/storage/migrations/')"
+echo "DOCS      $(git diff --name-only <base>...<layer> | grep -cE '^(docs|tasks|\.specs|\.ai)/')"
+echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\.cursor|scripts|tests)/')"
 # exactly one of these four may be non-zero, and it must be the class the layer was assigned
 ```
 

@@ -21,7 +21,7 @@ _SKILL = (
 _WHERE = "stacked-pr-planner SKILL.md"
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
-_COUNTER = re.compile(r"^([A-Z]{3,})=\$\(", re.MULTILINE)
+_COUNTER = re.compile(r'^echo "([A-Z]{3,}) ', re.MULTILINE)
 
 # The classes of the risk-class table as they stood before the change.
 _CLASSES: frozenset[str] = frozenset({"MIGRATION", "BACKEND", "TOOLING", "DOCS"})
@@ -89,7 +89,7 @@ def _classifier_block(section: str, where: str) -> list[str]:
     holding = [
         block
         for block in _fenced_blocks(section)
-        if any("MIGRATION=$(" in line for line in block)
+        if any(line.startswith('echo "MIGRATION ') for line in block)
     ]
     if len(holding) != 1:
         raise AssertionError(

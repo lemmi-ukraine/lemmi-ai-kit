@@ -11,9 +11,12 @@ own text.
 The rule, over every `.md` and `.txt` file under `plugins/`:
 
 - a fenced block in a shell language (sh, bash, shell, zsh, console, ps1, powershell, pwsh, cmd,
-  bat) or with no language must not OPEN with an assignment-led line. A comment line counts as the
-  opening line, so a block that starts with a comment is not flagged, and a leading `$ ` prompt is
-  dropped first;
+  bat) or with no language must not OPEN with an assignment-led line. The opening line is the
+  first line that is neither blank nor a comment, and a leading `$ ` prompt is dropped first. The
+  kit's hook reads the first word of the text, so it lets through an assignment that follows a
+  comment line (`gate_shell_prefix.py`, ALLOWED unread-leading-assignment). This scan is stricter
+  on purpose: run without its comment, or under a hook that reads past comments, such a block is
+  refused all the same;
 - an inline code span must not be assignment-led with a command after it. A span may wrap across
   lines but never across a blank line. The assignment is an optional `export`, `env` or similar
   word, then `NAME=value` words or a PowerShell `$env:NAME = value`; a command is a later word
@@ -22,18 +25,19 @@ The rule, over every `.md` and `.txt` file under `plugins/`:
 "Assignment-led" is not re-implemented here. It is the hook's own `judge`, asked for the family
 `ASSIGN`, so the rule and the guard cannot drift: the day the hook reads more or less, this test
 follows it. Not flagged by design, each pinned by a planted negative: a later assignment
-(`ls && FOO=bar cmd`, or any line after the first), `export NAME` with no value, a fenced block in
-another language, a bare inline `NAME=value` (notation), an inline span whose words are all
-`NAME=value` pairs (an output line), an inline span that only names the form (`env NAME=value`,
-`$env:NAME = value`), keyword arguments (`logger=logger, ...`: a first word that ends with a
-comma is call syntax), a continuation line, and `1A=b ls` (not an assignment in a POSIX shell). A
-`$env:` form is judged as PowerShell, so it is flagged in a PowerShell block and in a block with
-no language, and not in a block tagged for another shell.
+(`ls && FOO=bar cmd`, or any line after the opening one), `export NAME` with no value, a block of
+comments only, a fenced block in another language, a bare inline `NAME=value` (notation), an
+inline span whose words are all `NAME=value` pairs (an output line), an inline span that only
+names the form (`env NAME=value`, `$env:NAME = value`), keyword arguments (`logger=logger, ...`:
+a first word that ends with a comma is call syntax), a continuation line, and `1A=b ls` (not an
+assignment in a POSIX shell). A `$env:` form is judged as PowerShell, so it is flagged in a
+PowerShell block and in a block with no language, and not in a block tagged for another shell.
 
-THE ALLOWLIST. The lines that open with an assignment today are named in `_ALLOWED`, so this test
-starts green and fails on the next one. It is a list of debts, not of permissions: fixing a line
-deletes its entry in the same change, and `test_every_allowlisted_line_is_still_in_the_text` fails
-on an entry whose line is gone, so the list can only shrink or be argued for.
+THE ALLOWLIST. A line that opens with an assignment is named in `_ALLOWED` only while it waits to
+be fixed. It is a list of debts, not of permissions: fixing a line deletes its entry in the same
+change, and `test_every_allowlisted_line_is_still_in_the_text` fails on an entry whose line is
+gone, so the list can only shrink or be argued for. It is empty: every line it named was
+rewritten, so the next assignment-led line fails the test by name.
 
 THE SURFACE IS ASSERTED, NOT ASSUMED. `test_the_scan_surface_is_what_it_claims` states the scan in
 numbers it asserts: the files of both surfaces, that the two are disjoint, that a tree walk and
@@ -90,25 +94,10 @@ _POWERSHELL_OPERATOR = re.compile(r"^[-+*/%]?=$")
 # The decision, as the scan asks for it: (command, tool name) -> the hook's denial family, or None.
 Judge = Callable[[str, str], str | None]
 
-# The lines that open with an assignment today: (file, the opening line or span with its
-# whitespace folded) -> how many times. Each is a debt, not a permission; see the docstring.
-_ALLOWED: dict[tuple[str, str], int] = {
-    ("plugins/core/skills/kit-setup/SKILL.md", 'KIT_PROJECT_ROOT="$(pwd)"'): 1,
-    ("plugins/core/skills/vertical-slice/SKILL.md", "FEATURE=my_feature"): 1,
-    (
-        "plugins/orchestration/skills/initiative-cleanup/SKILL.md",
-        'S="${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py"',
-    ): 2,
-    (
-        "plugins/orchestration/skills/pr-comment-resolver/SKILL.md",
-        "OLD=$(git rev-parse HEAD)",
-    ): 1,
-    # an inline span that wraps across two lines, so a scan that reads one line at a time misses it
-    (
-        "plugins/orchestration/skills/pr-comment-resolver/SKILL.md",
-        "GH_TOKEN=" + chr(0x2026) + " gh api",
-    ): 1,
-}
+# The lines that open with an assignment and wait to be fixed: (file, the opening line or span
+# with its whitespace folded) -> how many times. Each is a debt, not a permission; see the
+# docstring. Empty: a line that opens with an assignment fails the test by name.
+_ALLOWED: dict[tuple[str, str], int] = {}
 
 
 # ------------------------------------------------------------------------------- the hook
@@ -144,7 +133,7 @@ def _hook_judge(command: str, tool: str) -> str | None:
 @dataclass(frozen=True)
 class _Block:
     tag: str  # lower-cased first word of the info string, "" when the fence has none
-    line: int  # 1-based line of the block's first non-blank line
+    line: int  # 1-based line of the block's first line that is neither blank nor a comment
     opening: str  # that line, stripped
 
 
@@ -177,7 +166,8 @@ def _command_of(text: str) -> str:
 
 def _split(text: str) -> tuple[list[_Block], list[str]]:
     """The fenced blocks of a markdown text, and its prose with every fenced line blanked (so the
-    line numbers of the prose stay true). A block left open at the end runs to the end."""
+    line numbers of the prose stay true). A block left open at the end runs to the end. A block's
+    opening line skips blank and comment lines, and a block of nothing else has none."""
     blocks: list[_Block] = []
     prose: list[str] = []
     opener: str | None = None
@@ -208,7 +198,7 @@ def _split(text: str) -> tuple[list[_Block], list[str]]:
             if opening is not None:
                 blocks.append(_Block(tag, *opening))
             opener = None
-        elif opening is None and line.strip():
+        elif opening is None and line.strip() and not line.strip().startswith("#"):
             opening = (number, line.strip())
     if opener is not None and opening is not None:
         blocks.append(_Block(tag, *opening))
@@ -475,6 +465,16 @@ _POSITIVES: list[tuple[str, str, int]] = [
     ("a fence inside a list item", "- step\n\n  ```sh\n  FOO=bar make\n  ```\n", 4),
     ("a fence of four backticks", "````sh\nFOO=bar make\n```\ntext\n````\n", 2),
     ("blank lines before the first line", "```sh\n\n\nFOO=bar make\n```\n", 4),
+    (
+        "a block that opens with a comment",
+        "```sh\n# set it first\nFOO=bar cmd\n```\n",
+        3,
+    ),
+    (
+        "comments and blank lines before the first command",
+        "```sh\n# one\n\n# two\nFOO=bar make\n```\n",
+        5,
+    ),
     ("a block that is never closed", "```sh\nFOO=bar make\n", 2),
     (
         "a block after an ordinary one",
@@ -542,7 +542,8 @@ _NEGATIVES: list[tuple[str, str]] = [
     ("a block with a language that is not a shell", "```text\nFOO=bar\n```\n"),
     ("a continuation line", "```sh\nuv run tool \\\n  KEY=value\n```\n"),
     ("a name that is not an assignment in a POSIX shell", "```sh\n1A=b ls\n```\n"),
-    ("a block that opens with a comment", "```sh\n# set it first\nFOO=bar cmd\n```\n"),
+    ("a comment above a command", "```sh\n# set it first\nmake test\n```\n"),
+    ("a block of comments only", "```sh\n# FOO=bar make\n# nothing runs here\n```\n"),
     (
         "a PowerShell form in a block tagged for another shell",
         "```sh\n$env:FOO = 'x'\n```\n",

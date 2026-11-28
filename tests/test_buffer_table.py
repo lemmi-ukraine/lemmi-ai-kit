@@ -1266,7 +1266,7 @@ def test_the_printed_commands_parse_and_never_name_the_buffer(
             f"a leading assignment: {command}"
         )
         assert command.startswith(
-            'python "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py"'
+            'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py"'
         )
         assert vars(parser.parse_args(_argv(command)))["project"] == "/project"
     assert (

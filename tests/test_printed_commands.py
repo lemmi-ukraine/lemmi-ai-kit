@@ -19,20 +19,35 @@ in any other pack, which locates core through its kit-setup skill. `KIT_PLUGIN_R
 only in a file that assigns it, which is kit-setup. The one other form is the checkout form of
 `new-pack`, printed in the pack template, which never installs.
 
+THE SCRIPT FORM, for a command that runs a skill's own script:
+
+    uv run --no-project python -B "<script path>" <args> ...
+
+with nothing before it and the path in double quotes. `--no-project` keeps uv off the consuming
+project's environment and `-B` keeps bytecode out of the plugin. It takes no `--directory`,
+because a script reads the working directory as the project root, and no `-P` or `-I`, which hide
+a script's own folder from a script that imports a sibling module. A call from one core skill to
+another's script goes through `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/scripts/`. A python call that
+runs no script (`python -c`, `python -m`, a bare `python`) is not read by this rule, and the hooks
+keep their own launcher form in `hooks.json`, which this scan does not read.
+
 THE SCAN. The surface is two lists that must not overlap: every shipped markdown file outside
 the assets tree, and every text file of the assets tree. A printed command is a fenced line or an
-inline code span that holds `-m lemmi_ai_kit` or the console script; a span that opens with a
-subcommand and has arguments is parsed too, which is how `list learnings` is caught though it
-names no module. Each is parsed with the kit's own parser, `_build_parser()`, and each printed
-`drain_audit.py` line with that script's own `build_parser()`. FILE is also checked before the
-options on the tokens, because Python 3.12 reads `lint handoffs --project DIR FILE` and 3.11
-refuses it, so a parse alone would pass on one and fail on the other.
+inline code span that holds `-m lemmi_ai_kit`, the console script or a python run of a script; a
+span that opens with a subcommand and has arguments is parsed too, which is how `list learnings`
+is caught though it names no module. Each is parsed with the kit's own parser, `_build_parser()`,
+and each printed `drain_audit.py` line with that script's own `build_parser()`. FILE is also
+checked before the options on the tokens, because Python 3.12 reads `lint handoffs --project DIR
+FILE` and 3.11 refuses it, so a parse alone would pass on one and fail on the other. Every python
+run of a script in an element is held to the script form, a run nested in a quoted argument
+(`--cmd '...'`) included, because the called script runs it.
 
 WHAT KEEPS IT HONEST. The surface is stated in numbers the test asserts and was cross-checked by
 two instruments (git's list against a walk of the tree). The printed commands are cross-checked
-the same way: a raw count of every mention of the module per file against the count the
-extractor found, so a mention outside any code span fails by name instead of being unseen. Each
-rule is fired at a planted positive before its silence on the real files is believed.
+the same way: a raw count of every mention of the module and of every python run of a script per
+file against the count the extractor found, so a mention outside any code span fails by name
+instead of being unseen. Each rule is fired at a planted positive before its silence on the real
+files is believed.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
 from a clone of this repository (some behind an environment prefix), not from an installed
@@ -254,6 +269,13 @@ _CANONICAL = re.compile(
 )
 _CHECKOUT = re.compile(r"^uv run python -B -m lemmi_ai_kit(?: |$)")
 _SHELL_CONTROL = re.compile(r"^(?:\||\|\||&&|;|&|\d?>.*)$")
+# A python run of a script: `python` or `python3`, its short flags, then a `$VAR` or a `.py` path,
+# quoted or not. `python -c`, `python -m`, `python -X utf8`, a bare `python` and `python *` run no
+# script and do not match, and neither does `python` inside a longer word or path.
+_PYTHON_RUN = re.compile(
+    r"""(?<![\w./-])python3?(?P<flags>(?:\s+-[A-Za-z]+)*)\s+["']?(?P<target>\$\{?\w+\}?[^\s"']*|[^\s"']*\.py\b)"""
+)
+_SCRIPT_FORM = "uv run --no-project "
 
 
 def _dummy(name: str) -> str:
@@ -564,6 +586,40 @@ def _drain_audit_problems(text: str) -> list[tuple[str, str]]:
     return []
 
 
+def _script_problems(text: str) -> list[tuple[str, str]]:
+    """Each python run of a script in `text`, held to THE SCRIPT FORM.
+
+    A run nested in a quoted argument (`--cmd 'python ...'`) is read as well: the called script
+    runs it, so it is a printed command all the same."""
+    problems: list[tuple[str, str]] = []
+    for run in _PYTHON_RUN.finditer(text):
+        if not text[: run.start()].endswith(_SCRIPT_FORM):
+            problems.append(
+                (
+                    "bare-script",
+                    "runs a script without `uv run --no-project` in front of `python -B`, the "
+                    "one form that runs a skill script where it is read",
+                )
+            )
+        elif run["flags"].split()[:1] != ["-B"]:
+            problems.append(
+                (
+                    "script-form",
+                    "runs a script under `uv run --no-project` without `-B` as the first flag; "
+                    "`-B` is what keeps bytecode out of the plugin",
+                )
+            )
+        if text[run.start("target") - 1] != '"':
+            problems.append(
+                (
+                    "unquoted-path",
+                    "does not put the script path in double quotes: unquoted, a path with a "
+                    "space splits into two words, and in single quotes a `${VAR}` is not expanded",
+                )
+            )
+    return problems
+
+
 def _element_problems(
     element: _Element, relative: str, assigned: frozenset[str]
 ) -> list[tuple[str, str]]:
@@ -587,6 +643,7 @@ def _element_problems(
             problems.append(("parse", f"the kit's parser refuses it: {error}"))
     if "drain_audit.py" in text:
         problems += _drain_audit_problems(text)
+    problems += _script_problems(text)
     return problems
 
 
@@ -621,16 +678,22 @@ def _is_module_command(element: _Element) -> bool:
 
 def _is_printed_command(element: _Element) -> bool:
     """Everything the rules read: a module or console-script command, a span that opens with a
-    subcommand and has arguments, and a `drain_audit.py` line that prints arguments."""
+    subcommand and has arguments, a `drain_audit.py` line that prints arguments, and a python
+    run of a script."""
     return (
         _is_module_command(element)
         or (not element.fenced and bool(_SUBCOMMAND_LED.match(element.text)))
         or _drain_audit_argv(element.text)[0] is not None
+        or bool(_PYTHON_RUN.search(element.text))
     )
 
 
 def _mentions(text: str) -> int:
-    return len(_MODULE.findall(text)) + len(_CONSOLE.findall(text))
+    return (
+        len(_MODULE.findall(text))
+        + len(_CONSOLE.findall(text))
+        + len(_PYTHON_RUN.findall(text))
+    )
 
 
 def _mention_gap(text: str) -> tuple[int, int]:
@@ -719,6 +782,11 @@ def test_the_scan_surface_is_what_it_claims() -> None:
     assert len(drain) > 3, (
         f"only {len(drain)} printed `drain_audit.py` lines were found, so the parse of "
         "that script's own parser would be close to vacuous"
+    )
+    scripts = sum(len(_PYTHON_RUN.findall(element.text)) for element in elements)
+    assert scripts > 40, (
+        f"only {scripts} printed python runs of a script were found, so the script form "
+        "would be checked on close to nothing"
     )
     for name in _PRINT_A_COMMAND:
         mine = [e for e in _printed_elements(_read(name)) if _is_module_command(e)]
@@ -846,6 +914,40 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
         _CORE,
         _fence("python scripts/extract_sessions.py \\  # path of the script", "  out/"),
     ),
+    (
+        "bare-script",
+        _CORE,
+        _fence('python -B "${CLAUDE_SKILL_DIR}/scripts/x.py" <target-branch>'),
+    ),
+    (
+        "bare-script",
+        _CORE,
+        'Run `python "${CLAUDE_SKILL_DIR}/scripts/x.py" --report <file>` now.\n',
+    ),
+    ("bare-script", _OTHER, _fence('python "$S" census --root .specs')),
+    (
+        "bare-script",
+        _CORE,
+        _fence('uv run python -B "${CLAUDE_SKILL_DIR}/scripts/x.py" <target-branch>'),
+    ),
+    (
+        "bare-script",
+        _CORE,
+        _fence(
+            'uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/demo/scripts/probe.py" \\',
+            "  --cmd 'python \"${CLAUDE_SKILL_DIR}/scripts/x.py\" --report {file}'",
+        ),
+    ),
+    (
+        "script-form",
+        _CORE,
+        _fence('uv run --no-project python "${CLAUDE_SKILL_DIR}/scripts/x.py" <file>'),
+    ),
+    (
+        "unquoted-path",
+        _CORE,
+        _fence("uv run --no-project python -B ${CLAUDE_SKILL_DIR}/scripts/x.py <file>"),
+    ),
 )
 
 _CLEAN: tuple[tuple[str, str], ...] = (
@@ -894,7 +996,8 @@ _CLEAN: tuple[tuple[str, str], ...] = (
     (_CORE, _fence(f'{_UV} lint all --project "<absolute project root>" | tail -3')),
     (
         _CORE,
-        'Run `python "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot>.md HEAD`.\n',
+        "Run `uv run --no-project python -B "
+        '"${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot>.md HEAD`.\n',
     ),
     (
         _CORE,
@@ -906,7 +1009,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
             f"{_UV} lint all \\",
             '  --project "<absolute project root>"',
             "# a comment line between commands is not a continuation",
-            "python scripts/x.py",
+            "git status",
         ),
     ),
     (
@@ -915,6 +1018,18 @@ _CLEAN: tuple[tuple[str, str], ...] = (
             f'{_UV} lint all --project "<absolute project root>" --since 2026-01-01'
         ),
     ),
+    (
+        "plugins/core/skills/flow-mapping/SKILL.md",
+        _fence(
+            'uv run --no-project python -B "$FLOW_SKILL/scripts/validate_flow_map.py" '
+            '--project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md'
+        ),
+    ),
+    (
+        "plugins/core/skills/post-task-review/references/claim-boundaries.md",
+        _fence('python -c "import <the app\'s entry module>"'),
+    ),
+    (_CORE, "Allow `Bash(python *)` in the project settings.\n"),
 )
 
 
@@ -940,6 +1055,9 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
         "checkout-form",
         "drain-audit",
         "broken-continuation",
+        "bare-script",
+        "script-form",
+        "unquoted-path",
     }, "a rule of the scan has no planted positive, or a planted positive names no rule"
 
 
@@ -967,6 +1085,8 @@ def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> No
         "A `python -m lemmi_ai_kit lint` span, then python -m lemmi_ai_kit lint bare.\n"
     )
     assert _mention_gap(both) == (2, 1)
+    script = 'Then run python -B "${CLAUDE_SKILL_DIR}/scripts/x.py" and read it.\n'
+    assert _mention_gap(script) == (1, 0), "a script run in plain prose is a gap too"
 
 
 def test_the_extractor_reads_spans_that_wrap_and_fences_that_continue() -> None:

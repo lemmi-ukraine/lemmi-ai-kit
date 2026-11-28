@@ -5,7 +5,7 @@
 in `SKILL.md` and all three were violated by the session that had just read them.
 
 ```
-python ${CLAUDE_SKILL_DIR}/scripts/check_report.py \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" \
   --report .ai/retrospectives/{date}-retrospective.md [--check sections|workers|durability|all]
 ```
 
@@ -77,10 +77,10 @@ with empty stdout, which a caller reads as "no findings". Re-probe after any cha
 `REQUIRED_SECTIONS`:
 
 ```
-python ${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py \
-  --cmd 'python ${CLAUDE_SKILL_DIR}/scripts/check_report.py --check sections --report {file}' \
-  --positive ${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md \
-  --negative ${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md
+uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
+  --cmd 'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
+  --positive "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md" \
+  --negative "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md"
 ```
 
 Recorded verdict: `probe_checker: positive=4 negative=0 verdict=CAN-SEE`.

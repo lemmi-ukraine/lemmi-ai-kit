@@ -43,7 +43,7 @@ where work disappears.
 cheap — it costs one command and it is the only thing standing between a bad switch and lost work.**
 
 ```bash
-python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" <target-branch>
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" <target-branch>
 ```
 
 It writes a new folder under the git directory and prints its path as the last line; a non-zero

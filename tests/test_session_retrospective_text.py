@@ -77,7 +77,7 @@ def test_the_schema_invocation_prints_the_command_in_the_skill_dir_form() -> Non
     assert commands, "the Invocation section prints no extractor command"
     first = commands[0].text
     assert first.startswith(
-        'python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py"'
+        'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py"'
     ), first
 
 
@@ -166,11 +166,13 @@ def _run_printed(
     command: str, fake: _Fake, cwd: Path, first_argument: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     words = shlex.split(_instantiate(command, fake))
-    assert words[0] == "python" and words[1].endswith("extract_sessions.py"), words[:2]
-    argv = [sys.executable, "-B", words[1]]
+    named = [i for i, word in enumerate(words) if word.endswith("extract_sessions.py")]
+    assert len(named) == 1, words
+    # This interpreter stands in for the launcher words in front of the script.
+    argv = [sys.executable, "-B", words[named[0]]]
     if first_argument is not None:
         argv.append(str(first_argument))
-    argv += words[2:]
+    argv += words[named[0] + 1 :]
     return subprocess.run(
         argv,
         cwd=cwd,

@@ -91,9 +91,11 @@ def test_the_command_names_the_script_and_exactly_its_flags() -> None:
     )
     assert done.returncode == 0, done.stderr
     offered = set(_FLAG.findall(done.stdout)) - {"--help"}
-    used = set(_FLAG.findall(command))
+    # The script's flags are the words after its name; a flag in front of it is the launcher's.
+    arguments = command.partition("landing_gate.py")[2]
+    used = set(_FLAG.findall(arguments))
     assert len(offered) == 6 and used == offered, (sorted(used), sorted(offered))
-    planted = command.replace("--paths", "--paths <paths file> --message", 1)
+    planted = arguments.replace("--paths", "--paths <paths file> --message", 1)
     assert set(_FLAG.findall(planted)) - offered == {"--message"}
 
 

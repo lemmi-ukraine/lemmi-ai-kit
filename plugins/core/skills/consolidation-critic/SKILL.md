@@ -66,11 +66,11 @@ restore-point commit, and a base ref, which is mandatory (no ref exits 2):
 
 ```bash
 # Promotions still UNCOMMITTED: HEAD is the pre-promotion state.
-python "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <pre-drain-snapshot>.md HEAD
 
 # Promotions ALREADY COMMITTED: the commit before the promotion commit, never HEAD.
-python "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <pre-drain-snapshot>.md <promo-commit>~1
 ```
 

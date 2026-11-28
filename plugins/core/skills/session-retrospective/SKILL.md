@@ -73,7 +73,7 @@ Run the behavioral extractor. It emits an aggregate JSON **and** per-session rea
 all redacted, into a gitignored temp dir.
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
 
@@ -86,9 +86,9 @@ python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.
 - `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`.
-- The extractor is pure stdlib. Use the project `.venv` python or system `python`; do NOT use
-  `uv run` (it may trigger an environment sync that rebuilds project deps this stdlib script
-  doesn't need). On Windows the venv python is `.venv/Scripts/python.exe`.
+- The extractor is pure stdlib. Run it as printed: `uv run --no-project` does not sync the
+  project environment, which a bare `uv run` may do (rebuilding project deps this stdlib script
+  doesn't need).
 - **Porting this script elsewhere** — it pins Python **3.11+**, redacts SECRET shapes only (no
   email/PII patterns), and reads the working directory as the project root (the kit's `lint`
   command looks for `.ai` + `.git` instead): [references/extractor-output-schema.md](references/extractor-output-schema.md) § Porting.
@@ -267,7 +267,7 @@ default, config, or rule the agent should know without asking.
 #### 4e. Uncaptured Feedback (corrections / preferences / redirections)
 From deep-dive "corrections" + a **REQUIRED full-corpus sweep of user messages across ALL emitted
 transcripts** — not only the deep-dived ones. Run
-`python "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" <output-dir>`
+`uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" <output-dir>`
 (defaults to `.ai/tmp/retro`; writes `user_corrections_sweep.txt`; the marker regex and
 machinery-block skip-list live in the script), then classify the hits BY HAND with this section's
 false-positive filters. **The deep-dives do not substitute for this sweep**:
@@ -370,7 +370,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    it. Otherwise say "now covered" or "untested on that build", not "the rule failed"; quote both.
 
 3. **Dispatched == returned.** Reconcile every fan-out worker BEFORE writing; one returning after the report is written is dropped in silence. State `dispatched N == returned M + dropped K`.
-4. **The report-completeness gate, mechanical, last thing before presenting.** Run `python "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them):
+4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them):
    0 = complete, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
 
 ### Phase 6 — Generate Report
@@ -412,7 +412,7 @@ either: chat is not a reconciliation source.
 - **Privacy:** the report contains ONLY synthesized findings + redacted snippets. NEVER
   paste raw transcript dumps or `transcriptPath` values. Before saving, gate the draft with the
   extractor's leak scanner (same code path as the artifact `--self-check`):
-  `python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
   means a secret shape leaked; redact and re-run until it passes.
 - Be conservative — 5 high-confidence findings beat 20 speculative ones. 1 occurrence is not a
   pattern.
