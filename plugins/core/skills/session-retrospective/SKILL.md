@@ -285,9 +285,9 @@ Calibration: a ~2-week / ~15-session period typically yields ~3–5 strong corre
 preferences. Significantly more → re-check for false positives.
 
 #### 4f. Skill Effectiveness & Convention Coverage
-- Which skills were invoked (`stats.skillsUsed` — since v4 this includes `/slash` runs, whoever typed
-  them, previously invisible; `stats.skillInvocationModes` breaks down user, model and harness per skill),
-  how often; which exist but went unused; tasks done manually that a skill could have handled.
+- Which skills were invoked (`stats.skillsUsed`, `/slash` runs included whoever typed them; per skill,
+  `stats.skillInvocationModes` splits user, model and harness and `stats.subAgentSkillInvocations`
+  counts sub-agent loads), how often; which exist but went unused; work done by hand that a skill covers.
   Cross-check user-mode names against `ls .claude/skills/` — they may include built-in commands.
 - **Diagnose every zero-invocation skill — do not just list it.** For each skill that exists,
   never fired in the window, AND whose job the window contains evidence of being done by hand,

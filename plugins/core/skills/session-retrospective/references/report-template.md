@@ -113,9 +113,10 @@ Volume: {stats.subAgent.files} agents, {bytes}, {msgs} msgs.}
 {Findings from the bounded deep-dive of emitted `sessions/sub/<id>/*.md`: errors hit, any
 WRONG/FABRICATED result returned to the orchestrator, internal thrash — each with the sub-agent
 transcript as evidence. State how many were scanned via taxonomy only (beyond the ≤6 cap). A
-sub-agent digest cannot show a structured returned result: a tool call's return is cut to `ok` or
-an error line and a plain-text final report to `PER_MESSAGE_TEXT_CAP` characters, so when a finding
-turns on what a helper handed back, say the digest could not show it rather than judging it.}
+sub-agent digest shows what a helper handed back (a hand-back or structured-output call's input up to
+`RETURN_PREVIEW_CAP` characters, a plain-text final report up to `PER_MESSAGE_TEXT_CAP`) and cuts every
+other tool call's return to `ok` or an error line, so when a finding turns on text past those cuts,
+say the digest could not show it rather than judging it.}
 
 ## Absence Sweep (Phase 4i)
 
@@ -167,7 +168,10 @@ that rule had them in `test-failure` or `runtime-exit`, so its counts move again
 
 {Since v5, results the harness or a hook refused or stopped count as `environment`, and `user` in
 `stats.skillInvocationModes` no longer counts harness-typed commands; a report that compares with a
-window built by the v4 extractor says so, because that window's counts move against this one.}
+window built by the v4 extractor says so, because that window's counts move against this one.
+Since v6 the kit gate's move text behind the hook-error prefix counts as `environment`, not
+`runtime-exit`, and sub-agent hook denials have a count of their own; a report that compares with a
+window built by v5 says so.}
 
 ## Recommendations
 

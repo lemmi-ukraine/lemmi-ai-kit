@@ -53,7 +53,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -61,6 +61,12 @@ SCHEMA_VERSION = 5
 # v5 renames and removes no key, but it MOVES counts: the `environment` category takes the results
 # the harness or a hook refused or stopped out of the behavioural categories (see
 # environment_shape), and a slash command the harness typed counts under `harness`, not `user`.
+# v6 renames and removes no key. It adds the helpers' hook denials, counted beside their categories
+# as the main thread's are (sessions[].subAgents.hookDenials, subAgentErrorTaxonomy.hookDenials),
+# and it MOVES one count: the kit gate's move text behind the harness's hook-error prefix is
+# `environment` (cd-denial), no longer `runtime-exit`. It also adds the Skill tool's loads inside
+# sub-agent transcripts (sessions[].subAgents.skillInvocations, stats.subAgentSkillInvocations);
+# skillsUsed, skillInvocationModes and skillsBlocked stay main-thread.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -97,6 +103,15 @@ SCHEMA_KEYS = {
     ],
 }
 
+# A class added here, or a shape that moves results from one class to another, is additive in
+# classify_error and nowhere else: every count summed over the classes, and every "has errors" or
+# rank taken from that sum, changes meaning with it. Before it lands, decide for each consumer
+# whether the moved results belong there: agentsWithErrors, the emission order and
+# errorAgentsNotEmitted (walk_subagents), errorCount and the rank (select_subagent_deep_dive), the
+# digest gate (_qualifying), and _errors_outside_environment, which keeps `environment` out of the
+# emission order and the rank. Then plant more of the moved results than a cap holds beside one
+# old-class result and check that the old one still shows. A measure that must move none of these
+# is counted beside the classes instead, as userRejected and hookDenials are.
 ERROR_CATEGORIES = [
     "path-not-found",
     "edit-stale-read",
@@ -179,6 +194,11 @@ SYSTEM_PREFIXES = (
 )
 
 PER_MESSAGE_TEXT_CAP = 2000
+# The characters a digest shows of what a helper handed back, on the line of the call that handed
+# it back: a hand-back's message, or each top-level key of a structured-output call with the start
+# of its value. More than the 100 any other call's summary gets, because a helper's return is the
+# evidence a retrospective audits. A starting value, not calibrated.
+RETURN_PREVIEW_CAP = 600
 TRANSCRIPT_BYTE_CAP = 120 * 1024
 # Opens the section of operator turns a session digest keeps after the byte cap (outside it). It
 # starts with a rule on purpose: sweep_user_corrections.py ends a USER block at a line that begins
@@ -607,10 +627,11 @@ DOTNET_BUILD_SIGNATURES = (
 # The `environment` category: a call the harness or a hook refused or stopped, which is no measure
 # of the agent: give the rule a home, not an agent-quality count. Three shapes, each named by text
 # the harness or the kit's own hook writes, and only where that text OPENS an error record (after
-# leading whitespace and the harness's own <tool_use_error> tag): the same words quoted inside a
-# failed command, a log or a workflow's failure list keep their ordinary class, and a result that
-# is not an error is data. Nothing else moves: a failed shell call opens with "Exit code N"
-# whoever failed, so that opening names no shape. Measured on one transcript store (2026-11-09):
+# leading whitespace and the harness's own <tool_use_error> tag, and for cd-denial also right after
+# the harness's hook-error prefix): the same words quoted inside a failed command, a log or a
+# workflow's failure list keep their ordinary class, and a result that is not an error is data.
+# Nothing else moves: a failed shell call opens with "Exit code N" whoever failed, so that opening
+# names no shape. Measured on one transcript store (2026-11-09):
 #   * sleep-denial: the harness refuses a long sleep put in front of a command, "Blocked: sleep N
 #     followed by: <command>" for Bash and "Blocked: Start-Sleep N followed by: ..." for
 #     PowerShell, in the tag, and a long sleep with nothing after it, "Blocked: standalone sleep
@@ -623,7 +644,11 @@ DOTNET_BUILD_SIGNATURES = (
 #     and it is the shape too when it opens an error tool result.
 #   * cd-denial: the kit shell-prefix gate (hooks/gate_shell_prefix.py) denies a move by returning
 #     its MOVE text as the whole reason. CD_DENIAL_ANCHOR is that text's opening, and a test loads
-#     the hook by path and holds the two equal. Another hook's wording is not encoded here.
+#     the hook by path and holds the two equal. It is read at the opening and right after the
+#     harness's hook-error prefix (HOOK_DENIAL_RE): the gate denies by JSON, and a JSON denial has
+#     come back in both forms, bare in the store measured here and behind the prefix in every
+#     denial of a consumer project's store (2026-11). Another hook's wording is not encoded here,
+#     and the other two shapes are not read behind the prefix.
 ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", "cd-denial")
 TOOL_USE_ERROR_TAG = "<tool_use_error>"
 SLEEP_DENIAL_RE = re.compile(
@@ -646,7 +671,8 @@ def _opening(text):
 
 def environment_shape(origin, is_error, text):
     """The environment shape of one tool result ('sleep-denial', 'usage-limit', 'cd-denial'),
-    or None. Only an error result has one; the sleep and cd shapes only from a shell tool."""
+    or None. Only an error result has one; the sleep and cd shapes only from a shell tool, and
+    the cd shape at the opening or right after the harness's hook-error prefix."""
     if not is_error:
         return None
     head = _opening(text)
@@ -655,7 +681,8 @@ def environment_shape(origin, is_error, text):
     if origin in SHELL_TOOLS:
         if SLEEP_DENIAL_RE.match(head):
             return "sleep-denial"
-        if head.startswith(CD_DENIAL_ANCHOR):
+        hook = HOOK_DENIAL_RE.match(head)
+        if head[hook.end() if hook else 0 :].startswith(CD_DENIAL_ANCHOR):
             return "cd-denial"
     return None
 
@@ -734,10 +761,12 @@ def classify_error(origin, is_error, text):
 # prefix, "PreToolUse:<Tool> hook error: ", and then whatever the hook wrote. It is anchored at
 # the start and counted only on an error result: shell output, a log line or a quoted message
 # carries the same words mid-text, and a hook that never answered says "did not respond" instead.
-# The count sits BESIDE the error categories (the result keeps its category). A hook that denies by
-# JSON returns only its own reason, with no prefix, and nothing else in the record names a hook:
-# the harness's denial stamp is shared with don't-ask mode, built-in safety checks and protected
-# paths, so that form is deliberately not counted. extractor-output-schema.md says so too.
+# The count sits BESIDE the error categories (the result keeps its category), in the main walk and
+# in each helper's. A hook that denies by JSON has come back in two forms: behind this prefix
+# (every denial in a consumer project's store, 2026-11, whose hooks deny by JSON), which is
+# counted, and as its own reason alone, where nothing else in the record names a hook: the
+# harness's denial stamp is shared with don't-ask mode, built-in safety checks and protected paths,
+# so that bare form is deliberately not counted. extractor-output-schema.md says so too.
 # (Two literals, so that no colon sits right before a backslash: the asset hygiene scan reads
 # letter-colon-backslash-letter as a drive path.)
 HOOK_DENIAL_RE = re.compile("PreToolUse:" r"\S+ hook error: ")
@@ -748,10 +777,34 @@ def is_hook_denial(is_error, text):
     return bool(is_error) and HOOK_DENIAL_RE.match(text.lstrip()) is not None
 
 
+def _structured_output_summary(inp):
+    """A structured-output call's input: each top-level key with the start of its value, in the
+    input's order, RETURN_PREVIEW_CAP characters in all. The values share what the keys leave: one
+    shorter than its share is shown whole and passes the rest on, so every key shows however long
+    a value before it is. Each value is put on one line and redacted before it is cut, so a cut
+    never leaves part of a secret that the redaction would have masked whole."""
+    values = {
+        str(key): redact(
+            _LINE_BREAK_RE.sub(
+                " ", v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+            )
+        )
+        for key, v in inp.items()
+    }
+    left = RETURN_PREVIEW_CAP + len("; ") - sum(len(f"{key}: ; ") for key in values)
+    starts = {}
+    for n, key in enumerate(sorted(values, key=lambda k: len(values[k]))):
+        starts[key] = values[key][: max(0, left // (len(values) - n))]
+        left -= len(starts[key])
+    return "; ".join(f"{key}: {starts[key]}" for key in values)
+
+
 def tool_input_summary(name, inp):
-    """One-line, redacted summary of a tool_use input for the readable transcript."""
+    """One-line, redacted summary of a tool_use input for the readable transcript: 100
+    characters, and RETURN_PREVIEW_CAP for what a helper hands back."""
     if not isinstance(inp, dict):
         return ""
+    cap = 100
     if name in {"Read", "Edit", "Write", "NotebookEdit"}:
         s = inp.get("file_path", "")
     elif name in SHELL_TOOLS:
@@ -764,9 +817,13 @@ def tool_input_summary(name, inp):
         s = inp.get("description", "")
     elif name == "TodoWrite":
         s = f"{len(inp.get('todos', []))} todos"
+    elif name == "SubagentHandback":
+        s, cap = inp.get("message", ""), RETURN_PREVIEW_CAP
+    elif name == "StructuredOutput":
+        s, cap = _structured_output_summary(inp), RETURN_PREVIEW_CAP
     else:
         s = inp.get("description") or inp.get("prompt") or inp.get("query") or ""
-    return redact(_LINE_BREAK_RE.sub(" ", str(s)))[:100]
+    return redact(_LINE_BREAK_RE.sub(" ", str(s)))[:cap]
 
 
 # --- per-session processing ------------------------------------------------------------------
@@ -854,6 +911,8 @@ def process_session(jsonl_path, sessions_dir, replays=None):
             "highSignal": [],
             "environmentShapes": {},  # v5: environment shape -> count, over the helpers
             "workflowAgents": 0,  # v5: of `count`, the helpers a Workflow run started
+            "hookDenials": 0,  # v6: every hook-blocked helper result, beside errorsByCategory
+            "skillInvocations": [],  # v6: the helpers' Skill-tool loads, the main list's shape
         },
         "transcriptPath": None,
         "backtrackingMarkers": 0,
@@ -1120,7 +1179,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     return sess, local_errors, user_rejected, hook_denials
 
 
-def render_subagent(jf, left_out=None, shapes=None):
+def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
     Mirrors process_session's message walk but lighter: no behavior metrics, just the readable
@@ -1128,9 +1187,14 @@ def render_subagent(jf, left_out=None, shapes=None):
     stop counted as `environment` as the main walk counts it). `samples` is a list of (category,
     redacted_sample) tuples. Errors inside sub-agents were previously invisible.
     `left_out` is the list iter_jsonl appends the uuid of each repeated event to. `shapes`, when
-    given, is a dict that receives {environment shape: count} for this transcript.
+    given, is a dict that receives {environment shape: count} for this transcript. `hooks`, when
+    given, is a dict that receives {"hookDenials": count}, counted as the main walk counts the
+    session's (is_hook_denial), beside the categories: a denial keeps its category in `errs`.
+    `skills`, when given, is a list that receives one {"skill", "blocked"} per Skill-tool load,
+    as the main walk fills the session's skillInvocations.
     """
     id_to_tool = {}
+    skill_ids = {}  # tool_use_id -> skill name
     lines = []
     nbytes = 0
     truncated = False
@@ -1185,7 +1249,10 @@ def render_subagent(jf, left_out=None, shapes=None):
                     tid = b.get("id")
                     if tid and name:
                         id_to_tool[tid] = name
-                    emit(f"  [{name}] {tool_input_summary(name, b.get('input') or {})}")
+                    inp = b.get("input") or {}
+                    if name == "Skill" and tid and isinstance(inp, dict):
+                        skill_ids[tid] = inp.get("skill", "?")
+                    emit(f"  [{name}] {tool_input_summary(name, inp)}")
         elif otype == "user":
             blocks = (
                 content
@@ -1208,6 +1275,8 @@ def render_subagent(jf, left_out=None, shapes=None):
                     origin = id_to_tool.get(b.get("tool_use_id"), "<unknown>")
                     is_err = b.get("is_error") is True
                     txt = result_text(b.get("content"))
+                    if hooks is not None and is_hook_denial(is_err, txt):
+                        _count_shape(hooks, "hookDenials")
                     cat = classify_error(origin, is_err, txt)
                     if cat and cat != "user-rejected":
                         errs[cat] += 1
@@ -1215,6 +1284,10 @@ def render_subagent(jf, left_out=None, shapes=None):
                             _count_shape(shapes, environment_shape(origin, is_err, txt))
                         if len(samples) < SAMPLES_PER_CATEGORY * 2:
                             samples.append((cat, f"{origin}: {redact(txt)[:140]}"))
+                    if skills is not None and b.get("tool_use_id") in skill_ids:
+                        skills.append(
+                            {"skill": skill_ids[b["tool_use_id"]], "blocked": is_err}
+                        )
                     status = "ok" if not cat else f"ERROR({cat}): {redact(txt)[:120]}"
                     emit(f"    -> {status}")
     return "\n".join(lines), msgs, dict(errs), samples
@@ -1234,6 +1307,9 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
     sid8 = sess["sessionId"][:8]
     parsed = []
     shapes = {}  # environment shape -> count, over every helper of the session
+    hooks = {}  # {"hookDenials": count}, over every helper of the session
+    # the session's list of the helpers' Skill-tool loads, filled by every helper in turn
+    skills = sess["subAgents"]["skillInvocations"]
     for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
         sess["subAgents"]["count"] += 1
         if jf.relative_to(sub_root).parts[0] == SUBAGENT_WORKFLOWS_DIR:
@@ -1249,7 +1325,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
                 m = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
                 atype = m.get("agentType")
                 goal = m.get("description")
-        text, msgs, errs, samples = render_subagent(jf, left_out, shapes)
+        text, msgs, errs, samples = render_subagent(jf, left_out, shapes, hooks, skills)
         sess["subAgents"]["msgs"] += msgs
         if len(sess["subAgents"]["agents"]) < 30:
             sess["subAgents"]["agents"].append(
@@ -1284,6 +1360,9 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
     sess["subAgents"]["agentsWithErrors"] = agents_with_errors
     sess["subAgents"]["errorSamples"] = dict(sample_by_cat)
     sess["subAgents"]["environmentShapes"] = _shapes_in_order(shapes)
+    # Beside the categories, never in `errs`: a key there would make a helper error-bearing and
+    # move agentsWithErrors, the emission order, errorAgentsNotEmitted and errorCount.
+    sess["subAgents"]["hookDenials"] = hooks.get("hookDenials", 0)
 
     # select high-signal transcripts to emit: every error-bearing agent + the top-N by bytes,
     # de-duplicated and capped (bounded so a huge fan-out can't explode the output). An agent
@@ -2575,13 +2654,19 @@ def main():
 
     # cross-session sub-agent error taxonomy (rolled up from each session's walk_subagents pass)
     sub_tax = {c: {"count": 0, "sessions": [], "samples": []} for c in ERROR_CATEGORIES}
-    sub_totals = {"totalAgents": 0, "agentsWithErrors": 0, "transcriptsEmitted": 0}
+    sub_totals = {
+        "totalAgents": 0,
+        "agentsWithErrors": 0,
+        "transcriptsEmitted": 0,
+        "hookDenials": 0,  # v6
+    }
     sub_env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     for s in sessions:
         sa = s["subAgents"]
         sub_totals["totalAgents"] += sa.get("count", 0)
         sub_totals["agentsWithErrors"] += sa.get("agentsWithErrors", 0)
         sub_totals["transcriptsEmitted"] += sa.get("transcriptsEmitted", 0)
+        sub_totals["hookDenials"] += sa.get("hookDenials", 0)
         for shape, n in sa.get("environmentShapes", {}).items():
             sub_env_shapes[shape] += n
         for c, n in sa.get("errorsByCategory", {}).items():
@@ -2625,6 +2710,8 @@ def main():
                 if si["blocked"]
             }
         ),
+        # v6: the Skill tool inside sub-agent transcripts; the three keys above stay main-thread
+        "subAgentSkillInvocations": _subagent_skill_invocations(sessions),
         "allToolsUsed": _merge_tools(sessions),
     }
 
@@ -2679,7 +2766,8 @@ def main():
         f"Sub-agents: {sub_totals['totalAgents']} agents, "
         f"{sub_totals['agentsWithErrors']} with errors, "
         f"{sub_totals['transcriptsEmitted']} transcripts emitted"
-        + (f" | {sub_cat}" if sub_cat else ""),
+        + (f" | {sub_cat}" if sub_cat else "")
+        + f" | hook-denials={sub_totals['hookDenials']}",
         file=sys.stderr,
     )
     # Never silent: the counts above read each replayed event once, so a run over a replayed
@@ -2765,6 +2853,18 @@ def _invocation_modes(sessions):
         for sc in s["slashCommands"]:
             modes[sc["command"]]["user" if sc["by"] == "operator" else "harness"] += 1
     return {k: dict(v) for k, v in sorted(modes.items())}
+
+
+def _subagent_skill_invocations(sessions):
+    """Per skill, the Skill-tool loads inside sub-agent transcripts (v6): `invoked` counts every
+    load and `blocked` the ones whose result was an error."""
+    counts = defaultdict(lambda: {"invoked": 0, "blocked": 0})
+    for s in sessions:
+        for si in s["subAgents"].get("skillInvocations", []):
+            counts[si["skill"]]["invoked"] += 1
+            if si["blocked"]:
+                counts[si["skill"]]["blocked"] += 1
+    return {k: dict(v) for k, v in sorted(counts.items())}
 
 
 def _validate_schema(out):
