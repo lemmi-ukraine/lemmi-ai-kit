@@ -5,11 +5,22 @@ the plugin cache. This module places only the files a project owns and edits:
 
 - **managed** — owned by the kit and safe to update on upgrade. Overwritten only
   with `force`. Defined by rule rather than by a path list: everything placed under
-  `.ai/` that is not one of the stateful logs below. Today that is `.ai/templates/`,
+  `.ai/` that is neither one of the stateful logs below nor the one adaptable file
+  named after them. Today that is the spec templates in `.ai/templates/`,
   `.ai/git-stacked-pr-workflow.md` **and** the self-ignoring `.gitignore` in each
   local-only folder (`_LOCAL_ONLY_FOLDERS`) — which is why naming the templates
   directory alone was wrong, and why a downstream document repeated it as
   "`--force` refreshes the templates only".
+- **adaptable** — the hand-off template, `.ai/templates/handoff.md`
+  (`_ADAPTABLE_FILES`). The kit supplies a copy and a project writes its hand-offs
+  from its own, and which hand-off contract version that copy pins is the project's
+  choice, so a copy that differs from the kit's may differ on purpose, even by being
+  an older kit version. Written when absent. With `force` an edited copy is kept byte
+  for byte and the kit's current copy is written beside it as `<name>.kit-new`
+  (replacing an earlier one); `reseed`, the destructive flag, overwrites it; with
+  neither it is skipped. A copy that equals the kit's once CRLF is read as LF is
+  unchanged in every mode. No attempt is made to recognise an unedited old kit
+  version, because an old version can be the project's choice.
 - **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`
   and the stateful `.ai/*.md` logs (learnings, changelog, hypotheses). Never
   touched on re-scaffold unless `reseed` is passed explicitly.
@@ -36,17 +47,27 @@ Action = Literal[
     "overwritten",
     "unchanged",
     "skipped-exists",
+    "kept-kit-new",
     "seeded",
     "skipped-seed",
 ]
 
-Kind = Literal["managed", "seed"]
+Kind = Literal["managed", "adaptable", "seed"]
 
 _SEED_STATE_FILES: tuple[str, ...] = (
     "learnings.md",
     "ai-changelog.md",
     "improvement-hypotheses.md",
 )
+
+# Relative to `assets/ai/`, like `_SEED_STATE_FILES`. The kind is described in the
+# module docstring: a file a project may keep edited, or pinned to an older kit
+# version on purpose.
+_ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
+
+# The kit's current copy of an edited adaptable file is written beside it under this
+# suffix, so the project can compare the two and merge or replace.
+KIT_NEW_SUFFIX = ".kit-new"
 
 # The local-only folders the skills call gitignored. Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
@@ -79,6 +100,7 @@ class PlannedFile:
 class FileResult:
     relative: str
     action: Action
+    kind: Kind
 
 
 @dataclass
@@ -88,8 +110,12 @@ class Report:
     def count(self, *actions: Action) -> int:
         return sum(1 for r in self.results if r.action in actions)
 
-    def by_action(self, action: Action) -> list[str]:
-        return [r.relative for r in self.results if r.action == action]
+    def by_action(self, action: Action, kind: Kind | None = None) -> list[str]:
+        return [
+            r.relative
+            for r in self.results
+            if r.action == action and (kind is None or r.kind == kind)
+        ]
 
 
 def _repo_url() -> str | None:
@@ -151,6 +177,19 @@ def _walk_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*") if p.is_file())
 
 
+def kit_new_relative(relative: str) -> str:
+    """Where the kit's current copy of an edited adaptable file is written beside it."""
+    return f"{relative}{KIT_NEW_SUFFIX}"
+
+
+def _kind_inside_ai(rel_inside: str) -> Kind:
+    if rel_inside in _SEED_STATE_FILES:
+        return "seed"
+    if rel_inside in _ADAPTABLE_FILES:
+        return "adaptable"
+    return "managed"
+
+
 def plan(manifest: Manifest) -> list[PlannedFile]:
     """Compute every project-owned file a scaffold would place."""
     root = assets_root()
@@ -159,7 +198,7 @@ def plan(manifest: Manifest) -> list[PlannedFile]:
     ai_root = root / "ai"
     for path in _walk_files(ai_root):
         rel_inside = path.relative_to(ai_root).as_posix()
-        kind: Kind = "seed" if rel_inside in _SEED_STATE_FILES else "managed"
+        kind = _kind_inside_ai(rel_inside)
         planned.append(PlannedFile(f".ai/{rel_inside}", path.read_bytes(), kind))
 
     for folder in _LOCAL_ONLY_FOLDERS:
@@ -176,15 +215,45 @@ def plan(manifest: Manifest) -> list[PlannedFile]:
     return planned
 
 
+def _same_once_lf(existing: bytes, kit: bytes) -> bool:
+    """Equal once CRLF is read as LF: a checkout that converts line endings is no edit."""
+    return existing.replace(b"\r\n", b"\n") == kit.replace(b"\r\n", b"\n")
+
+
+def _decide_adaptable(
+    existing: bytes, item: PlannedFile, *, force: bool, reseed: bool
+) -> Action:
+    if _same_once_lf(existing, item.content):
+        return "unchanged"
+    if reseed:
+        return "overwritten"
+    return "kept-kit-new" if force else "skipped-exists"
+
+
 def _decide(target: Path, item: PlannedFile, *, force: bool, reseed: bool) -> Action:
     dest = target / item.relative
     if not dest.exists():
         return "seeded" if item.kind == "seed" else "written"
-    if dest.read_bytes() == item.content:
+    existing = dest.read_bytes()
+    if existing == item.content:
         return "unchanged"
     if item.kind == "seed":
         return "seeded" if reseed else "skipped-seed"
+    if item.kind == "adaptable":
+        return _decide_adaptable(existing, item, force=force, reseed=reseed)
     return "overwritten" if force else "skipped-exists"
+
+
+def _write(target: Path, item: PlannedFile, action: Action) -> None:
+    """Carry out what `_decide` chose. A kept project file is never touched."""
+    if action in ("written", "overwritten", "seeded"):
+        dest = target / item.relative
+    elif action == "kept-kit-new":
+        dest = target / kit_new_relative(item.relative)
+    else:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(item.content)
 
 
 def scaffold(
@@ -199,9 +268,7 @@ def scaffold(
     report = Report()
     for item in plan(manifest):
         action = _decide(target, item, force=force, reseed=reseed)
-        if action in ("written", "overwritten", "seeded") and not dry_run:
-            dest = target / item.relative
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(item.content)
-        report.results.append(FileResult(item.relative, action))
+        if not dry_run:
+            _write(target, item, action)
+        report.results.append(FileResult(item.relative, action, item.kind))
     return report

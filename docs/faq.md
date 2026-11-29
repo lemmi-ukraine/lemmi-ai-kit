@@ -162,7 +162,9 @@ Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` in
 and logs, are yours and are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first. There is no separate release
+overwrites it, and `--dry-run` shows the plan first. The one exception is the
+hand-off template: once you edit it, it is yours, so `--force` keeps your copy and
+writes the kit's beside it as `handoff.md.kit-new`. There is no separate release
 channel either — the marketplaces serve this repository directly, so the published
 state of `main` is the release.
 

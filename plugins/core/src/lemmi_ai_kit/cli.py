@@ -69,12 +69,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. An edited hand-off template is the exception: it is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) — destructive to project customizations",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and an edited hand-off template - destructive to project customizations",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -113,7 +113,10 @@ def _build_parser() -> argparse.ArgumentParser:
     lint_p.add_argument(
         "--project",
         metavar="DIR",
-        help="project root (default: nearest ancestor of the working directory with .ai/ or .git/)",
+        help=(
+            "project root (default: the nearest folder holding .ai/ or .git/, from "
+            "the working directory up; exits 2 when there is none)"
+        ),
     )
     lint_p.add_argument(
         "--since",
@@ -162,7 +165,10 @@ def _build_parser() -> argparse.ArgumentParser:
     audit_p.add_argument(
         "--project",
         metavar="DIR",
-        help="project root (default: nearest ancestor of the working directory with .ai/ or .git/)",
+        help=(
+            "project root (default: the nearest folder holding .ai/ or .git/, from "
+            "the working directory up; exits 2 when there is none)"
+        ),
     )
     audit_p.add_argument(
         "--skills-dir",
@@ -262,9 +268,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _project_root(raw: str | None) -> Path:
-    """The project these checks run against: an explicit --project, or discovery from cwd."""
+    """The project these checks run against: an explicit --project, or discovery from cwd.
+
+    Discovery that finds no marker stops the run instead of guessing: measuring the
+    working directory would check the wrong folder, and `lint all` would pass over nothing.
+    """
     if raw is None:
-        return checks.find_project_root()
+        start = Path.cwd().resolve()
+        found = checks.find_project_root(start)
+        if found is None:
+            markers = " or ".join(f"{marker}/" for marker in checks.PROJECT_MARKERS)
+            raise _UsageError(
+                checks.ascii_safe(
+                    f"no project found: looked for {markers} in {start} and in every "
+                    "folder above it. Run the command inside the project, or pass "
+                    "--project <path>."
+                )
+            )
+        return found
     root = Path(raw).resolve()
     if not root.is_dir():
         raise _UsageError(f"--project is not a directory: {root}")
@@ -299,7 +320,7 @@ def _parse_since(raw: str | None) -> date | None:
 
 
 class _UsageError(ValueError):
-    """A bad flag combination or value: reported on stdout, exit 2."""
+    """A bad flag combination or value, or no project to run on: reported on stdout, exit 2."""
 
 
 def _parse_stand_ins(raw: list[str]) -> dict[str, str]:
@@ -653,6 +674,39 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
+    """The hand-off template, the one managed file `--force` keeps instead of overwriting.
+
+    Its own blocks rather than the managed-file list, because that list promises
+    `--force` overwrites what it names, and for this file it does not. The wording
+    names the hand-off template because it is the only adaptable file; a second one
+    would need these lines made general. Paths are the plan's own, relative to the
+    project root, and every character is ASCII.
+    """
+    skipped = report.by_action("skipped-exists", kind="adaptable")
+    if skipped:
+        print(
+            f"\n{prefix}skipped {len(skipped)} hand-off template(s) that differ from the kit's copy "
+            "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
+            "or --reseed to overwrite yours):"
+        )
+        for rel in skipped:
+            print(f"  - {rel}")
+    kept = report.by_action("kept-kit-new")
+    if kept:
+        print(
+            f"\n{prefix}kept {len(kept)} edited hand-off template(s) as they are, "
+            "with the kit's current copy beside each:"
+        )
+        for rel in kept:
+            print(f"  - yours, kept:  {rel}")
+            print(f"    kit's copy:   {scaffold.kit_new_relative(rel)}")
+        print(
+            "  Compare yours with the kit's copy, then merge what you want into yours "
+            "or replace yours with it, and delete the .kit-new file."
+        )
+
+
 def _cmd_scaffold(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     if not target.is_dir():
@@ -674,13 +728,14 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
         f"overwritten: {report.count('overwritten')}  unchanged: {report.count('unchanged')}"
     )
-    skipped_managed = report.by_action("skipped-exists")
+    skipped_managed = report.by_action("skipped-exists", kind="managed")
     if skipped_managed:
         print(
             f"\n{prefix}skipped {len(skipped_managed)} locally modified managed file(s) (use --force to overwrite):"
         )
         for rel in skipped_managed:
             print(f"  - {rel}")
+    _print_hand_off_template_report(report, prefix)
     skipped_seeds = report.by_action("skipped-seed")
     if skipped_seeds:
         print(

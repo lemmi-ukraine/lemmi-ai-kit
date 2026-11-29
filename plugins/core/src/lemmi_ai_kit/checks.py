@@ -41,24 +41,38 @@ from lemmi_ai_kit.manifest import ManifestError, load_manifest
 
 # `.ai` before `.git`: it is what these checks read, and in a monorepo the checkout root
 # can sit above the project that owns the `.ai/` pipeline.
-_PROJECT_MARKERS: tuple[str, ...] = (".ai", ".git")
+PROJECT_MARKERS: tuple[str, ...] = (".ai", ".git")
 
 
-def find_project_root(start: Path | None = None) -> Path:
-    """Nearest ancestor of `start` holding a project marker; `start` itself if none does.
+def marks_a_project(path: Path) -> bool:
+    """Whether `path`, a folder's `.ai` or `.git` entry, marks that folder as a project.
 
-    The fallback is not a project. Under `uv --directory <plugin>/src` the start is
-    the plugin's own folder, so a `lint` or `audit-skills` run without `--project`
-    measures that folder and `lint all` passes over nothing. That is why every
-    printed command names an absolute `--project` (tests/test_printed_commands.py).
+    `.ai` must be a folder. `.git` may also be a file: a linked worktree or a submodule
+    keeps a one-line `.git` file pointing at its repository, and its root is a project
+    as much as a main checkout is. Matching folders only made such a root stop with
+    exit 2 once discovery stopped falling back to the start folder.
+    """
+    return path.is_dir() or (path.name == ".git" and path.is_file())
+
+
+def find_project_root(start: Path | None = None) -> Path | None:
+    """Nearest folder from `start` up, `start` included, that holds a project marker.
+
+    `None` when no folder does, and the caller must stop rather than pick one. This used
+    to answer `start` itself, which made a plugin's own folder look like a project: under
+    `uv --directory <plugin>/src` a `lint` or `audit-skills` run without `--project`
+    measured that folder, and `lint all` passed over nothing; the CLI exits 2 instead.
+    Every printed command still names an absolute `--project`
+    (tests/test_printed_commands.py): a marker above the plugin cache, such as a home
+    directory kept in git, would be found and measured instead of the project.
     """
     base = (start or Path.cwd()).resolve()
     candidates = (base, *base.parents)
-    for marker in _PROJECT_MARKERS:
+    for marker in PROJECT_MARKERS:
         for candidate in candidates:
-            if (candidate / marker).is_dir():
+            if marks_a_project(candidate / marker):
                 return candidate
-    return base
+    return None
 
 
 def read_text(path: Path) -> str:
@@ -1593,6 +1607,121 @@ def _ledger_findings(
     return findings
 
 
+# --- a count with no derivation -----------------------------------------------------------------
+#
+# The rules "recompute every number at the moment you write it" and "never hand-write a count you
+# can derive" were written as prose, and prose is what they kept failing as. This is their seam,
+# because the lint already runs whenever a hand-off is written: a line of a hand-off that states a
+# count and holds no backtick span draws one NOTE. A command or a path in backticks beside the
+# figure is what a derivation looks like in a hand-off, and any span on the line is enough. It is
+# a NOTE and never an error, because a check that ships to every consumer starts report-only until
+# its maintainers rule on blocking.
+#
+# A count is a number, then at most one word, then one of the nouns below. The vocabulary is
+# English and closed: a count in other words is not seen, which is the safe direction for a note.
+# The number is read whole, digits or digits grouped by commas, and never out of a larger token:
+# not after a word character, `.`, `#`, `:`, `/`, `,` or `-`, which leaves out a date, a time, a
+# version (`v3`, `1.2`), an id (`AC-07`), a line reference (`:123`) and a decimal. Three more rules
+# cover what that cannot, each a false match seen when the check first ran over real notes and the
+# shipped template: a label that numbers a step (`Step 8`, `pass 5`) is a position and not a
+# count; a unit between the number and the noun (`5 MB file`, `36 s call`) makes it a size or a
+# time; and text in angle brackets is a placeholder, an instruction to the author and not a claim
+# about the work, which keeps the shipped template and stub clean. The label rule is a lookbehind
+# and the rest read one line with patterns that cannot backtrack over a run of spaces or digits,
+# since these lines are another session's text. `re.ASCII` keeps every digit and letter ASCII, so
+# the count a message quotes is ASCII too.
+
+_COUNT_NOUNS: tuple[str, ...] = (
+    "commits?",
+    "files?",
+    "tests?",
+    "entries",
+    "entry",
+    "lines?",
+    "sessions?",
+    "findings?",
+    "rows?",
+    "items?",
+    "hypothes[ie]s",
+    "agents?",
+    "workers?",
+    "passed",
+    "failed",
+    "skipped",
+    "errors?",
+    "criteria",
+    "notes?",
+    "calls?",
+    "denials?",
+    "verdicts?",
+)
+_COUNT_LABELS: tuple[str, ...] = (
+    "step",
+    "pass",
+    "phase",
+    "wave",
+    "round",
+    "stage",
+    "part",
+    "section",
+    "version",
+)
+_COUNT_UNITS: tuple[str, ...] = (
+    "s",
+    "ms",
+    "sec",
+    "min",
+    "h",
+    "b",
+    "kb",
+    "mb",
+    "gb",
+    "tb",
+)
+_COUNT_NOT_AFTER_TOKEN = r"(?<![\w.#:/,-])"
+_COUNT_NOT_AFTER_LABEL = "".join(rf"(?<!\b{label} )" for label in _COUNT_LABELS)
+_COUNT_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d{1,6})"
+_COUNT_NOT_A_UNIT = rf"(?!(?:{'|'.join(_COUNT_UNITS)})\b)"
+_COUNT_CLAIM_RE = re.compile(
+    rf"{_COUNT_NOT_AFTER_TOKEN}{_COUNT_NOT_AFTER_LABEL}{_COUNT_NUMBER}"
+    rf"\s+(?:of\s+\d+\s+)?(?:{_COUNT_NOT_A_UNIT}[a-z-]+\s+)?(?:{'|'.join(_COUNT_NOUNS)})\b",
+    re.IGNORECASE | re.ASCII,
+)
+_ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-z][^<>\n]*>")
+
+
+def _count_notes(text: str, where: str) -> list[LintFinding]:
+    """A note for each line of a hand-off that states a count and holds no backtick span.
+
+    HTML comments are blanked with their newlines kept, so a line number stays true, and a line
+    inside a code fence is skipped. A line with a span anywhere on it is skipped whole, and the
+    note quotes the first count of a line that is not.
+    """
+    lines = _blank_comments(text).splitlines()
+    fenced = _fence_mask(lines)
+    # A `Lessons:` value is learnings-buffer titles copied verbatim: a count in a title cannot
+    # take a span without breaking the title match, so its author could never clear the note.
+    copied = {lineno for lineno, _ in _ledger_lines(text).get("Lessons", [])}
+    notes: list[LintFinding] = []
+    for index, line in enumerate(lines):
+        if fenced[index] or index + 1 in copied or BACKTICK_RE.search(line) is not None:
+            continue
+        claim = _COUNT_CLAIM_RE.search(_ANGLE_PLACEHOLDER_RE.sub(" ", line))
+        if claim is None:
+            continue
+        counted = " ".join(claim.group(0).split())
+        notes.append(
+            LintFinding(
+                where,
+                index + 1,
+                f"count without the command that derived it: {counted!r} (put the "
+                "command or path beside it in backticks)",
+                note=True,
+            )
+        )
+    return notes
+
+
 def lint_handoff(
     text: str,
     where: str,
@@ -1611,6 +1740,9 @@ def lint_handoff(
     `ledgers` to check the lesson titles a note names against the learnings buffer; without
     them a title is judged by its form only, as without `root` no anchor is resolved.
     `lint_handoff_file` always passes them.
+
+    A line that states a count and holds no backtick span draws a note, whatever the version
+    and with no `root` needed (see "a count with no derivation" above).
     """
     findings: list[LintFinding] = []
     sections, duplicates = _handoff_sections(text)
@@ -1721,6 +1853,7 @@ def lint_handoff(
                     f"'## Status' must state one of {'/'.join(HANDOFF_STATUSES)}",
                 )
             )
+    findings.extend(_count_notes(text, where))
     return findings
 
 

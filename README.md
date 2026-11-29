@@ -186,7 +186,9 @@ should honor their Core prerequisites. No new configuration format is needed.
 2. Paste the prompt. Core can be installed before you choose a language or framework.
    If the stack is already decided, say so; otherwise unknown commands stay explicit.
 3. Review the generated instructions and `.ai/` files, then start a fresh session
-   when the client needs it to load the installed skills and MCP tools.
+   when the client needs it to load the installed skills and MCP tools. The `.ai/`
+   folder kit-setup creates is also what the kit's checks look for to find the
+   project, so they work before the folder is a Git repository.
 
 ### Existing project
 
@@ -280,7 +282,7 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | empty intake and log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed |
+| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: yours once you edit it, and a forced refresh writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
 
@@ -288,6 +290,12 @@ Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits las
 the file, so where your rules and the kit's disagree, yours win. That seam is why
 nobody needs to fork this — the [adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
 walks through it, including what to do when you already have conventions written.
+
+**Where the checks look.** The kit's checks (the lint of the `.ai/` files and the skill
+audit, both run by its skills) find the project from the folder they run in: the nearest
+folder, from there up, that holds `.ai/` or `.git/`. So run them inside the project, or
+name it with `--project <path>`. With neither, they stop with exit 2 instead of checking
+the wrong folder.
 
 ## How this differs from a prompt library
 
