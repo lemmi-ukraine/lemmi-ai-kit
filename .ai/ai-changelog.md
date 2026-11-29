@@ -10,6 +10,21 @@
 
 ---
 
+## 2026-11-29
+
+### INFRA-MODIFIED: Close the consolidation's open items on the maintainer's rulings of 2026-11-29
+- **What:**
+  - `lint` and `audit-skills` with no `--project` stop with exit 2 when no `.ai/` or `.git/` sits in the working directory or above it (the maintainer's ruling on the 2026-11-10 plan's Q7, open since 2026-10-29). `find_project_root` answers None there, a `.git` file (a linked worktree or submodule root) counts as a marker, and README says where the checks look; the orchestration and skill-authoring READMEs drop a fallback sentence that became false.
+  - `review_core.py --plan` reports a plan that covers none of the changed paths as NOT CHECKED, exit 2; it exited 0 over empty sections, a finding of the 2026-11-28 cold read left open.
+  - `scaffold --force` keeps an edited `.ai/templates/handoff.md` and writes the kit's copy beside it as `handoff.md.kit-new`; `--reseed` overwrites it, and a CRLF-only difference is no edit. Delegated to the session, which ruled against recognising an "unedited old version", because an old version can be a project's choice.
+  - `lint handoffs` prints a NOTE, never an error, for a line of a hand-off that states a count with no backtick span on it, and skips the `Lessons:` ledger line, whose titles are copied verbatim. This is P1-3 of the 2026-11-08 retrospective (its 2026-11-10 question Q5), delegated to the session.
+  - Both AGENTS.md copies say that the kit part is written once and `kit-setup refresh` rewrites only its marked blocks, and CHANGELOG.md's one claim that a refresh writes a new rule is corrected (delegated). The report-back sent to the consumer project repeated the false claim for K-08 and K-10 and is corrected in the same pass.
+  - `tests/test_markdown_structure.py` holds the three checks of the kit's own markdown that decision record section 22 named (reference files named by their skill, table shape, link fragments that land on a heading); the two real violations they found are fixed.
+  - Four builders worked in private clones, each delivering a patch with red and green runs. The main session read each patch, added the `.git`-file marker and the `Lessons:` skip (each shown red against the builder's code first), and committed four groups by explicit paths. Not rewritten: the two inexact 2026-11-28 commit messages, which would change the ids of the 20 later commits that the report-back and the pull-request text cite.
+- **Why:** The 2026-11-28 consolidation carried these items open. The maintainer ruled on Q7 and on the generic checks, and delegated the count seam, the AGENTS.md wording and the hand-off template to the session. Measured before the count note was built: 421 count claims in this repository's 12 local hand-off notes, 102 (24%) on a line with no backtick span.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `plugins/core/skills/post-task-review/scripts/review_core.py`, `plugins/core/skills/analyze-logs/SKILL.md`, `plugins/orchestration/README.md`, `plugins/skill-authoring/README.md`, `AGENTS.md`, `CHANGELOG.md`, `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `docs/research/2026-08-24-publish-guard-completion-review.md`; tests: `tests/test_markdown_structure.py`, `tests/test_handoff_count_notes.py`, `tests/test_checks.py`, `tests/test_cli.py`, `tests/test_scaffold.py`, `tests/test_handoff_template.py`, `tests/test_review_core.py`.
+- **Affected workflows:** every `lint` and `audit-skills` run without `--project`, post-task-review's Step 0 with a plan, kit-setup's forced re-scaffold, every hand-off lint, and every pull request through the markdown checks.
+
 ## 2026-11-28
 
 ### CONSOLIDATION: Drain a consumer project's kit report into the kit (53 entries processed)

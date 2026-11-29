@@ -32,6 +32,37 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-11-29
+
+### INFRA-MODIFIED: The checks stop without a project, a forced setup keeps your hand-off template
+
+- **What:** The maintainer's rulings on the open items of the 2026-11-28 release, in the same release.
+  - `lint` and `audit-skills` stop with exit 2 when they run with no `--project` and no `.ai/` or
+    `.git/` sits in the working directory or above it, instead of checking that folder. A `.git`
+    file, as in a linked worktree or a submodule, counts.
+  - `scaffold --force` keeps an edited `.ai/templates/handoff.md` and writes the kit's copy beside
+    it as `handoff.md.kit-new` for you to compare; `--reseed` still overwrites it.
+  - `review_core.py --plan` reports a plan that covers none of the changed paths as not checked
+    (exit 2) instead of a clean run.
+  - `lint handoffs` prints a note, never an error, for a line that states a count with no command
+    or path beside it in backticks.
+  - The AGENTS.md template says what `kit-setup refresh` rewrites: only its marked blocks, so a
+    newer kit rule reaches an existing `AGENTS.md` only when you copy it in from the template.
+  - The kit's own tests check its markdown: skill reference files named by their skill, table rows
+    as wide as their header, and link fragments that land on a heading.
+- **Why:** Each was an open item of the 2026-11-28 consolidation: a run from the plugin's own folder
+  passed having checked nothing; a forced setup overwrote a hand-off template the kit now tells
+  projects to own; a wrong plan read as a clean review; the two count rules failed as prose in 6 of
+  8 deep-dived sessions; the template promised an update the kit does not make; and removing the
+  sentence-pin tests had left reference, table and anchor mistakes unguarded.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`,
+  `plugins/core/src/lemmi_ai_kit/scaffold.py`, the AGENTS.md template,
+  `plugins/core/skills/post-task-review/scripts/review_core.py`, `README.md`,
+  `docs/adoption-guide.md`, `docs/faq.md`, `tests/test_markdown_structure.py`. Core, Orchestration,
+  Python and Skill Authoring are restamped together.
+- **Affected workflows:** the checks run without `--project`, `kit-setup` with a forced re-scaffold,
+  post-task-review's mechanical checks with a plan, and every hand-off lint.
+
 ## 2026-11-28
 
 ### CONSOLIDATION: A consumer project's first kit report lands in the kit

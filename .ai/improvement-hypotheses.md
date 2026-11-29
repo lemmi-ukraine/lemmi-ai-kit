@@ -15,6 +15,24 @@
 
 ---
 
+## 2026-11-29
+
+### [INFRA-MODIFIED] A count in a hand-off is written with the command that derived it
+- **Category:** Quality
+- **Hypothesis:** By having `lint handoffs` note every line of a hand-off that states a count with no command or path beside it in backticks, we expect counts written from memory and later found wrong to appear in at most 2 of every 8 deep-dived sessions, against 6 of 8 in the 2026-11-08 retrospective, because the note fires while the note is being written, where the two prose rules never fired at all.
+- **Signal:** In the first session-retrospective run in this repository whose window holds at least 8 deep-dived sessions that wrote a hand-off or kickoff note on a build carrying this change, or by 2027-01-31, whichever comes first, count the deep-dived sessions in which a count, hash or claim written in such a note was later found wrong, and report how many count notes the lint printed per note: confirm if at most 2 of 8 (the same share of a larger sample); refute if 5 of 8 or more; anything between, or fewer than 8 such sessions, leaves it inconclusive.
+- **Risk:** The note is report-only and can be ignored; any backtick span on the line silences it, even one unrelated to the count; a wrong count written beside its command is still wrong; the baseline is one retrospective's deep-dives, and "later found wrong" is the analysts' reading.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-29 — Close the consolidation's open items on the maintainer's rulings of 2026-11-29
+
+### [INFRA-MODIFIED] The kit's markdown checks leave no reference, table or anchor mistake for a reader to find
+- **Category:** Quality
+- **Hypothesis:** By checking in the test suite that every skill reference file is named by its skill, that every table row is as wide as its header, and that every link fragment in plugin markdown lands on a heading, we expect no mistake of those three kinds to reach main in the next pull requests, where the cold re-read after the sentence-pin removal found small unguarded assertions of these kinds in more than half of 107 files (decision record section 22).
+- **Signal:** Over the next 10 merged pull requests that change a file under plugins/ or docs/, or by 2027-02-28, whichever comes first: confirm if no reader, reviewer or later check finds on main a reference file its skill does not name, a table row of the wrong width or a fragment link that lands on no heading, in a file the checks scan; refute if one such mistake is found on main in a scanned file; fewer than 10 such pull requests leaves it inconclusive.
+- **Risk:** The checks see only the shapes they were built for (a reference named only by another reference that nothing names still passes, and a file name shared within a skill can stand in for another); an exemption added later can hide a real case; and a confirm can come from nobody looking.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-29 — Close the consolidation's open items on the maintainer's rulings of 2026-11-29
+
 ## 2026-11-28
 
 ### [CONSOLIDATION] A delegated worker cut by a usage limit leaves a checkpoint its resume can start from
