@@ -69,12 +69,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. An edited hand-off template is the exception: it is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. The hand-off template is the exception: a copy that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and an edited hand-off template - destructive to project customizations",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -114,8 +114,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--project",
         metavar="DIR",
         help=(
-            "project root (default: the nearest folder holding .ai/ or .git/, from "
-            "the working directory up; exits 2 when there is none)"
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
         ),
     )
     lint_p.add_argument(
@@ -166,8 +166,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--project",
         metavar="DIR",
         help=(
-            "project root (default: the nearest folder holding .ai/ or .git/, from "
-            "the working directory up; exits 2 when there is none)"
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
         ),
     )
     audit_p.add_argument(
@@ -695,8 +695,8 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
     kept = report.by_action("kept-kit-new")
     if kept:
         print(
-            f"\n{prefix}kept {len(kept)} edited hand-off template(s) as they are, "
-            "with the kit's current copy beside each:"
+            f"\n{prefix}kept {len(kept)} hand-off template(s) that differ from the kit's copy, "
+            "as they are, with the kit's current copy beside each:"
         )
         for rel in kept:
             print(f"  - yours, kept:  {rel}")

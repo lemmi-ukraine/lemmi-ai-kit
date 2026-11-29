@@ -114,6 +114,43 @@ def test_the_lessons_line_copies_titles_and_draws_no_note() -> None:
     _assert_one_note(_with(f"- {title}"), f"- {title}", "23 commits")
 
 
+def test_the_orchestrator_summary_draws_no_note() -> None:
+    """The template keeps `## Orchestrator summary` to plain lines with no ids and no jargon,
+    so its figures are anchored in the sections above: a count there draws no note, while the
+    same line in any other section still does."""
+    line = "- 2552 passed and the gate is green."
+    summary = _BASE.replace(
+        "## Status", f"## Orchestrator summary\n{line}\n\n## Status", 1
+    )
+    assert summary != _BASE, "the plant must add the section"
+    assert [f for f in _findings(summary) if _WORDS in f.message] == []
+    _assert_one_note(_with(line), line, "2552 passed")
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Run",
+        "Case",
+        "Line",
+        "Session",
+        "Attempt",
+        "Layer",
+        "Tier",
+        "Level",
+        "Item",
+        "Task",
+        "Day",
+    ],
+)
+def test_a_word_that_numbers_a_position_is_not_a_count(label: str) -> None:
+    """`Run 3 failed` names the third run, not three failures; the bare figure still fires."""
+    quiet = f"{label} 3 failed in the old build."
+    loud = "3 failed in the old build."
+    assert [f for f in _findings(_with(quiet)) if _WORDS in f.message] == []
+    _assert_one_note(_with(loud), loud, "3 failed")
+
+
 # Each pair: what the pair shows, a line that must stay quiet, the same sentence with a real count
 # that must draw the note, and the count the note quotes. The two lines differ in the one thing
 # the rule is about.

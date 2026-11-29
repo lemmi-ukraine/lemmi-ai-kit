@@ -713,6 +713,51 @@ def test_committed_work_under_its_plan_without_base_is_not_checked(
     assert "src/app.py" in _listed(based)
 
 
+@pytest.mark.parametrize(
+    ("entries", "ignored_file"),
+    [
+        (("src/",), "src/__pycache__/app.cpython-311.pyc"),
+        (("src/app.py", "tasks/FEATURE-x.md"), "tasks/FEATURE-x.md"),
+    ],
+    ids=[
+        "a-folder-that-holds-an-ignored-file",
+        "a-plan-that-also-lists-an-ignored-task-doc",
+    ],
+)
+def test_an_ignored_file_under_the_plan_does_not_hide_committed_work(
+    tmp_path: Path, entries: tuple[str, ...], ignored_file: str
+) -> None:
+    """A git-ignored file under a plan entry is listed whether or not it changed, so it must
+    not count as the plan's work: committed code with no --base still measured nothing."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task")
+    _write(repo / ".git" / "info" / "exclude", "__pycache__/\ntasks/\n")
+    _write(repo / ignored_file, "x\n")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *entries)))
+    assert f"!\t{ignored_file}\tignored (not diffed)" in _section(run, 1), (
+        f"control: the ignored file is read as part of the plan\n{run.result.stdout}"
+    )
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan")
+        and "covers none of the changed paths" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+def test_a_plan_that_names_only_ignored_files_is_read_as_it_is(tmp_path: Path) -> None:
+    """The near miss: a planning task's plan names only git-ignored files, and no tracked
+    file it names went unchanged, so the run lists them and is not stopped."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".git" / "info" / "exclude", "scratch/\n")
+    _write(repo / "scratch" / "deliverable.md", _DELIVERABLE)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "scratch/")))
+    assert "!\tscratch/deliverable.md\tignored (not diffed)" in _section(run, 1)
+    assert run.result.returncode == 0, run.result.stdout
+
+
 def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
     tmp_path: Path,
 ) -> None:

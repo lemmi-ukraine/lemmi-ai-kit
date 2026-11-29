@@ -56,9 +56,12 @@ def marks_a_project(path: Path) -> bool:
 
 
 def find_project_root(start: Path | None = None) -> Path | None:
-    """Nearest folder from `start` up, `start` included, that holds a project marker.
+    """From `start` up, `start` included: the nearest folder holding `.ai/`, else the nearest
+    holding `.git` (a folder, or the file of a worktree or submodule).
 
-    `None` when no folder does, and the caller must stop rather than pick one. This used
+    `.ai/` anywhere above outranks a nearer `.git`, so a child checkout under a project that
+    owns the `.ai/` pipeline reports that project. `None` when no folder holds either, and
+    the caller must stop rather than pick one. This used
     to answer `start` itself, which made a plugin's own folder look like a project: under
     `uv --directory <plugin>/src` a `lint` or `audit-skills` run without `--project`
     measured that folder, and `lint all` passed over nothing; the CLI exits 2 instead.
@@ -1665,6 +1668,19 @@ _COUNT_LABELS: tuple[str, ...] = (
     "part",
     "section",
     "version",
+    # Words that number a position in ordinary hand-off prose (`Run 3 failed`, `Line 42
+    # failed`), found by the follow-up's cold read; each leaves its plural noun counted.
+    "run",
+    "case",
+    "line",
+    "session",
+    "attempt",
+    "layer",
+    "tier",
+    "level",
+    "item",
+    "task",
+    "day",
 )
 _COUNT_UNITS: tuple[str, ...] = (
     "s",
@@ -1701,7 +1717,13 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     fenced = _fence_mask(lines)
     # A `Lessons:` value is learnings-buffer titles copied verbatim: a count in a title cannot
     # take a span without breaking the title match, so its author could never clear the note.
+    # The `## Orchestrator summary` is plain lines with no ids and no jargon by the template,
+    # restating figures the sections above anchor, so the note's remedy does not apply there.
     copied = {lineno for lineno, _ in _ledger_lines(text).get("Lessons", [])}
+    copied |= {
+        lineno
+        for lineno, _ in _handoff_sections(text)[0].get("Orchestrator summary", [])
+    }
     notes: list[LintFinding] = []
     for index, line in enumerate(lines):
         if fenced[index] or index + 1 in copied or BACKTICK_RE.search(line) is not None:
