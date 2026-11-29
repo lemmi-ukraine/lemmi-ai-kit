@@ -671,6 +671,48 @@ def test_a_plan_entry_outside_the_work_tree_is_noted_and_does_not_fail_the_run(
     ), run.result.stdout
 
 
+@pytest.mark.parametrize(
+    "entries",
+    [("src/not_changed.py", "docs/"), ()],
+    ids=["paths-that-did-not-change", "a-plan-with-no-path"],
+)
+def test_a_plan_that_covers_no_changed_path_is_not_checked(
+    tmp_path: Path, entries: tuple[str, ...]
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    covered = _run(repo, "--plan", str(_plan_file(tmp_path, "src/app.py")))
+    assert covered.result.returncode == 0, (
+        "control: the same tree with a plan that covers a changed path must pass, "
+        f"or this proves nothing\n{covered.result.stdout}"
+    )
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *entries)))
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan")
+        and "covers none of the changed paths" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+def test_committed_work_under_its_plan_without_base_is_not_checked(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task")
+    plan = str(_plan_file(tmp_path, "src/app.py"))
+    run = _run(repo, "--plan", plan)
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan") and "--base" in line for line in run.lines
+    ), run.result.stdout
+    based = _run(repo, "--plan", plan, "--base", "HEAD~1")
+    assert based.result.returncode == 0, based.result.stdout
+    assert "src/app.py" in _listed(based)
+
+
 def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
     tmp_path: Path,
 ) -> None:

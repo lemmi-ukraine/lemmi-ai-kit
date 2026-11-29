@@ -50,9 +50,9 @@ with the limit of its own instrument.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, a plan whose git-ignored files could not
-       be listed, no Commands section to read, a changed test file that git printed no hunk for,
-       or more names or rows than a cap allows.
+       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
+       paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
+       changed test file that git printed no hunk for, or more names or rows than a cap allows.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -973,6 +973,14 @@ def main(argv: list[str] | None = None) -> int:
         if unlisted is not None:
             report.fail(
                 f"plan: the git-ignored files it covers could not be listed ({unlisted})"
+            )
+        if not changed:
+            # A plan names the task's work; when it covers nothing that changed, every section
+            # below ran over an empty set, and an exit 0 here would read as a clean review.
+            report.fail(
+                f"plan {plan_name} covers none of the changed paths ({len(outside)} changed "
+                "path(s) outside it), so none of the plan's work was reviewed; check the "
+                "plan's paths, or pass --base <ref> if the work is already committed"
             )
 
     report.open(3, "Dependents of changed and given names")
