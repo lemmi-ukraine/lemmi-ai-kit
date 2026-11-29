@@ -66,7 +66,7 @@ If `$ARGUMENTS` is empty or missing, ask the user for the file path.
 | Format | Detection Signal | Parser |
 |--------|-----------------|--------|
 | **Structured JSON logs** | Array/NDJSON objects with timestamp/severity/message fields | Infer field names first; for GCP exports, use [references/gcp-log-fields.md](references/gcp-log-fields.md) and [references/gcp-query-templates.md](references/gcp-query-templates.md) as examples |
-| **Container logs** | Lines prefixed with a container/service name, often around a `|` separator | Split by service/container first; Docker compose examples live in [references/docker-log-format.md](references/docker-log-format.md) |
+| **Container logs** | Lines prefixed with a container/service name, often around a `\|` separator | Split by service/container first; Docker compose examples live in [references/docker-log-format.md](references/docker-log-format.md) |
 | **Plain application logs** | Text lines with level/module/message, web-server access lines, or framework output | Parse timestamp, level, component, and message; infer missing fields from nearby lines |
 | **Event streams** | Repeated event names or lifecycle fields (`event_type`, `type`, `session_id`, request IDs) | Group by the strongest session/request identity key before timing analysis |
 

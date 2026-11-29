@@ -14,6 +14,7 @@ next commit — which is what happened here.** An earlier draft of this line sai
 | `c88d152` as reviewed | 316 lines | 25 tests, 458 lines |
 | `34360e2` after §2's fixes | 353 lines | 27 tests, 515 lines |
 | `68139d5` after §7's fix | 421 lines | 30 tests, 586 lines |
+
 **Method:** adversarial, against real git behaviour rather than against my own report. Five
 probes run in throwaway checkouts, asking what git *actually does* rather than what the tests
 assume. **Two defects in shipped behaviour were found this way, both after a green 25-test
