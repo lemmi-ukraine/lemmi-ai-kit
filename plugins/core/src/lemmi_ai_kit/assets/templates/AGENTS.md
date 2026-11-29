@@ -200,10 +200,13 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 
 ### Project rules
 
-Everything above this heading is shipped by the kit and is refreshed when the kit
-updates. **Nothing below it is ever generated, overwritten, or reordered** —
-`kit-setup refresh` rewrites only its own marked blocks — which is what makes this
-the one place in the file a convention can safely live.
+Everything above this heading came from the kit when this file was seeded, and kit
+releases do not change it afterwards: `kit-setup refresh` rewrites only its own
+marked blocks, and only with your approval, so a newer kit rule reaches this file
+when someone copies it in from the template in the installed Core plugin. **Below
+this heading nothing is generated, overwritten, or reordered** outside a marked
+block, which is what makes this the one place in the file a convention can safely
+live.
 
 A rule belongs here when it is a do-not, specific to THIS repository, that a
 newcomer would otherwise learn by breaking something. Three near-misses go

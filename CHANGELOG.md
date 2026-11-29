@@ -228,7 +228,9 @@ rewritten except inside `kit-setup`'s own marked blocks.
   `plugins/core/src/lemmi_ai_kit/assets/{templates/AGENTS.md,ai/templates/test-plan.md}`,
   the Python, Core and Orchestration `plugin.json` files, `docs/working-on-the-kit.md`.
 - **Affected workflows:** spec-driven verification planning, plan review, post-task review, PR
-  review, and `kit-setup` (the next seed or refresh writes the new Python rule).
+  review, and `kit-setup` (a newly seeded `AGENTS.md` carries the new Python rule; an existing
+  one gets it only when someone copies it in from the template, because `kit-setup refresh`
+  rewrites only its marked blocks).
 
 ## 2026-09-14
 
