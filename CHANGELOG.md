@@ -38,14 +38,17 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 - **What:** The maintainer's rulings on the open items of the 2026-11-28 release, in the same release.
   - `lint` and `audit-skills` stop with exit 2 when they run with no `--project` and no `.ai/` or
-    `.git/` sits in the working directory or above it, instead of checking that folder. A `.git`
-    file, as in a linked worktree or a submodule, counts.
-  - `scaffold --force` keeps an edited `.ai/templates/handoff.md` and writes the kit's copy beside
-    it as `handoff.md.kit-new` for you to compare; `--reseed` still overwrites it.
-  - `review_core.py --plan` reports a plan that covers none of the changed paths as not checked
+    `.git` sits in the working directory or above it, instead of checking that folder. A `.git`
+    file, as in a linked worktree or a submodule, counts; a `.ai/` anywhere above still wins over a
+    nearer `.git`, and a marker above that is not your project is still checked, so pass
+    `--project` when you run them by hand from outside the project.
+  - `scaffold --force` keeps a `.ai/templates/handoff.md` that differs from the kit's copy (edited,
+    or an older kit version) and writes the kit's copy beside it as `handoff.md.kit-new` for you
+    to compare; `--reseed` still overwrites it.
+  - `review_core.py --plan` reports a plan whose tracked files show no change as not checked
     (exit 2) instead of a clean run.
-  - `lint handoffs` prints a note, never an error, for a line that states a count with no command
-    or path beside it in backticks.
+  - `lint handoffs` prints a note, never an error, for a line that states a count and holds no
+    backtick span; the `Lessons:` line and the Orchestrator summary are exempt.
   - The AGENTS.md template says what `kit-setup refresh` rewrites: only its marked blocks, so a
     newer kit rule reaches an existing `AGENTS.md` only when you copy it in from the template.
   - The kit's own tests check its markdown: skill reference files named by their skill, table rows
@@ -130,8 +133,9 @@ rewritten except inside `kit-setup`'s own marked blocks.
   drain-nudge hook and the core README, the seeded learnings buffer and the AGENTS.md template.
 - **Affected workflows:** every hand-off and its lint, `task-learnings` at every close, the
   retrospective and delegated workers. To take it, update the plugins and start a new session. The
-  hand-off template and AGENTS.md in your project are copies: refresh them with `kit-setup`, which
-  reports what it skips, or copy the v3 lines and the naming rules by hand.
+  hand-off template and AGENTS.md in your project are copies that `kit-setup` does not overwrite
+  (it reports the template it skips, and `kit-setup refresh` rewrites only AGENTS.md's marked
+  blocks), so copy the v3 lines and the naming rules in by hand.
 
 ## 2026-11-04
 

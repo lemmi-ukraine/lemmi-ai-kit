@@ -282,7 +282,7 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | empty intake and log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: yours once you edit it, and a forced refresh writes the kit's copy beside it as `handoff.md.kit-new` |
+| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
 
@@ -291,11 +291,13 @@ the file, so where your rules and the kit's disagree, yours win. That seam is wh
 nobody needs to fork this — the [adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
 walks through it, including what to do when you already have conventions written.
 
-**Where the checks look.** The kit's checks (the lint of the `.ai/` files and the skill
-audit, both run by its skills) find the project from the folder they run in: the nearest
-folder, from there up, that holds `.ai/` or `.git/`. So run them inside the project, or
-name it with `--project <path>`. With neither, they stop with exit 2 instead of checking
-the wrong folder.
+**Where the checks look.** The kit's skills always tell its checks (the lint of the `.ai/`
+files and the skill audit) which project to read, with `--project <path>`. Run by hand
+without it, the checks look up from the folder they run in: first for the nearest folder
+holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder, or the
+`.git` file of a worktree or a submodule). With no such folder they stop with exit 2. If
+one is found but it is not your project, such as a home folder kept in Git, they check that
+folder instead, so pass `--project <path>` whenever you run them from outside the project.
 
 ## How this differs from a prompt library
 
