@@ -4,7 +4,8 @@ A requirements document can pass every checklist item and still leave gaps that 
 someone tries to write a concrete scenario. The probe makes that attempt on purpose, as a test of
 the requirements, not as test design: it reports where a scenario cannot be finished without a
 guess. A scenario here is an acceptance scenario of the kind the requirements hold (preconditions,
-steps, an expected result), not a test case: test-planner derives those later, from the approved
+steps, an expected result), written to test the requirements. It is neither a test case nor
+test-planner's `TS-` test scenario: test-planner derives those later, from the approved
 requirements.
 
 ## When to run it
@@ -21,8 +22,8 @@ rules, several actors, or a flow across several steps.
 The prober is a sub-agent with an explicit model, a fresh session, or a colleague who has not read
 the review, and it sees only the requirements and the sources they cite. Give it this brief and the
 paths, never a summary of the requirements. It never sees a review's findings, the design, or this
-session's opinion of the requirements: a probe that knows the known gaps finds them again and stops
-looking. In a `spec.md` that holds both requirements and design, its input is the requirements
+session's opinion of the requirements: a probe that knows the known gaps is expected to find them
+again and stop looking (a reason, not a measurement). In a `spec.md` that holds both requirements and design, its input is the requirements
 sections (problem, actors, acceptance scenarios, non-functional requirements, scope, decisions), not
 the design, risk or traceability sections.
 

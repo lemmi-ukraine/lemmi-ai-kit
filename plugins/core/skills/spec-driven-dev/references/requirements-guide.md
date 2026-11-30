@@ -314,8 +314,9 @@ Answer each question. A non-trivial answer becomes a Scenario. "N/A — this fea
 5. Resilience → SSE stream drops before completion → client reconnect or job status polling ✓
 
 **Further branches to sweep.** The five questions stay the protocol; after them, ask these too,
-because defects cluster on the branches beyond the happy path. Each non-trivial answer becomes a
-Scenario or an Exception Flow, and "N/A" is a valid answer.
+because severe failures often start on the branches beyond the happy path, error handling above all
+(Yuan et al., OSDI 2014, a study of production failures in distributed systems). Each non-trivial
+answer becomes a Scenario or an Exception Flow, and "N/A" is a valid answer.
 
 | Question | Branch |
 |----------|--------|

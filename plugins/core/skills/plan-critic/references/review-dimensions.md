@@ -154,7 +154,8 @@ that reference's anchors when there is no `design.md`.
 
 **Vacuous passes**
 - Can any case pass without proving anything? Check every shape in test-planner's Step 4 list
-  ("Can this case pass without proving anything?"), read from that skill rather than restated
+  ("Can this case pass without proving anything?" in
+  [test-planner's SKILL.md](../../test-planner/SKILL.md)), read from that skill rather than restated
   here: two copies of the list drifted on their first change. Was each new checker command run once
   where the right answer is fail, and does the plan name that tree? A case that passes for want of a
   reachable precondition is indistinguishable from a correct one and never fails. Minor,
