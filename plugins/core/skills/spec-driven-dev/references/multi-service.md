@@ -89,9 +89,10 @@ Spec location: the workspace folder, `.specs/`
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
   repositories directly inside the workspace, in both directions: a repository with no row is
-  `repo-unmapped`, and a row whose folder is missing is `row-without-folder`. Each is a Blocker
-  when the change touches that service (it is on the spec's service dependency graph) and a Major
-  otherwise. A run that names no spec has no change to read, so there each is a Major.
+  `repo-unmapped`, and a row whose folder is no git repository directly inside the workspace is
+  `row-without-folder`. Each is a Blocker when the change touches that service (it is on the
+  spec's service dependency graph) and a Major otherwise. A run that names no spec has no change
+  to read, so there each is a Major.
 
 How each host loads these files, quoted from its documentation as read on 2026-11-30. Hosts
 change, so read the page again before you rely on a quote.
@@ -128,11 +129,13 @@ change, so read the page again before you rely on a quote.
   that the spec would be a single untracked copy, naming the location.
 - **Committed once, before development starts.** The spec stays uncommitted while its documents
   are written and approved. When all of them are approved (requirements, design, tasks and the
-  verification plan), the whole folder goes into one commit in the tracked location, and
-  development starts only after it. The skill's usual timing, the spec committed together with
-  the implementing code, cannot hold here: the code lands in other repositories, and a worker's
-  brief names a committed spec revision. The cost: until that commit the spec is a single
-  uncommitted copy.
+  verification plan) and the user asks for the commit, the whole folder goes into one commit in
+  the tracked location, and development starts only after it. The skill's usual timing, the spec
+  committed together with the implementing code, cannot hold here: the code lands in other
+  repositories, and a worker's brief names a committed spec revision. The risk that timing guards
+  against cannot arise either: no service code lives in the tracked location, and the spec's
+  Status line says what it is. The cost: until that commit the spec is a single uncommitted
+  copy.
 - **Afterwards** a change to the spec is a new commit. Anything else kept under the same
   `.specs/`, such as an initiative's `topology.md`, follows the same timing.
 
@@ -174,7 +177,10 @@ flowchart LR
   version is a migration step in the contract table, not a wave.
 - **Edges:** one per producer-consumer pair of each contract row whose two ends are nodes. An edge
   points from the producer to the consumer. Drawn the other way it joins no pair
-  (`edge-not-contract`), and the pair it meant stays `contract-not-drawn`.
+  (`edge-not-contract`), and the pair it meant stays `contract-not-drawn`. A changed contract
+  needs both ends of every pair as nodes: a producer or consumer that is no node is
+  `contract-not-drawn` at the contract's row, such as `C1 (consumer ledger is no node of the
+  graph)`, so add it as a `party` node with its verification task.
 - **Line and label:** solid (`-->`) when this change changes the contract, dotted (`-.->`) when it
   does not (`edge-style`). The label is the contract id, then at most one version, and nothing
   else: `C1` or `C1 v2`. Any other label is `edge-not-contract`.
@@ -205,9 +211,11 @@ nodes (C2 here):
   migrate moves the consumers, and contract removes the old version. Otherwise it is `-`.
 - **Contract test,** filled on every row:
   `<what> at <path>; written by <services>; run by <service>`. Put `(published by <stream>)` after
-  the path when the contract-first stream will create the test or mock, and write
-  `none: <reason>` when none is possible. A changed contract with no test, no mock and no reason
-  is `no-contract-test`.
+  the path when the contract-first stream will create the test or mock, naming a row of
+  `tasks.md`'s Streams table: once `tasks.md` exists, a stream that is no row there makes the run
+  "could not measure", naming the contract's row and the stream. Write `none: <reason>` when no
+  test is possible. A changed contract with no test, no mock and no reason is
+  `no-contract-test`.
 
 ### Cross-service flows
 
@@ -232,8 +240,10 @@ sequenceDiagram
 - **A message between two services** starts its label with the contract id, then an optional
   version, then free text. With no contract id, or an unknown one, it is
   `message-without-contract`. A message from a service to itself is not between two services.
-- **Every changed contract** labels a message in at least one After block
-  (`contract-not-in-flows`). An unchanged contract need not appear in any flow.
+- **Every changed contract** labels a message in at least one After block, except a contract
+  this change removes (Version to `removed`): no After block can carry it, so it labels a message
+  in at least one Before block (`contract-not-in-flows`). An unchanged contract need not appear in
+  any flow.
 - **A participant is a service** when its id or its alias text equals a team-map Service:
   `participant billing as Billing Service` and `participant B as billing` are both billing. Any
   other participant, such as customer, carries no contract rule, and the check's output names it.
@@ -243,10 +253,12 @@ sequenceDiagram
 
 ### The Mermaid the check reads
 
-`spec-check` reads only the Mermaid blocks under the three headings, and only the lines below. Any
-other line makes the run "could not measure" and names the file and line. Whitespace around an
-arrow and its label is ignored. In this table a pipe is written `\|`, as a table cell needs; in a
-diagram write a plain `|`, as the examples above do.
+Under the three headings `spec-check` reads three kinds of Mermaid block: the graph's one
+flowchart and each flow's Before and After blocks, and only the lines below. Any other Mermaid
+block under those headings, and any other line, makes the run "could not measure" and names the
+file and line, because a diagram the check does not read could hold an edge or a message it
+would miss. Whitespace around an arrow and its label is ignored. In this table a pipe is
+written `\|`, as a table cell needs; in a diagram write a plain `|`, as the examples above do.
 
 | Block | Accepted lines | Not accepted |
 |---|---|---|
@@ -276,7 +288,8 @@ and Waits for).
   new version changes none.
 - **Stream:** the one stream the task belongs to.
 
-`tasks.md` also gains two sections. `## Streams`, one row per stream:
+`tasks.md` also gains two sections, shown here as a plan in flight: S1 is done and the pull
+requests are open. `## Streams`, one row per stream:
 
 | Stream | Owner session | State | Predecessors |
 |---|---|---|---|
@@ -300,8 +313,9 @@ and Waits for).
   State of `not started`, `running` or `done`.
 - **The contract-first stream** (S1) is a stream of its own with no predecessor. It agrees the new
   version of a changed contract and publishes its contract test or mock; a consumer-driven test is
-  written by the consumers and run by the producer. Every other stream that produces or consumes
-  that contract has it as a predecessor, directly or through others (`contract-first-order`).
+  written by the consumers and run by the producer. For a contract whose Contract test says
+  `(published by S1)`, every other stream that produces or consumes it has S1 as a predecessor,
+  directly or through others (`contract-first-order`).
 - **Side by side:** two streams run side by side when neither is a predecessor of the other,
   directly or through others (S2, S3 and S4 here). Such streams share no write path, a path inside
   another one included (`shared-write-path`), and never both change one contract
@@ -309,15 +323,18 @@ and Waits for).
   ordered by Predecessors, and the plan says which.
 - **Predecessors and Waits for are separate.** Predecessors gate when a stream's session starts.
   Waits for gates when a step's pull request merges, and names pull requests by their Pull request
-  value (`<repository>#<n>`), or `none`. S3 starts once S1 is done; its pull request merges only
-  after `orders#41`.
+  value (`<repository>#<n>`), or `none`. Before a pull request exists, write a planned id
+  `<repository>#<token>`, unique in the table, and correct it in a new spec commit when the real
+  number exists. S3 starts once S1 is done; its pull request merges only after `orders#41`.
 - **Step** is a positive integer and the table's key: no two rows share one (`duplicate-id`).
   **Contract action** is `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or
   `none`. A `move` waits, directly or through other steps, for the `add` of that version, and a
   `remove` waits for every `move` (`merge-before-producer`).
 - **A cycle has no safe order.** When changed contracts form a producer-to-consumer cycle that
-  holds an incompatible change, write no Streams and no Merge and deploy order. Report the cycle
-  as a Blocker, naming its contracts (`contract-cycle`).
+  holds an incompatible change, the run on the design reports it as a Blocker naming its
+  contracts (`contract-cycle`). Stop at the design gate and write no `tasks.md` until the design
+  breaks the cycle: no stream order exists, and a `tasks.md` without its Streams and Merge and
+  deploy order sections makes the run "could not measure", which hides the cycle.
 - **Size:** the plan stays inside the template's 15 tasks and 4 phases. One that cannot is split
   at the tasks gate.
 
@@ -352,7 +369,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 - **With `--spec`** it compares the team map, `design.md`, `tasks.md` and every brief under
   `<spec>/briefs/` that has a `## Service` section. Before `tasks.md` exists it says so and leaves
-  out the task, stream and merge-order checks.
+  out the task, stream and merge-order checks. A brief whose Repository is no graph node or has no
+  team-map row is `brief-service-unknown`, and a brief that resolves outside the workspace is
+  `path-outside-workspace` and is never opened.
 - **With `--flows`**, which needs `--spec`, it also reads the `contract:` ids of the named flow
   documents and reports one the contract table does not define (`unknown-contract`).
 - **Without `--spec`** it runs the workspace scan only: the team map against the repositories
@@ -364,7 +383,12 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   (`non-service participants: customer`), and a run without `--spec` says
   `spec: not given, workspace scan only`.
 - **Exit codes:** 0 is clean and 1 means findings. Exit 2 means it could not measure: the first
-  line says so and names what it could not read, or the path argument that is not absolute. For a
+  line says so and names what it could not read, or the path argument that is not absolute or
+  lies outside `--workspace`. Among what it cannot read: a file that is not UTF-8 text, a table
+  row after a blank line (a blank line ends a table), a level-3 heading under Task List or
+  Cross-service flows that does not read `### Task <id>: <title>` or `### Flow: <name>`, a list
+  item nested under a task's bullet, a code block that is never closed, and a link that loops or
+  leads out of the workspace. For a
   design with none of the three sections the first line is `no verdict: not a multi-service spec`,
   also exit 2. The scan-surface line still follows either line and counts no finding, so go by the
   exit code: exit 2 is never a pass.

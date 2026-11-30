@@ -1,30 +1,40 @@
 """`spec-check`, the drift check: a multi-service spec's declared ids held to each other and to
-the workspace they span (design 5.1, 5.2).
+the workspace they span.
 
-The tables are the master and the Mermaid blocks are views checked against them (Q1). Without a
+The tables are the master and the Mermaid blocks are views checked against them. Without a
 spec the check runs the workspace scan alone: the team map against the child repositories, both
 directions. With `--spec` it also reads the design's three sections (`design.md` is required),
 `tasks.md` when it exists (at the design gate it does not, and the task, stream and merge-order
 checks are named as not run), and every brief under `briefs/` with a Service section; each
 `--flows` document adds its `contract:` hops. Only declared ids are compared: a call that no
-table, diagram or flow document declares is invisible to this check (R6).
+table, diagram or flow document declares is invisible to this check.
 
 The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict. Cannot-measure
 is never a pass: an input the readers cannot read stops the run with exit 2 and names it, and
 no finding is printed beside it. The run opens only paths that stay inside the workspace (the
-guard of `workspace.py`), writes nothing, and prints only ids, names, paths and line numbers; a
-printed value holding a control character prints as `<path:line>: unprintable value`
-(NFR-08; CL-32). Printed paths are relative to the workspace folder.
+guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
+writes nothing, and prints only ids, names, paths and line numbers; a printed value holding a
+control character prints as `<path:line>: unprintable value`, and a could-not-measure line that
+would quote one says `unprintable value` alone. Printed paths are relative to the workspace
+folder and read lexically: no link is followed to print a path.
+
+Three rules go past what a kind's name says, and each is stated again at its function: a
+contract the change removes must label a message in a Before diagram, since no After diagram
+can show it (`contract-not-in-flows`); a `(published by S)` that names no row of the Streams
+table ends the run as could not measure, at the contract's row, rather than printing a
+`contract-first-order` finding against every stream that uses the contract; and a changed
+contract whose producer or a consumer is no node of the graph is a `contract-not-drawn`
+finding of its own.
 
 **Adding a kind.** A kind is one small function in one of three registries, chosen by what it
 reads: `WORKSPACE_CHECKS` take the `Context` (the team map and the scan; with or without a
 spec), `SPEC_CHECKS` also take the read `Spec`, and `TASK_CHECKS` also take its `TaskPlan`,
 and run only when `tasks.md` exists. A task kind that reads streams or the merge order takes
 them from `_relations`, which ends the run as could not measure when a reference names
-nothing or the Predecessors or Waits for form a cycle (CL-16, CL-17). A function yields
-`Finding`s at the line CL-18 names for the element the finding is about. Its kind joins
-`KINDS`, and a planted case in `tests/test_spec_check.py` asserts it: the kind census there
-fails a declared kind that no planted case asserts (NFR-05). Standard library only (NFR-07).
+nothing or the Predecessors or Waits for form a cycle. A function yields `Finding`s at the line
+of the element the finding is about. Its kind joins `KINDS`, and a planted case in
+`tests/test_spec_check.py` asserts it: the kind census there fails a declared kind that no
+planted case asserts. Standard library only.
 """
 
 from __future__ import annotations
@@ -43,6 +53,7 @@ from lemmi_ai_kit.spec_tables import (
     FLOWS_HEADING,
     MERGE_HEADING,
     STREAMS_HEADING,
+    UNPRINTABLE_RE,
     VERSION,
     ContractAction,
     ContractRow,
@@ -63,13 +74,14 @@ from lemmi_ai_kit.spec_tables import (
     read_service_block,
     read_tasks,
     read_team_map,
+    shown,
 )
 
-# The two tokens of `checks.SEVERITIES` a finding prints (CL-23).
+# The two tokens of `checks.SEVERITIES` a finding prints.
 BLOCKER, MAJOR = checks.SEVERITIES[:2]
 
-# Every kind spec-check reports, in design 5.2's order, then CL-19's. A kind declared here
-# without a planted case in tests/test_spec_check.py fails the kind census (NFR-05).
+# Every kind spec-check reports. A kind declared here
+# without a planted case in tests/test_spec_check.py fails the kind census.
 KINDS: tuple[str, ...] = (
     "repo-unmapped",
     "row-without-folder",
@@ -100,25 +112,24 @@ KINDS: tuple[str, ...] = (
 TASKS_ABSENT = "tasks.md: absent, task, stream and merge-order checks not run"
 WORKSPACE_ONLY = "spec: not given, workspace scan only"
 NO_VERDICT = "no verdict: not a multi-service spec"
-UNPRINTABLE_RE = re.compile(r"[\x00-\x1f\x7f]")
-# A hop into another repository, `contract: C1 v2 -> billing` (design 4.6): only the id is
-# compared (CL-55), and `subcontract:` is no hop.
+# A hop into another repository, `contract: C1 v2 -> billing`: only the id is
+# compared, and `subcontract:` is no hop.
 HOP_RE = re.compile(r"(?<![A-Za-z0-9_-])contract:\s*(?P<id>[A-Za-z][A-Za-z0-9-]*)")
 BRIEFS_FOLDER = "briefs"
-# An edge label is one contract id, optionally followed by one version, and nothing else
-# (CL-08): `C1 v2 C2` names no contract.
+# An edge label is one contract id, optionally followed by one version, and nothing else:
+# `C1 v2 C2` names no contract.
 EDGE_LABEL_RE = re.compile(rf"(?P<id>{CONTRACT_ID_RE.pattern})(?:\s+{VERSION})?")
-# An incompatible contract's Migration steps, in this order (design 4.2; AC-09).
+# An incompatible contract's Migration steps, in this order.
 MIGRATION_ORDER = ("expand", "migrate", "contract")
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One finding, at the line of the element it is about (CL-18).
+    """One finding, at the line of the element it is about.
 
-    `subject` holds ids, names and paths only (NFR-08). `value_at` locates a value the subject
+    `subject` holds ids, names and paths only. `value_at` locates a value the subject
     quotes when it was read elsewhere than `path:line` (a task's Repository bullet below its
-    heading); a subject holding a control character prints as that place instead (CL-32).
+    heading); a subject holding a control character prints as that place instead.
     """
 
     path: Path
@@ -139,7 +150,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class Brief:
-    """A file under `<spec>/briefs/` with a Service section (CL-25)."""
+    """A file under `<spec>/briefs/` with a Service section."""
 
     path: Path
     block: ServiceBlock
@@ -147,7 +158,7 @@ class Brief:
 
 @dataclass(frozen=True)
 class Diagrams:
-    """One flow's Before and After diagrams; None where the flow says none (AC-11, AC-12)."""
+    """One flow's Before and After diagrams; None where the flow says none."""
 
     flow: Flow
     before: mermaid.SequenceDiagram | None
@@ -166,7 +177,7 @@ class Hop:
 
 @dataclass(frozen=True)
 class FlowDocument:
-    """A `--flows` document and every `contract:` hop outside its fenced blocks (CL-55)."""
+    """A `--flows` document and every `contract:` hop outside its fenced blocks."""
 
     path: Path
     hops: tuple[Hop, ...]
@@ -178,7 +189,7 @@ class Spec:
 
     folder: Path
     design_path: Path
-    services: tuple[ServiceRow, ...]  # the graph's nodes, the master list (design 4.2)
+    services: tuple[ServiceRow, ...]  # the graph's nodes, the master list
     flowchart: mermaid.Flowchart
     contracts: tuple[ContractRow, ...]
     flows: tuple[Diagrams, ...]
@@ -211,23 +222,23 @@ class Context:
 
     @property
     def services(self) -> frozenset[str]:
-        """The team map's Service values: folder names, matched exactly (CL-36)."""
+        """The team map's Service values: folder names, matched exactly."""
         return frozenset(row.service for row in self.team_rows)
 
     def by_touch(self, name: str) -> str:
-        """Blocker when the change touches `name`, a graph node touched or party (CL-34), else
+        """Blocker when the change touches `name`, a graph node touched or party, else
         Major; a run that names no spec touches nothing."""
         return BLOCKER if self.spec is not None and name in self.spec.nodes else MAJOR
 
     @property
     def duplicate_severity(self) -> str:
-        """Blocker in a run that names a spec, else Major (design 5.2)."""
+        """Blocker in a run that names a spec, else Major."""
         return BLOCKER if self.spec is not None else MAJOR
 
 
 @dataclass
 class Surface:
-    """The counts of the scan-surface line (AC-20; CL-06), filled in as each input is read."""
+    """The counts of the scan-surface line, filled in as each input is read."""
 
     services: int = 0
     contracts: int = 0
@@ -264,7 +275,7 @@ class _Refused(Exception):
 
 
 class _NoVerdict(Exception):
-    """A design without the three sections (AC-23)."""
+    """A design without the three sections."""
 
 
 WorkspaceCheck: TypeAlias = Callable[[Context], Iterable[Finding]]
@@ -279,13 +290,19 @@ def check(
     workspace_folder: Path, spec: Path | None = None, flows: Sequence[Path] = ()
 ) -> Report:
     """Run spec-check on `workspace_folder`, with the spec folder `spec` and the `flows`
-    documents when given. Every path must be absolute (design 5.1).
+    documents when given. Every path must be absolute.
 
     A kind may raise `CouldNotMeasure` too, for a relation it cannot compute (a cycle in
-    Predecessors, CL-17): the run then ends as could not measure, with no finding printed.
+    Predecessors): the run then ends as could not measure, with no finding printed.
     """
     surface = Surface()
     given = spec is not None
+    # A path argument is normalised once, here, and every path read later is derived from
+    # the result: the guard checks a path lexically, so a dot-dot after a link must not be
+    # left for the system to follow.
+    workspace_folder = _normalised(workspace_folder)
+    spec = None if spec is None else _normalised(spec)
+    flows = [_normalised(flow) for flow in flows]
     try:
         _check_arguments(workspace_folder, spec, flows)
         context = _read(workspace_folder, spec, flows, surface)
@@ -303,6 +320,11 @@ def check(
         None if spec_read is None else _non_service_participants(context, spec_read)
     )
     return Report(workspace_folder, given, findings, surface, participants)
+
+
+def _normalised(path: Path) -> Path:
+    """`path` with its dot and dot-dot segments folded lexically, as the guard reads it."""
+    return Path(os.path.normpath(path))
 
 
 def _findings(context: Context) -> tuple[Finding, ...]:
@@ -342,12 +364,13 @@ def _check_arguments(
     if flows and spec is None:
         raise _Refused("--flows needs --spec")
     if spec is not None:
-        if workspace.guard(workspace_folder, spec).path is None:
+        guarded = workspace.guard(workspace_folder, spec).path
+        if guarded is None:
             raise _Refused(
                 f"the --spec folder {spec.name} is outside the --workspace folder; "
                 "it is not opened"
             )
-        if not spec.is_dir():
+        if not guarded.is_dir():
             raise _Refused(f"the --spec folder {spec.name} is not a folder")
     for flow in flows:
         if workspace.guard(workspace_folder, flow).path is None:
@@ -360,10 +383,14 @@ def _check_arguments(
 def _read(
     workspace_folder: Path, spec: Path | None, flows: Sequence[Path], surface: Surface
 ) -> Context:
+    # Each count is set as soon as its input has been read, so a run that stops later still
+    # says what it read. The children come first: a run that finds no team map has read the
+    # AGENTS.md of each of them while it looked.
+    surface.repositories = len(workspace.scan_workspace(workspace_folder).repositories)
     block = workspace.find_team_map(workspace_folder)
-    rows = read_team_map(block.path, block.body)
     scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
     surface.repositories = len(scan.repositories)
+    rows = read_team_map(block.path, block.body, block.begin_line)
     read_spec = (
         None if spec is None else _read_spec(workspace_folder, spec, flows, surface)
     )
@@ -371,16 +398,12 @@ def _read(
 
 
 def _open(workspace_folder: Path, path: Path) -> Document:
-    """The document at `path`, opened only when it stays inside the workspace."""
-    if workspace.guard(workspace_folder, path).path is None:
-        raise CouldNotMeasure(
-            path, None, "it resolves outside the workspace; not opened"
-        )
-    return read_document(path)
-
-
-def _present(path: Path) -> bool:
-    return path.is_symlink() or path.exists()
+    """The document at `path`, read from the path the guard returns and from nothing else: it
+    is opened only when it stays inside the workspace."""
+    opened = workspace.guard(workspace_folder, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
+    return read_document(path, opened)
 
 
 def _read_spec(
@@ -389,14 +412,14 @@ def _read_spec(
     design = read_design(_open(workspace_folder, folder / "design.md"))
     if not design.headings:
         raise _NoVerdict
+    surface.services = len(design.services or ())
     if design.services is None or design.graph is None:
         raise CouldNotMeasure(design.path, None, "no service dependency graph")
-    surface.services = len(design.services)
     if design.contracts is None:
         raise CouldNotMeasure(design.path, None, f"no `## {CONTRACT_HEADING}` section")
+    surface.contracts = len(design.contracts)
     if design.flows is None:
         raise CouldNotMeasure(design.path, None, f"no `## {FLOWS_HEADING}` section")
-    surface.contracts = len(design.contracts)
     flowchart = mermaid.read_flowchart(design.graph)
     diagrams = tuple(_diagrams(flow) for flow in design.flows)
     surface.messages = sum(
@@ -404,7 +427,7 @@ def _read_spec(
     )
     plan: TaskPlan | None = None
     tasks_path = folder / "tasks.md"
-    if _present(tasks_path):
+    if workspace.present(tasks_path):
         plan = read_tasks(_open(workspace_folder, tasks_path))
         surface.tasks = len(plan.tasks)
     else:
@@ -439,15 +462,14 @@ def _briefs(
     workspace_folder: Path, folder: Path
 ) -> tuple[tuple[Brief, ...], tuple[Path, ...]]:
     """The briefs with a Service section, and the files under `briefs/` that leave the
-    workspace, which are reported and never opened (CL-19)."""
-    if not _present(folder):
+    workspace, which are reported and never opened."""
+    if not workspace.present(folder):
         return (), ()
-    if workspace.guard(workspace_folder, folder).path is None:
-        raise CouldNotMeasure(
-            folder, None, "it resolves outside the workspace; not opened"
-        )
+    listed = workspace.guard(workspace_folder, folder).path
+    if listed is None:
+        raise CouldNotMeasure(folder, None, workspace.NOT_OPENED)
     try:
-        with os.scandir(folder) as entries:
+        with os.scandir(listed) as entries:
             names = sorted(
                 entry.name for entry in entries if entry.name.endswith(".md")
             )
@@ -459,10 +481,11 @@ def _briefs(
     outside: list[Path] = []
     for name in names:
         path = folder / name
-        if workspace.guard(workspace_folder, path).path is None:
+        opened = workspace.guard(workspace_folder, path).path
+        if opened is None:
             outside.append(path)
-        elif path.is_file():
-            block = read_service_block(read_document(path))
+        elif workspace.is_file(opened, path):
+            block = read_service_block(read_document(path, opened))
             if block is not None:
                 briefs.append(Brief(path, block))
     return tuple(briefs), tuple(outside)
@@ -483,7 +506,7 @@ def _service_names(
     diagram: mermaid.SequenceDiagram, services: frozenset[str]
 ) -> dict[str, str]:
     """Participant id -> service name, for the participants whose id or alias text is a
-    team-map Service (design 4.3)."""
+    team-map Service."""
     names: dict[str, str] = {}
     for participant in diagram.participants:
         if participant.id in services:
@@ -494,7 +517,7 @@ def _service_names(
 
 
 def _non_service_participants(context: Context, spec: Spec) -> tuple[str, ...]:
-    """Every participant that matched no team-map Service, by id (design 4.3)."""
+    """Every participant that matched no team-map Service, by id."""
     services = context.services
     others = {
         participant.id
@@ -512,8 +535,8 @@ def _non_service_participants(context: Context, spec: Spec) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Relations:
     """What the stream and merge-order kinds read from `tasks.md`, each relation transitive,
-    directly or through others (CL-13). A stream's tasks, and so its write paths and
-    contracts, are the tasks whose Stream names it, never restated (design 4.4)."""
+    directly or through others. A stream's tasks, and so its write paths and
+    contracts, are the tasks whose Stream names it, never restated."""
 
     # Each stream's first row, in table order.
     streams: tuple[StreamRow, ...]
@@ -526,7 +549,7 @@ class Relations:
 
     def side_by_side(self) -> Iterator[tuple[StreamRow, StreamRow]]:
         """Each pair of streams neither of which is a predecessor of the other, in table
-        order (design 4.4)."""
+        order."""
         for at, one in enumerate(self.streams):
             for other in self.streams[at + 1 :]:
                 if (
@@ -537,20 +560,24 @@ class Relations:
 
 
 def _relations(plan: TaskPlan) -> Relations:
-    """The plan's relations. A reference that names nothing (CL-16) or a cycle in
-    Predecessors or in Waits for (CL-17) is could not measure: side by side and the merge
-    order cannot be computed from it. A repeated row is duplicate-id's; the first counts."""
+    """The plan's relations. A reference that names nothing, or a cycle in Predecessors or
+    in Waits for, is could not measure: side by side and the merge order cannot be computed
+    from it. A repeated stream row is duplicate-id's; the first counts. A pull request on
+    several merge rows (one Contract action each) merges once, so it waits for every pull
+    request any of its rows names, and a cycle among them is named at the first row of the
+    pull request."""
     rows: dict[str, StreamRow] = {}
     for row in plan.streams:
         rows.setdefault(row.stream, row)
-    steps: dict[str, MergeStep] = {}
+    direct_waits: dict[str, list[str]] = {}
+    step_lines: dict[str, int] = {}
     for step in plan.merge_order:
-        steps.setdefault(step.pull_request, step)
-    _resolve_references(plan, rows.keys(), steps.keys())
+        step_lines.setdefault(step.pull_request, step.line)
+        direct_waits.setdefault(step.pull_request, []).extend(step.waits_for)
+    _resolve_references(plan, rows.keys(), direct_waits.keys())
     after = _closure({name: row.predecessors for name, row in rows.items()})
-    waits = _closure({name: step.waits_for for name, step in steps.items()})
+    waits = _closure(direct_waits)
     stream_lines = {name: row.line for name, row in rows.items()}
-    step_lines = {name: step.line for name, step in steps.items()}
     _no_cycle(plan.path, after, stream_lines, f"## {STREAMS_HEADING}: the Predecessors")
     _no_cycle(plan.path, waits, step_lines, f"## {MERGE_HEADING}: the Waits for cells")
     work = {
@@ -563,7 +590,7 @@ def _resolve_references(
     plan: TaskPlan, streams: Collection[str], pull_requests: Collection[str]
 ) -> None:
     """Could not measure at the first task or row that names a stream or a pull request
-    that the plan's tables do not hold (CL-16)."""
+    that the plan's tables do not hold."""
     table = f"## {STREAMS_HEADING}"
     for task in plan.tasks:
         if task.stream not in streams:
@@ -601,7 +628,7 @@ def _resolve_references(
 
 
 def _closure(edges: Mapping[str, Iterable[str]]) -> dict[str, frozenset[str]]:
-    """Each node of `edges` -> every node it reaches in one step or more (CL-13)."""
+    """Each node of `edges` -> every node it reaches in one step or more."""
     reach: dict[str, frozenset[str]] = {}
     for start in edges:
         seen: set[str] = set()
@@ -637,7 +664,7 @@ def _no_cycle(
     lines: Mapping[str, int],
     where: str,
 ) -> None:
-    """Could not measure at the first row of the first cycle, naming its rows (CL-17)."""
+    """Could not measure at the first row of the first cycle, naming its rows."""
     cycles = _cycles(reach)
     if cycles:
         first = cycles[0]
@@ -650,7 +677,7 @@ def _no_cycle(
 
 
 def _repo_unmapped(context: Context) -> Iterator[Finding]:
-    """A child repository with no team-map row (AC-29); the specs repository is no service."""
+    """A child repository with no team-map row; the specs repository is no service."""
     for repository in context.scan.repositories:
         if repository.name not in context.services:
             yield Finding(
@@ -663,7 +690,7 @@ def _repo_unmapped(context: Context) -> Iterator[Finding]:
 
 
 def _row_without_folder(context: Context) -> Iterator[Finding]:
-    """A team-map row whose folder is no child repository (AC-29's second direction)."""
+    """A team-map row whose folder is no child repository."""
     folders = {repository.name for repository in context.scan.repositories}
     for row in context.team_rows:
         if row.service not in folders:
@@ -680,7 +707,7 @@ def _duplicates(
     path: Path, keys: Iterable[tuple[str, int]], severity: str
 ) -> Iterator[Finding]:
     """`duplicate-id` at each later row whose key an earlier row holds, with the first row's
-    line in the subject (CL-18)."""
+    line in the subject."""
     first: dict[str, int] = {}
     for key, line in keys:
         if key in first:
@@ -716,7 +743,7 @@ def _duplicate_task_rows(
 def _task_repo_not_node(
     _context: Context, spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
-    """A task whose Repository is no graph node (AC-21 row 1), at the task's heading."""
+    """A task whose Repository is no graph node, at the task's heading."""
     for task in plan.tasks:
         if task.repository not in spec.nodes:
             yield Finding(
@@ -730,7 +757,7 @@ def _task_repo_not_node(
 
 
 def _brief_service_unknown(context: Context, spec: Spec) -> Iterator[Finding]:
-    """A brief whose Repository is no graph node or has no team-map row (AC-21 row 4), at
+    """A brief whose Repository is no graph node or has no team-map row, at
     the brief's Service heading."""
     for brief in spec.briefs:
         repository = brief.block.field("Repository")
@@ -749,8 +776,8 @@ def _brief_service_unknown(context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _message_without_contract(context: Context, spec: Spec) -> Iterator[Finding]:
     """A message between two services whose label starts with no contract id, or with one
-    the contract table does not define (AC-21 row 9). A message from a service to itself is
-    not between two services (CL-11)."""
+    the contract table does not define. A message from a service to itself is
+    not between two services."""
     for flow in spec.flows:
         for diagram in flow.present:
             names = _service_names(diagram, context.services)
@@ -769,7 +796,7 @@ def _message_without_contract(context: Context, spec: Spec) -> Iterator[Finding]
 
 
 def _unknown_contract(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A flow document's `contract:` id that the contract table does not define (AC-46)."""
+    """A flow document's `contract:` id that the contract table does not define."""
     for document in spec.flow_documents:
         for hop in document.hops:
             if hop.contract_id not in spec.contract_ids:
@@ -783,7 +810,7 @@ def _unknown_contract(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 
 def _path_outside_workspace(context: Context, spec: Spec) -> Iterator[Finding]:
-    """A file under `briefs/` that resolves outside the workspace, at its line 1 (CL-19)."""
+    """A file under `briefs/` that resolves outside the workspace, at its line 1."""
     for path in spec.outside_briefs:
         subject = shown(path, context.workspace)
         yield Finding(path, 1, BLOCKER, "path-outside-workspace", subject)
@@ -795,7 +822,7 @@ def _path_outside_workspace(context: Context, spec: Spec) -> Iterator[Finding]:
 def _node_without_task(
     _context: Context, spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
-    """A graph node that no task's Repository names (AC-21 row 2), at its Services row."""
+    """A graph node that no task's Repository names, at its Services row."""
     named = {task.repository for task in plan.tasks}
     for row in spec.services:
         if row.service not in named:
@@ -805,7 +832,7 @@ def _node_without_task(
 
 
 def _node_unmapped(context: Context, spec: Spec) -> Iterator[Finding]:
-    """A graph node with no team-map row (AC-21 row 3), at its Services row."""
+    """A graph node with no team-map row, at its Services row."""
     for row in spec.services:
         if row.service not in context.services:
             yield Finding(
@@ -814,8 +841,8 @@ def _node_unmapped(context: Context, spec: Spec) -> Iterator[Finding]:
 
 
 def _node_not_party(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A node declared `party` that neither produces nor consumes a changed contract (AC-21
-    row 5; CL-05), at its Services row. Role is the author's declaration and is compared
+    """A node declared `party` that neither produces nor consumes a changed contract,
+    at its Services row. Role is the author's declaration and is compared
     with nothing else: a party may own tasks, and every node needs one (node-without-task)."""
     parties = {
         service
@@ -832,8 +859,8 @@ def _node_not_party(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _graph_table_mismatch(_context: Context, spec: Spec) -> Iterator[Finding]:
     """A flowchart node the Services table lacks, at its flowchart line, or a Services row
-    with no flowchart node, at the row (Q1; CL-18). A node's name is its text when it has
-    one (design 4.3)."""
+    with no flowchart node, at the row. A node's name is its text when it has
+    one."""
     drawn = {node.name for node in spec.flowchart.nodes}
     for node in spec.flowchart.nodes:
         if node.name not in spec.nodes:
@@ -847,7 +874,7 @@ def _graph_table_mismatch(_context: Context, spec: Spec) -> Iterator[Finding]:
             )
 
 
-# The flowchart's edges, a view of the contract table (Q1).
+# The flowchart's edges, a view of the contract table.
 
 
 def _contract_rows(spec: Spec) -> dict[str, ContractRow]:
@@ -866,15 +893,18 @@ def _edge_contract(
     edge: mermaid.Edge, contracts: Mapping[str, ContractRow]
 ) -> ContractRow | None:
     """The contract an edge's label names: one id the contract table defines, optionally
-    one version, and nothing else (CL-08); None for any other label."""
+    one version, and nothing else; None for any other label."""
     label = EDGE_LABEL_RE.fullmatch(edge.label)
     return None if label is None else contracts.get(label["id"])
 
 
 def _contract_not_drawn(_context: Context, spec: Spec) -> Iterator[Finding]:
     """A contract whose id labels no edge, or a producer-consumer pair of it with both ends
-    on the graph and no edge labelled with its id from producer to consumer (AC-21 row 6;
-    CL-07), at the contract's row."""
+    on the graph and no edge labelled with its id from producer to consumer, at the
+    contract's row. A changed contract goes past the design here: its producer and each of
+    its consumers must be a node of the graph, so one the Services table leaves out is named
+    in a finding of its own, where the pair rule skips it. An unchanged contract is left as
+    before."""
     contracts = _contract_rows(spec)
     drawn: dict[str, set[tuple[str, str]]] = {}
     for edge in spec.flowchart.edges:
@@ -882,6 +912,8 @@ def _contract_not_drawn(_context: Context, spec: Spec) -> Iterator[Finding]:
         if contract is not None:
             drawn.setdefault(contract.id, set()).add((edge.source, edge.target))
     for contract in spec.contracts:
+        if contract.changed:
+            yield from _ends_off_the_graph(spec, contract)
         pairs = drawn.get(contract.id)
         if pairs is None:
             yield Finding(
@@ -905,9 +937,22 @@ def _contract_not_drawn(_context: Context, spec: Spec) -> Iterator[Finding]:
                 )
 
 
+def _ends_off_the_graph(spec: Spec, contract: ContractRow) -> Iterator[Finding]:
+    """One finding for the producer, then one for each consumer in name order, of `contract`
+    that is no node of the graph: `C1 (consumer ledger is no node of the graph)`."""
+    ends = [("producer", contract.producer)]
+    ends += [("consumer", name) for name in sorted(_consumers(contract))]
+    for role, name in ends:
+        if name not in spec.nodes:
+            subject = f"{contract.id} ({role} {name} is no node of the graph)"
+            yield Finding(
+                spec.design_path, contract.line, BLOCKER, "contract-not-drawn", subject
+            )
+
+
 def _edge_not_contract(_context: Context, spec: Spec) -> Iterator[Finding]:
     """An edge whose label is no contract id, or that joins no producer-consumer pair of its
-    contract: an edge points from producer to consumer (AC-21 row 7; CL-07, CL-08)."""
+    contract: an edge points from producer to consumer."""
     contracts = _contract_rows(spec)
     for edge in spec.flowchart.edges:
         contract = _edge_contract(edge, contracts)
@@ -923,8 +968,8 @@ def _edge_not_contract(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 
 def _edge_style(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A solid edge for an unchanged contract, or a dotted one for a changed contract
-    (AC-06). An edge whose label names no contract is edge-not-contract's alone."""
+    """A solid edge for an unchanged contract, or a dotted one for a changed contract.
+    An edge whose label names no contract is edge-not-contract's alone."""
     contracts = _contract_rows(spec)
     for edge in spec.flowchart.edges:
         contract = _edge_contract(edge, contracts)
@@ -935,19 +980,22 @@ def _edge_style(_context: Context, spec: Spec) -> Iterator[Finding]:
         yield Finding(spec.design_path, edge.line, BLOCKER, "edge-style", subject)
 
 
-# The flows: every changed contract on an After message.
+# The flows: every changed contract on a message of the diagrams that can show it.
 
 
 def _contract_not_in_flows(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A changed contract whose id labels no message in any After diagram (AC-21 row 8)."""
-    after = {
-        message.contract_id
-        for flow in spec.flows
-        if flow.after is not None
-        for message in flow.after.messages
-    }
+    """A changed contract whose id labels no message in any After diagram. A contract the
+    change removes is held to the Before diagrams instead, which goes past the design: it
+    cannot be drawn in an After diagram, so one message of it in a Before diagram is what
+    it needs, and a message of it in an After diagram alone does not satisfy it."""
+    before, after = set[str | None](), set[str | None]()
+    for flow in spec.flows:
+        for diagram, ids in ((flow.before, before), (flow.after, after)):
+            if diagram is not None:
+                ids.update(message.contract_id for message in diagram.messages)
     for contract in spec.contracts:
-        if contract.changed and contract.id not in after:
+        shown_in = before if contract.removed else after
+        if contract.changed and contract.id not in shown_in:
             yield Finding(
                 spec.design_path,
                 contract.line,
@@ -962,7 +1010,7 @@ def _contract_not_in_flows(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _no_migration_steps(_context: Context, spec: Spec) -> Iterator[Finding]:
     """An incompatible contract without its expand, migrate and contract steps, in that
-    order and each naming a service (AC-21 row 10; CL-09), naming what is wrong."""
+    order and each naming a service, naming what is wrong."""
     for contract in spec.contracts:
         if contract.backward_compatible:
             continue
@@ -976,8 +1024,8 @@ def _no_migration_steps(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _migration_problem(steps: Sequence[MigrationStep]) -> str | None:
     """What an incompatible contract's Migration steps lack, or None when they read
-    `expand: <services>; migrate: <services>; contract: <services>` (design 4.2). Only the
-    three step names are printed, never a part as written (NFR-08)."""
+    `expand: <services>; migrate: <services>; contract: <services>`. Only the
+    three step names are printed, never a part as written."""
     names = tuple(step.name for step in steps)
     missing = [name for name in MIGRATION_ORDER if name not in names]
     if missing:
@@ -989,8 +1037,8 @@ def _migration_problem(steps: Sequence[MigrationStep]) -> str | None:
 
 
 def _no_contract_test(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A changed contract with no test, no mock and no reason (AC-21 row 11). The reader
-    leaves such a cell empty; on an unchanged contract it is could not measure (CL-09)."""
+    """A changed contract with no test, no mock and no reason. The reader
+    leaves such a cell empty; on an unchanged contract it is could not measure."""
     for contract in spec.contracts:
         if contract.changed and contract.contract_test is None:
             yield Finding(
@@ -1003,7 +1051,7 @@ def _no_contract_test(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 
 def _wave_order(_context: Context, spec: Spec) -> Iterator[Finding]:
-    """A node consuming a changed contract whose producer sits in a later wave (AC-07), at
+    """A node consuming a changed contract whose producer sits in a later wave, at
     the consumer's Services row."""
     rows: dict[str, ServiceRow] = {}
     for row in spec.services:
@@ -1026,9 +1074,9 @@ def _wave_order(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _contract_cycle(_context: Context, spec: Spec) -> Iterator[Finding]:
     """A cycle of producer-to-consumer edges among changed contracts that holds an
-    incompatible change (AC-18): no safe order exists. One finding per strongly connected
-    component, naming its changed contracts in id order, at the first of their rows
-    (CL-71). A contract a service consumes from itself is no cycle between services."""
+    incompatible change: no safe order exists. One finding per strongly connected
+    component, naming its changed contracts in id order, at the first of their rows.
+    A contract a service consumes from itself is no cycle between services."""
     changed = [contract for contract in spec.contracts if contract.changed]
     edges: dict[str, set[str]] = {}
     for contract in changed:
@@ -1052,7 +1100,7 @@ def _shared_write_path(
     _context: Context, _spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
     """Two side-by-side streams whose write paths overlap, one the other or under it by
-    whole path segments (AC-17; CL-15), at the later stream's row, naming both streams and
+    whole path segments, at the later stream's row, naming both streams and
     the paths that overlap."""
     relations = _relations(plan)
     for one, other in relations.side_by_side():
@@ -1065,7 +1113,7 @@ def _shared_write_path(
 
 
 def _scope(relations: Relations, stream: str) -> dict[tuple[str, ...], str]:
-    """A stream's write paths, each as its segments with separators normalised (CL-15) ->
+    """A stream's write paths, each as its segments with separators normalised ->
     the path as the first task that names it writes it."""
     paths: dict[tuple[str, ...], str] = {}
     for task in relations.work[stream]:
@@ -1076,7 +1124,7 @@ def _scope(relations: Relations, stream: str) -> dict[tuple[str, ...], str]:
 
 
 def _overlap(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
-    """Equal paths, or one a prefix of the other by whole segments (CL-15)."""
+    """Equal paths, or one a prefix of the other by whole segments."""
     shorter = min(len(one), len(other))
     return one[:shorter] == other[:shorter]
 
@@ -1084,7 +1132,7 @@ def _overlap(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
 def _shared_contract_change(
     _context: Context, _spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
-    """Two side-by-side streams that both change one contract (AC-16), at the later
+    """Two side-by-side streams that both change one contract, at the later
     stream's row, naming both streams and the contracts."""
     relations = _relations(plan)
     for one, other in relations.side_by_side():
@@ -1099,7 +1147,7 @@ def _shared_contract_change(
 
 
 def _changes(relations: Relations, stream: str) -> set[str]:
-    """The contracts whose definition a stream's tasks change (design 4.4)."""
+    """The contracts whose definition a stream's tasks change."""
     return {
         contract
         for task in relations.work[stream]
@@ -1111,8 +1159,8 @@ def _merge_before_producer(
     _context: Context, _spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
     """A `move X@v` step that does not wait, directly or through others, for an `add X@v`
-    step, or a `remove` step that does not wait for every move of its contract (AC-15), at
-    the step's row and named with both streams; a move with no add step says so (CL-14)."""
+    step, or a `remove` step that does not wait for every move of its contract, at
+    the step's row and named with both streams; a move with no add step says so."""
     waits = _relations(plan).waits
     yield from _moves_before_adds(plan, waits)
     yield from _removes_before_moves(plan, waits)
@@ -1174,10 +1222,11 @@ def _contract_first_order(
     _context: Context, spec: Spec, plan: TaskPlan
 ) -> Iterator[Finding]:
     """A stream that produces or consumes a contract whose test is `(published by S)`
-    without S among its predecessors, directly or through others; S itself is exempt (AC-14;
-    CL-04). At the stream's row."""
+    without S among its predecessors, directly or through others; S itself is exempt. At the
+    stream's row. An S that is no row of the Streams table ends the run as could not measure
+    instead (see `_publishers`)."""
     relations = _relations(plan)
-    publishers = _publishers(spec)
+    publishers = _publishers(spec, {row.stream for row in relations.streams})
     for row in relations.streams:
         used = {
             ref.id
@@ -1198,9 +1247,26 @@ def _contract_first_order(
                 )
 
 
-def _publishers(spec: Spec) -> dict[str, str]:
+def _publishers(spec: Spec, streams: Collection[str]) -> dict[str, str]:
     """Contract id -> the stream that publishes its test, for each contract whose Contract
-    test cell says `(published by <stream>)` (AC-10)."""
+    test cell says `(published by <stream>)`.
+
+    A stream that is no row of the Streams table is could not measure, at the contract's row,
+    naming the contract and the stream, as for every other reference to a row that is not
+    there. That goes past the design, which leaves the cell unchecked: the finding it would
+    print against every stream that uses the contract, the real publisher included, would
+    name a stream that does not exist."""
+    for contract in spec.contracts:
+        test = contract.contract_test
+        if not isinstance(test, ContractTestAt) or test.published_by is None:
+            continue
+        if test.published_by not in streams:
+            raise CouldNotMeasure(
+                spec.design_path,
+                contract.line,
+                f"the Contract test of {contract.id} says (published by "
+                f"{test.published_by}), which is no row of ## {STREAMS_HEADING}",
+            )
     publishers: dict[str, str] = {}
     for contract in _contract_rows(spec).values():
         test = contract.contract_test
@@ -1246,18 +1312,8 @@ TASK_CHECKS: tuple[TaskCheck, ...] = (
 # --- printing ---------------------------------------------------------------------------------
 
 
-def shown(path: Path, root: Path) -> str:
-    """`path` relative to `root`, POSIX style, read lexically: a link is never followed to
-    name a file (a brief that resolves outside is printed where it sits)."""
-    try:
-        relative = Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
-    except ValueError:
-        return path.name
-    return relative.as_posix()
-
-
 def _printable(line: str) -> str:
-    """ASCII with no control character, whatever a file or an argument held (NFR-08)."""
+    """ASCII with no control character, whatever a file or an argument held."""
     return UNPRINTABLE_RE.sub("?", checks.ascii_safe(line))
 
 
@@ -1288,7 +1344,9 @@ def _scan_line(report: Report) -> str:
 
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line, else one line
-    per finding; then the scan surface and the line below it (design 5.1, 5.2; CL-06)."""
+    per finding; then the scan surface, on every run, and the line below it: that the
+    workspace scan ran alone when no spec was given and the scan ran, else the flows'
+    non-service participants."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
@@ -1297,7 +1355,9 @@ def render(report: Report) -> list[str]:
     lines += [_finding_line(finding, report.workspace) for finding in report.findings]
     lines.append(_scan_line(report))
     if not report.spec_given:
-        lines.append(WORKSPACE_ONLY)
+        # A run that stopped before its scan finished did not scan the workspace.
+        if report.unmeasured is None:
+            lines.append(WORKSPACE_ONLY)
     elif report.participants is not None:
         names = ", ".join(report.participants) or "none"
         lines.append(f"non-service participants: {names}")

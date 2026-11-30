@@ -1,16 +1,15 @@
-"""The Mermaid subset the multi-service checks read, and nothing else (design 4.3).
+"""The Mermaid subset the multi-service checks read, and nothing else.
 
-A spec's tables are the master and its Mermaid blocks are views checked against them (Q1),
+A spec's tables are the master and its Mermaid blocks are views checked against them,
 so a block is read only as far as its ids and names go: a flowchart's nodes and labelled
 edges, a sequence diagram's participants and messages. The subset is named and exact. Any
 line outside it is `CouldNotMeasure` naming the file and the line, never skipped: a line
-this reader cannot read could be an edge or a message the checks would otherwise miss
-(AC-22 row 4; R7). Whitespace around an arrow and its label is ignored, as Mermaid ignores it
-(CL-12).
+this reader cannot read could be an edge or a message the checks would otherwise miss.
+Whitespace around an arrow and its label is ignored, as Mermaid ignores it.
 
 Rejected on purpose: edge chains and `&` lists, other arrow styles, `click` and `href`
 (Mermaid runs them only in its loose security mode), `@{...}` metadata, `box`, `create` and
-`destroy`, and every form the design does not list. Standard library only (NFR-07).
+`destroy`, and every form this module does not read. Standard library only.
 """
 
 from __future__ import annotations
@@ -136,7 +135,7 @@ def _ignored(text: str) -> bool:
 
 
 def read_flowchart(fence: Fence) -> Flowchart:
-    """The nodes and edges of a `flowchart` or `graph` block of design 4.3's subset."""
+    """The nodes and edges of a `flowchart` or `graph` block in this module's subset."""
     header, lines = _header(fence, "flowchart")
     match = FLOWCHART_RE.fullmatch(header.text.strip())
     if match is None:
@@ -212,7 +211,7 @@ def _unquoted(text: str) -> str:
 
 
 def read_sequence(fence: Fence) -> SequenceDiagram:
-    """The participants and messages of a `sequenceDiagram` block of design 4.3's subset."""
+    """The participants and messages of a `sequenceDiagram` block in this module's subset."""
     header, lines = _header(fence, "sequenceDiagram")
     if header.text.strip() != SEQUENCE_HEADER:
         raise CouldNotMeasure(fence.path, header.number, "expected `sequenceDiagram`")

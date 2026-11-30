@@ -398,7 +398,7 @@ def _raw_project(command: str) -> str | None:
 
 
 # The multi-service subcommands' path flags run under the same `uv --directory`, so a relative
-# path resolves inside the plugin there too (design 5.1: every path argument is absolute). Their
+# path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
 # `<absolute flow document>`.
 _PATH_FLAGS = ("--workspace", "--spec", "--flows")
@@ -1109,7 +1109,7 @@ def test_clean_text_raises_no_finding() -> None:
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
 
 
-# `spec-check`'s printed forms (design 5.1, 5.2). Its path flags take the absolute-placeholder
+# `spec-check`'s printed forms. Its path flags take the absolute-placeholder
 # rule that `--project` takes, so each plant of that rule must also parse: a `parse` finding
 # would mean the rule never read the line.
 _SPEC_CHECK = (
