@@ -34,6 +34,43 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-11-30
 
+### SKILL-MODIFIED: test-planner designs verification for a single ticket, and a project can keep its critical journeys and review rules
+
+- **What:**
+  - `test-planner` takes one ticket, bug report or list of acceptance criteria, of any size, beside
+    its spec-driven entry. It reads the ticket, asks three questions in one message (agreements made
+    outside the ticket, the time available, the environment with its data and access), classifies
+    the change in one block, and proposes the lightest of four artifacts its change type and risk
+    allow: a fix verification, a checklist, a checklist with a technique table, or full written
+    cases. A step of your critical journeys that the change touches sets a floor the time budget
+    cannot lower. It waits for you to confirm the level before generating, writes the file and
+    copy-ready text, and posts nothing to your ticket tracker or test management system.
+  - New references hold the levels and a standard for written test cases. The techniques reference
+    gains focus by change type, affected-area questions, commonly missed conditions, error guessing
+    from a named defect history, discriminating data and exploratory charters. Two more ways a case
+    can pass without proving anything are checked on both entries: an expected value read from the
+    store the case checks, and a case that stops before its outcome.
+  - A new `checklist.md` template serves the lighter levels. `test-cases.md` and `test-plan.md` gain
+    a read status for each source, a row for an agreement made outside the ticket, an Accepted by
+    column on non-coverage, and a gap row for what does not fit the time budget.
+  - The scaffold seeds two registers your project fills in: `.ai/critical-journeys.md` (the steps
+    of your critical journeys, each with the case that covers it, which `test-planner` reads) and
+    `.ai/review-rules.md` (your review rules, each with its reason and an example). They are yours:
+    `--force` never overwrites them, and only `--reseed` resets them.
+- **Why:** `test-planner` served Medium and Large specs only. A ticket going to testing had no
+  artifact light enough to use on every task, there was no standard for written test cases, and a
+  project had nowhere to record which journeys matter most or which review rules it applies.
+- **Files:** `plugins/core/skills/test-planner/` (SKILL.md and four references, two of them new),
+  `plugins/core/src/lemmi_ai_kit/assets/ai/templates/` (`checklist.md` new, `test-cases.md`,
+  `test-plan.md`) and this repository's own copies of the two, the two register seeds in
+  `plugins/core/src/lemmi_ai_kit/assets/ai/`, `plugins/core/src/lemmi_ai_kit/scaffold.py` with
+  `tests/test_scaffold.py`, `plugins/core/src/lemmi_ai_kit/assets/manifest.toml`, `CLAUDE.md`,
+  `docs/adoption-guide.md` and `docs/working-on-the-kit.md`.
+- **Affected workflows:** `test-planner` on both entries; the spec-driven pipeline through the
+  templates; `kit-setup`. In a project set up before this, the skill arrives with the plugin update,
+  the templates with `scaffold --force`, and the registers with any scaffold run, because a missing
+  seed file is written.
+
 ### CONV-MODIFIED: One folder holds everything a spec produces, and a spec can name its ticket
 
 - **What:**

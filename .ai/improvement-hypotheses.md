@@ -17,6 +17,14 @@
 
 ## 2026-11-30
 
+### [SKILL-MODIFIED] Two independent ticket-entry runs on one ticket agree on its band and level
+- **Category:** Consistency
+- **Hypothesis:** By anchoring Likelihood and Impact and deriving the artifact level from a change-type by band matrix, we expect two independent ticket-entry runs of test-planner on the same frozen ticket and the same intake answers to agree on the band and the level, because the anchors and the matrix leave the judgment to two named calls (whether a fix also takes its layer's type, and which Likelihood anchor matches) instead of to the whole level.
+- **Signal:** Pairs of ticket-entry runs recorded under `.specs/qa-skills-extension/runs/` (two agents, the same frozen ticket and answers, the same register, each blind to the other): confirm when band and level agree in at least 2 of the next 3 pairs; refute when they agree in at most 1. Window: the next 3 pairs or 8 weeks (2027-01-25), whichever comes first. Baseline: the 2026-11-30 runs T1 and T2 agreed on both (High, level 2) but used different registers, so they are not a pair and do not count. It may stay open: no session in the initiative's plan is scheduled to run paired ticket entries.
+- **Risk:** Two runs of one model can agree because they share its bias, not because of the anchors, and a level both get wrong still confirms; the signal relies on a later session electing to run pairs.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Give test-planner a ticket entry with four artifact levels, and seed two project registers
+
 ### [CONV-MODIFIED] A spec folder written to the layout keeps its top level to documents
 - **Category:** Quality
 - **Hypothesis:** By laying out `.specs/{task-name}/`, with the documents at the top and reviews, research, worker briefs and scratch work in named subfolders, we expect spec folders created on a build carrying this change to keep scripts, data files and saved reviews off their top level: at most a fifth of the first 10 such folders in a consumer project hold one, against 18 of 42 measured in that project on 2026-11-30.
