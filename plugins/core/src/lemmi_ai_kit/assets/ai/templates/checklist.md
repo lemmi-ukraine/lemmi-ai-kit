@@ -29,6 +29,7 @@
 | Risk | Likelihood {Low \| Med \| High} ({the anchor}), Impact {Low \| Med \| High} ({the anchor}), band {Low \| Medium \| High} |
 | Critical steps | {none registered \| not touched \| direct: {journey, step} \| indirect: {journey, step} \| unknown: {journey, step}} |
 | Environment | {where the checks run, with the test data and access they need} |
+| Verified on | {build or version, and environment; filled in when the checks run} |
 
 ## Sources
 
@@ -48,15 +49,18 @@
 - **Reproduce** (on a build without the fix, where one exists): {the ticket's reproduction steps}
 - **Confirm:** {the outcome the problem describes, now correct, with its exact value} [{source}]
 - **Regression next to the fix:** {checks placed by the root cause and the changed code's dependents}
-- **Verified on:** {build or version}, {environment}
+- The build and environment it was verified on go in the Classification's Verified on row.
 
 ## Checks
 
 <!-- Grouped by area. One line each: the condition, an arrow, the concrete expected result with its
-     value, and the source in brackets. A check without an expected result is not a check.
+     value, and the source in brackets. A check without an expected result is not a check. A check
+     that reaches a rare branch says how to force it.
      Priority: "must" (the task cannot move on without it) or "if time allows". When more than half
      the checks are "must", re-examine the priorities: a tier that holds most checks no longer says
-     what to drop when time runs short. The half is a starting value, not a calibrated one. -->
+     what to drop when time runs short. A check the risk band or the critical-step floor makes
+     mandatory stays "must"; say in one line why the tier is large. The half is a starting value,
+     not a calibrated one. -->
 
 ### {Area}
 
@@ -64,6 +68,9 @@
 - [ ] if time allows — {condition} → {expected result, exact value} [{source}]
 
 ### Regression
+
+Affected areas: direct {…}; indirect {…}; critical steps {…}; not affected {…} (the
+affected-area questions in the test-planner skill's `references/design-techniques.md`).
 
 - [ ] **must** — {neighbouring behaviour the change could break} → {expected result} [{source}; why: {the root cause, a dependent, an affected-area answer}]
 
@@ -93,7 +100,7 @@
 
 | Condition | Risk band | Why not covered | Accepted by |
 |-----------|-----------|-----------------|-------------|
-| {condition} | {band} | {one sentence; "does not fit the time budget" is a valid reason} | {role; required for a High band or a critical step} |
+| {condition} | {band} | {one sentence; "does not fit the time budget" is a valid reason} | {role, or "not yet accepted: raise with {role}"; required for a High band or a critical step} |
 
 ## Questions
 

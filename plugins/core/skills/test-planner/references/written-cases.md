@@ -68,7 +68,8 @@ what is missing and who decides, never filled with a plausible guess.
   user interface, which says so ([level-assignment.md](level-assignment.md)).
 - **Each line names its layer, its place and the exact value**, under a layer label: `UI`; `API`,
   the response as the client sees it; `Data`, the store down to the field; `Events`, the topic or
-  stream with the key fields; `Logs`.
+  stream with the key fields; `Logs`; or another place the outcome shows, labelled the same way,
+  such as a container's or a job's status.
 - **A word without a value is not a result**: "correctly", "successfully", "saved", "sent",
   "updated". Say what, where, and the value.
 - **A state change gives the value before and after** for every quantity it touches.

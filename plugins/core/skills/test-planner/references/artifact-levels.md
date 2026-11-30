@@ -8,7 +8,8 @@ an artifact too heavy for its task is the one people stop writing.
 
 ## 1. Intake: one message, three questions
 
-Before designing anything, ask in one message the three things no written source holds:
+Read the ticket first, so the questions can name what it leaves open. Then, before designing
+anything, ask in one message the three things no written source holds:
 
 1. **Agreements made outside the ticket**, in a call, a chat or a meeting: what was agreed, who
    agreed it (by role) and when. Each one becomes a source in its own right (Section 6).
@@ -17,11 +18,12 @@ Before designing anything, ask in one message the three things no written source
    need exist there: the data store, the event or message viewer, the deployment console, an
    account for each role.
 
+In the same message, name the sources the ticket links that you cannot read, and ask for them.
 Then read the sources, from the most detailed down: the business description the ticket links to
 (its documentation-portal pages), the ticket with its acceptance criteria, its parent, the items it
 links, its comments and attachments, and last the agreements from the intake. Read them from the
-files or pastes the tester provides, or read-only through a connector the session already has. Ask
-what is missing; never fill a gap from memory.
+files or pastes the tester provides, or read-only through a connector the session already has. A
+source nobody provides is recorded as not opened; never fill a gap from memory.
 
 Where the requirements were reviewed and the review's findings are still open, read the review
 first: Step 1 of SKILL.md turns each open finding into a gap.
@@ -39,6 +41,7 @@ Likelihood    Low | Med | High - <the anchor that matched>   (Section 3)
 Impact        Low | Med | High - <the anchor that matched>
 Band          Low | Medium | High
 Critical step none registered | not touched | direct: <journey, step> | indirect: <journey, step> | unknown: <journey, step>
+Environment   <where the checks run, with the test data and access they need>
 Level         1 | 2 | 3 | 4 - <one-sentence reason>          (Section 4)
 ```
 
@@ -50,7 +53,7 @@ way; they are not a second risk scheme.
 
 | Score | Impact if it fails in production | Likelihood of failing |
 |---|---|---|
-| High | A user's transaction or money is lost; users see wrong data; a group of users cannot work; a critical-journey step breaks; data is lost or corrupted | New logic; many conditions; a changed contract or schema; several components; asynchronous processing; a hot spot from the register with a defect history |
+| High | A user's transaction or money is lost; users see wrong data; data or secrets are exposed to someone who should not see them; a group of users cannot work; a critical-journey step breaks; data is lost or corrupted | New logic; many conditions; a changed contract or schema; several components; asynchronous processing; a hot spot from the register with a defect history |
 | Med | A workaround exists; part of the audience is affected; data needs manual repair | Changed logic inside one component |
 | Low | Cosmetic or rare, with no effect on data | An isolated change to what is displayed |
 
@@ -79,10 +82,14 @@ runs; a project that disagrees writes its own matrix in its `AGENTS.md`.
 | Integration | 2 | 3 | 4 |
 | Configuration or flag | 2 | 2 | 3 |
 
-Where several types apply, take the heaviest. A configuration or flag change checks the behaviour
-with the setting on, with it off, and the switch between them, at any level.
+Where several types apply, take the heaviest. A fix counts as a fix alone, although every fix lives
+in some layer: add its layer's type only when the fix also changes behaviour beyond restoring what
+was intended, such as a new field or a new rule. A configuration or flag change checks the
+behaviour with the setting on, with it off, and the switch between them, at any level.
 
-**Adjust for the time budget.** It caps the level; it never removes the floor (Section 5).
+**Adjust for the time budget.** It caps the level; it never removes the floor (Section 5). Grade
+the budget against the run time of the base level's checks: short when they do not fit, generous
+when they fit with time left for an exploratory charter, medium otherwise.
 
 - Short: level 2 at most (a starting value, not calibrated). A touched critical step is covered by
   updating and rerunning its existing case; everything else the bands call for moves to
@@ -94,7 +101,13 @@ with the setting on, with it off, and the switch between them, at any level.
   `test-cases.md`. Nothing is cut silently.
 
 Estimate how long the planned checks take to run, from the steps they need, and compare that with
-the budget the tester gave; say it is an estimate.
+the budget the tester gave; say it is an estimate, and correct it in the artifact once the checks
+are final.
+
+**Priorities.** Each check is "must" (the task cannot move on without it) or "if time allows".
+When more than half are "must" (a starting value, not calibrated), re-examine them: demote what the
+task can move on without, but a check the band or the floor makes mandatory stays "must", and the
+artifact says why the tier is large.
 
 **Adjust for the requirements quality.** Grade what the sources give:
 
@@ -157,7 +170,8 @@ the register: a register many hands edit stops being anyone's.
 - **Regression next to the fix**: a few checks (three to five is a starting value, not calibrated),
   placed where the root cause points and on the changed code's dependents, from post-task-review's
   Step 0 dependents list where one exists.
-- **Verified on**: the build or version, and the environment.
+- **Verified on**: the build or version, and the environment (the checklist's Verified on row, which
+  every level fills in when its checks run).
 
 ## 8. What each level writes, and where it lives
 

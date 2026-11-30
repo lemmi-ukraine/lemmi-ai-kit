@@ -104,9 +104,9 @@ the time actually available; complete coverage is not the goal, and a case writt
 costs the reader the attention the risky case needed. An artifact too heavy for its task is the one
 people stop writing.
 
-1. **Intake, in one message.** Ask the three things no written source holds: agreements made in
-   calls or chats (who, when, what), the time available for testing, and the environment with its
-   test data and access. Then read the ticket and every source it links.
+1. **Intake, in one message.** Read the ticket, then ask the three things no written source holds:
+   agreements made in calls or chats (who, when, what), the time available for testing, and the
+   environment with its test data and access. Then read every source the ticket links.
 2. **Classify in one block:** change type, owning component, requirements quality (concrete, vague
    or absent), time budget, Likelihood and Impact against the anchors, and any registered
    critical-journey step the change touches, directly or indirectly.
@@ -229,7 +229,8 @@ the case `[UNGROUNDED]`, state what is missing, and surface it at the STOP gate.
 Two sources that disagree on a value are a gap of the same kind: quote both, name the owner who
 decides, and keep the case `[UNGROUNDED]` until the answer arrives; never pick one. Expected values
 come from the requirements, the design's named contracts and their owners' answers, never from the
-code or the system's current behaviour: read the code only to learn what changed.
+code or the system's current behaviour: read the code only to learn what changed. The exception is a
+requirement that keeps behaviour "as today": cite it, and the existing tests that pin it.
 
 ### Can this case pass without proving anything?
 
@@ -316,7 +317,9 @@ value. [references/written-cases.md](references/written-cases.md)
 What you decided not to test is an output of this document, not an omission from it.
 
 Band each condition by risk using **the Likelihood and Impact already scored in `design.md`'s
-Risk Assessment table** — do not re-derive risk, and do not invent a second scoring scheme.
+Risk Assessment table** — do not re-derive risk, and do not invent a second scoring scheme. A
+condition no row scores is planned at its owning level and marked unscored, and the gap goes to Open
+Gaps; never invent its score.
 
 | Band | Coverage |
 |---|---|

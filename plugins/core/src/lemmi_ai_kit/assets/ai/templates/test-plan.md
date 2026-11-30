@@ -146,7 +146,7 @@ with no cases and no method is unverified — say which, and why, in Non-Coverag
      this pass runs. It runs in both directions, and it is this stage's completion gate.
      Re-run it after ANY amendment to either document — an amendment silently re-opens it. -->
 
-**Status**: {Complete | Pending — `tasks.md` does not exist yet}
+**Status**: {Complete | Pending — `tasks.md` does not exist yet | Ran, not passing — see the lists below}
 
 | Direction | Check | Result |
 |-----------|-------|--------|
