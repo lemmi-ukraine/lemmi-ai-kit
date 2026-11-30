@@ -40,12 +40,22 @@ rewritten except inside `kit-setup`'s own marked blocks.
   - `spec-driven-dev` gains `references/spec-folder.md`, the layout of `.specs/<slug>/`. The spec
     documents stay at its top level. A diagram or table goes inside the document it explains, as a
     Mermaid block or a Markdown table, and in `diagrams/` or `tables/` when it has to be a file of
-    its own. Reviews, research, worker briefs and scratch work go in `reviews/`, `research/`,
-    `briefs/` and `scratch/`. The task document, hand-off notes and learnings stay where they are,
-    and spec folders written before this are not reorganised.
+    its own. Reviews, research and evidence, worker briefs and scratch work that can be made again
+    go in `reviews/`, `research/`, `briefs/` and `scratch/`; a checkpoint, a question log and a copy
+    frozen at approval stay at the top level; the record of a task's red and green test runs goes in
+    `tasks.md` under that task. Raw data the work pulled, such as a production export or anything
+    holding personal data, stays out of the folder, in the gitignored `.ai/tmp/`, because the folder
+    is committed with the code unless the project keeps `.specs/` untracked. The task document,
+    hand-off notes and learnings stay where they are, and spec folders written before this are not
+    reorganised. A project that runs initiative-cleanup's `kinds` gate declares in its
+    `cleanup-kinds.txt` the files that gate cannot classify by name or extension, such as the
+    Markdown files in the new subfolders, with each rule pinned to an extension, and for an
+    initiative runs that gate on each spec folder as well, with the initiative's manifest.
   - The requirements template opens with an optional `**Ticket:**` line for the tracker key or link,
     which a Medium task's `spec.md` takes too; the other documents do not repeat it. The ticket stays
     out of the folder name, and the AGENTS.md slug rule now says where it goes instead.
+    `test-planner`'s id harvest and `plan-critic`'s citation check leave the line out, so a key such
+    as `AC-12` is not read as an acceptance-criterion id.
   - The AGENTS.md sentence that sends spec documents to `.specs/{task-name}/` names their diagrams,
     tables, reviews and scratch files and points to the layout.
 - **Why:** A consumer project's team asked for every file of a spec, diagrams, tables and test
@@ -55,12 +65,13 @@ rewritten except inside `kit-setup`'s own marked blocks.
   a script, a data file or a saved review at their top level, 83 files in all (measured
   2026-11-30).
 - **Files:** `plugins/core/skills/spec-driven-dev/references/spec-folder.md` (new),
-  `plugins/core/skills/spec-driven-dev/SKILL.md`,
+  `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/test-planner/SKILL.md`,
+  `plugins/core/skills/plan-critic/SKILL.md`,
   `plugins/core/src/lemmi_ai_kit/assets/ai/templates/requirements.md`,
   `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, this repository's own copies of both
   (`.ai/templates/requirements.md`, `AGENTS.md`), and `docs/upstream-sync.toml`.
-- **Affected workflows:** spec-driven-dev on both paths, and every spec written from the
-  requirements template. In a project set up before this, the layout arrives with the plugin
+- **Affected workflows:** spec-driven-dev on both paths, test-planner's harvest, plan-critic's
+  citation check, and every spec written from the requirements template. In a project set up before this, the layout arrives with the plugin
   update; the template arrives with `scaffold --force`, which overwrites every kit-managed file
   under `.ai/` that differs from the kit's, so copy the line by hand into a template you have
   edited; the two AGENTS.md sentences arrive only by hand.
