@@ -65,6 +65,7 @@ Evaluate each dimension and score:
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)
 
 See [references/size-detection.md](references/size-detection.md) for detailed examples.
+When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
 
 ### Present Classification
 
@@ -74,6 +75,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {1-2 sentences explaining the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
+{only when a team map is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
 If the user disagrees, accept their override without argument.
@@ -137,6 +139,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
    - Files to Create/Modify (from `.ai/templates/design.md`)
    - Risk Assessment (from `.ai/templates/design.md`)
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
+   - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
 4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`.
@@ -165,6 +168,7 @@ same approved design, and neither is an input to the other until they are reconc
    - Use `.ai/templates/design.md` as the starting template
    - Reference the requirements document for acceptance criteria
    - See [references/design-guide.md](references/design-guide.md) for writing guidance
+   - **Multi-service spec** (the classification says the sections apply): add the service dependency graph, the contract table and the cross-service flows as [references/multi-service.md](references/multi-service.md) defines them, and at this gate list the decisions the graph exposes, if any, each with its options, before you ask for approval
    - **Run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Present to user. Wait for explicit approval before continuing.
 
@@ -191,6 +195,7 @@ same approved design, and neither is an input to the other until they are reconc
      immediately tick it against `tasks.md` — a new task, or an explicit "no task because…" — and
      re-check every instrument the spec promises against a building task. Cheap form: end every
      spec-amending turn with "does each new noun have a task?"
+   - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
    - **Run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Present to user. Wait for explicit approval before implementation.
 
@@ -421,6 +426,7 @@ will land across more than one PR names its layer there rather than discovering 
   > `.git/info/exclude` for a local-only ruling). Check the project's own rules before planning a
   > spec commit — where such a ruling exists it wins, and this bullet is the thing to stop
   > following. Say which you are under.
+- **A multi-service spec is the exception to that timing.** It lives once, in the workspace's tracked location, never in a service repository, and is committed once, when all its documents are approved and before development starts. [references/multi-service.md](references/multi-service.md) has the rule and its reason, and says when to stop because git does not track that location
 - **Disposition at the end is `initiative-cleanup`'s call, and it inverts the intuition:** a spec
   whose work SHIPPED gets deleted (relocate anything durable to the code-adjacent home, leave a
   changelog pointer); a spec that was ABANDONED or parked is KEPT, with its revival trigger. See

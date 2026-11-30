@@ -375,6 +375,87 @@ def test_whitespace_around_an_arrow_and_its_label_is_ignored(form: str) -> None:
     assert _edges(chart) == [EDGE_C1]
 
 
+# --- mermaid.py: the examples of the page that teaches the subset -----------------------------
+
+MULTI_SERVICE_REFERENCE = (
+    REPO_ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "spec-driven-dev"
+    / "references"
+    / "multi-service.md"
+)
+MERMAID_OPEN_RE = re.compile(r"\s*(?:`{3,}|~{3,})\s*mermaid(?:\s.*)?")
+# Design 4.3's two block kinds, each with one form it rejects: the plant that shows a read fails.
+REJECTED_FORM = {
+    "flowchart": "orders --> billing & shipping",
+    "sequenceDiagram": "box Aqua Orders",
+}
+
+
+def mermaid_examples(path: Path, text: str) -> dict[str, list[tuple[int, int]]]:
+    """The first and last line of every `mermaid` fence of `text`, by block kind, each one read.
+
+    A fence that opens with `sequenceDiagram` goes to the sequence reader and every other one
+    to the flowchart reader, which refuses any header but `flowchart` or `graph`. So no fence
+    is skipped for its kind, and a line outside design 4.3's subset raises `CouldNotMeasure`
+    naming it, as it does when `spec-check` reads a design. The fences read are held to the
+    lines that open a `mermaid` fence, so an example another block swallowed cannot pass
+    unread.
+    """
+    document = spec_tables.parse_document(path, text)
+    examples: dict[str, list[tuple[int, int]]] = {kind: [] for kind in REJECTED_FORM}
+    for fence in spec_tables.fences(document):
+        if fence.info != "mermaid":
+            continue
+        content = (line.text.strip() for line in fence.body)
+        header = next((own for own in content if own and not own.startswith("%%")), "")
+        if header == mermaid.SEQUENCE_HEADER:
+            kind = "sequenceDiagram"
+            mermaid.read_sequence(fence)
+        else:
+            kind = "flowchart"
+            mermaid.read_flowchart(fence)
+        assert fence.close_line is not None, "the readers refuse a block never closed"
+        examples[kind].append((fence.open_line, fence.close_line))
+    read = sorted(first for spans in examples.values() for first, _ in spans)
+    opened = [
+        line.number for line in document.lines if MERMAID_OPEN_RE.fullmatch(line.text)
+    ]
+    assert read == opened, f"{path.name}: fences read at {read}, opened at {opened}"
+    return examples
+
+
+def test_the_multi_service_reference_shows_each_block_kind_in_accepted_forms() -> None:
+    """multi-service-specs#TC-150"""
+    text = MULTI_SERVICE_REFERENCE.read_text(encoding="utf-8")
+    examples = mermaid_examples(MULTI_SERVICE_REFERENCE, text)
+    counts = {kind: len(spans) for kind, spans in examples.items()}
+    print(
+        f"\n{MULTI_SERVICE_REFERENCE.name}: mermaid fences read with no error: {counts}"
+    )
+    assert min(counts.values()) >= 1, f"a block kind with no example: {counts}"
+
+    # The controls, on copies of the same text. A rejected form planted as a block's last line
+    # is named at that line, and without the blocks of one kind that kind counts zero.
+    lines = spec_tables.split_lines(text)
+    for kind, form in REJECTED_FORM.items():
+        _, last = examples[kind][0]
+        planted = [*lines[: last - 1], form, *lines[last - 1 :]]
+        with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+            mermaid_examples(PLANT, "\n".join(planted))
+        assert (caught.value.path, caught.value.line) == (PLANT, last)
+        dropped = {
+            number for first, end in examples[kind] for number in range(first, end + 1)
+        }
+        kept = [
+            line for number, line in enumerate(lines, start=1) if number not in dropped
+        ]
+        without = mermaid_examples(PLANT, "\n".join(kept))
+        assert {k: len(spans) for k, spans in without.items()} == {**counts, kind: 0}
+
+
 # --- workspace.py: the team-map finder --------------------------------------------------------
 
 
