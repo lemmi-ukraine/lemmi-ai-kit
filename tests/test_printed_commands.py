@@ -397,6 +397,36 @@ def _raw_project(command: str) -> str | None:
     return None
 
 
+# The multi-service subcommands' path flags run under the same `uv --directory`, so a relative
+# path resolves inside the plugin there too (design 5.1: every path argument is absolute). Their
+# printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
+# `<absolute flow document>`.
+_PATH_FLAGS = ("--workspace", "--spec", "--flows")
+_ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
+
+
+def _raw_paths(command: str) -> list[tuple[str, str]]:
+    """Every path flag of `command` with its value as printed, before any placeholder is
+    filled in; `--flows` may repeat."""
+    module = _MODULE.search(command)
+    if module is None:
+        return []
+    try:
+        words = shlex.split(command[module.end() :])
+    except ValueError:
+        return []
+    found: list[tuple[str, str]] = []
+    for index, word in enumerate(words):
+        flag, equals, value = word.partition("=")
+        if flag not in _PATH_FLAGS:
+            continue
+        if equals:
+            found.append((flag, value))
+        elif index + 1 < len(words):
+            found.append((flag, words[index + 1]))
+    return found
+
+
 def _expected_root(relative: str) -> str:
     """The plugin-root variable a printed command may use in this file."""
     pack = relative.split("/")[1]
@@ -474,6 +504,7 @@ def _module_problems(
             "audit-skills": "project",
             "publish-check": "repo",
             "new-pack": "repo",
+            "spec-check": "workspace",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -506,6 +537,16 @@ def _module_problems(
                     "`<absolute project root>`",
                 )
             )
+        problems += [
+            (
+                "relative-project",
+                f"passes {value!r} to {flag} without saying it is absolute: a relative "
+                "path resolves inside the plugin under `uv --directory`. Print an "
+                "`<absolute ...>` placeholder",
+            )
+            for flag, value in _raw_paths(command)
+            if not _ABSOLUTE_PLACEHOLDER.match(value)
+        ]
     return problems
 
 
@@ -1064,6 +1105,73 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
 def test_clean_text_raises_no_finding() -> None:
     """The negative half: each form the skills may print passes, so no rule is over-broad."""
     for relative, text in _CLEAN:
+        found = [_render(relative, finding) for finding in _findings(relative, text)]
+        assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
+
+
+# `spec-check`'s printed forms (design 5.1, 5.2). Its path flags take the absolute-placeholder
+# rule that `--project` takes, so each plant of that rule must also parse: a `parse` finding
+# would mean the rule never read the line.
+_SPEC_CHECK = (
+    f'{_UV} spec-check --workspace "<absolute workspace folder>" '
+    '--spec "<absolute spec folder>"'
+)
+_SPEC_CHECK_PLANTED: tuple[tuple[str, str, str], ...] = (
+    ("relative-project", _CORE, _fence(f"{_UV} spec-check --workspace .")),
+    (
+        "relative-project",
+        _CORE,
+        _fence(f'{_UV} spec-check --workspace "<workspace folder>"'),
+    ),
+    ("relative-project", _CORE, _fence(f'{_SPEC_CHECK} --flows "<flow document>"')),
+    (
+        "relative-project",
+        _CORE,
+        _fence(f"{_SPEC_CHECK} --flows docs/flows/order-placed.md"),
+    ),
+    (
+        "relative-project",
+        _CORE,
+        _fence(
+            f'{_UV} spec-check --workspace "<absolute workspace folder>" '
+            "--spec .specs/order-events-v2"
+        ),
+    ),
+    ("parse", _CORE, _fence(f'{_UV} spec-check --spec "<absolute spec folder>"')),
+    (
+        "root-variable",
+        _CORE,
+        _fence(
+            f'{_UV_OTHER} spec-check --workspace "<absolute workspace folder>" '
+            '--spec "<absolute spec folder>"'
+        ),
+    ),
+)
+_SPEC_CHECK_CLEAN: tuple[tuple[str, str], ...] = (
+    (_CORE, _fence(_SPEC_CHECK)),
+    (_CORE, _fence(f'{_SPEC_CHECK} --flows "<absolute flow document>"')),
+    (
+        _OTHER,
+        _fence(
+            f'{_UV_OTHER} spec-check --workspace "<absolute workspace folder>" '
+            '--spec "<absolute spec folder>"'
+        ),
+    ),
+)
+
+
+def test_each_planted_spec_check_line_fires_the_rule_named_for_it() -> None:
+    """multi-service-specs#TC-208"""
+    for rule, relative, text in _SPEC_CHECK_PLANTED:
+        fired = [finding.rule for finding in _findings(relative, text)]
+        assert rule in fired, f"{rule!r} did not fire on {text!r}; fired: {fired}"
+        if rule == "relative-project":
+            assert "parse" not in fired, f"the parser refuses {text!r}: {fired}"
+
+
+def test_the_canonical_spec_check_lines_raise_no_finding() -> None:
+    """multi-service-specs#TC-209"""
+    for relative, text in _SPEC_CHECK_CLEAN:
         found = [_render(relative, finding) for finding in _findings(relative, text)]
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
 

@@ -15,6 +15,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   set. Maintainer-facing, not adopter-facing.
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
+- `spec-check` — the multi-service drift check: a workspace's team map against its
+  child repositories and, with a spec, the spec's declared ids against each other.
+  Read-only; see `spec_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -31,7 +34,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit import __version__, checks, publish, scaffold
+from lemmi_ai_kit import __version__, checks, publish, scaffold, spec_check
 from lemmi_ai_kit.manifest import (
     PACKS,
     ManifestError,
@@ -262,6 +265,35 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="report what would be written without writing",
+    )
+
+    spec_check_p = sub.add_parser(
+        "spec-check",
+        help="the multi-service drift check: a spec's declared ids against each other and the workspace",
+        description=(
+            "Reads the workspace's team map and child repositories and, with --spec, the "
+            "spec's design.md, tasks.md and briefs; each --flows document adds its "
+            "contract: hops. Only declared ids are compared. Read-only. Exit 0 clean, "
+            "1 findings, 2 could not measure or no verdict. Every path is absolute."
+        ),
+    )
+    spec_check_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its child repositories are the services",
+    )
+    spec_check_p.add_argument(
+        "--spec",
+        metavar="DIR",
+        help="the spec folder, absolute; without it only the workspace scan runs",
+    )
+    spec_check_p.add_argument(
+        "--flows",
+        metavar="FILE",
+        action="append",
+        default=[],
+        help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
     )
 
     return parser
@@ -1160,6 +1192,19 @@ def _unrecognized_arguments(command: str, extras: list[str]) -> str:
     return message
 
 
+def _cmd_spec_check(args: argparse.Namespace) -> int:
+    """Print spec-check's report; every path argument is checked absolute by the check."""
+    spec = cast("str | None", args.spec)
+    report = spec_check.check(
+        Path(cast(str, args.workspace)),
+        None if spec is None else Path(spec),
+        [Path(value) for value in cast("list[str]", args.flows)],
+    )
+    for line in spec_check.render(report):
+        print(line)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1180,6 +1225,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_publish_check(args)
         if args.command == "new-pack":
             return _cmd_new_pack(args)
+        if args.command == "spec-check":
+            return _cmd_spec_check(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2
