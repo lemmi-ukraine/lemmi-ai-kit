@@ -1,22 +1,26 @@
 ---
 name: test-planner
 description: >
-  Derive a verification plan from an approved requirements/design pair. Harvests test
-  conditions from acceptance-criteria ids, expands them into grounded test cases using an
-  explicit design technique, assigns each case one owning test level and a verification
-  method, states deliberate non-coverage, and reconciles the result against the task
-  breakdown. Runs parallel to tasks.md in the spec-driven pipeline. Use when the user says
-  "test plan", "test cases", "QA step", "verification plan", or "what should we test".
-argument-hint: "[task-name]"
+  Derive a verification plan from an approved requirements/design pair, or from a single
+  ticket. Harvests test conditions from acceptance-criteria ids, expands them into grounded
+  test cases using an explicit design technique, assigns each case one owning test level and
+  a verification method, states deliberate non-coverage, and reconciles the result against
+  the task breakdown. Runs parallel to tasks.md in the spec-driven pipeline; a ticket of any
+  size gets the lightest of four artifacts its risk and time budget allow (a fix
+  verification, a checklist, a checklist with a technique table, or full written cases).
+  Use when the user says "test plan", "test cases", "QA step", "verification plan", "what
+  should we test", or "test this ticket".
+argument-hint: "[task-name or ticket]"
 when_to_use: >
   "write a test plan", "create test cases", "add a QA step", "verification plan",
-  "what should we test", "test scenarios"; or automatically after design.md is approved
-  in the spec-driven-dev pipeline for a Medium or Large task.
+  "what should we test", "test scenarios"; "test this ticket", "verify this fix",
+  "write a test checklist", "write manual test cases"; or automatically after design.md is
+  approved in the spec-driven-dev pipeline for a Medium or Large task.
 metadata:
   type: task
 ---
 
-# Test Planner — verification planning from an approved spec
+# Test Planner — verification planning from a spec or a ticket
 
 ultrathink
 
@@ -36,20 +40,26 @@ Hierarchy: **condition → case → scenario**, with the plan wrapping all three
 
 ## When This Skill Activates
 
-Invoked after `design.md` is approved, running **parallel to `tasks.md`** — both derive from
-the same frozen requirements/design pair.
+Two entries share the method below.
 
-Activate for:
+**The spec-driven entry** is invoked after `design.md` is approved, running **parallel to
+`tasks.md`** — both derive from the same frozen requirements/design pair. Activate it for:
 
 - Any **Medium** or **Large** task in the spec-driven pipeline
 - A direct request for a test plan, test cases, or a QA step
 - A feature whose acceptance criteria have never been mapped to test levels
 
+**The ticket entry** takes one ticket, bug report or list of acceptance criteria that goes to
+testing, of any size, with or without a spec: see Ticket Entry below.
+
 Do NOT activate for:
 
-- **Small** tasks. They produce no `requirements.md` and no `design.md`, so there is nothing to
-  derive from. Verification for a Small task is the change's own test, written inline.
-- Documentation-only or pure-config changes where the design touches no executable code.
+- **Small** tasks in the spec-driven pipeline. They produce no `requirements.md` and no
+  `design.md`, so there is nothing to derive from. Verification for a Small task is the change's
+  own test, written inline. A Small change a tester must verify from its ticket takes the ticket
+  entry.
+- Documentation-only changes, and in the spec-driven pipeline pure-config changes where the design
+  touches no executable code.
 - Writing the tests themselves. This skill plans; it does not implement.
 
 ## Inputs and Preconditions
@@ -67,9 +77,10 @@ reworded and the citation dies silently.
 
 ## Pipeline by Size
 
-A project with no `.ai/templates/` copy (kit-setup's scaffold never placed one) reads the kit's own,
-`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/test-plan.md` and `test-cases.md` beside
-it, never an earlier spec as the model.
+A project with no `.ai/templates/` copy of a template (kit-setup's scaffold never placed one, or
+placed the folder before that template shipped) reads the kit's own,
+`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/test-plan.md`, with `test-cases.md` and
+`checklist.md` beside it, never an earlier spec as the model.
 
 ### Medium — one document
 
@@ -82,6 +93,33 @@ table inline. Run Steps 1–7. One STOP gate.
    **STOP.** Present for approval.
 2. `.specs/{task-name}/test-plan.md` from `.ai/templates/test-plan.md` — Steps 5 and 7, plus
    the scenarios that group the approved cases. **STOP.** Present for approval.
+
+## Ticket Entry — the lightest artifact that fits
+
+A ticket that goes to testing needs verification sized to it. Depth follows the change's risk and
+the time actually available; complete coverage is not the goal, and a case written "just in case"
+costs the reader the attention the risky case needed. An artifact too heavy for its task is the one
+people stop writing.
+
+1. **Intake, in one message.** Ask the three things no written source holds: agreements made in
+   calls or chats (who, when, what), the time available for testing, and the environment with its
+   test data and access. Then read the ticket and every source it links.
+2. **Classify in one block:** change type, owning component, requirements quality (concrete, vague
+   or absent), time budget, Likelihood and Impact against the anchors, and any registered
+   critical-journey step the change touches, directly or indirectly.
+3. **Choose one of four levels:** fix verification, checklist, checklist plus technique table, or
+   full written cases. Change type and risk give the base level; the time budget and the
+   requirements quality adjust it; a touched critical step sets a floor neither adjustment lowers.
+   Vague requirements give drafts with `TODO` markers and questions; absent ones give questions,
+   and no cases.
+4. **Show the level with a one-sentence reason, and wait** for the tester to confirm or correct it
+   before generating anything.
+5. **Generate at that level**, applying Steps 1, 2, 4 and 6 in proportion: every expected result
+   cited, every vacuous shape checked, every cut written down as non-coverage.
+
+The skill writes files and copy-ready text; a person posts to the ticket tracker or the test
+management system. Levels, the type × risk matrix, the anchors, the adjustments, the critical-step
+floor and where each artifact lives: [references/artifact-levels.md](references/artifact-levels.md)
 
 ## Step 1 — Harvest conditions (never restate)
 
@@ -102,6 +140,12 @@ second source of truth, and it diverges the first time the requirement is edited
 in the pipeline cross-checking the two. Cite the id; add only what the requirement does not
 already carry.
 
+**Read an open requirements review first.** When the requirements were reviewed and the review's
+findings are still open (a saved plan-critic report, a review in the spec folder's `reviews/`, or
+findings the tester relays), each open finding is a known requirements gap: list it under Open
+Gaps, and mark every case that depends on it `[UNGROUNDED]` until its owner answers. A case
+designed over a reported defect is wrong on arrival.
+
 ## Step 2 — Expand conditions into cases, with a named technique
 
 One condition becomes N cases. **N is not a matter of taste** — it falls out of the design
@@ -120,7 +164,9 @@ case count has no named technique was generated by vibes.
 **BVA on a boolean, an enum, or an unordered set produces meaningless cases** and leaves the
 real rule combinations untested. Boundaries only exist where there is an order.
 
-Full technique selection, worked examples, and the traps: [references/design-techniques.md](references/design-techniques.md)
+Full technique selection, worked examples, the traps, four more sources of conditions (focus by
+change type, the affected-area questions, the commonly missed conditions, a named defect history),
+and data that tells the right rule from a plausible wrong one: [references/design-techniques.md](references/design-techniques.md)
 
 ## Step 3 — Assign exactly one owning level
 
@@ -174,13 +220,18 @@ GOOD  TC-04 | expected: responds within 500ms (NFR-02) ← traceable, falsifiabl
 If a case genuinely needs a value the spec does not fix, that is a **requirements gap**. Mark
 the case `[UNGROUNDED]`, state what is missing, and surface it at the STOP gate. Do not fill it.
 
+Two sources that disagree on a value are a gap of the same kind: quote both, name the owner who
+decides, and keep the case `[UNGROUNDED]` until the answer arrives; never pick one. Expected values
+come from the requirements and their owners' answers, never from the code or the system's current
+behaviour: read the code only to learn what changed.
+
 ### Can this case pass without proving anything?
 
 Ask it of every case before the gate closes. A case that passes because its precondition was
 never reachable is indistinguishable from one that passes because the behaviour is correct — and
 it is the shape that survives longest, because nothing ever fails.
 
-Five shapes to check for:
+Seven shapes to check for:
 
 - **Empty population.** The case iterates over a set that can legitimately be empty. Add an
   assertion that the set is non-empty, and say what it is guarding.
@@ -195,6 +246,12 @@ Five shapes to check for:
 - **An id-coverage check that reads a region restating the ids.** A closing paragraph or an index
   that lists every id satisfies the check whatever the bodies cite. Exclude such regions, and put
   that shape in the checker's own fixtures.
+- **An oracle read from the place it checks.** The expected value is taken from the same table,
+  screen or store the case verifies, so the case passes whenever the system agrees with itself.
+  Take it from the triggering input, the requirement, or another system's data.
+- **A case that stops before its outcome.** It passes the step that was edited but never reaches
+  the result its condition names, the downstream effect the change exists for. Extend it to that
+  result, or name the case that reaches it.
 
 Run every new checker once where the right answer is fail before trusting its zero, and name that
 tree beside each checker command in the plan. The `post-task-review` skill covers how to fire a
@@ -236,6 +293,18 @@ per branch with how to force the rare one, or says that only a test or review pr
 list as a falsifier a value that the common, correct branch produces: a correct build would fail
 the check.
 
+**An exploratory charter is a `manual` row too:** a one-line mission naming the target, the inputs
+to probe and a time box, for requirements too thin to script from or a budget that allows one.
+Format: design-techniques.md.
+
+### Cases a person executes
+
+A case a person runs rather than a test runner (the ticket entry's full written cases, or a
+`manual` row a tester follows step by step) is written to the written-case standard: a title naming
+actor, action and condition; numbered preconditions holding all setup; one action per step; and
+expected results that lead with what the user sees and name the layer, the place and the exact
+value. [references/written-cases.md](references/written-cases.md)
+
 ## Step 6 — State deliberate non-coverage
 
 What you decided not to test is an output of this document, not an omission from it.
@@ -249,8 +318,22 @@ Risk Assessment table** — do not re-derive risk, and do not invent a second sc
 | Medium | Owning level only |
 | Low × Low | Smoke coverage, or an explicit non-coverage row |
 
-Every non-covered condition gets a row: the condition, its band, and one sentence of rationale.
-A reader must be able to disagree with the decision, which means they have to be able to see it.
+Every non-covered condition gets a row: the condition, its band, and one sentence of rationale,
+plus who accepted it where the band is High or the condition is on a critical step. A reader must
+be able to disagree with the decision, which means they have to be able to see it.
+
+**A registered critical step overrides the scores.** When the project's `.ai/critical-journeys.md`
+has rows, mark each step the change could reach as touched directly (its own logic changes),
+indirectly (something it consumes changes: data, a status, an event, a table), not touched, or
+unknown; an unexamined step is unknown. A touched step's condition is High whatever its scores. A
+direct touch owes a full case for the step, new or updated; an indirect touch owes at least one
+check of the step and a rerun of its existing case. A touched step marked `no case` gets its case,
+or a Non-Coverage row naming who accepted the gap. Propose register changes to its owner; never
+edit it.
+
+**A cut for time is a stated cut.** When the time available cannot hold every case the bands call
+for, cut from the lowest band up, and write each cut as a Non-Coverage row with the reason "does
+not fit the time budget" and who it was raised with.
 
 ## Step 7 — Reconcile against tasks.md
 
@@ -285,12 +368,16 @@ A test-planning document is READY when all of the following hold:
 4. Every expected result cites an id, or is marked `[UNGROUNDED]` and surfaced.
 5. No case can pass vacuously — empty populations are guarded, falsy expected results distinguish
    their cause, environment-dependent preconditions are stated, absence checks carry a positive
-   precondition, id-coverage checks read the task bodies alone, and each new checker command names
-   the tree where it must fail.
+   precondition, id-coverage checks read the task bodies alone, each new checker command names
+   the tree where it must fail, expected values come from an independent source, and every case
+   reaches the outcome its condition names.
 6. Every NFR has a verification method, and no banned test category is assigned `automated`.
 7. Non-coverage is stated with bands and rationale, not left implicit.
 8. Reconciliation against `tasks.md` is complete, or explicitly marked pending.
 9. No Given/When/Then text is copied from the requirements document.
+
+On the ticket entry, items 4, 5, 7 and 9 hold at every level; artifact-levels.md says when the
+others apply.
 
 ## Anti-Patterns
 
@@ -303,16 +390,27 @@ A test-planning document is READY when all of the following hold:
 | BVA on enums or booleans | Meaningless boundaries; real rule combinations untested | Decision table |
 | A matrix maintained after the spec ships | Requirements move, cases do not, and it certifies a dead version | The document dies with the spec — see State Contract |
 | An NFR with a performance test in a project that bans them | A test that conventions require deleting on sight | `observability` + a named metric |
+| A case set sized for completeness rather than risk | Nobody runs or maintains it, and the risky case drowns among low-value ones | Depth follows risk and the time budget; the rest is stated non-coverage |
 
 ## State Contract
 
 - **State location:** `.specs/{task-name}/`
-- **State files:** `test-cases.md` (Large only), `test-plan.md`
-- **State transitions:** harvested → expanded → levelled → reconciled → approved (user)
+- **State files:** `test-cases.md` (Large, or the ticket entry's full written cases),
+  `test-plan.md`; `checklist.md` (the ticket entry's lighter levels)
+- **State transitions:** harvested → expanded → levelled → reconciled → approved (user); on the
+  ticket entry, classified → level confirmed (user) → generated → approved (user)
 - **Lifetime — build-time only.** These documents exist to drive test writing. Once the work
   ships, **the tests themselves are the truth** and the plan is deleted with the rest of the
   spec by `initiative-cleanup`. Do not maintain it afterwards: a traceability matrix kept past
   its purpose rots quietly under deadline pressure and then certifies coverage that no longer
   exists. If a durable artifact is warranted, relocate it into the test suite's own
-  documentation before deletion, never leave a second copy behind.
+  documentation before deletion, never leave a second copy behind. The `manual` and
+  `observability` rows, and the link from each case to its work item, are what a later release
+  review needs, so they relocate first: to the work item, the suite's documentation or the
+  project's docs.
+- **Ticket entry.** A checklist belongs to its task and is deleted with it. Full written cases
+  worth keeping live in the team's test management system, entered there by a person from the
+  copy-ready text; the spec folder's copy is deleted with the rest.
+- **Not state:** `.ai/critical-journeys.md` is project-owned and outlives every spec. This skill
+  reads it and proposes changes to its owner.
 - **Cleanup:** owned by `initiative-cleanup`, not by this skill.

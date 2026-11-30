@@ -3,8 +3,8 @@
 > Replace all `{placeholders}` with actual content. Delete instructional comments after filling in.
 >
 > **Section guide**:
-> - `Test Conditions and Cases` — **Medium tasks only**. Large tasks keep this in `test-cases.md`
->   and link to it; delete the inline block below.
+> - `Source Documents` and `Test Conditions and Cases` — **Medium tasks only**. Large tasks keep
+>   both in `test-cases.md` and link to it; delete the inline blocks below.
 > - `Ownership` column — omit entirely unless distinct parties write the tests at different levels.
 >   A column filled with the same name throughout is ceremony.
 > - `Style` column and census line — omit unless a level has more than one test form. One form per
@@ -16,6 +16,18 @@
 >
 > **Lifetime**: this is a build-time artifact. When the work ships it is deleted with the spec and
 > the tests become the truth. Do not maintain it afterwards.
+
+## Source Documents
+
+<!-- MEDIUM TASKS ONLY; Large tasks keep this table in test-cases.md. Read status: fully read;
+     partly read (name what was skipped); not opened; relayed by a person. An agreement made in a
+     call or chat is a source in its own right: one row, with who agreed it (by role), when, and
+     who relayed it; it is also written back to the ticket tracker. -->
+
+| Document | Version / date read | Read status | Notes |
+|----------|---------------------|-------------|-------|
+| `spec.md` | {date} | {fully read \| partly read: {what was skipped}} | Risk scores taken from its Risk Assessment table |
+| verbal: {who, by role}, {date} | — | relayed by {whom} | {what was agreed}; written back to the ticket tracker by {whom} |
 
 ## Scope
 
@@ -124,9 +136,9 @@ with no cases and no method is unverified — say which, and why, in Non-Coverag
 
 <!-- Medium tasks only; Large tasks keep this in test-cases.md. -->
 
-| Condition | Risk band | Why not covered |
-|-----------|-----------|-----------------|
-| {condition or id} | {band} | {one sentence} |
+| Condition | Risk band | Why not covered | Accepted by |
+|-----------|-----------|-----------------|-------------|
+| {condition or id} | {band} | {one sentence; "does not fit the time budget" is a valid reason} | {role; required for a High band or a critical-journey step, else optional} |
 
 ## Reconciliation with tasks.md
 
@@ -150,3 +162,4 @@ with no cases and no method is unverified — say which, and why, in Non-Coverag
 | Item | Problem | Needs |
 |------|---------|-------|
 | {id} | {what is missing or ambiguous} | {decision needed from the user} |
+| {condition or id} | does not fit the time budget | raised with {role} on {date} |
