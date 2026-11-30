@@ -32,7 +32,13 @@ packages = ["plugins/core/src/lemmi_ai_kit"]
 [tool.ruff]
 src = ["plugins/core/src"]
 target-version = "py311"
-extend-exclude = ["plugins/core/src/lemmi_ai_kit/assets", "plugins/*/skills"]
+# tests/fixtures holds sample projects in four languages for the checks to read: their
+# code is data, so ruff, basedpyright and pytest leave it alone.
+extend-exclude = [
+  "plugins/core/src/lemmi_ai_kit/assets",
+  "plugins/*/skills",
+  "tests/fixtures",
+]
 
 [tool.ruff.lint]
 select = [
@@ -51,10 +57,28 @@ docstring-code-format = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Setting norecursedirs replaces pytest's default list, so the defaults stay beside the
+# fixtures: a fixture's own test_*.py is sample code, never one of the kit's tests.
+norecursedirs = [
+  "*.egg",
+  ".*",
+  "_darcs",
+  "build",
+  "CVS",
+  "dist",
+  "node_modules",
+  "venv",
+  "{arch}",
+  "tests/fixtures",
+]
 
 [tool.basedpyright]
 include = ["plugins/core/src", "tests"]
-exclude = ["plugins/core/src/lemmi_ai_kit/assets", "plugins/*/skills"]
+exclude = [
+  "plugins/core/src/lemmi_ai_kit/assets",
+  "plugins/*/skills",
+  "tests/fixtures",
+]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
 reportMissingImports = true
