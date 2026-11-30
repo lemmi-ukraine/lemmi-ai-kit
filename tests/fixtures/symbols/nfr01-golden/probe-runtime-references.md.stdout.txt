@@ -1,0 +1,2 @@
+[provenance] scripts/fixtures/flow_map/probe-runtime-references.md:5: Provenance is missing its '**Owned files:**' bullet
+[symbols] scripts/fixtures/flow_map/probe-runtime-references.md:25: runtime profile 'fixture' omits scenarios: PF-01

@@ -1,0 +1,73 @@
+probe_checker PASS - sections
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - verdicts
+  positive (nonconformant.md): 2 match(es)  [need exactly 2]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=2 negative=0 verdict=CAN-SEE
+probe_checker PASS - distribution
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - symbols
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - index
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - diagram
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - evidence
+  positive (nonconformant.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - tone
+  positive (probe-tone.md): 24 match(es)  [need exactly 24]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=24 negative=0 verdict=CAN-SEE
+probe_checker PASS - provenance
+  positive (probe-provenance-stripped.md): 4 match(es)  [need exactly 4]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=4 negative=0 verdict=CAN-SEE
+probe_checker PASS - runtime-references
+  positive (probe-runtime-references.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - runtime-unknown-pair
+  positive (probe-runtime-unknown-pair.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - unknown-expansion
+  positive (probe-unknown-expansion.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - coverage-citation
+  positive (probe-coverage-citation.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - legend-scenario
+  positive (probe-legend-scenario.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - crossflow-missing-id
+  positive (probe-crossflow-missing-id.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - crossflow-wrong-id-no-backpointer
+  positive (probe-crossflow-wrong-id-no-backpointer.md): 1 match(es)  [need exactly 1]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=1 negative=0 verdict=CAN-SEE
+probe_checker PASS - quantifiers
+  positive (probe-quantifiers.md): 3 match(es)  [need exactly 3]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=3 negative=0 verdict=CAN-SEE
+probe_checker PASS - aggregate
+  positive (nonconformant.md): 9 match(es)  [need exactly 9]
+  negative (conformant.md): 0 match(es)  [need 0]
+  probe_checker: positive=9 negative=0 verdict=CAN-SEE
+flow-map probe manifest: PASS (18 exact probe pairs)

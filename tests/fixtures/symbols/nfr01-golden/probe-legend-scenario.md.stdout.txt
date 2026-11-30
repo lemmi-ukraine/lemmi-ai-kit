@@ -1,0 +1,2 @@
+[provenance] scripts/fixtures/flow_map/probe-legend-scenario.md:5: Provenance is missing its '**Owned files:**' bullet
+[legends] scripts/fixtures/flow_map/probe-legend-scenario.md:73: legend symbol 'IdlePolicy.clear' maps to no cited scenario path

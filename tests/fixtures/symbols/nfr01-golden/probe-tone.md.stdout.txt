@@ -1,0 +1,25 @@
+[provenance] scripts/fixtures/flow_map/probe-tone.md:5: Provenance is missing its '**Owned files:**' bullet
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: 'should' is allowed only in an invariant row with a consequence
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'additionally'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'as you can see'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'clearly'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'furthermore'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'in order to'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'it's worth noting'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'just'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'note that'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'obviously'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'please'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: banned tone phrase 'simply'
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'I think' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'apparently' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'appears to' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'likely' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'looks like' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'may' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'maybe' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'might' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'possibly' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'presumably' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'probably' needs an UNKNOWN context
+[tone] scripts/fixtures/flow_map/probe-tone.md:15: uncertainty phrase 'seems' needs an UNKNOWN context
