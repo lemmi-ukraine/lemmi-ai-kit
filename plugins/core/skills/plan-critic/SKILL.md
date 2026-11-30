@@ -5,8 +5,8 @@ metadata:
   type: review
 description: >
   Implementation Plan Critic & Challenger. Performs a rigorous AI self-review of plans and spec
-  documents (requirements.md, design.md, tasks.md, spec.md, test-cases.md, test-plan.md) before
-  they are presented to the user. Catches security gaps, overengineering, missing failure
+  documents (requirements.md, design.md, tasks.md, spec.md, test-cases.md, test-plan.md,
+  checklist.md) before they are presented to the user. Catches security gaps, overengineering, missing failure
   handling, breaking changes, incomplete acceptance criteria, and ungrounded or duplicated
   test coverage. Run it before presenting any plan document (a spec, an initiative charter or
   roadmap, an implementation, audit or improvement plan), then once on the revised document.
@@ -82,8 +82,8 @@ Work through each dimension from [references/review-dimensions.md](references/re
 3. Stability & Resilience
 4. Impact & Affected Areas
 5. Plan Completeness
-6. Verification Coverage — **only when reviewing `test-cases.md` or `test-plan.md`**; skip it for
-   every other document. Dimension 5's testing bullets are about the *implementation's* tests and
+6. Verification Coverage — **only when reviewing `test-cases.md`, `test-plan.md` or `checklist.md`**;
+   skip it for every other document. Dimension 5's testing bullets are about the *implementation's* tests and
    do not substitute for this pass, so a verification plan reviewed without Dimension 6 has been
    checked against nothing that applies to it.
 7. Quantified Claims — **only when a plan states attempts, retries, charges or a per-record field**.

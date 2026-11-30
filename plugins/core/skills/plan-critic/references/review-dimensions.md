@@ -69,6 +69,8 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Does this modify an existing API contract (request shape, response shape, HTTP status, message or event type)?
 - Are there consumers of changed interfaces outside the stated scope? (frontend, other backend features, internal clients)
 - Does this change the wire format of any message or event its consumers parse? Stale-client behavior must be defined.
+- Which screens show the changed data, and which roles see or use it? Minor.
+- What happens to existing data, files already uploaded, and records part-way through a process? Minor.
 
 **Database & Data Layer**
 - Does this add, modify, or remove schema elements? Is there a migration?
@@ -78,6 +80,8 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 **Deployment & Rollout**
 - Does this require infrastructure changes not captured in the plan (env vars, secrets, Docker, cloud deployment config)?
 - Is there a rollback path? (migration downgrade, feature flag, old endpoint preserved?)
+- For a high-risk change, is a rollback rehearsal planned, and is a production check named for
+  shortly after the deploy? Minor.
 
 **Performance**
 - Does this add latency or query overhead to existing hot paths (e.g., message handlers, real-time streams)?
@@ -127,9 +131,12 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 ## Dimension 6 — Verification Coverage
 
-**Applies only when reviewing `test-cases.md` or `test-plan.md`.** Skip entirely for every other
-document — the testing bullets in Dimension 5 are about the *implementation's* tests and do not
-substitute for this pass.
+**Applies only when reviewing `test-cases.md`, `test-plan.md` or the ticket entry's `checklist.md`.**
+Skip entirely for every other document — the testing bullets in Dimension 5 are about the
+*implementation's* tests and do not substitute for this pass. For a `checklist.md`, check what
+test-planner's `references/artifact-levels.md` says applies at its level: below level 3 there is no
+technique per condition, manual checks have no owning level, and without a `tasks.md` there is no
+reconciliation.
 
 **Grounding**
 - Does every expected result cite the `AC-`/`UC-`/`NFR-` id or named design contract it derives
@@ -141,19 +148,30 @@ substitute for this pass.
   citation — Blocker. Check by grep, not by reading.)
 
 **Vacuous passes**
-- Can any case pass without proving anything? Five shapes: (1) it iterates a population that may be
-  empty and is not guarded; (2) its expected result is a falsy value (`None`, `False`, `[]`,
-  "rejected") that more than one code path produces; (3) its precondition cannot hold in the
-  target environment, so it is skipped rather than run; (4) it is an absence check with no
-  positive precondition (the handler's own evidence that it ran), so it passes whenever nothing
-  happens; (5) it is an id-coverage check that reads a region restating the ids (a closing
-  paragraph or an index), so it passes whatever the bodies cite. Was each new checker command run
-  once where the right answer is fail, and does the plan name that tree? A case that passes for
-  want of a reachable precondition is indistinguishable from a correct one and never fails. Major.
+- Can any case pass without proving anything? Check every shape in test-planner's Step 4 list
+  ("Can this case pass without proving anything?"), read from that skill rather than restated
+  here: two copies of the list drifted on their first change. Was each new checker command run once
+  where the right answer is fail, and does the plan name that tree? A case that passes for want of a
+  reachable precondition is indistinguishable from a correct one and never fails. Major for the
+  first five shapes; Minor for the two added on 2026-11-30 (an oracle read from the place it checks,
+  a case that stops before its outcome) until real runs show how often they fire on sound plans.
 
 **No duplication of the requirements**
 - Is any Given/When/Then text copied from `requirements.md` rather than cited? Two copies of one
   scenario diverge on the first requirement edit, and nothing cross-checks them. Flag as Major.
+
+**Case quality** *(added 2026-11-30: each is Minor and report-only until real runs show how often it
+fires on sound plans)*
+- Does every expected result name where it is observed and its exact value? A word with no value
+  ("correctly", "successfully", "saved", "sent") is not a result.
+- Does every full written case lead with what the end user can see, before the internal layers?
+- Is any case linked to no condition? Raise it as a question (redundant, obsolete, or evidence of a
+  requirement missing from the sources), never as a deletion.
+- Do two cases expect opposite outcomes for the same role and state? Does a case whose starting
+  state another case produces name that case, and does that case end in that state?
+- Does a touched step of the project's `.ai/critical-journeys.md` get what test-planner's Step 6
+  says it owes?
+- Is the volume realistic for the stated time budget, with every cut written down as non-coverage?
 
 **Technique discipline**
 - Does every condition name the design technique used to expand it into cases?

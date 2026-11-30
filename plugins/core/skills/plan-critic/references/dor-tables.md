@@ -15,6 +15,9 @@ Apply when reviewing `requirements.md` or `spec.md`:
 | Are AI-specific behaviors specified where the feature involves AI model interaction? | Missing AI failure contract | Major |
 | Can a test be written for each scenario or use case step independently? | Criteria are not independently verifiable | Major |
 | Do NFRs have quantifiable targets (no adjectives: "fast", "properly", "good")? | Vague non-functional requirements | Minor |
+| For every business object the requirements touch, are create, read, update, delete or deactivate, and list (filters, sorting, paging) each specified or declared out of scope? | Completeness — an operation neither specified nor excluded, most often delete, deactivate or list | Minor |
+| Do the acceptance criteria reflect the latest decisions (the spec's question log, the ticket's later comments, the cited sources' current versions), with no decision since reversed still standing? | Currency — a requirement overtaken by a later decision | Minor |
+| Does every quality have a measure and a reference point, every action an actor and a trigger, every quantity and reference a specific value ("some fields", "as now"), and every term a definition? | Ambiguity — two readers would implement it differently | Minor |
 | Are scope boundaries explicit — both in-scope deliverables and out-of-scope exclusions? | Scope ambiguity | Minor |
 | Are dependencies and constraints identified? | Implicit assumptions | Minor |
 

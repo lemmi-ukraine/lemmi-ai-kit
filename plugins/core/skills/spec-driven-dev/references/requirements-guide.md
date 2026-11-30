@@ -308,6 +308,24 @@ Answer each question. A non-trivial answer becomes a Scenario. "N/A — this fea
 4. Race condition → two feedback requests for the same session → 409 or idempotent handling scenario ✓
 5. Resilience → SSE stream drops before completion → client reconnect or job status polling ✓
 
+**Further branches to sweep.** The five questions stay the protocol; after them, ask these too,
+because defects cluster on the branches beyond the happy path. Each non-trivial answer becomes a
+Scenario or an Exception Flow, and "N/A" is a valid answer.
+
+| Question | Branch |
+|----------|--------|
+| What if the same request or event arrives twice, late, or out of order? | Duplicates and replays |
+| What if a dependency that is not an AI model (a service, a queue, a store) is slow, unavailable, or never delivers? | Dependencies |
+| What if the action is attempted in a state that forbids it, or a timer or retry limit runs out mid-flow? | States and timers |
+| What does each consumer observe afterwards: the user interface, the stored data, the message stream, a neighbouring service? | Downstream effects |
+
+For every value with an order, also check its boundaries: zero, one, the maximum, empty, very long,
+and a date in the past.
+
+Optional, before the requirements STOP gate: run the scenario probe
+([scenario-probe.md](scenario-probe.md)), which tests the requirements by trying to write a few
+concrete scenarios from them alone and records every place it would have to guess.
+
 ---
 
 ## AI Pipeline Scenario Patterns
@@ -417,6 +435,18 @@ Gherkin scenarios must describe **behavior**, not **implementation** or **UI mec
 - No implementation details: database column names, function names, internal service names.
 - Actor names must match the Actors section exactly (no aliases mid-spec).
 - `When` must have exactly one trigger — never "When X and Y". Split into separate scenarios.
+- No word that two readers would read differently: every quality has a measure and a reference
+  point (not "fast", "immediately", "as needed"); every action has an actor and a trigger (not "the
+  data is updated"); every quantity and reference is specific (not "some fields", "as now"); every
+  term and abbreviation is defined.
+
+## Sources and Agreements
+
+Cite every source a requirement rests on, with the version or date read. An agreement made in a call
+or a chat that never reached the ticket or the documentation is a source of its own: record who
+agreed it (by role), when, and what, mark it as reported by a person, and ask its owner to write it
+into the ticket. Two sources that disagree are not settled by the writer: quote both and ask the
+owner who decides.
 
 ---
 
