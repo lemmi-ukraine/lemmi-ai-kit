@@ -15,6 +15,16 @@
 
 ---
 
+## 2026-11-30
+
+### [CONV-MODIFIED] A spec folder written to the layout keeps its top level to documents
+- **Category:** Quality
+- **Hypothesis:** By laying out `.specs/{task-name}/`, with the documents at the top and reviews, research, worker briefs and scratch work in named subfolders, we expect spec folders created on a build carrying this change to keep scripts, data files and saved reviews off their top level: at most 2 of the first 10 such folders in a consumer project hold one, against 18 of 42 measured in that project on 2026-11-30.
+- **Signal:** In a consumer project, take the first 10 spec folders created after it installs a build carrying this change, or every one created by 2027-02-28 if fewer, and count the folders for which `find <folder> -maxdepth 1 -type f \( ! -name '*.md' -o -iname '*review*' -o -iname '*critic*' -o -iname '*challenge*' \)` prints anything (the baseline's filter; fire it first at a planted folder): confirm at 2 of 10 or fewer; refute at 4 or more, about the baseline's rate; 3, or fewer than 5 new folders, leaves it inconclusive.
+- **Risk:** The layout reaches a session through a reference and two AGENTS.md sentences, prose that the kit's own record says raises probability without changing behaviour, and the sentences reach an existing project only by hand; the filter misses a review saved under another name and counts a non-review file whose name holds one of the three words; creation order is read from git history, which a squashed or copied folder resets.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line, on a consumer team's feedback
+
 ## 2026-11-29
 
 ### [INFRA-MODIFIED] A count in a hand-off is written with the command that derived it

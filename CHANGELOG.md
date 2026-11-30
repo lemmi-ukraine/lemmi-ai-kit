@@ -32,6 +32,39 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-11-30
+
+### CONV-MODIFIED: One folder holds everything a spec produces, and a spec can name its ticket
+
+- **What:**
+  - `spec-driven-dev` gains `references/spec-folder.md`, the layout of `.specs/<slug>/`. The spec
+    documents stay at its top level. A diagram or table goes inside the document it explains, as a
+    Mermaid block or a Markdown table, and in `diagrams/` or `tables/` when it has to be a file of
+    its own. Reviews, research, worker briefs and scratch work go in `reviews/`, `research/`,
+    `briefs/` and `scratch/`. The task document, hand-off notes and learnings stay where they are,
+    and spec folders written before this are not reorganised.
+  - The requirements template opens with an optional `**Ticket:**` line for the tracker key or link,
+    which a Medium task's `spec.md` takes too; the other documents do not repeat it. The ticket stays
+    out of the folder name, and the AGENTS.md slug rule now says where it goes instead.
+  - The AGENTS.md sentence that sends spec documents to `.specs/{task-name}/` names their diagrams,
+    tables, reviews and scratch files and points to the layout.
+- **Why:** A consumer project's team asked for every file of a spec, diagrams, tables and test
+  documents included, to sit in one folder, and for the spec to carry its ticket number where it
+  has one. The kit already wrote the documents to one folder, but it had no rule for diagrams or
+  tables and nothing that kept supporting files apart: in that project, 18 of 42 spec folders held
+  a script, a data file or a saved review at their top level, 83 files in all (measured
+  2026-11-30).
+- **Files:** `plugins/core/skills/spec-driven-dev/references/spec-folder.md` (new),
+  `plugins/core/skills/spec-driven-dev/SKILL.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/ai/templates/requirements.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, this repository's own copies of both
+  (`.ai/templates/requirements.md`, `AGENTS.md`), and `docs/upstream-sync.toml`.
+- **Affected workflows:** spec-driven-dev on both paths, and every spec written from the
+  requirements template. In a project set up before this, the layout arrives with the plugin
+  update; the template arrives with `scaffold --force`, which overwrites every kit-managed file
+  under `.ai/` that differs from the kit's, so copy the line by hand into a template you have
+  edited; the two AGENTS.md sentences arrive only by hand.
+
 ## 2026-11-29
 
 ### INFRA-MODIFIED: The checks stop without a project, a forced setup keeps your hand-off template

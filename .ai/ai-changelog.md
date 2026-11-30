@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-11-30
+
+### CONV-MODIFIED: Lay out the spec folder and give a spec an optional ticket line, on a consumer team's feedback
+- **What:**
+  - `plugins/core/skills/spec-driven-dev/references/spec-folder.md` (new, 53 lines): the spec documents at the top of `.specs/{task-name}/`; planning files another kit skill writes there (`topology.md`, `roadmap.md`, `execution-plan.md`) under that skill's name; a diagram or table inside the document it explains, in `diagrams/` or `tables/` only as a file of its own; `reviews/`, `research/`, `briefs/` and `scratch/` for the rest; what stays outside (the code and its shipped tests, the task document, hand-off notes, learnings) and why; the `**Ticket:**` line; no reorganising of older folders; a project's own layout wins.
+  - spec-driven-dev's SKILL.md: the File requirement line names the diagrams, tables, reviews and scratch files and points to the reference, and the Medium path's first step names the Ticket line. Both reworded in place: 490 lines before and after, so the 6 of its 9 spare lines that multi-service-specs#T4 plans for (target 496) stay free.
+  - The requirements template (the packaged copy and this repository's, byte-identical) gains the optional `**Ticket:**` line under its title and a section-guide bullet for it.
+  - Both AGENTS.md copies: the spec-driven-development bullet names the folder's diagrams, tables, reviews and scratch files and points to the reference; the slug rule says a ticket goes on that line. The two copies change identically, which `tests/test_agents_template_size_bands.py` compares for the section.
+  - `docs/upstream-sync.toml`: a 2026-11-30 local-override sentence on spec-driven-dev's note.
+  - The maintainer's rulings of 2026-11-30, asked in one question batch: diagrams and tables, and reviews, research and scratch files, go in the spec folder; the product brief and hand-off notes stay where they are; the ticket line goes in the first document only; the change lands on `consolidation/2026-11-28-consumer-retro` before its push.
+- **Why:** A consumer project's team asked that every file of a spec, diagrams, tables and test documents included, sit in one folder (subfolders allowed), and that a spec carry its ticket number where it has one. Measured on 2026-11-30 at the start: the five spec documents already had one folder, neither spec-driven-dev (SKILL.md and references) nor the packaged templates mentioned a diagram (no match for "diagram" or "mermaid"), and in that project 18 of 42 spec folders held a script, a data file or a file named for a review at their top level (83 files; `find <folder> -maxdepth 1 -type f` with the filter recorded in the hypothesis, fired first at a planted folder).
+- **Files:** `plugins/core/skills/spec-driven-dev/references/spec-folder.md`, `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/requirements.md`, `.ai/templates/requirements.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`
+- **Affected workflows:** spec-driven-dev on both paths, test-planner and plan-critic through the documents they read (their paths do not change), and every spec written from the requirements template.
+
 ## 2026-11-29
 
 ### INFRA-MODIFIED: Close the consolidation's open items on the maintainer's rulings of 2026-11-29
