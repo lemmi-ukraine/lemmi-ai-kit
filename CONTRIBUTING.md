@@ -66,7 +66,9 @@ pack whose payload changed since the commit that set its version, so write one n
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
 runs in strict mode over `plugins/core/src/` and `tests/` only — the asset tree
-and all packs' skills trees are excluded, since they are prose, not code.
+and all packs' skills trees are excluded, since they are prose, not code. The commit
+hook's checker, `tests/check_staged.py`, is type-checked because it lives in `tests/`;
+`.githooks/` holds only the shell wrapper, and basedpyright skips dot-folders.
 
 **Prefix every one of them with `PYTHONDONTWRITEBYTECODE=1`, or export it once for
 the session.** Every gate imports the package, and each import writes `__pycache__/*.pyc`
@@ -112,6 +114,55 @@ your change broke something**, and there is nothing for you to fix.
 whether a change works in a fresh repo on another OS, and CI does not test that. If you
 are on Windows or macOS, your local run is evidence CI cannot produce, so say so in the
 pull request.
+
+### The commit hook
+
+An optional `pre-commit` hook (the shell wrapper `.githooks/pre-commit`, which runs
+`tests/check_staged.py`) runs ruff, the cheapest of the gates above, before the commit
+exists, so a formatting or lint failure is caught on your machine instead of in CI. It
+is **off until a clone turns it on**, and it only checks:
+
+```bash
+git config core.hooksPath .githooks     # opt in, for this clone
+git config --unset core.hooksPath       # opt out
+```
+
+- **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
+  it reads each one from the index git hands the hook, never from the working tree, and
+  runs `ruff format --check` and `ruff check` on that content with the settings and
+  exclusions of `pyproject.toml`. A ruff finding refuses the commit and names the file,
+  and the rule for a lint finding. A commit that names paths (`git commit -- <paths>`)
+  is judged on those paths only, so another session's staged file is neither checked
+  nor committed, and a staged deletion is not checked.
+- **What it never does.** It never rewrites a file and never stages one: no `--fix`, no
+  `ruff format` without `--check`, no `git add`. It does not run `pytest`,
+  `audit-skills` or `publish-check`, so it replaces none of the gates above.
+- **The type check only reports.** For a staged file under basedpyright's `include`
+  roots it prints one basedpyright run under a label that calls the verdict
+  *contended*: basedpyright reads the working tree, where another session's
+  uncommitted files live, so it can be wrong in either direction, and you cannot fix a
+  peer's file. The label names any staged file whose working-tree copy differs from
+  what is staged. A type error never refuses the commit, because CI's type gate still
+  runs on the pull request; if basedpyright cannot run, the hook prints
+  `type check NOT CHECKED` and the reason.
+- **If it cannot run, it refuses.** A staged list it cannot read, a ruff it cannot
+  start, a missing `uv` or a clone with no `.venv` exits 2 and stops the commit, with a
+  message that names what failed and the opt-out command: a check that cannot see its
+  subject is not a pass.
+- **It uses the clone's environment as it stands.** It runs
+  `uv run --frozen --no-sync` against the clone's own `.venv`, so it never syncs
+  anything or touches `uv.lock`. Run `uv sync --dev` after a dependency change, and
+  once in each linked worktree you commit from: a worktree with no `.venv` is refused,
+  not skipped.
+- **Opting in covers everyone who commits in that clone.** `core.hooksPath` is stored
+  in the clone's `.git/config`, so the hook runs for every session that commits there,
+  including other sessions sharing the checkout, and in every worktree of it. It also
+  replaces `.git/hooks`: while it is set, git runs no hook from that folder.
+- **Opting in runs code from whatever branch is checked out.** The hook is
+  `.githooks/pre-commit` and `tests/check_staged.py` as the checked-out branch has them.
+  Check out a branch you do not trust, a fork's pull request for example, only in a
+  clone that has not opted in, or read that branch's diff of those two files first.
+  Running that branch's tests carries the same exposure.
 
 ## The hygiene contract — why a prose-only PR can fail CI
 

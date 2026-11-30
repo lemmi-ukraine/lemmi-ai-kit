@@ -1,0 +1,44 @@
+#!/bin/sh
+# A check-only pre-commit hook: ruff over what is about to be committed, and a basedpyright
+# report. It never rewrites a file and never stages anything. This file only finds uv and the
+# clone's environment; the work is done by tests/check_staged.py, which lives in tests/ because
+# basedpyright skips dot-folders and so would never type-check it here. CONTRIBUTING.md, "The
+# commit hook", says what it checks and what opting in covers:
+#
+#     git config core.hooksPath .githooks        # opt in, for this clone
+#     git config --unset core.hooksPath          # opt out
+#
+# Exit 0: clean. Exit 1: ruff found something. Exit 2: something it needs could not run,
+# which is a refusal and not a pass, because a check that cannot see its subject says so.
+
+# Every import writes bytecode, and the kit's package lives inside the plugin payload that
+# `publish-check` measures; see CONTRIBUTING.md, "The CI gates".
+PYTHONDONTWRITEBYTECODE=1
+export PYTHONDONTWRITEBYTECODE
+
+opt_out='git config --unset core.hooksPath'
+
+hooks_dir=$(cd "$(dirname "$0")" && pwd) || {
+    echo ".githooks/pre-commit: cannot locate its own folder, so nothing was checked." >&2
+    echo "To opt out of this hook: $opt_out" >&2
+    exit 2
+}
+root=$(dirname "$hooks_dir")
+
+if ! command -v uv >/dev/null 2>&1; then
+    echo ".githooks/pre-commit: uv is not on PATH, so nothing was checked." >&2
+    echo "Install uv (https://docs.astral.sh/uv/). To opt out of this hook: $opt_out" >&2
+    exit 2
+fi
+
+# `uv run` makes a .venv when there is none, and this hook writes nothing: a clone that has
+# not run `uv sync --dev` stops here instead. UV_PROJECT_ENVIRONMENT moves the environment,
+# so a clone that sets it is left to uv.
+if [ -z "${UV_PROJECT_ENVIRONMENT:-}" ] && [ ! -d "$root/.venv" ]; then
+    echo ".githooks/pre-commit: $root has no .venv, so nothing was checked." >&2
+    echo "Run \`uv sync --dev\` in $root. To opt out of this hook: $opt_out" >&2
+    exit 2
+fi
+
+# --frozen --no-sync: use the clone's environment as it stands, and leave uv.lock alone.
+exec uv run --project "$root" --frozen --no-sync python -B "$root/tests/check_staged.py"
