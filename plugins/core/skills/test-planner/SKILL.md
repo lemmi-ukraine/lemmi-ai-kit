@@ -228,7 +228,8 @@ the case `[UNGROUNDED]`, state what is missing, and surface it at the STOP gate.
 
 Two sources that disagree on a value are a gap of the same kind: quote both, name the owner who
 decides, and keep the case `[UNGROUNDED]` until the answer arrives; never pick one. Expected values
-come from the requirements, the design's named contracts and their owners' answers, never from the
+come from the requirements, the design's named contracts, a registered critical step's expected
+state (`unknown` there leaves the case `[UNGROUNDED]`) and their owners' answers, never from the
 code or the system's current behaviour: read the code only to learn what changed. The exception is a
 requirement that keeps behaviour "as today": cite it, and the existing tests that pin it.
 
@@ -255,7 +256,8 @@ Seven shapes to check for:
   that shape in the checker's own fixtures.
 - **An oracle read from the place it checks.** The expected value is taken from the same table,
   screen or store the case verifies, so the case passes whenever the system agrees with itself.
-  Take it from the triggering input, the requirement, or another system's data.
+  Take it from the triggering input, the requirement, or data another system computed itself,
+  not a copy of what this one wrote.
 - **A case that stops before its outcome.** It passes the step that was edited but never reaches
   the result its condition names, the downstream effect the change exists for. Extend it to that
   result, or name the case that reaches it.
@@ -300,9 +302,10 @@ per branch with how to force the rare one, or says that only a test or review pr
 list as a falsifier a value that the common, correct branch produces: a correct build would fail
 the check.
 
-**An exploratory charter is a `manual` row too:** a one-line mission naming the target, the inputs
-to probe and a time box, for requirements too thin to script from or a budget that allows one.
-Format: design-techniques.md.
+**An exploratory charter is a `manual` row too:** a mission naming the target, the resources, the
+information sought and a time box, ended by a debrief. Use one where the requirements are thin or
+absent, on the riskiest area when time is short, or when the budget is generous. Format:
+design-techniques.md.
 
 ### Cases a person executes
 
@@ -327,6 +330,8 @@ Gaps; never invent its score.
 | Medium | Owning level only |
 | Low × Low | Smoke coverage, or an explicit non-coverage row |
 
+Whatever its band, a condition whose Impact is High gets its adversarial cases.
+
 Every non-covered condition gets a row: the condition, its band, and one sentence of rationale,
 plus who accepted it where the band is High or the condition is on a critical step. A reader must
 be able to disagree with the decision, which means they have to be able to see it.
@@ -337,7 +342,9 @@ indirectly (something it consumes changes: data, a status, an event, a table), n
 unknown; an unexamined step is unknown. A touched step's condition is High whatever its scores,
 the one exception to taking them from `design.md`. A direct touch owes a full case for the step
 (on the ticket entry, a full written case), new or updated; an indirect touch owes at least one
-check of the step and a rerun of its existing case. A touched step marked `no case` gets its case,
+check that drives the step with the changed input (the new value, status, field or event shape) and
+a rerun of its existing case; an unknown step owes what an indirect touch owes until the developer
+who owns the change answers, asked under Open Gaps. A touched step marked `no case` gets its case,
 or a Non-Coverage row naming who accepted the gap. Propose register changes to its owner; never
 edit it.
 

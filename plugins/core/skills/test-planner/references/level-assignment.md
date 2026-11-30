@@ -111,12 +111,14 @@ second one makes, it does not make one.
 
 ## Smoke and sanity
 
-Some glossaries use the two words for one thing. This kit keeps them apart, by what each run is for:
+The ISTQB glossary treats sanity test as a synonym of smoke test; much industry usage keeps the
+words apart. This kit keeps them apart, by what each run is for:
 
 - **Smoke** is the gate a new build passes before anyone tests it further or ships it: shallow cases
-  showing that the main paths work end to end. The cases tagged `smoke` are the journey wiring
-  cases of the first shape above; where the project keeps `.ai/critical-journeys.md`, they include
-  one happy-path case for each step it lists. A Low-band condition may be covered by one of them (Step 6 of SKILL.md).
+  showing that the main paths work. The kit's `smoke` tag is their end-to-end subset: the journey
+  wiring cases of the first shape above and, where the project keeps `.ai/critical-journeys.md`, at
+  least one happy-path case per registered journey, together reaching every step it lists. A
+  Low-band condition may be covered by one of them (Step 6 of SKILL.md).
 - **Sanity** is a narrow re-check of the area a fix or a small change touched, run before the wider
   regression.
 
