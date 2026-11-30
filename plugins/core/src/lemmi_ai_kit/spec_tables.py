@@ -1,0 +1,1175 @@
+"""The tables a multi-service spec carries, read once for every check (design 4.1, 4.2, 4.4, 4.5).
+
+`spec-check`, `brief-check` and `service-index` read the same documents: a design's three
+fixed-heading sections, `tasks.md`'s four task bullets and two plan tables, a brief's
+`## Service` block and the team map. This module is the one parse they share, so a cell
+means one thing to every check. Three rules hold throughout:
+
+1. **Every parsed element keeps its line**, because a finding names the line of the element it
+   is about (a node its Services row, a task its heading).
+2. **Cannot-measure is never a pass.** A missing required column, a cell that breaks design
+   4.2 or 4.4's grammar, or a task block without one of its four bullets raises
+   `CouldNotMeasure` naming the file, the line and what is missing (CL-09, CL-16). Nothing
+   here returns an empty result for an input it could not read. Where a broken cell is a
+   finding rather than an unreadable input (CL-09: empty or partial migration steps, an empty
+   contract test on a changed contract), the reader returns the value as written and leaves
+   the verdict to the check.
+3. **Fenced lines are never content.** A heading, table or bullet inside a code fence is an
+   example, so the readers skip every line `checks.fence_mask` marks (design 10.1).
+
+Values in one cell are separated by commas, spaces around them ignored, and the empty token
+is `-` in the team map and the design's tables and `none` in `tasks.md` and a brief's
+predecessor bullets (CL-22). Mermaid blocks come back as `Fence` objects; `mermaid.py` reads
+them. Standard library only (NFR-07).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from lemmi_ai_kit.checks import FENCE_RE, display_path, fence_mask, read_text
+
+
+class CouldNotMeasure(Exception):
+    """An input a check needs cannot be read as the design defines it: exit 2, never a pass.
+
+    `path` and `line` locate it; `line` is None when no single line is at fault, as for an
+    absent file or a missing section. `what` says what is missing or broken, and quotes no
+    file content beyond ids, names and paths (NFR-08). `paths` names every file involved,
+    `path` first, for one error about several (two team maps, every `AGENTS.md` searched).
+    """
+
+    path: Path
+    line: int | None
+    what: str
+    paths: tuple[Path, ...]
+
+    def __init__(
+        self, path: Path, line: int | None, what: str, paths: Sequence[Path] = ()
+    ) -> None:
+        super().__init__(what)
+        self.path = path
+        self.line = line
+        self.what = what
+        self.paths = tuple(paths) or (path,)
+
+    def render(self, root: Path) -> str:
+        """`<file>[:<line>]: could not measure: <what>`, the file relative to `root`."""
+        where = display_path(self.path, root)
+        if self.line is not None:
+            where = f"{where}:{self.line}"
+        return f"{where}: could not measure: {self.what}"
+
+
+# --- documents ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SourceLine:
+    """One line of a document, numbered from 1 as an editor numbers it."""
+
+    number: int
+    text: str
+    fenced: bool  # inside a fenced code block, the fence lines included
+
+
+@dataclass(frozen=True)
+class Document:
+    path: Path
+    lines: tuple[SourceLine, ...]
+
+
+def split_lines(text: str) -> list[str]:
+    """`text` as an editor numbers it: CRLF, CR and LF each end one line."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+def parse_document(path: Path, text: str) -> Document:
+    """`text` as the document at `path`, every line numbered and marked fenced or not."""
+    raw = split_lines(text)
+    marks = fence_mask(raw)
+    numbered = (
+        SourceLine(number, line, fenced)
+        for number, (line, fenced) in enumerate(zip(raw, marks, strict=True), start=1)
+    )
+    return Document(path, tuple(numbered))
+
+
+def read_document(path: Path) -> Document:
+    """The document at `path`; could not measure when it is absent or unreadable."""
+    try:
+        text = read_text(path)
+    except FileNotFoundError:
+        raise CouldNotMeasure(path, None, "the file is absent") from None
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be read ({type(error).__name__})"
+        ) from None
+    return parse_document(path, text)
+
+
+HEADING_RE = re.compile(r"(#{1,6})[ \t]+(.*?)[ \t]*")
+
+
+@dataclass(frozen=True)
+class Heading:
+    level: int
+    text: str
+    line: int
+
+
+@dataclass(frozen=True)
+class Section:
+    """A heading and its lines, up to the next heading of its level or above."""
+
+    heading: Heading
+    lines: tuple[SourceLine, ...]
+
+
+def _heading(line: SourceLine) -> Heading | None:
+    if line.fenced:
+        return None
+    match = HEADING_RE.fullmatch(line.text)
+    if match is None:
+        return None
+    return Heading(len(match[1]), match[2], line.number)
+
+
+def sections(lines: Sequence[SourceLine], level: int) -> tuple[Section, ...]:
+    """Every heading of exactly `level` among `lines`, each with the lines it holds."""
+    marks = [
+        (index, heading)
+        for index, line in enumerate(lines)
+        if (heading := _heading(line))
+    ]
+    found: list[Section] = []
+    for position, (index, heading) in enumerate(marks):
+        if heading.level != level:
+            continue
+        end = next(
+            (later for later, other in marks[position + 1 :] if other.level <= level),
+            len(lines),
+        )
+        found.append(Section(heading, tuple(lines[index + 1 : end])))
+    return tuple(found)
+
+
+def find_section(
+    path: Path,
+    lines: Sequence[SourceLine],
+    matches: str | Callable[[str], bool],
+    level: int = 2,
+) -> Section | None:
+    """The one section whose heading text is `matches` (or satisfies it); None when there is
+    none. Two are could not measure: no check reads one copy and ignores the other."""
+
+    def wanted(text: str) -> bool:
+        return matches(text) if callable(matches) else text == matches
+
+    found = [
+        section for section in sections(lines, level) if wanted(section.heading.text)
+    ]
+    if len(found) > 1:
+        first, second = found[0].heading, found[1].heading
+        raise CouldNotMeasure(
+            path,
+            second.line,
+            f"a second `{second.text}` heading; the first is at line {first.line}",
+        )
+    return found[0] if found else None
+
+
+FENCE_INFO_RE = re.compile(r"\s*(?:`{3,}|~{3,})\s*([^\s`~]*)")
+
+
+@dataclass(frozen=True)
+class Fence:
+    """A fenced code block. `info` is its info string's first word: `mermaid` for a diagram."""
+
+    path: Path
+    open_line: int
+    close_line: int | None  # None: never closed, so it runs to the end of the file
+    info: str
+    body: tuple[SourceLine, ...]
+
+
+def fences(
+    document: Document, lines: Sequence[SourceLine] | None = None
+) -> tuple[Fence, ...]:
+    """The fenced blocks of `lines`, the whole document by default.
+
+    Fence lines open and close in turn, which is exactly how `fence_mask` toggles, so a block
+    here is always a run that the mask marks fenced.
+    """
+    found: list[Fence] = []
+    opened: SourceLine | None = None
+    body: list[SourceLine] = []
+    for line in document.lines if lines is None else lines:
+        if FENCE_RE.match(line.text) is None:
+            if opened is not None:
+                body.append(line)
+            continue
+        if opened is None:
+            opened, body = line, []
+            continue
+        found.append(
+            Fence(document.path, opened.number, line.number, _info(opened), tuple(body))
+        )
+        opened = None
+    if opened is not None:
+        found.append(
+            Fence(document.path, opened.number, None, _info(opened), tuple(body))
+        )
+    return tuple(found)
+
+
+def _info(line: SourceLine) -> str:
+    match = FENCE_INFO_RE.match(line.text)
+    return match[1] if match else ""
+
+
+def mermaid_fences(
+    document: Document, lines: Sequence[SourceLine]
+) -> tuple[Fence, ...]:
+    return tuple(fence for fence in fences(document, lines) if fence.info == "mermaid")
+
+
+# --- tables ---------------------------------------------------------------------------------
+
+DELIMITER_ROW_RE = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
+UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+
+
+@dataclass(frozen=True)
+class Row:
+    line: int
+    text: str  # the row exactly as written
+    cells: Mapping[str, str]  # column -> cell, stripped, an escaped `\|` read as `|`
+
+
+@dataclass(frozen=True)
+class Table:
+    path: Path
+    where: str  # what the table sits under, as a message names it
+    line: int  # the header row
+    columns: tuple[str, ...]
+    rows: tuple[Row, ...]
+
+
+def _cells(text: str) -> list[str]:
+    stripped = text.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith("\\|"):
+        stripped = stripped[:-1]
+    return [
+        cell.strip().replace("\\|", "|") for cell in UNESCAPED_PIPE_RE.split(stripped)
+    ]
+
+
+def _is_row(line: SourceLine) -> bool:
+    return not line.fenced and "|" in line.text and bool(line.text.strip())
+
+
+def _table_starts(lines: Sequence[SourceLine]) -> list[int]:
+    starts: list[int] = []
+    index = 0
+    while index + 1 < len(lines):
+        header, delimiter = lines[index], lines[index + 1]
+        if (
+            _is_row(header)
+            and _is_row(delimiter)
+            and DELIMITER_ROW_RE.fullmatch(delimiter.text)
+        ):
+            starts.append(index)
+            index += 2
+            while index < len(lines) and _is_row(lines[index]):
+                index += 1
+            continue
+        index += 1
+    return starts
+
+
+def read_table(
+    path: Path,
+    where: str,
+    where_line: int | None,
+    lines: Sequence[SourceLine],
+    required: Sequence[str],
+) -> Table:
+    """The one table among `lines`, which sit under `where` (a heading, or a block's name).
+
+    Could not measure when there is no table or a second one, a required column is missing,
+    a column name repeats, or a row's cell count differs from the header's.
+    """
+    starts = _table_starts(lines)
+    if not starts:
+        raise CouldNotMeasure(path, where_line, f"no table under {where}")
+    if len(starts) > 1:
+        raise CouldNotMeasure(
+            path, lines[starts[1]].number, f"a second table under {where}"
+        )
+    header, delimiter = lines[starts[0]], lines[starts[0] + 1]
+    columns = _cells(header.text)
+    if len(_cells(delimiter.text)) != len(columns):
+        raise CouldNotMeasure(
+            path,
+            delimiter.number,
+            f"the table under {where} has a delimiter row unlike its header",
+        )
+    repeated = sorted({column for column in columns if columns.count(column) > 1})
+    if repeated:
+        raise CouldNotMeasure(
+            path,
+            header.number,
+            f"the table under {where} repeats the column {', '.join(repeated)}",
+        )
+    missing = [column for column in required if column not in columns]
+    if missing:
+        noun = "column" if len(missing) == 1 else "columns"
+        raise CouldNotMeasure(
+            path,
+            header.number,
+            f"the table under {where} has no {', '.join(missing)} {noun}",
+        )
+    rows: list[Row] = []
+    for line in lines[starts[0] + 2 :]:
+        if not _is_row(line):
+            break
+        cells = _cells(line.text)
+        if len(cells) != len(columns):
+            raise CouldNotMeasure(
+                path,
+                line.number,
+                f"a row of the table under {where} has {len(cells)} cells, its header {len(columns)}",
+            )
+        rows.append(Row(line.number, line.text, dict(zip(columns, cells, strict=True))))
+    return Table(path, where, header.number, tuple(columns), tuple(rows))
+
+
+def split_values(cell: str, empty: str) -> tuple[str, ...]:
+    """The values of one cell (CL-22): split at every comma outside parentheses, spaces around
+    it ignored. A blank cell and the empty token (`-` or `none`) hold no value. An empty value
+    between two commas comes back as `""`, for the typed reader to refuse."""
+    text = cell.strip()
+    if not text or text == empty:
+        return ()
+    values: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for char in text:
+        if char == "," and depth == 0:
+            values.append("".join(current).strip())
+            current = []
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+        current.append(char)
+    values.append("".join(current).strip())
+    return tuple(values)
+
+
+class _Cells:
+    """Typed reads of one table row; each refusal names the file, the row's line and the cell."""
+
+    def __init__(self, table: Table, row: Row) -> None:
+        self.table = table
+        self.row = row
+
+    def broken(self, column: str, problem: str) -> CouldNotMeasure:
+        return CouldNotMeasure(
+            self.table.path,
+            self.row.line,
+            f"{self.table.where}: the {column} cell {problem}",
+        )
+
+    def text(self, column: str) -> str:
+        return self.row.cells[column]
+
+    def required(self, column: str) -> str:
+        value = self.row.cells[column]
+        if value in ("", "-"):
+            raise self.broken(column, "is empty")
+        return value
+
+    def single(self, column: str) -> str:
+        value = self.required(column)
+        if "," in value:
+            raise self.broken(column, "names more than one value")
+        return value
+
+    def matching(self, column: str, pattern: re.Pattern[str], problem: str) -> str:
+        value = self.row.cells[column]
+        if pattern.fullmatch(value) is None:
+            raise self.broken(column, problem)
+        return value
+
+    def values(self, column: str, empty: str) -> tuple[str, ...]:
+        values = split_values(self.row.cells[column], empty)
+        if "" in values:
+            raise self.broken(column, "holds an empty value between two commas")
+        return values
+
+
+# --- the design's multi-service sections (design 4.2) ---------------------------------------
+
+GRAPH_HEADING = "Service dependency graph"
+CONTRACT_HEADING = "Contract table"
+FLOWS_HEADING = "Cross-service flows"
+DESIGN_HEADINGS = (GRAPH_HEADING, CONTRACT_HEADING, FLOWS_HEADING)
+SERVICES_COLUMNS = ("Service", "Role", "Wave")
+CONTRACT_COLUMNS = (
+    "Id",
+    "Kind",
+    "Producer",
+    "Consumers",
+    "Version from",
+    "Version to",
+    "Backward compatible",
+    "Migration steps",
+    "Contract test",
+)
+ROLES = ("touched", "party")
+
+POSITIVE_RE = re.compile(r"[1-9][0-9]*")
+ROLE_RE = re.compile(r"touched|party")
+YES_NO_RE = re.compile(r"yes|no")
+# A letter, then letters, digits or hyphens, and no dot: a capital-led dotted label reads as a
+# code symbol to flow-mapping (design 4.2).
+CONTRACT_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+VERSION = r"v[0-9]+(?:\.[0-9]+)*"
+VERSION_FROM_RE = re.compile(rf"{VERSION}|none")  # none: a contract this change adds
+VERSION_TO_RE = re.compile(rf"{VERSION}|removed")  # removed: one it removes
+CONTRACT_REF_RE = re.compile(rf"(?P<id>[A-Za-z][A-Za-z0-9-]*)@(?P<version>{VERSION})")
+CONSUMER_RE = re.compile(r"(?P<service>[^\s(),]+)(?P<new>\s+\(new\))?")
+MIGRATION_STEP_RE = re.compile(r"(?P<name>[^:]+):(?P<services>.*)")
+TEST_AT_RE = re.compile(
+    r"(?P<what>.+?)\s+at\s+(?P<path>\S+)(?:\s+\(published by\s+(?P<stream>[^()]+?)\s*\))?"
+)
+WRITTEN_BY_RE = re.compile(r"written by\s+(?P<services>.+)")
+RUN_BY_RE = re.compile(r"run by\s+(?P<service>[^\s,]+)")
+NO_TEST_RE = re.compile(r"none:\s*(?P<reason>.*)")
+FLOW_HEADING_RE = re.compile(r"Flow:\s*(?P<name>.*)")
+# A level-3 heading that starts with the word `Flow` (or, under `## Task List`, `Task`) is
+# meant as one, so a malformed one is could not measure rather than silently dropped.
+FLOW_WORD_RE = re.compile(r"Flow\b")
+FLOW_MARK_RE = re.compile(
+    r"\*\*(?P<mark>Before|After)(?::\*\*|\*\*:?)[ \t]*(?P<rest>.*?)[ \t]*"
+)
+NO_DIAGRAM = {"Before": "none (new flow)", "After": "none (removed flow)"}
+
+
+@dataclass(frozen=True)
+class ServiceRow:
+    line: int
+    service: str
+    role: str  # "touched" or "party"
+    wave: int  # the build-and-deploy wave, a positive integer
+
+
+@dataclass(frozen=True)
+class Consumer:
+    service: str
+    new: bool  # written `<service> (new)`: an edge this change adds (AC-48)
+
+
+@dataclass(frozen=True)
+class MigrationStep:
+    """One `<name>: <services>` part of a Migration steps cell, as written. Whether the
+    parts are expand, migrate and contract in that order is the check's verdict
+    (`no-migration-steps`, CL-09), so a part that names no step keeps its text as `name`."""
+
+    name: str
+    services: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ContractTestAt:
+    """`<what> at <path>[ (published by <stream>)]; written by <services>; run by <service>`."""
+
+    what: str
+    path: str
+    published_by: str | None  # the contract-first stream that creates it (AC-10)
+    written_by: tuple[str, ...]
+    run_by: str
+
+
+@dataclass(frozen=True)
+class NoContractTest:
+    """`none: <reason>`."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class ContractRow:
+    line: int
+    id: str
+    kind: str
+    producer: str
+    consumers: tuple[Consumer, ...]
+    version_from: (
+        str  # `v<digits>[.<digits>...]`, or `none` for a contract this change adds
+    )
+    version_to: str  # `v<digits>[.<digits>...]`, or `removed` for one it removes
+    backward_compatible: bool
+    migration_steps: tuple[MigrationStep, ...]  # () when the cell is `-` or blank
+    # None only on a changed contract whose cell is `-` or blank: `no-contract-test` (CL-09).
+    contract_test: ContractTestAt | NoContractTest | None
+
+    @property
+    def changed(self) -> bool:
+        """A contract is changed when its two versions differ (design 4.2)."""
+        return self.version_from != self.version_to
+
+
+@dataclass(frozen=True)
+class Flow:
+    """One `### Flow: <name>` of `## Cross-service flows`."""
+
+    name: str
+    line: int  # the flow's heading
+    before_line: int  # its `**Before**` line
+    before: Fence | None  # None: `**Before:** none (new flow)`
+    after_line: int
+    after: Fence | None  # None: `**After:** none (removed flow)`
+
+
+@dataclass(frozen=True)
+class Design:
+    """A design's three multi-service sections; a section it lacks is None.
+
+    `headings` lists which of the three fixed level-2 headings exist, in file order. None of
+    them means "not a multi-service spec" (AC-23); some without `graph` means "no service
+    dependency graph" (AC-22). Both verdicts are the check's: this reader only reports.
+    """
+
+    path: Path
+    headings: tuple[Heading, ...]
+    services: tuple[ServiceRow, ...] | None
+    graph: Fence | None  # the graph section's one Mermaid block
+    contracts: tuple[ContractRow, ...] | None
+    flows: tuple[Flow, ...] | None
+
+
+def read_design(document: Document) -> Design:
+    """The three sections of design 4.2, every row's cells read to their grammar."""
+    path = document.path
+    graph_section = find_section(path, document.lines, GRAPH_HEADING)
+    contract_section = find_section(path, document.lines, CONTRACT_HEADING)
+    flows_section = find_section(path, document.lines, FLOWS_HEADING)
+    present = [s.heading for s in (graph_section, contract_section, flows_section) if s]
+    services: tuple[ServiceRow, ...] | None = None
+    graph: Fence | None = None
+    if graph_section is not None:
+        services = _services(path, graph_section)
+        graph = _one_fence(
+            document,
+            graph_section.lines,
+            f"under ## {GRAPH_HEADING}",
+            graph_section.heading.line,
+            optional=True,
+        )
+    contracts = None if contract_section is None else _contracts(path, contract_section)
+    flows = None if flows_section is None else _flows(document, flows_section)
+    return Design(
+        path,
+        tuple(sorted(present, key=lambda h: h.line)),
+        services,
+        graph,
+        contracts,
+        flows,
+    )
+
+
+def _table(path: Path, section: Section, required: Sequence[str]) -> Table:
+    where = f"## {section.heading.text}"
+    return read_table(path, where, section.heading.line, section.lines, required)
+
+
+def _services(path: Path, section: Section) -> tuple[ServiceRow, ...]:
+    table = _table(path, section, SERVICES_COLUMNS)
+    rows: list[ServiceRow] = []
+    for row in table.rows:
+        cells = _Cells(table, row)
+        service = cells.single("Service")
+        role = cells.matching("Role", ROLE_RE, "is not touched or party")
+        wave = cells.matching("Wave", POSITIVE_RE, "is not a positive integer")
+        rows.append(ServiceRow(row.line, service, role, int(wave)))
+    return tuple(rows)
+
+
+def _contracts(path: Path, section: Section) -> tuple[ContractRow, ...]:
+    table = _table(path, section, CONTRACT_COLUMNS)
+    return tuple(_contract(_Cells(table, row)) for row in table.rows)
+
+
+def _contract(cells: _Cells) -> ContractRow:
+    contract_id = cells.matching(
+        "Id", CONTRACT_ID_RE, "is not a letter followed by letters, digits or hyphens"
+    )
+    kind = cells.required("Kind")
+    producer = cells.single("Producer")
+    consumers: list[Consumer] = []
+    for value in cells.values("Consumers", "-"):
+        match = CONSUMER_RE.fullmatch(value)
+        if match is None:
+            raise cells.broken(
+                "Consumers",
+                "holds a value that is not `<service>` or `<service> (new)`",
+            )
+        consumers.append(Consumer(match["service"], match["new"] is not None))
+    if not consumers:
+        raise cells.broken("Consumers", "names no service")
+    version_from = cells.matching(
+        "Version from", VERSION_FROM_RE, "is not `v<digits>[.<digits>...]` or `none`"
+    )
+    version_to = cells.matching(
+        "Version to", VERSION_TO_RE, "is not `v<digits>[.<digits>...]` or `removed`"
+    )
+    compatible = cells.matching("Backward compatible", YES_NO_RE, "is not yes or no")
+    steps = tuple(
+        _migration_step(part) for part in _parts(cells.text("Migration steps"), "-")
+    )
+    test = _contract_test(cells, changed=version_from != version_to)
+    return ContractRow(
+        cells.row.line,
+        contract_id,
+        kind,
+        producer,
+        tuple(consumers),
+        version_from,
+        version_to,
+        compatible == "yes",
+        steps,
+        test,
+    )
+
+
+def _parts(cell: str, empty: str) -> list[str]:
+    text = cell.strip()
+    if not text or text == empty:
+        return []
+    return [part.strip() for part in text.split(";")]
+
+
+def _migration_step(part: str) -> MigrationStep:
+    match = MIGRATION_STEP_RE.fullmatch(part)
+    if match is None:
+        return MigrationStep(part, ())
+    services = tuple(value for value in split_values(match["services"], "-") if value)
+    return MigrationStep(match["name"].strip(), services)
+
+
+def _contract_test(
+    cells: _Cells, *, changed: bool
+) -> ContractTestAt | NoContractTest | None:
+    text = cells.text("Contract test")
+    reason = NO_TEST_RE.fullmatch(text)
+    if text in ("", "-", "none") or (
+        reason is not None and not reason["reason"].strip()
+    ):
+        if changed:
+            return None
+        raise cells.broken("Contract test", "is empty on an unchanged contract")
+    if reason is not None:
+        return NoContractTest(reason["reason"].strip())
+    parts = [part.strip() for part in text.split(";")]
+    grammar = (
+        "does not read `<what> at <path>; written by <services>; run by <service>`"
+    )
+    if len(parts) != 3:
+        raise cells.broken("Contract test", grammar)
+    at, written, run = (
+        TEST_AT_RE.fullmatch(parts[0]),
+        WRITTEN_BY_RE.fullmatch(parts[1]),
+        RUN_BY_RE.fullmatch(parts[2]),
+    )
+    if at is None or written is None or run is None:
+        raise cells.broken("Contract test", grammar)
+    writers = split_values(written["services"], "-")
+    if not writers or "" in writers:
+        raise cells.broken("Contract test", grammar)
+    return ContractTestAt(at["what"], at["path"], at["stream"], writers, run["service"])
+
+
+def _one_fence(
+    document: Document,
+    lines: Sequence[SourceLine],
+    where: str,
+    line: int,
+    *,
+    optional: bool,
+) -> Fence | None:
+    """The one Mermaid block among `lines`, which sit under `where` (its line `line`)."""
+    found = mermaid_fences(document, lines)
+    if len(found) > 1:
+        raise CouldNotMeasure(
+            document.path, found[1].open_line, f"a second Mermaid block {where}"
+        )
+    if not found and not optional:
+        raise CouldNotMeasure(document.path, line, f"no Mermaid block {where}")
+    return found[0] if found else None
+
+
+def _flows(document: Document, section: Section) -> tuple[Flow, ...]:
+    flows: list[Flow] = []
+    for flow_section in sections(section.lines, 3):
+        heading = FLOW_HEADING_RE.fullmatch(flow_section.heading.text)
+        if heading is None:
+            if FLOW_WORD_RE.match(flow_section.heading.text):
+                raise CouldNotMeasure(
+                    document.path,
+                    flow_section.heading.line,
+                    "a flow heading that does not read `### Flow: <name>`",
+                )
+            continue
+        name = heading["name"]
+        if not name:
+            raise CouldNotMeasure(
+                document.path, flow_section.heading.line, "a flow with no name"
+            )
+        flows.append(_flow(document, flow_section, name))
+    return tuple(flows)
+
+
+def _flow(document: Document, section: Section, name: str) -> Flow:
+    marks: dict[str, tuple[int, str]] = {}
+    for index, line in enumerate(section.lines):
+        match = None if line.fenced else FLOW_MARK_RE.fullmatch(line.text)
+        if match is None:
+            continue
+        if match["mark"] in marks:
+            raise CouldNotMeasure(
+                document.path,
+                line.number,
+                f"a second **{match['mark']}** line in flow {name}",
+            )
+        marks[match["mark"]] = (index, match["rest"])
+    for mark in ("Before", "After"):
+        if mark not in marks:
+            raise CouldNotMeasure(
+                document.path,
+                section.heading.line,
+                f"flow {name} has no **{mark}** line",
+            )
+    (before_at, before_rest), (after_at, after_rest) = marks["Before"], marks["After"]
+    if after_at < before_at:
+        raise CouldNotMeasure(
+            document.path,
+            section.lines[after_at].number,
+            f"the **After** line of flow {name} comes before its **Before** line",
+        )
+    spans = {
+        "Before": (before_at, before_rest, section.lines[before_at + 1 : after_at]),
+        "After": (after_at, after_rest, section.lines[after_at + 1 :]),
+    }
+    diagrams: dict[str, Fence | None] = {}
+    for mark, (at, rest, lines) in spans.items():
+        where = f"after the **{mark}** line of flow {name}"
+        if rest == NO_DIAGRAM[mark]:
+            if mermaid_fences(document, lines):
+                raise CouldNotMeasure(
+                    document.path,
+                    section.lines[at].number,
+                    f"a Mermaid block {where}, which says none",
+                )
+            diagrams[mark] = None
+        else:
+            marked = section.lines[at].number
+            diagrams[mark] = _one_fence(document, lines, where, marked, optional=False)
+    return Flow(
+        name,
+        section.heading.line,
+        section.lines[before_at].number,
+        diagrams["Before"],
+        section.lines[after_at].number,
+        diagrams["After"],
+    )
+
+
+# --- tasks.md: the four task bullets and the two plan tables (design 4.4) ------------------
+
+TASK_LIST_HEADING = "Task List"
+STREAMS_HEADING = "Streams"
+MERGE_HEADING = "Merge and deploy order"
+TASK_FIELDS = ("Repository", "Write scope", "Contracts", "Stream")
+STREAMS_COLUMNS = ("Stream", "Owner session", "State", "Predecessors")
+MERGE_COLUMNS = (
+    "Step",
+    "Pull request",
+    "Repository",
+    "Stream",
+    "Contract action",
+    "Waits for",
+)
+STATES = ("not started", "running", "done")
+
+TASK_HEADING_RE = re.compile(r"Task\s+(?P<id>[^\s:]+)\s*:\s*(?P<title>.*)")
+TASK_WORD_RE = re.compile(r"Task\b")
+# The template's own fields put the colon after the bold (`**Size**:`), the multi-service
+# bullets inside it (`**Repository:**`); both read the same.
+TASK_FIELD_RE = re.compile(r"- \*\*(?P<name>[^*]+?):?\*\*:?[ \t]*(?P<value>.*?)[ \t]*")
+LIST_ITEM_RE = re.compile(r"\s*(?:[-*+]|[0-9]+[.)])(?:\s|$)")
+TASK_CONTRACTS_RE = re.compile(
+    r"produces\s+(?P<produces>.+?)\s*;\s*consumes\s+(?P<consumes>.+?)\s*;\s*changes\s+(?P<changes>.+)"
+)
+SCOPE_RE = re.compile(r"(?P<path>.+?)(?P<scratch>\s+\(scratch\))?")
+STATE_RE = re.compile("|".join(STATES))
+ACTION_RE = re.compile(r"(?P<verb>add|move|remove)\s+(?P<ref>\S+)")
+
+
+@dataclass(frozen=True)
+class ScopePath:
+    path: str
+    scratch: bool  # written `<path> (scratch)`
+
+
+@dataclass(frozen=True)
+class ContractRef:
+    id: str
+    version: str
+
+
+@dataclass(frozen=True)
+class TaskContracts:
+    """`produces <refs>; consumes <refs>; changes <ids>`, `none` for an empty list."""
+
+    produces: tuple[ContractRef, ...]
+    consumes: tuple[ContractRef, ...]
+    changes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TaskBlock:
+    id: str  # `1` of `### Task 1: <title>`
+    title: str
+    line: int  # the task's heading
+    repository: str
+    write_scope: tuple[ScopePath, ...]
+    contracts: TaskContracts
+    stream: str
+    field_lines: Mapping[str, int]  # each of the four bullets' line, by field name
+
+
+@dataclass(frozen=True)
+class StreamRow:
+    line: int
+    stream: str
+    owner_session: str
+    state: str  # not started, running or done
+    predecessors: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ContractAction:
+    verb: str  # add, move or remove
+    contract: ContractRef
+
+
+@dataclass(frozen=True)
+class MergeStep:
+    line: int
+    step: int
+    pull_request: str
+    repository: str
+    stream: str
+    action: ContractAction | None  # None: `none`
+    waits_for: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TaskPlan:
+    path: Path
+    tasks: tuple[TaskBlock, ...]
+    streams: tuple[StreamRow, ...]
+    merge_order: tuple[MergeStep, ...]
+
+
+def read_tasks(document: Document) -> TaskPlan:
+    """The task blocks under `## Task List`, `## Streams` and `## Merge and deploy order`.
+
+    Each is required: a multi-service `tasks.md` without one cannot have its relations
+    computed. Relations between them (a Stream that names no Streams row) are the check's.
+    """
+    path = document.path
+    required: dict[str, Section] = {}
+    for heading in (TASK_LIST_HEADING, STREAMS_HEADING, MERGE_HEADING):
+        section = find_section(path, document.lines, heading)
+        if section is None:
+            raise CouldNotMeasure(path, None, f"no `## {heading}` section")
+        required[heading] = section
+    tasks: list[TaskBlock] = []
+    for task_section in sections(required[TASK_LIST_HEADING].lines, 3):
+        heading = TASK_HEADING_RE.fullmatch(task_section.heading.text)
+        if heading is not None:
+            tasks.append(_task(path, task_section, heading))
+        elif TASK_WORD_RE.match(task_section.heading.text):
+            raise CouldNotMeasure(
+                path,
+                task_section.heading.line,
+                "a task heading that does not read `### Task <id>: <title>`",
+            )
+    streams = _table(path, required[STREAMS_HEADING], STREAMS_COLUMNS)
+    merge = _table(path, required[MERGE_HEADING], MERGE_COLUMNS)
+    return TaskPlan(
+        path,
+        tuple(tasks),
+        tuple(_stream(_Cells(streams, row)) for row in streams.rows),
+        tuple(_merge_step(_Cells(merge, row)) for row in merge.rows),
+    )
+
+
+def _bullets(
+    path: Path,
+    lines: Sequence[SourceLine],
+    pattern: re.Pattern[str],
+    owner: str,
+    only: Sequence[str] | None = None,
+) -> dict[str, tuple[int, str]]:
+    """`name -> (line, value)` for every bullet `pattern` reads among `lines` (only the names
+    in `only`, when given), an indented continuation line joined to its value. A name given
+    twice is could not measure: no reader picks one of two values."""
+    found: dict[str, tuple[int, str]] = {}
+    current: str | None = None
+    for line in lines:
+        match = None if line.fenced else pattern.fullmatch(line.text)
+        if match is not None:
+            name = match["name"].strip()
+            current = None
+            if only is not None and name not in only:
+                continue
+            if name in found:
+                raise CouldNotMeasure(
+                    path, line.number, f"{owner} has a second {name} bullet"
+                )
+            found[name] = (line.number, match["value"].strip())
+            current = name
+            continue
+        continues = (
+            current is not None
+            and not line.fenced
+            and line.text[:1] in (" ", "\t")
+            and bool(line.text.strip())
+            and LIST_ITEM_RE.match(line.text) is None
+        )
+        if continues and current is not None:
+            number, value = found[current]
+            found[current] = (number, f"{value} {line.text.strip()}".strip())
+        else:
+            current = None
+    return found
+
+
+def _task(path: Path, section: Section, heading: re.Match[str]) -> TaskBlock:
+    owner = f"task {heading['id']}"
+    bullets = _bullets(path, section.lines, TASK_FIELD_RE, owner, TASK_FIELDS)
+    missing = [name for name in TASK_FIELDS if name not in bullets]
+    if missing:
+        noun = "bullet" if len(missing) == 1 else "bullets"
+        raise CouldNotMeasure(
+            path, section.heading.line, f"{owner} has no {', '.join(missing)} {noun}"
+        )
+
+    def broken(name: str, problem: str) -> CouldNotMeasure:
+        return CouldNotMeasure(
+            path, bullets[name][0], f"{owner}: the {name} bullet {problem}"
+        )
+
+    def single(name: str) -> str:
+        value = bullets[name][1]
+        if not value or value in ("-", "none") or "," in value:
+            raise broken(name, "does not name exactly one value")
+        return value
+
+    scope: list[ScopePath] = []
+    for value in split_values(bullets["Write scope"][1], "none"):
+        match = SCOPE_RE.fullmatch(value)
+        if match is None:
+            raise broken("Write scope", "holds an empty value between two commas")
+        scope.append(ScopePath(match["path"], match["scratch"] is not None))
+    if not scope:
+        raise broken("Write scope", "names no path")
+    contracts = TASK_CONTRACTS_RE.fullmatch(bullets["Contracts"][1])
+    grammar = (
+        "does not read `produces <id>@<version>; consumes <id>@<version>; changes <id>`"
+    )
+    if contracts is None:
+        raise broken("Contracts", grammar)
+    references: dict[str, tuple[ContractRef, ...]] = {}
+    for part in ("produces", "consumes"):
+        refs = [
+            CONTRACT_REF_RE.fullmatch(value)
+            for value in split_values(contracts[part], "none")
+        ]
+        if any(ref is None for ref in refs):
+            raise broken("Contracts", grammar)
+        references[part] = tuple(
+            ContractRef(ref["id"], ref["version"]) for ref in refs if ref
+        )
+    changes = split_values(contracts["changes"], "none")
+    if any(CONTRACT_ID_RE.fullmatch(value) is None for value in changes):
+        raise broken("Contracts", grammar)
+    return TaskBlock(
+        heading["id"],
+        heading["title"],
+        section.heading.line,
+        single("Repository"),
+        tuple(scope),
+        TaskContracts(references["produces"], references["consumes"], changes),
+        single("Stream"),
+        {name: bullets[name][0] for name in TASK_FIELDS},
+    )
+
+
+def _stream(cells: _Cells) -> StreamRow:
+    return StreamRow(
+        cells.row.line,
+        cells.single("Stream"),
+        cells.text("Owner session"),
+        cells.matching("State", STATE_RE, "is not not started, running or done"),
+        cells.values("Predecessors", "none"),
+    )
+
+
+def _merge_step(cells: _Cells) -> MergeStep:
+    step = cells.matching("Step", POSITIVE_RE, "is not a positive integer")
+    action_text = cells.text("Contract action")
+    action: ContractAction | None = None
+    if action_text != "none":
+        verb = ACTION_RE.fullmatch(action_text)
+        ref = CONTRACT_REF_RE.fullmatch(verb["ref"]) if verb else None
+        if verb is None or ref is None:
+            problem = "is not `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or `none`"
+            raise cells.broken("Contract action", problem)
+        action = ContractAction(verb["verb"], ContractRef(ref["id"], ref["version"]))
+    return MergeStep(
+        cells.row.line,
+        int(step),
+        cells.single("Pull request"),
+        cells.single("Repository"),
+        cells.single("Stream"),
+        action,
+        cells.values("Waits for", "none"),
+    )
+
+
+# --- a brief's Service block (design 4.5) ---------------------------------------------------
+
+SERVICE_FIELDS = (
+    "Repository",
+    "Team-map row",
+    "Rules file",
+    "Contracts",
+    "Contract tests",
+    "Write scope",
+    "Predecessor streams",
+    "Predecessor pull requests",
+    "Spec revision",
+)
+BRIEF_FIELD_RE = re.compile(
+    r"- (?P<name>[A-Za-z][A-Za-z -]*?):[ \t]*(?P<value>.*?)[ \t]*"
+)
+
+
+@dataclass(frozen=True)
+class BriefField:
+    name: str
+    value: str
+    line: int
+
+
+@dataclass(frozen=True)
+class ServiceBlock:
+    """The `## Service` section of a brief: every `- <name>: <value>` bullet, in order.
+
+    Nothing here judges the values: a missing field, an unpinned contract or a path that does
+    not resolve is a `brief-check` finding (design 5.3), not an unreadable input.
+    """
+
+    path: Path
+    heading: Heading
+    fields: tuple[BriefField, ...]
+
+    def field(self, name: str) -> BriefField | None:
+        return next((field for field in self.fields if field.name == name), None)
+
+
+def is_service_heading(text: str) -> bool:
+    """`Service`, or a heading that starts with `Service (` (CL-25): not `Service notes`."""
+    return text == "Service" or text.startswith("Service (")
+
+
+def read_service_block(document: Document) -> ServiceBlock | None:
+    """The brief's Service section; None when it has none (no verdict, AC-36)."""
+    section = find_section(document.path, document.lines, is_service_heading)
+    if section is None:
+        return None
+    bullets = _bullets(
+        document.path,
+        section.lines,
+        BRIEF_FIELD_RE,
+        f"the `## {section.heading.text}` section",
+    )
+    fields = tuple(
+        BriefField(name, value, line)
+        for name, (line, value) in sorted(bullets.items(), key=lambda item: item[1][0])
+    )
+    return ServiceBlock(document.path, section.heading, fields)
+
+
+# --- the team map (design 4.1) --------------------------------------------------------------
+
+TEAM_MAP_COLUMNS = (
+    "Service",
+    "Owner",
+    "Language",
+    "Rules file",
+    "Test command",
+    "Produces",
+    "Consumes",
+)
+
+
+@dataclass(frozen=True)
+class TeamMapRow:
+    line: int
+    text: str  # the row exactly as written: a brief carries it byte for byte (AC-27)
+    service: str  # the repository's folder name
+    owner: str
+    language: str
+    rules_file: str
+    test_command: str
+    produces: tuple[str, ...]  # interface names, `<name>@<version>`; () for `-`
+    consumes: tuple[str, ...]
+
+
+def read_team_map(path: Path, body: Sequence[SourceLine]) -> tuple[TeamMapRow, ...]:
+    """The rows of a team-map block's table; `body` is the block between its markers."""
+    where_line = body[0].number - 1 if body else None
+    table = read_table(path, "the team-map block", where_line, body, TEAM_MAP_COLUMNS)
+    rows: list[TeamMapRow] = []
+    for row in table.rows:
+        cells = _Cells(table, row)
+        rows.append(
+            TeamMapRow(
+                row.line,
+                row.text,
+                cells.single("Service"),
+                cells.text("Owner"),
+                cells.text("Language"),
+                cells.text("Rules file"),
+                cells.text("Test command"),
+                cells.values("Produces", "-"),
+                cells.values("Consumes", "-"),
+            )
+        )
+    return tuple(rows)
