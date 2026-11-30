@@ -45,8 +45,8 @@ Numbered. They hold everything the steps assume, and the steps assume nothing el
 6. **The environment.**
 
 An attachment the case needs is described in words (what it contains), not only linked. A start
-location's name matches its address. A value nobody has decided stays a marker,
-`TODO(<what>, <who decides>)`, never a plausible guess.
+location's name matches its address. A value nobody has decided is marked `[UNGROUNDED]`, with
+what is missing and who decides, never filled with a plausible guess.
 
 ## Steps
 

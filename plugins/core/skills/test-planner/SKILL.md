@@ -8,12 +8,12 @@ description: >
   the task breakdown. Runs parallel to tasks.md in the spec-driven pipeline; a ticket of any
   size gets the lightest of four artifacts its risk and time budget allow (a fix
   verification, a checklist, a checklist with a technique table, or full written cases).
-  Use when the user says "test plan", "test cases", "QA step", "verification plan", "what
-  should we test", or "test this ticket".
+  Use when the user says "test plan", "test cases", "QA step", "verification plan", or
+  "what should we test". Not for running tests, or for checking a code change yourself.
 argument-hint: "[task-name or ticket]"
 when_to_use: >
   "write a test plan", "create test cases", "add a QA step", "verification plan",
-  "what should we test", "test scenarios"; "test this ticket", "verify this fix",
+  "what should we test", "test scenarios"; "test this ticket", "write a fix verification",
   "write a test checklist", "write manual test cases"; or automatically after design.md is
   approved in the spec-driven-dev pipeline for a Medium or Large task.
 metadata:
@@ -70,6 +70,9 @@ Do NOT activate for:
 | `.specs/{task-name}/design.md` (or the design section of `spec.md`) | Yes | Component boundaries, integration points, and the Risk Assessment's Likelihood/Impact scores |
 | `.specs/{task-name}/tasks.md` | No — may not exist yet | The reconciliation pass (Step 7), once it does |
 
+These are the spec-driven entry's inputs. The ticket entry's are the ticket and the tester's
+intake answers (Ticket Entry, below).
+
 **If the requirements document has no `AC-`/`NFR-` ids** — it predates the id convention —
 assign them in place as a first action, report that you did, and proceed. Never invent an id
 that does not exist in the source, and never cite a scenario by title alone: titles get
@@ -110,12 +113,14 @@ people stop writing.
 3. **Choose one of four levels:** fix verification, checklist, checklist plus technique table, or
    full written cases. Change type and risk give the base level; the time budget and the
    requirements quality adjust it; a touched critical step sets a floor neither adjustment lowers.
-   Vague requirements give drafts with `TODO` markers and questions; absent ones give questions,
-   and no cases.
+   Vague requirements give drafts, with `[UNGROUNDED]` wherever a value is missing, and
+   questions; absent ones give questions, and no cases.
 4. **Show the level with a one-sentence reason, and wait** for the tester to confirm or correct it
    before generating anything.
-5. **Generate at that level**, applying Steps 1, 2, 4 and 6 in proportion: every expected result
-   cited, every vacuous shape checked, every cut written down as non-coverage.
+5. **Generate at that level**, applying the steps below in proportion (artifact-levels.md says
+   which hold at each level): every expected result cited, every vacuous shape checked, every cut
+   written down as non-coverage. Check the artifact against the Output Contract items that apply,
+   then present it for the tester's approval.
 
 The skill writes files and copy-ready text; a person posts to the ticket tracker or the test
 management system. Levels, the type × risk matrix, the anchors, the adjustments, the critical-step
@@ -143,7 +148,8 @@ already carry.
 **Read an open requirements review first.** When the requirements were reviewed and the review's
 findings are still open (a saved plan-critic report, a review in the spec folder's `reviews/`, or
 findings the tester relays), each open finding is a known requirements gap: list it under Open
-Gaps, and mark every case that depends on it `[UNGROUNDED]` until its owner answers. A case
+Gaps (Questions in `checklist.md`), and mark every case that depends on it `[UNGROUNDED]` until its
+owner answers. A case
 designed over a reported defect is wrong on arrival.
 
 ## Step 2 — Expand conditions into cases, with a named technique
@@ -222,8 +228,8 @@ the case `[UNGROUNDED]`, state what is missing, and surface it at the STOP gate.
 
 Two sources that disagree on a value are a gap of the same kind: quote both, name the owner who
 decides, and keep the case `[UNGROUNDED]` until the answer arrives; never pick one. Expected values
-come from the requirements and their owners' answers, never from the code or the system's current
-behaviour: read the code only to learn what changed.
+come from the requirements, the design's named contracts and their owners' answers, never from the
+code or the system's current behaviour: read the code only to learn what changed.
 
 ### Can this case pass without proving anything?
 
@@ -268,7 +274,7 @@ for a whole class of requirements, it must not be.
 |---|---|---|
 | `automated` | The assertion is deterministic and cheap to observe in a test | A test case at the assigned level |
 | `observability` | The assertion is about production behaviour under real load — latency percentiles, throughput, error rates | A metric, log field, or alert; no test |
-| `manual` | One-off verification at release; automation cost exceeds value | A checklist item with an owner |
+| `manual` | One-off verification at release; automation cost exceeds value | A checklist item with an owner, or a written case when a person follows it step by step |
 | `accepted-unverified` | The risk is accepted and stated | A row in Non-Coverage with its rationale |
 
 **NFRs are where this earns its keep.** The requirements template demands numeric NFR targets
@@ -325,8 +331,9 @@ be able to disagree with the decision, which means they have to be able to see i
 **A registered critical step overrides the scores.** When the project's `.ai/critical-journeys.md`
 has rows, mark each step the change could reach as touched directly (its own logic changes),
 indirectly (something it consumes changes: data, a status, an event, a table), not touched, or
-unknown; an unexamined step is unknown. A touched step's condition is High whatever its scores. A
-direct touch owes a full case for the step, new or updated; an indirect touch owes at least one
+unknown; an unexamined step is unknown. A touched step's condition is High whatever its scores,
+the one exception to taking them from `design.md`. A direct touch owes a full case for the step
+(on the ticket entry, a full written case), new or updated; an indirect touch owes at least one
 check of the step and a rerun of its existing case. A touched step marked `no case` gets its case,
 or a Non-Coverage row naming who accepted the gap. Propose register changes to its owner; never
 edit it.
@@ -376,8 +383,8 @@ A test-planning document is READY when all of the following hold:
 8. Reconciliation against `tasks.md` is complete, or explicitly marked pending.
 9. No Given/When/Then text is copied from the requirements document.
 
-On the ticket entry, items 4, 5, 7 and 9 hold at every level; artifact-levels.md says when the
-others apply.
+On the ticket entry, items 5, 7 and 9 hold at every level, and items 1 and 4 hold as "every check
+and every expected result cites its source"; artifact-levels.md says when the others apply.
 
 ## Anti-Patterns
 
@@ -404,10 +411,7 @@ others apply.
   spec by `initiative-cleanup`. Do not maintain it afterwards: a traceability matrix kept past
   its purpose rots quietly under deadline pressure and then certifies coverage that no longer
   exists. If a durable artifact is warranted, relocate it into the test suite's own
-  documentation before deletion, never leave a second copy behind. The `manual` and
-  `observability` rows, and the link from each case to its work item, are what a later release
-  review needs, so they relocate first: to the work item, the suite's documentation or the
-  project's docs.
+  documentation before deletion, never leave a second copy behind.
 - **Ticket entry.** A checklist belongs to its task and is deleted with it. Full written cases
   worth keeping live in the team's test management system, entered there by a person from the
   copy-ready text; the spec folder's copy is deleted with the rest.

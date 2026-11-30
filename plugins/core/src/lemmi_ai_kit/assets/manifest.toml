@@ -30,7 +30,7 @@ summary = "Spec-driven development pipeline with task-size detection and require
 name = "test-planner"
 profile = "core"
 invocation = "user"
-summary = "Derive a verification plan from an approved spec: conditions by id, one owning test level per case, a verification method per NFR"
+summary = "Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR"
 
 [[skills]]
 name = "post-task-review"

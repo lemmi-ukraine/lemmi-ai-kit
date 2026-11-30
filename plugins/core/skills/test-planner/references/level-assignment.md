@@ -109,17 +109,20 @@ Rare, and always deliberate. Two shapes qualify:
 Anything else at two levels is duplication. If you cannot write which distinct assertion the
 second one makes, it does not make one.
 
-## Smoke and sanity sets
+## Smoke and sanity
 
-Two selection tags, each defined by its purpose:
+Some glossaries use the two words for one thing. This kit keeps them apart, by what each run is for:
 
-- **Smoke**: the happy path of each critical-journey step, the steps in the project's
-  `.ai/critical-journeys.md` where it keeps one. The smoke set is the minimum that must pass before
-  a build counts as fit for testing or for release.
-- **Sanity**: a narrow re-check of the changed area after a fix or a small change.
+- **Smoke** is the gate a new build passes before anyone tests it further or ships it: shallow cases
+  showing that the main paths work end to end. The cases tagged `smoke` are the journey wiring
+  cases of the first shape above; where the project keeps `.ai/critical-journeys.md`, they include
+  one happy-path case for each step it lists. A Low-band condition may be covered by one of them (Step 6 of SKILL.md).
+- **Sanity** is a narrow re-check of the area a fix or a small change touched, run before the wider
+  regression.
 
-Every other case carries no selection tag. A tag half the suite carries selects nothing, and a smoke
-set that grows past its definition stops being the minimum anyone can run.
+Keep each tag to its purpose: a smoke set that grows past it stops being something anyone runs on
+every build, and a tag half the suite carries selects nothing. The project's own markers, such as
+its levels or profiles, are its conventions, not these tags.
 
 ## Ownership
 

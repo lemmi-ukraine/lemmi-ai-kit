@@ -19,8 +19,8 @@
 >
 > **Direct and indirect touch:** a change touches a step *directly* when it changes the step's own
 > logic, and *indirectly* when it changes something the step consumes: data, a status, an event, a
-> table. A direct touch owes a full written case for the step, new or updated. An indirect touch
-> owes at least one check of the step and a rerun of its existing case.
+> table. What each touch owes in verification is `test-planner`'s rule (its Step 6), not this
+> file's.
 >
 > While the Journeys table has no rows, no journey is registered and none of the above applies.
 
@@ -34,6 +34,7 @@
 |---|---|---|---|---|---|
 | Sign up | 1 | A visitor registers with an email address | The account is stored as unverified and one verification email is sent | accounts | TC-acc-014 |
 | Sign up | 2 | The visitor opens the verification link | The account is active and the welcome page shows the visitor's email | accounts | no case |
+
 -->
 
 | Journey | Step | What happens | Expected state after the step | Owning component | Case |

@@ -38,7 +38,7 @@ Time budget   <what the tester said>
 Likelihood    Low | Med | High - <the anchor that matched>   (Section 3)
 Impact        Low | Med | High - <the anchor that matched>
 Band          Low | Medium | High
-Critical step none registered | not touched | direct: <journey, step> | indirect: <journey, step>
+Critical step none registered | not touched | direct: <journey, step> | indirect: <journey, step> | unknown: <journey, step>
 Level         1 | 2 | 3 | 4 - <one-sentence reason>          (Section 4)
 ```
 
@@ -84,9 +84,9 @@ with the setting on, with it off, and the switch between them, at any level.
 
 **Adjust for the time budget.** It caps the level; it never removes the floor (Section 5).
 
-- Short: level 2 at most. A touched critical step is covered by updating and rerunning its existing
-  case; everything else the bands call for moves to Non-Coverage with the reason "does not fit the
-  time budget".
+- Short: level 2 at most (a starting value, not calibrated). A touched critical step is covered by
+  updating and rerunning its existing case; everything else the bands call for moves to
+  Non-Coverage with the reason "does not fit the time budget".
 - Medium: technique tables only for the riskiest groups.
 - Generous: add a time-boxed exploratory charter (design-techniques.md).
 - If even the floor does not fit, say exactly what does not fit and who it was raised with (the
@@ -101,7 +101,7 @@ the budget the tester gave; say it is an estimate.
 | Grade | The sources give | The level produces |
 |---|---|---|
 | Concrete | Each criterion names an observable outcome with its values | Checks and cases as written |
-| Vague | Criteria exist, but values, states or outcomes are missing | Drafts: a `TODO(<what to clarify>, <with whom>)` marker wherever a value belongs, full cases kept as drafts, and a question list. Propose reviewing the requirements with their owner before the design goes further |
+| Vague | Criteria exist, but values, states or outcomes are missing | Drafts: `[UNGROUNDED]` wherever a value belongs, with what to clarify and with whom, full cases kept as drafts, and a question list. Propose reviewing the requirements with their owner before the design goes further |
 | Absent | No acceptance criteria | No checks and no cases: a question list, and a checklist of what must be known before testing can start. A fix with a clear reproduction is the exception and gets level 1 |
 
 **Confirm before generating.** Show the classification block with the chosen level and its reason,
@@ -143,7 +143,7 @@ the register: a register many hands edit stops being anyone's.
   one person's memory, and to raise the design's open questions where the work is refined, not in
   private messages.
 - Two sources that disagree are not settled here: quote both, name who decides, and keep the
-  dependent checks `TODO` until the answer arrives (Step 4 of SKILL.md).
+  dependent checks `[UNGROUNDED]` until the answer arrives (Step 4 of SKILL.md).
 - Expected results come from the requirements and their owners' answers. The code and the change
   request show what changed (components, contracts, migrations, flags), never what is right; a
   consumer of the change is never guessed: ask the developer.
@@ -161,8 +161,8 @@ the register: a register many hands edit stops being anyone's.
 
 ## 8. What each level writes, and where it lives
 
-The artifact goes in the task's spec folder, `.specs/{task-name}/`, with the ticket key on a
-`**Ticket:**` line under its title, never in the folder name.
+The artifact goes in the task's spec folder, `.specs/{task-name}/`, never with the ticket key in
+the folder name.
 
 - **Levels 1 to 3** write `checklist.md` from `.ai/templates/checklist.md`. It belongs to its task
   and is deleted with it.
@@ -170,14 +170,22 @@ The artifact goes in the task's spec folder, `.specs/{task-name}/`, with the tic
   standard. Cases worth keeping live in the team's test management system: give them as copy-ready
   text, and a person enters or updates them there. That copy is the durable one; the spec folder's
   copy is deleted with the task.
+- **A folder that already holds the spec-driven entry's documents** gets no second case set. Add
+  the ticket's conditions and cases to its `test-cases.md`, or to the inline cases of its Medium
+  `test-plan.md`, citing the ticket, then rerun that document's reconciliation and present it at
+  its own gate. Where the ticket needs only lighter checks, write `checklist.md` beside them.
+- **The `**Ticket:**` line** goes under the title of the folder's first document. With no spec
+  documents there, the artifact is that document; beside a spec, the spec's first document already
+  carries the line and the artifact does not repeat it.
 - The skill posts nothing to the ticket tracker or the test management system. It writes the file
   and the copy-ready text; a person posts.
 
-**Keep the light levels light.** Levels 1 and 2 should take minutes to write and to read. Longer
-means the level is wrong or the artifact is padded: every check traces to a source, a risk, or a
-regression point the change creates.
+**Keep the light levels light.** Levels 1 and 2 should take minutes to write and to read (a
+starting value, not calibrated). Longer means the level is wrong or the artifact is padded: every
+check traces to a source, a risk, or a regression point the change creates.
 
-**Which Output Contract items apply.** Items 4, 5, 7 and 9 hold at every level, and item 1 holds as
-"every check cites its source": a criterion, a section of the ticket, or a verbal source. Item 2
-applies from level 3, where the table names its technique; item 3 applies at level 4 to cases that
-will be automated; items 6 and 8 apply when an NFR is in scope or a `tasks.md` exists.
+**Which Output Contract items apply.** Items 5, 7 and 9 hold at every level, and items 1 and 4 hold
+as "every check and every expected result cites its source": a criterion, a section of the ticket,
+or a verbal source, which ticket criteria with no ids satisfy. Item 2 applies from level 3, where
+the table names its technique; item 3 applies at level 4 to cases that will be automated; items 6
+and 8 apply when an NFR is in scope or a `tasks.md` exists.

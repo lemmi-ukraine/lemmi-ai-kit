@@ -2,7 +2,11 @@
 
 > Replace all `{placeholders}` with actual content. Delete instructional comments after filling in.
 >
-> **Large tasks only.** Medium tasks carry this content inline in `test-plan.md`.
+> **Large tasks, and the ticket entry's full written cases (level 4).** Medium tasks carry this
+> content inline in `test-plan.md`. On the ticket entry, conditions cite the ticket's criteria or a
+> `verbal:` source rather than `requirements.md` ids, risk comes from the anchored scores in the
+> classification block rather than `design.md`, and with no spec beside it the `**Ticket:**` line
+> goes under the title.
 >
 > **This document does not restate requirements.** Every condition cites an `AC-`/`UC-`/`NFR-` id
 > from `requirements.md`; every expected result cites the id it derives from. Copying Given/When/Then

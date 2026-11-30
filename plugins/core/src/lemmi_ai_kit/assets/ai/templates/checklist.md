@@ -9,6 +9,7 @@
 >
 > **Section guide**:
 > - `Fix Verification` — level 1 only; delete it at levels 2 and 3.
+> - `Checks` — levels 2 and 3; delete it at level 1, where Fix Verification holds the checks.
 > - `Technique Table` — level 3 only; delete it at levels 1 and 2.
 > - All other sections are mandatory. One with nothing to list says "None", so a reader can tell
 >   "none" from "forgotten".
@@ -26,7 +27,7 @@
 | Requirements | {concrete \| vague \| absent} |
 | Time budget | {what the tester said} |
 | Risk | Likelihood {Low \| Med \| High} ({the anchor}), Impact {Low \| Med \| High} ({the anchor}), band {Low \| Medium \| High} |
-| Critical steps | {none registered \| not touched \| direct: {journey, step} \| indirect: {journey, step}} |
+| Critical steps | {none registered \| not touched \| direct: {journey, step} \| indirect: {journey, step} \| unknown: {journey, step}} |
 | Environment | {where the checks run, with the test data and access they need} |
 
 ## Sources
@@ -64,7 +65,7 @@
 
 ### Regression
 
-- [ ] **must** — {neighbouring behaviour the change could break} → {expected result} [{why: the root cause, a dependent, an affected-area answer}]
+- [ ] **must** — {neighbouring behaviour the change could break} → {expected result} [{source}; why: {the root cause, a dependent, an affected-area answer}]
 
 ## Technique Table
 
@@ -96,6 +97,11 @@
 
 ## Questions
 
+<!-- A value the sources do not fix is marked [UNGROUNDED] where it belongs, never filled with a
+     plausible guess, and the question that settles it is listed here. -->
+
+**Checks marked `[UNGROUNDED]`**: {N}
+
 | Question | Who answers | Blocks |
 |----------|-------------|--------|
-| {what to clarify} | {analyst, product owner, developer} | {the checks marked TODO that wait for it} |
+| {what to clarify} | {analyst, product owner, developer} | {the checks marked [UNGROUNDED] that wait for it} |
