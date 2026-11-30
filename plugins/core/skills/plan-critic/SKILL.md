@@ -112,7 +112,8 @@ citation is exactly what survives a reading pass.
 1. Extract every cited id from the verification document (`AC-`, `UC-`, `NFR-`) — the **bare**
    form. In `requirements.md` a scenario id appears as the Gherkin tag `@AC-01`; the `@` is tag
    syntax, not part of the id, so grep the bare form (it matches the tagged occurrence too).
-2. Grep `requirements.md` for each one. Any id with no match is a **fabricated citation — Blocker**.
+2. Grep `requirements.md` for each one, leaving out its `**Ticket:**` line here and in step 3 (a
+   tracker key there, such as `AC-12`, is not an id). Any id with no match is a **fabricated citation — Blocker**.
 3. Grep the other direction: every id defined in `requirements.md` should appear either in the
    traceability matrix or in the Non-Coverage table. An id in neither is untraced — flag as Major.
 4. Confirm no Given/When/Then text was copied across rather than cited. Flag as Major.

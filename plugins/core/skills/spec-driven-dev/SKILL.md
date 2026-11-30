@@ -129,7 +129,7 @@ Skip spec creation entirely. Proceed to implementation following existing projec
 
 Create three documents (spec, tasks, test plan); a design document is added only when the Technical Approach runs past about 60 lines:
 
-1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line of `.ai/templates/requirements.md` under its title
+1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title ([references/spec-folder.md](references/spec-folder.md#the-ticket-line))
 2. Combine key sections from the requirements and design templates:
    - Problem Statement (from `.ai/templates/requirements.md`)
    - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)

@@ -91,7 +91,8 @@ unavailable / concurrent race / dropped connection) **are** your test conditions
 
 Harvest them:
 
-1. List every `AC-`, `UC-` and `NFR-` id in the requirements document.
+1. List every `AC-`, `UC-` and `NFR-` id in the requirements document, outside its `**Ticket:**`
+   line: a tracker key there, such as `AC-12`, is not an id.
 2. Write each as one condition heading — a short statement of what must be proven.
 3. Cite the source id on the heading. A condition with no source id is either an invention or
    a genuine requirements gap; if it is a real gap, raise it rather than quietly covering it.
