@@ -345,3 +345,34 @@ def test_a_crlf_only_difference_in_another_managed_file_is_still_overwritten(
 
     assert report.by_action("overwritten") == [relative]
     assert (tmp_path / relative).read_bytes() == kit
+
+
+# --- the project registers: seeds that a forced refresh never touches ---------------------
+#
+# A register holds rows the project fills in: its critical journeys, its review rules. Placed
+# as a managed file, a register would be replaced by the kit's empty copy on the next
+# `--force`, and the project's rows would be gone.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_REGISTERS = (".ai/critical-journeys.md", ".ai/review-rules.md")
+
+
+@pytest.mark.parametrize("relative", _REGISTERS)
+def test_a_filled_register_survives_force_byte_for_byte(
+    tmp_path: Path, manifest: Manifest, relative: str
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    register = tmp_path / relative
+    seeded = register.read_bytes()
+    filled = seeded + b"| a project row the kit never wrote |\n"
+    register.write_bytes(filled)
+
+    forced = scaffold.scaffold(tmp_path, manifest, force=True)
+
+    assert forced.by_action("skipped-seed") == [relative]
+    assert register.read_bytes() == filled
+
+    reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
+
+    assert reseeded.by_action("seeded") == [relative]
+    assert register.read_bytes() == seeded

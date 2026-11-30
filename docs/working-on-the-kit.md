@@ -27,7 +27,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, and the publish guard |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `profile`, `invocation` and `summary` |
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
-| `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs, the stacked-PR workflow note, and the spec and hand-off templates |
+| `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
 
 Two things about that table are worth stating rather than leaving to be inferred.
@@ -93,8 +93,8 @@ makes re-running it safe.
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
 | `--dry-run` | reports what would change and writes nothing |
-| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs; today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md` or state log is left alone |
-| `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template or a non-empty `.ai/` log |
+| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
+| `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
 
 `--reseed` is the blunt one and it is **not** an upgrade path.
 [Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the

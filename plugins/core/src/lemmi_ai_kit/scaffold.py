@@ -5,8 +5,9 @@ the plugin cache. This module places only the files a project owns and edits:
 
 - **managed** — owned by the kit and safe to update on upgrade. Overwritten only
   with `force`. Defined by rule rather than by a path list: everything placed under
-  `.ai/` that is neither one of the stateful logs below nor the one adaptable file
-  named after them. Today that is the spec templates in `.ai/templates/`,
+  `.ai/` that is neither one of the seeds below (the stateful logs and the
+  registers) nor the one adaptable file named after them. Today that is the spec
+  templates in `.ai/templates/`,
   `.ai/git-stacked-pr-workflow.md` **and** the self-ignoring `.gitignore` in each
   local-only folder (`_LOCAL_ONLY_FOLDERS`) — which is why naming the templates
   directory alone was wrong, and why a downstream document repeated it as
@@ -21,9 +22,10 @@ the plugin cache. This module places only the files a project owns and edits:
   neither it is skipped. A copy that equals the kit's once CRLF is read as LF is
   unchanged in every mode. No attempt is made to recognise an unedited old kit
   version, because an old version can be the project's choice.
-- **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`
-  and the stateful `.ai/*.md` logs (learnings, changelog, hypotheses). Never
-  touched on re-scaffold unless `reseed` is passed explicitly.
+- **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`,
+  the stateful `.ai/*.md` logs (learnings, changelog, hypotheses) and the
+  registers a project fills in (`_SEED_REGISTER_FILES`). Never touched on
+  re-scaffold unless `reseed` is passed explicitly.
 
 No counts here on purpose. `plan()` is the authority: a number in this docstring
 goes stale the moment a template ships, which is how a downstream document came to
@@ -58,6 +60,14 @@ _SEED_STATE_FILES: tuple[str, ...] = (
     "learnings.md",
     "ai-changelog.md",
     "improvement-hypotheses.md",
+)
+
+# Relative to `assets/ai/`. Project-owned registers: the kit ships the structure and the
+# project fills in the rows, so they are seeds. As managed files, `force` would replace a
+# filled register with the kit's empty copy and the project's rows would be lost.
+_SEED_REGISTER_FILES: tuple[str, ...] = (
+    "critical-journeys.md",
+    "review-rules.md",
 )
 
 # Relative to `assets/ai/`, like `_SEED_STATE_FILES`. The kind is described in the
@@ -183,7 +193,7 @@ def kit_new_relative(relative: str) -> str:
 
 
 def _kind_inside_ai(rel_inside: str) -> Kind:
-    if rel_inside in _SEED_STATE_FILES:
+    if rel_inside in _SEED_STATE_FILES or rel_inside in _SEED_REGISTER_FILES:
         return "seed"
     if rel_inside in _ADAPTABLE_FILES:
         return "adaptable"
