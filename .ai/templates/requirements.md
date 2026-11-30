@@ -1,8 +1,11 @@
 # Requirements: {task-name}
 
+**Ticket:** {tracker key or link, such as ABC-123}
+
 > Replace all `{placeholders}` with actual content. Delete instructional comments after filling in.
 >
 > **Section guide**:
+> - `Ticket` line — optional: the tracker key or link of the work, several separated by commas. Delete the line when the work has no ticket. Only this document carries it, and it never goes in the folder name (`references/spec-folder.md` in the spec-driven-dev skill says why).
 > - `Actors` — include when the feature has user-facing interaction or involves multiple systems/agents. Omit for purely internal/subtractive changes.
 > - `Acceptance Scenarios` — choose **one format per feature area**:
 >   - **User Stories + Gherkin**: primary actor is a human user; flow is goal-driven; branching is simple.

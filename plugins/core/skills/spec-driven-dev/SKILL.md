@@ -118,7 +118,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 ## Pipeline by Size
 
-> **File requirement**: All spec documents must be written to disk at `.specs/{task-name}/`.
+> **File requirement**: All spec documents, with their diagrams, tables, reviews and scratch files, must be written to disk in `.specs/{task-name}/`, laid out as [references/spec-folder.md](references/spec-folder.md) says.
 > IDE-specific plan tools (if available) do not substitute for file creation.
 
 ### Small Tasks — Direct Implementation
@@ -129,7 +129,7 @@ Skip spec creation entirely. Proceed to implementation following existing projec
 
 Create three documents (spec, tasks, test plan); a design document is added only when the Technical Approach runs past about 60 lines:
 
-1. Create `.specs/{task-name}/spec.md`
+1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line of `.ai/templates/requirements.md` under its title
 2. Combine key sections from the requirements and design templates:
    - Problem Statement (from `.ai/templates/requirements.md`)
    - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)

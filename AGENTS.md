@@ -77,7 +77,7 @@ convention skills. What follows is specific to THIS repository.
   changes (`task-scoped-learning-capture`, not `fix-stuff`): short enough for a file name, specific
   enough to search. `lint handoffs` checks a hand-off's `Task:` line and its file name.
 - No date, ticket number, version or other project's name goes in a slug: dates belong in file names,
-  and the rest goes stale or leaks.
+  a ticket on the first spec document's optional `**Ticket:**` line, and the rest goes stale or leaks.
 - The first artifact fixes the slug and nothing renames it, because hand-off ledgers and learnings
   cite it; a task that splits gives each part its own slug.
 - A second hand-off of one task on one day is `<YYYY-MM-DD>-<slug>--<part>.md` (`<part>` one short
@@ -166,7 +166,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
-- All spec documents must be written to `.specs/{task-name}/` as actual files. IDE-specific plan tools do not substitute for file creation.
+- All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
 - Large tasks with natural phase boundaries: use phased execution with intermediate quality gates to reduce context load and catch drift early.
 - Templates live in `.ai/templates/`. See the `spec-driven-dev` skill for the full pipeline.
 
