@@ -36,13 +36,12 @@ Name a file inside a subfolder by what it holds (`reviews/plan-critic-2026-11-30
 `reviews/report.md`), so a listing of the folder reads as a record.
 
 initiative-cleanup's per-file `kinds` gate classifies by name and extension wherever a file sits:
-`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records), the spec
-documents other than `test-cases.md` and `test-plan.md`, the Markdown briefs in `briefs/`, `.py`
+`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records),
+`requirements.md`, `spec.md`, `design.md` and `tasks.md`, the Markdown briefs in `briefs/`, `.py`
 and `.sh` files (instruments), `.json`, `.sql` and `.csv` files (results) and `.txt` files
 (rollback anchors). Everything else fails it as unclassified: `test-cases.md`, `test-plan.md`,
 `checklist.md`, the records, `cleanup.md`, `cleanup-plan.md` and `research-brief.md` at the top
-level, and the
-Markdown, image and spreadsheet files in the other subfolders. Declare those in a
+level, and the Markdown, image and spreadsheet files in the other subfolders. Declare those in a
 `cleanup-kinds.txt`, one `kind: glob` line each, pinned to an extension, such as
 `result: research/*.md`: the first matching line wins, so a bare `research/*` would make a script
 kept there a result and take it out of the instrument checks. The gate reads the manifest at the top

@@ -1,5 +1,10 @@
 # Requirements Writing Guide
 
+**Before the gate** (the requirements STOP gate of a Large task, the spec gate of a Medium one): run
+the Adversarial Scenario Generation Protocol and its further branches, cite every source (Sources
+and Agreements), and optionally run the scenario probe ([scenario-probe.md](scenario-probe.md))
+before plan-critic's first run on the draft.
+
 ## The Context / Input / Output Mental Model
 
 Before writing any scenario, understand the fundamental mapping:
@@ -297,7 +302,7 @@ Answer each question. A non-trivial answer becomes a Scenario. "N/A — this fea
 |---|----------|--------------|-----------------|
 | 1 | What if the actor is not authorized to perform this action? | Auth | `Given the user does not own {resource}` / `Then the system returns 401` |
 | 2 | What if the input is malformed, missing, or empty? | Validation | `Given the request body is missing {field}` / `Then the system returns 400` |
-| 3 | What if the AI model is unavailable, returns an unexpected format, or exceeds latency? | AI failure | `Given the OpenAI API is unavailable` / `Then the system {degrades gracefully / fails with reason}` |
+| 3 | What if the AI model is unavailable, returns an unexpected format, or exceeds latency? | AI failure | `Given the OpenAI API is unavailable` / `Then the system {returns the stated fallback / fails with reason "{reason}"}` |
 | 4 | What if a concurrent request hits the same resource before this one completes? | Race condition | `Given a concurrent {action} is in progress` / `Then the system {rejects / queues / handles idempotently}` |
 | 5 | What if the connection drops mid-operation? | Resilience | `Given the WebSocket connection drops during {operation}` / `Then the system {recovers / cleans up / surfaces error}` |
 
@@ -314,17 +319,19 @@ Scenario or an Exception Flow, and "N/A" is a valid answer.
 
 | Question | Branch |
 |----------|--------|
-| What if the same request or event arrives twice, late, or out of order? | Duplicates and replays |
+| What if the same request or event arrives twice (also after the first has completed), is replayed, or arrives late or out of order? | Duplicates and replays |
 | What if a dependency that is not an AI model (a service, a queue, a store) is slow, unavailable, or never delivers? | Dependencies |
 | What if the action is attempted in a state that forbids it, or a timer or retry limit runs out mid-flow? | States and timers |
-| What does each consumer observe afterwards: the user interface, the stored data, the message stream, a neighbouring service? | Downstream effects |
+| What does each consumer observe afterwards: the user interface, the stored data, the message stream, a neighbouring service? A consumer nobody can name is a question for the owner, never a guess. | Downstream effects |
 
-For every value with an order, also check its boundaries: zero, one, the maximum, empty, very long,
-and a date in the past.
+For every value with an order, state each limit, whether the limit itself is allowed, and the
+outcome at it and just past it: for a count, zero, one, the maximum and one more; for a length,
+empty, the maximum and one over; for a date or time, the limit and the instants either side of it,
+with the time zone.
 
-Optional, before the requirements STOP gate: run the scenario probe
+Optional, after the draft and before plan-critic's first run on it: run the scenario probe
 ([scenario-probe.md](scenario-probe.md)), which tests the requirements by trying to write a few
-concrete scenarios from them alone and records every place it would have to guess.
+concrete acceptance scenarios from them alone and records every place it would have to guess.
 
 ---
 
@@ -344,7 +351,7 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
     Given the OpenAI API is available
     When the {feature} job submits the prompt
     Then the model returns a valid structured response
-    And the response is stored and surfaced to the user
+    And the job's status is "complete" and its result holds that response
 
   Scenario Outline: Model error with retry
     Given the OpenAI API returns HTTP <status>
@@ -378,7 +385,7 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
     Given the job has failed with reason "rate_limit"
     When the client opens the SSE stream for that job
     Then the stream emits a "failed" event with the failure reason
-    And the stream closes immediately after
+    And the stream closes after the "failed" event, with no further events
 
   Scenario: WebSocket audio stream — interruption handling
     Given an AI audio response is streaming to the client
@@ -411,7 +418,7 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
   Scenario: AI service circuit open — fallback
     Given the AI service circuit breaker is open due to repeated failures
     When a user requests {AI-powered feature}
-    Then the system returns 503 with a user-friendly error message
+    Then the system returns 503 with the message "{agreed user-facing text}"
     And the request is not forwarded to the AI service
     And the failure is logged for monitoring
 ```
@@ -436,17 +443,20 @@ Gherkin scenarios must describe **behavior**, not **implementation** or **UI mec
 - Actor names must match the Actors section exactly (no aliases mid-spec).
 - `When` must have exactly one trigger — never "When X and Y". Split into separate scenarios.
 - No word that two readers would read differently: every quality has a measure and a reference
-  point (not "fast", "immediately", "as needed"); every action has an actor and a trigger (not "the
-  data is updated"); every quantity and reference is specific (not "some fields", "as now"); every
-  term and abbreviation is defined.
+  point (not "fast", "immediately", "as needed"); every requirement statement and When step has an
+  actor and a trigger (not "the data is updated"), while a Then step names its observable and its
+  value instead; every quantity and reference is specific (not "some fields"; "as now" only when it
+  names the test or document that pins the current behaviour); every term and abbreviation is
+  defined.
 
 ## Sources and Agreements
 
-Cite every source a requirement rests on, with the version or date read. An agreement made in a call
-or a chat that never reached the ticket or the documentation is a source of its own: record who
-agreed it (by role), when, and what, mark it as reported by a person, and ask its owner to write it
-into the ticket. Two sources that disagree are not settled by the writer: quote both and ask the
-owner who decides.
+Cite every source a requirement rests on, with the version or date read, in a Sources list under the
+first document's title (or in the spec folder's `research/` when the list is long). An agreement made
+in a call or a chat that never reached the ticket or the documentation is a source of its own,
+written as test-planner's templates write it: a `verbal: {who, by role}, {date}` row, relayed by
+whom, with what was agreed. Ask its owner to write it into the ticket. Two sources that disagree are
+not settled by the writer: quote both and ask the owner who decides.
 
 ---
 

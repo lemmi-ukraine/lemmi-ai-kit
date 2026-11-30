@@ -105,7 +105,8 @@ Skip this step when reviewing `spec.md` (medium tasks) or `tasks.md`.
 
 ### Step 2.6 — Citation Check (verification document reviews only)
 
-When reviewing `test-cases.md` or `test-plan.md`, verify the citations **mechanically**. Reading
+When reviewing `test-cases.md`, `test-plan.md` or a `checklist.md` that cites requirement ids,
+verify the citations **mechanically**. Reading
 cannot do this job: a fabricated id and a real one are indistinguishable on the page, and a plausible
 citation is exactly what survives a reading pass.
 
@@ -235,6 +236,10 @@ the options, and say so explicitly when you agree with the conclusion anyway.
 
 For each finding:
 - **Minor**: fix silently in the document.
+- **Minor, report-only** (a criterion the references mark so, still on trial): do not edit the
+  document for it and do not raise it as a Question; list it with its anchor under "Report-only" in
+  the saved review (`reviews/` in the spec folder), or in one line after the document. It never
+  affects APPROVED; its count is how the trial measures the criterion.
 - **Question**: keep it; surface to the user.
 - **Major**: attempt to resolve by revising the document. If resolution requires information only the user has, mark `[UNRESOLVED]`.
 - **Blocker**: apply the Self-Refine loop:
@@ -259,7 +264,7 @@ git instead when git holds that version.
   Present the document with all unresolved findings listed prominently at the top.
 - If **all Blockers and Questions are resolved**: the document is **APPROVED**.
   Present it normally. Mention resolved findings only if they changed the document significantly.
-- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4).
+- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
 
