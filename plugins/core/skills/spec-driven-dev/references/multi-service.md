@@ -330,6 +330,10 @@ requests are open. `## Streams`, one row per stream:
   **Contract action** is `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or
   `none`. A `move` waits, directly or through other steps, for the `add` of that version, and a
   `remove` waits for every `move` (`merge-before-producer`).
+- **One pull request may take several rows,** one Contract action each. It merges once: it waits
+  for every pull request any of its rows names, and its own rows count as waited for. So a pull
+  request that carries the `add` and a `move` of one contract, or a `move` and the `remove`, is
+  in order, where the same two steps on two pull requests must be joined by Waits for.
 - **A cycle has no safe order.** When changed contracts form a producer-to-consumer cycle that
   holds an incompatible change, the run on the design reports it as a Blocker naming its
   contracts (`contract-cycle`). Stop at the design gate and write no `tasks.md` until the design
@@ -380,18 +384,31 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Then comes
   the scan-surface line, which starts `--- spec-check:` and counts the findings and what the run
   read. Under it, a run that read a spec names the participants that matched no service
-  (`non-service participants: customer`), and a run without `--spec` says
-  `spec: not given, workspace scan only`.
+  (`non-service participants: customer`), and a run without `--spec` whose scan completed says
+  `spec: not given, workspace scan only`. A run that could not measure, or that gave no verdict,
+  prints neither line below the scan surface.
 - **Exit codes:** 0 is clean and 1 means findings. Exit 2 means it could not measure: the first
   line says so and names what it could not read, or the path argument that is not absolute or
-  lies outside `--workspace`. Among what it cannot read: a file that is not UTF-8 text, a table
-  row after a blank line (a blank line ends a table), a level-3 heading under Task List or
-  Cross-service flows that does not read `### Task <id>: <title>` or `### Flow: <name>`, a list
-  item nested under a task's bullet, a code block that is never closed, and a link that loops or
-  leads out of the workspace. For a
-  design with none of the three sections the first line is `no verdict: not a multi-service spec`,
-  also exit 2. The scan-surface line still follows either line and counts no finding, so go by the
-  exit code: exit 2 is never a pass.
+  lies outside `--workspace`. Among what it cannot read:
+  - a file that is not UTF-8 text;
+  - a table row after a blank line: a blank line ends a table, so a later line of the same
+    section, or of the team-map block, that starts with a pipe is a row the table would lose
+    (below a table written without its outer pipes, any later line that holds a pipe);
+  - a level-3 heading under Task List or Cross-service flows that does not read
+    `### Task <id>: <title>` or `### Flow: <name>`;
+  - a list item nested under one of a task's four bullets (Repository, Write scope, Contracts,
+    Stream), or under one of the brief template's bullets in a brief's `## Service` section;
+  - a code block that is never closed, in any document the run reads. A block that holds the
+    opening fence of another block, written with its own fence character and no shorter than
+    its own, is refused the same way, because a missing closing fence looks like that: around
+    an example that shows a block, write a longer fence (four backticks around three) or the
+    other character (tildes around backticks);
+  - a link that loops or leads out of the workspace;
+  - a folder directly inside the workspace that the run may not look into, a repository or not.
+
+  For a design with none of the three sections the first line is
+  `no verdict: not a multi-service spec`, also exit 2. The scan-surface line still follows either
+  line and counts no finding, so go by the exit code: exit 2 is never a pass.
 - **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
   the gate as a Major marked report-only, whatever severity the check printed: it is shown and
   does not stop approval. A run that could not measure is recorded as unresolved.

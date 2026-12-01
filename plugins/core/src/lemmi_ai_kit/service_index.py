@@ -44,6 +44,10 @@ double-quoted scalars. When the `openapi`, `swagger` or `info` keys, or `info`'s
 `version`, use flow style, an anchor, an alias, a tag or a multi-line scalar, the file is could
 not measure and its interfaces are listed; every other key is skipped unread.
 
+**The Markdown sources**, a repository's root `AGENTS.md` and `README.md`, are could not measure
+when they hold a code block that never closes, named at the block's opening fence: the block
+would hide a route table below it. In every other source a line of backticks is text.
+
 **The merge.** Rows the team map already holds are keyed by Service and keep their order. A
 value read fills an empty cell; a cell that already holds a different value keeps it, because
 the team map is the master, and the difference is reported. So a value an earlier run wrote
@@ -130,6 +134,9 @@ SKIPPED_FOLDERS = frozenset(
 )
 RULES_FILE = workspace.RULES_FILE
 README = "README.md"
+# The declared sources that are Markdown. Only in these is a line of backticks a code fence, so
+# only these are held to their code blocks: one that never closes would hide a route table.
+MARKDOWN_SOURCES = (RULES_FILE, README)
 MAKEFILE = "Makefile"
 # A lock file at the repository root names the manager that runs `scripts.test`.
 LOCK_FILES: tuple[tuple[str, str], ...] = (
@@ -336,7 +343,9 @@ class _Reader:
 
     def _document(self, path: Path) -> Document | None:
         """The file at `path`, read once through the guard; None, with an unread entry, when
-        it leaves the workspace or cannot be read."""
+        it leaves the workspace or cannot be read. A Markdown source that holds a code block
+        which never closes is one that cannot be read; in any other source a fence line is
+        text like any other."""
         if path in self.documents:
             return self.documents[path]
         document: Document | None = None
@@ -346,7 +355,8 @@ class _Reader:
         else:
             self.opened += 1
             try:
-                document = read_document(path, opened)
+                markdown = path.name in MARKDOWN_SOURCES
+                document = read_document(path, opened, markdown=markdown)
             except CouldNotMeasure as problem:
                 self.unread.append(problem)
         self.documents[path] = document

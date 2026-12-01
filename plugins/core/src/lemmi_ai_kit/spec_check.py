@@ -80,8 +80,9 @@ from lemmi_ai_kit.spec_tables import (
 # The two tokens of `checks.SEVERITIES` a finding prints.
 BLOCKER, MAJOR = checks.SEVERITIES[:2]
 
-# Every kind spec-check reports. A kind declared here
-# without a planted case in tests/test_spec_check.py fails the kind census.
+# Every kind spec-check reports. A kind declared here without a planted case in
+# tests/test_spec_check.py fails the kind census. The order carries no meaning: nothing sorts
+# or prints by it (findings print by file, line, kind and subject).
 KINDS: tuple[str, ...] = (
     "repo-unmapped",
     "row-without-folder",
@@ -357,7 +358,7 @@ def _check_arguments(
             raise _Refused(
                 f"{flag} {path.as_posix()} is a relative path; every path argument is absolute"
             )
-    if not workspace_folder.is_dir():
+    if not _is_folder("--workspace", workspace_folder):
         raise _Refused(
             f"the --workspace folder {workspace_folder.name} is not a folder"
         )
@@ -370,7 +371,7 @@ def _check_arguments(
                 f"the --spec folder {spec.name} is outside the --workspace folder; "
                 "it is not opened"
             )
-        if not guarded.is_dir():
+        if not _is_folder("--spec", spec, guarded):
             raise _Refused(f"the --spec folder {spec.name} is not a folder")
     for flow in flows:
         if workspace.guard(workspace_folder, flow).path is None:
@@ -378,6 +379,19 @@ def _check_arguments(
                 f"the --flows document {flow.name} is outside the --workspace folder; "
                 "it is not opened"
             )
+
+
+def _is_folder(flag: str, folder: Path, probed: Path | None = None) -> bool:
+    """Whether the folder the argument `flag` names is one. `probed` is the path to ask about
+    when that is not `folder` itself: the one the guard returned.
+
+    A stat the system refuses is could not measure naming the argument by its flag and its
+    folder's name, as every other entry the run may not look at is named. `Path.is_dir` would
+    raise that refusal out of the run, as an error line holding the machine's full path."""
+    try:
+        return workspace.is_folder(folder if probed is None else probed)
+    except CouldNotMeasure as problem:
+        raise _Refused(f"the {flag} folder {folder.name}: {problem.what}") from None
 
 
 def _read(
@@ -901,10 +915,10 @@ def _edge_contract(
 def _contract_not_drawn(_context: Context, spec: Spec) -> Iterator[Finding]:
     """A contract whose id labels no edge, or a producer-consumer pair of it with both ends
     on the graph and no edge labelled with its id from producer to consumer, at the
-    contract's row. A changed contract goes past the design here: its producer and each of
-    its consumers must be a node of the graph, so one the Services table leaves out is named
-    in a finding of its own, where the pair rule skips it. An unchanged contract is left as
-    before."""
+    contract's row. A changed contract is held to one rule more, which the kind's name does
+    not say: its producer and each of its consumers must be a node of the graph, so one the
+    Services table leaves out is named in a finding of its own, where the pair rule skips it.
+    An unchanged contract is held to the pair rule alone."""
     contracts = _contract_rows(spec)
     drawn: dict[str, set[tuple[str, str]]] = {}
     for edge in spec.flowchart.edges:
@@ -985,9 +999,9 @@ def _edge_style(_context: Context, spec: Spec) -> Iterator[Finding]:
 
 def _contract_not_in_flows(_context: Context, spec: Spec) -> Iterator[Finding]:
     """A changed contract whose id labels no message in any After diagram. A contract the
-    change removes is held to the Before diagrams instead, which goes past the design: it
-    cannot be drawn in an After diagram, so one message of it in a Before diagram is what
-    it needs, and a message of it in an After diagram alone does not satisfy it."""
+    change removes is held to the Before diagrams instead, a rule the kind's name does not
+    say: it cannot be drawn in an After diagram, so one message of it in a Before diagram is
+    what it needs, and a message of it in an After diagram alone does not satisfy it."""
     before, after = set[str | None](), set[str | None]()
     for flow in spec.flows:
         for diagram, ids in ((flow.before, before), (flow.after, after)):
@@ -1160,10 +1174,24 @@ def _merge_before_producer(
 ) -> Iterator[Finding]:
     """A `move X@v` step that does not wait, directly or through others, for an `add X@v`
     step, or a `remove` step that does not wait for every move of its contract, at
-    the step's row and named with both streams; a move with no add step says so."""
+    the step's row and named with both streams; a move with no add step says so. Two steps
+    of one pull request are in order with each other (`_merges_after`)."""
     waits = _relations(plan).waits
     yield from _moves_before_adds(plan, waits)
     yield from _removes_before_moves(plan, waits)
+
+
+def _merges_after(
+    waits: Mapping[str, frozenset[str]], step: MergeStep, earlier: MergeStep
+) -> bool:
+    """Whether `step` merges with or after `earlier`: its pull request waits for the other's,
+    directly or through others, or the two are rows of one pull request. A pull request on
+    several rows merges once and carries the action of each row, and it never waits for
+    itself, so the add and a move of one contract, or a move and the remove, may share one."""
+    return (
+        earlier.pull_request == step.pull_request
+        or earlier.pull_request in waits[step.pull_request]
+    )
 
 
 def _moves_before_adds(
@@ -1178,7 +1206,7 @@ def _moves_before_adds(
         moving = _acting(step, action)
         if not adds:
             yield _merge_finding(plan, step, f"{moving}: no add step")
-        elif not any(add.pull_request in waits[step.pull_request] for add, _ in adds):
+        elif not any(_merges_after(waits, step, add) for add, _ in adds):
             yield _merge_finding(
                 plan, step, f"{moving} does not wait for {_acting(*adds[0])}"
             )
@@ -1189,9 +1217,8 @@ def _removes_before_moves(
 ) -> Iterator[Finding]:
     for step, action in _actions(plan, "remove"):
         for move, moved in _actions(plan, "move"):
-            if (
-                moved.contract.id == action.contract.id
-                and move.pull_request not in waits[step.pull_request]
+            if moved.contract.id == action.contract.id and not _merges_after(
+                waits, step, move
             ):
                 subject = (
                     f"{_acting(step, action)} does not wait for {_acting(move, moved)}"
@@ -1253,9 +1280,10 @@ def _publishers(spec: Spec, streams: Collection[str]) -> dict[str, str]:
 
     A stream that is no row of the Streams table is could not measure, at the contract's row,
     naming the contract and the stream, as for every other reference to a row that is not
-    there. That goes past the design, which leaves the cell unchecked: the finding it would
-    print against every stream that uses the contract, the real publisher included, would
-    name a stream that does not exist."""
+    there, on a changed contract and an unchanged one alike. It is a refusal and no kind of
+    finding: left unchecked, the cell would give a `contract-first-order` finding against
+    every stream that uses the contract, the real publisher included, each naming a stream
+    that does not exist."""
     for contract in spec.contracts:
         test = contract.contract_test
         if not isinstance(test, ContractTestAt) or test.published_by is None:

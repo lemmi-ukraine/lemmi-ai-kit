@@ -9,11 +9,12 @@ Service section is an ordinary brief of one repository: the answer is no verdict
 apart from an input the check could not read, and the team map is not read for it.
 
 The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict. Cannot-measure is
-never a pass: a bullet the grammar cannot read, a second copy of a section or a bullet, a missing
-or doubled team map, a file that is absent or not UTF-8 text, and a relative path argument each end
-the run with exit 2 and name it, and no finding is printed beside it. Only ids, names, paths and
-line numbers are printed, as the brief wrote them: a value holding a control character prints as
-`<path:line>: unprintable value`, and every output byte is ASCII.
+never a pass: a bullet the grammar cannot read, a list nested under one of the Service section's
+own bullets (each is one line), a second copy of a section or a bullet, a code block that never
+closes, a missing or doubled team map, a file that is absent or not UTF-8 text, and a relative
+path argument each end the run with exit 2 and name it, and no finding is printed beside it. Only
+ids, names, paths and line numbers are printed, as the brief wrote them: a value holding a control
+character prints as `<path:line>: unprintable value`, and every output byte is ASCII.
 
 A path the brief cites passes the workspace guard before anything looks at it. One that leaves the
 workspace is a finding of its own and is never touched; one that stays is looked at only by the path

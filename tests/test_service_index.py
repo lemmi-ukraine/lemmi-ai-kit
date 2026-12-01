@@ -831,6 +831,73 @@ def test_near_misses_of_graphql_and_route_tables_are_not_listed(tmp_path: Path) 
         assert index.cell("Produces") == "-", name
 
 
+# A route table below a code block; the block's closing fence is `{closing}`, or nothing.
+ROUTES_BELOW_A_BLOCK = (
+    "# x\n\n```bash\nmake run\n{closing}\n## Routes\n\n"
+    "| Method | Path |\n|---|---|\n| GET | /orders |\n"
+)
+
+
+@pytest.mark.parametrize("document", ["README.md", "AGENTS.md"])
+def test_a_code_block_that_is_never_closed_makes_a_markdown_source_unread(
+    tmp_path: Path, document: str
+) -> None:
+    """multi-service-specs#C-412
+
+    A block with no closing fence above a route table hides the table, and its interface would
+    go unlisted without a word. So the file is a source the indexer could not read, named at
+    the block's opening fence. Control: with the block closed, the table is listed.
+    """
+    closed = one_repository(
+        tmp_path / "closed", {document: ROUTES_BELOW_A_BLOCK.format(closing="```\n")}
+    )
+    assert listed(closed) == [f"{document}:9: {INTERFACE_UNNAMED}"]
+    assert unread_paths(closed) == []
+    left_open = one_repository(
+        tmp_path / "open", {document: ROUTES_BELOW_A_BLOCK.format(closing="")}
+    )
+    assert [(problem.path.name, problem.line) for problem in left_open.unread] == [
+        (document, 3)
+    ]
+    assert listed(left_open) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "expected"),
+    [
+        (
+            "schema.graphql",
+            '"""\nAn example query:\n```graphql\nquery { orders }\n"""\n'
+            "type Query {\n  orders: [ID]\n}\n",
+            ["schema.graphql:6: name Query, version none"],
+        ),
+        (
+            "openapi.yaml",
+            "openapi: 3.0.3\ninfo:\n  title: orders-api\n  version: v1\n"
+            "x-example: |\n  ```json\n  {}\npaths: {}\n",
+            [],
+        ),
+    ],
+    ids=["graphql", "openapi"],
+)
+def test_a_source_that_is_not_markdown_is_not_held_to_code_blocks(
+    tmp_path: Path, name: str, text: str, expected: list[str]
+) -> None:
+    """multi-service-specs#C-412
+
+    The control of the case above. A fence line means nothing in a GraphQL schema or an
+    OpenAPI file, so one with no partner hides nothing there: the file is read, and its
+    interface is listed or written as it is without that line.
+    """
+    fences = [line for line in text.splitlines() if line.lstrip().startswith("```")]
+    assert len(fences) == 1, fences
+    index = one_repository(tmp_path, {name: text})
+    assert unread_paths(index) == []
+    assert listed(index) == expected
+    if not expected:
+        assert index.cell("Produces") == "orders-api@v1"
+
+
 # --- C-410: an interface name is written only when it fits -----------------------------------
 
 

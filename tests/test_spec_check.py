@@ -3009,6 +3009,28 @@ def test_a_publisher_that_is_no_streams_row_is_could_not_measure(
     assert gate.code == 0 and TASKS_ABSENT in gate.scan, gate.out
 
 
+def test_a_publisher_that_is_no_streams_row_stops_the_run_on_an_unchanged_contract_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-7
+
+    The rule holds for every contract row, one the change leaves as it is included. C2 does
+    not change and its Contract test names no publisher; `(published by S9)` planted there
+    stops the run at C2's row, as it does at C1's in the case above, and prints no
+    contract-first-order finding against the streams that use C2.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = row_line(design, "C2")
+    row = _lines(design)[line - 1]
+    written = "c2/; written by"
+    assert row.count(written) == 1, row
+    plant_line(design, row, [row.replace(written, "c2/ (published by S9); written by")])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{line}", "C2", "S9")
+    assert "contract-first-order" not in run.out
+
+
 def test_a_move_step_that_does_not_wait_for_its_add_step_is_merge_before_producer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3138,6 +3160,85 @@ def test_a_cycle_through_the_second_row_of_a_pull_request_is_could_not_measure(
     run = run_b0(capsys, ws)
     assert_unmeasured_at(
         run, f"{TASKS}:{row_line(tasks, '3')}", "billing#17", "orders#42"
+    )
+
+
+# A sixth merge row in orders that moves C1 to v2. On orders#41 it shares its pull request with
+# step 2, the add; on orders#42 with step 5, the remove; orders#43 is a pull request of its own.
+MOVE_IN_ORDERS = "| 6 | {pull_request} | orders | S2 | move C1@v2 | {waits_for} |"
+SAME_STREAM_MOVE_BEFORE_ADD = "S2 (move C1@v2) does not wait for S2 (add C1@v2)"
+SAME_STREAM_REMOVE_BEFORE_MOVE = "S2 (remove C1@v1) does not wait for S2 (move C1@v2)"
+
+
+@pytest.mark.parametrize(
+    ("pull_request", "waits_for"),
+    [("orders#41", "orders#40"), ("orders#42", "orders#41")],
+    ids=["the-add-and-a-move", "a-move-and-the-remove"],
+)
+def test_two_steps_of_one_pull_request_are_in_order_with_each_other(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    pull_request: str,
+    waits_for: str,
+) -> None:
+    """multi-service-specs#C-113
+
+    A pull request on several merge rows merges once and carries every action of its rows. So
+    a move on the pull request that adds the version, and a move on the pull request that
+    removes the old one, is no merge before its producer: a pull request never waits for
+    itself. The case below is the control: on a pull request of its own the same row fires.
+    """
+    ws = copy_three_service(tmp_path)
+    row = MOVE_IN_ORDERS.format(pull_request=pull_request, waits_for=waits_for)
+    plant_line(tasks_of(ws), STEP_5, [STEP_5, row])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("waits_for", "step_5_waits_for", "at_step", "case", "subject"),
+    [
+        (
+            "orders#40",
+            "billing#17, shipping#23, orders#43",
+            "6",
+            "multi-service-specs#TC-192",
+            SAME_STREAM_MOVE_BEFORE_ADD,
+        ),
+        (
+            "orders#41",
+            "billing#17, shipping#23",
+            "5",
+            "multi-service-specs#TC-161",
+            SAME_STREAM_REMOVE_BEFORE_MOVE,
+        ),
+    ],
+    ids=["a-move-before-the-add", "the-remove-before-a-move"],
+)
+def test_two_steps_of_two_pull_requests_of_one_stream_are_still_held_to_waits_for(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    waits_for: str,
+    step_5_waits_for: str,
+    at_step: str,
+    case: str,
+    subject: str,
+) -> None:
+    """multi-service-specs#C-113
+
+    The control of the case above: the same move on orders#43, a pull request of its own in
+    the same stream, is a merge before its producer when it does not wait for the add, and
+    so is the remove when it does not wait for that move. One stream on both sides of the
+    finding is no exemption; one pull request is.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    row = MOVE_IN_ORDERS.format(pull_request="orders#43", waits_for=waits_for)
+    plant_line(tasks, STEP_5, [STEP_5, row])
+    edit_row(tasks, "5", {"Waits for": step_5_waits_for})
+    assert_found(
+        run_b0(capsys, ws),
+        case,
+        blocker(TASKS, row_line(tasks, at_step), "merge-before-producer", subject),
     )
 
 
@@ -3398,6 +3499,7 @@ UNREAD_BLOCK = [
 ]
 TASK_5_HEADING = "### Task 5: Remove C1 v1 from the events orders publishes"
 STEP_5 = "| 5 | orders#42 | orders | S2 | remove C1@v1 | billing#17, shipping#23 |"
+S2_BRIEF = f"{SPEC}/briefs/S2-orders.md"  # the orders brief as spec-check prints it
 
 
 def assert_unmeasured_at(run: Run, where: str, *named: str) -> list[str]:
@@ -3543,26 +3645,129 @@ def test_a_list_item_nested_under_a_task_bullet_is_could_not_measure_naming_it(
     assert "shared-write-path" not in run.out
 
 
-@pytest.mark.parametrize(
-    "table", ["services", "contracts", "streams", "merge-order", "team-map"]
-)
-def test_a_table_row_after_a_blank_line_is_could_not_measure_naming_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+@pytest.mark.parametrize("bullet", spec_tables.TASK_FIELDS)
+def test_a_list_item_nested_under_any_of_the_four_task_bullets_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bullet: str
 ) -> None:
-    """multi-service-specs#C-120"""
+    """multi-service-specs#C-120
+
+    Each of the four bullets is one line, so an item nested under any of them would be dropped
+    unread. Control: the fixture's own tasks nest an item under the template's Acceptance
+    criteria bullet, which is none of the four, and read clean.
+    """
     ws = copy_three_service(tmp_path)
-    path, last = {
+    tasks = tasks_of(ws)
+    assert (
+        "  - [ ] billing issues an invoice for each C1 v2 OrderPlaced event."
+        in _lines(tasks)
+    )
+    assert_clean(run_b0(capsys, ws))
+    lines = _lines(tasks)
+    heading = lines.index("### Task 3: Move billing's invoices to C1 v2")
+    at = next(
+        at
+        for at in range(heading, len(lines))
+        if lines[at].startswith(f"- **{bullet}:**")
+    )
+    _write_lines(tasks, [*lines[: at + 1], "  - an item under it", *lines[at + 1 :]])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{TASKS}:{at + 2}", "task 3", bullet)
+
+
+# The five master tables, and for each the file that holds it and its last row.
+MASTER_TABLES = ["services", "contracts", "streams", "merge-order", "team-map"]
+# Prose that quotes a shell pipe: it holds a pipe and is no table row.
+PIPE_SENTENCE = "Run it with `dotnet test | tee c2.log` in billing."
+
+
+def _last_row(ws: Path, table: str) -> tuple[Path, str]:
+    return {
         "services": (design_of(ws), SHIPPING_SERVICE),
         "contracts": (design_of(ws), C2_ROW),
         "streams": (tasks_of(ws), STREAM_S4),
         "merge-order": (tasks_of(ws), STEP_5),
         "team-map": (ws / "AGENTS.md", TEAM_ROWS["payments"]),
     }[table]
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_table_row_after_a_blank_line_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
     assert_clean(run_b0(capsys, ws))
     blank = insert_lines(path, last, [""])
     run = run_b0(capsys, ws)
     where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
     assert_unmeasured_at(run, f"{where}:{blank + 1}")
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_table_row_two_lines_below_its_table_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A blank line and a sentence lie between the table and its last row. The search for a
+    stranded row goes on to the end of the section or block: it does not stop at the line
+    after the table.
+    """
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
+    assert_clean(run_b0(capsys, ws))
+    first = insert_lines(path, last, ["", "The last row follows below."])
+    run = run_b0(capsys, ws)
+    where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
+    assert_unmeasured_at(run, f"{where}:{first + 2}")
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_sentence_holding_a_pipe_below_a_table_is_no_stranded_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A later line is a stranded row only when it starts with a pipe, as every line of these
+    tables does. Prose below a table that quotes a shell pipe or an edge label is no row, so
+    the run reads on. The two cases above are this one's control: a real row there is refused.
+    """
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
+    plant_line(path, last, [last, "", PIPE_SENTENCE])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize("below", ["row", "sentence"])
+def test_below_a_table_written_without_leading_pipes_a_line_holding_a_pipe_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], below: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A table may be written without its outer pipes, and then a row cannot be told from a
+    sentence that holds a pipe. A row stranded below such a table must not be dropped without
+    a word, so there any later line that holds a pipe stops the run. Control: the same table
+    whole is read, and its step 5 is a finding.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    edit_row(tasks, "5", {"Waits for": "billing#17"})
+    lines = _lines(tasks)
+    start = lines.index("## Merge and deploy order")
+    bare = [
+        line.removeprefix("|").removesuffix("|").strip() for line in lines[start + 1 :]
+    ]
+    _write_lines(tasks, [*lines[: start + 1], *bare])
+    control = run_b0(capsys, ws)
+    assert [f.kind for f in control.findings] == ["merge-before-producer"], control.out
+    (step_5,) = (line for line in bare if line.startswith("5 | "))
+    if below == "row":
+        at = insert_lines(tasks, step_5, [""]) + 1
+    else:
+        _write_lines(tasks, [*_lines(tasks), "", PIPE_SENTENCE])
+        at = len(_lines(tasks))
+    assert_unmeasured_at(run_b0(capsys, ws), f"{TASKS}:{at}")
 
 
 def test_a_merge_step_after_a_blank_line_is_not_dropped_without_a_word(
@@ -3766,6 +3971,23 @@ def test_every_reader_opens_the_path_the_guard_returned(
     assert "answer" not in run.out
 
 
+def test_the_spec_folder_is_asked_about_at_the_path_the_guard_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#C-124
+
+    The folder `--spec` names is asked about at the path the guard returned, as each reader
+    above opens the path the guard returned. A guard that answers with a place where nothing
+    sits makes the difference visible on every system: the run says the argument is no
+    folder, where the folder as given is one. Control: the run before the guard is replaced.
+    """
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    _guard_answering_with(monkeypatch, SLUG, tmp_path / "answer")
+    lines = assert_unmeasured(run_b0(capsys, ws), "--spec", SLUG)
+    assert any("is not a folder" in line for line in lines), lines
+
+
 def test_a_spec_argument_that_climbs_out_through_a_link_is_never_opened(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3789,6 +4011,67 @@ def test_a_spec_argument_that_climbs_out_through_a_link_is_never_opened(
     )
     assert_unmeasured(run, "--spec")
     assert "payments" not in run.out + run.err
+
+
+def test_a_dot_dot_in_the_spec_argument_is_folded_before_any_path_is_probed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#C-124, in a form that runs on every system
+
+    `<ws>/orders/../.specs/<slug>` names the spec folder through a dot-dot. The guard reads a
+    path lexically, so the run folds the argument once and derives every later path from the
+    result: no path it asks the system about, and none it hands to the guard, still holds a
+    dot-dot for the system to follow.
+    """
+    ws = copy_three_service(tmp_path)
+    seen: list[str] = []
+    real_present, real_guard = workspace.present, workspace.guard
+
+    def present(path: Path) -> bool:
+        seen.append(str(path))
+        return real_present(path)
+
+    def guard(
+        root: Path, cited: str | Path, base: Path | None = None
+    ) -> workspace.GuardedPath:
+        seen.extend(str(path) for path in (root, cited, base) if path is not None)
+        return real_guard(root, cited, base)
+
+    # Replaces code with recorders that call through, to keep a record of every path the run
+    # probes or hands to the guard: the paths are the subject, and no outcome shows them.
+    monkeypatch.setattr(workspace, "present", present)
+    monkeypatch.setattr(workspace, "guard", guard)
+    spec = f"{ws}{os.sep}orders{os.sep}..{os.sep}.specs{os.sep}{SLUG}"
+    run = run_spec_check(capsys, "--workspace", str(ws), "--spec", spec)
+    assert_clean(run)
+    # The surface: the design, tasks.md, the briefs folder and each brief went through.
+    for name in ("design.md", "tasks.md", "briefs", *BRIEFS):
+        assert any(Path(path).name == name for path in seen), (name, seen)
+    climbing = [path for path in seen if ".." in Path(path).parts]
+    assert not climbing, climbing
+
+
+def test_a_dangling_link_named_tasks_md_is_could_not_measure_not_absent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120
+
+    A link that leads nowhere is still an entry named `tasks.md`: the run must not take it
+    for "no tasks.md yet" and leave the task checks out with exit 0. Control: with no entry
+    there at all, that is what the run says.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    tasks.unlink()
+    control = run_b0(capsys, ws)
+    assert control.code == 0 and TASKS_ABSENT in control.scan, control.out
+    gone = spec_of(ws) / "gone"
+    gone.mkdir()
+    _link_to(tasks, gone)
+    gone.rmdir()
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, TASKS)
+    assert TASKS_ABSENT not in run.out
 
 
 @pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le"], ids=["bom", "no-bom"])
@@ -3856,6 +4139,30 @@ def test_a_byte_order_mark_and_crlf_line_ends_read_as_the_same_text(
     assert_clean(run_b0(capsys, ws))
 
 
+@pytest.mark.parametrize("first_line", ["graph-heading", "team-map-marker"])
+def test_a_byte_order_mark_before_a_first_line_the_readers_need_is_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], first_line: str
+) -> None:
+    """multi-service-specs#C-120
+
+    The mark sits on the first line, so only a file whose first line is read can show that it
+    was dropped: a design that opens with the graph heading, and an `AGENTS.md` that opens
+    with the team map's begin marker. Left in place, the mark makes that line no heading and
+    no marker. Control: the same file without the mark reads clean.
+    """
+    ws = copy_three_service(tmp_path)
+    if first_line == "graph-heading":
+        path, opening = design_of(ws), "## Service dependency graph"
+    else:
+        path, opening = ws / "AGENTS.md", TEAM_MAP_BEGIN
+    lines = _lines(path)
+    _write_lines(path, lines[lines.index(opening) :])
+    assert_clean(run_b0(capsys, ws))
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf" + opening.encode()[:8])
+    assert_clean(run_b0(capsys, ws))
+
+
 def _made_unsearchable(folder: Path) -> bool:
     """Mode 000, and whether the system now refuses to look inside it: not on Windows, nor as
     root."""
@@ -3886,14 +4193,28 @@ def test_a_child_folder_the_run_cannot_search_is_could_not_measure_naming_it(
         data.chmod(stat.S_IRWXU)
 
 
-@pytest.mark.parametrize("entry", ["child-folder", "child-agents-md", "tasks-md"])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "child-folder",
+        "child-agents-md",
+        "tasks-md",
+        "brief",
+        "workspace-folder",
+        "spec-folder",
+    ],
+)
 def test_an_entry_the_system_refuses_to_stat_is_could_not_measure_naming_it(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     entry: str,
 ) -> None:
-    """multi-service-specs#C-120"""
+    """multi-service-specs#C-120
+
+    The last two rows are the folders the path arguments name: a refused stat of one is could
+    not measure naming the argument, never an error line that prints the machine's path.
+    """
     ws = copy_three_service(tmp_path)
     if entry == "child-folder":
         (ws / "pgdata").mkdir()
@@ -3901,8 +4222,15 @@ def test_an_entry_the_system_refuses_to_stat_is_could_not_measure_naming_it(
         "child-folder": (ws / "pgdata" / ".git", "pgdata"),
         "child-agents-md": (ws / "billing" / "AGENTS.md", "billing/AGENTS.md"),
         "tasks-md": (tasks_of(ws), TASKS),
+        "brief": (spec_of(ws) / "briefs" / "S2-orders.md", S2_BRIEF),
+        "workspace-folder": (ws, "--workspace"),
+        "spec-folder": (spec_of(ws), "--spec"),
     }[entry]
-    named = os.path.normcase(os.path.abspath(refused))
+    # The entry as the run is given it and as the guard resolves it: a reader may hold either.
+    named = {
+        os.path.normcase(os.path.abspath(refused)),
+        os.path.normcase(os.path.realpath(refused)),
+    }
 
     def refusing(
         real: Callable[..., os.stat_result],
@@ -3913,7 +4241,7 @@ def test_an_entry_the_system_refuses_to_stat_is_could_not_measure_naming_it(
             # A file descriptor or bytes goes through to the real call.
             if (
                 isinstance(path, (str, Path))
-                and os.path.normcase(os.path.abspath(path)) == named
+                and os.path.normcase(os.path.abspath(path)) in named
             ):
                 raise PermissionError(errno.EACCES, "Permission denied", str(path))
             return real(path, *args, **kwargs)
@@ -3925,8 +4253,15 @@ def test_an_entry_the_system_refuses_to_stat_is_could_not_measure_naming_it(
     monkeypatch.setattr(os, "stat", refusing(os.stat))
     monkeypatch.setattr(os, "lstat", refusing(os.lstat))
     run = run_b0(capsys, ws)
-    assert_unmeasured_at(run, where)
+    if where.startswith("--"):
+        # A path argument is named by its flag and its folder's own name.
+        lines = assert_unmeasured(run, where)
+        named_as = f"the {where} folder {refused.name}: "
+        assert any(named_as in line for line in lines), lines
+    else:
+        assert_unmeasured_at(run, where)
     assert "Errno" not in run.out + run.err
+    assert str(tmp_path) not in run.out + run.err
 
 
 @pytest.mark.parametrize("table", ["services", "merge-order"])
@@ -3982,6 +4317,198 @@ def test_a_code_block_that_is_never_closed_is_named_at_its_opening_fence(
     assert_unmeasured_at(run, f"{DESIGN}:{opening + 1}")
 
 
+# A code block with no closing fence, and no Mermaid block.
+NEVER_CLOSED = ["```bash", "uv run pytest"]
+
+
+def _plan_tables_first(tasks: Path) -> None:
+    """Move `## Streams` and `## Merge and deploy order` above `## Task List`: an order the
+    readers accept, in which a block left open in a task hides the tasks below it and nothing
+    else."""
+    lines = _lines(tasks)
+    task_list, streams = lines.index("## Task List"), lines.index("## Streams")
+    _write_lines(
+        tasks,
+        [*lines[:task_list], *lines[streams:], "", *lines[task_list:streams]],
+    )
+
+
+def _second_team_map(ws: Path) -> list[str]:
+    """The workspace's team-map block, to plant as a second one in a child's AGENTS.md."""
+    lines = _lines(ws / "AGENTS.md")
+    return lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "design",
+        "tasks",
+        "brief",
+        "brief-before-another-block",
+        "flows",
+        "workspace-agents",
+        "child-agents",
+    ],
+)
+def test_a_code_block_that_is_never_closed_is_could_not_measure_in_every_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], document: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A block with no closing fence hides every line below it, so each document the readers
+    parse refuses it at its opening fence: the design, `tasks.md`, a brief, a flow document
+    and each `AGENTS.md` searched for the team map. Each control runs first and shows what the
+    block would hide: a finding, a second team map, or nothing (the clean line). In
+    `brief-before-another-block` a whole block follows the open one, whose opening fence
+    must not be taken for the missing closing fence.
+    """
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    extra: list[str] = []
+    kinds: list[str] = []
+    refused = ""  # what the control's own could-not-measure line names, when it has one
+    if document == "design":
+        path, shown_as = design_of(ws), DESIGN
+        lines = _lines(path)
+        planted, at = [*lines, "", *NEVER_CLOSED], len(lines) + 2
+    elif document == "tasks":
+        path, shown_as = tasks_of(ws), TASKS
+        _plan_tables_first(path)
+        edit_task(path, 5, "Repository", "payments")
+        kinds = ["task-repo-not-node"]
+        lines = _lines(path)
+        at = lines.index(TASK_5_HEADING) + 1
+        planted = [*lines[: at - 1], *NEVER_CLOSED, "", *lines[at - 1 :]]
+    elif document in ("brief", "brief-before-another-block"):
+        path, shown_as = spec / "briefs" / "S2-orders.md", S2_BRIEF
+        plant_line(path, "- Repository: orders", ["- Repository: ledger"])
+        kinds = ["brief-service-unknown"]
+        lines = _lines(path)
+        at = lines.index("## Service") + 1
+        planted = [*lines[: at - 1], *NEVER_CLOSED, "", *lines[at - 1 :]]
+        if document == "brief-before-another-block":
+            planted += ["", "```text", "an example", "```"]
+    elif document == "flows":
+        path, shown_as = ws / ORDER_PLACED, ORDER_PLACED
+        hop = ["", "contract: C9 v1 -> billing"]
+        lines = _lines(path)
+        _write_lines(path, [*lines, *hop])
+        extra = ["--flows", str(path)]
+        kinds = ["unknown-contract"]
+        planted, at = [*lines, "", *NEVER_CLOSED, *hop], len(lines) + 2
+    elif document == "workspace-agents":
+        path, shown_as = ws / "AGENTS.md", "AGENTS.md"
+        lines = _lines(path)
+        planted, at = [*lines, "", *NEVER_CLOSED], len(lines) + 2
+    else:
+        path, shown_as = ws / "billing" / "AGENTS.md", "billing/AGENTS.md"
+        lines, block = _lines(path), _second_team_map(ws)
+        _write_lines(path, [*lines, "", *block])
+        refused = "2 team-map blocks"
+        planted, at = [*lines, "", *NEVER_CLOSED, "", *block], len(lines) + 2
+    control = run_b0(capsys, ws, *extra)
+    if refused:
+        assert_unmeasured(control, refused)
+    else:
+        assert [f.kind for f in control.findings] == kinds, control.out
+        assert control.code == (1 if kinds else 0), control.out
+    _write_lines(path, planted)
+    assert planted[at - 1] == NEVER_CLOSED[0]
+    run = run_b0(capsys, ws, *extra)
+    assert_unmeasured_at(run, f"{shown_as}:{at}")
+    if refused:
+        assert refused not in run.out, run.out
+
+
+LONGER_FENCE = [
+    "````markdown",
+    "```mermaid",
+    "flowchart LR",
+    "  orders -->|C9| ledger",
+    "```",
+    "````",
+]
+OTHER_FENCE = ["~~~markdown", "```bash", "uv run pytest", "```", "~~~"]
+
+
+@pytest.mark.parametrize(
+    ("example", "place"),
+    [
+        (LONGER_FENCE, "under-the-last-flow"),
+        (OTHER_FENCE, "under-the-last-flow"),
+        (LONGER_FENCE, "above-the-sections"),
+        (LONGER_FENCE, "tasks"),
+    ],
+    ids=["longer-fence", "other-character", "above-the-sections", "tasks"],
+)
+def test_an_example_block_inside_a_longer_or_another_fence_is_one_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], example: list[str], place: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A fence closes only on a fence line of its own character, at least as long as the line
+    that opened it and with nothing after it. So four backticks around an example that
+    itself holds a three-backtick block, or tildes around one, are one block: its lines are
+    an example, an edge in it is no edge of the graph, and the run reads on.
+    """
+    ws = copy_three_service(tmp_path)
+    if place == "tasks":
+        path = tasks_of(ws)
+        _write_lines(path, [*_lines(path), "", *example])
+    elif place == "under-the-last-flow":
+        path = design_of(ws)
+        _write_lines(path, [*_lines(path), "", *example])
+    else:
+        insert_lines(design_of(ws), "## Service dependency graph", [*example, ""])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("lines", "blocks"),
+    [
+        (LONGER_FENCE, [(1, 6, "markdown")]),
+        (OTHER_FENCE, [(1, 5, "markdown")]),
+        (["```text", "a", "`````", "b"], [(1, 3, "text")]),
+        (["````text", "a", "```", "b"], [(1, None, "text")]),
+        (["```text", "~~~", "a", "```"], [(1, 4, "text")]),
+        (["```text", "```bash", "a", "```"], [(1, 4, "text")]),
+        (["```", "a", "```  ", "```bash", "b", "```"], [(1, 3, ""), (4, 6, "bash")]),
+        (["   ```text", "a", "  ```"], [(1, 3, "text")]),
+    ],
+    ids=[
+        "shorter-inside",
+        "other-character-inside",
+        "a-longer-fence-closes",
+        "a-shorter-fence-does-not",
+        "another-character-does-not",
+        "an-info-string-does-not",
+        "two-blocks",
+        "indented",
+    ],
+)
+def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
+    lines: list[str], blocks: list[tuple[int, int | None, str]]
+) -> None:
+    """multi-service-specs#C-120
+
+    The blocks the readers see, and the lines they skip as fenced: every line of a block, its
+    fence lines included, and no line outside one.
+    """
+    document = spec_tables.parse_document(PLANT, "\n".join(lines) + "\n")
+    read = [
+        (fence.open_line, fence.close_line, fence.info)
+        for fence in spec_tables.fences(document)
+    ]
+    assert read == blocks
+    inside = {
+        number
+        for first, last, _ in blocks
+        for number in range(first, (last or len(lines)) + 1)
+    }
+    assert {line.number for line in document.lines if line.fenced} == inside
+
+
 # --- the shipped modules cite no id of the plan they were built from --------------------------
 
 # The ids a plan numbers its parts with: an acceptance criterion, a requirement, a
@@ -4019,15 +4546,45 @@ NOT_IDS = (
 # The one id-shaped example the shipped sources carry on purpose: `checks.py` says a count is
 # never read out of an id, and shows one.
 ID_EXAMPLES = {"checks.py": "an id (`AC-07`)"}
+# An id that a line break cuts at its space, in a docstring and in a comment: the two lines as
+# written, and the first line's number. Built from parts, as the ids above are.
+WRAPPED_IDS = (
+    (
+        [
+            "    a cell that breaks " + "design",
+            "    " + "4.2's grammar, or a task block",
+        ],
+        1,
+    ),
+    (["x = 1", "# the kinds, in " + "design", "# " + "5.2's order."], 2),
+)
+
+
+def _continued(line: str) -> str:
+    """A line as it continues the one above it: its indentation and comment marker dropped."""
+    return line.strip().removeprefix("#").strip()
 
 
 def spec_id_lines(source: str) -> list[tuple[int, str]]:
-    """Every line of `source` that holds an id of a plan, with its number and its text."""
-    return [
-        (number, line.strip())
-        for number, line in enumerate(source.splitlines(), start=1)
-        if SPEC_ID_RE.search(line)
-    ]
+    """Every line of `source` that holds an id of a plan, with its number and its text.
+
+    An id that a line break cuts in two (`design`, then its number on the next line) is found
+    too: each line is also read joined to the next one by a single space, the next line's
+    indentation and comment marker dropped, and a match that spans the join counts for the
+    first of the two lines, with both lines as its text.
+    """
+    lines = source.splitlines()
+    found: list[tuple[int, str]] = []
+    for at, line in enumerate(lines):
+        if SPEC_ID_RE.search(line):
+            found.append((at + 1, line.strip()))
+            continue
+        head = line.rstrip()
+        tail = _continued(lines[at + 1]) if at + 1 < len(lines) else ""
+        spans = (match.span() for match in SPEC_ID_RE.finditer(f"{head} {tail}"))
+        if any(start < len(head) < end for start, end in spans):
+            found.append((at + 1, f"{line.strip()} {tail}"))
+    return found
 
 
 def shipped_sources() -> list[Path]:
@@ -4045,10 +4602,29 @@ def test_the_id_scan_finds_each_form_of_id(planted: str) -> None:
     assert spec_id_lines(f"import os\n{line}\n") == [(2, line.strip())]
 
 
+@pytest.mark.parametrize(("lines", "number"), WRAPPED_IDS, ids=["docstring", "comment"])
+def test_the_id_scan_finds_an_id_cut_by_a_line_break(
+    lines: list[str], number: int
+) -> None:
+    """multi-service-specs#NFR-13
+
+    The planted positive of the joined read: an id whose two halves sit on two lines is found
+    at the first of them, and neither half alone is an id.
+    """
+    assert [SPEC_ID_RE.search(line) for line in lines] == [None] * len(lines)
+    found = spec_id_lines("\n".join(lines) + "\n")
+    assert [at for at, _ in found] == [number], found
+
+
 @pytest.mark.parametrize("text", NOT_IDS)
 def test_the_id_scan_leaves_the_text_beside_an_id_alone(text: str) -> None:
     """multi-service-specs#NFR-13: the control of the planted positives."""
     assert spec_id_lines(f"# {text}\n") == []
+    # Nor does the joined read make an id of the text across a line break.
+    words = text.split(" ")
+    for cut in range(1, len(words)):
+        broken = f"# {' '.join(words[:cut])}\n# {' '.join(words[cut:])}\n"
+        assert spec_id_lines(broken) == [], broken
 
 
 def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:

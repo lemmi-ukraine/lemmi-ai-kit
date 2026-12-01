@@ -7,15 +7,19 @@ means one thing to every check. Three rules hold throughout:
 
 1. **Every parsed element keeps its line**, because a finding names the line of the element it
    is about (a node its Services row, a task its heading).
-2. **Cannot-measure is never a pass.** A missing required column, a cell that breaks design
-   4.2 or 4.4's grammar, or a task block without one of its four bullets raises
+2. **Cannot-measure is never a pass.** A missing required column, a cell that breaks its
+   column's grammar, or a task block without one of its four bullets raises
    `CouldNotMeasure` naming the file, the line and what is missing. Nothing
    here returns an empty result for an input it could not read. Where a broken cell is a
    finding rather than an unreadable input (empty or partial migration steps, an empty
    contract test on a changed contract), the reader returns the value as written and leaves
    the verdict to the check.
-3. **Fenced lines are never content.** A heading, table or bullet inside a code fence is an
-   example, so the readers skip every line `checks.fence_mask` marks.
+3. **Fenced lines are never content.** A heading, table or bullet inside a code block is an
+   example, so the readers skip every line of one. A block closes only on a fence line of its
+   own character, at least as long as the line that opened it and with nothing after it
+   (`_fence_spans`), so a longer fence may hold an example that itself holds a block. A block
+   that never closes would hide every line below it: `read_document` refuses it in every
+   Markdown document.
 
 Values in one cell are separated by commas, spaces around them ignored, and the empty token
 is `-` in the team map and the design's tables and `none` in `tasks.md` and a brief's
@@ -30,8 +34,6 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-
-from lemmi_ai_kit.checks import FENCE_RE, fence_mask
 
 # A value holding one of these is never printed: the line says only where it is.
 UNPRINTABLE_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -52,7 +54,7 @@ def shown(path: Path, root: Path) -> str:
 
 
 class CouldNotMeasure(Exception):
-    """An input a check needs cannot be read as the design defines it: exit 2, never a pass.
+    """An input a check needs is missing or cannot be read to its grammar: exit 2, never a pass.
 
     `path` and `line` locate it; `line` is None when no single line is at fault, as for an
     absent file or a missing section. `what` says what is missing or broken, and quotes no
@@ -111,13 +113,61 @@ def split_lines(text: str) -> list[str]:
     return lines
 
 
+# A fence line: any indentation, three or more backticks or tildes, then the rest of the line.
+FENCE_LINE_RE = re.compile(r"\s*(?P<run>`{3,}|~{3,})(?P<rest>.*)")
+
+
+def _fence_line(text: str) -> tuple[str, str] | None:
+    """A fence line's run of backticks or tildes and the text after it, stripped; None for a
+    line that is no fence line."""
+    match = FENCE_LINE_RE.fullmatch(text)
+    return None if match is None else (match["run"], match["rest"].strip())
+
+
+def _reaches(run: str, opening: str) -> bool:
+    """Whether a fence line's run is of the opening fence's character and at least as long."""
+    return run[0] == opening[0] and len(run) >= len(opening)
+
+
+def _fence_spans(texts: Sequence[str]) -> list[tuple[int, int | None]]:
+    """The fenced blocks among `texts`: each one's opening index and its closing index, None
+    for a block that runs to the end.
+
+    A fence line opens a block. As in CommonMark, the block closes only on a fence line of the
+    same character, at least as long as the opening one and with nothing after it; every other
+    fence line inside it is the block's own text. So four backticks around an example that
+    holds a three-backtick block, or tildes around one, are one block.
+
+    This is the spec readers' own reading of a fence. The ledger lints toggle on every fence
+    line (`checks.fence_mask`), which would cut such an example in two.
+    """
+    spans: list[tuple[int, int | None]] = []
+    opened: tuple[int, str] | None = None  # the open block's index and its fence run
+    for index, text in enumerate(texts):
+        fence = _fence_line(text)
+        if fence is None:
+            continue
+        run, rest = fence
+        if opened is None:
+            opened = (index, run)
+        elif _reaches(run, opened[1]) and not rest:
+            spans.append((opened[0], index))
+            opened = None
+    if opened is not None:
+        spans.append((opened[0], None))
+    return spans
+
+
 def parse_document(path: Path, text: str) -> Document:
     """`text` as the document at `path`, every line numbered and marked fenced or not."""
     raw = split_lines(text)
-    marks = fence_mask(raw)
+    fenced = [False] * len(raw)
+    for first, last in _fence_spans(raw):
+        for index in range(first, len(raw) if last is None else last + 1):
+            fenced[index] = True
     numbered = (
-        SourceLine(number, line, fenced)
-        for number, (line, fenced) in enumerate(zip(raw, marks, strict=True), start=1)
+        SourceLine(number, line, mark)
+        for number, (line, mark) in enumerate(zip(raw, fenced, strict=True), start=1)
     )
     return Document(path, tuple(numbered))
 
@@ -144,7 +194,9 @@ def _first_fault(body: bytes) -> tuple[int, str] | None:
     return min(faults, default=None)
 
 
-def read_document(path: Path, opened: Path | None = None) -> Document:
+def read_document(
+    path: Path, opened: Path | None = None, *, markdown: bool = True
+) -> Document:
     """The document at `path`; could not measure when it is absent, unreadable or not UTF-8.
 
     `opened` is the path to read when that is not `path` itself: the one the workspace guard
@@ -155,6 +207,13 @@ def read_document(path: Path, opened: Path | None = None) -> Document:
     encoding (UTF-16, which Windows PowerShell writes by default) would otherwise read as
     another text or as no text at all, and the check would pass over what it never read: the
     error names the first line that holds a byte that is not UTF-8 text.
+
+    A Markdown document, which every document of a spec is, is also could not measure when it
+    holds a code block the readers cannot close (`_refuse_open_fences`): the block would hide
+    the lines below it from every reader. This is the one place every reader passes, so the
+    refusal holds for a design, `tasks.md`, a brief, a flow document and an `AGENTS.md` alike.
+    A caller passes `markdown=False` for a file in which a fence line means nothing:
+    `service-index` reads YAML, JSON, `.proto`, GraphQL and make files through this function.
     """
     try:
         data = (path if opened is None else opened).read_bytes()
@@ -170,7 +229,10 @@ def read_document(path: Path, opened: Path | None = None) -> Document:
         offset, what = fault
         before = body[:offset].decode("utf-8", errors="replace")
         raise CouldNotMeasure(path, _line_after(before), what)
-    return parse_document(path, body.decode("utf-8"))
+    document = parse_document(path, body.decode("utf-8"))
+    if markdown:
+        _refuse_open_fences(document)
+    return document
 
 
 HEADING_RE = re.compile(r"(#{1,6})[ \t]+(.*?)[ \t]*")
@@ -263,27 +325,23 @@ def fences(
 ) -> tuple[Fence, ...]:
     """The fenced blocks of `lines`, the whole document by default.
 
-    Fence lines open and close in turn, which is exactly how `fence_mask` toggles, so a block
-    here is always a run that the mask marks fenced.
+    `lines` are a document, a section or the lines between two lines that are not fenced, so
+    they hold whole blocks only. The blocks are read as `parse_document` marks them, through
+    `_fence_spans`, so a block here is always a run of lines marked fenced.
     """
+    scanned = document.lines if lines is None else lines
     found: list[Fence] = []
-    opened: SourceLine | None = None
-    body: list[SourceLine] = []
-    for line in document.lines if lines is None else lines:
-        if FENCE_RE.match(line.text) is None:
-            if opened is not None:
-                body.append(line)
-            continue
-        if opened is None:
-            opened, body = line, []
-            continue
+    for first, last in _fence_spans([line.text for line in scanned]):
+        body = scanned[first + 1 : len(scanned) if last is None else last]
+        closed = None if last is None else scanned[last].number
         found.append(
-            Fence(document.path, opened.number, line.number, _info(opened), tuple(body))
-        )
-        opened = None
-    if opened is not None:
-        found.append(
-            Fence(document.path, opened.number, None, _info(opened), tuple(body))
+            Fence(
+                document.path,
+                scanned[first].number,
+                closed,
+                _info(scanned[first]),
+                tuple(body),
+            )
         )
     return tuple(found)
 
@@ -291,6 +349,37 @@ def fences(
 def _info(line: SourceLine) -> str:
     match = FENCE_INFO_RE.match(line.text)
     return match[1] if match else ""
+
+
+def _refuse_open_fences(document: Document) -> None:
+    """Could not measure at the opening line of a code block the readers cannot close.
+
+    A block with no closing fence runs to the end of the file, so every heading, table and
+    bullet below it reads as code: a section goes missing far from the cause, or a brief, a
+    task or a hop is skipped without a word.
+
+    A block that holds a fence line of its own character, at least as long as its opening
+    fence and followed by an info string, is refused too. That line cannot close the block,
+    and it is what the next block's opening fence looks like when this block's closing fence
+    is missing: the block would then run on to the next block's closing fence and hide what
+    lies between. An example that shows such a line needs a longer fence around it.
+    """
+    for fence in fences(document):
+        if fence.close_line is None:
+            raise CouldNotMeasure(
+                document.path, fence.open_line, "a code block that is never closed"
+            )
+        opening = _fence_line(document.lines[fence.open_line - 1].text)
+        for line in fence.body:
+            inner = _fence_line(line.text)
+            if opening and inner and _reaches(inner[0], opening[0]):
+                raise CouldNotMeasure(
+                    document.path,
+                    fence.open_line,
+                    "a code block that holds the opening fence of another block, at line "
+                    f"{line.number}: its own closing fence is missing, or it shows a block "
+                    "and needs a longer fence around it",
+                )
 
 
 def mermaid_fences(
@@ -336,6 +425,12 @@ def _is_row(line: SourceLine) -> bool:
     return not line.fenced and "|" in line.text and bool(line.text.strip())
 
 
+def _leads_with_a_pipe(line: SourceLine) -> bool:
+    """Whether the line starts with a pipe, indentation aside, as a row written with its outer
+    pipes does."""
+    return line.text.lstrip().startswith("|")
+
+
 def _table_starts(lines: Sequence[SourceLine]) -> list[int]:
     starts: list[int] = []
     index = 0
@@ -365,9 +460,15 @@ def read_table(
     """The one table among `lines`, which sit under `where` (a heading, or a block's name).
 
     Could not measure when there is no table or a second one, a required column is missing,
-    a column name repeats, a row's cell count differs from the header's, or a row-shaped
-    line follows the table after a line that is not a row (a blank line ends a table, so
-    the rows below it would otherwise be dropped without a word).
+    a column name repeats, a row's cell count differs from the header's, or a row follows
+    the table after a line that is not a row (a blank line ends a table, so the rows below it
+    would otherwise be dropped without a word).
+
+    Such a stranded row is a later line that starts with a pipe, as every line of a table
+    written with its outer pipes does: a sentence below the table that only holds a pipe (a
+    shell pipe in a command, a label on a quoted edge) is no row. A table with a line written
+    without its leading pipe gives no such mark, and a row of it cannot be told from that
+    sentence, so below it any later line that holds a pipe is refused.
     """
     starts = _table_starts(lines)
     if not starts:
@@ -412,12 +513,26 @@ def read_table(
             )
         rows.append(Row(line.number, line.text, dict(zip(columns, cells, strict=True))))
         after += 1
-    stranded = next((line for line in lines[after:] if _is_row(line)), None)
+    piped = all(_leads_with_a_pipe(line) for line in lines[starts[0] : after])
+    stranded = next(
+        (
+            line
+            for line in lines[after:]
+            if _is_row(line) and (_leads_with_a_pipe(line) or not piped)
+        ),
+        None,
+    )
     if stranded is not None:
+        found = (
+            "a row"
+            if piped
+            else "a line holding a pipe, which cannot be told from a row of a table "
+            "written without its leading pipes,"
+        )
         raise CouldNotMeasure(
             path,
             stranded.number,
-            f"a row after the end of the table under {where}: a line that is not a row "
+            f"{found} after the end of the table under {where}: a line that is not a row "
             "ends a table, and the rows below it are not read",
         )
     return Table(path, where, header.number, tuple(columns), tuple(rows))
@@ -638,12 +753,12 @@ class Design:
 def read_design(document: Document) -> Design:
     """A design's three multi-service sections, every row's cells read to their grammar.
 
-    A code block with no closing fence is refused first, and every Mermaid block under the
-    three headings must be one the readers read: the graph block or a flow's Before or After
-    diagram (a block anywhere else is could not measure, never skipped).
+    Every Mermaid block under the three headings must be one the readers read: the graph
+    block or a flow's Before or After diagram (a block anywhere else is could not measure,
+    never skipped). A code block with no closing fence never reaches this reader:
+    `read_document` refuses it.
     """
     path = document.path
-    _refuse_open_fences(document)
     graph_section = find_section(path, document.lines, GRAPH_HEADING)
     contract_section = find_section(path, document.lines, CONTRACT_HEADING)
     flows_section = find_section(path, document.lines, FLOWS_HEADING)
@@ -672,28 +787,6 @@ def read_design(document: Document) -> Design:
         contracts,
         flows,
     )
-
-
-def _refuse_open_fences(document: Document) -> None:
-    """Could not measure at the opening line of a code block whose closing fence is missing.
-
-    Fence lines open and close in turn, so one missing closing fence reads every later heading
-    as code and pairs every later block with its neighbour: the sections after it then fail
-    as missing, far from the cause. A block closed by a fence line that carries an info string
-    (a line that opens the next block) has lost its own closing fence the same way.
-    """
-    for fence in fences(document):
-        if fence.close_line is None:
-            raise CouldNotMeasure(
-                document.path, fence.open_line, "a code block that is never closed"
-            )
-        if _info(document.lines[fence.close_line - 1]):
-            raise CouldNotMeasure(
-                document.path,
-                fence.open_line,
-                "a code block closed by a fence line that opens another, so its own "
-                "closing fence is missing",
-            )
 
 
 def _refuse_unread_blocks(
@@ -1070,11 +1163,15 @@ def _bullets(
     pattern: re.Pattern[str],
     owner: str,
     only: Sequence[str] | None = None,
+    one_line: Sequence[str] | None = None,
 ) -> dict[str, tuple[int, str]]:
     """`name -> (line, value)` for every bullet `pattern` reads among `lines` (only the names
     in `only`, when given), an indented continuation line joined to its value. A name given
     twice is could not measure: no reader picks one of two values. So is a list item nested
-    under one of the `only` bullets, which are one line each: it would be dropped unread."""
+    under a bullet that is one line (the names in `one_line`, or else the `only` names): it
+    would be dropped unread, and the bullet would read as empty. Under any other bullet a
+    nested list is read past."""
+    single = only if one_line is None else one_line
     found: dict[str, tuple[int, str]] = {}
     current: str | None = None
     for line in lines:
@@ -1102,7 +1199,7 @@ def _bullets(
         elif LIST_ITEM_RE.match(line.text) is None:
             number, value = found[current]
             found[current] = (number, f"{value} {line.text.strip()}".strip())
-        elif only is not None:
+        elif single is not None and current in single:
             raise CouldNotMeasure(
                 path,
                 line.number,
@@ -1256,7 +1353,11 @@ def is_service_heading(text: str) -> bool:
 
 
 def read_service_block(document: Document) -> ServiceBlock | None:
-    """The brief's Service section; None when it has none (no verdict)."""
+    """The brief's Service section; None when it has none (no verdict).
+
+    Each of the section's own fields (`SERVICE_FIELDS`) is one line, as a task's four bullets
+    are: a list nested under one is could not measure at the nested item, where it would
+    otherwise be dropped and the field read as empty."""
     section = find_section(document.path, document.lines, is_service_heading)
     if section is None:
         return None
@@ -1265,6 +1366,7 @@ def read_service_block(document: Document) -> ServiceBlock | None:
         section.lines,
         BRIEF_FIELD_RE,
         f"the `## {section.heading.text}` section",
+        one_line=SERVICE_FIELDS,
     )
     fields = tuple(
         BriefField(name, value, line)

@@ -426,7 +426,7 @@ will land across more than one PR names its layer there rather than discovering 
   > `.git/info/exclude` for a local-only ruling). Check the project's own rules before planning a
   > spec commit — where such a ruling exists it wins, and this bullet is the thing to stop
   > following. Say which you are under.
-- **A multi-service spec is the exception to that timing.** It lives once, in the workspace's tracked location, never in a service repository, and is committed once, when all its documents are approved and before development starts. [references/multi-service.md](references/multi-service.md) has the rule and its reason, and says when to stop because git does not track that location
+- **A multi-service spec is the exception to that timing.** It lives once, in the workspace's tracked location, never in a service repository, and is committed once, when all its documents are approved and the user asks for it, before development starts. [references/multi-service.md](references/multi-service.md) has the rule and its reason, and says when to stop because git does not track that location
 - **Disposition at the end is `initiative-cleanup`'s call, and it inverts the intuition:** a spec
   whose work SHIPPED gets deleted (relocate anything durable to the code-adjacent home, leave a
   changelog pointer); a spec that was ABANDONED or parked is KEPT, with its revival trigger. See

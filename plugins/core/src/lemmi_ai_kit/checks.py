@@ -331,7 +331,9 @@ def fence_mask(lines: Sequence[str]) -> list[bool]:
 
     One definition, used by every reader of these files -- the audit's link check grew its
     own inline fence toggle first, and a second notion of "fenced" is how they drift. The
-    spec readers (`spec_tables.py`) import it under this public name.
+    spec readers (`spec_tables.py`) read other documents and keep their own reading, on
+    purpose: a design or a brief may show a block inside a longer fence, which this toggle
+    would cut in two, so there a fence closes as CommonMark closes it.
     """
     mask: list[bool] = []
     inside = False

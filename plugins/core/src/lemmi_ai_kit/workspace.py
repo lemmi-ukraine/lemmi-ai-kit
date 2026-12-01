@@ -126,23 +126,38 @@ def present(path: Path) -> bool:
     return True
 
 
-def is_file(path: Path, named: Path | None = None) -> bool:
-    """Whether `path` is a regular file, links followed; False when nothing is there or a
-    folder is. Could not measure when the system refuses to say, a link loop included; the
-    error names `named` when that is not `path` itself, where the file sits.
+def _mode(path: Path, named: Path | None, kind: str) -> int | None:
+    """The mode of what sits at `path`, links followed; None when nothing is there. Could not
+    measure when the system refuses to say, a link loop included; the error says which `kind`
+    of entry was asked for and names `named` when that is not `path` itself, where the entry
+    sits.
 
-    `Path.is_file` answers False for such an error in some Python versions and raises in
-    others, so the answer here comes from `os.stat`, which always raises."""
+    `Path.is_file` and `Path.is_dir` answer False for such an error in some Python versions
+    and raise in others, so the answer here comes from `os.stat`, which always raises."""
     try:
-        return stat.S_ISREG(os.stat(path).st_mode)
+        return os.stat(path).st_mode
     except (FileNotFoundError, NotADirectoryError):
-        return False
+        return None
     except OSError as error:
         raise CouldNotMeasure(
             path if named is None else named,
             None,
-            f"the file could not be read ({type(error).__name__})",
+            f"the {kind} could not be read ({type(error).__name__})",
         ) from None
+
+
+def is_file(path: Path, named: Path | None = None) -> bool:
+    """Whether `path` is a regular file, links followed; False when nothing is there or a
+    folder is. Could not measure when the system refuses to say (`_mode`)."""
+    mode = _mode(path, named, "file")
+    return mode is not None and stat.S_ISREG(mode)
+
+
+def is_folder(path: Path, named: Path | None = None) -> bool:
+    """Whether `path` is a folder, links followed; False when nothing is there or a file is.
+    Could not measure when the system refuses to say (`_mode`)."""
+    mode = _mode(path, named, "folder")
+    return mode is not None and stat.S_ISDIR(mode)
 
 
 def _marks_a_repository(folder: Path) -> bool:

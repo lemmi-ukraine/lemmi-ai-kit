@@ -942,6 +942,81 @@ def test_a_bullet_the_lint_cannot_read_is_could_not_measure_at_its_line(
     ), lines
 
 
+@pytest.mark.parametrize(
+    ("bullet", "name"),
+    [(S3_SCOPE, "Write scope"), (S3_REPOSITORY, "Repository")],
+    ids=["write scope", "repository"],
+)
+def test_a_list_nested_under_a_service_bullet_is_could_not_measure_at_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bullet: str, name: str
+) -> None:
+    """multi-service-specs#C-320
+
+    Each bullet of the Service section is one line. A value written as a list nested under its
+    bullet would be dropped unread and the bullet judged empty, so the run names the nested
+    item and judges nothing. Control: the same bullet left empty with no list under it is a
+    missing field.
+    """
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    empty = f"- {name}:"
+    line = plant_line(brief, bullet, [empty])
+    control = run_brief_check(capsys, brief, ws)
+    assert_one_finding(control, "multi-service-specs#C-311 empty bullet", name, line)
+    plant_line(brief, empty, [empty, "  - billing/src/invoices/"])
+    run = run_brief_check(capsys, brief, ws)
+    lines = assert_unmeasured_brief(run, name)
+    assert any(
+        item.startswith(f"{S3_SHOWN}:{line + 1}: {COULD_NOT_MEASURE}") for item in lines
+    ), lines
+
+
+def test_a_list_nested_under_a_bullet_that_is_no_service_field_is_read_past(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-320
+
+    The control of the case above: only the section's own fields are one line each. A note the
+    author adds under the section may carry a nested list, and the brief still passes.
+    """
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    note = [
+        "- Notes: read these first",
+        "  - the C1 contract test",
+        "  - billing's rules",
+    ]
+    plant_line(brief, S3_REVISION, [S3_REVISION, *note])
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [SERVICE_HEADING, S3_CONTRACTS],
+    ids=["above the section", "among the bullets"],
+)
+def test_a_code_block_that_is_never_closed_is_could_not_measure_at_its_opening_fence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], before: str
+) -> None:
+    """multi-service-specs#C-320
+
+    A block with no closing fence hides every line below it. Above the Service section it
+    would hide the section, and the brief would read as one with no verdict; among the bullets
+    it would hide the ones below it, and each would read as missing. Either way the brief was
+    not read, so the run says so at the block's opening fence.
+    """
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    line = plant_line(brief, before, ["```bash", "dotnet test", "", before])
+    run = run_brief_check(capsys, brief, ws)
+    lines = assert_unmeasured_brief(run)
+    assert any(
+        item.startswith(f"{S3_SHOWN}:{line}: {COULD_NOT_MEASURE}") for item in lines
+    ), lines
+
+
 # --- paths that leave the workspace are reported and never opened ---------------------------
 
 
