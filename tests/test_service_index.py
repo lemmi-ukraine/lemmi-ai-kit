@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -56,6 +57,19 @@ INTERFACE_UNNAMED = "name none, version none"
 
 
 # --- the copy, the layouts and the runs ------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_git_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every case reads git with no global or system configuration: a developer's global ignore
+    of `.specs/` turned nine cases red (multi-service-specs#TF-13). Environment variables only,
+    process state the code reads."""
+    config = tmp_path_factory.mktemp("git-config") / "config"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
 def copy_four_language(tmp_path: Path) -> Path:
@@ -386,6 +400,12 @@ def test_an_unusable_tracked_location_exits_2_and_writes_nothing(
     if row in "ef":
         stop = next(line for line in run.lines if "could not measure" in line)
         assert "ignores .specs/," in stop, stop
+    if row in "gh":
+        # multi-service-specs#TF-1: the stop is the relative path's own, not a later one.
+        given = (
+            "--tracked-location specs" if row == "g" else "--workspace four-language"
+        )
+        assert any(f"{given} is a relative path" in line for line in run.lines), run.out
 
 
 def test_a_recorded_location_is_used_and_a_different_one_is_refused(
@@ -2139,3 +2159,59 @@ def test_a_long_run_of_spaces_is_read_in_linear_time(name: str, text: str) -> No
     assert label is not None and label["command"] == "`uv run pytest`"
     key = service_index.YAML_KEY_RE.fullmatch("title:   Orders API  ")
     assert key is not None and (key["key"], key["value"]) == ("title", "Orders API")
+
+
+def test_git_that_cannot_say_whether_specs_is_ignored_stops_the_index(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-3: `git check-ignore` exiting other than 0 or 1 is no answer, so
+    the run stops naming the tracked location, never reading "not ignored". The run before git
+    is made to fail writes nothing and passes (the control)."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws)).code == 0
+    real = service_index._git  # pyright: ignore[reportPrivateUsage]
+
+    def failing(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        if "check-ignore" in args:
+            return subprocess.CompletedProcess(
+                ["git", *args], 128, "", "fatal: no answer"
+            )
+        return real(folder, *args)
+
+    # Replaces code, to prove the guard bites: git fails here only when its own state is
+    # broken, which a test cannot make on every system.
+    monkeypatch.setattr(service_index, "_git", failing)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 2, run.out
+    assert any("git could not say whether" in line for line in run.lines), run.out
+
+
+def test_a_dot_dot_in_the_workspace_argument_is_folded_before_the_index_reads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-5: `--workspace <ws>/orders/..` is folded once, so no path the run
+    hands the scan or the guard still holds a dot-dot; it reads what the plain argument gives."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    seen: list[str] = []
+    real_guard, real_scan = workspace.guard, workspace.scan_workspace
+
+    def guard(
+        root: Path, cited: str | Path, base: Path | None = None
+    ) -> workspace.GuardedPath:
+        seen.extend(str(path) for path in (root, cited, base) if path is not None)
+        return real_guard(root, cited, base)
+
+    def scan(folder: Path, tracked: Path | None = None) -> workspace.WorkspaceScan:
+        seen.extend(str(path) for path in (folder, tracked) if path is not None)
+        return real_scan(folder, tracked)
+
+    # Replaces code with recorders that call through: the paths are the subject.
+    monkeypatch.setattr(workspace, "guard", guard)
+    monkeypatch.setattr(workspace, "scan_workspace", scan)
+    climbing = f"{ws}{os.sep}orders{os.sep}.."
+    run = si(capsys, climbing, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert seen, "neither the scan nor the guard was asked"
+    assert not [path for path in seen if ".." in Path(path).parts], seen

@@ -4587,6 +4587,11 @@ def spec_id_lines(source: str) -> list[tuple[int, str]]:
     return found
 
 
+# The skill scripts this plan added: shipped like the modules under `src/`, so held to the same
+# rule. The older skill scripts are not: they cite earlier plans' ids from before the rule.
+ADDED_SCRIPTS = ("code_index.py", "ts_symbols.py")
+
+
 def shipped_sources() -> list[Path]:
     """Every Python module under a pack's `src/`, the code an adopter installs."""
     return sorted(REPO_ROOT.glob("plugins/*/src/**/*.py"))
@@ -4645,7 +4650,16 @@ def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
     assert sources == walked, "two counts of the shipped modules disagree"
     named = {"spec_check.py", "spec_tables.py", "mermaid.py", "workspace.py"}
     assert named <= {path.name for path in sources}, "a spec module is outside the scan"
-    print(f"\nshipped modules scanned: {len(sources)}")
+    # multi-service-specs#TF-9: the skill scripts this plan added ship too, outside any `src/`.
+    added = [
+        REPO_ROOT / "plugins/core/skills/flow-mapping/scripts" / name
+        for name in ADDED_SCRIPTS
+    ]
+    assert all(path.is_file() for path in added), added
+    sources = [*sources, *added]
+    print(
+        f"\nshipped modules scanned: {len(sources)}, {len(added)} of them skill scripts"
+    )
     found: list[str] = []
     for path in sources:
         example = ID_EXAMPLES.get(path.name)
@@ -4675,6 +4689,25 @@ def kind_census(
     return sorted(kinds - asserted), sorted(asserted - kinds)
 
 
+def cases_no_test_names(source: str, planted: Iterable[str]) -> list[str]:
+    """The planted cases no collected test of `source` names: a case counts toward the kind
+    census only while a `test_` function holds its id in a string, so a row whose test was
+    removed, or renamed out of collection, no longer keeps its kind counted."""
+    strings: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+            strings += [
+                inner.value
+                for inner in ast.walk(node)
+                if isinstance(inner, ast.Constant) and isinstance(inner.value, str)
+            ]
+    return sorted(
+        case
+        for case in planted
+        if not any(re.search(re.escape(case) + r"(?![\w-])", text) for text in strings)
+    )
+
+
 def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
     """multi-service-specs#TC-605"""
     assert spec_check.KINDS, "spec_check declares no kind"
@@ -4686,12 +4719,20 @@ def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
         ["planted-kind"],
         [],
     )
+    # multi-service-specs#TF-8: each planted case is named by a test that still runs, and a
+    # case whose test is renamed out of collection is named here (the control).
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert cases_no_test_names(source, PLANTED_KINDS) == []
+    renamed = "def _gone(\n    tmp_path: Path) -> None:\n    case = 'planted-case'\n"
+    assert cases_no_test_names(renamed, ["planted-case"]) == ["planted-case"]
 
 
 # --- the cold read's fixes -------------------------------------------------------------------
 
 
-def refuse_stat(monkeypatch: pytest.MonkeyPatch, refused: Path) -> None:
+def refuse_stat(
+    monkeypatch: pytest.MonkeyPatch, refused: Path, *, lstat: bool = True
+) -> None:
     """Make every stat of `refused` raise PermissionError, as a folder the run may not look at
     does. Replaces code, to simulate what Windows cannot make: a folder without search
     permission, which the chmod cases above make where the system allows it."""
@@ -4714,7 +4755,8 @@ def refuse_stat(monkeypatch: pytest.MonkeyPatch, refused: Path) -> None:
         return stat_unless_refused
 
     monkeypatch.setattr(os, "stat", refusing(os.stat))
-    monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+    if lstat:
+        monkeypatch.setattr(os, "lstat", refusing(os.lstat))
 
 
 def test_a_brief_named_with_an_upper_case_suffix_is_read(
@@ -4751,3 +4793,57 @@ def test_a_child_link_out_of_the_workspace_is_could_not_measure_and_one_inside_i
     run = run_b0(capsys, ws)
     lines = assert_unmeasured_at(run, "ledger")
     assert any("leads out of the workspace" in line for line in lines), lines
+
+
+def test_the_briefs_folder_is_listed_at_the_path_the_guard_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-12: the briefs folder is listed at the path the guard returned,
+    as every reader opens the path the guard returned. A guard that answers with an empty folder
+    makes the difference visible on every system: no brief is read. The clean run, four briefs,
+    is the control."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    answer = tmp_path / "answer"
+    answer.mkdir()
+    _guard_answering_with(monkeypatch, "briefs", answer)
+    run = run_b0(capsys, ws)
+    assert ", 0 briefs, " in run.scan, run.out
+
+
+C1_ROW_HEAD = "| C1 | event | orders | billing, shipping | v1 | v2 | no |"
+
+
+def test_a_move_needs_an_add_of_the_same_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TF-14: the merge order's add of C1 at another version than the moves
+    of C1@v2 below it leaves each move with no add step. The clean fixture is the control."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    plant_line(tasks_of(ws), STEP_2, [STEP_2.replace("add C1@v2", "add C1@v3")])
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert [(f.kind, f.subject) for f in run.findings] == [
+        ("merge-before-producer", "S3 (move C1@v2): no add step"),
+        ("merge-before-producer", "S4 (move C1@v2): no add step"),
+    ], run.out
+
+
+def test_a_contract_a_service_consumes_from_itself_is_no_cycle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TF-14: a producer named among its own contract's consumers is an edge
+    the graph does not draw, the one finding; a cycle needs two services or more."""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    lines = design.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith(C1_ROW_HEAD))
+    lines[at] = lines[at].replace(
+        "| orders | billing, shipping |", "| orders | orders, billing, shipping |"
+    )
+    design.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    run = run_b0(capsys, ws)
+    assert [(f.severity, f.kind, f.subject) for f in run.findings] == [
+        ("BLOCKER", "contract-not-drawn", "C1 (orders -> orders)")
+    ], run.out

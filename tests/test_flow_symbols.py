@@ -1965,9 +1965,12 @@ def test_a_pin_the_lock_does_not_match_is_not_checked(
     repo = symbols_repo(tmp_path, "csharp")
     script = installed / HELPER_SCRIPT
     text = script.read_text(encoding="utf-8")
-    assert '"tree-sitter-go==0.25.0"' in text
+    # The pin as the script holds it today, so moving the pin does not break the case
+    # (multi-service-specs#TF-10).
+    pinned = f'"tree-sitter-go=={inline_pins(text)["tree-sitter-go"]}"'
+    assert pinned in text
     script.write_text(
-        text.replace('"tree-sitter-go==0.25.0"', f'"tree-sitter-go=={version}"'),
+        text.replace(pinned, f'"tree-sitter-go=={version}"'),
         encoding="utf-8",
         newline="\n",
     )
@@ -2332,10 +2335,12 @@ def test_the_lock_holds_the_inline_pins_and_a_digest_for_every_file() -> None:
 def test_a_moved_pin_or_a_lost_digest_is_reported_by_package() -> None:
     """multi-service-specs#TC-572"""
     script, lock = helper_texts()
-    assert '"tree-sitter-go==0.25.0"' in script
-    moved = script.replace('"tree-sitter-go==0.25.0"', '"tree-sitter-go==0.24.0"')
+    # The pin as the script holds it today (multi-service-specs#TF-10), moved to one it is not.
+    locked = inline_pins(script)["tree-sitter-go"]
+    assert f'"tree-sitter-go=={locked}"' in script and locked != "0.0.1"
+    moved = script.replace(f'"tree-sitter-go=={locked}"', '"tree-sitter-go==0.0.1"')
     assert lock_mismatches(moved, lock)[0] == [
-        "tree-sitter-go: pinned 0.24.0, locked 0.25.0"
+        f"tree-sitter-go: pinned 0.0.1, locked {locked}"
     ]
     # The package's own block: the lock's header names every package too.
     blocks = lock.split("[[package]]")
@@ -2811,3 +2816,79 @@ def test_a_relative_code_root_names_each_file_once(
     monkeypatch.chdir(repo)
     relative = code_index.CodeIndex.build(Path("src"), display_root=repo)
     assert relative.files_for("entries.LedgerEntry.post") == expected
+
+
+def test_a_hop_before_a_paths_last_step_is_read_as_a_symbol(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-6: a `contract:` hop ends a path, where the edge leaves the
+    repository; written before another step it is a token the path check and the index check
+    each read, as any symbol is. At the path's end it resolves nothing (the clean document, the
+    control)."""
+    installed, _project = installation
+    repo = repository_copy(tmp_path, "orders")
+    scripts = load_scripts(installed, monkeypatch)
+    assert validate_repository(scripts, repo, ORDER_PLACED) == []
+    step = "`OrderPublisher.publish_order_placed`"
+    hop = f"`{HOP}`"
+    line = edit_line(
+        repo / ORDER_PLACED, "| OP-01 |", f"{step} → {hop}", f"{hop} → {step}"
+    )
+    findings = validate_repository(scripts, repo, ORDER_PLACED)
+    assert (
+        "symbols",
+        f"OP-01 path token '{HOP}' is not a qualified symbol",
+        False,
+    ) in at_line(findings, line), findings
+    assert (
+        "index",
+        f"OP-01 path symbol '{HOP}' is missing from the symbol index",
+        False,
+    ) in at_line(findings, line), findings
+
+
+HELPER_DOCUMENT = {
+    "languages": ["csharp"],
+    "files": [
+        {
+            "path": "Refunds/RefundService.cs",
+            "language": "csharp",
+            "declarations": [
+                {"names": ["Refunds.RefundService"], "kind": "class", "line": 3}
+            ],
+        }
+    ],
+    "rejected": [],
+}
+
+
+def break_shape(document: dict[str, Any], rule: str) -> None:
+    """Break one shape rule of the helper's document in place."""
+    declaration = document["files"][0]["declarations"][0]
+    if rule == "languages":  # languages it was not asked for
+        document["languages"] = ["csharp", "go"]
+    elif rule == "kind":  # a kind no parser emits
+        declaration["kind"] = "widget"
+    elif rule == "line":  # a line that is a boolean
+        declaration["line"] = True
+    else:  # a file listed twice
+        document["files"].append(dict(document["files"][0]))
+
+
+@pytest.mark.parametrize("rule", ["languages", "kind", "line", "path"])
+def test_a_helper_document_outside_its_form_counts_for_nothing(
+    installation: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, rule: str
+) -> None:
+    """multi-service-specs#TF-7: the helper's one JSON document counts only in its exact form;
+    one shape rule broken makes nothing in it count. The document in its form is read (the
+    control)."""
+    installed, _project = installation
+    code_index = load_code_index(installed, monkeypatch)
+    good = json.loads(json.dumps(HELPER_DOCUMENT))
+    read = code_index.helper_files(json.dumps(good).encode("utf-8"), ["csharp"])
+    assert read is not None and list(read) == ["Refunds/RefundService.cs"]
+    broken: dict[str, Any] = json.loads(json.dumps(HELPER_DOCUMENT))
+    break_shape(broken, rule)
+    assert (
+        code_index.helper_files(json.dumps(broken).encode("utf-8"), ["csharp"]) is None
+    )

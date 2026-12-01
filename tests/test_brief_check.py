@@ -12,6 +12,7 @@ last the kind census, which holds `brief_check.KINDS` to the kinds the planted c
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Iterable
@@ -28,6 +29,7 @@ from test_spec_check import (
     _link_to,  # pyright: ignore[reportPrivateUsage]
     assert_no_finding,
     assert_unmeasured,
+    cases_no_test_names,
     copy_three_service,
     git_init,
     kind_census,
@@ -38,7 +40,7 @@ from test_spec_check import (
     to_specs_layout,
 )
 
-from lemmi_ai_kit import brief_check
+from lemmi_ai_kit import brief_check, workspace
 from lemmi_ai_kit.cli import main
 
 S1, S2, S3, S4 = BRIEFS
@@ -583,7 +585,8 @@ def test_a_files_span_that_is_no_path_is_not_judged(
 ) -> None:
     """multi-service-specs#C-317
 
-    A glob, a URL, a word of code and a file name with no slash are backticked spans too, and
+    A glob, a URL, a word of code, a file name with no slash and a phrase with a slash and a
+    space (multi-service-specs#TF-11) are backticked spans too, and
     none is a path the lint can look up. The one real path among them, which is absent, is the
     positive control: the run reports it alone, so the others were read and left out, not missed.
     """
@@ -595,6 +598,7 @@ def test_a_files_span_that_is_no_path_is_not_judged(
         "https://example.com/billing/spec",
         "Math.Round",
         "README.md",
+        "billing/run the tests",
         "billing/src/missing.py",
     )
     run = run_brief_check(capsys, brief, ws)
@@ -1211,6 +1215,9 @@ def test_every_kind_brief_check_declares_has_a_planted_case() -> None:
     assert brief_check.KINDS, "brief_check declares no kind"
     assert len(set(brief_check.KINDS)) == len(brief_check.KINDS), brief_check.KINDS
     assert kind_census(brief_check.KINDS, PLANTED_KINDS) == ([], [])
+    # multi-service-specs#TF-8: each planted case is named by a test that still runs.
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert cases_no_test_names(source, PLANTED_KINDS) == []
     # Control: a declared kind with no planted case is named, so a kind added without a plant
     # turns the suite red.
     assert kind_census((*brief_check.KINDS, "planted-kind"), PLANTED_KINDS) == (
@@ -1282,3 +1289,62 @@ def test_a_workspace_folder_the_system_refuses_to_stat_is_could_not_measure_nami
     reason = "the folder could not be read (PermissionError)"
     assert f"the --workspace folder {ws.name}: {reason}" in printed, printed
     assert "Errno" not in printed and str(tmp_path) not in printed
+
+
+def test_a_write_scope_path_that_climbs_into_another_service_is_write_outside_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TF-4: `billing/../orders/src/shared/` starts with billing as written
+    and lands in orders once its dot-dot is folded, which is the folder the rule reads."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    climbing = "billing/../orders/src/shared/"
+    line = plant_line(brief, S3_SCOPE, [f"{S3_SCOPE}, {climbing}"])
+    run = run_brief_check(capsys, brief, ws)
+    assert_one_finding(run, "multi-service-specs#TC-611", climbing, line)
+
+
+def test_a_cited_path_whose_lookup_the_system_refuses_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-2: a path the brief cites that the system refuses to look up is
+    could not measure at its line, never read as present. The same citation without the refusal
+    passes (the control)."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    cited = "billing/src/Billing/InvoiceService.cs"
+    line = cite_in_files(brief, cited)
+    clean = run_brief_check(capsys, brief, ws)
+    assert clean.code == 0, clean.out + clean.err
+    refuse_stat(monkeypatch, ws / cited, lstat=False)
+    run = run_brief_check(capsys, brief, ws)
+    lines = assert_unmeasured_brief(run)
+    expected = f"{S3_SHOWN}:{line}: {COULD_NOT_MEASURE}: {cited} could not be looked up"
+    assert any(item.startswith(expected) for item in lines), lines
+
+
+def test_a_dot_dot_in_the_path_arguments_is_folded_before_any_path_is_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-5: `--workspace <ws>/orders/..` and a brief named through a
+    dot-dot are folded once, so no path the run hands the guard still holds a dot-dot for the
+    system to follow; the run reads what the plain arguments give (the control: a clean run)."""
+    ws = copy_three_service(tmp_path)
+    seen: list[str] = []
+    real_guard = workspace.guard
+
+    def guard(
+        root: Path, cited: str | Path, base: Path | None = None
+    ) -> workspace.GuardedPath:
+        seen.extend(str(path) for path in (root, cited, base) if path is not None)
+        return real_guard(root, cited, base)
+
+    # Replaces code with a recorder that calls through: the paths are the subject, and no
+    # outcome shows them.
+    monkeypatch.setattr(workspace, "guard", guard)
+    climbing = f"{ws}{os.sep}orders{os.sep}.."
+    brief = f"{ws}{os.sep}billing{os.sep}..{os.sep}{brief_path(ws, S3).relative_to(ws)}"
+    run = run_brief_check(capsys, brief, climbing)
+    assert run.code == 0, run.out + run.err
+    assert seen, "the guard was never asked"
+    assert not [path for path in seen if ".." in Path(path).parts], seen
