@@ -408,6 +408,12 @@ direction = "upstream-origin"
 note = "Local override, 2026-10-30: the skill runs at the close of every task, whatever its kind or size, and at a stop or hand-off (description, first trigger and opening paragraph); a run that finds nothing is a valid result, and Step 5's rule that the append is never deferred stands. Re-apply on the next sync. Local override, 2026-11-02: the first good-entry example in references/learnings-format.md is a language-neutral entry. Re-apply on the next sync. Local override, 2026-11-03: the buffer-pressure check dates the last drain by the newest CONSOLIDATION entry whose `- **Drained:** N entries` line has N above 0, an entry without the line counting as drained. Re-apply on the next sync. Local override, 2026-11-10: Step 0 measures a task's whole hand-off chain and the sub-agents its sessions started, through the extractor's task mode (`--sessions-from <hand-off>`); it takes the session id from the folder that holds the scratchpad, never skips a session that started sub-agents, exempts native and Workflow-tool sub-agents and reads sub-agent lessons from the digest's sub-agent block; Step 5 adds the v3 hand-off's Lessons line; learnings-format names the task slug in Context and keeps project lessons out of private memory. Local override, 2026-11-28: Step 6 edits no AI infrastructure file when the project's AGENTS.md or override document requires review, and gives the entry the Home form for that file and the file in Verify-at instead; Step 0 item 8 says that a scan of the session-named output folder for a leaked id matches file content, not printed paths, after first planting a synthetic id; and its script calls are printed as uv run --no-project python -B with a double-quoted script path. Re-apply on the next sync."
 
 [[skills]]
+name = "test-case-review"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-01 through the skill-creation workflow, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
 name = "test-conventions"
 upstream = "lemmi-test-conventions"
 direction = "upstream-origin"

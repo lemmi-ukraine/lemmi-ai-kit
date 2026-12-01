@@ -1,0 +1,247 @@
+{
+  "format": 1,
+  "about": "Every closed vocabulary the test-case-review report uses. Keys are stable English identifiers; labels are for display and a project may change them. The list order is the display order, and for severities it is also the sort order (most severe first). Each criteria entry also carries its scope, who settles it, and the anchor types it allows. Each vocabulary is listed in exactly one table in references/, marked by an HTML comment naming it; a test compares that table's keys with this file. The six register vocabularies (change_types, touches, source_kinds, tiers, read_statuses, version_markers) hold requirements-review's keys in its order, and a test compares them with that skill's vocabulary file.",
+  "vocabularies": {
+    "criteria": [
+      {"key": "coverage", "label": "Coverage of a baseline condition", "scope": "coverage", "settled_by": "text", "anchors": ["condition"]},
+      {"key": "traceability", "label": "Orphan case or false link", "scope": "coverage", "settled_by": "text", "anchors": ["unmatched", "case"]},
+      {"key": "requirements", "label": "Question for the requirements' owner", "scope": "requirements", "settled_by": "role", "anchors": ["source", "absent"]},
+      {"key": "oracle", "label": "Where the expected value comes from", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "expected-result", "label": "An expected result that decides pass or fail", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "data", "label": "Data that separates a plausible wrong rule", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "vacuous-pass", "label": "A pass that proves nothing", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "currency", "label": "Follows the latest decision", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "contradiction", "label": "Two cases expect opposite outcomes", "scope": "suite", "settled_by": "text", "anchors": ["case"]},
+      {"key": "chain", "label": "A precondition another case or nothing produces", "scope": "suite", "settled_by": "text", "anchors": ["case", "unmatched"]},
+      {"key": "duplicate", "label": "Duplicate cases", "scope": "suite", "settled_by": "text", "anchors": ["case"]},
+      {"key": "granularity", "label": "One role, one precondition set, one outcome", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "test-type", "label": "Test type and level", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "preconditions", "label": "Preconditions", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "steps", "label": "Steps", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "parking", "label": "Parked and skipped cases", "scope": "suite", "settled_by": "text", "anchors": ["case", "unmatched"]},
+      {"key": "placement", "label": "Placement against the declared structure", "scope": "suite", "settled_by": "text", "anchors": ["case"]},
+      {"key": "hygiene", "label": "Wording, terms and locators", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "house", "label": "A house-standard check the team adopted", "scope": "case", "settled_by": "text", "anchors": ["case"]},
+      {"key": "exposure", "label": "Exposure of a secret, personal data or a production record", "scope": "exposure", "settled_by": "text", "anchors": ["field"]}
+    ],
+    "severities": [
+      {"key": "blocker", "label": "Blocker"},
+      {"key": "major", "label": "Major"},
+      {"key": "minor", "label": "Minor"}
+    ],
+    "forms": [
+      {"key": "question", "label": "Question"},
+      {"key": "proposal", "label": "Proposal"},
+      {"key": "issue", "label": "Issue"}
+    ],
+    "roles": [
+      {"key": "case-author", "label": "Case author"},
+      {"key": "qa-owner", "label": "QA owner"},
+      {"key": "requirement-owner", "label": "Requirement owner"},
+      {"key": "domain-expert", "label": "Domain expert"},
+      {"key": "developer", "label": "Developer"},
+      {"key": "source-owner", "label": "Owner of the cited source"}
+    ],
+    "anchor_types": [
+      {"key": "case", "label": "Case quote"},
+      {"key": "unmatched", "label": "Case quote, and where nothing was found"},
+      {"key": "condition", "label": "Baseline condition"},
+      {"key": "source", "label": "Requirement source quote"},
+      {"key": "absent", "label": "Absent from the sources"},
+      {"key": "field", "label": "Field, not quoted"}
+    ],
+    "destinations": [
+      {"key": "case", "label": "Comment on a case", "takes_value": true},
+      {"key": "suite", "label": "Note for a suite's owner", "takes_value": true},
+      {"key": "ticket", "label": "Ticket comment", "takes_value": true},
+      {"key": "page", "label": "Page comment", "takes_value": true},
+      {"key": "discussion", "label": "Discussion agenda", "takes_value": false}
+    ],
+    "decisions": [
+      {"key": "approve", "label": "Approve"},
+      {"key": "decline", "label": "Decline"}
+    ],
+    "provenance": [
+      {"key": "review", "label": "Case or suite pass"},
+      {"key": "baseline", "label": "Coverage pass against the baseline"},
+      {"key": "person", "label": "Added by the person"}
+    ],
+    "quote_checks": [
+      {"key": "unique", "label": "Found once"},
+      {"key": "repeated", "label": "Found more than once"},
+      {"key": "missing", "label": "Not found"},
+      {"key": "unchecked", "label": "Could not be looked for again"}
+    ],
+    "finding_states": [
+      {"key": "undecided", "label": "Undecided"},
+      {"key": "declined", "label": "Declined"},
+      {"key": "open", "label": "Open"},
+      {"key": "answered", "label": "Answered"}
+    ],
+    "verdicts": [
+      {"key": "needs-rework", "label": "Needs rework"},
+      {"key": "ready-after-fixes", "label": "Ready after fixes"},
+      {"key": "unconfirmed", "label": "Unconfirmed"},
+      {"key": "ready", "label": "Ready"}
+    ],
+    "recheck_states": [
+      {"key": "unchanged", "label": "Unchanged"},
+      {"key": "changed", "label": "Changed"},
+      {"key": "read-failed", "label": "Read before; fresh read failed or could not be attempted"},
+      {"key": "not-rechecked", "label": "Not re-checked"}
+    ],
+    "recheck_choices": [
+      {"key": "continue", "label": "Continue"},
+      {"key": "review-again", "label": "Review again"}
+    ],
+    "baseline_states": [
+      {"key": "built", "label": "Built blind and verified"},
+      {"key": "not-blinded", "label": "Not blinded"},
+      {"key": "all-rejected", "label": "Every condition rejected"},
+      {"key": "not-measured", "label": "Reader returned NOT MEASURED"},
+      {"key": "did-not-run", "label": "Not built"}
+    ],
+    "independence": [
+      {"key": "independent", "label": "Independent"},
+      {"key": "some-independence", "label": "Some independence"}
+    ],
+    "leak_results": [
+      {"key": "clean", "label": "No leak found"},
+      {"key": "leak", "label": "Leak found"},
+      {"key": "explained", "label": "Each hit explained by the reader's input, and confirmed"},
+      {"key": "not-run", "label": "Leak check could not run"}
+    ],
+    "control_results": [
+      {"key": "reported", "label": "Withheld case's condition came back not covered"},
+      {"key": "missed", "label": "Withheld case's condition came back covered"},
+      {"key": "not-run", "label": "Control not run"},
+      {"key": "not-required", "label": "Not every condition is covered"}
+    ],
+    "condition_classes": [
+      {"key": "stated", "label": "Stated"},
+      {"key": "derived", "label": "Derived"}
+    ],
+    "bands": [
+      {"key": "high", "label": "High"},
+      {"key": "medium", "label": "Medium"},
+      {"key": "low", "label": "Low"},
+      {"key": "unscored", "label": "Unscored"}
+    ],
+    "discard_reasons": [
+      {"key": "unsourced", "label": "No source states or yields it"},
+      {"key": "misread", "label": "A source states otherwise"},
+      {"key": "duplicate", "label": "Repeats a kept condition"},
+      {"key": "not-a-condition", "label": "A step, a case or data, not a condition"}
+    ],
+    "coverage_states": [
+      {"key": "covered", "label": "Covered"},
+      {"key": "partial", "label": "Partly covered"},
+      {"key": "not-covered", "label": "Not covered"},
+      {"key": "not-checked", "label": "Not checked"}
+    ],
+    "partial_missing": [
+      {"key": "layer", "label": "The observation layer"},
+      {"key": "branch", "label": "A branch or variant"},
+      {"key": "boundary", "label": "A boundary"},
+      {"key": "role", "label": "A role"},
+      {"key": "value", "label": "The exact value"},
+      {"key": "asserted-outcome", "label": "An asserted outcome (the case only explores)"}
+    ],
+    "annotations": [
+      {"key": "parked", "label": "Covered only by parked cases"},
+      {"key": "blocked", "label": "Waits on an open requirements question"},
+      {"key": "accepted", "label": "Deliberately uncovered: the artifact records the gap as accepted"}
+    ],
+    "case_kinds": [
+      {"key": "concrete", "label": "Concrete case: steps or input and an expected result"},
+      {"key": "logical", "label": "Logical case"},
+      {"key": "charter", "label": "Exploratory charter"},
+      {"key": "automated", "label": "Automated test"},
+      {"key": "journey", "label": "Journey with checkpoints"}
+    ],
+    "case_statuses": [
+      {"key": "active", "label": "Active"},
+      {"key": "not-built", "label": "Parked: not yet built"},
+      {"key": "wrong-level", "label": "Parked: wrong level"},
+      {"key": "out-of-scope", "label": "Parked: out of scope"}
+    ],
+    "case_reads": [
+      {"key": "full", "label": "Read in full"},
+      {"key": "partial", "label": "Partly read"},
+      {"key": "unchanged", "label": "Unchanged since the earlier review"},
+      {"key": "listed", "label": "Listed, body not read"},
+      {"key": "could-not-read", "label": "Could not read"}
+    ],
+    "trigger_states": [
+      {"key": "stated", "label": "Trigger stated, not fired"},
+      {"key": "none", "label": "No trigger stated"},
+      {"key": "fired", "label": "Trigger has fired"}
+    ],
+    "earlier_states": [
+      {"key": "fixed", "label": "Fixed"},
+      {"key": "partly-fixed", "label": "Partly fixed"},
+      {"key": "not-fixed", "label": "Not fixed"},
+      {"key": "no-longer-applicable", "label": "No longer applicable"}
+    ],
+    "house_standards": [
+      {"key": "none", "label": "No house standard adopted"},
+      {"key": "kit", "label": "The kit's written-case standard"},
+      {"key": "team", "label": "The team's review rules"}
+    ],
+    "change_types": [
+      {"key": "fix", "label": "Fix"},
+      {"key": "user-interface", "label": "User interface"},
+      {"key": "back-end", "label": "Back end"},
+      {"key": "integration", "label": "Integration"},
+      {"key": "configuration", "label": "Configuration or flag"}
+    ],
+    "touches": [
+      {"key": "none-registered", "label": "No journey registered"},
+      {"key": "not-touched", "label": "Not touched"},
+      {"key": "direct", "label": "Direct"},
+      {"key": "indirect", "label": "Indirect"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "source_kinds": [
+      {"key": "ticket", "label": "Ticket", "takes_value": true},
+      {"key": "page", "label": "Page", "takes_value": true},
+      {"key": "file", "label": "File", "takes_value": true},
+      {"key": "paste", "label": "Paste", "takes_value": true},
+      {"key": "verbal", "label": "Verbal agreement", "takes_value": true}
+    ],
+    "tiers": [
+      {"key": "main", "label": "Main item"},
+      {"key": "parent", "label": "Parent"},
+      {"key": "linked", "label": "Linked item"},
+      {"key": "dependency", "label": "Dependency"},
+      {"key": "child", "label": "Child"},
+      {"key": "page", "label": "Linked page"},
+      {"key": "image", "label": "Image"},
+      {"key": "second-hop", "label": "Link of a link"},
+      {"key": "given", "label": "Given by the person"},
+      {"key": "verbal", "label": "Verbal agreement"}
+    ],
+    "read_statuses": [
+      {"key": "full", "label": "Read in full"},
+      {"key": "partial", "label": "Partly read"},
+      {"key": "title-only", "label": "Title only"},
+      {"key": "not-opened", "label": "Not opened"},
+      {"key": "could-not-read", "label": "Could not read"},
+      {"key": "relayed", "label": "Relayed by a person"}
+    ],
+    "version_markers": [
+      {"key": "rev", "label": "Revision id", "takes_value": true},
+      {"key": "updated", "label": "Last-updated time", "takes_value": true},
+      {"key": "hash", "label": "Content hash", "takes_value": true},
+      {"key": "none", "label": "No marker exposed", "takes_value": false}
+    ],
+    "id_prefixes": [
+      {"key": "finding", "label": "Finding by the review", "prefix": "F-"},
+      {"key": "person", "label": "Finding added by the person", "prefix": "P-"},
+      {"key": "source", "label": "Source register row", "prefix": "S-"},
+      {"key": "case", "label": "Case register row", "prefix": "RC-"},
+      {"key": "condition", "label": "Baseline condition", "prefix": "BC-"},
+      {"key": "discard", "label": "Discarded baseline condition", "prefix": "D-"}
+    ]
+  }
+}

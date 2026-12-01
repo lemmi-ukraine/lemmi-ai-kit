@@ -104,6 +104,7 @@ def test_the_kit_origin_set_is_the_measured_one() -> None:
         "orchestrate",
         "requirements-review",
         "scout-review",
+        "test-case-review",
         "test-planner",
     }
     # The two with an upstream counterpart are the ones a naive check reports backwards,

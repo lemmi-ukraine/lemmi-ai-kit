@@ -71,6 +71,9 @@ PRE-PLANNING                PLANNING                    IMPLEMENTATION          
 /lemmi-ai-kit-core:requirements-review                      │                          │
 (task)                         │                            │                          │
    └─→ .specs/{name}/reviews/  │                            │                          │
+/lemmi-ai-kit-core:test-case-review                         │                          │
+(task)                         │                            │                          │
+   └─→ .specs/{name}/reviews/  │                            │                          │
                                │                            │                          │
                                ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
                                │   (review)                                               (task)
@@ -121,6 +124,12 @@ Uses: requirements-review (task)
 - For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
 - It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
 - test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
+
+### Test-case review
+Uses: test-case-review (task)
+- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-core:test-case-review`.
+- A blind reader derives test conditions from the requirements before any case is opened; the review matches the cases to them in a coverage matrix, reads each case for whether it can fail when the behaviour is wrong, checks the suite, and stops so the person decides every finding; it writes the report and copy-ready text to `.specs/{name}/reviews/`, changes no case and posts nothing.
+- test-planner reads its open findings addressed to the requirement owner (undecided, or approved with no Answer) as known gaps.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)

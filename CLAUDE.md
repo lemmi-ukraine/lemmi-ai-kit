@@ -18,6 +18,7 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-core:session-retrospective` — Analyze Claude Code session history for behavioral patterns and workflow friction
 - `/lemmi-ai-kit-core:product-brief` — Shape a product idea into a team-readable task brief with assumption challenges and UX content
 - `/lemmi-ai-kit-core:requirements-review` — Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts
+- `/lemmi-ai-kit-core:test-case-review` — Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts
 - `/lemmi-ai-kit-skill-authoring:skill-creator` — Interactive guide for building new Claude Code skills
 - `/lemmi-ai-kit-skill-authoring:skill-creation-workflow` — Research-backed skill creation pipeline (research, build, structural and content review)
 - `/lemmi-ai-kit-skill-authoring:skill-reviewer` — Audit skills against the Agent Skills spec and determine workflow placement
