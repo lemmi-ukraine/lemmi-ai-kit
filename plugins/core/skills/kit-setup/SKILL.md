@@ -7,10 +7,13 @@ description: >
   instead of TODO stubs. Generated blocks are wrapped in markers so they stay
   editable and can be selectively refreshed later. Also works out which language
   packs the project needs and recommends them with the exact command for the
-  detected host — it installs nothing itself. Use right after installing the
-  lemmi-ai-kit plugin, when the user says "set up the kit", "kit setup",
-  "initialize AI config", "which lemmi packs do I need", or asks to refresh or
-  re-detect the generated sections ("kit-setup refresh").
+  detected host — it installs nothing itself. Its workspace mode takes a parent
+  folder that holds several service repositories, writes the team map and the
+  workspace overview for them, and sets up the one parent project. Use right
+  after installing the lemmi-ai-kit plugin, when the user says "set up the kit",
+  "kit setup", "initialize AI config", "which lemmi packs do I need", "set up the
+  workspace" or "write the team map", or asks to refresh or re-detect the
+  generated sections ("kit-setup refresh").
 metadata:
   type: workflow
 ---
@@ -21,11 +24,14 @@ Seeds the project-owned files the kit's skills rely on. The plugin is the only
 way the kit is installed: skills load from the plugin cache and are never copied
 into the project; this skill places only the files the project owns and edits.
 
-Two modes:
+Three modes:
 
 - `/lemmi-ai-kit-core:kit-setup` — first-time seed (or complete missing files).
 - `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked
   generated blocks in existing files, leaving everything else untouched.
+- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
+  service repositories: index them, write the team map and the workspace overview,
+  and set up the one parent project ([Workspace mode](#workspace-mode)).
 
 ## Step 0 — Establish the host, then scaffold the files
 
@@ -191,6 +197,13 @@ keeping all other content verbatim:
 | `restart` | checklist item 4 TODO | Rebuild/restart command, or "not needed — no long-lived services" |
 | `project-rules` | nothing — it APPENDS under the existing `### Project rules` heading | Rules mined from existing docs (`CONTRIBUTING.md`, a house style, review decisions), each with its reason. That section is no longer a stub: it explains itself and states its own empty state, so leaving it untouched is a legitimate outcome. Replace the italic empty-state line only when you have a real rule to put there |
 
+In the `commands` block, give the test command a line of its own,
+`Test command: <command>`, with the command exactly as Step 1 found it. A
+`package.json` test script counts as found, written `npm test` (or the lockfile's
+manager), and so does a Makefile `test` target, written `make test`.
+`service-index` reads that line to fill a workspace's team map. Where Step 1
+found no test command, write no line.
+
 **CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
 them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer to merge
 the kit's skill index into it as a marked `skills-index` block instead.
@@ -209,8 +222,38 @@ a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
 user pick keep/replace/merge per block. Never touch anything outside markers.
 
+The `team-map`, `workspace-overview` and `workspace-import` blocks belong to
+workspace mode, so refresh leaves them unchanged. Print this command instead,
+with the folder that holds the services as the workspace; it shows the proposal
+and writes nothing (`--write` writes it):
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>"
+```
+
 ## Step 6 — Report
 
 List each file as created / updated (which blocks) / skipped, each fact that
 could not be detected (left as TODO), and close with: these files are owned by
 the project — edit them directly anytime; markers only matter for `refresh`.
+
+## Workspace mode
+
+For a team whose services live in several git repositories under one parent folder
+(the workspace). Read [references/workspace-mode.md](references/workspace-mode.md)
+before its step 1: it holds the six steps, what the indexer reads, the commands to
+print and what each host loads. In short:
+
+- Ask where the team map and the specs live, the tracked location, before writing
+  anything: the workspace folder made a git repository, or a specs repository
+  directly inside it.
+- Run `service-index` without `--write` and show the team lead the proposed team
+  map and overview, every command a row would carry, the fields left to fill and
+  the sources it could not read.
+- List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
+  one yes to set the tracked location up with Steps 0 to 6 above, run inline with
+  it as the root of every step.
+- On a yes, run `service-index` again with `--write`: it puts the two blocks
+  first in the tracked location's `AGENTS.md`. Never write into a service
+  repository: print its one-line `CLAUDE.md` or its refresh command instead. The
+  one exception is a service never set up, on its own yes.

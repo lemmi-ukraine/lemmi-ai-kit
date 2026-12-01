@@ -200,6 +200,12 @@ generated block against what detection would produce now. Where a block has been
 hand-edited it says so and asks you, per block, whether to keep, replace, or merge.
 Content outside every marked block is not touched.
 
+Three blocks are the exception, because they belong to workspace mode (below): the team
+map and the workspace overview in the parent's `AGENTS.md`, and the import block that
+workspace mode adds to a `CLAUDE.md` you wrote. Refresh leaves them unchanged and prints
+the command that regenerates the team map and the overview from what your services
+declare now, keeping every value your team wrote.
+
 Run it after you change package manager, add CI, or rename your test command.
 
 ## Can a skill run commands on my machine?
@@ -236,6 +242,23 @@ your agent host actually *reads* a nested `AGENTS.md` when working inside that
 package is **untested here**;
 [situation D](adoption-guide.md#d-two-frameworks-over-one-core) in the adoption guide
 shows how to check it against your own host in about two minutes.
+
+## My services live in several repositories. Can the kit set them up together?
+
+Yes, if your team keeps them under one parent folder. Run
+`/lemmi-ai-kit-core:kit-setup workspace` in that folder. It reads what each service
+repository declares and proposes one team map, a row per service, and a short workspace
+overview. They go first in one `AGENTS.md` that the parent folder's `CLAUDE.md` imports:
+in the parent folder itself, made a git repository that ignores the service folders, or
+in a specs repository you name inside it. A value it cannot find stays empty and is listed
+for your team to fill, never guessed.
+
+It asks before it writes and shows you every command a team-map row would carry. A service
+repository is written only if you approve setting that service up. For every other one it
+prints the one-line `CLAUDE.md` that keeps its own `AGENTS.md` loading under the parent's
+`CLAUDE.md`, for you to add. The
+[adoption guide](adoption-guide.md#several-service-repositories-workspace-mode) walks
+through the steps.
 
 ## Is this free? What is the license?
 

@@ -784,6 +784,7 @@ _PRINT_A_COMMAND: tuple[str, ...] = (
     "plugins/core/skills/ai-changelog/SKILL.md",
     "plugins/core/skills/ai-improvement-tracker/SKILL.md",
     "plugins/core/skills/kit-setup/SKILL.md",
+    "plugins/core/skills/kit-setup/references/workspace-mode.md",
     "plugins/core/skills/session-retrospective/SKILL.md",
     "plugins/core/skills/task-learnings/SKILL.md",
     "plugins/orchestration/README.md",

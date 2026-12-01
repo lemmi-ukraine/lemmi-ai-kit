@@ -289,6 +289,42 @@ filling in your real commands and conventions is the agent's half of the job.
 > command above selects a Python interpreter. You do not need to run the helper
 > yourself when using `kit-setup`; the skill selects a working interpreter.
 
+### Several service repositories: workspace mode
+
+A team whose services live in separate repositories under one parent folder (the
+*workspace*) sets them up together. Run this in that folder:
+
+```
+/lemmi-ai-kit-core:kit-setup workspace
+```
+
+(In Codex, invoke the `kit-setup` skill and ask for its workspace mode.)
+
+The skill asks before it writes, in this order:
+
+1. **Where the team map and the specs live.** Unless a team map already says, you choose one
+   git repository, the *tracked location*: the parent folder itself, made a repository with a
+   `.gitignore` that ignores every service folder (a service added later needs no edit), or a
+   specs repository you name inside it. Specs live there once, never as a copy in each service.
+2. **A proposal.** It reads what each service declares and shows the team map, the workspace
+   overview, every command a row would carry, the fields left for your team (each service's
+   owner and consumed interfaces, always, because no file declares them) and each source it
+   could not read.
+3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
+   stops reading each service's own `AGENTS.md` by default. The skill lists the services that
+   affects, then asks one yes before it sets up the tracked location and gives the parent
+   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the team map.
+4. **The blocks.** On a yes, the team map and the overview go first in the tracked location's
+   `AGENTS.md`, ahead of the kit's rules. Later runs keep every value your team wrote.
+5. **The services.** Nothing is written into a service you do not approve. For each one whose
+   `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
+   loading. A service already set up gets its refresh command, and one never set up gets an
+   offer of its own setup, which you can decline.
+
+[The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
+the detail and quotes each host's own documentation for what it loads; hosts change, so read
+those pages again before you rely on a quote.
+
 ---
 
 ## 5. The seam — where your conventions attach
@@ -340,8 +376,11 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-Five block ids are used: `commands`, `conventions`, `restart`, `project-rules`,
-and `skills-index`.
+Eight block ids are used: `commands`, `conventions`, `restart`, `project-rules`
+and `skills-index`, and the three that
+[workspace mode](#several-service-repositories-workspace-mode) adds: `team-map` and
+`workspace-overview`, which the kit's `service-index` command writes, and
+`workspace-import`, which imports the team map into a parent `CLAUDE.md`.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
@@ -357,7 +396,9 @@ test command:
 
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
-keep, replace, or merge.
+keep, replace, or merge. The three workspace blocks are the exception: refresh
+leaves them unchanged and prints the command that regenerates the team map and
+the overview.
 
 ### An honest note on how the seam is enforced
 

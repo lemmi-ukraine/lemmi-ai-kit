@@ -299,6 +299,27 @@ holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder
 one is found but it is not your project, such as a home folder kept in Git, they check that
 folder instead, so pass `--project <path>` whenever you run them from outside the project.
 
+### A team with several service repositories
+
+When your services live in separate repositories under one parent folder, run this in that
+folder instead:
+
+```
+/lemmi-ai-kit-core:kit-setup workspace
+```
+
+It reads what each service repository declares — its build file, its `AGENTS.md` or
+`README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
+with a row per service and a short workspace overview, written into the first blocks of one
+`AGENTS.md` that the parent folder's `CLAUDE.md` imports. Whatever it cannot find stays empty
+and is listed for your team to fill, never guessed. It asks before it writes, and nothing goes
+into a service repository unless you approve setting that service up; for the others it
+prints the one-line `CLAUDE.md` that keeps a service's own `AGENTS.md` loading, for you to add.
+A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the team map and the overview unchanged
+and prints the command that regenerates them. The
+[adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
+through it.
+
 ## How this differs from a prompt library
 
 | A folder of prompts | This kit |
