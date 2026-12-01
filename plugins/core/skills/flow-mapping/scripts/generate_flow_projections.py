@@ -825,6 +825,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--project-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--code-root", type=Path)
+    parser.add_argument(
+        "--languages",
+        metavar="LANGUAGE[,LANGUAGE...]",
+        help=(
+            "read the code with these parsers only, as validate_flow_map.py's --languages "
+            "does: 'python' alone indexes the code as the Python-only scripts did"
+        ),
+    )
     return parser
 
 
@@ -862,9 +870,15 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_UNPARSEABLE
 
     vfm = load_validator()
+    try:
+        languages = (
+            None if args.languages is None else vfm.parsers_named(args.languages)
+        )
+    except argparse.ArgumentTypeError as error:
+        build_parser().error(f"argument --languages: {error}")
     doc = parse_document(vfm, args.document)
     # Built once per process, passed down (spec SS10 cost note); nothing below rebuilds it.
-    code = vfm.CodeIndex.build(args.code_root, display_root=REPO_ROOT)
+    code = vfm.index_for(args.code_root, languages, display_root=REPO_ROOT)
 
     selected = resolve_selected(args.section)
     if args.certify:

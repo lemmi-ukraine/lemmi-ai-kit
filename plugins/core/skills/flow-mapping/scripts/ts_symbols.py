@@ -30,6 +30,12 @@ exits 0 once it has printed; any other exit means nothing it printed counts.
 It imports no sibling script, so a run writes no bytecode beside it. The code index finds the
 same files with its own copy of the skip rules below, which the tests hold equal to these.
 
+A NOT CHECKED reason that cites uv holds only the first line uv printed. To see uv's whole
+message, run this script from its own folder the way the code index does, with the language ids
+comma-separated:
+
+    uv run --locked --no-build --script ts_symbols.py --root <code root> --languages <ids>
+
 Moving a pin: choose the newer release, at least 14 days old, and edit its version in the block
 above; set `exclude-newer` to the day the pins were chosen; then run `uv lock --script
 ts_symbols.py` in this folder, which rewrites `ts_symbols.py.lock` with the SHA-256 of every file
@@ -52,7 +58,7 @@ from typing import Any, NamedTuple
 LANGUAGES: dict[str, tuple[str, ...]] = {
     "csharp": (".cs",),
     "go": (".go",),
-    "typescript": (".ts", ".tsx"),
+    "typescript": (".ts", ".tsx", ".mts", ".cts"),
 }
 # Every language's discovery skips dot-folders, dot-files and these folders.
 SKIPPED_FOLDERS = frozenset({"node_modules", "__pycache__"})
@@ -61,7 +67,7 @@ SKIPPED_FOLDERS = frozenset({"node_modules", "__pycache__"})
 LANGUAGE_SKIPS: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
     "csharp": (frozenset({"bin", "obj"}), (".g.cs", ".designer.cs")),
     "go": (frozenset({"vendor"}), ()),
-    "typescript": (frozenset({"build", "dist"}), (".d.ts",)),
+    "typescript": (frozenset({"build", "dist"}), (".d.ts", ".d.mts", ".d.cts")),
 }
 UTF8_BOM = b"\xef\xbb\xbf"
 DESCRIPTION = "Print the C#, Go and TypeScript declarations under a code root as JSON."
@@ -405,6 +411,9 @@ def load_parsers(languages: Sequence[str]) -> dict[str, Any]:
 
         grammars[".ts"] = tree_sitter_typescript.language_typescript
         grammars[".tsx"] = tree_sitter_typescript.language_tsx
+        # ES-module and CommonJS TypeScript files use the plain TypeScript grammar.
+        grammars[".mts"] = tree_sitter_typescript.language_typescript
+        grammars[".cts"] = tree_sitter_typescript.language_typescript
     return {
         suffix: tree_sitter.Parser(tree_sitter.Language(grammar()))
         for suffix, grammar in grammars.items()

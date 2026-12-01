@@ -56,3 +56,24 @@ The callable test falls back to any callable whose name ends with the cited name
 or C# struct and a record count as callable, as a Python class does), which can add a
 `callable ... needs an incoming call edge or explicit external caller` finding to a row
 whose name only ends that way: noise to disposition, never a false pass.
+
+## What the index does not open
+
+Every language's discovery passes over dot-folders, dot-files, `node_modules/` and
+`__pycache__/` at any depth, and each language also skips its own build output, generated
+code and declaration files, at any depth too: C# `bin/`, `obj/`, `*.g.cs` and
+`*.designer.cs`; Go `vendor/`; TypeScript `build/`, `dist/` and the `.d.ts`, `.d.mts` and
+`.d.cts` files, while it reads `.ts`, `.tsx`, `.mts` and `.cts`. A TypeScript source kept
+under a folder named `build` (`src/features/build/runner.ts`) is therefore reported
+missing: confirm with `--report-symbols` before calling such a symbol missing. Python is
+read from every `*.py` file outside the folders every language passes over.
+
+The search for a language no parser reads, which turns a symbol NOT CHECKED rather than
+missing, also passes over package, environment, build-output and report folders:
+`node_modules/`, `vendor/`, `bin/`, `obj/`, `dist/`, `build/`, `target/`, `venv/`,
+`site-packages/`, `htmlcov/` and any folder holding a `pyvenv.cfg`. A language whose only
+files sit there is not reported unread.
+
+`uv` is looked for in the absolute folders on the PATH only, never in the current folder or
+a relative PATH entry, so a `uv` the analysed repository holds is never run. A `uv` that
+only a relative entry reaches leaves C#, Go and TypeScript NOT CHECKED with `uv not found`.

@@ -68,11 +68,11 @@ runtime configuration or whether a cited test proves a claim.
 The first check over C#, Go or TypeScript code needs the network: uv fetches four
 pinned packages from PyPI, and a CPython 3.11 to 3.14 when none is installed, about
 9 MB in uv's cache; later runs reuse the cache, offline too. A Python-only repository
-fetches nothing. `--languages python` makes the flow validator read Python only, as it
-did before the other parsers, and look for no other language. A NOT CHECKED reason
-that cites uv holds the first line uv printed, which names the package and not always
-the cause. For uv's whole message run `scripts/ts_symbols.py` by hand with
-`uv run --locked --no-build --script`; it takes `--root` and `--languages`.
+fetches nothing. `--languages python` makes the flow validator, the register validator
+and the projection generator read Python only, as they did before the other parsers,
+and look for no other language. A NOT CHECKED reason that cites uv holds the first
+line uv printed, which names the package and not always the cause; the docstring of
+`$FLOW_SKILL/scripts/ts_symbols.py` says how to see uv's whole message.
 
 ## A. Establish the boundary
 

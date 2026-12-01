@@ -81,4 +81,6 @@ Three things worth knowing, none of them a vulnerability report:
    about 9 MB in uv's cache. When no CPython 3.11 to 3.14 is installed, `uv` also
    downloads one. Later runs reuse uv's cache, offline too, and a repository whose
    source is all Python fetches nothing. The helper reads your code locally and
-   prints only names, kinds, paths and lines.
+   prints only names, kinds, paths and lines. `uv` is looked for in the absolute
+   folders on your PATH only, never in the current folder or a relative PATH
+   entry, so a `uv` that the analysed repository holds is never run.

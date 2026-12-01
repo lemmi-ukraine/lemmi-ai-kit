@@ -21,12 +21,13 @@ from pathlib import Path
 
 from code_index import (
     INLINE_CODE_RE,
-    PARSERS,
+    LANGUAGES_HELP,
     CodeIndex,
-    LanguageParser,
     Unread,
     causes,
+    index_for,
     normalize_symbol,
+    parsers_named,
     printable,
 )
 from flow_support import probe_project
@@ -142,15 +143,33 @@ EVIDENCE_RE = re.compile(
 TABLE_SEPARATOR_RE = re.compile(r"^:?-{3,}:?$")
 H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 H3_SCENARIO_RE = re.compile(r"^###\s+([A-Z]{2,4}-\d{2,3})\b")
-# A cited file: the suffixes of the languages the code index reads and the documents and
-# configuration a flow cites. `configure()` rebuilds this pattern; keep the two suffix lists equal.
-FILE_REF_RE = re.compile(
-    r"(?<![\w.-])("
-    r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
-    r"[A-Za-z0-9_./-]+\.(?:py|md|yaml|yml|json|toml|cs|go|ts|tsx)"
-    r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
-    r")(?![\w.-])"
-)
+# The suffixes a cited file has in every repository: the documents and configuration a flow
+# cites, and Python. A suffix of another language's code joins them only while a parser read
+# files of that language under the code root (`CodeIndex.code_suffixes`): in a repository whose
+# source is all Python, a mention of another repository's `.cs` file stays prose, as it was
+# before the other parsers arrived.
+CITED_SUFFIXES = ("py", "md", "yaml", "yml", "json", "toml")
+ANY_FOLDER_PREFIX = r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
+# The folders a cited path may start with; `configure()` narrows it to the declared source tree.
+FILE_REF_PREFIX = ANY_FOLDER_PREFIX
+
+
+def file_ref_re(prefix: str, code_suffixes: Iterable[str] = ()) -> re.Pattern[str]:
+    """A cited file: a path under `prefix` ending in one of CITED_SUFFIXES or `code_suffixes`,
+    or a cloudbuild or docker-compose file."""
+    extra = sorted(set(code_suffixes) - set(CITED_SUFFIXES))
+    return re.compile(
+        r"(?<![\w.-])("
+        + prefix
+        + r"[A-Za-z0-9_./-]+\.(?:"
+        + "|".join([*CITED_SUFFIXES, *extra])
+        + r")"
+        + r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
+        + r")(?![\w.-])"
+    )
+
+
+FILE_REF_RE = file_ref_re(FILE_REF_PREFIX)
 BANNED_TONE_PATTERNS = (
     ("please", re.compile(r"\bplease\b", re.IGNORECASE)),
     ("note that", re.compile(r"\bnote\s+that\b", re.IGNORECASE)),
@@ -210,6 +229,9 @@ class Finding:
     # set for a malformed symbol or a positive answer, which are certain whatever is unread.
     needs_index: bool = False
     subject: str = ""
+    # The other checks a flagged finding answers for: a `--check` of one of them selects it, so
+    # a run limited to a check the unread code leaves unsettled cannot pass.
+    also: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -592,6 +614,7 @@ def add(
     *,
     needs_index: bool = False,
     subject: str = "",
+    also: frozenset[str] = frozenset(),
 ) -> None:
     findings.append(
         Finding(
@@ -600,6 +623,7 @@ def add(
             message=message,
             needs_index=needs_index,
             subject=subject,
+            also=also,
         )
     )
 
@@ -624,6 +648,8 @@ def validate(
     asked: set[str] = set() if cited is None else cited
     # The index answered no while it could not read all the code: the answer may be wrong.
     unread = bool(code.not_checked)
+    global FILE_REF_RE
+    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX, code.code_suffixes())
 
     def resolves(symbol: str) -> bool:
         asked.add(normalize_symbol(symbol))
@@ -1296,8 +1322,12 @@ def validate(
             continue
         index_rows[symbol] = (row, values)
 
+        called_by_raw = values.get("called by", "")
+        declared_callers = set(parse_symbol_list(called_by_raw))
         well_formed = bool(SYMBOL_RE.fullmatch(symbol))
         if not well_formed or not resolves(symbol):
+            # With no caller declared, the index check's callable rule asks this symbol too, and
+            # cannot be settled while the symbol may be in unread code.
             add(
                 findings,
                 "symbols",
@@ -1305,6 +1335,7 @@ def validate(
                 f"indexed symbol '{symbol}' does not resolve",
                 needs_index=well_formed and unread,
                 subject=symbol,
+                also=frozenset() if declared_callers else frozenset({"index"}),
             )
         if file_name is None or not repo_file_exists(file_name):
             add(
@@ -1358,8 +1389,6 @@ def validate(
                 f"symbol '{symbol}' cites unknown invariants: {', '.join(sorted(unknown_invariants))}",
             )
 
-        called_by_raw = values.get("called by", "")
-        declared_callers = set(parse_symbol_list(called_by_raw))
         for caller in sorted(declared_callers):
             if names_outside_code(caller):
                 continue
@@ -1474,7 +1503,8 @@ def validate(
                 )
         # A PascalCase word that resolves nowhere is no code token while the index read all
         # the code. While it could not, the word may name a symbol in the unread code, and
-        # neither this check nor the legend check can be settled: one finding for the diagram.
+        # neither this check nor the legend check can be settled: one finding for the diagram,
+        # which a run limited to either check selects.
         words = unresolved_diagram_words(block.body, code) if unread else []
         if words:
             add(
@@ -1486,6 +1516,7 @@ def validate(
                 + " resolve in none of the code the index read",
                 needs_index=True,
                 subject=", ".join(words),
+                also=frozenset({"legends"}),
             )
 
     legend_file_scenarios: dict[str, set[str]] = {}
@@ -1816,7 +1847,11 @@ def selected_findings(
     findings: Sequence[Finding], selected: str | None
 ) -> list[Finding]:
     return [
-        finding for finding in findings if selected is None or finding.check == selected
+        finding
+        for finding in findings
+        if selected is None
+        or finding.check == selected
+        or (finding.needs_index and selected in finding.also)
     ]
 
 
@@ -1841,7 +1876,9 @@ def render_findings(
         message = finding.message
         if finding.needs_index and not_checked:
             message = f"NOT CHECKED {finding.subject} ({causes(not_checked)})"
-        print(f"[{finding.check}] {display}:{finding.line}: {message}")
+        # A finding selected for another check it answers for prints under that check's name.
+        label = selected if selected in finding.also else finding.check
+        print(f"[{label}] {display}:{finding.line}: {message}")
     return sum(
         1
         for finding in visible
@@ -1916,19 +1953,6 @@ def run_probes() -> int:
         return _run_probes(project)
 
 
-def parsers_named(value: str) -> tuple[LanguageParser, ...]:
-    """The parsers a `--languages` value names, comma-separated, in the order of PARSERS."""
-    known = [parser.language for parser in PARSERS]
-    names = {name.strip() for name in value.split(",") if name.strip()}
-    unknown = sorted(names - set(known))
-    if not names or unknown:
-        raise argparse.ArgumentTypeError(
-            f"expected one or more of {', '.join(known)}, comma-separated"
-            + (f"; not a parser: {', '.join(unknown)}" if unknown else "")
-        )
-    return tuple(parser for parser in PARSERS if parser.language in names)
-
-
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("document", nargs="?", type=Path)
@@ -1969,13 +1993,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--languages",
         type=parsers_named,
         metavar="LANGUAGE[,LANGUAGE...]",
-        help=(
-            "read the code with these parsers only ("
-            + ", ".join(parser.language for parser in PARSERS)
-            + ") and look for no other language: 'python' indexes the code as the "
-            "Python-only validator did. Default: every parser, and code in a language no "
-            "parser reads is reported NOT CHECKED"
-        ),
+        help=LANGUAGES_HELP,
     )
     args = parser.parse_args(argv)
     if not args.probe_stamps and args.document is None:
@@ -1990,23 +2008,20 @@ def configure(project_root: Path, code_root: Path | None = None) -> None:
     global REPO_ROOT, DEFAULT_CODE_ROOT
     REPO_ROOT = project_root.resolve()
     DEFAULT_CODE_ROOT = (code_root or REPO_ROOT).resolve()
-    global FILE_REF_RE
+    global FILE_REF_RE, FILE_REF_PREFIX
     relative = DEFAULT_CODE_ROOT.relative_to(REPO_ROOT)
     # Limit references to the declared source tree and documentation surfaces.
     # An unrelated package-cache path in prose is not a project Coverage claim.
     prefixes = {"tests", "scripts", "docs", ".ai", ".specs"}
     if relative.parts:
         prefixes.add(relative.parts[0])
-        prefix = "(?:" + "|".join(re.escape(p) for p in sorted(prefixes)) + ")/"
+        FILE_REF_PREFIX = (
+            "(?:" + "|".join(re.escape(p) for p in sorted(prefixes)) + ")/"
+        )
     else:
-        prefix = r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
-    FILE_REF_RE = re.compile(
-        r"(?<![\w.-])("
-        + prefix
-        + r"[A-Za-z0-9_./-]+\.(?:py|md|yaml|yml|json|toml|cs|go|ts|tsx)"
-        + r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
-        + r")(?![\w.-])"
-    )
+        FILE_REF_PREFIX = ANY_FOLDER_PREFIX
+    # `validate()` adds the suffixes of the languages its code index read.
+    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX)
 
 
 CODE_ROOT_HINT = (
@@ -2051,14 +2066,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.code_root.is_dir():
         print(f"code root not found: {args.code_root}", file=sys.stderr)
         return 2
-    # `--languages` reads only the named languages and looks for no other, so nothing but
-    # those parsers' own failures can leave code unread.
-    code = CodeIndex.build(
-        args.code_root,
-        parsers=PARSERS if args.languages is None else args.languages,
-        display_root=REPO_ROOT,
-        detect_unparsed=args.languages is None,
-    )
+    code = index_for(args.code_root, args.languages, display_root=REPO_ROOT)
     cited: set[str] = set()
     findings = validate(
         args.document,

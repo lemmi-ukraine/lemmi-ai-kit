@@ -165,22 +165,28 @@ rewritten except inside `kit-setup`'s own marked blocks.
     with no parser, such as JavaScript or Java, a parser that did not load, a file its parser
     rejected), the validator prints `NOT CHECKED <subject> (<what was unread>)` in the finding's
     place and exits 2, which is neither a pass nor a missing symbol. Unread code that no finding
-    depends on is named in a `note: not checked` line and the exit code stays. The no-code-change
-    check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
+    depends on is named in a `note: not checked` line and the exit code stays. Files under
+    package, environment, build-output and report folders (`venv/`, `site-packages/`,
+    `htmlcov/`, any folder holding a `pyvenv.cfg`, and the like) make no language unread. The
+    no-code-change check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
   - **What the first run downloads.** The first check over C#, Go or TypeScript code needs the
     network: `uv` fetches four pinned packages from PyPI (`tree-sitter` and the C#, Go and
     TypeScript grammars), each checked against the SHA-256 digests of the lock file beside the
-    script, about 9 MB in uv's cache (8,837,860 bytes of distinct files in an empty cache, measured
+    script, about 9 MB in uv's cache (about 8.8 MB of distinct files in an empty cache, measured
     2026-12-01 with uv 0.10.12 on Windows x86_64 and a CPython already installed; the script's
-    environment links to those files, so a tool that counts each link adds them twice, 17,538,388
-    bytes). When no CPython 3.11 to 3.14 is installed, `uv` also downloads one. Later runs reuse the
-    cache, offline too. A repository with no C#, Go or TypeScript file fetches nothing. A helper run
-    that cannot start or finish leaves the C#, Go and TypeScript code unread and NOT CHECKED: no
-    network on the first run, no `uv`, a lock that no longer matches its script, or a run past 120
-    seconds.
-  - **The way back.** `validate_flow_map.py --languages python` indexes the code as the
-    Python-only validator did: it reads Python only and looks for no other language, so it
-    downloads nothing and reports no other language as unread.
+    environment links to those files, so a tool that counts each link adds them twice, about
+    17.5 MB, and the exact byte count moves with the cache's path). When no CPython 3.11 to 3.14
+    is installed, `uv` also downloads one. Later runs reuse the cache, offline too. A repository
+    with no C#, Go or TypeScript file fetches nothing. A helper run that cannot start or finish
+    leaves the C#, Go and TypeScript code unread and NOT CHECKED: no network on the first run, no
+    `uv`, a lock that no longer matches its script, or a run past 120 seconds. `uv` is looked for
+    in the absolute folders on the PATH only, never in the current folder or a relative PATH
+    entry, so a `uv` that the analysed repository holds is never run.
+  - **The way back.** `--languages python`, on `validate_flow_map.py`, `validate_register.py`
+    and `generate_flow_projections.py`, indexes the code as the Python-only scripts did: it reads
+    Python only and looks for no other language, so it downloads nothing and reports no other
+    language as unread. Any other `--languages` selection still reports the code of a language it
+    leaves out NOT CHECKED.
   - A flow that leaves the repository names the hop as `contract: <id> <version> -> <service>`,
     with the id and version from the spec's contract table. The validators resolve nothing in it,
     and `spec-check --flows` reports an id that no row of the contract table defines.

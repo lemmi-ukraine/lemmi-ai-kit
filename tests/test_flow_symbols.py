@@ -1544,7 +1544,7 @@ def flagged_for(stdout: str, reason: str) -> list[str]:
 def fake_uv(folder: Path, program: str) -> Path:
     """A folder holding a `uv` that runs `program` with this interpreter and ignores its
     arguments: a shell script on POSIX, `uv.cmd` on Windows. Put it on PATH to replace uv."""
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     script = folder / "fake_uv.py"
     script.write_text(program, encoding="utf-8", newline="\n")
     if os.name == "nt":
@@ -1951,10 +1951,16 @@ def test_a_first_run_offline_is_not_checked_citing_uv(
 # refuses the lock it no longer matches. Either way the lock is not the one the pins name.
 @pytest.mark.parametrize("version", ["0.24.0", "0.23.4"], ids=["unreleased", "older"])
 def test_a_pin_the_lock_does_not_match_is_not_checked(
-    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, version: str
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+    version: str,
 ) -> None:
     """multi-service-specs#TC-534 (a): one inline pin edited in the installed copy, the old
-    lock kept."""
+    lock kept. uv's refusal advises `uv lock`, which in an analysed uv project would rewrite that
+    project's own lock, so the reason printed names the helper's lock instead
+    (multi-service-specs#CI-12)."""
     installed, _project = installation
     repo = symbols_repo(tmp_path, "csharp")
     script = installed / HELPER_SCRIPT
@@ -1967,6 +1973,11 @@ def test_a_pin_the_lock_does_not_match_is_not_checked(
     )
     done = language_run(installed, repo, CSHARP.document)
     did_not_load(repo, done.stdout)
+    assert "`uv lock`" not in done.stdout, done.stdout
+    if version == "0.23.4":
+        refused = load_code_index(installed, monkeypatch).LOCK_REFUSED
+        expected = path_not_checked(repo, f"parser did not load: {refused}")
+        assert expected in done.stdout.splitlines(), done.stdout
     assert done.returncode == 2
 
 
@@ -2495,3 +2506,308 @@ def test_each_new_module_imports_only_what_it_may(module: str) -> None:
     planted, planted_count = non_standard_imports("import packaging.version\n", allowed)
     assert planted_count == 1
     assert [name.name for name in planted] == ["packaging"]
+
+
+# --- the cold read's fixes: multi-service-specs#CI-1 to multi-service-specs#CI-12 -----------
+
+
+def write_files(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def test_a_uv_the_analysed_repository_holds_is_never_run(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#CI-4: the validator runs from the repository's root, so a `uv`
+    planted there is reachable through the current folder (Windows) and a relative PATH entry
+    (every system). The guard searches absolute PATH folders only: the plant never runs, and the
+    run is NOT CHECKED for want of uv. The same plant in an absolute PATH folder runs (the
+    control)."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    marker = tmp_path / "planted-uv-ran.txt"
+    fake_uv(repo, marker_program(marker))
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", os.pathsep.join([str(empty), os.curdir]))
+    done = language_run(installed, repo, CSHARP.document)
+    assert not marker.exists(), "the uv planted in the analysed repository ran"
+    flagged_for(done.stdout, "C#: uv not found")
+    assert done.returncode == 2
+    monkeypatch.setenv("PATH", str(repo))
+    control = language_run(installed, repo, CSHARP.document)
+    assert marker.is_file(), control.stdout + control.stderr
+    assert control.returncode == 2
+
+
+ENVIRONMENT_FILES = {
+    "src/venv/Lib/site-packages/pkg/include/pkg.h": "int pkg(void);\n",
+    "src/htmlcov/coverage_html.js": "function coverage() {}\n",
+    "src/py311/pyvenv.cfg": "home = /usr/bin\n",
+    "src/py311/include/greenlet/greenlet.h": "int greenlet(void);\n",
+}
+
+
+def test_environment_and_report_folders_add_no_unread_language(
+    installation: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """multi-service-specs#CI-5 (NFR-01): a virtual environment's C headers, under a folder
+    named `venv` or under any folder holding `pyvenv.cfg`, and coverage.py's JavaScript leave a
+    Python repository's runs as they were: a clean run prints nothing and a missing method is
+    missing. The same header in a folder of the project's own makes C unread (the control)."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    write_files(repo, ENVIRONMENT_FILES)
+    clean = validator_run(installed, repo, POST_ENTRY)
+    assert (clean.returncode, clean.stdout) == (0, ""), clean.stdout + clean.stderr
+    edit_line(
+        repo / POST_ENTRY,
+        "| LE-01 |",
+        "`entries.LedgerEntry.post` |",
+        "`entries.LedgerEntry.post` → `entries.LedgerEntry.void` |",
+    )
+    missing = validator_run(installed, repo, POST_ENTRY)
+    assert "'entries.LedgerEntry.void' does not resolve" in missing.stdout, (
+        missing.stdout
+    )
+    assert NOT_CHECKED not in missing.stdout
+    assert missing.returncode == 1
+    write_files(repo, {"src/native/pkg.h": "int pkg(void);\n"})
+    control = validator_run(installed, repo, POST_ENTRY)
+    lines = not_checked_lines(control.stdout)
+    assert lines and all(line.endswith("(C: no parser)") for line in lines), (
+        control.stdout
+    )
+    assert control.returncode == 2
+
+
+def test_a_python_repository_citing_another_repositorys_code_file_keeps_its_output(
+    installation: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """multi-service-specs#CI-3 (NFR-01): with no C#, Go or TypeScript file under the code
+    root, a mention of another repository's `.cs` file is prose, as it was before the other
+    parsers; a file of this repository cited the same way still needs its Coverage row (the
+    control)."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    document = repo / POST_ENTRY
+    elsewhere = "billing/src/Billing/OrderEventsConsumer.cs"
+    edit_line(
+        document, "| LE-01 |", "holds`", f"holds; billing consumes it in {elsewhere}`"
+    )
+    done = validator_run(installed, repo, POST_ENTRY)
+    assert (done.returncode, done.stdout) == (0, ""), done.stdout + done.stderr
+    edit_line(
+        document,
+        "| LE-01 |",
+        f"{elsewhere}`",
+        f"{elsewhere} and src/archive/legacy_entries.py`",
+    )
+    control = validator_run(installed, repo, POST_ENTRY)
+    expected = (
+        "cited file 'src/archive/legacy_entries.py' is missing from Coverage "
+        "(scenarios: LE-01)"
+    )
+    assert expected in control.stdout, control.stdout
+    assert control.returncode == 1
+
+
+CHECKOUT_DIAGRAM = (
+    "\n## Diagrams\n\n"
+    "```mermaid\n"
+    "sequenceDiagram\n"
+    "    participant Shopper\n"
+    "    participant CartView\n"
+    "    Shopper->>CartView: open\n"
+    "```\n\n"
+    "### Legend — checkout sequence\n\n"
+    "| participant / node | symbol | file | scenarios |\n"
+    "|---|---|---|---|\n"
+    "| Shopper | `external: the shopper` | — | CK-01 |\n"
+)
+
+
+def test_a_run_limited_to_the_legend_check_cannot_pass_unread_code(
+    installation: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """multi-service-specs#CI-1: a diagram word that resolves nowhere while JavaScript is
+    unread leaves the diagram and the legend check unsettled. Its one finding prints under
+    `[diagram]` in a full run, as before, and under `[legends]` in a run limited to the legend
+    check, which exits 2 instead of passing with a note."""
+    installed, _project = installation
+    repo = no_parser_copy(tmp_path)
+    document = repo / CHECKOUT
+    text = document.read_text(encoding="utf-8")
+    document.write_text(text + CHECKOUT_DIAGRAM, encoding="utf-8", newline="\n")
+    fence = line_of(document, "```mermaid")
+    full = validator_run(installed, repo, CHECKOUT)
+    assert any(
+        line.startswith(f"[diagram] {CHECKOUT}:{fence}: NOT CHECKED ")
+        and "CartView" in line
+        for line in full.stdout.splitlines()
+    ), full.stdout
+    legends = validator_run(installed, repo, CHECKOUT, "--check", "legends")
+    lines = not_checked_lines(legends.stdout)
+    assert len(lines) == 1, legends.stdout
+    assert lines[0].startswith(f"[legends] {CHECKOUT}:{fence}: NOT CHECKED "), lines
+    assert "CartView" in lines[0] and lines[0].endswith("(JavaScript: no parser)")
+    assert legends.returncode == 2
+
+
+def test_a_run_limited_to_the_index_check_cannot_pass_an_unread_callable(
+    installation: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """multi-service-specs#CI-6: an indexed symbol with no caller declared is asked whether it
+    is callable, which unread JavaScript leaves unsettled, so a run limited to the index check
+    prints its NOT CHECKED line and exits 2. With a caller declared the rule asks nothing, and
+    the same run keeps exit 0 and the note (the control)."""
+    installed, _project = installation
+    repo = no_parser_copy(tmp_path)
+    declared = validator_run(installed, repo, CHECKOUT, "--check", "index")
+    assert (declared.returncode, declared.stdout.splitlines()) == (
+        0,
+        ["note: not checked JavaScript: no parser"],
+    ), declared.stdout + declared.stderr
+    document = repo / CHECKOUT
+    caller = "`external: the shop's checkout page`"
+    row = edit_line(document, "| `cart.Cart.checkout` |", caller, "_none_")
+    edit_line(
+        document,
+        f"| {caller} |",
+        f"| {caller} | `cart.Cart.checkout` | `src/cart.js` | CK-01 |",
+        "| _none_ | _none_ | _none_ | _none_ |",
+    )
+    done = validator_run(installed, repo, CHECKOUT, "--check", "index")
+    assert done.stdout.splitlines() == [
+        f"[index] {CHECKOUT}:{row}: NOT CHECKED cart.Cart.checkout "
+        "(JavaScript: no parser)"
+    ], done.stdout
+    assert done.returncode == 2
+
+
+REGISTER_POST_ENTRY = "tasks/BUG-register-flow-post-entry.md"
+REGISTER_POST_ENTRY_TEXT = """# Risk register — flow post-entry
+
+### R-post-entry-01 · a balance read before the entry is posted
+- **Class:** risk
+- **Severity:** Low
+- **Symbol:** `LedgerEntry.balance` in `src/ledger/entries.py`
+- **Observed:** scenario `LE-01` in `docs/flows/post-entry.md`. `code:` probe only.
+- **Verdict:** confirmed.
+- **Reconciled against:** none found by symbol grep.
+- **Provenance:** confirmed (author)
+- **No fix proposed.**
+"""
+
+
+def project_run(
+    installed: Path, repo: Path, script: str, *args: str
+) -> subprocess.CompletedProcess[str]:
+    return script_run(
+        installed / "scripts" / script,
+        repo,
+        *args,
+        "--project-root",
+        str(repo),
+        "--code-root",
+        "src",
+    )
+
+
+@pytest.mark.parametrize(
+    ("script", "arguments"),
+    [
+        ("validate_register.py", (REGISTER_POST_ENTRY,)),
+        ("generate_flow_projections.py", (POST_ENTRY, "--certify")),
+    ],
+    ids=["register", "generator"],
+)
+def test_languages_python_gives_the_register_validator_and_the_generator_their_old_output(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    script: str,
+    arguments: tuple[str, ...],
+) -> None:
+    """multi-service-specs#CI-2: one JavaScript file in a Python repository makes each script
+    name it unread, as the plan asks (the control: the register's informational Symbol line
+    turns NOT CHECKED, the generator adds a note); `--languages python` gives the output it
+    gives without the JavaScript file, the way back AGENTS.md asks of a check that ships."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    write_files(repo, {REGISTER_POST_ENTRY: REGISTER_POST_ENTRY_TEXT})
+    before = project_run(installed, repo, script, *arguments)
+    assert before.returncode in (0, 1), before.stdout + before.stderr
+    write_files(repo, {"src/web/main.js": "export function start() {}\n"})
+    unread = project_run(installed, repo, script, *arguments)
+    assert "JavaScript: no parser" in unread.stdout, unread.stdout + unread.stderr
+    assert unread.stdout != before.stdout
+    back = project_run(installed, repo, script, *arguments, "--languages", "python")
+    assert (back.returncode, back.stdout) == (before.returncode, before.stdout), (
+        back.stdout + back.stderr
+    )
+
+
+def test_a_selection_other_than_python_alone_finds_the_languages_it_leaves_out(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#CI-9: `--languages typescript` in the mixed repository leaves its
+    Python and Java unread, so the symbols there are NOT CHECKED, never missing: Python is named
+    as a parser not selected and Java as having none."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "mixed")
+    done = language_run(installed, repo, MIXED, "--languages", "typescript")
+    lines = not_checked_lines(done.stdout)
+    assert lines, done.stdout
+    reason = "(Java: no parser; Python: parser not selected)"
+    assert all(line.endswith(reason) for line in lines), done.stdout
+    assert "does not resolve" not in done.stdout
+    assert done.returncode == 2
+
+
+def test_mts_and_cts_files_are_read_as_typescript(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#CI-8: a method in an `.mts` file and one in a `.cts` file are
+    located as one in a `.ts` file is (the control); a `.d.mts` declaration file is skipped as a
+    `.d.ts` one is."""
+    installed, _project = installation
+    facts = LANGUAGES["typescript"]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    write_files(
+        repo,
+        {
+            "src/esm.mts": "export class EsmOnly {\n  run(): void {}\n}\n",
+            "src/common.cts": "export class CommonOnly {\n  run(): void {}\n}\n",
+            "src/types.d.mts": "export declare class DeclaredOnly {}\n",
+        },
+    )
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, facts.name)
+    assert index.not_checked == []
+    assert index.locate(facts.method) == [facts.method_place]
+    assert index.locate("esm.EsmOnly.run") == [("src/esm.mts", 2, "method")]
+    assert index.locate("common.CommonOnly.run") == [("src/common.cts", 2, "method")]
+    assert not index.resolves("DeclaredOnly")
+
+
+def test_a_relative_code_root_names_each_file_once(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#CI-11: the index walks its resolved root, so a file found under a
+    relative `src` is named from the repository once, as under the absolute root (the
+    control), not joined to the root a second time."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    code_index = load_code_index(installed, monkeypatch)
+    absolute = code_index.CodeIndex.build(repo / "src", display_root=repo)
+    expected = {"src/ledger/entries.py"}
+    assert absolute.files_for("entries.LedgerEntry.post") == expected
+    monkeypatch.chdir(repo)
+    relative = code_index.CodeIndex.build(Path("src"), display_root=repo)
+    assert relative.files_for("entries.LedgerEntry.post") == expected

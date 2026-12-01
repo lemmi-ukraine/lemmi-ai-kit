@@ -45,8 +45,10 @@ one script environment per installed copy of the plugin, and `uv cache prune` re
 the old ones. A first run without the network, a missing `uv` or a lock that no
 longer matches its script leaves C#, Go and TypeScript unread, as does a language no
 parser reads: a symbol that depends on unread code is reported NOT CHECKED with
-exit 2, never as a pass. `--languages python` makes the flow validator read Python
-only, as it did before the other parsers.
+exit 2, never as a pass. `--languages python` makes the flow validator, the register
+validator and the projection generator read Python only, as they did before the other
+parsers. `uv` is looked for in the absolute folders on the PATH only, never in the
+analysed repository's own folder.
 
 ## Hooks
 

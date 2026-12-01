@@ -12,29 +12,31 @@ What the index could not read is recorded in `not_checked`, never skipped silent
 whose files exist under the code root and that no parser reads, a parser that did not load, and
 a file its parser rejected. A check that asked about a name and was answered no can then tell a
 name that is missing from one that may be declared in code nobody read. The helper is guarded
-here, so every script that builds an index passes through the same guards: no `uv` on the PATH,
-no lock file beside the helper (uv would install the pins with no digest checked), a run past
+here, so every script that builds an index passes through the same guards: no `uv` in an
+absolute PATH folder (the current folder, the analysed repository's root, is never searched), no
+lock file beside the helper (uv would install the pins with no digest checked), a run past
 HELPER_TIMEOUT, and any outcome but exit 0 with one JSON document of the helper's form each make
 every language the run was asked for not checked, with the reason.
 
 A language counts only when files of it exist under the code root: a build file that declares a
 language with no file of it starts nothing and prints nothing, so a repository whose source
-files are all Python is indexed as it was before the other languages arrived. The Language
-sources below are a copy of the service indexer's table, held equal to it by a test, because
-these scripts cannot import the kit package.
+files are all Python is indexed as it was before the other languages arrived. The search for a
+language no parser reads passes over environment, package and build-output folders, whose files
+the project did not write. The Language sources below are a copy of the service indexer's table,
+held equal to it by a test, because these scripts cannot import the kit package.
 
 Standard library only.
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import contextlib
 import fnmatch
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 from collections.abc import Iterable, Sequence
@@ -78,6 +80,8 @@ SOURCE_SUFFIXES: dict[str, str] = {
     ".go": GO,
     ".ts": TYPESCRIPT,
     ".tsx": TYPESCRIPT,
+    ".mts": TYPESCRIPT,
+    ".cts": TYPESCRIPT,
     ".js": JAVASCRIPT,
     ".jsx": JAVASCRIPT,
     ".mjs": JAVASCRIPT,
@@ -111,12 +115,34 @@ SKIPPED_FOLDERS = frozenset({"node_modules", "__pycache__"})
 LANGUAGE_SKIPS: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
     CSHARP: (frozenset({"bin", "obj"}), (".g.cs", ".designer.cs")),
     GO: (frozenset({"vendor"}), ()),
-    TYPESCRIPT: (frozenset({"build", "dist"}), (".d.ts",)),
+    TYPESCRIPT: (frozenset({"build", "dist"}), (".d.ts", ".d.mts", ".d.cts")),
     JAVASCRIPT: (frozenset({"build", "dist"}), ()),
 }
 NO_SKIPS: tuple[frozenset[str], tuple[str, ...]] = (frozenset(), ())
+# Folders the search for a language no parser reads never enters, at any depth, besides the
+# skips above: package, environment, build-output and report folders hold files the project did
+# not write (a virtual environment's C headers, coverage.py's JavaScript). The names are the
+# service indexer's walk's, plus `site-packages` and coverage.py's `htmlcov`; a folder holding
+# ENVIRONMENT_MARKER is a Python environment whatever its name. The parsers' own reading is
+# unchanged: Python is read from every `*.py` file, as before.
+UNPARSED_SKIPPED_FOLDERS = frozenset(
+    {
+        "node_modules",
+        "vendor",
+        "bin",
+        "obj",
+        "dist",
+        "build",
+        "target",
+        "venv",
+        "site-packages",
+        "htmlcov",
+    }
+)
+ENVIRONMENT_MARKER = "pyvenv.cfg"
 
 NO_PARSER = "no parser"
+NOT_SELECTED = "parser not selected"
 FILE_REJECTED = "file rejected"
 
 # The helper that reads C#, Go and TypeScript, its lock, and how it is run and judged.
@@ -131,6 +157,11 @@ LOCK_MISSING = "lock file missing"
 TIMED_OUT = "helper timed out"
 DID_NOT_LOAD = "parser did not load"
 NOT_STARTED = "the helper was not started for this code root"
+# uv's refusal under `--locked` names a `uv.lock` and advises `uv lock`, which in an analysed
+# uv project would rewrite that project's own lock: the reason printed names the helper's.
+LOCK_REFUSED = "uv refused the helper's lock (its pins or this uv's lock format differ)"
+# The PATHEXT endings a Windows command search tries when PATHEXT is not set.
+DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
 # The kinds a declaration may have, and the ones a caller can call.
 KINDS = frozenset(
     {
@@ -371,14 +402,79 @@ PARSERS: tuple[LanguageParser, ...] = (
     PythonParser(),
     HelperParser("csharp", (".cs",)),
     HelperParser("go", (".go",)),
-    HelperParser("typescript", (".ts", ".tsx")),
+    HelperParser("typescript", (".ts", ".tsx", ".mts", ".cts")),
 )
+
+
+def parsers_named(value: str) -> tuple[LanguageParser, ...]:
+    """The parsers a `--languages` value names, comma-separated, in the order of PARSERS."""
+    known = [parser.language for parser in PARSERS]
+    names = {name.strip() for name in value.split(",") if name.strip()}
+    unknown = sorted(names - set(known))
+    if not names or unknown:
+        raise argparse.ArgumentTypeError(
+            f"expected one or more of {', '.join(known)}, comma-separated"
+            + (f"; not a parser: {', '.join(unknown)}" if unknown else "")
+        )
+    return tuple(parser for parser in PARSERS if parser.language in names)
+
+
+LANGUAGES_HELP = (
+    "read the code with these parsers only ("
+    + ", ".join(parser.language for parser in PARSERS)
+    + "): 'python' alone indexes the code as the Python-only validator did and looks for no "
+    "other language; any other selection reports code of a language it leaves out NOT "
+    "CHECKED. Default: every parser, and code in a language no parser reads is reported "
+    "NOT CHECKED"
+)
+
+
+def index_for(
+    root: Path,
+    languages: Sequence[LanguageParser] | None,
+    display_root: Path | None = None,
+) -> CodeIndex:
+    """The index a script's `--languages` value asks for: every parser when it is None, else the
+    named parsers. `python` alone is the way back to the Python-only index and looks for no other
+    language; any other selection still finds the languages it leaves out."""
+    if languages is None:
+        return CodeIndex.build(root, display_root=display_root)
+    python_only = [parser.language for parser in languages] == [PythonParser.language]
+    return CodeIndex.build(
+        root,
+        parsers=languages,
+        display_root=display_root,
+        detect_unparsed=not python_only,
+    )
+
+
+def find_uv() -> str | None:
+    """The `uv` in the first absolute PATH folder that holds one, never one in the current folder.
+
+    `shutil.which("uv")` searches the current folder first on Windows (always before Python 3.12,
+    and from 3.12 unless NoDefaultCurrentDirectoryInExePath is set), and an empty or relative PATH
+    entry everywhere; the scripts run from the analysed repository's root, so a `uv.cmd` that
+    repository holds would be started with the helper's arguments. Each absolute folder is
+    searched alone, with the PATHEXT endings on Windows."""
+    endings = [""]
+    if os.name == "nt":
+        pathext = os.environ.get("PATHEXT") or DEFAULT_PATHEXT
+        endings = [ending for ending in pathext.split(os.pathsep) if ending]
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = entry.strip().strip('"')
+        if not folder or not os.path.isabs(folder):
+            continue
+        for ending in endings:
+            candidate = os.path.join(folder, f"uv{ending}")
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
 
 
 def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
     """Run the helper over `root` for `languages` and return what it read, by file. Each guard
     that stops it raises ParserUnavailable with the reason a NOT CHECKED line names."""
-    uv = shutil.which("uv")
+    uv = find_uv()
     if uv is None:
         raise ParserUnavailable(UV_NOT_FOUND)
     # Checked before uv is called: without its lock, uv installs the pins with no digest checked.
@@ -401,6 +497,8 @@ def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
     files = helper_files(stdout, languages) if returncode == 0 else None
     if files is None:
         said = _first_line(stderr)
+        if returncode and "`--locked`" in said:
+            said = LOCK_REFUSED
         if not said:
             said = (
                 f"the helper exited {returncode}"
@@ -656,6 +754,9 @@ class CodeIndex:
         }
         self.not_checked: list[Unread] = []
         self.files_read: dict[str, int] = {}
+        self._read_suffixes: set[str] = set()
+        # Whether each folder looked at holds ENVIRONMENT_MARKER.
+        self._environments: dict[Path, bool] = {}
 
     @classmethod
     def build(
@@ -670,6 +771,8 @@ class CodeIndex:
         `display_root`, else to `root`. With `detect_unparsed` off, a language no parser reads
         is not looked for, so nothing but the parsers' own failures enters `not_checked`."""
         index = cls(root, display_root)
+        # The resolved root: a relative one would be joined to itself when a path is shown.
+        root = index.root
         known = [suffix for parser in parsers for suffix in parser.suffixes]
         sources = _source_files(root, [*known, *SOURCE_SUFFIXES])
         for parser in _with_helper_run(parsers, root, sources):
@@ -677,6 +780,11 @@ class CodeIndex:
         if detect_unparsed:
             index._detect_unparsed(root, known, sources)
         return index
+
+    def code_suffixes(self) -> set[str]:
+        """The suffixes, without the dot, of the parsers other than Python that read a file
+        under the code root: a cited file of one of them is this repository's code."""
+        return set(self._read_suffixes)
 
     def _display_path(self, path: Path) -> str:
         resolved = (self.root / path).resolve()
@@ -701,6 +809,10 @@ class CodeIndex:
         )
         if not files:
             return  # a language with no file under the code root starts nothing
+        if parser.language != PythonParser.language:
+            self._read_suffixes.update(
+                suffix.lstrip(".").lower() for suffix in parser.suffixes
+            )
         try:
             parser.load()
         except ParserUnavailable as error:
@@ -726,10 +838,18 @@ class CodeIndex:
         self, root: Path, known: Sequence[str], sources: dict[str, list[Path]]
     ) -> None:
         read = {os.path.normcase(suffix) for suffix in known}
+        project = {
+            suffix: [path for path in paths if self._project_file(root, path)]
+            for suffix, paths in sources.items()
+            if suffix not in read
+        }
         found = {
             language
             for suffix, language in SOURCE_SUFFIXES.items()
-            if sources.get(os.path.normcase(suffix))
+            if project.get(os.path.normcase(suffix))
+        }
+        parsed = {
+            LANGUAGE_NAMES.get(parser.language, parser.language) for parser in PARSERS
         }
         for language in sorted(found | declared_languages(root, self.display_root)):
             # A language enters only when files of it exist under the code root and no parser
@@ -739,8 +859,26 @@ class CodeIndex:
                 for suffix, named in SOURCE_SUFFIXES.items()
                 if named == language
             } - read
-            if any(sources.get(suffix) for suffix in unread):
-                self.not_checked.append(Unread(language, NO_PARSER, language))
+            if any(project.get(suffix) for suffix in unread):
+                reason = NOT_SELECTED if language in parsed else NO_PARSER
+                self.not_checked.append(Unread(language, reason, language))
+
+    def _project_file(self, root: Path, path: Path) -> bool:
+        """Whether a file under `root` may be the project's own: not under an
+        UNPARSED_SKIPPED_FOLDERS name or a folder holding ENVIRONMENT_MARKER."""
+        relative = path.relative_to(root)
+        if any(part in UNPARSED_SKIPPED_FOLDERS for part in relative.parts[:-1]):
+            return False
+        folder = path.parent
+        while folder != root and folder != folder.parent:
+            marked = self._environments.get(folder)
+            if marked is None:
+                marked = (folder / ENVIRONMENT_MARKER).is_file()
+                self._environments[folder] = marked
+            if marked:
+                return False
+            folder = folder.parent
+        return True
 
     def _add(self, declaration: Declaration, file_name: str) -> None:
         place = Location(file_name, declaration.line, declaration.kind)

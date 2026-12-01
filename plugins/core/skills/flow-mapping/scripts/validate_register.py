@@ -589,6 +589,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="corpus-level join: every FAIL/UNKNOWN scenario in FLOWS_ROOT must be named "
         "by some entry in REGISTERS_ROOT",
     )
+    parser.add_argument(
+        "--languages",
+        type=vfm.parsers_named,
+        metavar="LANGUAGE[,LANGUAGE...]",
+        help=vfm.LANGUAGES_HELP,
+    )
     args = parser.parse_args(argv)
 
     modes = sum((args.probe_stamps, args.join is not None, args.document is not None))
@@ -650,7 +656,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.code_root.is_dir():
         print(f"code root not found: {args.code_root}", file=sys.stderr)
         return 2
-    code = vfm.CodeIndex.build(args.code_root, display_root=REPO_ROOT)
+    code = vfm.index_for(args.code_root, args.languages, display_root=REPO_ROOT)
     findings = validate(args.document, args.flows_root, args.code_root, index=code)
     visible = [f for f in findings if args.check is None or f.check == args.check]
     render_findings(args.document, visible, code.not_checked)
