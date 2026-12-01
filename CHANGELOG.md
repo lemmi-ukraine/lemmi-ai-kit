@@ -34,6 +34,38 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-01
 
+### SKILL-MODIFIED: The scaffold names a kept `AGENTS.md` or `CLAUDE.md` that lacks what the kit adds, and `kit-setup` offers it
+
+- **What:**
+  - `scaffold` now reads each `AGENTS.md` and `CLAUDE.md` it keeps because it differs from the
+    kit's template. An `AGENTS.md` with none of the kit's three anchors (the `### Project rules`
+    heading, the begin marker of a block kit-setup fills, a `TODO(project)` stub), a `CLAUDE.md`
+    that does not import it (no `@AGENTS.md` or `@./AGENTS.md` outside code and comments, as
+    Claude Code reads imports, and not a link to `AGENTS.md`), and either file when it is not
+    UTF-8 are listed in a block of their own, each with what it lacks, apart from the kept-seeds
+    line, whose `--reseed` hint would overwrite them. Nothing is written to them, and exit codes,
+    file actions and the report of a project with no such file are as before.
+  - `kit-setup` gains the step "Instruction files without the kit's sections". For such an
+    `AGENTS.md` it offers to append the kit's template below the existing content, read from the
+    installed plugin, showing the diff and the result's size against Codex's 32 KiB limit, and
+    appends only on a yes; Step 3 then fills the appended stubs. For a `CLAUDE.md` without the
+    import it offers the `@AGENTS.md` line, saying first when a section held by both files would
+    then load twice.
+  - The workspace-mode reference says to set the kit up before such a tool writes, and to keep the
+    tool's section out of a tracked location's parent files, whose 32 KiB the kit's rules, the
+    team map and the overview share.
+- **Why:** A tool that writes a section of its own into `AGENTS.md` and `CLAUDE.md`, run before
+  `kit-setup`, left files the scaffold kept and listed under `--reseed`, which would overwrite
+  them; `kit-setup` found no stub to fill, and at its default setting Claude Code does not read
+  `AGENTS.md` beside a `CLAUDE.md` that lacks the import. No adopter on record runs such a tool:
+  the change answers a risk the multi-service requirements record, not a measured failure.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`,
+  `tests/test_scaffold_foreign_seeds.py` (new), `plugins/core/skills/kit-setup/SKILL.md`,
+  `plugins/core/skills/kit-setup/references/workspace-mode.md`, `docs/adoption-guide.md`,
+  `CHANGELOG.md`
+- **Affected workflows:** `kit-setup` (first-time seed, and workspace mode at the parent); a
+  `scaffold` run on a project with an `AGENTS.md` of its own now lists that file in the new block
+
 ### SKILL-ADDED: Add requirements-review, a review of requirements others wrote, before design and test design
 - **What:** A new Core skill, `plugins/core/skills/requirements-review/`: SKILL.md (281 lines), six references (criteria, collection, probe, report-format, checker, gate), a standard-library checker script with 186 tests beside it, a vocabulary file and 11 evals. It reviews a ticket, an epic with its children, documentation-portal pages, a specification or a concept that others wrote. It records each source by reference and version and keeps no copy; applies named quality criteria, each through a procedure (a sweep, a table, two readings), with severity set by the consequence for the next activity; turns a criterion only a stakeholder can settle into a question to that role and never resolves a contradiction; launches one blinded scenario probe (spec-driven-dev's brief) before any finding is written and merges its gaps only after a freeze record; writes a report the checker parses; stops so the person decides every finding; and renders copy-ready text, which the person posts, only after the checker's gate exits 0. The skill posts nothing. Registered in the manifest, the README, the CLAUDE.md catalog and `docs/upstream-sync.toml` (kit-origin, with its pinned set); test-planner's Step 1 names its report and its open state, and test-planner's description excludes reviewing the requirements themselves; the critical-journeys template names it as a reader; the AGENTS.md template and this repository's AGENTS.md gain a pre-planning section and pipeline lines.
 - **Why:** The initiative's analysis found nothing in the kit that reviews requirements others wrote before test design: product-brief shapes the team's own idea, plan-critic reviews the kit's own documents, spec-driven-dev writes requirements. Built through the nine-phase creation workflow: a research brief of 39 sources; a structural review (1 Major, 17 Minor); a content review (THOROUGH: 3 Major, 19 Minor, 2 enrichments) and a cross-file coherence review (4 Major, 17 Minor); a re-review (0 Major, 14 Minor); one real run on a frozen consumer concept document (27 findings frozen before the probe's 25 gaps were read, 35 after the merge plus the person's own, 32 approved, the export held until the gate passed, nothing posted; 38 friction items, the cheap ones fixed and five deferred until a second run shows them).

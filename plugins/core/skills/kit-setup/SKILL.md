@@ -107,6 +107,40 @@ So recommend deleting the project copies and relying on the plugin — but say p
 installing the plugin does **not** on its own retire them, and that until they are deleted
 the older copy is what the bare name runs.
 
+### Instruction files without the kit's sections
+
+Another tool may have written `AGENTS.md` or `CLAUDE.md` before the kit did. The scaffold
+keeps such a file and lists it in a block of its own, with what it lacks, never under the
+`kept N project-owned seed file(s)` line: do not suggest `--reseed` for it, which would
+overwrite the other tool's file. Show each offer below with its diff, write only on a yes
+and nothing on a no, and keep the file's own line endings.
+
+- **`AGENTS.md` holds none of the kit's sections** (no `### Project rules` heading, no
+  `<!-- lemmi-ai-kit:begin` marker of a block Step 3 fills, no `TODO(project)` stub; workspace
+  mode's `team-map` and `workspace-overview` blocks are not the kit's sections). Offer to
+  append the kit's template below the existing content, read from the installed plugin,
+  `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md`, never typed from memory,
+  without its first line, the `# AGENTS.md` heading. Show the result's size in bytes against
+  32,768: Codex reads instruction files only up to `project_doc_max_bytes`, 32 KiB by default
+  ([references/workspace-mode.md](references/workspace-mode.md) quotes the page), so past it
+  Codex loses the end of the file; say so. Say too that a later `kit-setup refresh` changes
+  only the blocks the kit marks when it fills the stubs, never the appended rules or the
+  other tool's section, and that the appended `### Project rules` text says everything above
+  its heading came from the kit, which the other tool's section did not. After a yes, Step 3
+  fills the appended stubs as in a seeded file.
+- **`CLAUDE.md` does not import `AGENTS.md`** (no `@AGENTS.md` or `@./AGENTS.md` outside code
+  and comments; a `CLAUDE.md` that is a link to `AGENTS.md` counts as reading it), so Claude
+  Code, at its default setting, reads this `CLAUDE.md` and not `AGENTS.md`, the kit's rules
+  included. Offer `@AGENTS.md` as its second line, with no marker, as the kit's own `CLAUDE.md`
+  has it; at a workspace's tracked location, workspace mode's step 4 puts it in its
+  `workspace-import` block instead. First compare the two files: a section is a heading and
+  its lines up to the next heading of the same or a higher level, blank lines aside. When both
+  hold the same section, say that the import would load it twice, once from each file, that
+  without the import Claude Code does not read `AGENTS.md` at all, and that the user may
+  instead remove the section from one of the two files; then leave the choice to the user.
+- **Not readable as UTF-8:** say so, and that whether it holds the kit's sections or the
+  import is not known. Offer nothing for that file.
+
 ## Step 1 — Detect the project (read, never guess)
 
 The scaffolded AGENTS.md still has `TODO(project)` stubs. Establish each fact
@@ -188,7 +222,9 @@ later:
 ```
 
 In **AGENTS.md**, replace each `> TODO(project)` stub with a marked block,
-keeping all other content verbatim:
+keeping all other content verbatim. After Step 0's append
+([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
+the appended stubs are filled the same way, as in a seeded file:
 
 | Block id | Replaces | Content |
 |---|---|---|

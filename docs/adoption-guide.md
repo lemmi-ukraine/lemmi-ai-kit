@@ -459,18 +459,20 @@ Verify that on your own repository before letting anything write, with `--dry-ru
 PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold /path/to/your/project --dry-run
 ```
 
-Against a project that already has an `AGENTS.md`, that prints:
+Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
 [dry-run] written: 11  seeded: 6  overwritten: 0  unchanged: 0
 
-[dry-run] kept 1 project-owned seed file(s) (use --reseed to overwrite):
-  - AGENTS.md
+[dry-run] kept 1 instruction file(s) that lack the kit's sections or import, or could not be read; --reseed would overwrite them, so follow kit-setup's "Instruction files without the kit's sections" instead:
+  - AGENTS.md: holds none of the kit's sections (no "### Project rules" heading, no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)
 ```
 
-`overwritten: 0`, and your file named explicitly under "kept". Nothing was
-written — `--dry-run` only reports.
+`overwritten: 0`, and your file named explicitly as kept, with what it lacks of
+the kit's sections. Nothing was written — `--dry-run` only reports. A kept seed
+that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is listed
+under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
 > `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
@@ -490,11 +492,14 @@ helper. It is instructed to:
 
 1. Read what you already have — `README.md`, `CONTRIBUTING.md`, your existing
    `AGENTS.md` / `CLAUDE.md` / `.cursorrules` — and treat it as source material.
-2. Mine your existing conventions into the `project-rules` block rather than
+2. Where your `AGENTS.md` holds none of the kit's sections, offer to append the
+   kit's template below your content, showing the diff and the file's size
+   against Codex's 32 KiB limit first, and append only on your yes.
+3. Mine your existing conventions into the `project-rules` block rather than
    discarding them.
-3. Show you which blocks it would add or change **as a diff**, and apply only
+4. Show you which blocks it would add or change **as a diff**, and apply only
    what you approve.
-4. Fold in, never delete. Your content is not dropped to make room.
+5. Fold in, never delete. Your content is not dropped to make room.
 
 For an existing `CLAUDE.md`, it offers to insert the kit's skill index as a
 marked `skills-index` block rather than replacing your file.

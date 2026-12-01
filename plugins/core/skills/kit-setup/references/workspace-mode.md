@@ -191,6 +191,21 @@ reported as `row-without-folder`, never deleted. The cost: a value the indexer w
 like the team's on the next run, so a changed declaration, a version bump, is reported and not
 written; the team accepts it by clearing the cell.
 
+## Instruction files another tool wrote
+
+Some tools write a section of their own into `AGENTS.md` and `CLAUDE.md`, creating either file when it
+is missing. Set the kit up first. Where such a tool wrote the two files first, move both aside, run
+kit-setup, then let the other tool add its section again, to `AGENTS.md` only: the kit's `CLAUDE.md`
+imports `AGENTS.md`, and in Claude Code "imported files load together with the CLAUDE.md that imports
+them", so a section held by both files is read twice. In a tracked location, keep the other tool's
+section out of the parent's `AGENTS.md` and `CLAUDE.md`. Codex "stops adding files once the combined
+size reaches the limit defined by `project_doc_max_bytes` (32 KiB by default)", and the kit's rules
+already take most of it: the room left for the team map and the overview is 32,768 bytes less the size
+of the scaffolded `AGENTS.md`, and step 5 prints the file's size after every run. Both quotes come from
+the pages under [What the hosts load](#what-the-hosts-load), read on 2026-12-01. A file the scaffold
+keeps without the kit's sections is listed in its report, and SKILL.md's "Instruction files without the
+kit's sections" offers what it lacks.
+
 ## What the hosts load
 
 Quoted from each host's documentation as read on 2026-12-01. Hosts change, so read the page again

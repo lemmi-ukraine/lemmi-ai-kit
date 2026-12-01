@@ -774,6 +774,33 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     return 0
 
 
+# The scaffold report's block for a kept AGENTS.md or CLAUDE.md that lacks what kit-setup
+# works on (`scaffold.SeedDiagnosis`). ASCII only, like every line of this report. The
+# lines name what is missing and never who wrote the file: a hand-written file lands here
+# too, and the scaffold writes nothing to it.
+DIAGNOSED_SEEDS_HEADING = (
+    "kept {count} instruction file(s) that lack the kit's sections or import, or could "
+    "not be read; --reseed would overwrite them, so follow kit-setup's "
+    '"Instruction files without the kit\'s sections" instead:'
+)
+DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
+    "agents-md-no-kit-sections": (
+        'holds none of the kit\'s sections (no "### Project rules" heading, '
+        "no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)"
+    ),
+    "claude-md-no-agents-import": (
+        'does not import AGENTS.md (no "@AGENTS.md" import outside code), so Claude '
+        "Code, at its default setting, does not read AGENTS.md while it lacks the import"
+    ),
+    "agents-md-not-read": (
+        "could not be read as UTF-8, so whether it holds the kit's sections is not known"
+    ),
+    "claude-md-not-read": (
+        "could not be read as UTF-8, so whether it imports AGENTS.md is not known"
+    ),
+}
+
+
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
     """The hand-off template, the one managed file `--force` keeps instead of overwriting.
 
@@ -807,6 +834,30 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
         )
 
 
+def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
+    """The seeds kept because they differ from the kit's bytes, in up to two blocks.
+
+    The first block's `--reseed` hint overwrites the file: right for a seed the project
+    wrote, wrong for an AGENTS.md or CLAUDE.md another tool wrote. So a kept instruction
+    file that lacks what kit-setup works on (`scaffold.SeedDiagnosis`) is listed in a
+    block of its own after the first, with what it lacks, and the first block keeps its
+    wording for the rest. A block with nothing to list is not printed, so a project with
+    no diagnosed file gets the report it always got.
+    """
+    kept = report.kept_seeds()
+    if kept:
+        print(
+            f"\n{prefix}kept {len(kept)} project-owned seed file(s) (use --reseed to overwrite):"
+        )
+        for rel in kept:
+            print(f"  - {rel}")
+    diagnosed = report.diagnosed_seeds()
+    if diagnosed:
+        print(f"\n{prefix}{DIAGNOSED_SEEDS_HEADING.format(count=len(diagnosed))}")
+        for rel, diagnosis in diagnosed:
+            print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
+
+
 def _cmd_scaffold(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     if not target.is_dir():
@@ -836,13 +887,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         for rel in skipped_managed:
             print(f"  - {rel}")
     _print_hand_off_template_report(report, prefix)
-    skipped_seeds = report.by_action("skipped-seed")
-    if skipped_seeds:
-        print(
-            f"\n{prefix}kept {len(skipped_seeds)} project-owned seed file(s) (use --reseed to overwrite):"
-        )
-        for rel in skipped_seeds:
-            print(f"  - {rel}")
+    _print_kept_seeds_report(report, prefix)
     return 0
 
 
