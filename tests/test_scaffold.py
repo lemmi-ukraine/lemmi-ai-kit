@@ -20,6 +20,10 @@ def test_scaffold_places_project_owned_files_only(
 
     assert (tmp_path / ".ai/learnings.md").is_file()
     assert (tmp_path / ".ai/templates/requirements.md").is_file()
+    overview = tmp_path / ".ai/templates/overview.md"
+    assert overview.is_file(), "the scaffold wrote no overview template"
+    kit = (assets_root() / "ai" / "templates" / "overview.md").read_bytes()
+    assert overview.read_bytes() == kit
     assert (tmp_path / "AGENTS.md").is_file()
     assert (tmp_path / "CLAUDE.md").is_file()
     # skills come from the plugin, never from the scaffold
@@ -376,3 +380,36 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     assert reseeded.by_action("seeded") == [relative]
     assert register.read_bytes() == seeded
+
+
+# --- a template that shipped after a project was set up -----------------------------------
+#
+# A project scaffolded by an earlier kit lacks a template that shipped later, such as the
+# overview template. A managed file that is missing is written without a flag, so running the
+# scaffold again gives the project that file, and a managed file the project edited is still
+# kept until `--force`.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_OVERVIEW = ".ai/templates/overview.md"
+_TASKS = ".ai/templates/tasks.md"
+
+
+def test_a_second_run_writes_a_missing_overview_template_and_keeps_an_edited_tasks_template(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    fresh = _snapshot(tmp_path)
+    assert _OVERVIEW in fresh, "the first run wrote no overview template to remove"
+    (tmp_path / _OVERVIEW).unlink()
+    edited = fresh[_TASKS] + b"a line this project added\n"
+    (tmp_path / _TASKS).write_bytes(edited)
+
+    report = scaffold.scaffold(tmp_path, manifest)
+
+    assert report.by_action("written") == [_OVERVIEW]
+    assert report.by_action("skipped-exists") == [_TASKS]
+    kit = (assets_root() / "ai" / "templates" / "overview.md").read_bytes()
+    assert (tmp_path / _OVERVIEW).read_bytes() == kit
+    assert (tmp_path / _TASKS).read_bytes() == edited
+    # Nothing else moved: the tree is the fresh one with the project's edit in it.
+    assert _snapshot(tmp_path) == {**fresh, _TASKS: edited}

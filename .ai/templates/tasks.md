@@ -90,8 +90,4 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 
 ## Deviations Log
 
-<!-- Track any changes from the original design during implementation. -->
-
-| Task | Deviation | Rationale |
-|------|-----------|-----------|
-| — | — | — |
+Changes found after approval are logged in [overview.md](overview.md#changes-after-approval), each with its kind.
