@@ -215,7 +215,7 @@ After code review is complete, check whether any project documentation needs upd
 
 #### 7a. Identify Modified Files
 
-List all files that were created, modified, or deleted during this task.
+List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped ([Step 7 checklist](references/review-checklist.md#step-7-documentation-impact)).
 
 #### 7b. Consult the Documentation Impact Matrix
 
@@ -426,7 +426,7 @@ Safe to close: {yes | no - <what is still running or not committed>}
   requirements" clause against the written tests **by name**, and when a requirement is met by
   construction rather than by assertion, record it explicitly as structural coverage or the next
   reader counts it as tested. Apply this to your OWN prose too: before writing "covered by X" in a
-  Deviations Log or Status line, grep for the test symbol that actually calls the code — a correct
+  spec's change log (the overview's Changes after approval) or Status line, grep for the test symbol that actually calls the code — a correct
   trace of current behavior is not evidence a regression test exists. **For a multi-part change with
   a pre-edit backup, the backup→live diff is the scope-complete instrument, not the task's status
   line**: a prompt fix shipped "✅ DEPLOYED" with review and upload both green while an
