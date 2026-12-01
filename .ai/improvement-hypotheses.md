@@ -17,6 +17,14 @@
 
 ## 2026-12-01
 
+### [SKILL-ADDED] The blind baseline finds coverage gaps a case-by-case read misses, and the person keeps most findings
+- **Category:** Quality
+- **Hypothesis:** By deriving test conditions from the requirements before any case is opened and matching the cases to them, we expect coverage findings to make up at least a quarter of the findings the person approves, and the person to approve at least two thirds of all findings, in real reviews.
+- **Signal:** The checker's `criteria:` line (approved and declined per criterion), which each review quotes at its Step 9, from the next five real reviews, added here as dated validation notes: confirm when coverage approvals are at least a quarter of all approvals and at least two thirds of findings are approved; refute when coverage approvals are under a tenth of all approvals or fewer than half the findings are approved. The number of findings is never the outcome; only the share the person keeps is.
+- **Risk:** The baseline run's decisions were made by the building session playing the person (26 of 33 approved, 16 of 22 coverage findings); in that run the leak check reported three coincidental sequences and the coverage read "not measured", so the baseline's independence is itself unmeasured.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Add test-case-review, a review of test cases others wrote, against the requirements they were designed from
+
 ### [SKILL-ADDED] Most findings of requirements-review are kept by the person, and no criterion is mostly declined
 - **Category:** Quality
 - **Hypothesis:** By applying named criteria each through a procedure, setting severity by the consequence for the next activity and making the person decide every finding, we expect the person to approve at least two thirds of the findings in the next five real requirements reviews, with no criterion declined more often than approved across them, against 32 approved of 36 decided (declined: testability 2, consistency 1, completeness 1) in the skill's one real run on 2026-12-01, because the criteria and their procedures are the ones the research found people act on and a decline costs one word.
