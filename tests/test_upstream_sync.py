@@ -102,6 +102,7 @@ def test_the_kit_origin_set_is_the_measured_one() -> None:
         "agent-delegate",
         "kit-setup",
         "orchestrate",
+        "requirements-review",
         "scout-review",
         "test-planner",
     }

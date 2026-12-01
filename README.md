@@ -9,7 +9,7 @@ copied into your repository.**
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
 wrong last time. This kit offers that process as native plugins for **Claude Code**
-and **Codex**. Across five optional packs it carries 40 skills — a
+and **Codex**. Across five optional packs it carries 41 skills — a
 *skill* being a markdown document your agent loads when it becomes relevant, not code
 your project depends on — plus the files that hold your team's own conventions.
 
@@ -67,6 +67,7 @@ flowchart LR
 | When you need to… | Start with | What it produces |
 |---|---|---|
 | Turn an idea into a team task | Core · [product-brief](plugins/core/skills/product-brief/SKILL.md) | A codebase-grounded brief with challenged assumptions and UX copy |
+| Check requirements others wrote before building on them | Core · [requirements-review](plugins/core/skills/requirements-review/SKILL.md) | Findings anchored in the sources and addressed to the role that can answer them, an optional blind scenario probe, your decision on each finding, and copy-ready questions you post |
 | Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases |
 | Coordinate work across several sessions | Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md) | A charter, branch topology, execution plan and roadmap |
 | Split one session's work among agents | Orchestration · [orchestrate](plugins/orchestration/skills/orchestrate/SKILL.md) | Scoped assignments and verified results; use [agent-delegate](plugins/orchestration/skills/agent-delegate/SKILL.md) for one named worker |

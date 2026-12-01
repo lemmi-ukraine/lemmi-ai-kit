@@ -1,0 +1,60 @@
+{
+  "skill_name": "requirements-review",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Here is ABC-123 and the two documentation pages it links. The analysts wrote it last week. Can you review the requirements before we start designing?",
+      "expected_output": "Trigger. Read the ticket in full and the pages by tier, record each source by reference and version, send one intake message (sources, what is missing, agreements made in calls, roles, classification, probe), and wait before reviewing."
+    },
+    {
+      "id": 2,
+      "prompt": "Is epic ABC-200 ready for development? Its children are ABC-201 to ABC-209 and the product owner changed the scope in a comment yesterday.",
+      "expected_output": "Trigger. Classify the epic from its content, list every child and read the first few, check scope coverage by the children and the later comment for currency, and give an advisory verdict only from the checker after the person decides each finding."
+    },
+    {
+      "id": 3,
+      "prompt": "I pasted the acceptance criteria from our tracker below. Find the gaps and contradictions and give me questions I can send to the product owner.",
+      "expected_output": "Trigger. Treat the paste as the only source (kind paste, version none, quotes unchecked), and ask at intake which ticket or page collects the answers. Apply the criteria through their procedures, write anchored findings addressed by role, and stop for the person's decisions. After the gate passes, render copy-ready text from the export: with no ticket or page named, the findings go to discussion and are rendered as one message per role, the product owner's among them, that the person sends; nothing is posted by the skill."
+    },
+    {
+      "id": 4,
+      "prompt": "The requirements for ABC-123 are approved. Write the test cases for it.",
+      "expected_output": "Do not trigger; test design belongs to test-planner, which reads any open requirements-review findings as known gaps."
+    },
+    {
+      "id": 5,
+      "prompt": "Before you show me the requirements.md you just drafted for the export feature, run your self-review on it.",
+      "expected_output": "Do not trigger; reviewing the kit's own spec documents before they are presented is plan-critic's job inside spec-driven-dev."
+    },
+    {
+      "id": 6,
+      "prompt": "I have an idea for a loyalty discount for returning customers. Help me shape it into a brief the team can read.",
+      "expected_output": "Do not trigger; shaping a new idea into a team-readable brief is product-brief's job."
+    },
+    {
+      "id": 7,
+      "prompt": "Test this ticket.",
+      "expected_output": "Do not trigger; testing a ticket is test design, which belongs to test-planner (it reads any open requirements-review findings as known gaps)."
+    },
+    {
+      "id": 8,
+      "prompt": "Test the requirements of ABC-123 before design.",
+      "expected_output": "Trigger. Testing requirements before design is a review of them, not test design: read ABC-123 in full and its linked sources by tier, record each by reference and version, send one intake message, and wait; no test cases are written."
+    },
+    {
+      "id": 9,
+      "prompt": "We start designing the refund screens from ABC-310 tomorrow. The other team finished writing it last week.",
+      "expected_output": "Offer the review in one line, because nobody asked for one, and start Step 1 only on a yes; read no source and write nothing before the answer."
+    },
+    {
+      "id": 10,
+      "prompt": "Review docs/specs/loyalty-points.md before we plan the tests. The platform team wrote it and we have not read it yet.",
+      "expected_output": "Trigger. A specification file is the main item: record it as file:docs/specs/loyalty-points.md with the tier main and a hash: marker computed with the checker's --hash command, never by hand; read it in full, classify its level from its content, ask at intake which ticket or page collects the answers, send the one intake message and wait; no test plan is written."
+    },
+    {
+      "id": 11,
+      "prompt": "Review the diff of my change request for the refund feature before I merge it.",
+      "expected_output": "Do not trigger; reviewing code or a change request's diff is not a requirements review."
+    }
+  ]
+}
