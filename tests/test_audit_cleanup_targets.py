@@ -11,8 +11,13 @@ The evidence gate also handed the symbol to `git grep` as a pattern and ignored 
 failures, so a dotted symbol matched a different word, while a bracketed one, or one that
 begins with dashes, made git fail and read as ABSENT.
 
-Each assertion fails on the script it replaced. The last tests fire the text scan at planted
-text before its silence on the real skill files is trusted.
+The kinds gate named four of the eight files the spec pipeline writes into a spec folder, so a
+folder that held its overview, its test plan, its test cases or a ticket checklist failed the
+gate until a manifest declared them. The second kinds test is the control: it passes on the old
+script as well, because what it shows is that the gate still refuses a file no rule names.
+
+Each assertion but that control fails on the script it replaced. The last tests fire the text
+scan at planted text before its silence on the real skill files is trusted.
 """
 
 import re
@@ -454,6 +459,86 @@ def test_a_git_grep_that_fails_exits_two_instead_of_reading_as_absent(
     assert result.returncode == 2, out
     assert "git grep failed" in out, out
     assert "ABSENT" not in out and "IMPLEMENTED" not in out, out
+
+
+# --- kinds: the files the spec pipeline writes are slice specs --------------------------------
+
+_SLICE_SPEC = "slice-spec"
+_SPEC_FILE_NAMES = (
+    "requirements.md",
+    "design.md",
+    "tasks.md",
+    "spec.md",
+    "overview.md",
+    "test-plan.md",
+    "test-cases.md",
+    "checklist.md",
+)
+_KIND_ROW = re.compile(r"^ {2}(?P<kind>[a-z][a-z-]*) +\d+ {3}ends when: ")
+_FILE_ROW = re.compile(r"^ {8}(?P<path>\S.*)$")
+
+
+def _kind_members(stdout: str) -> dict[str, list[str]]:
+    """The files a `kinds --list` run prints under each kind row.
+
+    A file row belongs to the kind row above it and any other line ends the block, so the
+    rows a failed run prints under its FAIL line are never read as members of the last kind.
+    """
+    members: dict[str, list[str]] = {}
+    rows: list[str] | None = None
+    for line in stdout.splitlines():
+        kind_row = _KIND_ROW.match(line)
+        file_row = _FILE_ROW.match(line)
+        if kind_row is not None:
+            rows = members.setdefault(kind_row.group("kind"), [])
+        elif rows is not None and file_row is not None:
+            rows.append(file_row.group("path"))
+        else:
+            rows = None
+    return members
+
+
+def _unclassified(stdout: str) -> list[str]:
+    """The files a failed `kinds` run names under its FAIL line, and none without that line."""
+    _, _, after_fail = stdout.partition("\nFAIL  ")
+    rows = (_FILE_ROW.match(line) for line in after_fail.splitlines())
+    return [row.group("path") for row in rows if row is not None]
+
+
+def test_kinds_counts_every_file_the_spec_pipeline_writes_as_a_slice_spec(
+    consumer: Consumer,
+) -> None:
+    repo = consumer.repo
+    for name in _SPEC_FILE_NAMES:
+        _write(repo, f".specs/shipped-work/{name}", f"{name} of the shipped work\n")
+
+    result = _audit(consumer, "kinds", "--root", ".specs/shipped-work", "--list")
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    listed = _kind_members(result.stdout)
+    assert sorted(listed.get(_SLICE_SPEC, [])) == sorted(_SPEC_FILE_NAMES), out
+    assert sum(map(len, listed.values())) == len(_SPEC_FILE_NAMES), (
+        f"a file is listed under a second kind, or twice:\n{out}"
+    )
+
+
+def test_kinds_still_fails_on_a_markdown_file_no_rule_names(
+    consumer: Consumer,
+) -> None:
+    """The control for the test above: it passes before and after the four added names."""
+    repo = consumer.repo
+    # It shares a word with a named file, so a rule widened to a glob would claim it.
+    unnamed = "overview-notes.md"
+    _write(repo, ".specs/second/spec.md", "a file the rules name\n")
+    _write(repo, f".specs/second/{unnamed}", "a file no rule names\n")
+
+    result = _audit(consumer, "kinds", "--root", ".specs/second", "--list")
+
+    out = _both(result)
+    assert result.returncode == 1, out
+    assert _unclassified(result.stdout) == [f".specs/second/{unnamed}"], out
+    assert _kind_members(result.stdout).get(_SLICE_SPEC) == ["spec.md"], out
 
 
 # --- the skill's own text ----------------------------------------------------------------

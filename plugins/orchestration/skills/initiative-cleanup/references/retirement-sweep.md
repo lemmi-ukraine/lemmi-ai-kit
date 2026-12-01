@@ -1,4 +1,10 @@
-# Retirement sweep — the ids a retired file defined
+# Retirement sweep — what a retired file would take with it
+
+A retired file takes more than its text with it. This sweep keeps four things: the meaning of the
+ids the file defined and, for a shipped spec, the project's own say on whether it is deleted at
+all, its decisions and changes, and a diagram that exists nowhere else.
+
+## The ids a retired file defined
 
 Step 4b repoints every reference to a retired file by its path or basename. A path grep cannot see
 an id: text relocated out of the file can still say "see REQ-12" or "per DEC-3" after the file that
@@ -24,3 +30,51 @@ forward plan) and before the file is removed.
    the id required, decided or measured, or is replaced by the thing it named. A bare id is a
    pointer to a hole: the retired file was the only place that could resolve it. Re-run the
    destination grep; a hit still bare is not done.
+
+## Shipped specs: the recorded choice
+
+A project may record what happens to a spec once its work has shipped. The record is one line of
+its AGENTS.md, below the `### Project rules` heading, that reads `Shipped specs: <label>`; a list
+marker before it is allowed. Read it before Step 4's table dispositions a shipped spec: deleting is
+only the default, and this line is where a project says otherwise. From the repository root:
+
+```bash
+grep -nE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*Shipped specs:' AGENTS.md
+```
+
+| The command prints | What cleanup does with a shipped spec |
+| --- | --- |
+| nothing, and exits 1 | deletes it once Steps 4a and 4b pass: no line means the default |
+| one line, `Shipped specs: delete` | deletes it once Steps 4a and 4b pass |
+| one line, `Shipped specs: commit with the code` | keeps it |
+| one line, `Shipped specs: keep untracked` | keeps it |
+| one line, `Shipped specs: separate specs repository` | deletes nothing and reports the spec; the next line names the repository |
+| one line with any other text after `Shipped specs:`, or two or more lines | asks the operator and deletes nothing |
+
+A label counts only when it is the whole text after the colon, written exactly as above; a reason,
+or the specs repository's name, goes on the next line. Exit 2 means grep could not read the file:
+that is no answer, never "no line".
+
+The pattern is strict so that a sentence that only mentions the line, such as an instruction on
+how to record a choice, is not taken for a record. So look once at what it could have missed, with
+`grep -n -i 'shipped specs' AGENTS.md`: a line meant as the record but written another way (in
+bold, in lower case) is unclear, so ask and delete nothing.
+
+The plan and the report quote the line that decided, or say that none is recorded.
+
+## Before a shipped spec is deleted
+
+Two things in a spec can exist nowhere else. Carry both out before the file goes, whether the line
+says `delete` or there is no line.
+
+- **Its decisions and changes.** Under the `delete` choice the spec leaves the tree when its work
+  ships: its record stays in git history if it was ever committed, and nowhere if it was kept
+  untracked, unless its decisions and changes were first copied into the PR description. So copy
+  the D rows (Key decisions) and the CH rows (Changes after approval) of its `overview.md` into
+  the description of the cleanup's PR, or into its commit body when there is no PR, and say in the
+  report where they went. A spec written before the overview existed has no such rows.
+- **A diagram that exists only in the spec**: a `mermaid` block in one of its documents, or a file
+  in its `diagrams/` folder, that no project doc holds. Move it, brought up to what was built, to
+  the project doc it explains (the spec's Documentation Impact table names that doc, when the spec
+  has one), or drop it on purpose. The report names each such diagram and which of the two
+  happened: one is never deleted silently.

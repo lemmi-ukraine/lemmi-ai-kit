@@ -143,6 +143,10 @@ DEFAULT_KIND_RULES: tuple[tuple[str, str], ...] = (
     (KIND_SLICE_SPEC, "design.md"),
     (KIND_SLICE_SPEC, "tasks.md"),
     (KIND_SLICE_SPEC, "spec.md"),
+    (KIND_SLICE_SPEC, "overview.md"),
+    (KIND_SLICE_SPEC, "test-plan.md"),
+    (KIND_SLICE_SPEC, "test-cases.md"),
+    (KIND_SLICE_SPEC, "checklist.md"),
     # Session scaffolding: describes no code, so step 4a can never reach it.
     (KIND_SCAFFOLDING, "briefs/*.md"),
     (KIND_SCAFFOLDING, "*dispatch*.md"),
