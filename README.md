@@ -105,8 +105,11 @@ Additional claim verification is opt-in; source ownership alone does not prove
 correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
 
 **Flow mapping:** documents and project overrides stay in your repository; validators
-stay in the plugin. Automated symbol and comment checks currently support Python.
-A structural pass does not prove runtime claims. Optional comment cleanup and
+stay in the plugin. Python gets symbol and comment-token checks. C#, Go and TypeScript
+get symbol checks, read by parsers that uv fetches on the first run
+([details](plugins/core/README.md#flow-mapping)). A symbol that depends on code no
+parser reads, another language included, is reported NOT CHECKED with exit 2, never
+passed. A structural pass does not prove runtime claims. Optional comment cleanup and
 parallel work require Orchestration.
 
 ### Improve the process and create skills

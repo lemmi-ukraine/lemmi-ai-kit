@@ -4,9 +4,10 @@ description: >
   Map a subsystem's runtime behavior into scenario-based flow documentation,
   with callers, invariants, cross-flow links, evidence and a risk register.
   Use for "map this flow", "document this subsystem for agents", revising
-  docs/flows, or diagnosing flow-validator findings. Bundles Python symbol
-  validation, projection generation and cross-flow checks. Not for PR review
-  or incident log analysis.
+  docs/flows, or diagnosing flow-validator findings, including NOT CHECKED.
+  Bundles symbol validation for Python, C#, Go and TypeScript, projection
+  generation, cross-flow checks and a hop form for flows that cross
+  repositories. Not for PR review or incident log analysis.
 metadata:
   type: task
 ---
@@ -34,8 +35,9 @@ stdlib tools. Take task arguments from the request on hosts without `$ARGUMENTS`
 
 Set `FLOW_SKILL` below to that resolved skill directory and `PROJECT` to the
 absolute target root. Select `CODE` as the project-relative directory containing
-Python source (for example `src`, `backend`, or `.`). These are command examples,
-not an instruction to use POSIX assignment syntax in PowerShell.
+the Python, C#, Go or TypeScript source the document cites (for example `src`,
+`backend`, or `.`). These are command examples, not an instruction to use POSIX
+assignment syntax in PowerShell.
 
 ```sh
 uv run --no-project python -B "$FLOW_SKILL/scripts/validate_flow_map.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md
@@ -50,10 +52,27 @@ from a nested directory. Code paths default to the project root, and flow paths
 to `docs/flows`. `--code-root`, `--flows-root` and `--root` customize these without
 copying a skill. A missing input is an unmet prerequisite, never a clean check.
 
-**Scope of automation:** symbol indexing and comment token checks support Python.
-The documentation method applies elsewhere, but do not claim automated symbol
-coverage for another language. The AST index cannot establish dynamic dispatch,
-instance attributes, runtime configuration or whether a cited test proves a claim.
+**Scope of automation:** the code index reads Python, C#, Go and TypeScript, each
+through its own parser, and the validators and the projection generator ask it. Code
+it cannot read (a language with no parser, a parser that did not load, a file its
+parser rejects) is never skipped silently. A check that depends on it prints
+`NOT CHECKED <subject> (<what was unread>)` in place of its finding and the run
+exits 2, which is neither a pass nor a missing symbol; unread code that no finding
+depends on is named in a `note: not checked` line and the exit code stays. State
+what stayed unread in the document's evidence limits. The comment token check reads
+Python only: a file of another language is NOT CHECKED, exit 2. The documentation
+method applies to every language, but claim automated symbol coverage only for the
+four above. The code index cannot establish dynamic dispatch, instance attributes,
+runtime configuration or whether a cited test proves a claim.
+
+The first check over C#, Go or TypeScript code needs the network: uv fetches four
+pinned packages from PyPI, and a CPython 3.11 to 3.14 when none is installed, about
+9 MB in uv's cache; later runs reuse the cache, offline too. A Python-only repository
+fetches nothing. `--languages python` makes the flow validator read Python only, as it
+did before the other parsers, and look for no other language. A NOT CHECKED reason
+that cites uv holds the first line uv printed, which names the package and not always
+the cause. For uv's whole message run `scripts/ts_symbols.py` by hand with
+`uv run --locked --no-build --script`; it takes `--root` and `--languages`.
 
 ## A. Establish the boundary
 
@@ -78,6 +97,21 @@ specific claim supported by available evidence. FAIL needs a concrete consequenc
 UNKNOWN names the missing evidence and how to obtain it. Expand each UNKNOWN path
 with precondition, per-step behavior, outcome and unresolved question.
 
+Cite each symbol as a dotted spelling its language's parser emits, never as a bare
+name:
+
+| Language | Citation forms |
+|---|---|
+| Python | `module.name`, `Class.member`, `module.Class.member`; `module` is the file name without `.py` |
+| C# | `Type.Member`, `Namespace.Type`, `Namespace.Type.Member`, `Outer.Inner`; write the namespace in full |
+| Go | `pkg.Func`, `pkg.Type`, `Type.Method`, `pkg.Type.Method`; `pkg` is the `package` name, not an import path |
+| TypeScript | `module.name`, `Class.member`, `module.Class.member`; `module` is the file name without its last extension |
+
+Type arguments (`Repo<T>.Save`), an overload signature or parameter list
+(`add(a: number)`) and Go's receiver form `(*T).M` are not citation forms: cite the
+declared name, as `Repo.Save`, `Cart.add` and `T.M`. Each parser leaves some
+declarations out; the pitfalls reference named below lists them.
+
 Read both ends of every call edge and every cited test assertion. Record real
 read status per file. Never generate "read in full" from a list of filenames.
 Map runtime profiles from their actual configuration sources, not assumptions
@@ -93,6 +127,26 @@ makes it block.
 Read [evidence and closing rules](references/evidence-and-close.md) for citation
 durability, cross-flow ownership, completeness sweeps and safe document retirement.
 Before closing an edit, read [register and validator pitfalls](references/register-and-validator-pitfalls.md).
+
+## Cross-repository hops
+
+The validator has one project root, so a scenario that leaves this repository never
+cites the other repository's symbol. Write the hop as
+`contract: <id> <version> -> <service>`, for example `contract: C1 v2 -> billing`,
+with the id and version from the spec's contract table.
+
+- **Where:** the last step of a scenario path, an expansion step, a call-graph caller
+  or callee, a Symbol index `called by` cell and a legend row's symbol (its file cell
+  is `—`). Nothing in a hop is resolved.
+- **Diagram:** label the message with the id and version only (`C1 v2`). A
+  capital-led dotted label such as `C1.v2` or a PascalCase word reads as a code
+  symbol and draws a diagram finding.
+- **Both sides:** map each repository in its own flow document with the same hop
+  text, whatever language each is in, and validate each with `--project-root` set to
+  that repository alone.
+- **The id:** `spec-check`, given this document with `--flows`, reports a `contract:`
+  id that no row of the spec's contract table defines; `references/multi-service.md`
+  in the `spec-driven-dev` skill says how to run it.
 
 ## C. Generate projections
 
@@ -158,9 +212,10 @@ Run the token check from the project root (paths are root-relative):
 uv run --no-project python -B "$FLOW_SKILL/scripts/verify_no_code_change.py" HEAD src/example.py
 ```
 
-Missing-at-ref, parse errors and executable-token differences fail the check.
-It is a token comparison, not proof of complete runtime equivalence; docstrings
-can be runtime metadata. Run project checks appropriate to any edited source.
+Missing-at-ref, parse errors and executable-token differences fail the check, and a
+file that is not Python is NOT CHECKED with exit 2. It is a token comparison, not
+proof of complete runtime equivalence; docstrings can be runtime metadata. Run
+project checks appropriate to any edited source.
 
 Before trimming old documentation, map every claim, identifier and number to a
 surviving destination or an evidenced retirement. Resolve missing string matches

@@ -29,7 +29,7 @@ The validator checks required table shapes, selected symbol/file references,
 scenario joins and documented cross-flow reciprocity. It cannot prove a source
 was read, a test's assertion supports the prose, every owned file has a Coverage
 row, the described call is reachable at runtime, or a sibling's verdict is true.
-The Python AST index does not resolve every dynamic reference. A register symbol
+The code index does not resolve every dynamic reference. A register symbol
 note is informational; inspect the actual code before deciding it is wrong.
 Schema conformance is a prerequisite to review, not its substitute.
 
