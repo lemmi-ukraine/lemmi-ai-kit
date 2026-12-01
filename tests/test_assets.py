@@ -5,6 +5,7 @@ assets must work in a brand-new project on any machine.
 """
 
 import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from lemmi_ai_kit.manifest import (
@@ -130,14 +131,26 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
 }
 
 
-def _asset_text_files() -> list[Path]:
+# The text files the skill-tree scan reads, by suffix. `.lock` is here because a skill ships a
+# lock file beside a script it runs through uv, and a lock is text a person could paste into.
+_SCANNED_SUFFIXES = frozenset(
+    {".md", ".py", ".toml", ".txt", ".json", ".yaml", ".yml", ".lock"}
+)
+
+
+def _asset_text_files(roots: Iterable[Path] | None = None) -> list[Path]:
+    """Every scanned file under `roots`, by default the assets and each pack's skills."""
+    scanned = (
+        (assets_root(), *(skills_root(pack) for pack in PACKS))
+        if roots is None
+        else tuple(roots)
+    )
     return sorted(
         p
-        for root in (assets_root(), *(skills_root(pack) for pack in PACKS))
+        for root in scanned
         if root.is_dir()
         for p in root.rglob("*")
-        if p.is_file()
-        and p.suffix in {".md", ".py", ".toml", ".txt", ".json", ".yaml", ".yml"}
+        if p.is_file() and p.suffix in _SCANNED_SUFFIXES
     )
 
 
@@ -152,10 +165,13 @@ def _asset_relative(path: Path) -> str:
     return path.as_posix()
 
 
-def test_assets_have_no_contamination() -> None:
+def _contamination(
+    paths: Iterable[Path], relative: Callable[[Path], str] = _asset_relative
+) -> list[str]:
+    """`<file>:<line>: <why> (<match>)` for each forbidden match in `paths`."""
     violations: list[str] = []
-    for path in _asset_text_files():
-        rel = _asset_relative(path)
+    for path in paths:
+        rel = relative(path)
         text = path.read_text(encoding="utf-8")
         allowed = _ALLOWLIST.get(rel, ())
         for pattern, why in (*_FORBIDDEN, *_ASSET_ONLY_FORBIDDEN):
@@ -164,7 +180,36 @@ def test_assets_have_no_contamination() -> None:
             for match in pattern.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
                 violations.append(f"{rel}:{line}: {why} ({match.group(0)!r})")
+    return violations
+
+
+def test_assets_have_no_contamination() -> None:
+    violations = _contamination(_asset_text_files())
     assert not violations, "contaminated assets:\n" + "\n".join(violations)
+
+
+def test_the_skill_tree_scan_reads_a_lock_file(tmp_path: Path) -> None:
+    """multi-service-specs#TC-616: a planted `.lock` in a skill tree is reported at its line,
+    and the lock the flow-mapping skill ships is in the real scan's file list."""
+    tree = tmp_path / "skills"
+    plant = tree / "demo" / "scripts" / "sample.py.lock"
+    plant.parent.mkdir(parents=True)
+    plant.write_text(
+        "version = 1\nnote = " + '"' + "PYTHONIO" + "ENCODING" + '"\n', encoding="utf-8"
+    )
+    files = _asset_text_files([tree])
+    assert files == [plant]
+    violations = _contamination(
+        files, lambda path: path.relative_to(tmp_path).as_posix()
+    )
+    assert violations == [
+        "skills/demo/scripts/sample.py.lock:2: machine-specific console workaround "
+        f"({'PYTHONIO' + 'ENCODING'!r})"
+    ]
+    entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
+    shipped = skill_dir(entry) / "scripts" / "ts_symbols.py.lock"
+    assert shipped.is_file()
+    assert shipped in _asset_text_files()
 
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)

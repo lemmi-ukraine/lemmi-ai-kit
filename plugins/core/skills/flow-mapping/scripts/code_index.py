@@ -4,12 +4,18 @@ The checks ask it three questions only: which files declare a dotted name (`file
 name resolve (`resolves`) and is it callable (`is_callable`). Every language is read by a parser
 behind those three questions, so no check learns a language: `PARSERS` is a tuple, and a parser
 added to it is used by every check unchanged. Python is read with the standard library's `ast`,
-which needs nothing fetched and always loads.
+which needs nothing fetched and always loads. C#, Go and TypeScript are read by the helper script
+beside this one, `ts_symbols.py`, which uv runs once per index with pinned tree-sitter grammars
+from its lock file; the first run needs the network to fetch them, later runs reuse uv's cache.
 
 What the index could not read is recorded in `not_checked`, never skipped silently: a language
 whose files exist under the code root and that no parser reads, a parser that did not load, and
 a file its parser rejected. A check that asked about a name and was answered no can then tell a
-name that is missing from one that may be declared in code nobody read.
+name that is missing from one that may be declared in code nobody read. The helper is guarded
+here, so every script that builds an index passes through the same guards: no `uv` on the PATH,
+no lock file beside the helper (uv would install the pins with no digest checked), a run past
+HELPER_TIMEOUT, and any outcome but exit 0 with one JSON document of the helper's form each make
+every language the run was asked for not checked, with the reason.
 
 A language counts only when files of it exist under the code root: a build file that declares a
 language with no file of it starts nothing and prints nothing, so a repository whose source
@@ -23,12 +29,16 @@ Standard library only.
 from __future__ import annotations
 
 import ast
+import contextlib
 import fnmatch
 import json
 import os
 import re
+import shutil
+import signal
+import subprocess
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Protocol, cast
 
@@ -95,9 +105,53 @@ LANGUAGE_NAMES = {
 }
 # Folders no language's discovery enters, besides every dot-folder.
 SKIPPED_FOLDERS = frozenset({"node_modules", "__pycache__"})
+# The folders and file-name endings one language's discovery also skips: build output, generated
+# code, vendored code and declaration-only files. Endings compare in lower case. The helper keeps
+# a copy for the three languages it reads, which the tests hold equal to this one.
+LANGUAGE_SKIPS: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
+    CSHARP: (frozenset({"bin", "obj"}), (".g.cs", ".designer.cs")),
+    GO: (frozenset({"vendor"}), ()),
+    TYPESCRIPT: (frozenset({"build", "dist"}), (".d.ts",)),
+    JAVASCRIPT: (frozenset({"build", "dist"}), ()),
+}
+NO_SKIPS: tuple[frozenset[str], tuple[str, ...]] = (frozenset(), ())
 
 NO_PARSER = "no parser"
 FILE_REJECTED = "file rejected"
+
+# The helper that reads C#, Go and TypeScript, its lock, and how it is run and judged.
+HELPER = Path(__file__).resolve().with_name("ts_symbols.py")
+HELPER_LOCK = HELPER.with_name(f"{HELPER.name}.lock")
+# Seconds a helper run may take before it is killed: a first run fetches the parsers.
+HELPER_TIMEOUT = 120
+# Seconds to wait for a killed helper's output to close.
+KILL_WAIT = 10
+UV_NOT_FOUND = "uv not found"
+LOCK_MISSING = "lock file missing"
+TIMED_OUT = "helper timed out"
+DID_NOT_LOAD = "parser did not load"
+NOT_STARTED = "the helper was not started for this code root"
+# The kinds a declaration may have, and the ones a caller can call.
+KINDS = frozenset(
+    {
+        "class",
+        "struct",
+        "interface",
+        "enum",
+        "record",
+        "type",
+        "function",
+        "method",
+        "property",
+        "field",
+        "const",
+    }
+)
+CALLABLE_KINDS = frozenset({"class", "struct", "record", "function", "method"})
+HELPER_KEYS = frozenset({"languages", "files", "rejected"})
+HELPER_FILE_KEYS = frozenset({"path", "language", "declarations"})
+HELPER_REJECTED_KEYS = frozenset({"path", "language"})
+HELPER_DECLARATION_KEYS = frozenset({"names", "kind", "line"})
 
 # A printed value holding one of these prints as UNPRINTABLE: a file name can hold a line break,
 # and printed raw it would end the line it is in and forge the next one.
@@ -244,29 +298,277 @@ class PythonParser:
         return found
 
 
-PARSERS: tuple[LanguageParser, ...] = (PythonParser(),)
+class HelperDeclaration(NamedTuple):
+    """One declaration the helper printed: its dotted spellings, its kind and its line."""
+
+    names: tuple[str, ...]
+    kind: str
+    line: int
+
+
+# The declarations the helper read, by the file's POSIX path relative to the code root.
+HelperFiles = dict[str, tuple[HelperDeclaration, ...]]
+
+
+class HelperRun:
+    """The one helper run a build makes, over its code root, for every language it asked for:
+    started by the first language that needs it, its outcome kept for the others."""
+
+    def __init__(self, root: Path, languages: Sequence[str]) -> None:
+        self.root = root
+        self.languages = tuple(languages)
+        self._files: HelperFiles | None = None
+        self._failure: str | None = None
+
+    def files(self) -> HelperFiles:
+        """The helper's declarations by file; raise ParserUnavailable with the reason it gave
+        none."""
+        if self._files is None and self._failure is None:
+            try:
+                self._files = run_helper(self.root, self.languages)
+            except ParserUnavailable as error:
+                self._failure = str(error)
+        if self._files is None:
+            raise ParserUnavailable(self._failure or DID_NOT_LOAD)
+        return self._files
+
+
+@dataclass(frozen=True)
+class HelperParser:
+    """A language the helper reads with its pinned tree-sitter grammar. The entries of PARSERS
+    have no run: `CodeIndex.build` gives each language with files the run they all share."""
+
+    language: str
+    suffixes: tuple[str, ...]
+    run: HelperRun | None = None
+
+    def load(self) -> None:
+        if self.run is None:
+            raise ParserUnavailable(NOT_STARTED)
+        self.run.files()
+
+    def declarations(self, text: str, file: Path) -> list[Declaration]:
+        del text  # the helper read the file itself
+        if self.run is None:
+            raise Unparseable(file)
+        try:
+            name = file.relative_to(self.run.root).as_posix()
+        except ValueError:
+            raise Unparseable(file) from None
+        found = self.run.files().get(name)
+        if found is None:
+            # Rejected by its grammar, or a file the helper did not read: either way unread.
+            raise Unparseable(file)
+        return [
+            Declaration(
+                item.names, item.kind, item.kind in CALLABLE_KINDS, file, item.line
+            )
+            for item in found
+        ]
+
+
+PARSERS: tuple[LanguageParser, ...] = (
+    PythonParser(),
+    HelperParser("csharp", (".cs",)),
+    HelperParser("go", (".go",)),
+    HelperParser("typescript", (".ts", ".tsx")),
+)
+
+
+def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
+    """Run the helper over `root` for `languages` and return what it read, by file. Each guard
+    that stops it raises ParserUnavailable with the reason a NOT CHECKED line names."""
+    uv = shutil.which("uv")
+    if uv is None:
+        raise ParserUnavailable(UV_NOT_FOUND)
+    # Checked before uv is called: without its lock, uv installs the pins with no digest checked.
+    if not HELPER_LOCK.is_file():
+        raise ParserUnavailable(LOCK_MISSING)
+    command = [
+        uv,
+        "--quiet",
+        "run",
+        "--locked",
+        "--no-build",
+        "--script",
+        str(HELPER),
+        "--root",
+        str(root.resolve()),
+        "--languages",
+        ",".join(languages),
+    ]
+    returncode, stdout, stderr = _bounded_run(command)
+    files = helper_files(stdout, languages) if returncode == 0 else None
+    if files is None:
+        said = _first_line(stderr)
+        if not said:
+            said = (
+                f"the helper exited {returncode}"
+                if returncode
+                else "the helper printed no JSON of its form"
+            )
+        raise ParserUnavailable(f"{DID_NOT_LOAD}: {said}")
+    return files
+
+
+def _bounded_run(command: Sequence[str]) -> tuple[int, bytes, bytes]:
+    """Run `command` for at most HELPER_TIMEOUT seconds, killing it and every process it started
+    on expiry. uv's own environment variable for an active project is dropped and colour is off,
+    so stderr holds only what the run had to say."""
+    environment = {
+        key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"
+    }
+    environment["NO_COLOR"] = "1"
+    try:
+        process = subprocess.Popen(
+            list(command),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environment,
+            start_new_session=os.name != "nt",
+        )
+    except OSError as error:
+        raise ParserUnavailable(f"{DID_NOT_LOAD}: {printable(str(error))}") from None
+    try:
+        stdout, stderr = process.communicate(timeout=HELPER_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=KILL_WAIT)
+        raise ParserUnavailable(TIMED_OUT) from None
+    return process.returncode, stdout, stderr
+
+
+def _kill_tree(process: subprocess.Popen[bytes]) -> None:
+    """Kill the helper and what it started: uv runs the script in a child process of its own,
+    which would keep the output open after uv alone was killed."""
+    with contextlib.suppress(OSError):
+        if os.name == "nt":
+            system_root = os.environ.get("SYSTEMROOT")
+            if system_root:
+                subprocess.run(
+                    [
+                        str(Path(system_root, "System32", "taskkill.exe")),
+                        "/F",
+                        "/T",
+                        "/PID",
+                        str(process.pid),
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=KILL_WAIT,
+                )
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        process.kill()
+
+
+def _first_line(stderr: bytes) -> str:
+    """The first line of `stderr` that holds anything, as it may be printed."""
+    for line in stderr.decode("utf-8", errors="replace").splitlines():
+        if line.strip():
+            return printable(line.strip())
+    return ""
+
+
+def helper_files(stdout: bytes, languages: Sequence[str]) -> HelperFiles | None:
+    """The declarations by file in the helper's one JSON document, or None when stdout is not
+    one document of its form for exactly `languages`: then nothing in it counts."""
+    try:
+        loaded: object = json.loads(stdout.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    document = _json_object(loaded)
+    if document is None or set(document) != HELPER_KEYS:
+        return None
+    listed, rejected = _json_list(document["files"]), _json_list(document["rejected"])
+    if document["languages"] != list(languages) or listed is None or rejected is None:
+        return None
+    files: HelperFiles = {}
+    for value in listed:
+        entry = _json_object(value)
+        if entry is None or set(entry) != HELPER_FILE_KEYS:
+            return None
+        path, declared = entry["path"], _json_list(entry["declarations"])
+        if (
+            not isinstance(path, str)
+            or path in files
+            or entry["language"] not in languages
+            or declared is None
+        ):
+            return None
+        found = [_helper_declaration(item) for item in declared]
+        if None in found:
+            return None
+        files[path] = tuple(item for item in found if item is not None)
+    for value in rejected:
+        entry = _json_object(value)
+        if (
+            entry is None
+            or set(entry) != HELPER_REJECTED_KEYS
+            or not isinstance(entry["path"], str)
+            or entry["path"] in files
+            or entry["language"] not in languages
+        ):
+            return None
+    return files
+
+
+def _helper_declaration(value: object) -> HelperDeclaration | None:
+    item = _json_object(value)
+    if item is None or set(item) != HELPER_DECLARATION_KEYS:
+        return None
+    names, kind, line = _json_list(item["names"]), item["kind"], item["line"]
+    if (
+        not names
+        or not all(isinstance(name, str) and name for name in names)
+        or kind not in KINDS
+        or not isinstance(line, int)
+        or isinstance(line, bool)
+        or line < 1
+    ):
+        return None
+    return HelperDeclaration(tuple(cast("list[str]", names)), cast("str", kind), line)
+
+
+def _skipped(relative: Path, suffix: str) -> bool:
+    """Whether a file's place skips it: under a dot-folder or one of SKIPPED_FOLDERS, a dot-file,
+    or in a folder or with a name ending its language's discovery skips."""
+    parts = relative.parts
+    if any(part.startswith(".") or part in SKIPPED_FOLDERS for part in parts):
+        return True
+    folders, endings = LANGUAGE_SKIPS.get(SOURCE_SUFFIXES.get(suffix, ""), NO_SKIPS)
+    return any(
+        part in folders for part in parts[:-1]
+    ) or relative.name.lower().endswith(endings)
 
 
 def _source_files(root: Path, suffixes: Iterable[str]) -> dict[str, list[Path]]:
     """The files under `root` with one of `suffixes`, by suffix, each list sorted. Dot-folders,
-    dot-files and SKIPPED_FOLDERS are skipped, and a suffix compares as the file system compares
-    names, so the files found for `.py` are the ones a `*.py` glob finds."""
+    dot-files, SKIPPED_FOLDERS and each language's own skips are passed over, and a suffix
+    compares as the file system compares names, so the files found for `.py` are the ones a
+    `*.py` glob finds."""
     wanted = {os.path.normcase(suffix) for suffix in suffixes}
     found: dict[str, list[Path]] = {}
     for path in root.rglob("*"):
-        if any(
-            part.startswith(".") or part in SKIPPED_FOLDERS
-            for part in path.relative_to(root).parts
-        ):
-            continue
         suffix = os.path.normcase(path.suffix)
-        if suffix in wanted and path.is_file():
+        if suffix not in wanted or _skipped(path.relative_to(root), suffix):
+            continue
+        if path.is_file():
             found.setdefault(suffix, []).append(path)
     return {suffix: sorted(paths) for suffix, paths in found.items()}
 
 
 def _json_object(value: object) -> dict[str, object] | None:
     return cast("dict[str, object]", value) if isinstance(value, dict) else None
+
+
+def _json_list(value: object) -> list[object] | None:
+    return cast("list[object]", value) if isinstance(value, list) else None
 
 
 def _package_language(folder: Path) -> str | None:
@@ -284,6 +586,29 @@ def _package_language(folder: Path) -> str | None:
         for key in DEPENDENCY_KEYS
     )
     return TYPESCRIPT if beside or listed else JAVASCRIPT
+
+
+def _with_helper_run(
+    parsers: Sequence[LanguageParser], root: Path, sources: dict[str, list[Path]]
+) -> list[LanguageParser]:
+    """The parsers, each helper language with files under `root` given the one run they share.
+    A language with no file is asked for nothing, so a repository with no file the helper reads
+    starts no helper and needs no uv."""
+    requested = [
+        parser.language
+        for parser in parsers
+        if isinstance(parser, HelperParser)
+        and any(sources.get(os.path.normcase(suffix)) for suffix in parser.suffixes)
+    ]
+    if not requested:
+        return list(parsers)
+    run = HelperRun(root, requested)
+    return [
+        replace(parser, run=run)
+        if isinstance(parser, HelperParser) and parser.language in requested
+        else parser
+        for parser in parsers
+    ]
 
 
 def declared_languages(code_root: Path, project_root: Path | None) -> set[str]:
@@ -347,7 +672,7 @@ class CodeIndex:
         index = cls(root, display_root)
         known = [suffix for parser in parsers for suffix in parser.suffixes]
         sources = _source_files(root, [*known, *SOURCE_SUFFIXES])
-        for parser in parsers:
+        for parser in _with_helper_run(parsers, root, sources):
             index._read(parser, sources)
         if detect_unparsed:
             index._detect_unparsed(root, known, sources)

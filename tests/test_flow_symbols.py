@@ -24,12 +24,25 @@ The cases, in the order of their conditions:
   the goldens under `tests/fixtures/symbols/nfr01-golden/` were captured before any flow-mapping
   script changed;
 - the register validator's line-cite pattern, the code index's copy of the service indexer's
-  Language sources, and the Python fixture's same-name decoy.
+  Language sources, and the Python fixture's same-name decoy;
+- C#, Go and TypeScript, read by the helper `ts_symbols.py` through uv: billing's C# symbols
+  resolve; per language a cited type and method are located and reported, the helper's dotted
+  spellings resolve and its skipped files do not, a planted missing method is missing, a rejected
+  file is NOT CHECKED, and a same-name decoy's file gets the file check's finding; a mixed
+  repository reads each language with its own parser;
+- the helper's guards, which every script that builds an index passes through: no lock, no uv, a
+  first run offline, a pin or digest the lock does not match, any outcome but exit 0 with its
+  JSON, and a run past its time limit each make the language NOT CHECKED with exit 2;
+- the lock pins the inline metadata's versions with a digest for every file, the helper prints
+  names, kinds, paths and lines only, and the new modules import only what they may.
 
 Every check is fired at a planted positive: a document copy, a toy parser, a rejected file, an
-unparsed language's file, or a copy of the language table with one row dropped. Scripts run from
-an installed copy in `tmp_path`, the way `tests/test_flow_mapping.py` installs the skill, as a
-subprocess or loaded in-process by path with bytecode writing off.
+unparsed language's file, a fake `uv`, a lock or pin changed in an installed copy, or a copy of
+a table with one row dropped. Scripts run from an installed copy in `tmp_path`, the way
+`tests/test_flow_mapping.py` installs the skill, as a subprocess or loaded in-process by path with
+bytecode writing off. The C#, Go and TypeScript cases run the real helper and never skip: a helper
+that cannot load fails the case with its message, and its first call on a cold uv cache is made
+once per session by `helper_ready`, never inside a case's own time limit.
 """
 
 from __future__ import annotations
@@ -37,19 +50,21 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any
 
 import pytest
-from test_flow_mapping import line_of, run
-from test_spec_check import THREE_SERVICE
+from test_flow_mapping import hashes, line_of, run
+from test_spec_check import THREE_SERVICE, imported_names, non_standard_imports
 
 from lemmi_ai_kit import service_index
 from lemmi_ai_kit.manifest import load_manifest, skill_dir
@@ -1285,3 +1300,1198 @@ def test_a_three_part_name_cited_with_the_decoys_file_gets_the_file_finding(
     assert f"[symbols] {POST_ENTRY}:{line}: {finding}" in done.stdout.splitlines()
     assert NOT_CHECKED not in done.stdout
     assert done.returncode == 1
+
+
+# --- C#, Go and TypeScript: the helper and its fixtures --------------------------------------
+
+HELPER_SCRIPT = "scripts/ts_symbols.py"
+HELPER_LOCK = "scripts/ts_symbols.py.lock"
+REGISTER = "tasks/BUG-register-flow-issue-refund.md"
+MIXED = "docs/flows/mixed.md"
+# A call that may run the helper has its own limit, never the 45 s `run` gives a call: the
+# helper's own limit is 120 s, and a call on a cold uv cache fetches the parsers first.
+HELPER_CALL_LIMIT = 300
+# PEP 723's inline metadata block, as its specification gives the pattern.
+INLINE_METADATA_RE = re.compile(
+    r"(?m)^# /// script$\s(?P<content>(^#(| .*)$\s)+)^# ///$"
+)
+SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class Language:
+    """One helper language's fixture under `tests/fixtures/symbols/` and the facts its cases
+    read from it: the cited type and method with their places, a method no file declares, and a
+    file its parser rejects with the symbol a document cites from it."""
+
+    fixture: str
+    name: str
+    document: str
+    scenario: str
+    type_name: str
+    method: str
+    type_place: tuple[str, int, str]
+    method_place: tuple[str, int, str]
+    missing: str
+    rejected: tuple[str, str, str]
+
+
+LANGUAGES = {
+    "csharp": Language(
+        "csharp",
+        "C#",
+        "docs/flows/issue-refund.md",
+        "RF-01",
+        "Refunds.RefundService",
+        "Refunds.RefundService.IssueRefund",
+        ("src/Refunds/RefundService.cs", 3, "class"),
+        ("src/Refunds/RefundService.cs", 5, "method"),
+        "Refunds.RefundService.VoidRefund",
+        (
+            "src/Refunds/Rejected.cs",
+            "public class Rejected { public void Run( { }\n",
+            "Refunds.Rejected.Run",
+        ),
+    ),
+    "go": Language(
+        "go",
+        "Go",
+        "docs/flows/print-label.md",
+        "LB-01",
+        "labels.LabelPrinter",
+        "labels.LabelPrinter.Print",
+        ("src/labels/label.go", 3, "struct"),
+        ("src/labels/print.go", 3, "method"),
+        "labels.LabelPrinter.Reprint",
+        (
+            "src/labels/rejected.go",
+            "package labels\n\nfunc (r *Rejected) Run( {\n",
+            "labels.Rejected.Run",
+        ),
+    ),
+    "typescript": Language(
+        "typescript",
+        "TypeScript",
+        "docs/flows/add-to-cart.md",
+        "CT-01",
+        "cart.Cart",
+        "cart.Cart.add",
+        ("src/cart.ts", 1, "class"),
+        ("src/cart.ts", 2, "method"),
+        "cart.Cart.remove",
+        (
+            "src/rejected.ts",
+            "export class Rejected { run( { }\n",
+            "rejected.Rejected.run",
+        ),
+    ),
+}
+CSHARP = LANGUAGES["csharp"]
+
+
+def symbols_repo(tmp_path: Path, name: str) -> Path:
+    """A per-language fixture copied to `tmp_path`. The C# register is stored under `tasks-src/`,
+    because this checkout's exclude file ignores a folder named `tasks/`; the copy renames it
+    and asserts it is there, so a lost register fails here instead of in a later case."""
+    repo = symbols_copy(tmp_path, name)
+    stored = repo / "tasks-src"
+    if stored.is_dir():
+        stored.rename(repo / "tasks")
+    if name == "csharp":
+        assert (repo / REGISTER).is_file(), f"the copy lost {REGISTER}"
+    return repo
+
+
+def script_run(
+    script: Path, cwd: Path, *args: str, timeout: float = HELPER_CALL_LIMIT
+) -> subprocess.CompletedProcess[str]:
+    """`run` with the helper's own limit and output read as UTF-8, which every script prints."""
+    return subprocess.run(
+        [sys.executable, "-B", str(script), *args],
+        cwd=cwd,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key != "PYTHONDONTWRITEBYTECODE"
+        },
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
+    )
+
+
+def language_run(
+    installed: Path, repo: Path, document: str, *args: str
+) -> subprocess.CompletedProcess[str]:
+    """The validator on `document` from the project, code root `src`, as `validator_run` runs it."""
+    return script_run(
+        installed / VALIDATOR,
+        repo,
+        document,
+        "--project-root",
+        str(repo),
+        "--code-root",
+        "src",
+        *args,
+    )
+
+
+def helper_environment() -> dict[str, str]:
+    """The environment the code index gives the helper: no active project, no colour."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("VIRTUAL_ENV", "PYTHONDONTWRITEBYTECODE")
+    }
+    environment["NO_COLOR"] = "1"
+    return environment
+
+
+def helper_call(
+    script: Path, root: Path, languages: str, *, quiet: bool = True
+) -> subprocess.CompletedProcess[bytes]:
+    """The helper run directly with the real uv, as the code index runs it; without `quiet`, in
+    the very form the design gives."""
+    uv = shutil.which("uv")
+    assert uv is not None, (
+        "uv is not on PATH, so the helper cannot run (a case never skips)"
+    )
+    return subprocess.run(
+        [
+            uv,
+            *(("--quiet",) if quiet else ()),
+            "run",
+            "--locked",
+            "--no-build",
+            "--script",
+            str(script),
+            "--root",
+            str(root),
+            "--languages",
+            languages,
+        ],
+        capture_output=True,
+        env=helper_environment(),
+        timeout=HELPER_CALL_LIMIT,
+        check=False,
+    )
+
+
+def helper_document(script: Path, root: Path, languages: str) -> dict[str, Any]:
+    done = helper_call(script, root, languages)
+    if done.returncode != 0:
+        pytest.fail(
+            "the helper did not run: " + done.stderr.decode("utf-8", errors="replace")
+        )
+    return json.loads(done.stdout.decode("utf-8"))
+
+
+@pytest.fixture(scope="session")
+def helper_ready() -> None:
+    """One helper run before the first case that reads C#, Go or TypeScript: a cold uv cache is
+    filled here, so no case's own call pays the fetch, and a helper that cannot load fails here
+    with its own message instead of skipping."""
+    entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
+    helper_document(
+        skill_dir(entry) / HELPER_SCRIPT,
+        SYMBOLS / "csharp" / "src",
+        "csharp,go,typescript",
+    )
+
+
+def read_index(scripts: Scripts, repo: Path, *languages: str) -> Any:
+    """`repo`'s index with every parser, `display_root` the repository. A language the case
+    reads that the index left unread fails the case with the helper's reason, never a skip."""
+    index = scripts.code_index.CodeIndex.build(repo / "src", display_root=repo)
+    unread = [
+        entry.cause() for entry in index.not_checked if entry.language in languages
+    ]
+    if unread:
+        pytest.fail("the code index did not read the case's code: " + "; ".join(unread))
+    return index
+
+
+def not_checked_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if NOT_CHECKED in line]
+
+
+def path_line(repo: Path, language: Language) -> int:
+    return line_of(repo / language.document, f"| {language.scenario} |")
+
+
+def add_to_path(repo: Path, language: Language, symbol: str) -> int:
+    """Cite `symbol` after the method on the scenario's path; the row's line."""
+    return edit_line(
+        repo / language.document,
+        f"| {language.scenario} |",
+        f"`{language.method}` |",
+        f"`{language.method}` → `{symbol}` |",
+    )
+
+
+def flagged_for(stdout: str, reason: str) -> list[str]:
+    """The NOT CHECKED lines, after asserting there is one, each gives `reason`, and no symbol
+    is reported missing instead: every row citing the unread language is NOT CHECKED."""
+    lines = not_checked_lines(stdout)
+    assert lines, f"no NOT CHECKED line:\n{stdout}"
+    assert all(line.endswith(f"({reason})") for line in lines), stdout
+    assert "does not resolve" not in stdout, stdout
+    return lines
+
+
+def fake_uv(folder: Path, program: str) -> Path:
+    """A folder holding a `uv` that runs `program` with this interpreter and ignores its
+    arguments: a shell script on POSIX, `uv.cmd` on Windows. Put it on PATH to replace uv."""
+    folder.mkdir(parents=True)
+    script = folder / "fake_uv.py"
+    script.write_text(program, encoding="utf-8", newline="\n")
+    if os.name == "nt":
+        (folder / "uv.cmd").write_text(
+            f'@"{sys.executable}" -B "{script}"\r\n@exit /b %ERRORLEVEL%\r\n',
+            encoding="utf-8",
+            newline="",
+        )
+    else:
+        shim = folder / "uv"
+        shim.write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" -B "{script}"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        shim.chmod(0o755)
+    assert shutil.which("uv", path=str(folder)) is not None, "the fake uv is not found"
+    return folder
+
+
+def drop_lock(installed: Path) -> None:
+    lock = installed / HELPER_LOCK
+    assert lock.is_file(), "the installed copy holds no lock to delete"
+    lock.unlink()
+
+
+# --- multi-service-specs#C-504: billing's C# symbols ------------------------------------------
+
+
+def test_billing_symbols_resolve_in_billing_code_through_the_csharp_parser(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#TC-510 multi-service-specs#TC-511: the Python-only index reads no
+    `.cs`, so the clean run's exit 0 came from the C# parser."""
+    installed, _project = installation
+    billing = repository_copy(tmp_path, "billing")
+    done = language_run(installed, billing, INVOICE_ON_ORDER)
+    assert (done.returncode, done.stdout) == (0, ""), done.stdout + done.stderr
+    python_only = language_run(
+        installed, billing, INVOICE_ON_ORDER, "--languages", "python"
+    )
+    for symbol in ("OrderEventsConsumer.Handle", "InvoiceService.IssueInvoice"):
+        assert f"'{symbol}' does not resolve" in python_only.stdout, python_only.stdout
+    assert NOT_CHECKED not in python_only.stdout
+    assert python_only.returncode == 1
+
+
+# --- multi-service-specs#C-505, multi-service-specs#C-506: located and reported, per language ---
+
+
+@pytest.mark.parametrize("language", list(LANGUAGES))
+def test_a_cited_type_and_method_are_located_through_their_languages_parser(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+    language: str,
+) -> None:
+    """multi-service-specs#TC-513 multi-service-specs#TC-514 multi-service-specs#TC-515: the
+    helper reads `src`, and `display_root` re-anchors its paths to the repository."""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, facts.name)
+    assert index.not_checked == []
+    assert index.files_read[language] >= 1, index.files_read
+    assert index.locate(facts.type_name) == [facts.type_place]
+    assert index.locate(facts.method) == [facts.method_place]
+    scripts.validator.configure(repo, repo / "src")
+    document = repo / facts.document
+    assert scripts.validator.validate(document, repo / "src", index=index) == []
+
+
+@pytest.mark.parametrize("language", list(LANGUAGES))
+def test_report_symbols_prints_each_cited_symbol_and_a_clean_run_prints_nothing(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, language: str
+) -> None:
+    """multi-service-specs#TC-516 multi-service-specs#TC-517 (the C#, Go and TypeScript rows):
+    the report is the positive precondition of the clean run's empty stdout."""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    done = language_run(installed, repo, facts.document, "--report-symbols")
+    expected = [
+        f"{symbol}: {kind} at {file}:{line}"
+        for symbol, (file, line, kind) in (
+            (facts.type_name, facts.type_place),
+            (facts.method, facts.method_place),
+        )
+    ]
+    assert (done.returncode, done.stdout.splitlines()) == (0, expected), (
+        done.stdout + done.stderr
+    )
+    clean = language_run(installed, repo, facts.document)
+    assert (clean.returncode, clean.stdout) == (0, ""), clean.stdout + clean.stderr
+
+
+# --- multi-service-specs#C-507: the spellings each parser emits, and the files each skips -----
+
+
+def same_skip_rules(
+    installed: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    """The helper's copy of `language`'s skip rules equals the code index's, so the files the
+    index asks about are the ones the helper reads."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    helper = _load(installed / HELPER_SCRIPT, "ts_symbols_under_test", monkeypatch)
+    code_index = load_code_index(installed, monkeypatch)
+    name = code_index.LANGUAGE_NAMES[language]
+    assert helper.SKIPPED_FOLDERS == code_index.SKIPPED_FOLDERS
+    assert helper.LANGUAGE_SKIPS[language] == code_index.LANGUAGE_SKIPS[name]
+
+
+def helper_paths(document: dict[str, Any]) -> set[str]:
+    """Every file the helper's document names, read or rejected."""
+    return {entry["path"] for entry in [*document["files"], *document["rejected"]]}
+
+
+def move_plants(repo: Path, plants: Sequence[str], suffix: str) -> None:
+    """Move each plant file to `src/moved/plant<n><suffix>`, a path no rule skips."""
+    for number, plant in enumerate(plants, start=1):
+        target = repo / "src" / "moved" / f"plant{number}{suffix}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (repo / plant).rename(target)
+
+
+CSHARP_SKIPPED = {
+    "src/obj/Debug/Built.cs": "ObjOnly.Run",
+    "src/Refunds/Totals.g.cs": "GeneratedOnly.Run",
+    "src/Refunds/Form.Designer.cs": "DesignerOnly.Init",
+    "src/bin/Debug/Copy.cs": "BinOnly.Run",
+    "src/.cache/Hidden.cs": "HiddenOnly.Run",
+}
+
+
+def test_the_csharp_parser_emits_its_spellings_and_skips_its_listed_files(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#TC-518: types, members, a nested type and a partial class's members
+    joined across its files resolve; each skipped file's symbol does not, and moved to a path
+    no rule skips it does, so the miss came from the rule."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    missing = [plant for plant in CSHARP_SKIPPED if not (repo / plant).is_file()]
+    assert not missing, missing
+    same_skip_rules(installed, monkeypatch, "csharp")
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, "C#")
+    for name in (
+        "RefundService",
+        "RefundService.IssueRefund",
+        "Refunds.RefundService",
+        "Refunds.RefundService.IssueRefund",
+        "RefundService.Line",
+        "Refund.Total",
+        "Refund.Tax",
+    ):
+        assert index.resolves(name), name
+    assert index.files_for("Refund.Total") == {"src/Refunds/Refund.Amounts.cs"}
+    assert index.files_for("Refund.Tax") == {"src/Refunds/Refund.Taxes.cs"}
+    assert index.files_for("Refunds.Refund") == {
+        "src/Refunds/Refund.Amounts.cs",
+        "src/Refunds/Refund.Taxes.cs",
+    }
+    assert [name for name in CSHARP_SKIPPED.values() if index.resolves(name)] == []
+    read = helper_paths(
+        helper_document(installed / HELPER_SCRIPT, repo / "src", "csharp")
+    )
+    assert read == {
+        "Refunds/RefundService.cs",
+        "Refunds/Refund.Amounts.cs",
+        "Refunds/Refund.Taxes.cs",
+        "Legacy/OldRefundService.cs",
+    }
+    assert index.files_read["csharp"] == len(read)
+    move_plants(repo, list(CSHARP_SKIPPED), ".cs")
+    moved = read_index(scripts, repo, "C#")
+    assert [name for name in CSHARP_SKIPPED.values() if not moved.resolves(name)] == []
+
+
+GO_SKIPPED = {"src/vendor/dep/dep.go": "VendoredOnly"}
+
+
+def test_the_go_parser_emits_its_spellings_and_skips_vendored_code(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#TC-519: a method resolves in another file than its type, under both
+    spellings; a constructor function is callable; vendored code is skipped by its rule."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "go")
+    assert all((repo / plant).is_file() for plant in GO_SKIPPED)
+    same_skip_rules(installed, monkeypatch, "go")
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, "Go")
+    for name in (
+        "NewLabelPrinter",
+        "labels.NewLabelPrinter",
+        "LabelPrinter",
+        "labels.LabelPrinter",
+        "LabelPrinter.Print",
+        "labels.LabelPrinter.Print",
+    ):
+        assert index.resolves(name), name
+    assert index.files_for("LabelPrinter.Print") == {"src/labels/print.go"}
+    assert index.is_callable("labels.NewLabelPrinter")
+    assert not index.resolves("VendoredOnly")
+    read = helper_paths(helper_document(installed / HELPER_SCRIPT, repo / "src", "go"))
+    assert read and "vendor/dep/dep.go" not in read, read
+    move_plants(repo, list(GO_SKIPPED), ".go")
+    assert read_index(scripts, repo, "Go").resolves("VendoredOnly")
+
+
+# Written at test time: the repository's .gitignore drops `dist/` and `build/` at any depth.
+TYPESCRIPT_WRITTEN = {
+    "src/dist/cart.ts": "export class DistOnly {}\n",
+    "src/build/cart.ts": "export class BuildOnly {}\n",
+}
+TYPESCRIPT_SKIPPED = {
+    "src/types.d.ts": "DeclaredOnly",
+    "src/node_modules/dep/index.ts": "NodeModulesOnly",
+    "src/dist/cart.ts": "DistOnly",
+    "src/build/cart.ts": "BuildOnly",
+}
+# Compiled JavaScript in a TypeScript repository: under `dist/` or `build/` it is build output,
+# never code left unread.
+JAVASCRIPT_WRITTEN = {
+    "src/dist/bundle.js": "class Bundle {}\n",
+    "src/build/bundle.js": "class Bundle {}\n",
+}
+
+
+def test_the_typescript_parser_emits_its_spellings_and_skips_its_listed_files(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#TC-520: names resolve under the file's module, an exported arrow
+    function is callable, and each skipped file's symbol resolves only once moved; compiled
+    JavaScript under `dist/` and `build/` leaves nothing unread until it is moved out."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "typescript")
+    for name, text in {**TYPESCRIPT_WRITTEN, **JAVASCRIPT_WRITTEN}.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8", newline="\n")
+    assert all((repo / plant).is_file() for plant in TYPESCRIPT_SKIPPED)
+    same_skip_rules(installed, monkeypatch, "typescript")
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, "TypeScript")
+    for name in (
+        "Cart",
+        "cart.Cart",
+        "Cart.add",
+        "cart.Cart.add",
+        "addItem",
+        "cart.addItem",
+        "CartView",
+        "view.CartView",
+    ):
+        assert index.resolves(name), name
+    assert index.is_callable("cart.addItem")
+    assert [name for name in TYPESCRIPT_SKIPPED.values() if index.resolves(name)] == []
+    assert index.not_checked == []
+    move_plants(repo, list(TYPESCRIPT_SKIPPED), ".ts")
+    move_plants(repo, ["src/dist/bundle.js"], ".js")
+    moved = scripts.code_index.CodeIndex.build(repo / "src", display_root=repo)
+    unread = [name for name in TYPESCRIPT_SKIPPED.values() if not moved.resolves(name)]
+    assert unread == []
+    assert [(entry.subject, entry.reason) for entry in moved.not_checked] == [
+        ("JavaScript", "no parser")
+    ]
+
+
+# --- multi-service-specs#C-508: a planted missing method, per language ------------------------
+
+
+@pytest.mark.parametrize("language", list(LANGUAGES))
+def test_a_cited_method_no_file_declares_is_missing_at_its_line_per_language(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, language: str
+) -> None:
+    """multi-service-specs#TC-522 multi-service-specs#TC-523 multi-service-specs#TC-524"""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    line = add_to_path(repo, facts, facts.missing)
+    done = language_run(installed, repo, facts.document)
+    expected = (
+        f"[symbols] {facts.document}:{line}: {facts.scenario} path symbol "
+        f"'{facts.missing}' does not resolve"
+    )
+    assert expected in done.stdout.splitlines(), done.stdout + done.stderr
+    assert NOT_CHECKED not in done.stdout
+    assert done.returncode == 1
+
+
+# --- multi-service-specs#C-510, multi-service-specs#C-511: the helper's guards ----------------
+
+
+def path_not_checked(repo: Path, reason: str) -> str:
+    """The C# fixture's scenario row printed NOT CHECKED for `reason`."""
+    return (
+        f"[symbols] {CSHARP.document}:{path_line(repo, CSHARP)}: NOT CHECKED "
+        f"{CSHARP.method} (C#: {reason})"
+    )
+
+
+def marker_program(marker: Path) -> str:
+    return f"open({str(marker)!r}, 'w').write('ran')\n"
+
+
+def test_without_the_lock_csharp_is_not_checked_and_uv_never_runs(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TC-529 multi-service-specs#TC-531: the fake uv is the one found, so
+    its untouched marker shows the lock was checked first; a check that reads no symbol keeps
+    exit 0."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    marker = tmp_path / "uv-ran.txt"
+    monkeypatch.setenv(
+        "PATH", str(fake_uv(tmp_path / "fake-uv", marker_program(marker)))
+    )
+    assert shutil.which("uv") is not None
+    drop_lock(installed)
+    done = language_run(installed, repo, CSHARP.document)
+    flagged_for(done.stdout, "C#: lock file missing")
+    assert path_not_checked(repo, "lock file missing") in done.stdout.splitlines()
+    assert done.returncode == 2
+    assert not marker.exists()
+    sections = language_run(installed, repo, CSHARP.document, "--check", "sections")
+    assert (sections.returncode, not_checked_lines(sections.stdout)) == (0, []), (
+        sections.stdout + sections.stderr
+    )
+
+
+def test_with_the_lock_the_fake_uv_runs_and_its_empty_output_is_not_checked(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TC-530: the same fake is called once the lock is there, so the
+    marker's absence without the lock is a refused call; it prints no JSON, so exit 2."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    marker = tmp_path / "uv-ran.txt"
+    monkeypatch.setenv(
+        "PATH", str(fake_uv(tmp_path / "fake-uv", marker_program(marker)))
+    )
+    done = language_run(installed, repo, CSHARP.document)
+    assert marker.is_file()
+    did_not_load(repo, done.stdout)
+    assert done.returncode == 2
+
+
+def test_with_no_uv_on_the_path_csharp_is_not_checked(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TC-532"""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert shutil.which("uv") is None
+    done = language_run(installed, repo, CSHARP.document)
+    flagged_for(done.stdout, "C#: uv not found")
+    assert path_not_checked(repo, "uv not found") in done.stdout.splitlines()
+    assert done.returncode == 2
+
+
+def did_not_load(repo: Path, stdout: str) -> None:
+    """The scenario row is NOT CHECKED citing a line uv or the helper gave, and every NOT
+    CHECKED line gives that reason form."""
+    prefix = path_not_checked(repo, "parser did not load: ").removesuffix(")")
+    rows = [line for line in stdout.splitlines() if line.startswith(prefix)]
+    assert len(rows) == 1 and rows[0].endswith(")"), stdout
+    assert len(rows[0]) > len(prefix) + 1, "the reason cites no line"
+    lines = not_checked_lines(stdout)
+    assert all("(C#: parser did not load: " in line for line in lines), stdout
+
+
+def test_a_first_run_offline_is_not_checked_citing_uv(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TC-533: the real uv with an empty cache and no network."""
+    installed, _project = installation
+    assert shutil.which("uv") is not None, "the case needs the real uv on PATH"
+    repo = symbols_repo(tmp_path, "csharp")
+    cache = tmp_path / "empty-uv-cache"
+    cache.mkdir()
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    monkeypatch.setenv("UV_CACHE_DIR", str(cache))
+    done = language_run(installed, repo, CSHARP.document)
+    did_not_load(repo, done.stdout)
+    assert done.returncode == 2
+
+
+# `0.24.0` was never released, so uv finds no solution; `0.23.4` is an older release, so uv
+# refuses the lock it no longer matches. Either way the lock is not the one the pins name.
+@pytest.mark.parametrize("version", ["0.24.0", "0.23.4"], ids=["unreleased", "older"])
+def test_a_pin_the_lock_does_not_match_is_not_checked(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, version: str
+) -> None:
+    """multi-service-specs#TC-534 (a): one inline pin edited in the installed copy, the old
+    lock kept."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    script = installed / HELPER_SCRIPT
+    text = script.read_text(encoding="utf-8")
+    assert '"tree-sitter-go==0.25.0"' in text
+    script.write_text(
+        text.replace('"tree-sitter-go==0.25.0"', f'"tree-sitter-go=={version}"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    done = language_run(installed, repo, CSHARP.document)
+    did_not_load(repo, done.stdout)
+    assert done.returncode == 2
+
+
+def zero_digests(lock_text: str, package: str) -> tuple[str, int]:
+    """`lock_text` with every SHA-256 of `package`'s files replaced by 64 zeros, and how many."""
+    blocks = lock_text.split("[[package]]")
+    count = 0
+    for number, block in enumerate(blocks):
+        if re.search(rf'(?m)^name = "{re.escape(package)}"$', block):
+            blocks[number], replaced = SHA256_RE.subn("sha256:" + "0" * 64, block)
+            count += replaced
+    return "[[package]]".join(blocks), count
+
+
+def test_a_lock_digest_the_download_does_not_match_is_not_checked(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#TC-534 (b): each run fetches into an empty uv cache of its own. The
+    unchanged lock loads the parsers first, so a run with no network fails the case; uv that
+    installed despite the zeroed digests would leave the lock's digests checking nothing."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache-unchanged"))
+    unchanged = language_run(installed, repo, CSHARP.document)
+    assert (unchanged.returncode, unchanged.stdout) == (0, ""), (
+        unchanged.stdout + unchanged.stderr
+    )
+    lock = installed / HELPER_LOCK
+    zeroed, count = zero_digests(lock.read_text(encoding="utf-8"), "tree-sitter-go")
+    assert count > 0, "the lock holds no digest for tree-sitter-go"
+    lock.write_text(zeroed, encoding="utf-8", newline="\n")
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache-zeroed"))
+    done = language_run(installed, repo, CSHARP.document)
+    assert done.returncode != 0, (
+        "uv installed a file whose digest the lock does not hold"
+    )
+    did_not_load(repo, done.stdout)
+    assert done.returncode == 2
+
+
+def test_only_exit_0_with_one_json_document_of_the_helpers_form_counts(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+) -> None:
+    """multi-service-specs#TC-535: a fake uv replays the real helper's document for this code
+    root. With exit 0 it is used (the control), so exit 3 with the same document is refused for
+    its exit code alone; partial JSON with exit 0 is refused too."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    document = helper_document(installed / HELPER_SCRIPT, repo / "src", "csharp")
+    declared = {
+        name
+        for entry in document["files"]
+        for item in entry["declarations"]
+        for name in item["names"]
+    }
+    assert CSHARP.method in declared
+    saved = tmp_path / "helper-document.json"
+    saved.write_text(json.dumps(document), encoding="utf-8")
+
+    def with_fake(name: str, program: str) -> subprocess.CompletedProcess[str]:
+        monkeypatch.setenv("PATH", str(fake_uv(tmp_path / name, program)))
+        return language_run(installed, repo, CSHARP.document)
+
+    def replay(code: int) -> str:
+        return (
+            "import sys\n"
+            f"sys.stdout.write(open({str(saved)!r}, encoding='utf-8').read())\n"
+            f"sys.exit({code})\n"
+        )
+
+    accepted = with_fake("exit-0", replay(0))
+    assert (accepted.returncode, accepted.stdout) == (0, ""), (
+        accepted.stdout + accepted.stderr
+    )
+    for name, program in (
+        ("partial", "import sys\nsys.stdout.write('{\"partial\":')\n"),
+        ("exit-3", replay(3)),
+    ):
+        done = with_fake(name, program)
+        did_not_load(repo, done.stdout)
+        assert done.returncode == 2, (name, done.stdout)
+
+
+def test_a_helper_past_its_time_limit_is_killed_and_not_checked(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """multi-service-specs#TC-536"""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    slow = fake_uv(tmp_path / "slow-uv", "import time\ntime.sleep(5)\n")
+    monkeypatch.setenv("PATH", str(slow))
+    scripts = load_scripts(installed, monkeypatch)
+    # Replaced to prove the timeout guard bites (AGENTS.md, Testing model): 1 s, not 120.
+    monkeypatch.setattr(scripts.code_index, "HELPER_TIMEOUT", 1)
+    code = scripts.validator.main(
+        [CSHARP.document, "--project-root", str(repo), "--code-root", "src"]
+    )
+    stdout = capsys.readouterr().out
+    flagged_for(stdout, "C#: helper timed out")
+    assert path_not_checked(repo, "helper timed out") in stdout.splitlines()
+    assert code == 2
+
+
+# --- multi-service-specs#C-512: the register validator and the projection generator -----------
+
+
+def test_the_register_validator_reads_csharp_through_the_code_index(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#TC-537 multi-service-specs#TC-538: the lock check lives in the code
+    index, so this script passes through it too."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    register = installed / "scripts/validate_register.py"
+    arguments = (REGISTER, "--project-root", str(repo), "--code-root", "src")
+    done = script_run(register, repo, *arguments)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "does not resolve" not in done.stdout
+    drop_lock(installed)
+    locked = script_run(register, repo, *arguments)
+    symbol_line = line_of(repo / REGISTER, "- **Symbol:**")
+    expected = (
+        f"[symbols] {REGISTER}:{symbol_line}: NOT CHECKED {CSHARP.method} "
+        "(C#: lock file missing)"
+    )
+    assert expected in locked.stdout.splitlines(), locked.stdout + locked.stderr
+    assert locked.returncode == 2
+
+
+def test_the_projection_generator_reads_csharp_through_the_code_index(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#TC-539 multi-service-specs#TC-540: certified clean; a Java file no
+    cited symbol needs is named in a note with the exit kept; without the lock the cited
+    symbol is NOT CHECKED with exit 2. The bare total stays the last line each time."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    generator = installed / "scripts/generate_flow_projections.py"
+    arguments = (
+        CSHARP.document,
+        "--project-root",
+        str(repo),
+        "--code-root",
+        "src",
+        "--certify",
+    )
+    done = script_run(generator, repo, *arguments)
+    assert (done.returncode, done.stdout.splitlines()[-1:]) == (0, ["0"]), (
+        done.stdout + done.stderr
+    )
+    java = repo / "src/Legacy/Report.java"
+    java.write_text("class Report { void render() {} }\n", encoding="utf-8")
+    noted = script_run(generator, repo, *arguments)
+    lines = noted.stdout.splitlines()
+    notes = [line for line in lines if line.startswith("note: not checked")]
+    assert notes == ["note: not checked Java: no parser"], noted.stdout
+    assert (noted.returncode, lines[-1]) == (0, "0"), noted.stdout + noted.stderr
+    java.unlink()
+    drop_lock(installed)
+    locked = script_run(generator, repo, *arguments)
+    lines = locked.stdout.splitlines()
+    expected = f"NOT CHECKED code index: {CSHARP.method} (C#: lock file missing)"
+    assert expected in lines, locked.stdout
+    assert any(line.startswith("NOT CHECKED: authored columns") for line in lines)
+    assert lines[-1].isdigit(), lines[-1]
+    assert "refusing to emit Coverage" not in locked.stderr
+    assert locked.returncode == 2
+
+
+# --- multi-service-specs#C-516: a file the parser rejects, per language -----------------------
+
+
+@pytest.mark.parametrize("language", list(LANGUAGES))
+def test_a_file_the_parser_rejects_is_named_not_checked_per_language(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, language: str
+) -> None:
+    """multi-service-specs#TC-552 multi-service-specs#TC-553 multi-service-specs#TC-554: the
+    helper lists the file as rejected first, its syntax tree holding an ERROR or MISSING node."""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    file, source, symbol = facts.rejected
+    (repo / file).write_text(source, encoding="utf-8", newline="\n")
+    document = helper_document(installed / HELPER_SCRIPT, repo / "src", language)
+    relative = PurePosixPath(file).relative_to("src").as_posix()
+    assert {"path": relative, "language": language} in document["rejected"], document
+    line = add_to_path(repo, facts, symbol)
+    done = language_run(installed, repo, facts.document)
+    expected = (
+        f"[symbols] {facts.document}:{line}: NOT CHECKED {symbol} "
+        f"({facts.name}: file rejected: {file})"
+    )
+    assert expected in done.stdout.splitlines(), done.stdout + done.stderr
+    assert f"'{symbol}' does not resolve" not in done.stdout
+    assert done.returncode == 2
+
+
+# --- multi-service-specs#C-519, multi-service-specs#C-521: mixed code, and Go with no uv ---
+
+
+def test_a_mixed_repository_reads_each_language_with_its_own_parser(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#TC-561 multi-service-specs#TC-562: only the Java symbol is NOT
+    CHECKED; with the Python parser alone the TypeScript and Java symbols are missing."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "mixed")
+    done = language_run(installed, repo, MIXED)
+    lines = done.stdout.splitlines()
+    pattern = re.compile(
+        rf"\[\w+\] {re.escape(MIXED)}:\d+: NOT CHECKED Report\.render \(Java: no parser\)"
+    )
+    assert lines and all(pattern.fullmatch(line) for line in lines), done.stdout
+    assert done.returncode == 2
+    python_only = language_run(installed, repo, MIXED, "--languages", "python")
+    for symbol in ("cart.Cart.add", "Report.render"):
+        assert f"'{symbol}' does not resolve" in python_only.stdout, python_only.stdout
+    assert NOT_CHECKED not in python_only.stdout
+    assert python_only.returncode == 1
+
+
+def test_a_go_file_beside_python_looks_for_uv_and_names_it_in_a_note(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TC-567: the positive control of the Python-only run that starts
+    nothing."""
+    installed, project = installation
+    (project / "src/extra.go").write_text("package extra\n", encoding="utf-8")
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    done = language_run(installed, project, "scripts/fixtures/flow_map/conformant.md")
+    assert (done.returncode, done.stdout.splitlines()) == (
+        0,
+        ["note: not checked Go: uv not found"],
+    ), done.stdout + done.stderr
+
+
+# --- multi-service-specs#C-522: a cited file of each new suffix needs a Coverage row ----------
+
+
+@pytest.mark.parametrize(
+    ("language", "file"),
+    [
+        ("csharp", "src/Refunds/RefundService.cs"),
+        ("go", "src/labels/label.go"),
+        ("typescript", "src/cart.ts"),
+        ("typescript", "src/view.tsx"),
+    ],
+    ids=["cs", "go", "ts", "tsx"],
+)
+def test_a_cited_file_of_each_new_suffix_needs_a_coverage_row(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_ready: None,
+    language: str,
+    file: str,
+) -> None:
+    """multi-service-specs#TC-569: the clean document gives no finding; without the file's
+    Coverage row, the evidence that cites it does."""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    scripts = load_scripts(installed, monkeypatch)
+    index = read_index(scripts, repo, facts.name)
+    scripts.validator.configure(repo, repo / "src")
+    document = repo / facts.document
+    assert scripts.validator.validate(document, repo / "src", index=index) == []
+    row = line_of(document, f"| `{file}` |")
+    lines = document.read_text(encoding="utf-8").splitlines()
+    del lines[row - 1]
+    document.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    findings = scripts.validator.validate(document, repo / "src", index=index)
+    message = (
+        f"cited file '{file}' is missing from Coverage (scenarios: {facts.scenario})"
+    )
+    assert message in [finding.message for finding in findings], findings
+
+
+# --- multi-service-specs#C-523: the lock and the inline pins ----------------------------------
+
+
+def inline_pins(script_text: str) -> dict[str, str]:
+    """Each `name==version` the PEP 723 block of `script_text` pins, by name."""
+    match = INLINE_METADATA_RE.search(script_text)
+    assert match is not None, "no inline metadata block"
+    content = "".join(
+        line[2:] if line.startswith("# ") else line[1:]
+        for line in match["content"].splitlines(keepends=True)
+    )
+    pins: dict[str, str] = {}
+    for requirement in tomllib.loads(content)["dependencies"]:
+        name, separator, version = str(requirement).partition("==")
+        assert separator, f"not a pin: {requirement}"
+        pins[name.strip()] = version.strip()
+    return pins
+
+
+def lock_mismatches(script_text: str, lock_text: str) -> tuple[list[str], int]:
+    """Each way the lock fails the script's pins, naming the package, and how many of the
+    lock's files were read: a pin the lock holds at another version or not at all, and a wheel
+    or sdist with no SHA-256 digest."""
+    pins = inline_pins(script_text)
+    packages: list[dict[str, Any]] = tomllib.loads(lock_text)["package"]
+    locked = {str(package["name"]): package for package in packages}
+    found = [] if pins else ["the script pins no package"]
+    for name, version in pins.items():
+        package = locked.get(name)
+        if package is None:
+            found.append(f"{name}: not in the lock")
+        elif package["version"] != version:
+            found.append(f"{name}: pinned {version}, locked {package['version']}")
+    files = 0
+    for package in packages:
+        sdist = [package["sdist"]] if "sdist" in package else []
+        for entry in [*package.get("wheels", []), *sdist]:
+            files += 1
+            if not str(entry.get("hash", "")).startswith("sha256:"):
+                found.append(f"{package['name']}: a file with no SHA-256 digest")
+    return found, files
+
+
+def helper_texts() -> tuple[str, str]:
+    """The shipped helper's source and its lock's."""
+    entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
+    folder = skill_dir(entry)
+    return (
+        (folder / HELPER_SCRIPT).read_text(encoding="utf-8"),
+        (folder / HELPER_LOCK).read_text(encoding="utf-8"),
+    )
+
+
+def test_the_lock_holds_the_inline_pins_and_a_digest_for_every_file() -> None:
+    """multi-service-specs#TC-571"""
+    script, lock = helper_texts()
+    assert inline_pins(script), "the helper pins no package"
+    found, files = lock_mismatches(script, lock)
+    assert found == []
+    assert files > 0 and files == len(SHA256_RE.findall(lock)), files
+
+
+def test_a_moved_pin_or_a_lost_digest_is_reported_by_package() -> None:
+    """multi-service-specs#TC-572"""
+    script, lock = helper_texts()
+    assert '"tree-sitter-go==0.25.0"' in script
+    moved = script.replace('"tree-sitter-go==0.25.0"', '"tree-sitter-go==0.24.0"')
+    assert lock_mismatches(moved, lock)[0] == [
+        "tree-sitter-go: pinned 0.24.0, locked 0.25.0"
+    ]
+    # The package's own block: the lock's header names every package too.
+    blocks = lock.split("[[package]]")
+    number = next(
+        n
+        for n, block in enumerate(blocks)
+        if re.search(r'(?m)^name = "tree-sitter-c-sharp"$', block)
+    )
+    blocks[number], removed = re.subn(
+        r'hash = "sha256:[0-9a-f]{64}", ', "", blocks[number], count=1
+    )
+    assert removed == 1
+    lost = "[[package]]".join(blocks)
+    assert lock_mismatches(script, lost)[0] == [
+        "tree-sitter-c-sharp: a file with no SHA-256 digest"
+    ]
+
+
+# --- multi-service-specs#C-525: names, kinds, paths and lines only ----------------------------
+
+
+def test_only_names_kinds_paths_and_lines_are_printed_and_the_install_is_unchanged(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#TC-575"""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    literal, comment = "plant-literal-5d1c", "plant-comment-5d1c"
+    source = repo / "src/Refunds/RefundService.cs"
+    text = source.read_text(encoding="utf-8")
+    nested = "    public class Line { }\n"
+    assert nested in text
+    planted = f'    private const string Plant = "{literal}"; // {comment}\n'
+    source.write_text(
+        text.replace(nested, nested + planted), encoding="utf-8", newline="\n"
+    )
+    assert literal in source.read_text(encoding="utf-8")
+    assert comment in source.read_text(encoding="utf-8")
+    add_to_path(repo, CSHARP, CSHARP.missing)
+    before = hashes(installed)
+    done = language_run(installed, repo, CSHARP.document, "--report-symbols")
+    assert f"'{CSHARP.missing}' does not resolve" in done.stdout, (
+        done.stdout + done.stderr
+    )
+    helper = helper_call(
+        installed / HELPER_SCRIPT, repo / "src", "csharp,go,typescript", quiet=False
+    )
+    assert helper.returncode == 0, helper.stderr
+    printed = "".join(
+        (
+            done.stdout,
+            done.stderr,
+            helper.stdout.decode("utf-8", errors="replace"),
+            helper.stderr.decode("utf-8", errors="replace"),
+        )
+    )
+    assert literal not in printed and comment not in printed
+    assert hashes(installed) == before
+
+
+# --- multi-service-specs#C-528: the same-name decoys of C#, Go and TypeScript -----------------
+
+# The cited three-part name, the decoy file that declares its last two parts under another
+# namespace, package or module, the file that declares it, and the Symbol-index row after which
+# a row is added when the document has none for the name.
+DECOYS: dict[str, tuple[str, str, str, str | None]] = {
+    "csharp": (
+        "Refunds.RefundService.IssueRefund",
+        "src/Legacy/OldRefundService.cs",
+        "src/Refunds/RefundService.cs",
+        None,
+    ),
+    "go": (
+        "labels.PrintQueue.Flush",
+        "src/spool/queue.go",
+        "src/labels/queue.go",
+        "| `labels.LabelPrinter.Print` |",
+    ),
+    "typescript": (
+        "cart.Cart.add",
+        "src/legacy/basket.ts",
+        "src/cart.ts",
+        None,
+    ),
+}
+
+
+def set_index_row(document: Path, language: str, file: str) -> int:
+    """Make the Symbol-index row of the decoy's name name `file`, editing the document's row or
+    adding one after the row DECOYS names, never a second row; the row's line."""
+    symbol, _decoy, right, after = DECOYS[language]
+    if after is None:
+        return edit_line(document, f"| `{symbol}` |", f"`{right}`", f"`{file}`")
+    scenario = LANGUAGES[language].scenario
+    row = f"| `{symbol}` | `{file}` | {scenario} | `external: a caller` | — |"
+    lines = document.read_text(encoding="utf-8").splitlines()
+    existing = [
+        number
+        for number, line in enumerate(lines, start=1)
+        if line.startswith(f"| `{symbol}` |")
+    ]
+    if existing:
+        number = existing[0]
+        lines[number - 1] = row
+    else:
+        number = line_of(document, after) + 1
+        lines.insert(number - 1, row)
+    document.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return number
+
+
+@pytest.mark.parametrize("language", list(DECOYS))
+def test_a_three_part_name_cited_with_a_decoys_file_gets_the_file_finding_per_language(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None, language: str
+) -> None:
+    """multi-service-specs#TC-579 multi-service-specs#TC-580 multi-service-specs#TC-581: the
+    control row names the declaring file and gets no such line; the decoy's file does."""
+    installed, _project = installation
+    facts = LANGUAGES[language]
+    symbol, decoy, right, _after = DECOYS[language]
+    repo = symbols_repo(tmp_path, facts.fixture)
+    assert (repo / decoy).is_file() and (repo / right).is_file()
+    document = repo / facts.document
+    finding = f"indexed file '{decoy}' does not contain '{symbol}'"
+    set_index_row(document, language, right)
+    control = language_run(installed, repo, facts.document)
+    assert finding not in control.stdout, control.stdout
+    assert NOT_CHECKED not in control.stdout, control.stdout + control.stderr
+    line = set_index_row(document, language, decoy)
+    done = language_run(installed, repo, facts.document)
+    assert (
+        f"[symbols] {facts.document}:{line}: {finding}" in done.stdout.splitlines()
+    ), done.stdout + done.stderr
+    assert NOT_CHECKED not in done.stdout
+    assert done.returncode == 1
+
+
+# --- multi-service-specs#C-605: what the new modules import -----------------------------------
+
+KIT_MODULES = ("spec_check.py", "brief_check.py", "spec_tables.py", "mermaid.py")
+
+
+@pytest.mark.parametrize("module", [*KIT_MODULES, "code_index.py", "ts_symbols.py"])
+def test_each_new_module_imports_only_what_it_may(module: str) -> None:
+    """multi-service-specs#TC-608: the kit modules the standard library and the kit; the code
+    index the standard library and its sibling scripts; the helper no sibling and nothing its
+    inline metadata does not pin. A planted third-party import is named."""
+    entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
+    scripts = skill_dir(entry) / "scripts"
+    siblings = {path.stem for path in scripts.glob("*.py")}
+    if module in KIT_MODULES:
+        source = (REPO_ROOT / "plugins/core/src/lemmi_ai_kit" / module).read_text(
+            encoding="utf-8"
+        )
+        allowed: tuple[str, ...] = ("lemmi_ai_kit",)
+    else:
+        source = (scripts / module).read_text(encoding="utf-8")
+        if module == "code_index.py":
+            allowed = tuple(sorted(siblings - {"code_index"}))
+        else:
+            allowed = tuple(name.replace("-", "_") for name in inline_pins(source))
+            assert allowed, "the helper pins no package"
+            imported = {name.name for name in imported_names(source)}
+            assert not imported & siblings, imported & siblings
+    outsiders, count = non_standard_imports(source, allowed)
+    assert count >= 1, f"no import read from {module}"
+    assert outsiders == (), outsiders
+    planted, planted_count = non_standard_imports("import packaging.version\n", allowed)
+    assert planted_count == 1
+    assert [name.name for name in planted] == ["packaging"]
