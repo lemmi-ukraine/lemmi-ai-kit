@@ -2892,3 +2892,42 @@ def test_a_helper_document_outside_its_form_counts_for_nothing(
     assert (
         code_index.helper_files(json.dumps(broken).encode("utf-8"), ["csharp"]) is None
     )
+
+
+def test_the_generator_cites_a_code_file_named_only_in_scenario_evidence(
+    installation: tuple[Path, Path], tmp_path: Path, helper_ready: None
+) -> None:
+    """multi-service-specs#CI-3, the generator's side: in a C# repository a `.cs` file named only
+    in a scenario's evidence is a cited file, so the projection refuses to emit a Coverage that
+    leaves it out, as the validator asks for its row. The clean document's Coverage, which lists
+    the file the Symbol index names, is the control."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+
+    def coverage() -> subprocess.CompletedProcess[str]:
+        return script_run(
+            installed / "scripts/generate_flow_projections.py",
+            repo,
+            CSHARP.document,
+            "--section",
+            "coverage",
+            "--project-root",
+            str(repo),
+            "--code-root",
+            "src",
+        )
+
+    clean = coverage()
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    assert "| `src/Refunds/RefundService.cs` | RF-01 |" in clean.stdout, clean.stdout
+    edit_line(
+        repo / CSHARP.document,
+        f"| {CSHARP.scenario} |",
+        "issues the refund it is asked for`",
+        "issues the refund it is asked for; src/Refunds/Refund.Amounts.cs sums it`",
+    )
+    refused = coverage()
+    printed = refused.stdout + refused.stderr
+    assert refused.returncode == 2, printed
+    expected = "cited file 'src/Refunds/Refund.Amounts.cs' has no Coverage row"
+    assert expected in printed, printed

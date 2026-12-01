@@ -170,6 +170,14 @@ def file_ref_re(prefix: str, code_suffixes: Iterable[str] = ()) -> re.Pattern[st
 
 
 FILE_REF_RE = file_ref_re(FILE_REF_PREFIX)
+
+
+def cite_code_of(index: CodeIndex) -> None:
+    """Let the cited-file pattern take the suffixes of the code `index` read. `validate()` calls
+    it; a script that reads cited files without calling `validate()`, such as the projection
+    generator, calls it once it has built its index, so both read the same files as cited."""
+    global FILE_REF_RE
+    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX, index.code_suffixes())
 BANNED_TONE_PATTERNS = (
     ("please", re.compile(r"\bplease\b", re.IGNORECASE)),
     ("note that", re.compile(r"\bnote\s+that\b", re.IGNORECASE)),
@@ -648,8 +656,7 @@ def validate(
     asked: set[str] = set() if cited is None else cited
     # The index answered no while it could not read all the code: the answer may be wrong.
     unread = bool(code.not_checked)
-    global FILE_REF_RE
-    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX, code.code_suffixes())
+    cite_code_of(code)
 
     def resolves(symbol: str) -> bool:
         asked.add(normalize_symbol(symbol))

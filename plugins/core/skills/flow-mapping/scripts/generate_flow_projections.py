@@ -879,6 +879,8 @@ def main(argv: list[str] | None = None) -> int:
     doc = parse_document(vfm, args.document)
     # Built once per process, passed down (spec SS10 cost note); nothing below rebuilds it.
     code = vfm.index_for(args.code_root, languages, display_root=REPO_ROOT)
+    # Evidence names a cited file by the same pattern the validator reads it with.
+    vfm.cite_code_of(code)
 
     selected = resolve_selected(args.section)
     if args.certify:
