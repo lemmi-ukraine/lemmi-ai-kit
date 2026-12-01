@@ -4,6 +4,6 @@
 [sections] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: required section '## Provenance' occurs 0 times; expected exactly once
 [sections] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: required section '## Runtime applicability' occurs 0 times; expected exactly once
 [sections] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: required section '## Symbol index' occurs 0 times; expected exactly once
-[distribution] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: missing canonical 'Verdict distribution: PASS N Â· UNKNOWN N Â· FAIL N' line
+[distribution] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: missing canonical 'Verdict distribution: PASS N · UNKNOWN N · FAIL N' line
 [symbols] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:1: cited file 'scripts/fixtures/flow_map/probe-crossflow-wrong-id-doclevel.md' is missing from Coverage (scenarios: CD-01)
 [index] scripts/fixtures/flow_map/crossflow_sibling_doclevel.md:13: CD-01 path symbol 'IdlePolicy.evaluate' is missing from the symbol index

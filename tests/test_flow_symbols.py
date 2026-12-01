@@ -162,7 +162,10 @@ def load_code_index(installed: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def validator_run(
     installed: Path, repo: Path, document: str, *args: str
 ) -> subprocess.CompletedProcess[str]:
-    """The validator on `document`, as the goldens ran it: from the project, code root `src`."""
+    """The validator on `document`, as the goldens ran it: from the project, code root `src`.
+    Its output is read as UTF-8, which the validator writes whatever the system's locale: read
+    as cp1252 on Windows, a middle dot came out as two characters, in the output and in goldens
+    captured that way alike, and the comparison passed there and failed on Linux."""
     return run(
         installed / VALIDATOR,
         repo,
@@ -172,6 +175,7 @@ def validator_run(
         "--code-root",
         "src",
         *args,
+        encoding="utf-8",
     )
 
 

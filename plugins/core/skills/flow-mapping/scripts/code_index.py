@@ -22,8 +22,9 @@ A language counts only when files of it exist under the code root: a build file 
 language with no file of it starts nothing and prints nothing, so a repository whose source
 files are all Python is indexed as it was before the other languages arrived. A file of any
 language but Python in a virtual environment, an installed package or a coverage report is not
-the project's code: no parser reads it and no search for an unread language counts it. The Language sources below are a copy of the service indexer's table,
-held equal to it by a test, because these scripts cannot import the kit package.
+the project's code: no parser reads it and no search for an unread language counts it. The
+Language sources below are a copy of the service indexer's table, held equal to it by a test,
+because these scripts cannot import the kit package.
 
 Standard library only.
 """

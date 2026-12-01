@@ -189,10 +189,11 @@ rewritten except inside `kit-setup`'s own marked blocks.
     name a symbol in that code: a map that passed before can exit 2 once a file of another language
     sits under the code root, and `--languages python` is the way back. A file of any language but
     Python under `venv/`, `site-packages/`, `htmlcov/` or a folder holding a `pyvenv.cfg` is no part
-    of the project's code: no parser reads it and it makes no language unread. Every other folder's
-    files count, build and report output included (`bin/`, `docs/_build/`, `coverage/`), so where
-    those are no code a map cites, `--languages python` is the way back. The no-code-change check
-    reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
+    of the project's code: no parser reads it and it makes no language unread. The files of every
+    other folder count, build and report output included (`bin/`, `docs/_build/`, `coverage/`),
+    except those a language's own discovery passes over (JavaScript's `build/` and `dist/`
+    among them), so where those are no code a map cites, `--languages python` is the way back. The
+    no-code-change check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
   - **What the first run downloads.** The first check over C#, Go or TypeScript code needs the
     network: `uv` fetches four pinned packages from PyPI (`tree-sitter` and the C#, Go and
     TypeScript grammars), each checked against the SHA-256 digests of the lock file beside the

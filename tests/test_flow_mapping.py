@@ -37,7 +37,11 @@ _CALL_TIMEOUT_SECONDS = 45
 _PROBE_STAMPS_TIMEOUT_SECONDS = 10 * 60
 
 
-def run(script: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def run(
+    script: Path, cwd: Path, *args: str, encoding: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    # The output is decoded as `encoding` when one is given (a character it cannot hold reads as
+    # U+FFFD), else as the system's locale decodes it.
     timeout = (
         _PROBE_STAMPS_TIMEOUT_SECONDS
         if "--probe-stamps" in args
@@ -53,6 +57,8 @@ def run(script: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]
         },
         capture_output=True,
         text=True,
+        encoding=encoding,
+        errors="replace" if encoding else None,
         timeout=timeout,
     )
 

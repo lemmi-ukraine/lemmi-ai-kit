@@ -63,7 +63,8 @@ Every language's discovery passes over dot-folders, dot-files, `node_modules/` a
 `__pycache__/` at any depth, and each language also skips its own build output, generated
 code and declaration files, at any depth too: C# `bin/`, `obj/`, `*.g.cs` and
 `*.designer.cs`; Go `vendor/`; TypeScript `build/`, `dist/` and the `.d.ts`, `.d.mts` and
-`.d.cts` files, while it reads `.ts`, `.tsx`, `.mts` and `.cts`. A TypeScript source kept
+`.d.cts` files, while it reads `.ts`, `.tsx`, `.mts` and `.cts`; JavaScript, which no parser
+reads, `build/` and `dist/` in the search for unread code. A TypeScript source kept
 under a folder named `build` (`src/features/build/runner.ts`) is therefore reported
 missing: confirm with `--report-symbols` before calling such a symbol missing. Python is
 read from every `*.py` file outside the folders every language passes over.
@@ -76,9 +77,10 @@ participant the legend maps to `external:`. Where the unread files are no code t
 A file of any language but Python under `venv/`, `site-packages/`, `htmlcov/` or a folder
 holding a `pyvenv.cfg` is no part of the project's code: no parser reads it, and the search
 for a language no parser reads, which turns a symbol NOT CHECKED rather than missing, does not
-count it. Python still reads every `*.py` file there, as it always did. Every other folder's
-files count, build and report output included (`bin/`, `docs/_build/`, `site/`, `coverage/`):
-JavaScript under `bin/` leaves a cited symbol NOT CHECKED. Where such files are no code the
+count it. Python still reads every `*.py` file there, as it always did. Outside those folders
+and the skips at the top of this section, every file counts, build and report output included
+(`bin/`, `docs/_build/`, `site/`, `coverage/`): JavaScript under `bin/` leaves a cited symbol
+NOT CHECKED, and JavaScript under `dist/` does not. Where such files are no code the
 map cites, `--languages python` reads Python only and looks for no other language.
 
 `uv` is looked for in the absolute folders on the PATH only, never in the current folder or

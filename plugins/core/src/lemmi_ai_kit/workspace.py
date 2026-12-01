@@ -16,8 +16,9 @@ repeated marker is could not measure, so nothing is written over a block it cann
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
 it stops no run, since a team-map service behind one is a row without a folder, which spec-check
-reports. An `AGENTS.md` that resolves outside the workspace is never opened; and `guard` checks a cited path lexically, then again after
-resolving links, before a caller opens it. Standard library only.
+reports. An `AGENTS.md` that resolves outside the workspace is never opened; and `guard`
+checks a cited path lexically, then again after resolving links, before a caller opens it.
+Standard library only.
 """
 
 from __future__ import annotations
