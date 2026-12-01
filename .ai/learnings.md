@@ -136,6 +136,45 @@ to its home above and removed here.
 - **Verify-at**: tests/test_service_index.py
 - **Scope**: durable
 
+### [2026-12-01] Goldens captured on Windows through `text=True` hold UTF-8 read as cp1252, so the test passes on Windows and fails on Linux
+- **Context**: multi-service-specs, the close's post-task review: TC-564 compares the flow validator with outputs captured before the code index changed it; the suite run on Linux in Docker failed it, while every Windows run had passed.
+- **Finding**: The validator writes UTF-8 (`sys.stdout.reconfigure`), and the helper `run()` in `tests/test_flow_mapping.py` decoded its output with `text=True` and no encoding, which is cp1252 on Windows: a middle dot came out as two characters, in the output and in the six goldens captured the same way, so the comparison agreed with itself on Windows and failed on Linux, where CI runs. A scan of the tracked tree for UTF-8 read as cp1252 found those six files and no other.
+- **Impact**: Decode a subprocess's output with the encoding the program writes (`encoding="utf-8"`), never the locale's, wherever the text is compared or saved; capture a golden with that decoding; run a new golden test on Linux (Docker) before pushing, since no Windows run can see this class.
+- **Category**: pitfall
+- **Home**: tasks:tasks/FEATURE-garbled-text-guard.md
+- **Enforce-via**: test
+- **Verify-at**: tests/test_flow_symbols.py
+- **Scope**: durable
+
+### [2026-12-01] basedpyright given an excluded skill script by path checks nothing and prints 0 errors, while ruff lints it
+- **Context**: multi-service-specs, the close's post-task review, linting round 4's three flow-mapping scripts, which `pyproject.toml` excludes from both tools.
+- **Finding**: `uv run ruff check <script>` reported both errors planted in a copy beside the scripts, so ruff lints an excluded file named by path; `uv run basedpyright <script>` printed "0 errors, 0 warnings, 0 notes" for a planted `int` holding a string, so its zero for a skill script is blind. Given a config of its own (Python 3.11, strict, `include` naming the three scripts), basedpyright found 32 errors in them, the same 32 before the round and after it.
+- **Impact**: To type-check a changed skill script, run basedpyright with a temporary config whose `include` names it, at the base and at the tip, and compare the two lists; never quote the project run's zero for a file under `plugins/*/skills/`.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: script
+- **Verify-at**: pyproject.toml
+- **Scope**: durable
+
+### [2026-12-01] A suite run as root in Docker skips the two mode-000 tests, because root reads such a file and folder
+- **Context**: multi-service-specs: the suite run on Linux in a `python:3.11-slim` container, to see the cases a Windows run skips before CI does.
+- **Finding**: As root, `tests/test_spec_check.py` skipped two cases, "open() still reads a mode-000 file here" and "a mode-000 folder is searchable here": root passes file modes by, while CI's runner is an ordinary user. Run again as an ordinary user (`runuser`) in the same container after the root-only setup, the file's 360 cases ran with no skip and passed.
+- **Impact**: In a container, run `tests/test_spec_check.py` (or the whole suite) as an ordinary user, and compare the skip list with CI's before calling the Linux cases covered.
+- **Category**: pitfall
+- **Enforce-via**: script
+- **Verify-at**: tests/test_spec_check.py
+- **Scope**: durable
+
+### [2026-12-01] Under a session scratchpad, the session extractor's paths pass Windows' 260-character limit and every session reads as unmeasured
+- **Context**: multi-service-specs, the close's task-learnings Step 0, run with the output folder in the session scratchpad instead of `.ai/tmp/task-learnings/<session>/`.
+- **Finding**: `extract_sessions.py` writes each sub-agent's transcript as `sessions/sub/<session id>/workflows__wf_<id>__agent-<id>.md`; under a scratchpad root that path reached about 270 characters, every such write failed with FileNotFoundError, and the run exited 5 with all three sessions "unmeasured: processing error", which reads as missing transcripts. With a short output folder the same run measured all three and exited 0.
+- **Impact**: Keep the extractor's output folder short on Windows (the skill's `.ai/tmp/task-learnings/<session>/` or a short temporary folder), and read an exit 5 whose every session failed with FileNotFoundError as a path-length failure, not as missing transcripts.
+- **Category**: pitfall
+- **Home**: skill:session-retrospective
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/session-retrospective/scripts/extract_sessions.py
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-11-30] A one-word probe answered on every model a minute after a usage-limit stop: it shows a small call fits, not that a wave does
@@ -235,11 +274,11 @@ to its home above and removed here.
 
 ### [2026-11-30] Four of seventeen operator turns asked about progress, duration or speed while the review's sub-agents kept hitting the usage limit
 - **Context**: multi-service-specs: the tasks stage (2026-11-29 to 2026-11-30), whose plan-critic workflow was resumed after usage-limit stops before the documents reached their gate.
-- **Finding**: The session's interaction digest lists 17 operator turns; four asked how long the work would take (twice), whether anything was running, and whether it could be sped up, while the session's workflows lost 33 of 71 sub-agents to the usage limit. AGENTS.md's "Answering the operator" rule covers the answer once the question is asked, not the silence that prompts it. It recurred in the Phase 1 build session (2026-11-30): 2 of its 11 operator turns asked how much longer the work needed and whether the session was still working. In indexer-adoption-rollout's chain (2026-11-30), the preparing session's digest shows 4 of 12 operator turns asking how long, whether the analysis was finished, and whether everything was saved and the lessons extracted; the session that carried the work out, whose task file required a done, left and expected-finish line at each milestone, shows 0 of 8.
-- **Impact**: When a run is expected to span more than one usage window, say at launch how many windows and hours it should take (an estimate from measured step times), and at each resume and completion notice post one line of what is done, what is left and the expected finish, so the operator does not have to ask.
+- **Finding**: The session's interaction digest lists 17 operator turns; four asked how long the work would take (twice), whether anything was running, and whether it could be sped up, while the session's workflows lost 33 of 71 sub-agents to the usage limit. AGENTS.md's "Answering the operator" rule covers the answer once the question is asked, not the silence that prompts it. It recurred in the Phase 1 build session (2026-11-30): 2 of its 11 operator turns asked how much longer the work needed and whether the session was still working. In indexer-adoption-rollout's chain (2026-11-30), the preparing session's digest shows 4 of 12 operator turns asking how long, whether the analysis was finished, and whether everything was saved and the lessons extracted; the session that carried the work out, whose task file required a done, left and expected-finish line at each milestone, shows 0 of 8. It recurred in the implementation session (2026-11-30 to 2026-12-01): 7 of its 23 operator turns asked how long, what was running or how much was done, three of the duration questions within four turns, while its sub-agents met the usage limit 32 times.
+- **Impact**: When a run is expected to span more than one usage window, say at launch how many windows and hours it should take (an estimate from measured step times), and at each resume and completion notice post one line of what is done, what is left and the expected finish, so the operator does not have to ask. Put that line in the checkpoint or task-file template the run fills at each milestone: the one chain whose task file required it had no such question.
 - **Category**: interaction
 - **Home**: agents-rule
-- **Enforce-via**: prose
+- **Enforce-via**: template
 - **Verify-at**: AGENTS.md
 - **Scope**: durable
 
