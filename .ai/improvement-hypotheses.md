@@ -17,6 +17,14 @@
 
 ## 2026-12-01
 
+### [WORKFLOW-MODIFIED] The first team specs after the release show the overview at the first gate and log every change after approval in it
+- **Category:** Quality
+- **Hypothesis:** By giving every Medium and Large spec an overview written before the first gate's plan-critic step, and by moving the change log into it with three kinds, we expect the first three team specs built after the release to show the overview at their first gate and a CH row with a kind for every change found after approval, because the overview exists from the first gate and the tasks template no longer offers a log table.
+- **Signal:** The first three team spec folders created after the release, read from their files while the work is open, or from the report-backs that cite them: confirm when `overview.md` exists at the first gate in 3 of 3, every change found after approval has a CH row with a kind, and no new row is added to a `tasks.md` Deviations Log table; refute when any of the three fails.
+- **Risk:** A team's spec folders may be untracked or deleted once shipped, so the evidence has to be read while the work is open; a spec started before the release finishes under the old rule and does not count; fewer than three team specs in the window leaves it INCONCLUSIVE.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — The spec overview, changes after approval in three kinds, planned human-doc updates and the shipped-spec record
+
 ### [INFRA-MODIFIED] A team's first workspace-mode run over AsyncAPI documents or sibling packages fills a contract from the evidence lines
 - **Category:** Quality
 - **Hypothesis:** By listing AsyncAPI operations and sibling-package dependencies as evidence under each service's event and shared-library contracts, we expect the first consumer team that runs workspace mode on a workspace holding either to fill at least one such contract cell from those lines, where before it started from memory.

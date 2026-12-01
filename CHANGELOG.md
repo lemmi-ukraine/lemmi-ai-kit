@@ -34,6 +34,59 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-01
 
+### WORKFLOW-MODIFIED: Every Medium and Large spec gets an overview, a change log in three kinds and planned doc updates, and each team records what happens to a shipped spec
+
+- **What:**
+  - Every Medium and Large spec gets `overview.md`, made from a new template. It is written before the
+    plan-critic step of the first gate, refreshed before that step at every later gate and shown first
+    at each STOP, with what is new since the last gate. It indexes the spec's decisions, main risks and
+    open questions as one-line rows with links, records each approval as a dated event, and holds the
+    change log.
+  - A change found after approval is logged in the overview as a `detail` (logged only), a `design`
+    change (the approved text is edited under a marker, and the reviewer agrees before the tasks that
+    depend on it go on) or a `scope` change (the work stops until the reviewer answers). The tasks
+    template's Deviations Log becomes a pointer to it; a spec started before this release finishes
+    under the old rule.
+  - The design template, and a Medium `spec.md`, gain a Documentation Impact table that plans every
+    update to a doc people read; each row becomes a task in the same PR as the code, and
+    `post-task-review` Step 7a ticks the rows before its matrix sweep. `references/human-docs.md` in
+    `spec-driven-dev` says when each update happens and how diagrams and status tables stay true. The
+    risk table gains an Id column.
+  - A project records what happens to a spec once its work ships as one line in its `AGENTS.md`,
+    `Shipped specs: <label>`, with the label `delete`, `commit with the code`,
+    `separate specs repository` or `keep untracked`; with no line, today's rule applies.
+    `initiative-cleanup` deletes a shipped spec only under `delete` or when no line is recorded, asks
+    when the line is unclear, and its kinds gate now knows `overview.md`, `test-plan.md`,
+    `test-cases.md` and `checklist.md`.
+  - `plan-critic` checks at every gate that each id the documents cite is defined once (Major), and,
+    report-only on trial from 2026-12-01, that the overview is current and within about 60 lines and
+    that each Documentation Impact row has a task.
+  - A project set up before this release has no overview template until kit-setup's scaffold runs
+    again: a missing managed file is written without a flag (a dry run on such a project printed
+    `written: 1`), while the older design and tasks templates are skipped as locally modified. To
+    replace those two as well, run it with `--force` after reading its `--dry-run` list (the same
+    project printed `overwritten: 2`), because `--force` overwrites every managed file that differs
+    from the kit's. Until then the agent starts from the kit's own copy of the template and says so.
+- **Why:** A team using the pipeline asked for one file to read before a spec, a way to see what
+  changed after approval, and a rule for when human docs are updated. Measured before the change: all
+  11 spec folders measured opened with a hand-written status line, and stale ones were found; in a
+  consumer project 23 of 193 Deviations Log rows carried a date and 24 named who agreed; and a consumer
+  project's mapped human docs changed in the same commit as their code in 29% of commits.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/ai/templates/overview.md` (new), `tasks.md` and
+  `design.md` beside it, and their `.ai/templates/` copies;
+  `plugins/core/skills/spec-driven-dev/SKILL.md`, its `references/overview-and-changes.md` and
+  `references/human-docs.md` (new), and `spec-folder.md`, `design-guide.md`, `phased-execution.md`,
+  `execution-lanes.md`, `scenario-probe.md`, `multi-service.md`; `plugins/core/skills/plan-critic/`
+  (`SKILL.md`, `references/dor-tables.md`, `references/review-dimensions.md`);
+  `plugins/core/skills/post-task-review/` (`SKILL.md`, `references/review-checklist.md`);
+  `plugins/orchestration/skills/initiative-cleanup/` (`SKILL.md`, `references/retirement-sweep.md`,
+  `scripts/audit_cleanup_targets.py`); the `AGENTS.md` template; `README.md`,
+  `docs/adoption-guide.md`, `docs/upstream-sync.toml`; tests `test_overview_templates.py` (new),
+  `test_scaffold.py`, `test_test_style_wording.py`, `test_audit_cleanup_targets.py`
+- **Affected workflows:** `spec-driven-dev` at every Medium and Large gate, during implementation and
+  at the close; `plan-critic`; `post-task-review` Step 7; `initiative-cleanup`'s kinds gate and
+  shipped-spec disposition; `kit-setup`, which seeds one more template
+
 ### INFRA-MODIFIED: `service-index` lists AsyncAPI operations and sibling-package dependencies as evidence, never written
 
 - **What:**
