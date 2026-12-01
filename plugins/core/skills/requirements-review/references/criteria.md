@@ -148,19 +148,22 @@ The checker holds the Settled by column: a finding under a `role` criterion must
 
 Severity is the consequence for the activity that uses the requirement next, not how bad the
 wording looks. That activity is the one Step 1's classification names and the person confirms
-([collection.md](collection.md)): for a draft whose next step is a discussion, it may be that
-discussion rather than the development or test design further on, and every severity follows from
-the choice. The keys are the kit's severity names, used as vocabulary only and defined here by
-consequence. The review-rules register the kit seeds as `.ai/review-rules.md` treats Question as a
-severity for code review; here Question is a form, and a question's severity follows its
-consequence like any other finding's.
+([collection.md](collection.md)), recorded as the Review header's `Next activity`: for a draft
+whose next step is a discussion, it may be that discussion rather than the development or test
+design further on, and every severity follows from the choice. The definitions below hold for any
+next activity: a question without which a discussion cannot reach the decision it is held for is a
+`blocker`, and one that leaves a real chance of settling the wrong thing is `major`. The keys are
+the kit's severity names, used as vocabulary only and defined here by consequence. The
+review-rules register the kit seeds as `.ai/review-rules.md` treats Question as a severity for code
+review; here Question is a form, and a question's severity follows its consequence like any other
+finding's.
 
 <!-- vocabulary: severities -->
 | Key | Consequence for the downstream activity | Typical cases |
 |---|---|---|
-| `blocker` | The activity it names (design, development, test design, estimation, acceptance) cannot start without an answer, or would have to guess the outcome the item exists for | No acceptance criteria; two requirements that cannot both hold on the key outcome; the key outcome stated nowhere |
-| `major` | Work can start, but there is a real chance of building or testing the wrong thing | A contradiction on a secondary value; a missing important branch; a touched critical step whose behaviour is not described |
-| `minor` | A reader or the developer would settle it with little risk, or it has no effect on what is built | Vague wording with one sensible reading; a missing negative case of low consequence; terminology |
+| `blocker` | The activity (planning, design, development, test design, estimation, acceptance, or a discussion of a draft) cannot reach its purpose without an answer, whether that is to start, decide, estimate or accept, or would have to guess the outcome the item exists for | No acceptance criteria; two requirements that cannot both hold on the key outcome; the key outcome stated nowhere |
+| `major` | The activity can go ahead, but there is a real chance it produces the wrong result: building, testing, deciding or estimating the wrong thing | A contradiction on a secondary value; a missing important branch; a touched critical step whose behaviour is not described |
+| `minor` | A reader or whoever does the activity would settle it with little risk, or it has no effect on the activity's result | Vague wording with one sensible reading; a missing negative case of low consequence; terminology |
 
 - **A Blocker names what it blocks** in its `Blocks` field: the activity and the consequence, as
   "test design: no expected result can be written for a partial refund". Bad: "Blocker: unclear
@@ -305,8 +308,10 @@ customer records needs questions on volume, time budget and audit.
 
 When the text says another source covers an area (a metrics page, a capacity document) and that
 source was not read in full, do not ask for the area's numbers: list the area under Not checked,
-naming the source ("data volumes: S-6, the capacity page, could not be read"). The intake already
-asked for a file or a paste of it.
+naming the source ("data volumes: S-6, the capacity page, could not be read"). The intake asked
+for a file or a paste only of a source that could not be read. Nobody has asked yet for one read
+in part, by title only or not opened: ask the person for it now, or say in that Not checked item
+that nobody asked for it.
 
 This qualifies plan-critic's quantifiable-targets row in
 [dor-tables.md](../../plan-critic/references/dor-tables.md) for requirements written by others:

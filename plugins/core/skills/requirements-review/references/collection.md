@@ -151,10 +151,22 @@ Classify from the content, not from the tracker's labels:
 | `indirect` | The item changes something the step consumes: data, a status, an event, a table |
 | `unknown` | Not decidable from the sources; a step nobody examined is unknown, never not touched |
 
-- **Next activity:** the downstream activity the item goes to next (planning, design,
-  development, test design, estimation, acceptance, or a discussion for a draft). Every finding's
-  severity is its consequence for this activity ([criteria.md](criteria.md), Severity), so the
-  person confirms it before the pass.
+- **Next activity:** the one downstream activity the item goes to next. Every finding's severity
+  is its consequence for this activity ([criteria.md](criteria.md), Severity), so the person
+  confirms it before the pass, and the Review header records it as `Next activity`, where a
+  resumed session and every later reader find it. A team whose work has another such activity adds
+  its key to its own copy of the vocabulary (item 6 below).
+
+<!-- vocabulary: next_activities -->
+| Key | The item goes next to |
+|---|---|
+| `planning` | Planning: scheduling it, or splitting it into pieces of work |
+| `design` | Design of the solution or of the screens |
+| `development` | Building it |
+| `test-design` | Designing its tests |
+| `estimation` | Estimating its size or cost |
+| `acceptance` | Accepting the delivered work against these requirements |
+| `discussion` | A discussion that settles a draft before any of the above |
 
 Then send **one message**, and wait for the answer before reviewing anything:
 
@@ -179,7 +191,9 @@ Then send **one message**, and wait for the answer before reviewing anything:
 9. Whether to run the probe: a second, independent reader that tries to write a few scenarios from
    the sources alone and lists where it would have to guess. It costs one extra run, its gaps are
    checked before they count, and it cannot see a source this review could not read, so name those
-   sources. Say why it is or is not worth one run here ([probe.md](probe.md)).
+   sources. Say why it is or is not worth one run here ([probe.md](probe.md)). For each `file:`
+   source, ask too whether its folder holds anything the probe must not see: if not, the file goes
+   to the probe by its path; otherwise its text goes inline.
 
 Asking is not the control; waiting for the answer is. Record what comes back: each new source as a
 row (`given`, or `verbal` with its relayed agreement), read by the same tiers; the corrected

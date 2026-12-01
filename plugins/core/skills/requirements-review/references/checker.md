@@ -44,16 +44,17 @@ inside the installed plugin is lost at the next update, and names it in the Revi
 checker runs from. When the header names one, the checker reads that file in both modes, and the
 printed commands stay as they are. It judges the value before it opens it: a value that is not a
 one-line relative path is R2's problem in the report, and the checker reads the file beside the
-script instead, so a value the report got wrong never stops the run at C3. `--vocabulary <path>`
+script instead, so a value of the wrong shape never stops the run at C3. `--vocabulary <path>`
 overrides the header; the tests use it to plant broken vocabularies. Without either, the checker
 reads the file beside the script. The copy still needs every key the grammar names, and a file
-that is named and cannot be read is C3. The scan line on standard error says which file was read,
-and from where (What it prints).
+that is named and cannot be read is C3; when the header names a file that does not exist, the
+path in the report is what is wrong, and it is corrected there (C3, below). The scan line on
+standard error says which file was read, and from where (What it prints).
 
 **`--hash <file>`** prints the file's version marker exactly as the source register writes it,
 `hash:` and the first 12 hex characters of the SHA-256 of its bytes, and exits 0; it checks no
-report and takes no other option. Compute a `file:` source's marker with it at Step 1 and again at
-Step 7, never by hand. A file it cannot read is exit 2 (C2).
+report and takes no other option. Compute a `file:` source's marker with it when you read the file
+and again at Step 7, never by hand. A file it cannot read is exit 2 (C2).
 
 - **Structure mode** (Step 5, and on resume) checks the grammar and every structure check below.
   Empty decisions are allowed. It prints the derived counts and a provisional verdict.
@@ -79,7 +80,8 @@ Step 7, never by hand. A file it cannot read is exit 2 (C2).
    sections in the table under Sections in report-format.md are read, and of those not
    everything: the text between `## Findings` and its first finding heading, all of
    `## Done well`, and the lines of `## Sources` outside its first table are ignored, as is any
-   other section, such as an optional `## Probe merge`.
+   other section, such as `## Probe merge`, which the skill writes and the checker does not
+   require.
 6. **Fields and list items.** A field is a line that starts in the first column with
    `- **<Name>:**`; a list item is any other line that starts in the first column with `- `. Each
    continues on the lines after it that are blank or indented by at least two spaces or a tab, and
@@ -116,8 +118,10 @@ Each failed check is one problem.
 
 - R1. Each required section is present (`## Source check` only in gate mode, under G2).
 - R2. Each Review field is present once with a valid value (`Vocabulary` may be absent, and when
-  present is a relative path), and the section holds no stray and no list item. A `- **Name:**`
-  line with an unknown name is a problem here, in the Probe and in a finding.
+  present is a relative path), and the section holds no stray and no list item. `Next activity` is
+  required, because every severity is graded against it, and is a `next_activities` key, which a
+  team's copy of the vocabulary may add to. A `- **Name:**` line with an unknown name is a problem
+  here, in the Probe and in a finding.
 - R3. The Sources table has the six header cells and a delimiter row; each row has six cells and
   valid values; ids are unique; exactly one row has the tier `main`, and `Item` equals its
   Reference; the pairing of the kind `verbal`, the tier `verbal` and the status `relayed` holds;
@@ -145,13 +149,13 @@ Each failed check is one problem.
 - R10. The Source check, when present, has a valid `Checked`; each item names an existing `S-` id
   with a `recheck_states` key that fits its row, no id twice; `Choice`, when present, is a
   `recheck_choices` key; and the section holds no stray. A row of kind `ticket`, `page` or `file`
-  read `full`, `partial` or `title-only` at Step 1 takes `unchanged`, `changed` or `read-failed`,
-  the last when its fresh read failed or could not be attempted; every other row (a paste, an
-  agreement, a source never read: `not-opened` or `could-not-read`) takes `not-rechecked`, even
-  when it still cannot be read. A row whose kind or Read is not a key is R3's problem, and its
-  state is not judged. A `Checked` that is present but not valid, or earlier than the review's
-  Date, is a problem here and still counts as set for G2. In an item, the state is the text after
-  the colon up to the first comma, trimmed.
+  whose Read is `full`, `partial` or `title-only` (read during the review, at Step 1 or later)
+  takes `unchanged`, `changed` or `read-failed`, the last when its fresh read failed or could not
+  be attempted; every other row (a paste, an agreement, a source never read: `not-opened` or
+  `could-not-read`) takes `not-rechecked`, even when it still cannot be read. A row whose kind or
+  Read is not a key is R3's problem, and its state is not judged. A `Checked` that is present but
+  not valid, or earlier than the review's Date, is a problem here and still counts as set for G2.
+  In an item, the state is the text after the colon up to the first comma, trimmed.
 
 Two readings hold across the checks:
 
@@ -203,7 +207,9 @@ Exit 2 takes precedence over exit 1. Its conditions:
   `destinations`, `source_kinds` or `version_markers` entry without a boolean `takes_value`, or an
   `id_prefixes` entry without a `prefix`. Stop, quote the line to the person, and edit nothing
   outside the spec folder: a broken vocabulary is never fixed by editing the installed plugin, and
-  a team's copy is fixed by its owner.
+  a team's copy is fixed by its owner. The exception is a file the Review header names that does
+  not exist: the report's path is wrong, so ask the person for the right one, correct
+  `Vocabulary`, and run again.
 - C4. `## Review` is missing, or `Findings declared` is missing or not a whole number.
 - C5. The declared count differs from the number of `F-` findings parsed.
 - C6. A heading looks like a finding and does not parse, or is misplaced (What looks like a
@@ -245,7 +251,7 @@ findings: declared 5, parsed 5, person 0
 severity: blocker 1, major 3, minor 1
 state: undecided 5, declined 0, open 0, answered 0
 provenance: review 3, probe 1, both 1, person 0
-probe: probe merged: 2 gaps kept, 1 discarded; paths probed: full refund approved; partial refund of one item; refund over the limit
+probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit
 verdict (provisional): not-ready (F-2 blocks)
 not checked: the operation sweep for refund reasons: the person said reasons are configured elsewhere
 not checked: S-5 (page:https://portal.example/pages/refund-faq): could not read
@@ -262,7 +268,7 @@ findings: declared 5, parsed 5, person 0
 severity (approved): blocker 1, major 1, minor 0
 state: undecided 0, declined 3, open 2, answered 0
 provenance: review 3, probe 1, both 1, person 0
-probe: probe merged: 2 gaps kept, 1 discarded; paths probed: full refund approved; partial refund of one item; refund over the limit
+probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit
 verdict: not-ready (F-2 blocks)
 not checked: the operation sweep for refund reasons: the person said reasons are configured elsewhere
 not checked: S-5 (page:https://portal.example/pages/refund-faq): could not read
@@ -318,11 +324,14 @@ passes (What it prints).
 
 The probe line comes from the Probe section, with `<paths>` the paths probed joined by `; `, `<k>`
 the number of findings with provenance `probe` or `both`, and `<d>` the number of discards: every
-non-blank line of `Discarded`, or 0 when it is `none`.
+non-blank line of `Discarded`, or 0 when it is `none`. `<k>` counts findings, not gaps: one gap
+can make several findings and several gaps can match one finding ([probe.md](probe.md), Merging),
+so `<k>` and `<d>` need not add up to the gaps the probe reported; the Probe merge section maps
+each gap.
 
 | State | Probe line |
 |---|---|
-| `merged` | `probe merged: <k> gaps kept, <d> discarded; paths probed: <paths>` |
+| `merged` | `probe merged: findings it found <k>, gaps discarded <d>; paths probed: <paths>` |
 | `no-gaps` with control `reported` | `no gaps on the paths probed: <paths>` |
 | `no-gaps` with control `missed` | `probe zero not trusted (the planted gap was missed); paths probed: <paths>` |
 | `no-gaps` with control `not-run` | `probe zero not trusted (control not run); paths probed: <paths>` |
@@ -338,8 +347,8 @@ per row whose Read is `could-not-read` (`<S-id> (<reference>): could not read`) 
 (`<S-id> (<reference>): not opened`); then one per quote tagged `unchecked` in a counted finding
 (`<id>: quote in <S-id> not looked for again`); then, in gate mode and in register order, one per
 row checked `read-failed` (`<S-id> (<reference>): could not be read again before export`), which
-R10 allows only for a ticket, page or file read at Step 1 whose fresh read failed or could not be
-attempted. A row checked `not-rechecked` adds no item: a paste or an agreement has no later
+R10 allows only for a ticket, page or file read during the review whose fresh read failed or could
+not be attempted. A row checked `not-rechecked` adds no item: a paste or an agreement has no later
 version to compare, and a row never read is listed already.
 
 The verdict is advisory and for the person; authors never see its word ([gate.md](gate.md)). The
@@ -366,7 +375,7 @@ the rest declined.
     "key": "not-ready",
     "blocking": ["F-2"],
     "counted": 2,
-    "probe": "probe merged: 2 gaps kept, 1 discarded; paths probed: full refund approved; partial refund of one item; refund over the limit",
+    "probe": "probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit",
     "not_checked": [
       "the operation sweep for refund reasons: the person said reasons are configured elsewhere",
       "S-5 (page:https://portal.example/pages/refund-faq): could not read"
@@ -527,7 +536,8 @@ is known, each made from the example in report-format.md:
   folder that does not hold it, `report` is the path as given;
 - with its Source check and every decision made but one, in gate mode: exit 1, naming that id;
 - with its Source check and F-1's quote from the unchanged S-3 tagged `missing`: exit 1 in
-  structure mode while F-1 is undecided, and exit 0 in both modes once F-1 is declined;
+  structure mode while F-1 is undecided, and exit 0 in both modes once F-1 is declined, the rest
+  decided as in the gate example (F-2 and F-5 approved, F-3 and F-4 declined);
 - `Findings declared: 5` with F-4 deleted: exit 2;
 - F-6 added under the heading `### F-6 - completeness - minor`: exit 2;
 - every finding removed, `Findings declared: 0`, and the Probe section cut to `State:

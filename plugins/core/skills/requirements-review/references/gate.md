@@ -64,10 +64,12 @@ Sources move while a review waits, and an author's time is wasted by a comment a
 already changed. Without copies the check cannot show a diff, but it can say which sources moved
 and which quotes are gone. Each register row takes one state, by its kind and by what was read:
 
-- A ticket, page or file that was read at Step 1 (in full, in part, or by title as its tier says)
-  is read again, by the steps below: `unchanged`, `changed` or `read-failed`.
+- A ticket, page or file read during the review, at Step 1 or later (Read `full`, `partial` or
+  `title-only`, so its row holds a version marker; a source first read later gets its Read and
+  its marker at that read), is read again, by the steps below: `unchanged`, `changed` or
+  `read-failed`.
 - A paste or an agreement has no later version to read: `not-rechecked`.
-- A row never read at Step 1 (not opened, could not be read) is `not-rechecked`, with the detail
+- A row never read (Read `not-opened` or `could-not-read`) is `not-rechecked`, with the detail
   "never read", and never `read-failed`, even when it still cannot be read.
 
 For each row read again:
@@ -124,10 +126,12 @@ Exit 2: the checker could not measure, and nothing is exported until it exits 0.
 
 - A condition in the command or the report (C1, C2, C4 to C7: the invocation, the report's path
   or encoding, the header or the declared count, a finding heading, a repeated section): resolve
-  it and run the checker again.
-- C3 (the vocabulary file), C8 (the checker's own invariant) or C9 (the export file cannot be
-  written): stop, quote the line to the person, and edit nothing outside the spec folder. Never
-  edit the installed plugin to mend a vocabulary: the team's own copy is the place for a change.
+  it and run the checker again. So is a C3 line from the Review header for a file that does not
+  exist: the header's path is wrong, so ask the person for the right one and correct it.
+- Any other C3 (the vocabulary file), C8 (the checker's own invariant) or C9 (the export file
+  cannot be written): stop, quote the line to the person, and edit nothing outside the spec
+  folder. Never edit the installed plugin to mend a vocabulary: the team's own copy is the place
+  for a change.
 
 Exit 0 with `export: nothing to export` (no finding approved): write no `-export.md`, and say so at
 Step 8.
@@ -142,10 +146,11 @@ in full in the conversation. The person posts it.
 
 - An opening line: the date, and each source in `reviewed_against` as "reviewed against
   `<reference>`, version `<marker>`", so the author can see which text the review read.
-- The counts from the group: "N of M questions below block the start of work", or "M questions
-  below; none blocks the start of work". Never the verdict word.
+- The counts from the group: "N of M questions below block <activity>", or "M questions below;
+  none blocks <activity>", where `<activity>` is the report's `Next activity` in words ("test
+  design", "the discussion"). Never the verdict word.
 - The items, numbered continuously across the comment. Blocking items come first, under "Blocking
-  the start of work", then "Other questions"; when nothing blocks, no group headings at all.
+  <activity>", then "Other questions"; when nothing blocks, no group headings at all.
 - Each item: its report id, its form and the role it is for, in words ("question for the
   analyst"); the anchor (the quote with its place, or where the statement belongs); then the
   finding's text: its `Problem`, its `Readings` and its `Table` when it has them (a question that
@@ -174,17 +179,18 @@ has no count line, because the export counts no role.
 An exposure item says where the secret or personal data sits and asks for its removal, and for a
 secret also its rotation; it never repeats the value.
 
-Plain markup only, roles in words, no @-mentions. The skill posts nothing, and the person may still
-change anything before posting.
+Plain markup only (a `Table` as the plain Markdown table the export holds:
+[report-format.md](report-format.md), Wording that authors act on), roles in words, no @-mentions.
+The skill posts nothing, and the person may still change anything before posting.
 
 For the export example under The export file in [checker.md](checker.md), the ticket comment reads:
 
 ```text
 Requirements review of ABC-123, 2026-12-02. Reviewed against ticket ABC-123, version
 updated:2026-12-01T09:40Z, and page https://portal.example/pages/refund-rules, version rev:12.
-1 of 1 question below blocks the start of work.
+1 of 1 question below blocks test design.
 
-Blocking the start of work
+Blocking test design
 1. F-2, question for the analyst. Missing after criterion 3 of ABC-123: no source read says which
    amount a partial refund returns, or what the customer sees. It blocks test design: no expected
    result can be written for a partial refund. For a refund of some items of an order, which amount
@@ -198,12 +204,12 @@ Please answer here, or update the acceptance criteria in place.
 An export that holds only an agenda, with no ticket or page group, still gets its copy-ready file:
 a heading line, a line saying why nothing goes to a ticket or a page, then one message per role.
 The reason is one of two: the item is a file or a paste and no ticket or page was named to collect
-its answers (Step 1), or every approved finding is meant for a conversation. For the export
-example with F-2 declined, the file reads:
+its answers (Step 1), or every approved finding is an exposure or meant for a conversation. For
+the export example with F-2 declined, the file reads:
 
 ```text
 Agenda: requirements review of ABC-123, 2026-12-02
-Nothing below goes to the ticket or a page: every approved finding is meant for a conversation.
+Nothing below goes to the ticket or a page: every approved finding is an exposure.
 
 For the owner of the cited source
 Requirements review of ABC-123, 2026-12-02.
@@ -235,7 +241,7 @@ Give the person, in this order:
 The verdict is advisory, for the person and the team, never a stage gate and never posted: a
 readiness rule tends to harden into a sequential sign-off, and a team may well start work with
 open questions it can settle along the way. Authors receive only the count of questions that block
-the start of work.
+the next activity.
 
 ## Resume
 
@@ -245,7 +251,7 @@ stop, read the version markers again: sources move while a review waits.
 | Files in `reviews/` for the latest review of the item | Resume at |
 |---|---|
 | None | Step 1. The register and Step 1's answers lived only in the session until the freeze: collect again, and re-confirm those answers with the person before the probe and the pass |
-| A report draft whose Probe section names a `Reader` but no valid `State` | Nothing was merged yet. A probe a person runs (a colleague, a fresh session): ask for its result to be pasted back and wait, which is a stop; the draft's findings are the freeze record. A sub-agent's result was lost before the merge: record `did-not-run` (result lost before the merge), or relaunch it as for a re-review, with inline text and no folder path ([probe.md](probe.md)). Then Step 4 |
+| A report draft whose Probe section names a `Reader` but no valid `State` | Nothing was merged yet. A probe a person runs (a colleague, a fresh session): ask for its result to be pasted back and wait, which is a stop; the draft's findings are the freeze record, and its header's `Next activity` is what the severities of findings from the merge are graded against. A sub-agent's result was lost before the merge: record `did-not-run` (result lost before the merge), or relaunch it as for a re-review, with inline text and no folder path ([probe.md](probe.md)). Then Step 4 |
 | A report that structure mode does not pass | Step 5: fix the report |
 | A report that passes, with a decision empty | Re-read the markers, tell the person what moved, and stop (Step 6) |
 | A report with every decision made, and no export | Step 7 |

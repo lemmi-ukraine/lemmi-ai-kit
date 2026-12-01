@@ -120,8 +120,9 @@ comments and all.
    notes may not outlive a turn and no file may be written yet, so the conversation is then the
    pass's only lasting copy, and the probe cannot read it.
 6. **Freeze:** once the probe has returned, failed or been stopped, write the findings into the
-   report draft, with the Probe section's `Reader` filled, so a resumed session can see that a
-   probe was launched ([gate.md](gate.md), Resume); its `State` waits for the merge. With a
+   report draft, with the Review header filled (`Next activity` included) and the Probe section's
+   `Reader`, so a resumed session can see that a probe was launched and what every severity is
+   graded against ([gate.md](gate.md), Resume); its `State` waits for the merge. With a
    colleague as the reader, write it as soon as the record is posted: their machine cannot reach
    your files, and the wait for them may be long.
 7. Run the leak check, verify the result, and merge it.
@@ -134,15 +135,16 @@ comments and all.
 
 Does the result cite a source it was not given, use one of the review's ids as the review uses it
 (an `F-` id on the freeze record, or an id of an earlier report on the item), or repeat wording
-that exists only in the review: a finding's title, problem, reason or question, or a Notes cell
-other than a relayed agreement passed to it as source text (item 3)? Then record `not-blinded`.
-The probe's own labels are not the review's ids, even when it numbers its derived values `D-1` as
-the brief's "derived, not stated" invites: judge a label by what it names. A gap that names the
-same problem as a review finding, in its own words, is not a leak: that agreement is what `both`
-records. After a leak, its gaps are still verified and may become findings with provenance
-`probe`, but a gap that matches a review finding is not marked `both`: the agreement is no longer
-independent. This check catches only a leak that shows in the output; the prevention is the order
-above and the inline input.
+that exists only in the review: a finding's title, problem, reason or question, or a Notes cell?
+Then record `not-blinded`. An id or wording that also stands in the text passed to it (item 3) is
+no leak: a relayed agreement is a Notes cell passed as source text, and an author's reply to an
+earlier export often cites that report's ids and repeats its questions. The probe's own labels
+are not the review's ids, even when it numbers its derived values `D-1` as the brief's "derived,
+not stated" invites: judge a label by what it names. A gap that names the same problem as a review
+finding, in its own words, is not a leak: that agreement is what `both` records. After a leak, its
+gaps are still verified and may become findings with provenance `probe`, but a gap that matches a
+review finding is not marked `both`: the agreement is no longer independent. This check catches
+only a leak that shows in the output; the prevention is the order above and the inline input.
 
 Nor does the check reach context a host attaches to every sub-agent, such as the project's
 instruction files or a memory index: blinding by timing and input does not cover it. When the
@@ -179,7 +181,10 @@ The probe's output is a claim.
   becomes provenance `both` and keeps its frozen fields and severity: places the probe cited
   beyond the finding's own go into the Probe merge section (below), never into the frozen finding.
   One gap may make several findings `both`, and several gaps may match one finding. The part of a
-  gap that no finding covers becomes its own finding with provenance `probe`.
+  gap that no finding covers becomes its own finding with provenance `probe`. A grouped `minor`
+  finding ([criteria.md](criteria.md), How the pass works) has one core question per numbered
+  point: a gap that covers one point makes the group `both`, and the Probe merge section names
+  that point.
 - A verified new gap becomes a finding with provenance `probe`, its criterion and severity set by
   [criteria.md](criteria.md), its anchor chosen as for any finding (often `absent`, where the
   statement belongs).
@@ -189,19 +194,22 @@ The probe's output is a claim.
 
 | Probe rank | Usually becomes | Decide by the severity definitions |
 |---|---|---|
-| serious | `blocker` or `major` | `blocker` when the gap stops a downstream activity on the outcome the item exists for, or two requirements contradict on it |
-| moderate | `major` or `minor` | `major` when building or testing the wrong thing is a real risk |
+| serious | `blocker` or `major` | `blocker` when the gap stops the next activity on the outcome the item exists for, or two requirements contradict on it |
+| moderate | `major` or `minor` | `major` when a wrong result of the next activity is a real risk |
 | minor | `minor` | a reader would resolve it with little risk |
 
 - The scenarios stay instruments. They get no tags, priorities or test-management entries, and
   they are not handed to test design: test-planner derives cases later, from the requirements once
   their owners have answered. Formal scenarios written during discovery distract from it.
 - Record the merge in a `## Probe merge` section after `## Probe`, whenever the probe reported a
-  gap, so the person can audit it: one list item per gap, in the probe's order, giving its label
-  and what became of it, `F-<n> (both)`, `F-<n> (probe)` or `D-<n>`, then `outside the probed
-  paths` where that applies, and any place the probe cited beyond the finding's own. The complete
-  example in [report-format.md](report-format.md) holds one. The section is optional, and the
-  checker ignores it.
+  gap, so the person can audit it; it is the only record of the places the probe cited beyond a
+  finding's own and of the gaps outside the probed paths. One list item per gap, in the probe's
+  order, giving its label and what became of it, one outcome or several: `F-<n> (both)`,
+  `F-<n> (probe)`, `D-<n>`, or, for a gap only a source not read in full would answer (Verifying
+  the result), `asked for S-<n>` or `not checked: S-<n>`; then the point of a grouped finding it
+  matched, `outside the probed paths` where that applies, and any place the probe cited beyond the
+  finding's own. The complete example in [report-format.md](report-format.md) holds one. The
+  checker does not require the section and does not read it.
 
 ## A zero
 

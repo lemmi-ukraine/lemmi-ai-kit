@@ -125,9 +125,11 @@ not. Comments that judge the author are rare in reviews, and costly when they ha
   option for the owner.
 - Keep each exported item short: its Problem and Ask in about three sentences together (a starting
   value, not calibrated).
-- Every exported item carries its form and says whether it blocks the start of work.
+- Every exported item carries its form and says whether it blocks the next activity.
 - Name roles, never people, and write no @-mentions.
-- Keep markup plain (bold, numbered lists, links): trackers and portals convert it.
+- Keep markup plain (bold, numbered lists, links, and a finding's `Table` as the plain Markdown
+  table it holds): trackers and portals convert it, and one that renders no tables still shows
+  each row on a line of its own.
 - Ask one question per uncovered case, conflicting pair or empty cell. A pattern that recurs is
   one finding that cites every place, not one finding per place, and minor points about one
   section may share one finding ([criteria.md](criteria.md), How the pass works).
@@ -191,6 +193,7 @@ How to fill this in. The checker ignores this comment.
 - **Level:** story
 - **Change type:** back-end, user-interface
 - **Critical steps:** direct: Refund request, step 2
+- **Next activity:** test-design
 - **Findings declared:** 5
 
 ## Sources
@@ -332,9 +335,9 @@ Level-2 headings name the sections, matched on their exact text.
 | `## Source check` | In gate mode, once a finding is approved | The re-check before export |
 | `## Done well` | No | What the requirements describe well; not parsed |
 
-Any other level-2 section is allowed and ignored, such as the optional `## Probe merge` that
-records what became of each probe gap ([probe.md](probe.md), Merging). A level-1 title is
-optional.
+Any other level-2 section is allowed and ignored, such as `## Probe merge`, which records what
+became of each probe gap: the skill writes it whenever the probe reported a gap, and the checker
+does not require it ([probe.md](probe.md), Merging). A level-1 title is optional.
 
 A list item is a line that starts in the first column with `- `, and it continues as a field
 value does (Findings: the fields), so an item may wrap. In a section that holds list items
@@ -355,6 +358,7 @@ One field per line, written `- **Name:** value`, in any order. Every field is re
 | `Level` | A `levels` key ([criteria.md](criteria.md)) |
 | `Change type` | One or more `change_types` keys, separated by commas, none twice ([collection.md](collection.md)) |
 | `Critical steps` | `none-registered`; or `not-touched`; or entries separated by `;`, each `<touch>: <step>`, the touch `direct`, `indirect` or `unknown`, the step named as the register names it, no step twice (steps compare as `Step` does: Field values) |
+| `Next activity` | A `next_activities` key ([collection.md](collection.md)): the activity Step 1 confirmed, against which every severity is graded ([criteria.md](criteria.md), Severity) |
 | `Findings declared` | How many `F-` findings the report holds, in digits. A parse control only: every count shown to people is derived by the checker |
 | `Vocabulary` | Optional. The team's own copy of the vocabulary file, as a path relative to the project root (the folder the checker runs from), on one line, with no drive, root or `~` at its start. The checker reads it in place of the shipped file; a value of any other shape is a problem, and the shipped file is read ([checker.md](checker.md), Invocation) |
 
@@ -394,7 +398,7 @@ One field per line, written `- **Name:** value`, in any order.
 | Field | Value | Present when State is |
 |---|---|---|
 | `State` | A `probe_states` key ([probe.md](probe.md)) | Always |
-| `Reader` | Who ran it, by kind and role, never by name: "a fresh sub-agent with an explicit model", "a colleague (tester)", "none available"; and, by kind, any context the host attached that the probe reports, which the leak check cannot see ([probe.md](probe.md)) | Always |
+| `Reader` | Who ran it, by kind and role, never by name: "a fresh sub-agent with an explicit model", "a colleague (tester)", "none available"; and, by kind, any context the host attached that the probe reports, which the leak check cannot see; that an inline copy of a file was not checked against the file; and that a report on the item was reachable ([probe.md](probe.md)) | Always |
 | `Why not` | Why it did not run, or did not measure | `did-not-run`, `not-measured` |
 | `Paths probed` | The scenario names, separated by `;` | `merged`, `no-gaps`, `not-blinded` |
 | `Control` | A `control_results` key | `no-gaps` |
@@ -449,8 +453,8 @@ reasoning, so the person meets the source's words before the review's argument.
 
 In a `P-` finding the person fills every field, under the same rules. A finding the person gives in
 the conversation instead is written in as given: you fill only the fields that restate what they
-said, show them those fields marked as yours, and never fill its `Decision` ([gate.md](gate.md),
-The stop).
+said or point at (such as the quote you find at the place they named), show them those fields
+marked as yours, and never fill its `Decision` ([gate.md](gate.md), The stop).
 
 A value continues on the following lines that are blank or indented by at least two spaces or a
 tab. It ends at the next line that starts in the first column, or at a heading. The continuation
@@ -544,8 +548,8 @@ Rules across fields:
 | `approve` | Export this finding |
 | `decline` | Do not export it; no reason is required, as none is for approving |
 
-- `Rewrite` replaces the review's wording in the export (Problem, Readings, Reason, Ask and
-  Proposal). The id, severity, form, quotes and Table stay, and a quote is never altered.
+- `Rewrite` replaces the review's wording in the export (Problem, Readings, Reason, Blocks, Ask
+  and Proposal). The id, severity, form, quotes and Table stay, and a quote is never altered.
 - `Note` adds a line to the exported item.
 - `Private note` is the person's own and never leaves the report: not into the export, the export
   file or any summary. A reason for declining, if the person writes one, goes here.
@@ -601,10 +605,10 @@ Written at Step 7, before the gate runs ([gate.md](gate.md) says how):
 - One list item per register row: `S-<n>: <state>`, then optionally a comma and free detail; the
   state is a `recheck_states` key. A line written like a field is an item here (Sections), so
   `- **S-2:** unchanged` is the item `S-2: unchanged`.
-- The state fits the row. A ticket, page or file that was read at Step 1 (Read `full`, `partial`
-  or `title-only`, so its row holds a version marker) takes `unchanged`, `changed` or
-  `read-failed`, the last when its fresh read failed or could not be attempted. Every other row
-  takes `not-rechecked`: a paste, an agreement, or a source never read at Step 1 (Read
+- The state fits the row. A ticket, page or file read during the review, at Step 1 or later (Read
+  `full`, `partial` or `title-only`, so its row holds a version marker), takes `unchanged`,
+  `changed` or `read-failed`, the last when its fresh read failed or could not be attempted. Every
+  other row takes `not-rechecked`: a paste, an agreement, or a source never read (Read
   `not-opened` or `could-not-read`, with the detail `never read`), even when it still cannot be
   read.
 - `Choice` is a `recheck_choices` key: the person's answer when an approved finding cites a source
@@ -616,8 +620,8 @@ Written at Step 7, before the gate runs ([gate.md](gate.md) says how):
 |---|---|
 | `unchanged` | The version marker is the one read, and every quote from it was found again |
 | `changed` | The marker moved; the detail says to what |
-| `read-failed` | A ticket, page or file read at Step 1 whose fresh read failed or could not be attempted (no connection to it any more, say); the source may have changed |
-| `not-rechecked` | No later version to compare: a paste, an agreement, or a source never read at Step 1, however a fresh read would go |
+| `read-failed` | A ticket, page or file read during the review whose fresh read failed or could not be attempted (no connection to it any more, say); the source may have changed |
+| `not-rechecked` | No later version to compare: a paste, an agreement, or a source never read, however a fresh read would go |
 
 <!-- vocabulary: recheck_choices -->
 | Key | Meaning |

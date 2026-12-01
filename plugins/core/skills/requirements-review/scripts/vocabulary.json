@@ -116,6 +116,15 @@
       {"key": "indirect", "label": "Indirect"},
       {"key": "unknown", "label": "Unknown"}
     ],
+    "next_activities": [
+      {"key": "planning", "label": "Planning"},
+      {"key": "design", "label": "Design"},
+      {"key": "development", "label": "Development"},
+      {"key": "test-design", "label": "Test design"},
+      {"key": "estimation", "label": "Estimation"},
+      {"key": "acceptance", "label": "Acceptance"},
+      {"key": "discussion", "label": "Discussion of a draft"}
+    ],
     "source_kinds": [
       {"key": "ticket", "label": "Ticket", "takes_value": true},
       {"key": "page", "label": "Page", "takes_value": true},

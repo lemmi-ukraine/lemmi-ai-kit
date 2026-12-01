@@ -87,7 +87,7 @@ Read the main item in full and the rest by tier: the parent for scope, linked it
 unless they are dependencies, children listed and the first few read, the pages the item links
 read, images described. Record each source as a register row (reference, version marker, read
 status), never by content, and keep the register in your working notes until the freeze. Classify
-the item's level from its content, its change type, any registered critical-journey step it
+the item: its level (from its content), its change types, any registered critical-journey step it
 touches, and the activity it goes to next, whose consequences set every severity. Then send one
 message: the sources and their read status, what could not be read, what may be missing, the
 source notes, agreements made in calls that are written nowhere, the roles to address and any team
@@ -140,18 +140,19 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mo
 ```
 
 Fix every problem it lists until it exits 0. Exit 2 means it could not measure: resolve a
-condition in the command or the report and run it again, but on C3 stop and quote the line; never
-present such a report as checked. Where the host does not set `${CLAUDE_SKILL_DIR}`, use this
-skill's installed directory. Exit codes and printed lines: Invocation, Exit codes and What it
-prints in [references/checker.md](references/checker.md).
+condition in the command or the report and run it again, but on C3 stop and quote the line (a
+header `Vocabulary` path naming no file excepted: correct it with the person); never present such
+a report as checked. Where the host does not set `${CLAUDE_SKILL_DIR}`, use this skill's installed
+directory. Exit codes and printed lines: Invocation, Exit codes and What it prints in
+[references/checker.md](references/checker.md).
 
 ### Step 6 — STOP: the person decides each finding
 
 Send the pause message: the report's path, the checker's lines quoted as printed, the three most
 serious findings with the anchor first, and how to decide. Then wait. The person writes `approve`
 or `decline` on each finding, or tells you by id, and may rewrite, add a note or add findings of
-their own. A finding they give in the conversation you write in as given, wording only what
-restates them; you write no decision the person did not state.
+their own. A finding they give in the conversation you write in as given, filling only what
+restates them or what they point at; you write no decision the person did not state.
 [references/gate.md](references/gate.md)
 
 ### Step 7 — Re-check the sources, pass the gate, export
@@ -174,7 +175,7 @@ destination, what went on the agenda and how many findings were declined, or tha
 exported; say what comes next. The declines per criterion are how the criteria get tuned: the
 person may record them under an existing entry of the project's improvement-hypotheses ledger, in
 its format. The verdict is advisory and for the person: authors see only how many questions block
-the start of work. [references/gate.md](references/gate.md)
+the next activity. [references/gate.md](references/gate.md)
 
 ## The stops
 

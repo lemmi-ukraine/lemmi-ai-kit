@@ -92,6 +92,7 @@ VOCABULARY_NAMES = (
     "levels",
     "change_types",
     "touches",
+    "next_activities",
     "source_kinds",
     "tiers",
     "read_statuses",
@@ -147,9 +148,10 @@ RECHECK_NOT_RECHECKED = "not-rechecked"
 # A source in one of these states may differ from what the review read: an approved
 # finding that cites one needs the person's Choice (G3).
 RECHECK_NEEDS_CHOICE = (RECHECK_CHANGED, RECHECK_READ_FAILED)
-# The states of a row that was read at Step 1, which Step 7 reads again (R10):
-# read-failed when that fresh read failed or could not be attempted. Every other row,
-# a row never read included, has no later version to compare and takes not-rechecked.
+# The states of a row read during the review (its Read full, partial or title-only, at
+# Step 1 or later), which Step 7 reads again (R10): read-failed when that fresh read
+# failed or could not be attempted. Every other row, a row never read included, has no
+# later version to compare and takes not-rechecked.
 RECHECK_COMPARED = (RECHECK_UNCHANGED, RECHECK_CHANGED, RECHECK_READ_FAILED)
 CHOICE_CONTINUE = "continue"
 CHOICE_REVIEW_AGAIN = "review-again"
@@ -278,6 +280,8 @@ F_DATE = "Date"
 F_LEVEL = "Level"
 F_CHANGE_TYPE = "Change type"
 F_CRITICAL_STEPS = "Critical steps"
+# Required: every severity is graded against the activity the item goes to next.
+F_NEXT_ACTIVITY = "Next activity"
 F_DECLARED = "Findings declared"
 F_VOCABULARY = "Vocabulary"
 REVIEW_FIELDS = (
@@ -287,6 +291,7 @@ REVIEW_FIELDS = (
     F_LEVEL,
     F_CHANGE_TYPE,
     F_CRITICAL_STEPS,
+    F_NEXT_ACTIVITY,
     F_DECLARED,
     F_VOCABULARY,
 )
@@ -933,6 +938,12 @@ def _check_review_value(ctx: Context, name: str, block: Block) -> None:
         )
     elif name == F_LEVEL and not ctx.vocabulary.has("levels", value):
         ctx.problem(block.line, SECTION_REVIEW, f"Level {value!r} is not a levels key")
+    elif name == F_NEXT_ACTIVITY and not ctx.vocabulary.has("next_activities", value):
+        ctx.problem(
+            block.line,
+            SECTION_REVIEW,
+            f"Next activity {value!r} is not a next_activities key",
+        )
     elif name == F_CHANGE_TYPE:
         _check_change_types(ctx, block)
     elif name == F_VOCABULARY and not is_relative_path(value):
@@ -1751,8 +1762,9 @@ def _check_checked(ctx: Context, block: Block, review_date: date | None) -> None
 
 
 def is_compared(row: SourceRow) -> bool:
-    """A ticket, page or file read at Step 1, which Step 7 reads again: unchanged,
-    changed, or read-failed when the fresh read failed or could not be attempted."""
+    """A ticket, page or file read during the review, by its current Read, which Step 7
+    reads again: unchanged, changed, or read-failed when the fresh read failed or could
+    not be attempted."""
     return row.kind in RECHECKED_KINDS and row.read in READS_THAT_READ
 
 
@@ -2054,8 +2066,11 @@ BLOCKS_MANY = "({ids} block)"
 WITH_QUESTIONS_DETAIL = "({count} counted, none blocks)"
 UNCONFIRMED_DETAIL = "(no finding; see not checked)"
 READY_DETAIL = "(no finding; everything listed was checked)"
+# kept counts findings with provenance probe or both, not gaps: one gap can make several
+# findings and several gaps can match one finding, so kept and discarded need not add up.
 PROBE_MERGED_LINE = (
-    "probe merged: {kept} gaps kept, {discarded} discarded; paths probed: {paths}"
+    "probe merged: findings it found {kept}, gaps discarded {discarded}; "
+    "paths probed: {paths}"
 )
 PROBE_ZERO_LINE = "no gaps on the paths probed: {paths}"
 PROBE_MISSED_LINE = (
@@ -2115,7 +2130,7 @@ def not_checked_list(parsed: Parsed, counted: list[Finding], gate: bool) -> list
                     UNCHECKED_QUOTE_ITEM.format(id=finding.id, source=quote.source)
                 )
     if gate and parsed.source_check is not None:
-        # R10 lets only a compared row (a ticket, page or file read at Step 1) be
+        # R10 lets only a compared row (a ticket, page or file read in the review) be
         # read-failed: its fresh read failed or could not be attempted. A row with no
         # later version to compare is not-rechecked, which adds nothing here: a paste or
         # an agreement cannot be read again, and a row never read is listed above already.

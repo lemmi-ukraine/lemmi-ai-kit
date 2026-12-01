@@ -62,6 +62,7 @@ A fill-in hint for the person; the checker ignores it.
 - **Level:** story
 - **Change type:** back-end, integration
 - **Critical steps:** indirect: Nightly export, step 1
+- **Next activity:** test-design
 - **Findings declared:** 4
 
 ## Sources
@@ -566,6 +567,7 @@ _BREAKS = {
     "named-key-missing": lambda v: v.update(
         destinations=[d for d in v["destinations"] if d["key"] != "discussion"]
     ),
+    "next-activities-removed": lambda v: v.pop("next_activities"),
 }
 
 
@@ -636,7 +638,7 @@ def test_a_second_blocker_is_named_in_report_order(tmp_path, capsys):
     text = _plant(
         text,
         reason,
-        reason + "- **Blocks:** design: no rule exists for an empty account.\n",
+        reason + "- **Blocks:** test design: no rule exists for an empty account.\n",
     )
     code, out, _export = _gate(capsys, tmp_path, _gate_report_from(text, "approve"))
     assert code == 0, out
@@ -866,6 +868,8 @@ _RULE_PLANTS = [
     ("R2-change-type-not-a-key", _EXAMPLE, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, ui", 1, "Review: Change type 'ui' is not a change_types key"),
     ("R2-change-type-twice", _EXAMPLE, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, back-end", 1, "Review: Change type 'back-end' appears twice"),
     ("R2-critical-steps-entry", _EXAMPLE, "direct: Refund request, step 2", "direct: Refund request, step 2; sideways: Refund list", 1, "Review: Critical steps entry 'sideways: Refund list' is not '<touch>: <step>'"),
+    ("R2-next-activity-missing", _EXAMPLE, "- **Next activity:** test-design\n", "", 1, "Review: the field Next activity is missing"),
+    ("R2-next-activity-not-a-key", _EXAMPLE, "- **Next activity:** test-design", "- **Next activity:** brainstorm", 1, "Review: Next activity 'brainstorm' is not a next_activities key"),
     ("R3-header-cells", _EXAMPLE, "| Version read |", "| Version |", 1, "Sources: the header cells are not: Id, Reference, Tier, Version read, Read, Notes"),
     ("R3-no-delimiter-row", _EXAMPLE, "|---|---|---|---|---|---|\n", "", 1, "Sources: the header is not followed by a delimiter row"),
     ("R3-row-cells", _EXAMPLE, "| rev:12 | full | |", "| rev:12 | full |", 1, "Sources: a row has 5 cells, not 6"),
@@ -1354,7 +1358,7 @@ def test_a_vocabulary_value_that_is_not_a_relative_path_is_r2_on_the_shipped_fil
 ):
     """The header's Vocabulary is judged before it is opened: a value that is not a
     one-line relative path is the report's problem (R2), the shipped file is read, and
-    the run is never stopped at C3 by a value the report got wrong."""
+    the run is never stopped at C3 by a value of the wrong shape."""
     team = tmp_path / "team" / "vocabulary.json"
     _team_vocabulary(team)
     value = team.as_posix() if shape == "absolute" else "team/\n  vocabulary.json"
@@ -1365,6 +1369,39 @@ def test_a_vocabulary_value_that_is_not_a_relative_path_is_r2_on_the_shipped_fil
     assert "is not a path relative to the project root" in captured.out, captured.out
     shipped = "from the file beside the script"
     assert captured.err.rstrip().endswith(shipped), captured.err
+
+
+def test_a_team_copy_of_the_vocabulary_may_add_a_next_activity(tmp_path, capsys):
+    """Next activity is a next_activities key, so a team's copy may add an activity."""
+    activity = ("- **Next activity:** test-design", "- **Next activity:** prototyping")
+    report = _write(tmp_path, _plant(_reference_example(), *activity))
+    code, out = _check(capsys, report)
+    expected = "Review: Next activity 'prototyping' is not a next_activities key"
+    assert code == 1 and expected in out, "the control: the shipped file lacks it"
+    extra = {"key": "prototyping", "label": "Prototyping"}
+    vocabulary = _vocabulary_copy(
+        tmp_path, lambda v: v["next_activities"].append(extra)
+    )
+    code, out = _check(capsys, report, "structure", "--vocabulary", str(vocabulary))
+    assert code == 0, out
+
+
+def test_the_probe_line_counts_findings_not_gaps(tmp_path, capsys):
+    """k counts the findings with provenance probe or both, so a third such finding raises
+    it although no gap was added: one gap can make several findings."""
+    example = _reference_example()
+    code, out = _check(capsys, _write(tmp_path, example))
+    assert "probe: probe merged: findings it found 2, gaps discarded 1;" in out, out
+    f3 = (
+        "within how many seconds?\n- **Addressee:** analyst\n"
+        "- **Destination:** ticket:ABC-123\n"
+    )
+    third = _plant(
+        example, f3 + "- **Provenance:** review", f3 + "- **Provenance:** probe"
+    )
+    code, out = _check(capsys, _write(tmp_path, third))
+    assert code == 0, out
+    assert "probe: probe merged: findings it found 3, gaps discarded 1;" in out, out
 
 
 _MARKER = re.compile(r"^<!-- vocabulary: (\S+) -->$")
