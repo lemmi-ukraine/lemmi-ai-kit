@@ -15,6 +15,16 @@
 
 ---
 
+## 2026-12-01
+
+### [SKILL-MODIFIED] An initiative planned through the multi-service sections ends with at most one contract mismatch after merge and at most one stopped stream
+- **Category:** Quality
+- **Hypothesis:** By giving a change that spans several service repositories a service dependency graph, a contract table, cross-service flows, a contract-first stream before every stream that uses the contract, and two report-only checks (`spec-check` on the spec and `brief-check` on each stream's brief), we expect each multi-service initiative whose spec carries the three design sections to end with at most 1 contract mismatch found after merge and at most 1 stream stopped because an input changed under it, because the producer's new contract version and its test are agreed before any consumer starts, each brief pins the contract versions and the spec revision it was cut from, and a changed input makes a new brief instead of an edit to a running one. The secondary angle is Observability: the kit cannot see a team's merges (`multi-service-specs#O10`), so neither count exists unless the team records it (`multi-service-specs#NFR-12`, ruled in `multi-service-specs#Q10`).
+- **Signal:** The consumer team records both counts for each multi-service initiative it reports back, in the retrospective report it sends the kit (the kit report that `session-retrospective` writes, in the format of `plugins/core/skills/session-retrospective/references/kit-report.md`, which has no field of its own for them): contract mismatches found after merge, and streams stopped because an input changed under them. Take the first 3 initiatives whose spec carries the three design sections that the team reports back after it installs a build carrying this change, or every such initiative reported by 2027-03-31 if fewer. Confirm if the reports state both counts for each of them and neither count is above 1 in any; refute if either count is 2 or more in one; a report that leaves a count out, or no such initiative reported by 2027-03-31, is INCONCLUSIVE, never a confirm.
+- **Risk:** No baseline exists, because the corpus the request came from records no occurrence (`multi-service-specs#R5`), so a low count may mean the problem is rare rather than prevented, and the threshold of 1 is a choice, not a measurement. The recording relies on the team electing to put two numbers in a report with no field for them, and on someone noticing a mismatch after merge; a kit report is written only when a finding is owned by a kit plugin, so a retrospective with none carries no report to put them in. The checks are report-only, `spec-check` sees declared ids only (a call that no table, diagram or flow document declares is invisible to it), and the method is prose that a session follows once a team map exists. Three initiatives is a small sample.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Multi-service specs: a team map, three subcommands, parsers for C#, Go and TypeScript, and changes in eight skills
+
 ## 2026-11-30
 
 ### [CONV-MODIFIED] A spec folder written to the layout keeps its top level to documents
