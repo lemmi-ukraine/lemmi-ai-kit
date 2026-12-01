@@ -1,7 +1,10 @@
 """Emit or certify derived flow-document columns without writing project files.
 
 Scenario membership and coverage are derived; invariant associations and read status
-remain authored. A narrowed call-graph scenario set is a legal subset.
+remain authored. A narrowed call-graph scenario set is a legal subset. Coverage asks the
+validator's code index which files declare a Symbol index row's symbol; an answer it could
+not settle, because it could not read some of the code, is printed NOT CHECKED and the run
+exits 2.
 """
 
 from __future__ import annotations
@@ -27,6 +30,9 @@ EXIT_OK = 0
 EXIT_DIFFERING = 1
 EXIT_REFUSED = 2
 EXIT_UNPARSEABLE = 3
+# A Coverage citation rests on an answer the code index could not settle, because it could not
+# read some of the code: neither clean nor differing.
+EXIT_NOT_CHECKED = 2
 
 OWNED_TABLE_SECTIONS = (
     "Symbol index",
@@ -339,7 +345,9 @@ def process_symbol_index(
 def compute_edge_closure(
     vfm: ModuleType, caller: str, callee: str, doc: FlowDocument
 ) -> set[str]:
-    external = bool(vfm.EXTERNAL_RE.fullmatch(caller))
+    # An `external:` caller or a `contract:` hop is outside this repository's code, so no
+    # scenario path holds it: the validator's own rule.
+    external = vfm.names_outside_code(caller)
     return {
         sid
         for sid, scenario in doc.scenarios.items()
@@ -461,6 +469,39 @@ def compute_coverage_citations(
     return citations
 
 
+def unsettled_symbols(vfm: ModuleType, doc: FlowDocument, code: Any) -> list[str]:
+    """The Symbol index symbols whose Coverage citation (source 1 above) rests on an answer
+    the code index could not settle: a well-formed symbol it does not resolve, or a declared
+    file it does not list for the symbol while that file or its language went unread. The
+    validator flags the same answers; with every file read the list is empty."""
+    if not code.not_checked:
+        return []
+    found: list[str] = []
+    for _row, values in vfm.row_dicts(doc.tables["Symbol index"]):
+        symbol = vfm.normalize_symbol(values.get("symbol", ""))
+        file_name = vfm.normalize_repo_path(values.get("file", ""))
+        if file_name is None or symbol in found:
+            continue
+        if not code.resolves(symbol):
+            unsettled = bool(vfm.SYMBOL_RE.fullmatch(symbol))
+        else:
+            unsettled = file_name not in code.files_for(symbol) and code.is_unread(
+                file_name
+            )
+        if unsettled:
+            found.append(symbol)
+    return found
+
+
+def code_index_lines(vfm: ModuleType, code: Any, unsettled: list[str]) -> list[str]:
+    """What the run says about the code it could not read: a NOT CHECKED line per unsettled
+    symbol, or, when none is, a note per unread language, parser or file."""
+    if unsettled:
+        reasons = vfm.causes(code.not_checked)
+        return [f"NOT CHECKED code index: {symbol} ({reasons})" for symbol in unsettled]
+    return [entry.note() for entry in code.not_checked]
+
+
 def _legend_citations(
     vfm: ModuleType, doc: FlowDocument
 ) -> list[tuple[str, set[str], str]]:
@@ -490,7 +531,7 @@ def _legend_citations(
             if file_name is None or not refs:
                 continue
             for symbol in vfm.parse_symbol_list(values.get("symbol", "")):
-                if vfm.EXTERNAL_RE.fullmatch(symbol):
+                if vfm.names_outside_code(symbol):
                     continue
                 out.append((file_name, refs, symbol))
     return out
@@ -656,6 +697,11 @@ def run_certify(
         if SectionName.COVERAGE in selected
         else []
     )
+    # Coverage is the one projection that asks the code index: a run that leaves it out reads
+    # no symbol, so it says nothing about code the index could not read.
+    unsettled = (
+        unsettled_symbols(vfm, doc, code) if SectionName.COVERAGE in selected else []
+    )
 
     reports: list[SectionReport] = []
     if SectionName.SYMBOL_INDEX in selected:
@@ -690,6 +736,9 @@ def run_certify(
     for offender in refusals:
         print(offender, file=sys.stderr)
     print(NOT_CHECKED)
+    if SectionName.COVERAGE in selected:
+        for line in code_index_lines(vfm, code, unsettled):
+            print(line)
 
     # A bare bottom line, deliberately separate from the human-readable table above:
     # this is the machine-parseable seam `probe_checker.py --count-mode grep-c` reads.
@@ -700,6 +749,8 @@ def run_certify(
 
     if refusals:
         return EXIT_REFUSED
+    if unsettled:
+        return EXIT_NOT_CHECKED
     if any(report.differing for report in reports):
         return EXIT_DIFFERING
     return EXIT_OK
@@ -717,6 +768,14 @@ def run_emit(
             for offender in refusals:
                 print(offender, file=sys.stderr)
             return EXIT_REFUSED
+        # The emitted text goes into the document, so what the run says about unread code
+        # goes to stderr, and a Coverage the index could not settle is not emitted, as a
+        # refused one is not.
+        unsettled = unsettled_symbols(vfm, doc, code)
+        for line in code_index_lines(vfm, code, unsettled):
+            print(line, file=sys.stderr)
+        if unsettled:
+            return EXIT_NOT_CHECKED
 
     chunks: list[str] = []
     if SectionName.SYMBOL_INDEX in selected:
@@ -805,7 +864,7 @@ def main(argv: list[str] | None = None) -> int:
     vfm = load_validator()
     doc = parse_document(vfm, args.document)
     # Built once per process, passed down (spec SS10 cost note); nothing below rebuilds it.
-    code = vfm.CodeIndex.build(args.code_root)
+    code = vfm.CodeIndex.build(args.code_root, display_root=REPO_ROOT)
 
     selected = resolve_selected(args.section)
     if args.certify:
