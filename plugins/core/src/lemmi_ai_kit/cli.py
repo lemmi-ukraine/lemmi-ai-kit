@@ -20,6 +20,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `spec-check` — the multi-service drift check: a workspace's team map against its
   child repositories and, with a spec, the spec's declared ids against each other.
   Read-only; see `spec_check.py`.
+- `service-index` — propose a workspace's team map and overview from what each service
+  repository declares; with `--write`, put them into the tracked location's AGENTS.md and
+  write nothing else. See `service_index.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -36,7 +39,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit import __version__, brief_check, checks, publish, scaffold, spec_check
+from lemmi_ai_kit import (
+    __version__,
+    brief_check,
+    checks,
+    publish,
+    scaffold,
+    service_index,
+    spec_check,
+)
 from lemmi_ai_kit.manifest import (
     PACKS,
     ManifestError,
@@ -318,6 +329,39 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
+    )
+
+    service_index_p = sub.add_parser(
+        "service-index",
+        help="propose the workspace's team map and overview from what each service declares",
+        description=(
+            "Walks each child git repository of the workspace and reads only declared "
+            "sources: build files, AGENTS.md and README.md, OpenAPI, .proto and GraphQL "
+            "files and route tables. Without --write it prints the merged team map, the "
+            "overview, the fields the team must fill and every source it could not read; "
+            "with --write it writes the two blocks into the tracked location's AGENTS.md "
+            "and nothing else. Exit 0 every declared source read, 2 could not measure or "
+            "refused. Every path is absolute."
+        ),
+    )
+    service_index_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its child repositories are the services",
+    )
+    service_index_p.add_argument(
+        "--tracked-location",
+        metavar="DIR",
+        help=(
+            "the folder whose AGENTS.md holds the team map, absolute: the workspace folder "
+            "or a repository directly inside it; required until the team map records it"
+        ),
+    )
+    service_index_p.add_argument(
+        "--write",
+        action="store_true",
+        help="write the team map and the overview into the tracked location's AGENTS.md",
     )
 
     return parser
@@ -1239,6 +1283,19 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _cmd_service_index(args: argparse.Namespace) -> int:
+    """Print service-index's report; every path argument is checked absolute by the run."""
+    tracked = cast("str | None", args.tracked_location)
+    report = service_index.run(
+        Path(cast(str, args.workspace)),
+        None if tracked is None else Path(tracked),
+        write=cast(bool, args.write),
+    )
+    for line in report.lines:
+        print(line)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1263,6 +1320,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_brief_check(args)
         if args.command == "spec-check":
             return _cmd_spec_check(args)
+        if args.command == "service-index":
+            return _cmd_service_index(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2

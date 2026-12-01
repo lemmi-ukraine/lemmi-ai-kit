@@ -1,0 +1,1539 @@
+"""`service-index`, the indexer behind kit-setup's workspace mode: it proposes the workspace's
+team map and overview from what each service repository declares, and with `--write` puts the
+two blocks into the tracked location's `AGENTS.md`, which is the only file it ever writes.
+
+**The walk.** Every child git repository of the workspace is a service, except the tracked
+location when that is a child (the specs repository, which gets no row). Each service is walked
+with `os.walk(followlinks=False)`, skipping dot-folders, the build and dependency folders of
+`SKIPPED_FOLDERS`, and any folder entry that is a symlink or a Windows junction. Only files whose
+names match a declared source below are looked at. A file is opened only through the workspace
+guard, so one that resolves outside the workspace is reported as `path-outside-workspace` and
+never opened, and nothing in a repository is ever run, imported or executed.
+
+**The values**, each from its declared sources only:
+
+- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository. The first hit in
+  that table's order wins, then the shallowest path, then the path's byte order; a
+  `package.json` that does not parse is no hit.
+- Test command: a `Test command: <command>` line in the repository's root `AGENTS.md`, then its
+  root `README.md` (a list marker, surrounding backticks and fence lines are ignored); else the
+  root `package.json`'s `scripts.test`, run as `<manager> test` when exactly one lock file names
+  the manager; else a root `Makefile` `test` target, run as `make test`. `npm test` and
+  `make test` are the tools' own invocations of an entry found as written, never a guess, and a
+  script's body is never written. The first source holding an entry decides: one that cannot be
+  written is listed, and no later source is read in its place.
+- Rules file: `AGENTS.md` at the repository root.
+- Produces: OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`, as YAML or JSON) give
+  `info.title` and `info.version`; a `.proto` gives each `service` name, with its package's `vN`
+  segment as the version, and the package itself is never a name. GraphQL root types (`Query`,
+  `Mutation`, `Subscription` in `*.graphql` or `*.gql`) and route tables (a Method and Path table
+  under a heading containing "Routes" in the root `AGENTS.md` or `README.md`) declare no name and
+  no version of their own, so they are always listed for the team, never written.
+- Owner, Consumes, event contracts and shared-library contracts have no declared source: they
+  are listed on every run for the team to fill or confirm.
+
+**A value is written only when it already fits.** An interface goes into Produces as
+`<name>@<version>` only when the name fits the interface id grammar and a version that fits the
+version grammar was read; anything else is listed as `<path:line>: name <value>, version <value
+or none>` for the team to name and pin. A value holding a control character is listed as
+`<path:line>: unprintable value` and never printed raw or written; one holding a character
+outside ASCII, or a `|` or backtick that would break the table cell, is listed and not written.
+
+**The bounded YAML reader** reads top-level block mappings and plain, single-quoted or
+double-quoted scalars. When the `openapi`, `swagger` or `info` keys, or `info`'s `title` and
+`version`, use flow style, an anchor, an alias, a tag or a multi-line scalar, the file is could
+not measure and its interfaces are listed; every other key is skipped unread.
+
+**The merge.** Rows the team map already holds are keyed by Service and keep their order. A
+value read fills an empty cell; a cell that already holds a different value keeps it, because
+the team map is the master, and the difference is reported. So a value an earlier run wrote
+looks like the team's on the next run: a changed declaration (a version bump) is reported, not
+written, and the team accepts it by clearing the cell. A new repository gets a new row, and a
+row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A row no
+cell of which changed keeps its line byte for byte.
+
+**The run.** `--tracked-location` is required until the team map records the spec location (the
+folder whose `AGENTS.md` holds the team map); it must be the workspace folder or a folder
+directly inside it, the top folder of a git repository, and a repository that does not ignore
+`.specs/`, and a location that differs from the recorded one is refused, naming both. Without
+`--write` the run prints the merged team map and the overview, the values read with their
+sources, the fields the team must fill or confirm (with each row's owner), every source it could
+not read and the size the file would have; with `--write` it writes the two blocks (and, for a
+new file, a two-line header) and prints the size on disk. It refuses a result of 32,768 bytes or
+more, the agents' file-size limit, printing the size. Printed paths are relative to the workspace
+folder, and every printed line is ASCII with no control character.
+
+Exit 0 when every declared source was read: the values left for the team are listed, not
+findings. Exit 2 when a declared source could not be read (the blocks are still written with
+`--write`), the workspace holds no service repository, the tracked location is unusable, or the
+write was refused. Standard library only.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import re
+import subprocess
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import cast
+
+from lemmi_ai_kit import checks, workspace
+from lemmi_ai_kit.spec_tables import (
+    CONTRACT_REF_RE,
+    DELIMITER_ROW_RE,
+    TEAM_MAP_COLUMNS,
+    UNESCAPED_PIPE_RE,
+    UNPRINTABLE_RE,
+    CouldNotMeasure,
+    Document,
+    SourceLine,
+    TeamMapRow,
+    read_document,
+    read_team_map,
+    sections,
+    shown,
+    split_values,
+)
+
+PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
+    "Python",
+    "C#",
+    "Go",
+    "TypeScript",
+    "JavaScript",
+)
+# The Language sources in the order that decides between them: a file-name pattern and the
+# language it names. A `package.json` names TypeScript instead of JavaScript when a
+# `tsconfig.json` sits beside it or it lists `typescript` among its dependencies or dev
+# dependencies. The flow-mapping code index keeps a copy of this table, held equal to it by a
+# test, because the skill's scripts cannot import this package.
+LANGUAGE_SOURCES: tuple[tuple[str, str], ...] = (
+    ("pyproject.toml", PYTHON),
+    ("setup.cfg", PYTHON),
+    ("requirements*.txt", PYTHON),
+    ("*.csproj", CSHARP),
+    ("*.sln", CSHARP),
+    ("go.mod", GO),
+    ("package.json", JAVASCRIPT),
+)
+PACKAGE_JSON = "package.json"
+TSCONFIG = "tsconfig.json"
+TYPESCRIPT_PACKAGE = "typescript"
+DEPENDENCY_KEYS = ("dependencies", "devDependencies")
+# Folders the walk never enters, besides every dot-folder: build output and dependencies.
+SKIPPED_FOLDERS = frozenset(
+    {"node_modules", "vendor", "bin", "obj", "dist", "build", "target", ".venv", "venv"}
+)
+RULES_FILE = workspace.RULES_FILE
+README = "README.md"
+MAKEFILE = "Makefile"
+# A lock file at the repository root names the manager that runs `scripts.test`.
+LOCK_FILES: tuple[tuple[str, str], ...] = (
+    ("package-lock.json", "npm"),
+    ("pnpm-lock.yaml", "pnpm"),
+    ("yarn.lock", "yarn"),
+)
+OPENAPI_NAME_RE = re.compile(r"(?:openapi|swagger|.+\.openapi)\.(?:ya?ml|json)")
+PROTO_SUFFIX = ".proto"
+GRAPHQL_SUFFIXES = (".graphql", ".gql")
+ROUTES_WORD = "Routes"
+ROUTE_COLUMNS = ("Method", "Path")
+# The agents' limit on an instruction file: a result this large or larger is never written.
+SIZE_LIMIT = 32768
+
+SERVICE, OWNER, LANGUAGE, RULES, TEST_COMMAND, PRODUCES, CONSUMES = TEAM_MAP_COLUMNS
+INDEXED = (LANGUAGE, RULES, TEST_COMMAND, PRODUCES)
+# Listed for every service on every run: no declared source holds them.
+ALWAYS_LISTED = (OWNER, CONSUMES)
+CONTRACT_FIELDS = ("event contracts", "shared-library contracts")
+EMPTY = "-"
+NO_VALUE = "none"
+UNPRINTABLE = "unprintable value"
+OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
+
+TEAM_MAP_BEGIN = (
+    "<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every "
+    "value the team wrote) -->"
+)
+TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
+OVERVIEW_BEGIN = (
+    "<!-- lemmi-ai-kit:begin workspace-overview (generated from the team map by "
+    "service-index; edits are overwritten) -->"
+)
+OVERVIEW_END = "<!-- lemmi-ai-kit:end workspace-overview -->"
+HEADER = (
+    "# AGENTS.md",
+    "",
+    "This file holds the workspace's team map and overview, written by kit-setup's "
+    "workspace mode.",
+)
+STOPPED = "--- service-index: stopped; nothing written ---"
+
+
+# --- what one repository declares ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Found:
+    """A value a declared source gave, as its cell would hold it, and where it was read: `line`
+    is None for a value found by a file's name."""
+
+    column: str
+    value: str
+    path: Path
+    line: int | None
+
+
+@dataclass(frozen=True)
+class Listed:
+    """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`."""
+
+    path: Path
+    line: int | None
+    what: str
+
+
+@dataclass(frozen=True)
+class Surface:
+    """What the walk of one repository saw: folders walked, file names that matched a
+    declared source, and files opened (a file used by its name only is matched, not read)."""
+
+    folders: int
+    matched: int
+    read: int
+
+
+@dataclass(frozen=True)
+class RepositoryIndex:
+    repository: workspace.Repository
+    found: tuple[Found, ...]
+    listed: tuple[Listed, ...]
+    unread: tuple[CouldNotMeasure, ...]  # declared sources that could not be read
+    surface: Surface
+
+    def values(self, column: str) -> list[Found]:
+        return [value for value in self.found if value.column == column]
+
+    def cell(self, column: str) -> str:
+        """The cell this repository's sources give `column`: `-` when none does."""
+        values = dict.fromkeys(value.value for value in self.values(column))
+        return ", ".join(values) or EMPTY
+
+
+@dataclass
+class _Walk:
+    files: list[Path] = field(default_factory=list[Path])
+    folders: int = 0
+    unread: list[CouldNotMeasure] = field(default_factory=list[CouldNotMeasure])
+
+
+def _walk(root: Path) -> _Walk:
+    """Every file under `root` the walk reaches, in sorted order, and the folders it entered."""
+    walked = _Walk()
+
+    def refused(error: OSError) -> None:
+        where = Path(cast(str, error.filename)) if error.filename else root
+        walked.unread.append(
+            CouldNotMeasure(
+                where, None, f"the folder could not be listed ({type(error).__name__})"
+            )
+        )
+
+    for folder, names, files in os.walk(root, onerror=refused, followlinks=False):
+        walked.folders += 1
+        here = Path(folder)
+        names[:] = sorted(name for name in names if _entered(here / name, walked))
+        walked.files.extend(here / name for name in sorted(files))
+    return walked
+
+
+def _entered(folder: Path, walked: _Walk) -> bool:
+    if folder.name.startswith(".") or folder.name in SKIPPED_FOLDERS:
+        return False
+    try:
+        return not workspace.is_link(folder)
+    except OSError as error:
+        walked.unread.append(
+            CouldNotMeasure(
+                folder, None, f"the folder could not be read ({type(error).__name__})"
+            )
+        )
+        return False
+
+
+def _language_rank(name: str) -> int | None:
+    return next(
+        (
+            rank
+            for rank, (pattern, _) in enumerate(LANGUAGE_SOURCES)
+            if fnmatch.fnmatchcase(name, pattern)
+        ),
+        None,
+    )
+
+
+def _is_interface_file(name: str) -> bool:
+    return (
+        OPENAPI_NAME_RE.fullmatch(name) is not None
+        or name.endswith(PROTO_SUFFIX)
+        or name.endswith(GRAPHQL_SUFFIXES)
+    )
+
+
+class _Reader:
+    """One repository's walk and reads: each file is opened once, through the guard."""
+
+    def __init__(
+        self, workspace_folder: Path, repository: workspace.Repository
+    ) -> None:
+        self.workspace = workspace_folder
+        self.repository = repository
+        self.root = repository.path
+        walked = _walk(repository.path)
+        self.files = walked.files
+        self.present = set(walked.files)
+        self.folders = walked.folders
+        self.unread: list[CouldNotMeasure] = list(walked.unread)
+        self.found: list[Found] = []
+        self.listed: list[Listed] = []
+        self.documents: dict[Path, Document | None] = {}
+        self.opened = 0  # files the guard let through and the reader opened
+        self.packages: dict[Path, dict[str, object] | None] = {}
+
+    def index(self) -> RepositoryIndex:
+        matched = [path for path in self.files if self._is_source(path)]
+        self._language(matched)
+        self._rules_file()
+        self._test_command()
+        self._produces(matched)
+        surface = Surface(self.folders, len(matched), self.opened)
+        return RepositoryIndex(
+            self.repository,
+            tuple(self.found),
+            tuple(self.listed),
+            tuple(self.unread),
+            surface,
+        )
+
+    # --- reading ---------------------------------------------------------------------------
+
+    def _relative(self, path: Path) -> PurePosixPath:
+        return PurePosixPath(path.relative_to(self.root).as_posix())
+
+    def _is_source(self, path: Path) -> bool:
+        name = path.name
+        if _language_rank(name) is not None or name == TSCONFIG:
+            return True
+        at_root = path.parent == self.root
+        locks = {lock for lock, _ in LOCK_FILES}
+        if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
+            return True
+        return _is_interface_file(name)
+
+    def _document(self, path: Path) -> Document | None:
+        """The file at `path`, read once through the guard; None, with an unread entry, when
+        it leaves the workspace or cannot be read."""
+        if path in self.documents:
+            return self.documents[path]
+        document: Document | None = None
+        opened = workspace.guard(self.workspace, path).path
+        if opened is None:
+            self.unread.append(CouldNotMeasure(path, None, OUTSIDE))
+        else:
+            self.opened += 1
+            try:
+                document = read_document(path, opened)
+            except CouldNotMeasure as problem:
+                self.unread.append(problem)
+        self.documents[path] = document
+        return document
+
+    def _package(self, path: Path) -> dict[str, object] | None:
+        """The `package.json` at `path` as an object; None, with an unread entry, when it
+        cannot be read or is no JSON object."""
+        if path in self.packages:
+            return self.packages[path]
+        package: dict[str, object] | None = None
+        document = self._document(path)
+        if document is not None:
+            try:
+                package = _json_object(document)
+            except CouldNotMeasure as problem:
+                self.unread.append(problem)
+        self.packages[path] = package
+        return package
+
+    # --- the values ------------------------------------------------------------------------
+
+    def _language(self, matched: Sequence[Path]) -> None:
+        hits = sorted(
+            (
+                rank,
+                len(self._relative(path).parts),
+                self._relative(path).as_posix(),
+                path,
+            )
+            for path in matched
+            if (rank := _language_rank(path.name)) is not None
+        )
+        for rank, _, _, path in hits:
+            language = LANGUAGE_SOURCES[rank][1]
+            if path.name == PACKAGE_JSON:
+                package = self._package(path)
+                if package is None:
+                    continue
+                beside = path.parent / TSCONFIG in self.present
+                if beside or _declares_typescript(package):
+                    language = TYPESCRIPT
+            self.found.append(Found(LANGUAGE, language, path, None))
+            return
+
+    def _rules_file(self) -> None:
+        path = self.root / RULES_FILE
+        if (
+            path in self.present
+            and workspace.guard(self.workspace, path).path is not None
+        ):
+            value = f"{self.repository.name}/{RULES_FILE}"
+            self.found.append(Found(RULES, value, path, None))
+
+    def _test_command(self) -> None:
+        for name in (RULES_FILE, README):
+            path = self.root / name
+            document = self._document(path) if path in self.present else None
+            label = None if document is None else _labelled(document)
+            if label is not None:
+                self._command(label[1], path, label[0])
+                return
+        if self._package_test():
+            return
+        makefile = self.root / MAKEFILE
+        document = self._document(makefile) if makefile in self.present else None
+        target = None if document is None else _make_test_target(document)
+        if target is not None:
+            self.found.append(Found(TEST_COMMAND, "`make test`", makefile, target))
+
+    def _package_test(self) -> bool:
+        """`scripts.test` of the root `package.json`, run by the one manager a lock file
+        names; True when the file declares one, written or listed."""
+        path = self.root / PACKAGE_JSON
+        package = self._package(path) if path in self.present else None
+        scripts = (
+            None if package is None else _json_object_value(package.get("scripts"))
+        )
+        if scripts is None or not isinstance(scripts.get("test"), str):
+            return False
+        document = self.documents[path]
+        assert document is not None  # the package parsed, so its document was read
+        line = _json_line(document, ("scripts", "test"))
+        managers = [
+            manager for lock, manager in LOCK_FILES if self.root / lock in self.present
+        ]
+        if len(managers) == 1:
+            self.found.append(Found(TEST_COMMAND, f"`{managers[0]} test`", path, line))
+        else:
+            count = "no lock file names" if not managers else "several lock files name"
+            what = f"scripts.test is declared, but {count} the package manager that runs it"
+            self.listed.append(Listed(path, line, what))
+        return True
+
+    def _command(self, command: str, path: Path, line: int) -> None:
+        """A labelled test command: written in backticks, or listed when it cannot be."""
+        if UNPRINTABLE_RE.search(command):
+            self.listed.append(Listed(path, line, UNPRINTABLE))
+        elif not command.isascii():
+            what = f"Test command {command}, not written: it holds a character outside ASCII"
+            self.listed.append(Listed(path, line, what))
+        elif "|" in command or "`" in command:
+            what = (
+                f"Test command {command}, not written: a | or a backtick would break the "
+                "table cell"
+            )
+            self.listed.append(Listed(path, line, what))
+        else:
+            self.found.append(Found(TEST_COMMAND, f"`{command}`", path, line))
+
+    def _produces(self, matched: Sequence[Path]) -> None:
+        for path in sorted(matched, key=lambda found: self._relative(found).as_posix()):
+            name = path.name
+            if OPENAPI_NAME_RE.fullmatch(name):
+                self._openapi(path)
+            elif name.endswith(PROTO_SUFFIX):
+                self._proto(path)
+            elif name.endswith(GRAPHQL_SUFFIXES):
+                self._graphql(path)
+        for name in (RULES_FILE, README):
+            path = self.root / name
+            document = self._document(path) if path in self.present else None
+            if document is not None:
+                self.listed += [
+                    Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}")
+                    for line in _route_tables(document)
+                ]
+
+    def _interface(
+        self, path: Path, line: int | None, name: str | None, version: str | None
+    ) -> None:
+        """Write `name@version` when it fits the grammar; list it for the team otherwise."""
+        values = [value for value in (name, version) if value is not None]
+        if any(UNPRINTABLE_RE.search(value) for value in values):
+            self.listed.append(Listed(path, line, UNPRINTABLE))
+            return
+        if name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
+            self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
+            return
+        what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
+        self.listed.append(Listed(path, line, what))
+
+    def _unreadable_interface(self, path: Path, line: int | None) -> None:
+        self.listed.append(Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}"))
+
+    def _openapi(self, path: Path) -> None:
+        document = self._document(path)
+        if document is None:
+            self._unreadable_interface(path, None)
+            return
+        try:
+            if path.suffix == ".json":
+                info = _openapi_json(document)
+            else:
+                info = _openapi_yaml(document)
+        except CouldNotMeasure as problem:
+            self.unread.append(problem)
+            self._unreadable_interface(path, problem.line)
+            return
+        self._interface(path, info.line, info.title, info.version)
+
+    def _proto(self, path: Path) -> None:
+        document = self._document(path)
+        if document is None:
+            self._unreadable_interface(path, None)
+            return
+        try:
+            version, services = _proto_services(document)
+        except CouldNotMeasure as problem:
+            self.unread.append(problem)
+            self._unreadable_interface(path, problem.line)
+            return
+        for line, name in services:
+            self._interface(path, line, name, version)
+
+    def _graphql(self, path: Path) -> None:
+        document = self._document(path)
+        if document is None:
+            self._unreadable_interface(path, None)
+            return
+        for line, root in _graphql_roots(document):
+            self.listed.append(Listed(path, line, f"name {root}, version {NO_VALUE}"))
+
+
+def index_repository(
+    workspace_folder: Path, repository: workspace.Repository
+) -> RepositoryIndex:
+    """What `repository`'s declared sources give, what is listed for the team, and what could
+    not be read."""
+    return _Reader(workspace_folder, repository).index()
+
+
+def index_workspace(
+    workspace_folder: Path, tracked_location: Path | None = None
+) -> tuple[RepositoryIndex, ...]:
+    """Every service repository of the workspace indexed, the specs repository left out."""
+    scan = workspace.scan_workspace(workspace_folder, tracked_location)
+    return tuple(
+        index_repository(workspace_folder, repository)
+        for repository in scan.repositories
+    )
+
+
+# --- the line readers ------------------------------------------------------------------------
+
+LABEL_RE = re.compile(
+    r"[ \t]*(?:[-*+]|[0-9]+[.)])?[ \t]*Test command:[ \t]*(?P<command>.*?)[ \t]*"
+)
+BACKTICKED_RE = re.compile(r"(?P<ticks>`+)\s*(?P<inner>.*?)\s*(?P=ticks)")
+# A `test` target among a rule's targets: `test:` or `check test::`, never `test := x`.
+MAKE_TEST_RE = re.compile(r"(?:[^\s:=#]+[ \t]+)*test(?:[ \t]+[^\s:=#]+)*[ \t]*:(?!:?=)")
+
+
+def _labelled(document: Document) -> tuple[int, str] | None:
+    """The first `Test command:` line with a command, and the command; fenced lines count."""
+    for line in document.lines:
+        match = LABEL_RE.fullmatch(line.text)
+        if match is None:
+            continue
+        command = match["command"]
+        ticked = BACKTICKED_RE.fullmatch(command)
+        if ticked is not None:
+            command = ticked["inner"]
+        if command:
+            return line.number, command
+    return None
+
+
+def _make_test_target(document: Document) -> int | None:
+    return next(
+        (line.number for line in document.lines if MAKE_TEST_RE.match(line.text)), None
+    )
+
+
+def _route_tables(document: Document) -> list[int]:
+    """The header line of each Method and Path table under a heading that holds "Routes"."""
+    found: list[int] = []
+    for level in range(1, 7):
+        for section in sections(document.lines, level):
+            if ROUTES_WORD not in section.heading.text:
+                continue
+            found += [
+                line
+                for line in _method_path_headers(section.lines)
+                if line not in found
+            ]
+    return sorted(found)
+
+
+def _method_path_headers(lines: Sequence[SourceLine]) -> Iterator[int]:
+    for header, delimiter in zip(lines, lines[1:], strict=False):
+        if header.fenced or delimiter.fenced or "|" not in header.text:
+            continue
+        if DELIMITER_ROW_RE.fullmatch(delimiter.text) is None:
+            continue
+        text = header.text.strip().removeprefix("|")
+        if text.endswith("|") and not text.endswith("\\|"):
+            text = text[:-1]
+        columns = {cell.strip() for cell in UNESCAPED_PIPE_RE.split(text)}
+        if all(column in columns for column in ROUTE_COLUMNS):
+            yield header.number
+
+
+GRAPHQL_ROOT_RE = re.compile(
+    r"\s*(?:extend\s+)?type\s+(?P<name>Query|Mutation|Subscription)(?![A-Za-z0-9_])"
+)
+
+
+def _graphql_roots(document: Document) -> Iterator[tuple[int, str]]:
+    """Each root type declared, with its line; lines inside a block string are text."""
+    in_string = False
+    for line in document.lines:
+        if not in_string:
+            match = GRAPHQL_ROOT_RE.match(line.text)
+            if match is not None:
+                yield line.number, match["name"]
+        if line.text.count('"""') % 2:
+            in_string = not in_string
+
+
+# --- .proto ----------------------------------------------------------------------------------
+
+PROTO_KEYWORD_RE = re.compile(r"\s*(?P<word>package|service)(?![\w.])")
+PROTO_PACKAGE_RE = re.compile(
+    r"\s*package\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*;\s*"
+)
+PROTO_SERVICE_RE = re.compile(
+    r"\s*service\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:\{.*)?"
+)
+VERSION_SEGMENT_RE = re.compile(r"v[0-9][A-Za-z0-9_]*")
+
+
+def _proto_services(document: Document) -> tuple[str | None, list[tuple[int, str]]]:
+    """The package's version segment (None when it has none) and each service with its line.
+
+    A `package` or `service` line that does not parse, or a second `package` line, is could
+    not measure: the services could not be named with their version."""
+    package: str | None = None
+    services: list[tuple[int, str]] = []
+    code = _without_comments([line.text for line in document.lines])
+    for line, text in zip(document.lines, code, strict=True):
+        keyword = PROTO_KEYWORD_RE.match(text)
+        if keyword is None:
+            continue
+        if keyword["word"] == "package":
+            parsed = PROTO_PACKAGE_RE.fullmatch(text)
+            if parsed is None:
+                raise CouldNotMeasure(
+                    document.path, line.number, "the package line does not parse"
+                )
+            if package is not None:
+                raise CouldNotMeasure(
+                    document.path, line.number, "a second package line"
+                )
+            package = re.sub(r"\s+", "", parsed["name"])
+            continue
+        parsed = PROTO_SERVICE_RE.fullmatch(text)
+        if parsed is None:
+            raise CouldNotMeasure(
+                document.path, line.number, "a service line does not parse"
+            )
+        services.append((line.number, parsed["name"]))
+    segments = [] if package is None else package.split(".")
+    versions = [part for part in segments if VERSION_SEGMENT_RE.fullmatch(part)]
+    return (versions[-1] if versions else None), services
+
+
+def _without_comments(lines: Sequence[str]) -> list[str]:
+    """Each line with its `//` and `/* */` comments blanked out; a string's text is kept."""
+    kept_lines: list[str] = []
+    in_comment = False
+    for text in lines:
+        kept: list[str] = []
+        quote: str | None = None
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if in_comment:
+                if text.startswith("*/", index):
+                    in_comment = False
+                    index += 2
+                else:
+                    index += 1
+                continue
+            if quote is not None:
+                kept.append(char)
+                if char == "\\" and index + 1 < len(text):
+                    kept.append(text[index + 1])
+                    index += 2
+                    continue
+                if char == quote:
+                    quote = None
+                index += 1
+                continue
+            if text.startswith("//", index):
+                break
+            if text.startswith("/*", index):
+                in_comment = True
+                kept.append(" ")
+                index += 2
+                continue
+            if char in "\"'":
+                quote = char
+            kept.append(char)
+            index += 1
+        kept_lines.append("".join(kept))
+    return kept_lines
+
+
+# --- JSON ------------------------------------------------------------------------------------
+
+JSON_SPACE_RE = re.compile(r"[ \t\n\r]*")
+
+
+def _json_object(document: Document) -> dict[str, object]:
+    """The document parsed as one JSON object; could not measure otherwise."""
+    text = "\n".join(line.text for line in document.lines)
+    try:
+        data: object = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise CouldNotMeasure(
+            document.path, error.lineno, "the file is not valid JSON"
+        ) from None
+    except (ValueError, RecursionError) as error:
+        raise CouldNotMeasure(
+            document.path,
+            None,
+            f"the file could not be parsed ({type(error).__name__})",
+        ) from None
+    parsed = _json_object_value(data)
+    if parsed is None:
+        raise CouldNotMeasure(document.path, None, "the file is not a JSON object")
+    return parsed
+
+
+def _json_object_value(value: object) -> dict[str, object] | None:
+    return cast("dict[str, object]", value) if isinstance(value, dict) else None
+
+
+def _declares_typescript(package: Mapping[str, object]) -> bool:
+    return any(
+        TYPESCRIPT_PACKAGE in (_json_object_value(package.get(key)) or {})
+        for key in DEPENDENCY_KEYS
+    )
+
+
+def _json_line(document: Document, keys: Sequence[str]) -> int | None:
+    """The line of the member `keys` names, nested object by object, in a document that
+    parsed; None when a key is not there. `json` keeps no positions, so the members are walked
+    once more with the decoder; a repeated key resolves to its last copy, as `json` does."""
+    text = "\n".join(line.text for line in document.lines)
+    decoder = json.JSONDecoder()
+    start = _space(text, 0)
+    offset: int | None = None
+    for key in keys:
+        members = _json_members(decoder, text, start)
+        if key not in members:
+            return None
+        offset, start = members[key]
+    return None if offset is None else text.count("\n", 0, offset) + 1
+
+
+def _json_members(
+    decoder: json.JSONDecoder, text: str, start: int
+) -> dict[str, tuple[int, int]]:
+    """Each member of the JSON object at `start`: the offset of its key and of its value."""
+    members: dict[str, tuple[int, int]] = {}
+    if not text.startswith("{", start):
+        return members
+    index = _space(text, start + 1)
+    while not text.startswith("}", index):
+        key, after = cast("tuple[object, int]", decoder.raw_decode(text, index))
+        value_start = _space(text, _space(text, after) + 1)
+        _, end = cast("tuple[object, int]", decoder.raw_decode(text, value_start))
+        if isinstance(key, str):
+            members[key] = (index, value_start)
+        index = _space(text, end)
+        if text.startswith(",", index):
+            index = _space(text, index + 1)
+    return members
+
+
+def _space(text: str, index: int) -> int:
+    match = JSON_SPACE_RE.match(text, index)
+    return index if match is None else match.end()
+
+
+# --- OpenAPI ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Info:
+    line: int | None  # the `info` key's line; None when the file has no `info`
+    title: str | None
+    version: str | None
+
+
+def _openapi_json(document: Document) -> _Info:
+    data = _json_object(document)
+    if "info" not in data:
+        return _Info(None, None, None)
+    line = _json_line(document, ("info",))
+    info = _json_object_value(data["info"])
+    if info is None:
+        raise CouldNotMeasure(document.path, line, "info is not a JSON object")
+    values: list[str | None] = []
+    for key in ("title", "version"):
+        value = info.get(key)
+        if value is not None and not isinstance(value, str):
+            raise CouldNotMeasure(document.path, line, f"info.{key} is not a string")
+        values.append(value)
+    return _Info(line, values[0], values[1])
+
+
+YAML_KEY_RE = re.compile(
+    r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s#'\"\-?:,\[\]{}&*!|>%@`][^#]*?|-[^\s#][^#]*?)"
+    r"[ \t]*:(?:[ \t]+(?P<value>.*?))?[ \t]*"
+)
+YAML_SINGLE_RE = re.compile(r"'(?P<text>(?:[^']|'')*)'(?:[ \t]+#.*)?")
+YAML_DOUBLE_RE = re.compile(r"\"(?P<text>(?:[^\"\\]|\\.)*)\"(?:[ \t]+#.*)?")
+YAML_COMMENT_RE = re.compile(r"[ \t]+#.*")
+YAML_NOT_PLAIN = "{[&*!|>"
+YAML_ESCAPES = {
+    "0": "\0",
+    "a": "\a",
+    "b": "\b",
+    "t": "\t",
+    "\t": "\t",
+    "n": "\n",
+    "v": "\v",
+    "f": "\f",
+    "r": "\r",
+    "e": "\x1b",
+    " ": " ",
+    '"': '"',
+    "/": "/",
+    "\\": "\\",
+    "N": "\x85",
+    "_": "\xa0",
+    "L": "\u2028",
+    "P": "\u2029",
+}
+YAML_HEX_WIDTHS = {"x": 2, "u": 4, "U": 8}
+# The keys the reader reads, at the top level and inside `info`.
+TOP_KEYS = ("openapi", "swagger", "info")
+INFO_KEYS = ("title", "version")
+
+
+def _openapi_yaml(document: Document) -> _Info:
+    """`info.title` and `info.version` of a YAML OpenAPI document, by the bounded reader."""
+    reader = _YamlReader(document)
+    return reader.read()
+
+
+class _YamlReader:
+    """The bounded YAML reader: top-level block mappings, and in them plain, single-quoted or
+    double-quoted scalars for the keys it reads; every other key is skipped unread."""
+
+    def __init__(self, document: Document) -> None:
+        self.path = document.path
+        self.lines = document.lines
+
+    def broken(self, line: SourceLine, what: str) -> CouldNotMeasure:
+        return CouldNotMeasure(self.path, line.number, what)
+
+    def read(self) -> _Info:
+        info: _Info | None = None
+        seen: set[str] = set()
+        index = 0
+        started = False
+        while index < len(self.lines):
+            line = self.lines[index]
+            text = line.text
+            if _yaml_blank(text) or text[0] in " \t":
+                index += 1
+                continue
+            if text.rstrip() == "---" and not started:
+                started = True
+                index += 1
+                continue
+            started = True
+            if text.startswith("- ") or text.rstrip() == "-":
+                raise self.broken(line, "a sequence where the reader reads a mapping")
+            match = YAML_KEY_RE.fullmatch(text)
+            if match is None:
+                raise self.broken(line, "the line is not a key of a block mapping")
+            key = _unquoted(match["key"])
+            body_end = self._body_end(index + 1)
+            if key in TOP_KEYS:
+                if key in seen:
+                    raise self.broken(line, f"a second {key} key")
+                seen.add(key)
+                if key == "info":
+                    info = self._info(line, match["value"], index + 1, body_end)
+                else:
+                    self._scalar(line, match["value"], index + 1, body_end)
+            index = body_end
+        return info or _Info(None, None, None)
+
+    def _body_end(self, start: int) -> int:
+        """The index after the lines that belong to the key above `start`: indented lines,
+        blank and comment lines, and a sequence's `- ` items at the left edge."""
+        index = start
+        while index < len(self.lines):
+            text = self.lines[index].text
+            if _yaml_blank(text) or text[0] in " \t" or text.startswith("- "):
+                index += 1
+                continue
+            if text.rstrip() == "-":
+                index += 1
+                continue
+            break
+        return index
+
+    def _content(self, start: int, end: int) -> list[SourceLine]:
+        return [line for line in self.lines[start:end] if not _yaml_blank(line.text)]
+
+    def _scalar(self, line: SourceLine, value: str | None, start: int, end: int) -> str:
+        """The scalar on `line`; could not measure for a form the reader does not read."""
+        if self._content(start, end):
+            raise self.broken(
+                line, "a multi-line value where the reader reads one line"
+            )
+        text = "" if value is None else value
+        if not text or text.startswith("#"):
+            raise self.broken(line, "a value on the lines below its key")
+        if text[0] in YAML_NOT_PLAIN:
+            raise self.broken(
+                line, "flow style, an anchor, an alias, a tag or a multi-line scalar"
+            )
+        if text[0] == "'":
+            single = YAML_SINGLE_RE.fullmatch(text)
+            if single is None:
+                raise self.broken(line, "a single-quoted value not closed on its line")
+            return single["text"].replace("''", "'")
+        if text[0] == '"':
+            double = YAML_DOUBLE_RE.fullmatch(text)
+            if double is None:
+                raise self.broken(line, "a double-quoted value not closed on its line")
+            return self._unescaped(line, double["text"])
+        return YAML_COMMENT_RE.sub("", text).rstrip()
+
+    def _unescaped(self, line: SourceLine, text: str) -> str:
+        kept: list[str] = []
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if char != "\\":
+                kept.append(char)
+                index += 1
+                continue
+            code = text[index + 1 : index + 2]
+            if code in YAML_ESCAPES:
+                kept.append(YAML_ESCAPES[code])
+                index += 2
+                continue
+            width = YAML_HEX_WIDTHS.get(code, 0)
+            digits = text[index + 2 : index + 2 + width]
+            try:
+                if not width or len(digits) != width:
+                    raise ValueError(code)
+                kept.append(chr(int(digits, 16)))
+            except ValueError:
+                raise self.broken(
+                    line,
+                    "a double-quoted value holds an escape the reader does not read",
+                ) from None
+            index += 2 + width
+        return "".join(kept)
+
+    def _info(self, line: SourceLine, value: str | None, start: int, end: int) -> _Info:
+        if value is not None and value and not value.startswith("#"):
+            raise self.broken(
+                line,
+                "info is not a block mapping: flow style, an anchor, an alias or a tag",
+            )
+        content = self._content(start, end)
+        values: dict[str, str] = {}
+        indent: int | None = None
+        position = 0
+        while position < len(content):
+            item = content[position]
+            text = item.text
+            if text.lstrip(" ").startswith("\t") or text.startswith("\t"):
+                raise self.broken(item, "a tab indents a line of info")
+            depth = len(text) - len(text.lstrip(" "))
+            if depth == 0:
+                raise self.broken(item, "info is a sequence, not a mapping")
+            indent = depth if indent is None else indent
+            if depth != indent:
+                raise self.broken(item, "the keys of info are not aligned")
+            match = YAML_KEY_RE.fullmatch(text[depth:])
+            if match is None:
+                raise self.broken(item, "a line of info is not a key")
+            key = _unquoted(match["key"])
+            below = position + 1
+            while below < len(content) and _depth(content[below].text) > indent:
+                below += 1
+            if key in INFO_KEYS:
+                if key in values:
+                    raise self.broken(item, f"info repeats {key}")
+                nested = content[position + 1 : below]
+                if nested:
+                    raise self.broken(
+                        item, f"info.{key} is a multi-line value or a nested mapping"
+                    )
+                values[key] = self._scalar(item, match["value"], 0, 0)
+            position = below
+        return _Info(line.number, values.get("title"), values.get("version"))
+
+
+def _depth(text: str) -> int:
+    return len(text) - len(text.lstrip(" "))
+
+
+def _yaml_blank(text: str) -> bool:
+    stripped = text.strip()
+    return not stripped or stripped.startswith("#")
+
+
+def _unquoted(key: str) -> str:
+    if len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
+        return key[1:-1]
+    return key.strip()
+
+
+# --- the merge -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MapRow:
+    """One team-map row: its seven cells as written, and the row's line."""
+
+    cells: Mapping[str, str]
+    text: str
+
+    @property
+    def service(self) -> str:
+        return self.cells[SERVICE]
+
+
+@dataclass(frozen=True)
+class Difference:
+    """A cell the team map keeps against a different value a declared source gives."""
+
+    service: str
+    column: str
+    kept: str
+    read: str
+    at: Found
+
+
+@dataclass(frozen=True)
+class Merge:
+    rows: tuple[MapRow, ...]
+    differences: tuple[Difference, ...]
+    without_folder: tuple[str, ...]  # rows kept whose folder is no service repository
+
+
+def _empty(cell: str) -> bool:
+    return cell.strip() in ("", EMPTY)
+
+
+def _unticked(cell: str) -> str:
+    ticked = BACKTICKED_RE.fullmatch(cell.strip())
+    return cell.strip() if ticked is None else ticked["inner"]
+
+
+def _same(column: str, kept: str, read: str) -> bool:
+    if column == PRODUCES:
+        return set(split_values(kept, EMPTY)) == set(split_values(read, EMPTY))
+    if column == TEST_COMMAND:
+        return _unticked(kept) == _unticked(read)
+    return kept.strip() == read.strip()
+
+
+def _row_text(cells: Mapping[str, str]) -> str:
+    written = (
+        (cells[column] or EMPTY).replace("|", "\\|") for column in TEAM_MAP_COLUMNS
+    )
+    return "| " + " | ".join(written) + " |"
+
+
+def _cells_of(row: TeamMapRow) -> dict[str, str]:
+    return {
+        SERVICE: row.service,
+        OWNER: row.owner,
+        LANGUAGE: row.language,
+        RULES: row.rules_file,
+        TEST_COMMAND: row.test_command,
+        PRODUCES: ", ".join(row.produces) or EMPTY,
+        CONSUMES: ", ".join(row.consumes) or EMPTY,
+    }
+
+
+def merge(existing: Sequence[TeamMapRow], indexes: Sequence[RepositoryIndex]) -> Merge:
+    """The team map after this run: `existing` rows in their order, each indexed value filling
+    an empty cell only, then a new row for each repository the map did not name."""
+    by_service = {index.repository.name: index for index in indexes}
+    rows: list[MapRow] = []
+    differences: list[Difference] = []
+    without_folder: list[str] = []
+    merged_services: set[str] = set()
+    for row in existing:
+        cells = _cells_of(row)
+        index = by_service.get(row.service)
+        if index is None:
+            if row.service not in without_folder:
+                without_folder.append(row.service)
+            rows.append(MapRow(cells, row.text))
+            continue
+        # A row the map repeats is kept as the team wrote it; the first copy is merged.
+        if row.service in merged_services:
+            rows.append(MapRow(cells, row.text))
+            continue
+        merged_services.add(row.service)
+        updated = dict(cells)
+        for column in INDEXED:
+            read = index.cell(column)
+            if read == EMPTY:
+                continue
+            kept = cells[column]
+            if _empty(kept):
+                updated[column] = read
+            elif not _same(column, kept, read):
+                at = index.values(column)[0]
+                differences.append(Difference(row.service, column, kept, read, at))
+        text = row.text if updated == cells else _row_text(updated)
+        rows.append(MapRow(updated, text))
+    for name in sorted(by_service):
+        if name in merged_services:
+            continue
+        index = by_service[name]
+        cells = {column: EMPTY for column in TEAM_MAP_COLUMNS}
+        cells[SERVICE] = name
+        cells.update({column: index.cell(column) for column in INDEXED})
+        rows.append(MapRow(cells, _row_text(cells)))
+    return Merge(tuple(rows), tuple(differences), tuple(without_folder))
+
+
+def to_fill(row: MapRow) -> tuple[str, ...]:
+    """The fields of `row` the team must fill or confirm: every empty indexed cell, and the
+    fields no declared source holds."""
+    empty = [column for column in INDEXED if _empty(row.cells[column])]
+    columns = [
+        column
+        for column in TEAM_MAP_COLUMNS
+        if column in ALWAYS_LISTED or column in empty
+    ]
+    return (*columns, *CONTRACT_FIELDS)
+
+
+# --- the two blocks --------------------------------------------------------------------------
+
+
+def spec_location(workspace_folder: Path, tracked: Path) -> str:
+    if workspace.same_path(tracked, workspace_folder):
+        return "Spec location: the workspace folder, `.specs/`"
+    name = tracked.name
+    return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
+
+
+def team_map_block(rows: Sequence[MapRow], location: str) -> list[str]:
+    header = "| " + " | ".join(TEAM_MAP_COLUMNS) + " |"
+    delimiter = "|" + "---|" * len(TEAM_MAP_COLUMNS)
+    body = [row.text for row in rows]
+    return [
+        TEAM_MAP_BEGIN,
+        "## Team map",
+        "",
+        location,
+        "",
+        header,
+        delimiter,
+        *body,
+        TEAM_MAP_END,
+    ]
+
+
+def _interface_name(value: str) -> str:
+    return value.split("@", 1)[0].strip()
+
+
+def overview_block(rows: Sequence[MapRow]) -> list[str]:
+    """One line per row, every fact taken from the rows: "consumed by" names each other row
+    whose Consumes holds one of this row's interfaces, matched by name, version ignored."""
+    lines = [OVERVIEW_BEGIN, "## Workspace overview"]
+    for row in rows:
+        produced = split_values(row.cells[PRODUCES], EMPTY)
+        if produced:
+            names = {_interface_name(value) for value in produced}
+            consumers = [
+                other.service
+                for other in rows
+                if other is not row
+                and any(
+                    _interface_name(value) in names
+                    for value in split_values(other.cells[CONSUMES], EMPTY)
+                )
+            ]
+            consumed = ", ".join(dict.fromkeys(consumers)) or "no service"
+            what = f"produces {', '.join(produced)}, consumed by {consumed}"
+        else:
+            what = "produces no interface"
+        language = row.cells[LANGUAGE] or EMPTY
+        rules = row.cells[RULES] or EMPTY
+        tests = row.cells[TEST_COMMAND] or EMPTY
+        lines.append(
+            f"- **{row.service}** ({language}): {what}. Rules {rules}; tests {tests}."
+        )
+    lines.append(OVERVIEW_END)
+    return lines
+
+
+# --- the run ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Report:
+    lines: tuple[str, ...]  # ASCII, no control character
+    exit_code: int
+
+
+class _Stop(Exception):
+    """A run that cannot go on: could not measure, nothing written."""
+
+
+def _cell_safe(value: str) -> bool:
+    """Whether `value` can stand in a table cell and a printed line as it is."""
+    return (
+        bool(value)
+        and value == value.strip()
+        and value.isascii()
+        and UNPRINTABLE_RE.search(value) is None
+        and "|" not in value
+        and "`" not in value
+    )
+
+
+def _git_environment() -> dict[str, str]:
+    """The environment without the variables that point git at another repository."""
+    redirecting = {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_CEILING_DIRECTORIES",
+    }
+    return {key: value for key, value in os.environ.items() if key not in redirecting}
+
+
+def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(folder), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            env=_git_environment(),
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise _Stop(f"git could not be run ({type(error).__name__})") from None
+
+
+def _place(workspace_folder: Path, folder: Path) -> str:
+    if workspace.same_path(folder, workspace_folder):
+        return "the workspace folder"
+    return shown(folder, workspace_folder)
+
+
+def _same_folder(printed: str, folder: Path) -> bool:
+    try:
+        return os.path.samefile(printed, folder)
+    except OSError:
+        return False
+
+
+def _usable(workspace_folder: Path, tracked: Path) -> None:
+    """The tracked location's rules: the workspace folder or a folder directly inside it, the
+    top folder of a git repository (`git rev-parse --show-toplevel`), and a repository that
+    does not ignore `.specs/` (`git check-ignore` of a path under it exits 1). The ignore
+    rules are read with `--no-index`, which reads no index, so no index hook of the repository
+    runs; for a path no repository tracks, that answer is the same."""
+    place = _place(workspace_folder, tracked)
+    is_workspace = workspace.same_path(tracked, workspace_folder)
+    if not is_workspace and not workspace.same_path(tracked.parent, workspace_folder):
+        raise _Stop(
+            f"the tracked location {tracked.name} is neither the workspace folder nor a "
+            "folder directly inside it"
+        )
+    if not is_workspace and (
+        workspace.is_link(tracked) or not _cell_safe(tracked.name)
+    ):
+        raise _Stop(
+            f"the tracked location {place} is a link, or its name cannot be written"
+        )
+    if workspace.guard(workspace_folder, tracked).path is None or not tracked.is_dir():
+        raise _Stop(
+            f"the tracked location {place} is not a folder inside the workspace"
+        )
+    top = _git(tracked, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or not _same_folder(top.stdout.strip(), tracked):
+        raise _Stop(
+            f"the tracked location {place} is not the top folder of a git repository"
+        )
+    ignored = _git(tracked, "check-ignore", "--no-index", "-q", ".specs/probe")
+    if ignored.returncode == 0:
+        raise _Stop(
+            f"the tracked location {place} ignores .specs/, so a spec written there would "
+            "never be committed"
+        )
+    if ignored.returncode != 1:
+        raise _Stop(f"git could not say whether {place} ignores .specs/")
+
+
+def _tracked(
+    workspace_folder: Path, given: Path | None, existing: workspace.MarkedBlock | None
+) -> Path:
+    if existing is not None:
+        recorded = existing.tracked_location
+        if given is not None and not workspace.same_path(given, recorded):
+            where = f"{shown(existing.path, workspace_folder)}:{existing.begin_line}"
+            raise _Stop(
+                f"the team map records the spec location {_place(workspace_folder, recorded)} "
+                f"({where}), and --tracked-location names {_place(workspace_folder, given)}; "
+                "run with the recorded one, or move the team map first"
+            )
+        return recorded
+    if given is None:
+        raise _Stop(
+            "--tracked-location is required until the team map records the spec location: "
+            "no AGENTS.md searched holds a team-map block"
+        )
+    return given
+
+
+def _arguments(
+    workspace_folder: Path, tracked: Path | None
+) -> tuple[Path, Path | None]:
+    for flag, path in (
+        ("--workspace", workspace_folder),
+        ("--tracked-location", tracked),
+    ):
+        if path is not None and not path.is_absolute():
+            raise _Stop(
+                f"{flag} {path.as_posix()} is a relative path; every path argument is absolute"
+            )
+    folder = Path(os.path.normpath(workspace_folder))
+    if not folder.is_dir():
+        raise _Stop(f"the --workspace folder {folder.name} is not a folder")
+    return folder, None if tracked is None else Path(os.path.normpath(tracked))
+
+
+def _language_source(root: Path) -> Path | None:
+    """The first file under `root` the walk reaches that is a Language source."""
+    return next(
+        (path for path in _walk(root).files if _language_rank(path.name) is not None),
+        None,
+    )
+
+
+@dataclass
+class _Prepared:
+    workspace: Path
+    tracked: Path
+    agents: Path
+    rows: tuple[TeamMapRow, ...]
+    scan: workspace.WorkspaceScan
+
+
+def _prepare(workspace_folder: Path, tracked_location: Path | None) -> _Prepared:
+    folder, given = _arguments(workspace_folder, tracked_location)
+    existing = workspace.existing_team_map(folder)
+    tracked = _tracked(folder, given, existing)
+    _usable(folder, tracked)
+    agents = tracked / RULES_FILE
+    if len(workspace.marked_blocks(folder, agents, workspace.OVERVIEW)) > 1:
+        raise CouldNotMeasure(agents, None, f"two {workspace.OVERVIEW} blocks")
+    scan = workspace.scan_workspace(folder, tracked)
+    if not scan.repositories:
+        raise _Stop(
+            "the workspace holds no service repository: no folder directly inside it holds "
+            ".git, apart from the specs repository"
+        )
+    rows: tuple[TeamMapRow, ...] = ()
+    if existing is not None:
+        rows = read_team_map(existing.path, existing.body, existing.begin_line)
+    return _Prepared(folder, tracked, agents, rows, scan)
+
+
+def _printable(line: str) -> str:
+    """ASCII with no control character, whatever a file or an argument held."""
+    return UNPRINTABLE_RE.sub("?", checks.ascii_safe(line))
+
+
+def _where(path: Path, line: int | None, root: Path) -> str:
+    where = shown(path, root)
+    return where if line is None else f"{where}:{line}"
+
+
+def _section(title: str, lines: Sequence[str]) -> list[str]:
+    return [f"{title}: {len(lines)}", *lines]
+
+
+def run(
+    workspace_folder: Path, tracked_location: Path | None = None, write: bool = False
+) -> Report:
+    """Index the workspace, merge into the team map, and with `write` put the two blocks into
+    the tracked location's `AGENTS.md`. Every path must be absolute."""
+    try:
+        prepared = _prepare(workspace_folder, tracked_location)
+    except CouldNotMeasure as problem:
+        return _stopped(problem.render(Path(os.path.normpath(workspace_folder))))
+    except _Stop as stop:
+        return _stopped(f"could not measure: {stop}")
+    root = prepared.workspace
+    indexes: list[RepositoryIndex] = []
+    unread: list[CouldNotMeasure] = []
+    for repository in prepared.scan.repositories:
+        if _cell_safe(repository.name):
+            indexes.append(index_repository(root, repository))
+        else:
+            what = "its folder name cannot be written into a table cell; it gets no row"
+            unread.append(CouldNotMeasure(repository.path, None, what))
+    merged = merge(prepared.rows, indexes)
+    team = team_map_block(merged.rows, spec_location(root, prepared.tracked))
+    overview = overview_block(merged.rows)
+    blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
+    try:
+        data = workspace.placed_blocks(root, prepared.agents, blocks, HEADER)
+    except CouldNotMeasure as problem:
+        return _stopped(problem.render(root))
+    unread = [problem for index in indexes for problem in index.unread] + unread
+    lines = [*team, "", *overview, ""]
+    lines += _section("values read", _values_read(indexes, root))
+    lines += _section("listed for the team", _listings(indexes, merged, root))
+    lines += _section("could not read", [problem.render(root) for problem in unread])
+    lines += _warnings(prepared)
+    lines += _surface(indexes)
+    refused = False
+    agents = shown(prepared.agents, root)
+    if not write:
+        lines.append(f"{agents}: would be {len(data)} bytes")
+    elif len(data) >= SIZE_LIMIT:
+        refused = True
+        lines.append(
+            f"{agents}: not written: it would be {len(data)} bytes, at or over the "
+            f"{SIZE_LIMIT}-byte limit"
+        )
+    else:
+        try:
+            size = workspace.write_file(root, prepared.agents, data)
+        except CouldNotMeasure as problem:
+            return _stopped(problem.render(root))
+        lines.append(f"{agents}: {size} bytes after writing")
+    code = 2 if unread or refused else 0
+    return Report(tuple(_printable(line) for line in lines), code)
+
+
+def _stopped(line: str) -> Report:
+    return Report((_printable(line), STOPPED), 2)
+
+
+def _values_read(indexes: Sequence[RepositoryIndex], root: Path) -> list[str]:
+    return [
+        f"{_where(value.path, value.line, root)}: {value.column} {value.value}"
+        for index in indexes
+        for value in index.found
+    ]
+
+
+def _listings(
+    indexes: Sequence[RepositoryIndex], merged: Merge, root: Path
+) -> list[str]:
+    lines = [
+        f"{_where(item.path, item.line, root)}: {item.what}"
+        for index in indexes
+        for item in index.listed
+    ]
+    lines += [
+        f"{difference.service}: {difference.column} kept as {difference.kept}; "
+        f"{_where(difference.at.path, difference.at.line, root)} reads {difference.read}"
+        for difference in merged.differences
+    ]
+    lines += [
+        f"row-without-folder: {service} (its row is kept)"
+        for service in merged.without_folder
+    ]
+    services = {index.repository.name for index in indexes}
+    for row in merged.rows:
+        if row.service not in services:
+            continue
+        owner = row.cells[OWNER] or EMPTY
+        lines += [
+            f"{row.service}: fill {name} (owner {owner})" for name in to_fill(row)
+        ]
+    return lines
+
+
+def _warnings(prepared: _Prepared) -> list[str]:
+    specs = prepared.scan.specs_repository
+    source = None if specs is None else _language_source(specs.path)
+    if specs is None or source is None:
+        return []
+    return [
+        f"warning: {specs.name} holds a Language source "
+        f"({shown(source, prepared.workspace)}); as the tracked location it is treated as "
+        "the specs repository and gets no row"
+    ]
+
+
+def _surface(indexes: Sequence[RepositoryIndex]) -> list[str]:
+    lines = [
+        f"--- service-index {index.repository.name}: walked {index.surface.folders} "
+        f"folders, matched {index.surface.matched} file names, read {index.surface.read} "
+        "files ---"
+        for index in indexes
+    ]
+    folders = sum(index.surface.folders for index in indexes)
+    matched = sum(index.surface.matched for index in indexes)
+    read = sum(index.surface.read for index in indexes)
+    lines.append(
+        f"--- service-index: {len(indexes)} repositories, walked {folders} folders, "
+        f"matched {matched} file names, read {read} files ---"
+    )
+    return lines

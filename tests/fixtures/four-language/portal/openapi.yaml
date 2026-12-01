@@ -1,0 +1,10 @@
+openapi: 3.0.3
+info:
+  title: portal-api
+  version: v3
+paths:
+  /account:
+    get:
+      responses:
+        "200":
+          description: The account.

@@ -400,8 +400,8 @@ def _raw_project(command: str) -> str | None:
 # The multi-service subcommands' path flags run under the same `uv --directory`, so a relative
 # path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
-# `<absolute flow document>`.
-_PATH_FLAGS = ("--workspace", "--spec", "--flows")
+# `<absolute flow document>`, `<absolute folder>` for service-index's tracked location.
+_PATH_FLAGS = ("--workspace", "--spec", "--flows", "--tracked-location")
 _ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
 
 
@@ -535,6 +535,7 @@ def _module_problems(
             "new-pack": "repo",
             "brief-check": "workspace",
             "spec-check": "workspace",
+            "service-index": "workspace",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -1268,6 +1269,29 @@ def test_the_canonical_spec_check_lines_raise_no_finding() -> None:
     for relative, text in _SPEC_CHECK_CLEAN:
         found = [_render(relative, finding) for finding in _findings(relative, text)]
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
+
+
+# `service-index`'s printed forms: its two path flags take the same absolute-placeholder rule.
+_SERVICE_INDEX = f'{_UV} service-index --workspace "<absolute workspace folder>"'
+_SERVICE_INDEX_PLANTED: tuple[str, ...] = (
+    f'{_UV} service-index --workspace "<workspace folder>"',
+    f"{_UV} service-index --workspace ./ws",
+    f'{_SERVICE_INDEX} --tracked-location "<folder>"',
+    f"{_UV} service-index --write",
+)
+
+
+def test_each_relative_or_missing_service_index_path_is_flagged() -> None:
+    """multi-service-specs#TC-458"""
+    for text in _SERVICE_INDEX_PLANTED:
+        fired = [finding.rule for finding in _findings(_CORE, _fence(text))]
+        assert fired, f"nothing fired on {text!r}"
+        if "--workspace" in text:
+            # A relative path fires the path rule itself, so the parser read the line.
+            assert "relative-project" in fired and "parse" not in fired, (text, fired)
+    clean = f'{_SERVICE_INDEX} --tracked-location "<absolute folder>" --write'
+    found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
+    assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
 
 
 def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> None:

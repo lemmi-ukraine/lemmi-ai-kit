@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package billing.v1;
+
+service BillingApi {
+  rpc CreateInvoice (CreateInvoiceRequest) returns (Invoice);
+}
+
+message CreateInvoiceRequest {
+  string order_id = 1;
+}
+
+message Invoice {
+  string id = 1;
+}
