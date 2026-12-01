@@ -133,9 +133,9 @@ change, so read the page again before you rely on a quote.
   the tracked location, and development starts only after it. The skill's usual timing, the spec
   committed together with the implementing code, cannot hold here: the code lands in other
   repositories, and a worker's brief names a committed spec revision. The risk that timing guards
-  against cannot arise either: no service code lives in the tracked location, and the spec's
-  Status line says what it is. The cost: until that commit the spec is a single uncommitted
-  copy.
+  against cannot arise either: no service code lives in the tracked location, and the overview's
+  Documents table, whose Approval column carries the approval events, says what the spec is. The
+  cost: until that commit the spec is a single uncommitted copy.
 - **Afterwards** a change to the spec is a new commit. Anything else kept under the same
   `.specs/`, such as an initiative's `topology.md`, follows the same timing.
 
@@ -356,6 +356,12 @@ contract this change changes can be one:
 In the example, C1 exposes two decisions: it has two consumers, and its v2 is not backward
 compatible. C2 exposes none, because it does not change. When none of the three holds for any
 changed contract, add no list.
+
+The list is the overview's Key decisions: each decision becomes a D row, one line that names the
+contract and its options, whose Detail cell links the contract table, whose Gate is `design` (`spec`
+at the Medium STOP) and whose Approval cell stays empty until the design is approved
+([overview-and-changes.md](overview-and-changes.md#the-seven-sections)). In the example, each of
+C1's decisions is a row of its own.
 
 ## Running `spec-check`
 

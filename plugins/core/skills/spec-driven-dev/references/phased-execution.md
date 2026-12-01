@@ -115,13 +115,20 @@ The final phase always uses a **Full** quality gate.
 
 At the start of each phase (especially after a context reset):
 
-1. Re-read `.specs/{task-name}/requirements.md` for overall goals
-2. Re-read `.specs/{task-name}/design.md` for architectural decisions
-3. Re-read `.specs/{task-name}/tasks.md` for current progress and deviations
-4. Check which tasks are marked complete vs remaining
-5. Review any deviations logged by previous phases
-6. Read `.ai/learnings.md` for relevant project knowledge
-7. Only then begin implementing the current phase's tasks
+1. Re-read `.specs/{task-name}/overview.md` for the decisions, the open questions and the changes
+   after approval
+2. Re-read `.specs/{task-name}/requirements.md` for overall goals
+3. Re-read `.specs/{task-name}/design.md` for architectural decisions
+4. Re-read `.specs/{task-name}/tasks.md` for current progress
+5. Check which tasks are marked complete vs remaining
+6. Review the changes that previous phases logged in the overview's Changes after approval (a spec
+   under the old rule logs them in the Deviations Log at the end of its `tasks.md`)
+7. Read `.ai/learnings.md` for relevant project knowledge
+8. Only then begin implementing the current phase's tasks
+
+A phase worker reports a change in its hand-back instead of writing the overview: only the session
+that holds the spec writes `overview.md` and gives out D-, Q- and CH- ids, so two phases never give
+one number to two changes ([overview-and-changes.md](overview-and-changes.md#ids-and-the-one-writer)).
 
 Do NOT assume any detail from a previous conversation. The spec documents are the
 single source of truth.

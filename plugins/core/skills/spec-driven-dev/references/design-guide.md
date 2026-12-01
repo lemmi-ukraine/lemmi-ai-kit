@@ -44,15 +44,22 @@ When the design touches multiple features or external services:
 - [ ] Data contracts (DTOs/schemas) defined at the boundary
 - [ ] Impact on existing features assessed (will this change break anything?)
 
+## Documentation Impact
+
+The spec's Documentation Impact section, in `design.md` or in a Medium `spec.md`, lists every project doc this change updates, one row each, so that each update becomes a task or an acceptance criterion of the code task. [human-docs.md](human-docs.md) says how to find the rows and fill the table.
+
 ## Risk Assessment Template
 
 Identify at least one risk per design. Use this structure:
 
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| External API rate limits hit during peak usage | Medium | High | Implement retry with backoff; add circuit breaker |
-| Migration takes too long on production data | Low | High | Test migration on production-sized dataset first |
-| WebSocket connection drops during long operation | Medium | Medium | Implement reconnect logic with state recovery |
+| Id | Risk | Likelihood | Impact | Mitigation |
+|----|------|-----------|--------|------------|
+| R-01 | External API rate limits hit during peak usage | Medium | High | Implement retry with backoff; add circuit breaker |
+| R-02 | Migration takes too long on production data | Low | High | Test migration on production-sized dataset first |
+| R-03 | WebSocket connection drops during long operation | Medium | Medium | Implement reconnect logic with state recovery |
+
+Give every risk an id, `R-01`, `R-02` and so on. The risk table is the one place an R- id is defined,
+and the overview's Main risks cites it from there, so never renumber or reuse one.
 
 ### Common Risks (examples from a realtime AI backend; the project's own risk list replaces them)
 

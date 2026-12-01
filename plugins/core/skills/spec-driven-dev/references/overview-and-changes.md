@@ -175,6 +175,7 @@ reviewer sees every change once more.
 
 Under the `delete` choice the spec leaves the tree when its work ships: its record stays in git
 history if it was ever committed, and nowhere if it was kept untracked, unless its decisions and
-changes were first copied into the PR description. So under that choice, copy the D and CH rows
-into the PR description (or the commit body when there is no PR) before the spec is retired.
+changes were first copied into the PR description. So under that choice, and when the project
+records none (cleanup then deletes the spec too), copy the D and CH rows into the PR description
+(or the commit body when there is no PR) before the spec is retired.
 [spec-folder.md](spec-folder.md) names the choices a team has and where a project records its own.

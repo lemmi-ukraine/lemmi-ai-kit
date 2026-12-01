@@ -9,12 +9,12 @@ elsewhere is listed under What Stays Outside, with the reason.
 
 | What | Where in `.specs/{task-name}/` | Why there |
 |------|--------------------------------|-----------|
-| The spec documents: `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, and the `checklist.md` test-planner's ticket entry writes | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names |
-| A record kept across the work's sessions: a checkpoint of where the work stands (each task's status stays in `tasks.md`), a log of the open questions and the answers given, a copy of a document frozen when it was approved (such as `requirements.approved.md`) | the top level, named for what it holds | a resumed session opens them first, by the name its hand-off gives, and a frozen copy is what a later change to its document is compared with |
+| The spec documents: `overview.md` (Medium and Large specs), `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, and the `checklist.md` test-planner's ticket entry writes | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names, and the reviewer reads `overview.md` before the rest ([overview-and-changes.md](overview-and-changes.md)) |
+| A record kept across the work's sessions: a checkpoint of where the work stands (each task's status stays in `tasks.md`; the open questions and the answers given are the overview's Open questions), and, if the team wants one, a copy of a document frozen when it was approved (such as `requirements.approved.md`) | the top level, named for what it holds | a resumed session opens them first, by the name its hand-off gives, and a frozen copy is what a later change to its document is compared with |
 | For work with no initiative folder of its own, a file another kit skill writes under a fixed name in the folder it works in: stacked-pr-planner's `topology.md`, initiative-cleanup's `cleanup.md`, `cleanup-plan.md`, `forward-plan.md` and `cleanup-kinds.txt`, skill-creation-workflow's `research-brief.md` | the top level, under the name that skill gives it | that skill, and every skill that reads its file after it, finds the file by that name and place |
-| A diagram | inside the document it explains, as a `mermaid` fenced block | it changes in the same diff as the text it explains, and GitHub renders it |
+| A diagram | inside the document it explains, as a `mermaid` fenced block; a diagram meant for a project doc is finished in that doc, as built, and the spec keeps the draft or a link ([human-docs.md](human-docs.md)) | it changes in the same diff as the text it explains, and GitHub renders it |
 | A table | inside the document it explains, as a Markdown table | the same, and test-planner's case table and the tasks template's tables are read where they stand |
-| A diagram that cannot be a Mermaid block: an image, a draw.io file, an export from another tool | `diagrams/`, linked from the document it explains | a document stays readable as text, and the link says which diagram it relies on |
+| A diagram that cannot be a Mermaid block: an image, a draw.io file, an export from another tool | `diagrams/`, linked from the document it explains; one meant for a project doc is finished in that doc, as built, and `diagrams/` keeps the draft or a link | a document stays readable as text, and the link says which diagram it relies on |
 | A table a document presents that is too large for it, or that is kept as a CSV or a spreadsheet; measurements and baselines go in `research/` whatever their format | `tables/`, linked from the document it explains | the same |
 | The record of the test runs that prove a task: the command and summary line of the red run before its change and of the green run after it | `tasks.md`, under that task, beside its Status; a full output kept as proof in `research/`, linked from that record | a Done in `tasks.md` is a claim, and the recorded command is what a resumed session runs again to check it |
 | A review of the spec: a saved plan-critic report, a cold read, a reviewer's notes, a scenario probe's result | `reviews/` | the documents stay apart from the comments made on them |
@@ -36,12 +36,13 @@ Name a file inside a subfolder by what it holds (`reviews/plan-critic-2026-11-30
 `reviews/report.md`), so a listing of the folder reads as a record.
 
 initiative-cleanup's per-file `kinds` gate classifies by name and extension wherever a file sits:
-`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records),
-`requirements.md`, `spec.md`, `design.md` and `tasks.md`, the Markdown briefs in `briefs/`, `.py`
+`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records), the
+slice-spec files `requirements.md`, `design.md`, `tasks.md`, `spec.md`, `overview.md`,
+`test-plan.md`, `test-cases.md` and `checklist.md`, the Markdown briefs in `briefs/`, `.py`
 and `.sh` files (instruments), `.json`, `.sql` and `.csv` files (results) and `.txt` files
-(rollback anchors). Everything else fails it as unclassified: `test-cases.md`, `test-plan.md`,
-`checklist.md`, the records, `cleanup.md`, `cleanup-plan.md` and `research-brief.md` at the top
-level, and the Markdown, image and spreadsheet files in the other subfolders. Declare those in a
+(rollback anchors). Everything else fails it as unclassified: the records, `cleanup.md`,
+`cleanup-plan.md` and `research-brief.md` at the top level, and the Markdown, image and
+spreadsheet files in the other subfolders. Declare those in a
 `cleanup-kinds.txt`, one `kind: glob` line each, pinned to an extension, such as
 `result: research/*.md`: the first matching line wins, so a bare `research/*` would make a script
 kept there a result and take it out of the instrument checks. The gate reads the manifest at the top
@@ -64,10 +65,12 @@ put the spec's research in a second folder.
 - **Hand-off notes** (`.ai/handoffs/<date>-<slug>.md`): one per session, not one per spec.
 - **Learnings** (`.ai/learnings.md`): one buffer for the whole project.
 - **Raw data the work pulled**: a production export, a log or transcript download, anything holding
-  personal data or secrets. This folder is committed with the code unless the project keeps
-  `.specs/` untracked (SKILL.md, Spec Storage Convention), and a file deleted later stays in git
-  history, so the data stays in the gitignored `.ai/tmp/`, where initiative-cleanup never sweeps an
-  input. `research/` records what was derived from it, where it came from and when it was pulled.
+  personal data or secrets. This folder is committed with the code, or to a separate specs
+  repository, unless the project keeps `.specs/` untracked (SKILL.md, Spec Storage Convention, and
+  [Shipped specs](#shipped-specs-the-teams-choice) below), and a file that was ever committed stays
+  in git history after it is deleted, so the data stays in the gitignored `.ai/tmp/`, where
+  initiative-cleanup never sweeps an input. `research/` records what was derived from it, where it
+  came from and when it was pulled.
 
 ## The Ticket Line
 
@@ -84,6 +87,36 @@ plan-critic's citation check leave the `**Ticket:**` line out of their id search
 The ticket never goes in the folder name. AGENTS.md keeps ticket numbers out of a slug, because the
 folder name is fixed at the first artifact and hand-offs and learnings cite it, while a ticket can
 be moved, split or renumbered.
+
+## Shipped specs: the team's choice
+
+What happens to a spec when its work ships is the team's choice, and the kit does not make it. The
+project records the choice as one line of its AGENTS.md, below its `### Project rules` heading (the
+part kit-setup never rewrites), reading `Shipped specs: <label>` and nothing else; a list marker
+before it is allowed. The reason for the choice, or the specs repository's name, goes on the next
+line, so the record line stays exact. The labels, exactly: `delete`, `commit with the code`,
+`separate specs repository` and `keep untracked`. initiative-cleanup reads the line when it reaches a
+shipped spec.
+
+| Recorded | During the work | When the work ships (initiative-cleanup) | The record survives in |
+| --- | --- | --- | --- |
+| no line (today's rule) | committed with the implementing code, never ahead of it; untracked where the project rules `.specs/` untracked | deleted after cleanup's gates | git history if it was ever committed; nowhere if it was untracked |
+| `delete` | as above | deleted after cleanup's gates | as above |
+| `commit with the code` | committed with the implementing code | kept | the repository |
+| `separate specs repository` | the team's own mechanics; the repository is named on the next line | nothing deleted; cleanup reports the spec | the specs repository |
+| `keep untracked` | never committed | kept | the local folder only |
+| any other text after `Shipped specs:`, or two such lines | (unchanged) | cleanup asks the operator and deletes nothing | (unchanged) |
+
+With no line, today's rule applies: the first row, which SKILL.md's Spec Storage Convention states.
+The warning for the `delete` choice, in one sentence:
+
+Under the `delete` choice the spec leaves the tree when its work ships: its record stays in git history if it was ever committed, and nowhere if it was kept untracked, unless its decisions and changes were first copied into the PR description.
+
+So before a spec is deleted, under that choice or with no line recorded (the same outcome), copy the
+D rows (Key decisions) and the CH rows (Changes after approval) of its `overview.md` into the PR
+description, or into the commit body when there is no PR
+([overview-and-changes.md](overview-and-changes.md#the-close)). A spec written before the overview
+existed has no such rows.
 
 ## Older Folders and Project Rules
 

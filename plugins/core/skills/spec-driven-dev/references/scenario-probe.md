@@ -67,8 +67,8 @@ The probe's output is a claim. Check each gap against the requirements before it
 a gap the requirements already answer is the probe's misreading, recorded with the line that answers
 it, quoted, and the number discarded is reported beside the number kept. Before a scenario's verdict
 counts, check each value it cites against the cited line: a value the line does not give is a gap
-the probe missed, and the verdict drops to match. Confirmed gaps go to the spec's open-questions
-log, put to the requirement owner at the gate.
+the probe missed, and the verdict drops to match. Confirmed gaps go to the overview's Open
+questions, one Q row each, put to the requirement owner at the gate.
 
 A probe that returned nothing, failed, or was stopped by a usage limit is reported as "probe did not
 run", never as "no gaps", and a readiness verdict that relies on it says so. Before trusting a
