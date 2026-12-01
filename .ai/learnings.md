@@ -46,6 +46,130 @@ to its home above and removed here.
 - **Verify-at**: AGENTS.md
 - **Scope**: durable
 
+### [2026-11-29] uv runs a script under --locked with no lock file at all, and checks no hashes
+- **Context**: multi-service-specs design: measuring how flow-mapping's planned C#, Go and TypeScript parser helper would receive its pinned packages (uv 0.10.12, Windows, a scratch probe script with PEP 723 inline metadata).
+- **Finding**: `uv lock --script probe.py` wrote `probe.py.lock` with sha256 entries for every platform's files; `uv run --locked --no-build --script probe.py` installed from it, worked again with `--offline`, and refused a stale lock with exit 2. With the lock file deleted, the same `--locked` run still exited 0 and checked no hash. `uv run --no-project python -B probe.py`, the kit's printed script form, ignores inline metadata (ModuleNotFoundError).
+- **Impact**: A script whose integrity rests on its lock checks that the lock file exists before it calls uv, and a test holds the lock's versions equal to the inline pins; a script with inline dependencies is run as `uv run --locked --no-build --script`, never through the `--no-project python` form.
+- **Category**: pitfall
+- **Home**: skill:flow-mapping
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/skills/flow-mapping/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] A check that two tables agree, with every planted positive on one side, passed while 8 of 20 rows differed on the other side
+- **Context**: multi-service-specs: the verification plan's scratch checker `plan_check.py`, whose `[nfr methods]` check holds each NFR row of `test-plan.md` equal to the same row of `test-cases.md`, during the plan review's re-derivation on 2026-11-30.
+- **Finding**: The check compared one direction only (a case the cases' row names and the plan's row does not), and its self-test planted only that side ("a case dropped from a row"), so it printed 0 problems and 38 of 38 plants caught while 8 of the 20 plan rows named 18 cases that the cases' rows no longer did. An independent both-ways script found them. With the reverse direction added and a plant on the other side ("a case added to a row"), the check reported the same 18 on the saved pre-fix copy, where the old check had printed 0.
+- **Impact**: A check that claims two lists or tables agree compares both directions and plants one positive on each side; a self-test whose plants all sit on one side certifies half of the claim. Fire a newly added direction at a real earlier state as well as at a plant.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-11-30] On a workflow resume, a call whose prompt embeds earlier results in the order they finished runs again, over its own output
+- **Context**: multi-service-specs: plan-critic run 1 over tasks.md, test-cases.md and test-plan.md, one Workflow-tool script (six readers, refute-first verifiers, three fix editors, re-derivation, diff check) resumed by run id after each of four usage-limit stops on 2026-11-29 and 2026-11-30.
+- **Finding**: Each editor's prompt listed the verified findings in the order the verifiers finished. On a resume the cached results came back in a different order, so the finished tasks editor's prompt no longer matched its cached call and the editor started again over files it had already edited; it was stopped about a minute later, before it wrote. The tool replays a call only while its prompt is unchanged, and every call after a changed one runs fresh.
+- **Impact**: Sort whatever a workflow prompt embeds from earlier results by a stable key (an id, never the finish order), and before a resume replace each finished call that wrote files with a stub that points at its saved record, so a resume can never re-apply an edit.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-11-30] A stage's review records and its approved defaults sat only in the session scratchpad when its close passed
+- **Context**: multi-service-specs tasks stage: plan-critic run 1's findings, verdicts and editor records, and the list of session defaults CA-1 to CA-6 the operator approved at the tasks gate, all written under the session's temporary scratchpad by the run's workflow and the orchestrating session.
+- **Finding**: The post-task review, the learnings step and the hand-off all passed while the stage's only review evidence and the approved defaults' list existed nowhere but the scratchpad, which a reboot or cleanup can clear; none of the four approved documents named CA-1 to CA-6. It was found only when the operator asked whether the planned scope was finished. The two earlier stages had kept their review records beside the spec (`review-2026-11-28.md`, `review-2026-11-29-design.md`).
+- **Impact**: Before a stage's close, copy every record a later reader needs (findings with verdicts, decision and default lists, editors' records) from the scratchpad into the task's own folder, and check that every evidence pointer in the hand-off resolves outside the scratchpad.
+- **Category**: pitfall
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] A hand-off another session amended moved the branch base, and the build ran on the old base until a memory note showed it
+- **Context**: multi-service-specs, the Phase 1 build: the session read `.ai/handoffs/2026-11-30-multi-service-specs.md` at its start, base `ad0fae5`; at 16:55 the consolidation session added a "Base moved" bullet naming the tip of `consolidation/2026-11-28-consumer-retro` instead.
+- **Finding**: All four tasks, their clone checks and the first integrated tree's gate run were built on `ad0fae5`, and the amendment was seen only at about 20:40, from a line of the memory index. Nothing in the hand-off marked the change except its modified time. The patches still applied to the new tip, because only two SKILL.md files overlapped, so the cost was one gate run repeated on the new base and two deviations (TC-454, TC-603) recorded late.
+- **Impact**: Treat a hand-off as a shared, mutable file in this checkout: record its sha256 or modified time when you read it, and check it again at each milestone and before any branch, apply or commit step; when it changed, read the diff before going on. A session that amends another session's hand-off puts a dated line at its top, where a resuming reader looks first.
+- **Category**: pitfall
+- **Home**: skill:parallel-session-safety
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/parallel-session-safety/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] Ids of a never-committed spec reached four shipped modules in 121 lines, past every gate
+- **Context**: multi-service-specs, Phase 1: the builders of `spec_check.py`, `spec_tables.py`, `mermaid.py` and `workspace.py` cited the spec's ids (design sections, AC-, CL- and NFR- ids, Q and R numbers) in docstrings and comments; the cold review found it, not a gate.
+- **Finding**: `tests/test_content_safety.py` forbids opaque labels such as a `KIT-12` request id or a `(D7)` decision, but no AC-, CL-, TC- or NFR- id, so ids that point at `.specs/`, which is never committed here, passed ruff, basedpyright, the suite and publish-check. `tests/test_spec_check.py` now fails any Python module under a pack's `src/` that cites such an id (planted forms, a second count of the files, one named exemption); shipped skill and reference text has no such guard.
+- **Impact**: When code or text built from an uncommitted spec ships, state each rule in plain words instead of citing the spec's id, and scan the shipped lines a patch adds for ids before it is applied. Extend the guard to skill and reference text when the next shipped text is built from such a spec.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: tests/test_spec_check.py
+- **Scope**: durable
+
+### [2026-12-01] A reader's hand-back was lost to a usage-limit stop while its checkpoint held the finished report
+- **Context**: multi-service-specs: the batch's cold read, five fresh readers and two skeptics; the text reader wrote its findings into its checkpoint file and handed back at 12:11, the minute the 5-hour limit stopped the session's other agents.
+- **Finding**: The main session's notes recorded the reader as stopped and planned to resume it at the reset. Its checkpoint ended "FINAL ... Report handed back (12 findings: 2 Major, 10 Minor)", and the findings reached the session only when it read that file at 13:2x; a resume would have repeated a finished read.
+- **Impact**: Before resuming a reader stopped near a limit, read the end of its checkpoint: one that wrote its final findings needs no resume, and they are taken from the file. Have every reader keep its findings in its checkpoint, not only in its hand-back.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-01] shutil.which on Windows found a uv.cmd in the current folder, so a tool run from an analysed repository ran that repository's file
+- **Context**: multi-service-specs: flow-mapping's code index looked for uv with `shutil.which("uv")` and runs from the root of the repository it analyses; the cold read's flow reader planted `uv.cmd` there.
+- **Finding**: Python 3.11's `shutil.which` searches the current folder first on Windows, always, and 3.12 and later do unless NoDefaultCurrentDirectoryInExePath is set; with PATHEXT it returned `.\uv.CMD`, which ran with the helper's arguments, and a JSON of the helper's form it printed would have passed the guard. A relative or empty PATH entry does the same on every system.
+- **Impact**: A tool that starts a program while its working folder holds content it does not trust resolves the program from absolute PATH entries only, never with `shutil.which` or a bare name. Test it with the planted program reachable through a relative PATH entry, which makes the case red on every system, not only on Windows under 3.11.
+- **Category**: pitfall
+- **Home**: skill:flow-mapping
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/skills/flow-mapping/scripts/code_index.py
+- **Scope**: durable
+
+### [2026-12-01] A lazy capture followed by trailing whitespace made three patterns quadratic: about 30 seconds on one README line
+- **Context**: multi-service-specs: the cold read's core reader timed `HEADING_RE` (`spec_tables.py`) and `LABEL_RE` and `YAML_KEY_RE` (`service_index.py`) on lines holding long runs of spaces.
+- **Finding**: `(.*?)[ \t]*` at a pattern's end, and two optional whitespace runs side by side, rescan a run of spaces from each of its positions: 1 to 3 s for one 30,000-character line, about 30 s for one service-index run. Rewritten so a capture starts and ends on a character that is no space or tab and a run is taken whole, each matches in under 2 ms, and 78,495,645 strings compared between the old and new patterns matched alike.
+- **Impact**: In a pattern that reads lines a user wrote, never follow a lazy capture with an optional whitespace run, or set two whitespace runs side by side; anchor the capture to non-space characters, and fuzz the rewrite against the old pattern before replacing it.
+- **Category**: pitfall
+- **Home**: skill:python-conventions
+- **Enforce-via**: test
+- **Verify-at**: tests/test_service_index.py
+- **Scope**: durable
+
+## External Service Quirks
+
+### [2026-11-30] A one-word probe answered on every model a minute after a usage-limit stop: it shows a small call fits, not that a wave does
+- **Context**: multi-service-specs: the tasks stage's workflows on 2026-11-29 under the account's 5-hour usage limit, probed with one-word agents per model before each resume, as orchestrate's limit-recovery reference advises.
+- **Finding**: After two stops (about 13:58 and 20:53), one-word probes on every model tried answered within about a minute (opus, fable and sonnet; then haiku, sonnet, opus and fable). The first resumed run, moved to another model, finished; the second, resumed unchanged, ran about 30 minutes and was stopped again, with a printed reset time one hour later than the first stop's. Why a probe passes right after a stop was not established; a probe uses a sliver of one reader's context.
+- **Impact**: Read a probe that answers as "this model accepts a small call now", not as headroom for a wave: right after a stop, resume only work that checkpoints, narrow the wave or move it to a model that was not stopped, and plan for a second stop. limit-recovery.md's "Trust the probe, not a printed reset time" rests on one observation and needs this qualifier.
+- **Category**: external-api
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+## Pattern Discoveries
+
+### [2026-11-30] Commits built on a temporary index land a branch in the shared checkout without moving HEAD, the index or the working tree
+- **Context**: multi-service-specs, the Phase 1 apply: another session was committing on `consolidation/2026-11-28-consumer-retro` in this checkout (four commits from 19:39 to 20:47, with uncommitted files), and the operator ruled "without switching" rather than wait for it.
+- **Finding**: Five verified patches became five commits on `feature/multi-service-specs` with `GIT_INDEX_FILE=<temporary file>` and `git read-tree <base>`, then for each patch `git apply --cached -p2`, `git write-tree` and `git commit-tree -p <parent> -F <message>`, and last `git update-ref refs/heads/<branch> <commit> ""`, which creates the ref only if it does not exist. HEAD, the shared index's sha256 and `git status` were identical before and after; the final tree equalled the tree the gates ran on, compared before the ref was created; a dry run without the update-ref proved the mechanics first. commit-tree runs no hook and does not sign: this repository has neither, and the script checks that before it starts.
+- **Impact**: To commit while another session works in this checkout on another branch, build the commits this way instead of switching branches or waiting, compare the final tree with the gated tree before creating the ref, and check for hooks and signing first. A branch made this way needs a rebase if its base branch moves on.
+- **Category**: pattern
+- **Home**: agents-rule
+- **Enforce-via**: script
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-01] A review's mutants, kept as data, proved the next round's tests: each new test failed with its mutant planted
+- **Context**: multi-service-specs: the cold read's tests reader planted 36 mutants, kept as (file, old text, new text) triples in one definitions file, and 17 left the suite green; the fix round added a test for each.
+- **Finding**: A 60-line harness planted each surviving mutant in the round's work copy, ran the new test and restored the file: 15 of the 16 testable mutants were caught at once. The 16th, a census row, survived because a second new test also named its case, and the census caught a stronger plant that renamed both tests; the 17th is equivalent on Python 3.11 and got no test.
+- **Impact**: Ask a review that plants mutants to save them as data. A test-only round then proves each new test by firing it at its mutant, which a red-before clone check cannot do when the code was already right; and before calling a test weak because its mutant survived, re-plant the mutant against every test that names the case.
+- **Category**: pattern
+- **Home**: skill:post-task-review
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
+- **Scope**: durable
+
 ## Convention Clarifications
 
 ### [2026-11-29] Name the channel a change reaches an adopter by from the code, not from AGENTS.md's prose
@@ -79,3 +203,43 @@ to its home above and removed here.
 - **Enforce-via**: prose
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
 - **Scope**: durable
+### [2026-11-29] A checkpoint kept inside the folder under review leaks the author's findings to its readers
+- **Context**: multi-service-specs: a fresh-context plan-critic read of `.specs/multi-service-specs/requirements.md`, with refute-first verifiers, while the session's own CHECKPOINT.md sat in the same folder and listed the session's findings.
+- **Finding**: A verifier cited `CHECKPOINT.md:19-20` as evidence for a finding the session had recorded there; the readers' briefs named the folder and did not forbid that file. The later briefs of the same session named it as not to be opened.
+- **Impact**: Keep a session's checkpoint and notes outside the folder its reviewers read, or name each such file in the brief as not to be opened; a reader that has seen the author's list is no longer an independent reader.
+- **Category**: interaction
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
+- **Scope**: durable
+
+### [2026-11-29] A planted control with one true part comes back PARTLY, not REFUTED
+- **Context**: multi-service-specs: seven verifier batches each received one planted false finding; one control said the kit already depends on PyYAML (false) and, as a consequence, that R13's "first third-party dependency" was wrong (true: Core already ships the FFF binaries).
+- **Finding**: Both verifiers that drew that control answered PARTLY: they rejected the false fact and kept the true point, so the workflow's control test (REFUTED or warn) flagged two sound batches, and the main thread had to read the control's evidence by hand before accepting them.
+- **Impact**: Build a planted control false in every part, one fact changed and nothing else claimed, so the expected verdict is unambiguous; when a control still comes back PARTLY, read its evidence before discarding the batch.
+- **Category**: interaction
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
+- **Scope**: durable
+
+### [2026-11-29] A gate question that names an initiative or a package without saying what it is gets a question back
+- **Context**: multi-service-specs design gate: eight decisions asked in the question dialog, three at a time.
+- **Finding**: Three answers asked for an explanation first: why the kit-setup "interview" came up, what the tree-sitter "library does, in plain words like for a junior", and why the kit should be set up per service at all. That last one turned into the maintainer's own proposal, which became the chosen design. Each needed a second round.
+- **Impact**: Inside each decision question, say in one plain sentence what every named initiative, package or term is and why the question arises now, and state the option the operator might propose themselves; the dialog may be all the operator sees.
+- **Category**: interaction
+- **Home**: skill:spec-driven-dev
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/spec-driven-dev/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] Four of seventeen operator turns asked about progress, duration or speed while the review's sub-agents kept hitting the usage limit
+- **Context**: multi-service-specs: the tasks stage (2026-11-29 to 2026-11-30), whose plan-critic workflow was resumed after usage-limit stops before the documents reached their gate.
+- **Finding**: The session's interaction digest lists 17 operator turns; four asked how long the work would take (twice), whether anything was running, and whether it could be sped up, while the session's workflows lost 33 of 71 sub-agents to the usage limit. AGENTS.md's "Answering the operator" rule covers the answer once the question is asked, not the silence that prompts it. It recurred in the Phase 1 build session (2026-11-30): 2 of its 11 operator turns asked how much longer the work needed and whether the session was still working. In indexer-adoption-rollout's chain (2026-11-30), the preparing session's digest shows 4 of 12 operator turns asking how long, whether the analysis was finished, and whether everything was saved and the lessons extracted; the session that carried the work out, whose task file required a done, left and expected-finish line at each milestone, shows 0 of 8.
+- **Impact**: When a run is expected to span more than one usage window, say at launch how many windows and hours it should take (an estimate from measured step times), and at each resume and completion notice post one line of what is done, what is left and the expected finish, so the operator does not have to ask.
+- **Category**: interaction
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
