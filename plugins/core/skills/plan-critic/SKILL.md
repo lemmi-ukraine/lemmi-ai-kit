@@ -144,12 +144,13 @@ workspace folder, the parent folder of the service repositories, and on the spec
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
 ```
 
-Record each finding it prints as a Major marked report-only, naming its kind, whatever severity
-the line carries. Until the kit's maintainers rule on blocking, it does not stop approval
-and is shown at the gate, never resolved silently: if you fixed its cause, say so beside it and run
-the check again. A run that exits 2 could not measure: list it as `[UNRESOLVED]` with its first
-line, never as clean. Beside the result, clean or not, state the check's limit: it sees declared
-ids only, so a call between services that no table, diagram or flow document declares is invisible.
+Record each finding it prints as a Major marked `spec-check`, naming its kind, whatever severity the
+line carries. Until the kit's maintainers rule on blocking, it does not stop approval and is shown
+at the gate, never resolved silently; unlike Step 4's report-only criteria it may be fixed: say so
+beside it and run the check again. A run that exits 2 could not measure: list it as `[UNRESOLVED]`
+with its first line, never as clean. Beside the result, clean or not, state the check's limit: it
+sees declared ids only, so a call between services that no table, diagram or flow document declares
+is invisible.
 
 Skip this step for a spec with none of those headings.
 

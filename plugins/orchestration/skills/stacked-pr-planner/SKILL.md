@@ -203,12 +203,12 @@ Write it to `.specs/{initiative}/topology.md` **before the first commit**. Track
 handoff — a handoff is gitignored and would be a single copy.
 
 **In a multi-service initiative the file is at the tracked location** (the git repository that holds the
-team map and the specs), as `<tracked location>/.specs/<initiative>/topology.md`, never inside a
-service repository. It holds one `### <repository>` heading with one layer table under it for each
-repository, and a Branch cell reads `<repository>:<branch>`, so a row read alone keeps its repository.
-A consumer's first row names, in `Depends on (why)`, the producer's pull request that adds the new
-version. The file keeps the name `topology.md`, because `initiative-cleanup` recognises it by name; the
-[streams reference](../orchestrate/references/multi-service-streams.md) has the worked example.
+team map and the specs), as `<tracked location>/.specs/<initiative>/topology.md`, never inside a service
+repository. It holds one `### <repository>` heading with one layer table under it for each repository,
+and a Branch cell reads `<repository>:<branch>`, so a row read alone keeps its repository. A consumer's
+first row names, in `Depends on (why)`, the producer's pull request that adds the new version. The file
+keeps the name `topology.md`, because `initiative-cleanup` recognises it by name; the
+[streams reference](../orchestrate/references/multi-service-streams.md) works these rules on its sample.
 
 ```markdown
 | Layer | Branch | Deliverable | Risk class | Lane | PR base | Depends on (why) | Review audience | Status |
@@ -233,14 +233,14 @@ Rules for the table:
   repo's boards already use (`on a branch · parked · delegated · deployed—verify · done`).
 - **Track the file — and land its commit with the initiative's first code commit, not before it.**
   Writing under `.specs/` does not track it: `.specs/` is not gitignored, but a new file there is
-  untracked until `git add`, and an untracked single copy is exactly F7. So it must reach a commit.
-  But a `.specs/` commit that lands *ahead* of the code reads to the next session as a decision that
-  shipped. The topology is written **before the first commit** (above) and *committed with* it.
-  Verify at that point: `git ls-files --error-unmatch .specs/{initiative}/topology.md` → exit 0.
-  **If the project keeps `.specs/` untracked by its own ruling, that ruling wins** — check the
-  project's rules first and say which regime you are under. **A multi-service topology is committed
-  with its spec instead**, once, when the spec workflow ends and before development starts, because the
-  code lands in other repositories: spec-driven-dev's multi-service reference (Core pack) has the rule.
+  untracked until `git add`, and an untracked single copy is exactly F7. So it must reach a commit. But a
+  `.specs/` commit that lands *ahead* of the code reads to the next session as a decision that shipped.
+  The topology is written **before the first commit** (above) and *committed with* it. Verify at that
+  point: `git ls-files --error-unmatch .specs/{initiative}/topology.md` → exit 0. **If the project keeps
+  `.specs/` untracked by its own ruling, that ruling wins** — check the project's rules first and say
+  which regime you are under. **A multi-service topology is committed with its spec instead**, once, when
+  the spec is approved and the user asks, before development, as the code lands in other repositories:
+  spec-driven-dev's multi-service reference (Core pack) has the rule.
 - **Never write an absolute local path into this table** — a drive-letter path, or one anchored at a
   user's home directory, works for exactly one engineer. Keep paths repo-relative.
 

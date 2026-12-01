@@ -131,6 +131,6 @@ edge, and one file holds the whole plan:
   consumers' pull requests in turn.
 - A pull request in a repository that neither produces nor consumes a changed contract names no
   predecessor in another repository (payments, when the plan has a task there).
-- The file is committed with the spec, once, when the spec workflow ends and before development
-  starts, because the code lands in other repositories. Spec-driven-dev's multi-service reference,
-  in the Core pack, has that rule.
+- The file is committed with the spec, once, when every spec document is approved and the user
+  asks for the commit, before development starts, because the code lands in other repositories.
+  Spec-driven-dev's multi-service reference, in the Core pack, has that rule.

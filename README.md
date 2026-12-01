@@ -109,8 +109,9 @@ stay in the plugin. Python gets symbol and comment-token checks. C#, Go and Type
 get symbol checks, read by parsers that uv fetches on the first run
 ([details](plugins/core/README.md#flow-mapping)). A symbol that depends on code no
 parser reads, another language included, is reported NOT CHECKED with exit 2, never
-passed. A structural pass does not prove runtime claims. Optional comment cleanup and
-parallel work require Orchestration.
+passed, and so, while any code is unread, is a diagram word that resolves nowhere. A
+structural pass does not prove runtime claims. Optional comment cleanup and parallel
+work require Orchestration.
 
 ### Improve the process and create skills
 

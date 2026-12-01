@@ -38,11 +38,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 - **What:**
   - `spec-driven-dev` gains `references/multi-service.md`, which pointer lines in its `SKILL.md`
-    reach. It applies when a team map (the `team-map` block in the `AGENTS.md` of the workspace
-    folder, the parent folder of the service repositories, or of a specs repository directly
-    inside it) is found and the task's files lie in two or more services, or in one service whose
-    changed contract another service consumes. Then the classification gains a `Services touched`
-    line that adds no score, the design gains three sections (`## Service dependency graph`,
+    reach. Whenever a team map (the `team-map` block in the `AGENTS.md` of the workspace folder,
+    the parent folder of the service repositories, or of a specs repository directly inside it)
+    is found, the classification gains a `Services touched` line that adds no score and says
+    whether the multi-service sections apply. They apply when the task's files lie in two or more
+    services, or in one service whose changed contract another service consumes; then the design
+    gains three sections (`## Service dependency graph`,
     `## Contract table` and `## Cross-service flows`), each task gains four fields (Repository,
     Write scope, Contracts and Stream), and `tasks.md` gains two tables (`## Streams` and
     `## Merge and deploy order`). With no team map and files in two or more git repositories, the
@@ -53,9 +54,9 @@ rewritten except inside `kit-setup`'s own marked blocks.
     you ask for the commit, before development starts. The skill's usual timing, the spec
     committed with the code, cannot hold when the code lands in other repositories.
   - `plan-critic` gains Step 2.8: on a spec that holds one of the three sections it runs
-    `spec-check` and shows each finding as a Major marked report-only, lists a run that exits 2 as
-    unresolved, never as clean, and states the check's limit beside the result: it sees declared
-    ids only. Its Step 2.7 also covers the order of work across repositories.
+    `spec-check` and shows each finding as a Major that does not stop approval, lists a run that
+    exits 2 as unresolved, never as clean, and states the check's limit beside the result: it sees
+    declared ids only. Its Step 2.7 also covers the order of work across repositories.
   - The Orchestration pack reads the same tables. `orchestrate` gains
     `references/multi-service-streams.md` (streams read off the graph, the contract-first stream
     before every stream that uses the contract, `spec-check` and `brief-check` before each wave, a
@@ -133,13 +134,13 @@ rewritten except inside `kit-setup`'s own marked blocks.
   - `/lemmi-ai-kit-core:kit-setup workspace`, run in a parent folder that holds several service
     repositories, asks where the team map and the specs live (the tracked location: the parent
     folder made a git repository that ignores the service folders, or a specs repository directly
-    inside it), runs `service-index` and shows you its proposal, and on one yes writes the team
-    map and the workspace overview first in the tracked location's `AGENTS.md` and sets that
-    location up as the one parent project, with a `CLAUDE.md`, or a marked block in one you wrote,
-    that imports the team map. What it cannot find stays empty and is listed for your team, never
-    guessed. Nothing is written into a service repository unless you approve setting that service
-    up; for the others it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps the service's
-    own `AGENTS.md` loading under the parent's `CLAUDE.md`.
+    inside it), runs `service-index` and shows you its proposal; on your yes to it, it writes the
+    team map and the workspace overview first in the tracked location's `AGENTS.md`, and on a second
+    yes it sets that location up as the one parent project, with a `CLAUDE.md`, or a marked block in
+    one you wrote, that imports the team map. What it cannot find stays empty and is listed for your
+    team, never guessed. Nothing is written into a service repository unless you approve setting
+    that service up; for the others it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps the
+    service's own `AGENTS.md` loading under the parent's `CLAUDE.md`.
   - Three new block ids, `team-map`, `workspace-overview` and `workspace-import`, belong to that
     mode. `kit-setup refresh` leaves them unchanged and prints the `service-index` command that
     regenerates the team map and the overview from what your services declare now.
@@ -171,7 +172,10 @@ rewritten except inside `kit-setup`'s own marked blocks.
     with no parser, such as JavaScript or Java, a parser that did not load, a file its parser
     rejected), the validator prints `NOT CHECKED <subject> (<what was unread>)` in the finding's
     place and exits 2, which is neither a pass nor a missing symbol. Unread code that no finding
-    depends on is named in a `note: not checked` line and the exit code stays. Files under
+    depends on is named in a `note: not checked` line and the exit code stays. While any code is
+    unread, a PascalCase word in a diagram that resolves nowhere is NOT CHECKED too, since it may
+    name a symbol in that code: a map that passed before can exit 2 once a file of another language
+    sits under the code root, and `--languages python` is the way back. Files under
     package, environment, build-output and report folders (`venv/`, `site-packages/`,
     `htmlcov/`, any folder holding a `pyvenv.cfg`, and the like) make no language unread. The
     no-code-change check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.

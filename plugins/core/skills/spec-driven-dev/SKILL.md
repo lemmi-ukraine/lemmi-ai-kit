@@ -196,7 +196,7 @@ same approved design, and neither is an input to the other until they are reconc
      re-check every instrument the spec promises against a building task. Cheap form: end every
      spec-amending turn with "does each new noun have a task?"
    - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
-   - **Run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - **Run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Present to user. Wait for explicit approval before implementation.
 
 4. **Verification plan**: run the `test-planner` skill (only after design approved — **in parallel

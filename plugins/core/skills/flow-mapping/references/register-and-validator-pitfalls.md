@@ -40,7 +40,7 @@ that section B of SKILL.md gives.
 
 | Language | Declarations not emitted | Limits of a name |
 |---|---|---|
-| Python | names bound inside `if`, `try`, `with` or loops, nested classes, functions inside functions, unpacked, attribute and augmented targets, imports, `type` aliases | the module is the file stem, so no key holds a package path and two files with one stem share every `module.X` key |
+| Python | names bound inside `if`, `try`, `with` or loops, nested classes, functions inside functions, unpacked, attribute and augmented targets, imports, `type` aliases (under Python 3.11, which cannot parse one, the file holding it is rejected whole, NOT CHECKED) | the module is the file stem, so no key holds a package path and two files with one stem share every `module.X` key |
 | C# | constructors, destructors, operators, conversions, indexers, enum members, a record's positional parameters, local functions, top-level statements, declarations inside `#if` | a type in two namespaces shares `Type.Member`, so only `Namespace.Type.Member` tells the files apart; a partial class's type key names every file with a part; a suffix of a namespace matches loosely; an explicit interface implementation is `Type.Member`, with no interface part; overloads share one key with a location each, so `--report-symbols` prints a line per overload |
 | Go | package-level `var`, struct fields, interface methods, embedded fields, functions held in variables, declarations inside functions | packages of one name in different folders share `pkg.X` keys, because a package name is not an import path |
 | TypeScript | constructors, interface and enum members, namespace and module bodies (`namespace N {}`, `declare module`, `declare global`), anonymous default exports, destructured, computed and `#private` names, overload signatures (the implementation is emitted), object-literal members, re-exports, CommonJS exports | the module is the file name without its last extension (`foo.test.ts` is `foo.test`), so two `cart.ts` files in different folders share `cart.X`; a `declare` declaration counts as an ordinary one |
@@ -67,6 +67,11 @@ code and declaration files, at any depth too: C# `bin/`, `obj/`, `*.g.cs` and
 under a folder named `build` (`src/features/build/runner.ts`) is therefore reported
 missing: confirm with `--report-symbols` before calling such a symbol missing. Python is
 read from every `*.py` file outside the folders every language passes over.
+
+While any code is unread, a PascalCase word in a diagram that resolves nowhere may name a
+symbol in that code, so the diagram gets one NOT CHECKED line and the run exits 2, even for a
+participant the legend maps to `external:`. Where the unread files are no code the map cites,
+`--languages python` reads Python only and looks for no other language.
 
 The search for a language no parser reads, which turns a symbol NOT CHECKED rather than
 missing, also passes over package, environment, build-output and report folders:

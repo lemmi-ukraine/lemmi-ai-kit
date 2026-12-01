@@ -180,7 +180,8 @@ letters, digits or hyphens and a version like `v1` or `v1.2` was read. Anything 
 `<path:line>: name <value>, version <value or none>` for the team to name and pin: a title with
 spaces, a GraphQL root type or a route table (a Method and Path table under a heading with "Routes"
 in the root `AGENTS.md` or `README.md`), which declare no version, and any value with a non-ASCII
-character, a pipe, a backtick or a control character. A file it cannot read, such as an OpenAPI
+character, a pipe or a backtick; a value holding a control character is listed as
+`<path:line>: unprintable value`, never printed raw. A file it cannot read, such as an OpenAPI
 document in flow style, is reported as could not measure with its name, and its interfaces are listed.
 
 **The merge rule.** Rows are keyed by Service. A value the indexer reads fills an empty cell. When a

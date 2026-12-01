@@ -56,23 +56,26 @@ copying a skill. A missing input is an unmet prerequisite, never a clean check.
 through its own parser, and the validators and the projection generator ask it. Code
 it cannot read (a language with no parser, a parser that did not load, a file its
 parser rejects) is never skipped silently. A check that depends on it prints
-`NOT CHECKED <subject> (<what was unread>)` in place of its finding and the run
+`NOT CHECKED <subject> (<what was unread>)` where its finding would stand and the run
 exits 2, which is neither a pass nor a missing symbol; unread code that no finding
-depends on is named in a `note: not checked` line and the exit code stays. State
-what stayed unread in the document's evidence limits. The comment token check reads
-Python only: a file of another language is NOT CHECKED, exit 2. The documentation
-method applies to every language, but claim automated symbol coverage only for the
-four above. The code index cannot establish dynamic dispatch, instance attributes,
-runtime configuration or whether a cited test proves a claim.
+depends on is named in a `note: not checked` line and the exit code stays. While any
+code is unread, a PascalCase word in a diagram that resolves nowhere may name a symbol
+in that code, so the diagram gets one NOT CHECKED line and exit 2 even where it held no
+finding before; where the unread files are no code the map cites, `--languages python`
+reads Python only. State what stayed unread in the document's evidence limits. The
+comment token check reads Python only: a file of another language is NOT CHECKED, exit 2.
+The documentation method applies to every language, but claim automated symbol coverage
+only for the four above. The code index cannot establish dynamic dispatch, instance
+attributes, runtime configuration or whether a cited test proves a claim.
 
-The first check over C#, Go or TypeScript code needs the network: uv fetches four
-pinned packages from PyPI, and a CPython 3.11 to 3.14 when none is installed, about
-9 MB in uv's cache; later runs reuse the cache, offline too. A Python-only repository
-fetches nothing. `--languages python` makes the flow validator, the register validator
-and the projection generator read Python only, as they did before the other parsers,
-and look for no other language. A NOT CHECKED reason that cites uv holds the first
-line uv printed, which names the package and not always the cause; the docstring of
-`$FLOW_SKILL/scripts/ts_symbols.py` says how to see uv's whole message.
+The first check over C#, Go or TypeScript code needs the network: uv fetches four pinned
+packages from PyPI, about 9 MB in uv's cache, and a CPython 3.11 to 3.14 when none is
+installed, kept in uv's own Python folder; later runs reuse both, offline too. A
+Python-only repository fetches nothing. `--languages python` makes the flow validator,
+the register validator and the projection generator read Python only, as they did before
+the other parsers, and look for no other language. A NOT CHECKED reason that cites uv
+holds the first line uv printed, which names the package and not always the cause; the
+docstring of `$FLOW_SKILL/scripts/ts_symbols.py` says how to see uv's whole message.
 
 ## A. Establish the boundary
 
@@ -139,8 +142,8 @@ with the id and version from the spec's contract table.
   or callee, a Symbol index `called by` cell and a legend row's symbol (its file cell
   is `—`). Nothing in a hop is resolved.
 - **Diagram:** label the message with the id and version only (`C1 v2`). A
-  capital-led dotted label such as `C1.v2` or a PascalCase word reads as a code
-  symbol and draws a diagram finding.
+  capital-led dotted label such as `C1.v2` reads as a code symbol and draws a diagram
+  finding, as does a PascalCase word that names an indexed symbol, or any while code is unread.
 - **Both sides:** map each repository in its own flow document with the same hop
   text, whatever language each is in, and validate each with `--project-root` set to
   that repository alone.
