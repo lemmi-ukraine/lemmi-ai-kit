@@ -69,6 +69,10 @@ LANGUAGE_SKIPS: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
     "go": (frozenset({"vendor"}), ()),
     "typescript": (frozenset({"build", "dist"}), (".d.ts", ".d.mts", ".d.cts")),
 }
+# The folders of a virtual environment, installed packages or a coverage report, and the file
+# that marks a Python environment whatever its folder's name: no file there is the project's code.
+ENVIRONMENT_FOLDERS = frozenset({"venv", "site-packages", "htmlcov"})
+ENVIRONMENT_MARKER = "pyvenv.cfg"
 UTF8_BOM = b"\xef\xbb\xbf"
 DESCRIPTION = "Print the C#, Go and TypeScript declarations under a code root as JSON."
 
@@ -374,13 +378,18 @@ def source_files(root: Path, language: str) -> list[Path]:
     suffixes = {os.path.normcase(suffix) for suffix in LANGUAGES[language]}
     folders, endings = LANGUAGE_SKIPS[language]
     found: list[Path] = []
+    marker = os.path.normcase(ENVIRONMENT_MARKER)
     for folder, subfolders, names in os.walk(root):
+        if any(os.path.normcase(name) == marker for name in names):
+            subfolders[:] = []
+            continue
         subfolders[:] = [
             name
             for name in subfolders
             if not name.startswith(".")
             and name not in SKIPPED_FOLDERS
             and name not in folders
+            and name not in ENVIRONMENT_FOLDERS
         ]
         for name in names:
             if name.startswith(".") or name in SKIPPED_FOLDERS:

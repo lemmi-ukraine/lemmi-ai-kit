@@ -62,7 +62,10 @@ depends on is named in a `note: not checked` line and the exit code stays. While
 code is unread, a PascalCase word in a diagram that resolves nowhere may name a symbol
 in that code, so the diagram gets one NOT CHECKED line and exit 2 even where it held no
 finding before; where the unread files are no code the map cites, `--languages python`
-reads Python only. State what stayed unread in the document's evidence limits. The
+reads Python only. A file of any language but Python in a virtual environment, an
+installed package or a coverage report (`venv/`, `site-packages/`, `htmlcov/`, a folder
+holding `pyvenv.cfg`) is no part of the project's code: only Python reads files there, as
+before. State what stayed unread in the document's evidence limits. The
 comment token check reads Python only: a file of another language is NOT CHECKED, exit 2.
 The documentation method applies to every language, but claim automated symbol coverage
 only for the four above. The code index cannot establish dynamic dispatch, instance

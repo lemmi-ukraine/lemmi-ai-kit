@@ -1350,3 +1350,53 @@ def test_a_dot_dot_in_the_path_arguments_is_folded_before_any_path_is_judged(
     assert run.code == 0, run.out + run.err
     assert seen, "the guard was never asked"
     assert not [path for path in seen if ".." in Path(path).parts], seen
+
+
+def test_a_no_test_reason_may_hold_a_comma(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fix read's F4: a no-test reason is prose, so its commas do not split it; an entry
+    after it is still read as its own (the control: its absent path is the one finding)."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    reason = (
+        "- Contract tests: C1: none: the provider has no sandbox, and no stub exists"
+    )
+    plant_line(brief, S3_TESTS, [reason])
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+    changed = "- Contracts: produces C2@v1 (changed); consumes C1@v2 (changed)"
+    plant_line(brief, S3_CONTRACTS, [changed])
+    second = "C2: billing/tests/contracts/c2/ (written by shipping; run by billing)"
+    line = plant_line(brief, reason, [f"{reason}, {second}"])
+    both = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        both,
+        "multi-service-specs#C-313 two entries",
+        "billing/tests/contracts/c2/",
+        line,
+    )
+
+
+def test_a_backticked_none_is_the_empty_token_on_contracts_and_contract_tests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fix read's F5: the template writes the empty token `none` in backticks, so a side of
+    Contracts and the Contract tests bullet read it as a plain `none` does: the contract-first
+    brief stays clean, and a changed contract with Contract tests `none` is the finding a plain
+    `none` gives (multi-service-specs#TC-341)."""
+    ws = copy_three_service(tmp_path)
+    first = brief_path(ws, S1)
+    plant_line(
+        first, S1_CONTRACTS, ["- Contracts: produces C1@v2 (changed); consumes `none`"]
+    )
+    clean = run_brief_check(capsys, first, ws)
+    assert clean.code == 0, clean.out + clean.err
+    assert_no_finding(clean)
+    brief = brief_path(ws, S3)
+    plant_line(brief, S3_TESTS, ["- Contract tests: `none`"])
+    run = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        run, "multi-service-specs#TC-341", "C1", line_of(brief, S3_CONTRACTS)
+    )

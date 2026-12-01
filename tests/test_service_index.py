@@ -2102,33 +2102,26 @@ def test_a_workspace_folder_the_system_refuses_to_stat_stops_the_index_naming_it
     assert "Errno" not in printed and str(tmp_path) not in printed
 
 
-def test_a_child_link_out_of_the_workspace_stops_the_index_and_one_inside_is_named(
+def test_a_child_link_is_never_entered_and_stops_no_index_and_the_output_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#CC-3: a child link to a folder inside the workspace is not entered,
-    since the index reaches its target on its own, and the output names it; one that leads out
-    of the workspace may hold a service nothing else reaches, so the run stops, naming it. The
-    run with no link names none (the control)."""
+    """multi-service-specs#CC-3, as the fix read's F3 ruled: a child link to a folder inside the
+    workspace or out of it is not entered and stops no run; the output names each. The run with
+    no link names none (the control)."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     before = si(capsys, ws, "--tracked-location", str(ws))
     assert before.code == 0, before.out
     assert not any(line.startswith("child links not entered") for line in before.lines)
     _link_to(ws / "billing-alias", ws / "billing")
-    inside = si(capsys, ws, "--tracked-location", str(ws))
-    assert inside.code == 0, inside.out
-    at = inside.lines.index("child links not entered: 1")
-    assert inside.lines[at + 1] == "billing-alias", inside.out
     outside = tmp_path / "ledger"
     outside.mkdir()
     git_init(outside)
     _link_to(ws / "ledger", outside)
-    stopped = si(capsys, ws, "--tracked-location", str(ws))
-    assert stopped.code == 2, stopped.out
-    assert any(
-        "ledger: could not measure: a link that leads out of the workspace" in line
-        for line in stopped.lines
-    ), stopped.out
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    at = run.lines.index("child links not entered: 2")
+    assert run.lines[at + 1 : at + 3] == ["billing-alias", "ledger"], run.out
 
 
 ADVERSARIAL_LINES = (
@@ -2215,3 +2208,29 @@ def test_a_dot_dot_in_the_workspace_argument_is_folded_before_the_index_reads(
     assert run.code == 0, run.out
     assert seen, "neither the scan nor the guard was asked"
     assert not [path for path in seen if ".." in Path(path).parts], seen
+
+
+def test_a_team_column_whose_name_holds_a_pipe_keeps_its_header_on_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fix read's F1: a column the team named with an escaped pipe is written back escaped,
+    as a cell is, so the map stays readable; the map before the write reads (the control)."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    agents = ws / "AGENTS.md"
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    lines = written(agents).splitlines()
+    header = next(at for at, line in enumerate(lines) if line.startswith("| Service |"))
+    end = lines.index(TEAM_MAP_END)
+    lines[header] += " Tier \\| SLA |"
+    lines[header + 1] += "---|"
+    for at in range(header + 2, end):
+        lines[at] += " gold |"
+    agents.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    before = rows_of(written(agents))
+    assert dict(before["billing"].cells)["Tier | SLA"] == "gold"
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    assert table_header(agents).endswith("| Tier \\| SLA |"), table_header(agents)
+    after = rows_of(written(agents))
+    assert dict(after["billing"].cells)["Tier | SLA"] == "gold"

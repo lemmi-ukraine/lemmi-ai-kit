@@ -1210,6 +1210,8 @@ def test_a_line_cite_of_each_new_suffix_is_a_register_line_cite(
         "src/labels/label.go:3",
         "src/cart.ts:2",
         "src/view.tsx:1",
+        "src/esm.mts:2",
+        "src/common.cts:1",
     )
     lines = [f"- **Observed:** the call at `{place}` posts twice" for place in cited]
     findings: list[Any] = []
@@ -1657,6 +1659,8 @@ def same_skip_rules(
     name = code_index.LANGUAGE_NAMES[language]
     assert helper.SKIPPED_FOLDERS == code_index.SKIPPED_FOLDERS
     assert helper.LANGUAGE_SKIPS[language] == code_index.LANGUAGE_SKIPS[name]
+    assert helper.ENVIRONMENT_FOLDERS == code_index.ENVIRONMENT_FOLDERS
+    assert helper.ENVIRONMENT_MARKER == code_index.ENVIRONMENT_MARKER
 
 
 def helper_paths(document: dict[str, Any]) -> set[str]:
@@ -2931,3 +2935,58 @@ def test_the_generator_cites_a_code_file_named_only_in_scenario_evidence(
     assert refused.returncode == 2, printed
     expected = "cited file 'src/Refunds/Refund.Amounts.cs' has no Coverage row"
     assert expected in printed, printed
+
+
+def test_a_language_with_no_parser_under_bin_is_not_checked_never_missing(
+    installation: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """The fix read's F8: `bin/` holds a project's own scripts in Node, Ruby and PHP projects,
+    so JavaScript there leaves a symbol NOT CHECKED, never missing; only environment, package
+    and report folders are passed over (`test_environment_and_report_folders_add_no_unread_
+    language` is the control of those)."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    write_files(repo, {"src/bin/run.js": "export function run() {}\n"})
+    edit_line(
+        repo / POST_ENTRY,
+        "| LE-01 |",
+        "`entries.LedgerEntry.post` |",
+        "`entries.LedgerEntry.post` → `entries.LedgerEntry.void` |",
+    )
+    done = validator_run(installed, repo, POST_ENTRY)
+    lines = not_checked_lines(done.stdout)
+    assert lines and all(line.endswith("(JavaScript: no parser)") for line in lines), (
+        done.stdout
+    )
+    assert "does not resolve" not in done.stdout
+    assert done.returncode == 2
+
+
+def test_a_helper_language_file_in_an_environment_starts_no_helper(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fix read's F6: a package installed in a virtual environment may ship C# or
+    TypeScript sources; they are not the project's code, so a Python repository starts no
+    helper, needs no uv and prints what it printed before. The same C# file in a folder of the
+    project's own is read (the control: with no uv it is named in a note)."""
+    installed, _project = installation
+    repo = symbols_copy(tmp_path, "python")
+    write_files(
+        repo,
+        {
+            "src/venv/Lib/site-packages/ansible/csharp/Basic.cs": "namespace A { class B {} }\n",
+            "src/py311/pyvenv.cfg": "home = /usr/bin\n",
+            "src/py311/lib/pkg/index.ts": "export class Pkg {}\n",
+        },
+    )
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    clean = validator_run(installed, repo, POST_ENTRY)
+    assert (clean.returncode, clean.stdout) == (0, ""), clean.stdout + clean.stderr
+    write_files(repo, {"src/native/Basic.cs": "namespace N { class B {} }\n"})
+    control = validator_run(installed, repo, POST_ENTRY)
+    assert control.stdout.splitlines() == ["note: not checked C#: uv not found"], (
+        control.stdout + control.stderr
+    )
+    assert control.returncode == 0

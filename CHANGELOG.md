@@ -106,9 +106,9 @@ rewritten except inside `kit-setup`'s own marked blocks.
     must fill and every source it could not read. With `--write` it writes the two blocks into
     the tracked location's `AGENTS.md` and nothing else, and a value your team wrote is kept: the
     team map keeps its header as your team ordered it, with any column your team added.
-  - A child of the workspace that is a symlink or a junction is never entered. One that leads out
-    of the workspace may hold a service nothing else reaches, so `spec-check` and `service-index`
-    report it as could not measure; one that stays inside is named on their output. A brief whose
+  - A child of the workspace that is a symlink or a junction is never entered, wherever it leads,
+    and stops no run: `spec-check`, `brief-check` and `service-index` name it, and a team-map
+    service behind one is a row without a folder, which `spec-check` reports. A brief whose
     contract no test is possible for writes `<id>: none: <reason>` under Contract tests, as the
     spec's contract table writes `none: <reason>`.
   - `spec-check` and `brief-check` write nothing. They exit 0 when clean, 1 with findings and 2
@@ -175,10 +175,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
     depends on is named in a `note: not checked` line and the exit code stays. While any code is
     unread, a PascalCase word in a diagram that resolves nowhere is NOT CHECKED too, since it may
     name a symbol in that code: a map that passed before can exit 2 once a file of another language
-    sits under the code root, and `--languages python` is the way back. Files under
-    package, environment, build-output and report folders (`venv/`, `site-packages/`,
-    `htmlcov/`, any folder holding a `pyvenv.cfg`, and the like) make no language unread. The
-    no-code-change check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
+    sits under the code root, and `--languages python` is the way back. A file of any language but
+    Python under `venv/`, `site-packages/`, `htmlcov/` or a folder holding a `pyvenv.cfg` is no part
+    of the project's code: no parser reads it and it makes no language unread. Every other folder's
+    files count, build and report output included (`bin/`, `docs/_build/`, `coverage/`), so where
+    those are no code a map cites, `--languages python` is the way back. The no-code-change check
+    reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
   - **What the first run downloads.** The first check over C#, Go or TypeScript code needs the
     network: `uv` fetches four pinned packages from PyPI (`tree-sitter` and the C#, Go and
     TypeScript grammars), each checked against the SHA-256 digests of the lock file beside the
@@ -191,7 +193,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
     leaves the C#, Go and TypeScript code unread and NOT CHECKED: no network on the first run, no
     `uv`, a lock that no longer matches its script, or a run past 120 seconds. `uv` is looked for
     in the absolute folders on the PATH only, never in the current folder or a relative PATH
-    entry, so a `uv` that the analysed repository holds is never run.
+    entry, so a `uv` that the analysed repository holds is not found through either.
   - **The way back.** `--languages python`, on `validate_flow_map.py`, `validate_register.py`
     and `generate_flow_projections.py`, indexes the code as the Python-only scripts did: it reads
     Python only and looks for no other language, so it downloads nothing and reports no other

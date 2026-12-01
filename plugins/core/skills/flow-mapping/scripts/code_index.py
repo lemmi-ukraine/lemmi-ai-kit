@@ -20,9 +20,9 @@ every language the run was asked for not checked, with the reason.
 
 A language counts only when files of it exist under the code root: a build file that declares a
 language with no file of it starts nothing and prints nothing, so a repository whose source
-files are all Python is indexed as it was before the other languages arrived. The search for a
-language no parser reads passes over environment, package and build-output folders, whose files
-the project did not write. The Language sources below are a copy of the service indexer's table,
+files are all Python is indexed as it was before the other languages arrived. A file of any
+language but Python in a virtual environment, an installed package or a coverage report is not
+the project's code: no parser reads it and no search for an unread language counts it. The Language sources below are a copy of the service indexer's table,
 held equal to it by a test, because these scripts cannot import the kit package.
 
 Standard library only.
@@ -119,26 +119,14 @@ LANGUAGE_SKIPS: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
     JAVASCRIPT: (frozenset({"build", "dist"}), ()),
 }
 NO_SKIPS: tuple[frozenset[str], tuple[str, ...]] = (frozenset(), ())
-# Folders the search for a language no parser reads never enters, at any depth, besides the
-# skips above: package, environment, build-output and report folders hold files the project did
-# not write (a virtual environment's C headers, coverage.py's JavaScript). The names are the
-# service indexer's walk's, plus `site-packages` and coverage.py's `htmlcov`; a folder holding
-# ENVIRONMENT_MARKER is a Python environment whatever its name. The parsers' own reading is
-# unchanged: Python is read from every `*.py` file, as before.
-UNPARSED_SKIPPED_FOLDERS = frozenset(
-    {
-        "node_modules",
-        "vendor",
-        "bin",
-        "obj",
-        "dist",
-        "build",
-        "target",
-        "venv",
-        "site-packages",
-        "htmlcov",
-    }
-)
+# Folders that hold a virtual environment, installed packages or a coverage report, at any depth:
+# files the project did not write (a virtual environment's C headers, a package's C# or
+# TypeScript sources, coverage.py's JavaScript). A folder holding ENVIRONMENT_MARKER is a Python
+# environment whatever its name. A file of any language but Python found there is not the
+# project's code: no parser reads it and no search for an unread language counts it. Python's
+# own reading is unchanged, every `*.py` file as before, so a Python repository indexes as it
+# did. The helper keeps a copy of both, which the tests hold equal to these.
+ENVIRONMENT_FOLDERS = frozenset({"venv", "site-packages", "htmlcov"})
 ENVIRONMENT_MARKER = "pyvenv.cfg"
 
 NO_PARSER = "no parser"
@@ -652,13 +640,36 @@ def _source_files(root: Path, suffixes: Iterable[str]) -> dict[str, list[Path]]:
     `*.py` glob finds."""
     wanted = {os.path.normcase(suffix) for suffix in suffixes}
     found: dict[str, list[Path]] = {}
+    environments: dict[Path, bool] = {}
     for path in root.rglob("*"):
         suffix = os.path.normcase(path.suffix)
         if suffix not in wanted or _skipped(path.relative_to(root), suffix):
             continue
+        if SOURCE_SUFFIXES.get(suffix) != PYTHON and _in_environment(
+            root, path, environments
+        ):
+            continue
         if path.is_file():
             found.setdefault(suffix, []).append(path)
     return {suffix: sorted(paths) for suffix, paths in found.items()}
+
+
+def _in_environment(root: Path, path: Path, seen: dict[Path, bool]) -> bool:
+    """Whether `path` lies under an ENVIRONMENT_FOLDERS name, or in a folder holding
+    ENVIRONMENT_MARKER from its own up to `root`; `seen` keeps each folder's answer."""
+    if any(part in ENVIRONMENT_FOLDERS for part in path.relative_to(root).parts[:-1]):
+        return True
+    folder = path.parent
+    while True:
+        marked = seen.get(folder)
+        if marked is None:
+            marked = (folder / ENVIRONMENT_MARKER).is_file()
+            seen[folder] = marked
+        if marked:
+            return True
+        if folder == root or folder == folder.parent:
+            return False
+        folder = folder.parent
 
 
 def _json_object(value: object) -> dict[str, object] | None:
@@ -755,8 +766,6 @@ class CodeIndex:
         self.not_checked: list[Unread] = []
         self.files_read: dict[str, int] = {}
         self._read_suffixes: set[str] = set()
-        # Whether each folder looked at holds ENVIRONMENT_MARKER.
-        self._environments: dict[Path, bool] = {}
 
     @classmethod
     def build(
@@ -838,10 +847,9 @@ class CodeIndex:
         self, root: Path, known: Sequence[str], sources: dict[str, list[Path]]
     ) -> None:
         read = {os.path.normcase(suffix) for suffix in known}
+        # The sources hold no file of an environment folder but Python's (`_source_files`).
         project = {
-            suffix: [path for path in paths if self._project_file(root, path)]
-            for suffix, paths in sources.items()
-            if suffix not in read
+            suffix: paths for suffix, paths in sources.items() if suffix not in read
         }
         found = {
             language
@@ -862,23 +870,6 @@ class CodeIndex:
             if any(project.get(suffix) for suffix in unread):
                 reason = NOT_SELECTED if language in parsed else NO_PARSER
                 self.not_checked.append(Unread(language, reason, language))
-
-    def _project_file(self, root: Path, path: Path) -> bool:
-        """Whether a file under `root` may be the project's own: not under an
-        UNPARSED_SKIPPED_FOLDERS name or a folder holding ENVIRONMENT_MARKER."""
-        relative = path.relative_to(root)
-        if any(part in UNPARSED_SKIPPED_FOLDERS for part in relative.parts[:-1]):
-            return False
-        folder = path.parent
-        while folder != root and folder != folder.parent:
-            marked = self._environments.get(folder)
-            if marked is None:
-                marked = (folder / ENVIRONMENT_MARKER).is_file()
-                self._environments[folder] = marked
-            if marked:
-                return False
-            folder = folder.parent
-        return True
 
     def _add(self, declaration: Declaration, file_name: str) -> None:
         place = Location(file_name, declaration.line, declaration.kind)

@@ -365,7 +365,7 @@ def _contracts(path: Path, bullet: BriefField) -> tuple[_Contract, ...]:
         )
     found: list[_Contract] = []
     for side in (sides["produces"], sides["consumes"]):
-        for value in split_values(side, EMPTY):
+        for value in split_values(_plain_empty(side), EMPTY):
             item = CONTRACT_ITEM_RE.fullmatch(value)
             if item is None:
                 raise _unreadable(
@@ -381,9 +381,16 @@ def _contracts(path: Path, bullet: BriefField) -> tuple[_Contract, ...]:
 
 
 def _entries(path: Path, bullet: BriefField) -> tuple[_Entry, ...]:
-    """The entries of Contract tests, separated by commas outside parentheses."""
+    """The entries of Contract tests, separated by commas outside parentheses. A no-test entry's
+    reason may hold commas: a piece after it that starts no entry continues its reason."""
     found: list[_Entry] = []
-    for value in split_values(bullet.value, EMPTY):
+    values: list[str] = []
+    for value in split_values(_plain_empty(bullet.value), EMPTY):
+        if values and NO_TEST_RE.fullmatch(values[-1]) and not _starts_an_entry(value):
+            values[-1] = f"{values[-1]}, {value}"
+        else:
+            values.append(value)
+    for value in values:
         untested = NO_TEST_RE.fullmatch(value)
         match = CONTRACT_TEST_RE.fullmatch(value) if untested is None else None
         # A `none` with no reason, or an empty one, is no entry the brief can be held to.
@@ -403,6 +410,20 @@ def _entries(path: Path, bullet: BriefField) -> tuple[_Entry, ...]:
         published = PUBLISHED_RE.search(match["rest"]) is not None
         found.append(_Entry(match["id"], match["path"], published))
     return tuple(found)
+
+
+def _starts_an_entry(value: str) -> bool:
+    """A no-test entry, or a path entry whose path has a folder in it, as every workspace path
+    has: a piece of a reason that reads `see: docs` starts none."""
+    if NO_TEST_RE.fullmatch(value) is not None:
+        return True
+    match = CONTRACT_TEST_RE.fullmatch(value)
+    return match is not None and "/" in match["path"]
+
+
+def _plain_empty(value: str) -> str:
+    """The empty token as `split_values` reads it, where the template's backticks kept it."""
+    return EMPTY if _is_empty(value) else value
 
 
 def _scope(path: Path, bullet: BriefField) -> tuple[_Scope, ...]:

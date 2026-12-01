@@ -83,7 +83,7 @@ SYMBOL_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?:\(\))?$")
 
 TASKS_PATH_RE = re.compile(r"`(tasks/[A-Za-z0-9_./-]+\.md)`")
 # A `path:NN` citation: of a document, or of a source file in a language the code index reads.
-LINE_CITE_A_RE = re.compile(r"\.(?:py|md|yaml|cs|go|ts|tsx):\d+")
+LINE_CITE_A_RE = re.compile(r"\.(?:py|md|yaml|cs|go|ts|tsx|mts|cts):\d+")
 LINE_CITE_B_RE = re.compile(r"`[^`]*`.{0,60}?\blines?\s+\d+\b")
 
 

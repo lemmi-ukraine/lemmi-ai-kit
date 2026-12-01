@@ -55,9 +55,9 @@ their order, and it asserts no number.
 ## Before a wave: check, then dispatch only what is ready
 
 Both checks are report-only until the kit's maintainers rule on blocking. Show each finding as a
-Major marked report-only, whatever severity the check printed: it is shown, and it does not stop
-the dispatch. Set `KIT_CORE_PLUGIN_ROOT` as the pack README says. Every path is absolute, because
-the command runs from the `src/` folder of Core.
+Major marked with the check's name (`spec-check` or `brief-check`), whatever severity the check
+printed: it is shown, and it does not stop the dispatch. Set `KIT_CORE_PLUGIN_ROOT` as the pack
+README says. Every path is absolute, because the command runs from the `src/` folder of Core.
 
 ```bash
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
@@ -77,7 +77,7 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
    no node of the graph. Show what it prints. Exit 2 means it could not measure: record that as
    unresolved. A `no verdict` from it means the design is not a multi-service one.
 4. **Run `brief-check` on each brief** (the second command) and show what it prints. It prints every
-   finding as `BLOCKER`; the rule above records each as a Major marked report-only. Read the run
+   finding as `BLOCKER`; the rule above records each as a Major marked `brief-check`. Read the run
    as the table below says.
 5. **Dispatch** the ready streams as § 2 says. Put the results in each stream's dispatch note: the
    `spec-check` run, then one line for its brief with the exit code and what the run is shown as.
@@ -85,7 +85,7 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
 | Run | Show it as | The stream |
 |---|---|---|
 | exit 0 | a pass | dispatched |
-| exit 1 | each finding as a Major marked report-only | dispatched |
+| exit 1 | each finding as a Major marked with the check's name | dispatched |
 | exit 2, `could not measure` | unresolved, never as a pass | dispatched while the checks are report-only |
 | exit 2, `no verdict` | no verdict | not dispatched |
 
@@ -99,7 +99,7 @@ until the run can measure was declined. A dispatch note for the wave of S2, S3 a
 wave: S2, S3, S4 (S1 done)
 spec-check: exit 0
 brief-check S2: exit 0, pass
-brief-check S3: exit 1, no-scratch shown as Major, report-only; dispatched
+brief-check S3: exit 1, no-scratch shown as a Major marked brief-check; dispatched
 brief-check S4: exit 2, could not measure, unresolved, never a pass; dispatched
 ```
 

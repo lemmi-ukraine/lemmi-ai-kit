@@ -1210,7 +1210,7 @@ def spec_location(workspace_folder: Path, tracked: Path) -> str:
 def team_map_block(
     rows: Sequence[MapRow], location: str, columns: Sequence[str] = TEAM_MAP_COLUMNS
 ) -> list[str]:
-    header = "| " + " | ".join(columns) + " |"
+    header = "| " + " | ".join(column.replace("|", "\\|") for column in columns) + " |"
     delimiter = "|" + "---|" * len(columns)
     body = [row.text for row in rows]
     return [

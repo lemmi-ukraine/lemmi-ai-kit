@@ -403,15 +403,17 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     its own, is refused the same way, because a missing closing fence looks like that: around
     an example that shows a block, write a longer fence (four backticks around three) or the
     other character (tildes around backticks);
-  - a link that loops or leads out of the workspace;
+  - a path the run reads through a link that loops or leads out of the workspace (a child of
+    the workspace that is a link is not read: it is named on the scan line);
   - a folder directly inside the workspace that the run may not look into, a repository or not.
 
   For a design with none of the three sections the first line is
   `no verdict: not a multi-service spec`, also exit 2. The scan-surface line still follows either
   line and counts no finding, so go by the exit code: exit 2 is never a pass.
 - **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
-  the gate as a Major marked report-only, whatever severity the check printed: it is shown and
-  does not stop approval. A run that could not measure is recorded as unresolved.
+  the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
+  does not stop approval, and may be fixed. A run that could not measure is recorded as
+  unresolved.
 - **What it cannot see.** It compares declared ids only. A call between services that no table,
   diagram or flow document declares is invisible to it.
 - **`lint` and `audit-skills`** read the kit project, which in a workspace is the tracked location:

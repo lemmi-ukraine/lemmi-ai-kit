@@ -49,7 +49,8 @@ exit 2, never as a pass, and so is a diagram word that resolves nowhere while an
 code is unread. `--languages python` makes the flow validator, the register
 validator and the projection generator read Python only, as they did before the other
 parsers. `uv` is looked for in the absolute folders on the PATH only, never in the
-analysed repository's own folder.
+current folder or a relative PATH entry, so a `uv` in the analysed repository is not
+found through either.
 
 ## Hooks
 

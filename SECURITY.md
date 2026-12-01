@@ -83,4 +83,5 @@ Three things worth knowing, none of them a vulnerability report:
    source is all Python fetches nothing. The helper reads your code locally and
    prints only names, kinds, paths and lines. `uv` is looked for in the absolute
    folders on your PATH only, never in the current folder or a relative PATH
-   entry, so a `uv` that the analysed repository holds is never run.
+   entry, so a `uv` that the analysed repository holds is not found through
+   either.

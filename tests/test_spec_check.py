@@ -4772,27 +4772,35 @@ def test_a_brief_named_with_an_upper_case_suffix_is_read(
     assert_clean(run_b0(capsys, ws))
 
 
-def test_a_child_link_out_of_the_workspace_is_could_not_measure_and_one_inside_is_named(
+def test_a_child_link_is_never_entered_and_stops_no_run_and_the_scan_line_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#CC-3: a child reached through a link that leads out of the workspace
-    may hold a service nothing else reaches, so the run is could not measure, naming it. A link
-    to a folder inside is not entered, since the scan reaches its target on its own, and the
-    scan line names it; the clean fixture is the control."""
+    """multi-service-specs#CC-3, as the fix read's F3 ruled: a child of the workspace that is a
+    link, to a folder inside it or out of it, is never entered and stops no run; the scan line
+    names each. A team-map service behind such a link is a row without a folder, so nothing it
+    holds passes unseen (the planted row); the clean fixture is the control of the names."""
     ws = copy_three_service(tmp_path)
     assert_clean(run_b0(capsys, ws))
     _link_to(ws / "billing-alias", ws / "billing")
-    named = (
-        CLEAN_SCAN.removesuffix(" ---") + "; child links not entered: billing-alias ---"
-    )
-    assert_clean(run_b0(capsys, ws), named)
     outside = tmp_path / "ledger"
     outside.mkdir()
     git_init(outside)
     _link_to(ws / "ledger", outside)
+    named = (
+        CLEAN_SCAN.removesuffix(" ---")
+        + "; child links not entered: billing-alias, ledger ---"
+    )
+    assert_clean(run_b0(capsys, ws), named)
+    payments = (
+        "| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` "
+        "| payments-api@v1 | - |"
+    )
+    ledger = "| ledger | - | Python | ledger/AGENTS.md | `uv run pytest` | - | - |"
+    plant_line(ws / "AGENTS.md", payments, [payments, ledger])
     run = run_b0(capsys, ws)
-    lines = assert_unmeasured_at(run, "ledger")
-    assert any("leads out of the workspace" in line for line in lines), lines
+    assert [(f.kind, f.subject) for f in run.findings] == [
+        ("row-without-folder", "ledger")
+    ], run.out
 
 
 def test_the_briefs_folder_is_listed_at_the_path_the_guard_returned(

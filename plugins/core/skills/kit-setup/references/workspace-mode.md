@@ -162,9 +162,9 @@ merge rule below keeps what the team wrote.
 It visits every folder of each child, skipping dot-folders, `node_modules`, `vendor`, `bin`, `obj`,
 `dist`, `build`, `target`, `.venv`, `venv` and every symlink or junction, and opens only files named
 as a source below, each through a check that refuses a path resolving outside the workspace. A child
-of the workspace that is itself a link is never entered: one that leads out of the workspace stops
-the run as could not measure, since it may hold a service nothing else reaches, and one that stays
-inside is listed under `child links not entered`.
+of the workspace that is itself a link is never entered, wherever it leads, and stops no run: it is
+listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
+row without a folder.
 
 | Value | Declared source (the first hit wins, except for Produces) |
 |---|---|

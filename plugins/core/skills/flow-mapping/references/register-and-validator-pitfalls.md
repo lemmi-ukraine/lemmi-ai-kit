@@ -73,12 +73,16 @@ symbol in that code, so the diagram gets one NOT CHECKED line and the run exits 
 participant the legend maps to `external:`. Where the unread files are no code the map cites,
 `--languages python` reads Python only and looks for no other language.
 
-The search for a language no parser reads, which turns a symbol NOT CHECKED rather than
-missing, also passes over package, environment, build-output and report folders:
-`node_modules/`, `vendor/`, `bin/`, `obj/`, `dist/`, `build/`, `target/`, `venv/`,
-`site-packages/`, `htmlcov/` and any folder holding a `pyvenv.cfg`. A language whose only
-files sit there is not reported unread.
+A file of any language but Python under `venv/`, `site-packages/`, `htmlcov/` or a folder
+holding a `pyvenv.cfg` is no part of the project's code: no parser reads it, and the search
+for a language no parser reads, which turns a symbol NOT CHECKED rather than missing, does not
+count it. Python still reads every `*.py` file there, as it always did. Every other folder's
+files count, build and report output included (`bin/`, `docs/_build/`, `site/`, `coverage/`):
+JavaScript under `bin/` leaves a cited symbol NOT CHECKED. Where such files are no code the
+map cites, `--languages python` reads Python only and looks for no other language.
 
 `uv` is looked for in the absolute folders on the PATH only, never in the current folder or
-a relative PATH entry, so a `uv` the analysed repository holds is never run. A `uv` that
-only a relative entry reaches leaves C#, Go and TypeScript NOT CHECKED with `uv not found`.
+a relative PATH entry, so a `uv` the analysed repository holds is not found through either;
+put the repository's own folder on the PATH by its absolute path and its `uv` is the one
+found. A `uv` that only a relative entry reaches leaves C#, Go and TypeScript NOT CHECKED
+with `uv not found`.
