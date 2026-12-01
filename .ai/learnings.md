@@ -108,8 +108,8 @@ to its home above and removed here.
 
 ### [2026-12-01] A reader's hand-back was lost to a usage-limit stop while its checkpoint held the finished report
 - **Context**: multi-service-specs: the batch's cold read, five fresh readers and two skeptics; the text reader wrote its findings into its checkpoint file and handed back at 12:11, the minute the 5-hour limit stopped the session's other agents.
-- **Finding**: The main session's notes recorded the reader as stopped and planned to resume it at the reset. Its checkpoint ended "FINAL ... Report handed back (12 findings: 2 Major, 10 Minor)", and the findings reached the session only when it read that file at 13:2x; a resume would have repeated a finished read.
-- **Impact**: Before resuming a reader stopped near a limit, read the end of its checkpoint: one that wrote its final findings needs no resume, and they are taken from the file. Have every reader keep its findings in its checkpoint, not only in its hand-back.
+- **Finding**: The main session's notes recorded the reader as stopped and planned to resume it at the reset. Its checkpoint ended "FINAL ... Report handed back (12 findings: 2 Major, 10 Minor)", and the findings reached the session only when it read that file at 13:2x; a resume would have repeated a finished read. The same day indexer-adoption-rollout's workflows returned nothing for three agents the 5-hour limit stopped (the task digest's sub-agent block: usage-limit 3), and none was relaunched: two readers' checkpoints held their confirmed findings with reproductions, which became the fix round's briefs, and a fix builder's checkpoint, saved green copies and mutant logs held its finished fix, whose patch the main session built after checking that no process still wrote its folder and that its files equalled the green copies byte for byte.
+- **Impact**: Before resuming a reader stopped near a limit, read the end of its checkpoint: one that wrote its final findings needs no resume, and they are taken from the file. Have every reader keep its findings in its checkpoint, not only in its hand-back. Before finishing a stopped builder's work, look for an orphan process in its folder (a stopped mutant runner can still be planting) and compare its files with its saved green copy, then build the patch yourself.
 - **Category**: pitfall
 - **Home**: skill:orchestrate
 - **Enforce-via**: prose
@@ -175,6 +175,44 @@ to its home above and removed here.
 - **Verify-at**: plugins/core/skills/session-retrospective/scripts/extract_sessions.py
 - **Scope**: durable
 
+### [2026-11-30] On Windows a pathspec commit stores a file staged with `git add --chmod=+x` as 100644
+- **Context**: check-only-commit-hook (task indexer-adoption-rollout): committing `.githooks/pre-commit`, which Linux runs only when its mode is 100755, by AGENTS.md's `git add -- <paths>` then `git commit -- <paths>`.
+- **Finding**: With `core.filemode=false` (Git for Windows' default), `git add --chmod=+x` sets 100755 in the index, but `git commit -m x -- <path>` rebuilds a temporary index from HEAD plus the path's working-tree file and stores 100644 (measured in a scratch repository, 2026-11-30). The commit went through a temporary index instead (the pattern recorded under Pattern Discoveries the same day): its tree equalled the gated tree and stored 100755. Linux skips a non-executable hook without a word; here `tests/test_check_staged.py`'s banner assertions would turn CI's Linux job red.
+- **Impact**: When a commit from this Windows checkout adds or changes an executable file, do not use the pathspec commit: stage it with `--chmod=+x` and commit through a temporary index, or with a bare `git commit` after checking that nothing else is staged, then confirm `git ls-tree HEAD <path>` shows 100755.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: tests/test_check_staged.py
+- **Scope**: durable
+
+### [2026-11-30] basedpyright skips every dot-folder, so a dot-folder named in its include list is checked by nothing
+- **Context**: check-only-commit-hook (task indexer-adoption-rollout): the approved spec put the hook's Python checker in `.githooks/` and added `.githooks` to `[tool.basedpyright] include`, so that CI's strict type gate would cover it.
+- **Finding**: basedpyright 1.40.1 applies its default exclude `**/.*` whatever `include` and `exclude` say: a planted strict error in `.githooks/bad.py` was never reported, with or without an explicit `exclude`, even when the file was named on the command line, while the same error under `hooks/` was. The plan's review and its gate approved the setting; the builder caught it by firing a planted error, and the checker moved to `tests/check_staged.py`.
+- **Impact**: Keep type-checked Python out of dot-folders, and before trusting a path added to any tool's scan list, plant an error at that path and see it reported. A census test that every tracked `.py` file outside the skill and asset trees falls inside basedpyright's checked surface would catch the next one.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: pyproject.toml
+- **Scope**: durable
+
+### [2026-12-01] A search that tries every start for a target that is absent is quadratic: twice in one task, both under green suites
+- **Context**: indexer-adoption-rollout (2026-12-01): instruction-file-coexistence's masking of a kept `CLAUDE.md` and declared-event-library-sources' `pyproject.toml` line lookup, each timed on doubling hostile inputs.
+- **Finding**: `<!--.*?-->` tried at each `<!--` of a line that holds no `-->` rescans to the line's end: 5,000 openers took 1.1 s and 40,000 took 50 s, about four times per doubling. `_ProjectTable.quoted` rescanned the table from the cursor for each requirement whose quoted text was not literally in the file (a TOML escape): 8,000 requirements took 28 s. Both answered correctly and both builders' suites were green; only a timing probe at doubling sizes showed it. The fixes drop the alternative on a line with no closer, and build an index once and bisect. The multi-service batch recorded a related shape the same day, a lazy capture before trailing whitespace.
+- **Impact**: Time a reader of user files or of other repositories' files on doubling hostile inputs (an absent closer, a missing key, many openers) and read the ratio: about 2 is linear, about 4 quadratic. Pin the case with a test whose bound is wide, seconds against a quadratic minute.
+- **Category**: pitfall
+- **Enforce-via**: test
+- **Verify-at**: tests/test_service_index.py on feature/multi-service-specs
+- **Scope**: durable
+
+### [2026-12-01] An example address in a code comment fails the shipped-file content scan, and only the full gates ran it
+- **Context**: instruction-file-coexistence (task indexer-adoption-rollout): a fix round's code comment in `scaffold.py` named the near miss `email@AGENTS.md` to explain the import rule's token boundary.
+- **Finding**: `tests/test_content_safety.py` reads every shipped file for addresses and internal ids, comments included, so the comment failed `test_no_shipped_file_carries_an_internal_id` and its planted-violation twin, on Linux and on Windows alike. The fix round had run only the tests that read what it changed; the content scan reads every shipped line, so it was not among them, and the final gate run caught it at the cost of a second gate cycle (about 20 minutes).
+- **Impact**: Write examples in shipped comments and docstrings without an address-shaped token (say "an `@` inside a word"), and run the census tests (`test_content_safety.py`, `test_publication_hygiene.py`; the clone check runs them) on every fix round that adds shipped lines, not only the tests that read the changed code.
+- **Category**: pitfall
+- **Enforce-via**: test
+- **Verify-at**: tests/test_content_safety.py
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-11-30] A one-word probe answered on every model a minute after a usage-limit stop: it shows a small call fits, not that a wave does
@@ -185,6 +223,16 @@ to its home above and removed here.
 - **Home**: skill:orchestrate
 - **Enforce-via**: prose
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-01] Claude Code imports @AGENTS.md anywhere in CLAUDE.md outside code, so a whole-line check misreports it
+- **Context**: instruction-file-coexistence (task indexer-adoption-rollout): the scaffold's diagnosis of a kept `CLAUDE.md`, specified as "a line, stripped, is `@AGENTS.md`".
+- **Finding**: Claude Code's memory page (fetched 2026-12-01) says imports use `@path` "anywhere in your CLAUDE.md", that "Import parsing skips Markdown code spans and fenced code blocks", that block-level HTML comments are stripped before the content is injected, and that a path ends at the first space. It never reads one `AGENTS.md` file twice, though a section held by both files loads twice, and a `claude-md-and-agents-md` setting reads both files. The whole-line rule reported `See @AGENTS.md ...` as no import, a false host statement in the report, and counted an `@AGENTS.md` inside a fenced block; a cold read found it, not the spec's own review.
+- **Impact**: A check or a sentence about what a host reads follows the host's documented syntax, fetched again in the building session, and is tested on the host's own forms (a sentence, a list item, a code span, a fence, a comment, a link) before it ships.
+- **Category**: external-api
+- **Home**: skill:kit-setup
+- **Enforce-via**: test
+- **Verify-at**: tests/test_scaffold_foreign_seeds.py on feature/multi-service-specs
 - **Scope**: durable
 
 ## Pattern Discoveries
@@ -209,6 +257,16 @@ to its home above and removed here.
 - **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
 - **Scope**: durable
 
+### [2026-11-30] A change to approved, hash-pinned documents that another session is editing lands as an anchored edit script, not a patch
+- **Context**: code-index-decoy-tests (task indexer-adoption-rollout): deviation D-1 to the multi-service-specs documents, whose test plan pins its sibling documents by sha256 and pastes its own checkers' output, while the build session added its own deviations to them (20:41) after the change was drafted.
+- **Finding**: `apply_d1.py` held 35 anchored edits (each must occur exactly once), 16 counts moved by delta, the three pins recomputed by pattern, the plan's pasted outputs regenerated, and the spec's own checkers as its exit verdict, all or nothing through a temporary copy. It applied cleanly over the other session's later edits, where a diff would have failed on the pins. Its selftest fired four refusals (a moved anchor, a doubled anchor, a second run, an id already taken). A refute-first reviewer still found a count table in `test-cases.md` that none of the spec's checkers reads.
+- **Impact**: Deliver a change to documents someone else owns and edits as such a script with a selftest, for the owner to apply between builds, and have one reviewer re-derive every restated count with the document's own commands, since a clean checker run says nothing about a table it does not read.
+- **Category**: pattern
+- **Home**: skill:spec-driven-dev
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/spec-driven-dev/SKILL.md
+- **Scope**: durable
+
 ## Convention Clarifications
 
 ### [2026-11-29] Name the channel a change reaches an adopter by from the code, not from AGENTS.md's prose
@@ -229,6 +287,16 @@ to its home above and removed here.
 - **Home**: readme:docs/working-on-the-kit.md
 - **Enforce-via**: script
 - **Verify-at**: plugins/core/skills/learning-consolidator/scripts/drain_audit.py
+- **Scope**: durable
+
+### [2026-12-01] A task's lessons appended in the shared working tree reach no commit, and the dirty file turns other sessions' lessons away
+- **Context**: indexer-adoption-rollout (2026-12-01): the task landed its commits on `feature/multi-service-specs` without moving the shared checkout, which stayed on another branch with `.ai/learnings.md` modified.
+- **Finding**: Both of this task's closes (2026-11-30 and 2026-12-01) appended their lessons to the working tree's `.ai/learnings.md` and committed none of them, 7 entries in all, and the second close reported "Safe to close: yes" while listing the file as uncommitted; the operator's question whether the session could close is what found them. task-learnings and post-task-review say how to append entries and name them, not how they reach a commit; the hand-off template only asks that lessons left to the next reader be named under "Not done"; and initiative-cleanup's `settle-lessons.md` treats tracked-but-uncommitted content as not durable only before a cleanup deletes something. Meanwhile a peer's hand-off (`spec-summary-changes-human-docs`) recorded its lessons as not run because the file held another session's uncommitted edits, and put its two lessons in private memory notes, which no drain reads. The multi-service batch committed its lessons onto its own branch (`7a334c0`, `9f44bb1`), which is the route that works here.
+- **Impact**: When a task lands on a branch the shared checkout does not have checked out, land its lesson entries the same way as part of its close: take that branch's `.ai/learnings.md`, add only the task's entries under their sections, lint it, and commit it onto the branch. A close is not safe while its own entries are in no commit.
+- **Category**: convention
+- **Home**: skill:task-learnings
+- **Enforce-via**: lint
+- **Verify-at**: plugins/core/skills/task-learnings/SKILL.md
 - **Scope**: durable
 
 ## Interaction & Workflow Friction
@@ -274,8 +342,8 @@ to its home above and removed here.
 
 ### [2026-11-30] Four of seventeen operator turns asked about progress, duration or speed while the review's sub-agents kept hitting the usage limit
 - **Context**: multi-service-specs: the tasks stage (2026-11-29 to 2026-11-30), whose plan-critic workflow was resumed after usage-limit stops before the documents reached their gate.
-- **Finding**: The session's interaction digest lists 17 operator turns; four asked how long the work would take (twice), whether anything was running, and whether it could be sped up, while the session's workflows lost 33 of 71 sub-agents to the usage limit. AGENTS.md's "Answering the operator" rule covers the answer once the question is asked, not the silence that prompts it. It recurred in the Phase 1 build session (2026-11-30): 2 of its 11 operator turns asked how much longer the work needed and whether the session was still working. In indexer-adoption-rollout's chain (2026-11-30), the preparing session's digest shows 4 of 12 operator turns asking how long, whether the analysis was finished, and whether everything was saved and the lessons extracted; the session that carried the work out, whose task file required a done, left and expected-finish line at each milestone, shows 0 of 8. It recurred in the implementation session (2026-11-30 to 2026-12-01): 7 of its 23 operator turns asked how long, what was running or how much was done, three of the duration questions within four turns, while its sub-agents met the usage limit 32 times.
-- **Impact**: When a run is expected to span more than one usage window, say at launch how many windows and hours it should take (an estimate from measured step times), and at each resume and completion notice post one line of what is done, what is left and the expected finish, so the operator does not have to ask. Put that line in the checkpoint or task-file template the run fills at each milestone: the one chain whose task file required it had no such question.
+- **Finding**: The session's interaction digest lists 17 operator turns; four asked how long the work would take (twice), whether anything was running, and whether it could be sped up, while the session's workflows lost 33 of 71 sub-agents to the usage limit. AGENTS.md's "Answering the operator" rule covers the answer once the question is asked, not the silence that prompts it. It recurred in the Phase 1 build session (2026-11-30): 2 of its 11 operator turns asked how much longer the work needed and whether the session was still working. In indexer-adoption-rollout's chain (2026-11-30), the preparing session's digest shows 4 of 12 operator turns asking how long, whether the analysis was finished, and whether everything was saved and the lessons extracted; the session that carried the work out, whose task file required a done, left and expected-finish line at each milestone, shows 0 of 8. Its build session of 2026-12-01 shows 5 of 11 operator turns asking about state: 3 during waits on background workflows or gate runs, after milestone lines had been posted (whether anything was running, how much was done and what was left, how long it would wait), and 2 after its close report (whether the completion review had run, and whether the session could close, which found the task's lessons in no commit). It recurred in the implementation session (2026-11-30 to 2026-12-01): 7 of its 23 operator turns asked how long, what was running or how much was done, three of the duration questions within four turns, while its sub-agents met the usage limit 32 times.
+- **Impact**: When a run is expected to span more than one usage window, say at launch how many windows and hours it should take (an estimate from measured step times), and at each resume and completion notice post one line of what is done, what is left and the expected finish, so the operator does not have to ask. Put that line in the checkpoint or task-file template the run fills at each milestone: the one chain whose task file required it had no such question. A turn that ends waiting on background work ends with what runs and when its result is due.
 - **Category**: interaction
 - **Home**: agents-rule
 - **Enforce-via**: template
