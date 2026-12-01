@@ -58,7 +58,14 @@ way; they are not a second risk scheme.
 | Low | Cosmetic or rare, with no effect on data | An isolated change to what is displayed |
 
 The highest anchor that matches decides each score. Band them as Step 6 of SKILL.md does: High when
-both scores are High, Low when both are Low, Medium otherwise.
+both scores are High, Low when both are Low, Medium otherwise. The anchors and the banding are the
+kit's starting convention, not a standard (risk-based testing fixes no matrix): a project that weighs
+risk differently writes its own in its `AGENTS.md`, as it may the level matrix below. Because this
+banding puts High impact with Medium likelihood in the Medium band, a High Impact always brings its
+adversarial checks, and the level is at least 2.
+
+The ticket's band picks the level. When priorities or cuts need one, each condition takes its own
+band from the same anchors.
 
 ## 4. Choose the level
 
@@ -70,6 +77,10 @@ Four levels, lightest first. Each is a complete artifact, not a stage of a large
 | 2. Checklist | `checklist.md` | One-line checks grouped by area, each with a concrete expected result and its source |
 | 3. Checklist and technique table | `checklist.md` with its table | A checklist, plus one decision, state-transition or boundary table where the logic has more combinations than a few lines can hold. One table replaces dozens of near-identical lines |
 | 4. Full written cases | `test-cases.md` | Cases written to the written-case standard ([written-cases.md](written-cases.md)) |
+
+In ISTQB's terms, level 1 is confirmation testing plus regression testing scoped by impact, and
+level 2 is checklist-based testing with a low-level checklist: repeatable, and narrower than a
+high-level one.
 
 **Base level** from change type and band. The values are a starting default, not calibrated on real
 runs; a project that disagrees writes its own matrix in its `AGENTS.md`.
@@ -88,13 +99,16 @@ was intended, such as a new field or a new rule. A configuration or flag change 
 behaviour with the setting on, with it off, and the switch between them, at any level.
 
 **Adjust for the time budget.** It caps the level; it never removes the floor (Section 5). Grade
-the budget against the run time of the base level's checks: short when they do not fit, generous
-when they fit with time left for an exploratory charter, medium otherwise.
+the budget against the time the base level's checks take to prepare, run and report, plus one
+retest of a fix: short when that does not fit, generous when it fits with time left for an
+exploratory charter, medium otherwise.
 
-- Short: level 2 at most (a starting value, not calibrated). A touched critical step is covered by
-  updating and rerunning its existing case; everything else the bands call for moves to
-  Non-Coverage with the reason "does not fit the time budget".
-- Medium: technique tables only for the riskiest groups.
+- Short: level 2 at most (a starting value, not calibrated), plus at most one time-boxed
+  exploratory charter on the riskiest area, since exploration pays most under time pressure. A
+  touched critical step is covered by updating and rerunning its existing case; everything else the
+  bands call for moves to Non-Coverage with the reason "does not fit the time budget".
+- Medium: technique tables only for the riskiest groups; at level 4, full cases only for the
+  riskiest conditions and one-line checks for the rest.
 - Generous: add a time-boxed exploratory charter (design-techniques.md).
 - If even the floor does not fit, say exactly what does not fit and who it was raised with (the
   product owner, or whoever set the deadline): under Questions in `checklist.md`, under Open Gaps in
@@ -115,7 +129,11 @@ artifact says why the tier is large.
 |---|---|---|
 | Concrete | Each criterion names an observable outcome with its values | Checks and cases as written |
 | Vague | Criteria exist, but values, states or outcomes are missing | Drafts: `[UNGROUNDED]` wherever a value belongs, with what to clarify and with whom, full cases kept as drafts, and a question list. Propose reviewing the requirements with their owner before the design goes further |
-| Absent | No acceptance criteria | No checks and no cases: a question list, and a checklist of what must be known before testing can start. A fix with a clear reproduction is the exception and gets level 1 |
+| Absent | No acceptance criteria | No checks and no cases: a question list, a checklist of what must be known before testing can start, and at most one exploratory charter whose output is questions and candidate conditions, judged only by implicit oracles (a crash, an error page, lost data, data shown to the wrong role). A fix with a clear reproduction is the exception and gets level 1, and a touched critical step still gets its floor, with the register's expected state as the source |
+
+**Adjust for reuse and audience.** Checks that will be rerun as regression, run by someone other
+than their author, or kept as evidence a rule requires are written as full cases (under Cases to
+Write or Update), within the budget; a one-off check its own author runs may stay one line.
 
 **Confirm before generating.** Show the classification block with the chosen level and its reason,
 and wait for the tester to confirm or correct it. Generate nothing before the answer: an artifact of
@@ -130,7 +148,10 @@ and mark it `direct`, `indirect`, `not touched` or `unknown`. An unexamined step
 - **Direct** (the step's own logic changes): a full written case for the step, new or updated.
   Under a short budget, updating and rerunning the step's existing case meets this.
 - **Indirect** (something the step consumes changes: data, a status, an event, a table): at least
-  one check of the step and a rerun of its existing case.
+  one check that drives the step with the changed input (the new value, status, field or event
+  shape), and a rerun of its existing case, which on its own would only replay the old data.
+- **Unknown**: what an indirect touch owes, until the developer who owns the change answers; the
+  question goes under Questions (Open Gaps in `test-cases.md`).
 - **A touched step marked `no case`**: its case is written now, or a Non-Coverage row names who
   accepted the gap. Gaps close as work passes through them.
 - **Nothing touched**: the classification block says so.

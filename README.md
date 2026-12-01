@@ -67,7 +67,7 @@ flowchart LR
 | When you need to… | Start with | What it produces |
 |---|---|---|
 | Turn an idea into a team task | Core · [product-brief](plugins/core/skills/product-brief/SKILL.md) | A codebase-grounded brief with challenged assumptions and UX copy |
-| Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design |
+| Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases |
 | Coordinate work across several sessions | Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md) | A charter, branch topology, execution plan and roadmap |
 | Split one session's work among agents | Orchestration · [orchestrate](plugins/orchestration/skills/orchestrate/SKILL.md) | Scoped assignments and verified results; use [agent-delegate](plugins/orchestration/skills/agent-delegate/SKILL.md) for one named worker |
 | Decide how to divide dependent PRs | Orchestration · [stacked-pr-planner](plugins/orchestration/skills/stacked-pr-planner/SKILL.md) | A layer table assigning each deliverable its branch, risk and review lane |

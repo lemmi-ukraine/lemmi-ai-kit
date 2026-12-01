@@ -9,7 +9,7 @@ elsewhere is listed under What Stays Outside, with the reason.
 
 | What | Where in `.specs/{task-name}/` | Why there |
 |------|--------------------------------|-----------|
-| The spec documents: `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md` | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names |
+| The spec documents: `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, and the `checklist.md` test-planner's ticket entry writes | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names |
 | A record kept across the work's sessions: a checkpoint of where the work stands (each task's status stays in `tasks.md`), a log of the open questions and the answers given, a copy of a document frozen when it was approved (such as `requirements.approved.md`) | the top level, named for what it holds | a resumed session opens them first, by the name its hand-off gives, and a frozen copy is what a later change to its document is compared with |
 | For work with no initiative folder of its own, a file another kit skill writes under a fixed name in the folder it works in: stacked-pr-planner's `topology.md`, initiative-cleanup's `cleanup.md`, `cleanup-plan.md`, `forward-plan.md` and `cleanup-kinds.txt`, skill-creation-workflow's `research-brief.md` | the top level, under the name that skill gives it | that skill, and every skill that reads its file after it, finds the file by that name and place |
 | A diagram | inside the document it explains, as a `mermaid` fenced block | it changes in the same diff as the text it explains, and GitHub renders it |
@@ -17,7 +17,7 @@ elsewhere is listed under What Stays Outside, with the reason.
 | A diagram that cannot be a Mermaid block: an image, a draw.io file, an export from another tool | `diagrams/`, linked from the document it explains | a document stays readable as text, and the link says which diagram it relies on |
 | A table a document presents that is too large for it, or that is kept as a CSV or a spreadsheet; measurements and baselines go in `research/` whatever their format | `tables/`, linked from the document it explains | the same |
 | The record of the test runs that prove a task: the command and summary line of the red run before its change and of the green run after it | `tasks.md`, under that task, beside its Status; a full output kept as proof in `research/`, linked from that record | a Done in `tasks.md` is a claim, and the recorded command is what a resumed session runs again to check it |
-| A review of the spec: a saved plan-critic report, a cold read, a reviewer's notes | `reviews/` | the documents stay apart from the comments made on them |
+| A review of the spec: a saved plan-critic report, a cold read, a reviewer's notes, a scenario probe's result | `reviews/` | the documents stay apart from the comments made on them |
 | Research and evidence: notes, sources, measurements, a baseline captured before a change, and the source manifest of a research run made for the spec | `research/` | a later reader can tell evidence from decision, and evidence is kept until the claim it supports is closed: a baseline cannot be taken again once the change has landed, so initiative-cleanup relocates one still needed before it deletes a shipped spec |
 | A brief handed to a worker for one of the spec's tasks | `briefs/` | initiative-cleanup counts briefs there |
 | Scratch work that can be made again and that no other file cites: a one-off script, probe or query, and its output | `scratch/` | it can be deleted without losing anything; one that another file cites or a later check re-runs, or that could not be made again, is evidence and goes in `research/`, unless it is raw data, which stays outside (below) |
@@ -36,12 +36,12 @@ Name a file inside a subfolder by what it holds (`reviews/plan-critic-2026-11-30
 `reviews/report.md`), so a listing of the folder reads as a record.
 
 initiative-cleanup's per-file `kinds` gate classifies by name and extension wherever a file sits:
-`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records), the spec
-documents other than `test-cases.md` and `test-plan.md`, the Markdown briefs in `briefs/`, `.py`
+`topology.md`, `roadmap.md`, `execution-plan.md` and `forward-plan.md` (decision records),
+`requirements.md`, `spec.md`, `design.md` and `tasks.md`, the Markdown briefs in `briefs/`, `.py`
 and `.sh` files (instruments), `.json`, `.sql` and `.csv` files (results) and `.txt` files
-(rollback anchors). Everything else fails it as unclassified: `test-cases.md`, `test-plan.md`, the
-records, `cleanup.md`, `cleanup-plan.md` and `research-brief.md` at the top level, and the
-Markdown, image and spreadsheet files in the other subfolders. Declare those in a
+(rollback anchors). Everything else fails it as unclassified: `test-cases.md`, `test-plan.md`,
+`checklist.md`, the records, `cleanup.md`, `cleanup-plan.md` and `research-brief.md` at the top
+level, and the Markdown, image and spreadsheet files in the other subfolders. Declare those in a
 `cleanup-kinds.txt`, one `kind: glob` line each, pinned to an extension, such as
 `result: research/*.md`: the first matching line wins, so a bare `research/*` would make a script
 kept there a result and take it out of the instrument checks. The gate reads the manifest at the top

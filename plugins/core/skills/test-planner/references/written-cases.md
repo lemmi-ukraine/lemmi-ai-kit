@@ -69,7 +69,8 @@ what is missing and who decides, never filled with a plausible guess.
 - **Each line names its layer, its place and the exact value**, under a layer label: `UI`; `API`,
   the response as the client sees it; `Data`, the store down to the field; `Events`, the topic or
   stream with the key fields; `Logs`; or another place the outcome shows, labelled the same way,
-  such as a container's or a job's status.
+  such as a container's or a job's status. For a value the system cannot fix in advance (generated
+  text, an id, a timestamp), the line gives the property, range or schema that decides pass or fail.
 - **A word without a value is not a result**: "correctly", "successfully", "saved", "sent",
   "updated". Say what, where, and the value.
 - **A state change gives the value before and after** for every quantity it touches.
@@ -81,6 +82,12 @@ what is missing and who decides, never filled with a plausible guess.
   short-lived instance. Where tooling limits a check, one line says how to make it today.
 - **The expected value comes from the requirement or the triggering input**, never from the store
   the case checks (the sixth shape in Step 4 of SKILL.md), and each line cites its source.
+
+## Postconditions
+
+The state the case leaves behind, and how to restore it where the environment is shared: the record
+it created and the script that removes it, the setting it changed and the value it had before. A case
+that changes a shared environment without saying so breaks the next tester's preconditions.
 
 ## An annotated pair
 
@@ -110,12 +117,17 @@ Steps
   1. Open "My loans" → loan L shows "Due <run date + 5 days>".
   2. Select "Renew" on loan L → a dialog asks "Renew until <run date + 19 days>?".
   3. Select "Confirm" and wait until the dialog closes (at most 10 seconds).
-Expected (source: acceptance criterion 2, "a renewal extends the current due date by the period")
-  UI      Loan L shows "Due <run date + 19 days>" and "Renewals: 1 of 2".
-  Data    loans[L].due_date: run date + 5 days → run date + 19 days; loans[L].renewals_used: 0 → 1.
-  Events  one loan.renewed event with loan_id L and new_due_date = run date + 19 days.
+Expected (criterion 2: "a renewal extends the current due date by the period"; criterion 3: "a loan
+can be renewed twice")
+  UI      Loan L shows "Due <run date + 19 days>" (criterion 2) and "Renewals: 1 of 2" (criterion 3).
+  Data    loans[L].due_date: run date + 5 days → run date + 19 days (criterion 2);
+          loans[L].renewals_used: 0 → 1 (criterion 3).
+  Events  one loan.renewed event with loan_id L and new_due_date = run date + 19 days (the events
+          contract's loan.renewed entry).
   Not     the due date is not run date + 14 days (the period counted from the run date, the
           plausible wrong rule).
+Postconditions
+  Loan L is renewed once; the loan-setup script's cleanup removes it.
 ```
 
 The last line is a negative control. The case renews five days early on purpose: on the due date
