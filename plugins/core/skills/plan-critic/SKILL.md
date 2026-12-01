@@ -35,6 +35,7 @@ Run this skill **before presenting any plan document to the user**:
 - After writing `design.md` for a large task — full review
 - After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5), plus Steps 2.7 and 2.8 when the spec carries the multi-service sections
 - After writing any implementation plan — full review
+- At every gate of a medium or large spec — the Overview DoR table in [references/dor-tables.md](references/dor-tables.md) applies as well, and reads `overview.md` beside the document under review
 
 Do NOT run this skill after implementation. The post-task-review skill covers that.
 
