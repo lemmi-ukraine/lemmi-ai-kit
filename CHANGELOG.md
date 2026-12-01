@@ -32,6 +32,20 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-01
+
+### SKILL-ADDED: Add requirements-review, a review of requirements others wrote, before design and test design
+- **What:** A new Core skill, `plugins/core/skills/requirements-review/`: SKILL.md (281 lines), six references (criteria, collection, probe, report-format, checker, gate), a standard-library checker script with 186 tests beside it, a vocabulary file and 11 evals. It reviews a ticket, an epic with its children, documentation-portal pages, a specification or a concept that others wrote. It records each source by reference and version and keeps no copy; applies named quality criteria, each through a procedure (a sweep, a table, two readings), with severity set by the consequence for the next activity; turns a criterion only a stakeholder can settle into a question to that role and never resolves a contradiction; launches one blinded scenario probe (spec-driven-dev's brief) before any finding is written and merges its gaps only after a freeze record; writes a report the checker parses; stops so the person decides every finding; and renders copy-ready text, which the person posts, only after the checker's gate exits 0. The skill posts nothing. Registered in the manifest, the README, the CLAUDE.md catalog and `docs/upstream-sync.toml` (kit-origin, with its pinned set); test-planner's Step 1 names its report and its open state, and test-planner's description excludes reviewing the requirements themselves; the critical-journeys template names it as a reader; the AGENTS.md template and this repository's AGENTS.md gain a pre-planning section and pipeline lines.
+- **Why:** The initiative's analysis found nothing in the kit that reviews requirements others wrote before test design: product-brief shapes the team's own idea, plan-critic reviews the kit's own documents, spec-driven-dev writes requirements. Built through the nine-phase creation workflow: a research brief of 39 sources; a structural review (1 Major, 17 Minor); a content review (THOROUGH: 3 Major, 19 Minor, 2 enrichments) and a cross-file coherence review (4 Major, 17 Minor); a re-review (0 Major, 14 Minor); one real run on a frozen consumer concept document (27 findings frozen before the probe's 25 gaps were read, 35 after the merge plus the person's own, 32 approved, the export held until the gate passed, nothing posted; 38 friction items, the cheap ones fixed and five deferred until a second run shows them).
+- **Files:** `plugins/core/skills/requirements-review/` (new), `plugins/core/src/lemmi_ai_kit/assets/manifest.toml`, `README.md`, `CLAUDE.md`, `docs/upstream-sync.toml`, `tests/test_upstream_sync.py`, `plugins/core/skills/test-planner/SKILL.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/critical-journeys.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `CHANGELOG.md`
+- **Affected workflows:** pre-planning, between product-brief and spec-driven-dev; test-planner's Step 1, which reads the review's open findings as known gaps; a project with a critical-journeys register, whose listed steps set a severity floor.
+
+### RULE-MODIFIED: A single sub-agent that a Core skill names is not an Orchestration workflow
+- **What:** The "With Core alone, work in one agent" bullet of the AGENTS.md template and of this repository's AGENTS.md now says that a single sub-agent a Core skill names, such as the scenario probe, is not an Orchestration workflow.
+- **Why:** requirements-review launches one fresh sub-agent with Core alone, as spec-driven-dev's scenario probe does since 2026-11-30, and the content review found the always-loaded rule contradicting that launch.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `CHANGELOG.md`
+- **Affected workflows:** every Core-only project set up from the template; existing projects only when someone copies the rule in (kit releases do not rewrite a seeded AGENTS.md outside its marked blocks).
+
 ## 2026-11-30
 
 ### RULE-ADDED: Never ask for a credential in the conversation, write one into a file, or pass one on a command line

@@ -15,6 +15,16 @@
 
 ---
 
+## 2026-12-01
+
+### [SKILL-ADDED] Most findings of requirements-review are kept by the person, and no criterion is mostly declined
+- **Category:** Quality
+- **Hypothesis:** By applying named criteria each through a procedure, setting severity by the consequence for the next activity and making the person decide every finding, we expect the person to approve at least two thirds of the findings in the next five real requirements reviews, with no criterion declined more often than approved across them, against 32 approved of 36 decided (declined: testability 2, consistency 1, completeness 1) in the skill's one real run on 2026-12-01, because the criteria and their procedures are the ones the research found people act on and a decline costs one word.
+- **Signal:** The checker's `criteria:` line (approved and declined per criterion), which each review quotes at its Step 8, from the next five real reviews, added here as dated validation notes: confirm when at least two thirds are approved and no criterion has more declines than approvals; refute when fewer than half are approved, or when one criterion is declined more often than approved in three of the five. Window: the five reviews or 2027-03-31, whichever comes first. Baseline: 32 of 36 at the real run.
+- **Risk:** The baseline's decisions were made by the building session playing the person, not by a QA engineer; a person who approves everything inflates the rate, and the gate makes each decision explicit but cannot prove attention; the counts reach this ledger only when a session writes them, and a spec folder deleted at its close leaves nothing to count; the run's 35 findings on one concept document suggest that decision load may push people to decline in bulk, which this count would read as noise.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Add requirements-review, a review of requirements others wrote, before design and test design
+
 ## 2026-11-30
 
 ### [SKILL-MODIFIED] Half of plan-critic's report-only findings are real gaps once the three noisy criteria are narrowed

@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-01
+
+### SKILL-ADDED: Add requirements-review, a review of requirements others wrote, before design and test design
+- **What:** New Core skill `plugins/core/skills/requirements-review/` (SKILL.md 281 lines; references criteria.md 360, collection.md 187, probe.md 239, report-format.md 640, checker.md 548, gate.md 257; `scripts/check_report.py` 2644 lines with `scripts/test_check_report.py`, 45 test functions and 186 cases; `scripts/vocabulary.json`; `evals/evals.json`, 11 evals). It collects sources by reference and version with no copies, applies named criteria through procedures, launches one blinded scenario probe before any finding is written, freezes before merging, writes a report the checker parses, stops for the person's decision on every finding and exports copy-ready text only after the gate exits 0; it posts nothing. Registration: manifest, README (41 skills, a row in "Plan and deliver"), CLAUDE.md catalog, `docs/upstream-sync.toml` kit-origin row and the pinned kit-origin set in `tests/test_upstream_sync.py`. Wiring: test-planner Step 1 and description; the critical-journeys template's readers; a pre-planning section and pipeline lines in both AGENTS.md copies.
+- **Why:** Session S3 of the QA-skills extension (N1): no kit skill reviewed requirements others wrote before test design. Creation workflow, all nine phases: research brief (39 sources); structural review (S-1 Major, 17 Minor; fixed); content review (THOROUGH, 3 Major, 19 Minor, 2 enrichments adopted) and coherence review (4 Major, 17 Minor), fixed by two disjoint fixers under one contract; re-review (0 Major, 14 Minor; fixed); a real run on a frozen consumer concept document (27 findings frozen before the probe was read; 25 probe gaps; 36 findings decided, 32 approved; the gate held the export once for an undecided finding; 38 friction items, five deferred under the n=1 rule: a render mode, wrapping Discarded entries, a code-host source kind, a source with no version marker, any change to the probe brief). Regression check: the run's report reproduces its export under the final checker on every key but the intended recheck state.
+- **Files:** `plugins/core/skills/requirements-review/` (new), `plugins/core/src/lemmi_ai_kit/assets/manifest.toml`, `README.md`, `CLAUDE.md`, `docs/upstream-sync.toml`, `tests/test_upstream_sync.py`, `plugins/core/skills/test-planner/SKILL.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/critical-journeys.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `CHANGELOG.md`
+- **Affected workflows:** pre-planning; test-planner Step 1; projects with a critical-journeys register.
+
+### RULE-MODIFIED: A single sub-agent that a Core skill names is not an Orchestration workflow
+- **What:** The "With Core alone, work in one agent" bullet in the AGENTS.md template and this repository's AGENTS.md gains: a single sub-agent that a Core skill names, such as the scenario probe, is not an Orchestration workflow.
+- **Why:** The content review (C-21) found the always-loaded rule contradicting requirements-review's probe launch with Core alone (and spec-driven-dev's scenario probe since 2026-11-30); S3-D16 settled the skill and S3-D27 the rule.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `CHANGELOG.md`
+- **Affected workflows:** Core-only projects set up from the template.
+
 ## 2026-11-30
 
 ### RULE-ADDED: Never ask for a credential in the conversation, write one into a file, or pass one on a command line
