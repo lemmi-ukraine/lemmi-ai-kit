@@ -172,7 +172,8 @@ row without a folder.
 | Test command | a line `Test command: <command>` in the root `AGENTS.md`, then the root `README.md`; else the root `package.json`'s `scripts.test`, written `<manager> test` for the one lock file beside it; else a root `Makefile` `test` target, written `make test` |
 | Rules file | `AGENTS.md` at the repository root |
 | Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts |
-| Owner, Consumes, event and shared-library interfaces | no declared source: listed for the team on every run |
+| Owner, Consumes | no declared source: listed for the team on every run |
+| Event and shared-library interfaces | no declared source either: listed for the team on every run, with the evidence below under each, never written |
 
 `npm test` and `make test` are the tools' own invocations of an entry found as written, never a
 guess. An interface goes into Produces as `<name>@<version>` only when the name is a letter then
@@ -183,6 +184,22 @@ in the root `AGENTS.md` or `README.md`), which declare no version, and any value
 character, a pipe or a backtick; a value holding a control character is listed as
 `<path:line>: unprintable value`, never printed raw. A file it cannot read, such as an OpenAPI
 document in flow style, is reported as could not measure with its name, and its interfaces are listed.
+
+**Evidence, listed and never written.** Under each service's event interfaces the indexer lists its
+AsyncAPI documents (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x
+operation as `<path:line>: sends <channel> (AsyncAPI <version>)`, or `receives`, and each 2.x channel
+holding a `publish` or `subscribe` operation as `<path:line>: channel <name> (AsyncAPI 2.x: direction
+not stated)`, because 2.x names its direction from the other side. Channels are shared and a document
+names no owner, so an operation never says that the service owns a contract. Under its shared-library
+interfaces it lists each dependency on a package another repository of the workspace declares as its
+own name (`package.json` `name`, `pyproject.toml` `[project] name`, `go.mod` `module`, a `.csproj`
+`PackageId`, else its file name), as `<path:line>: depends on <package> (declared by <service> at
+<path:line>)`; a package no repository of the workspace declares is not listed. Reading them for this
+evidence never changes the exit code: one it cannot read, such as an AsyncAPI document in flow style
+or a `.csproj` holding a `<!DOCTYPE`, is named as not read, and a `ProjectReference` that leads out of
+the workspace is listed as `path-outside-workspace` and never opened. A `package.json` that the
+Language or Test command read cannot parse still exits 2, as it did before. These lines count in the
+`listed for the team` total.
 
 **The merge rule.** Rows are keyed by Service. A value the indexer reads fills an empty cell. When a
 cell already holds a different value, the team's stays, because the team map is the master, and the

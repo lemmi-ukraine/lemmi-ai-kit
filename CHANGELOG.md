@@ -34,6 +34,40 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-01
 
+### INFRA-MODIFIED: `service-index` lists AsyncAPI operations and sibling-package dependencies as evidence, never written
+
+- **What:**
+  - Under each service's event interfaces, `service-index` lists what its AsyncAPI documents
+    declare (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x operation
+    as `<path:line>: sends <channel> (AsyncAPI <version>)`, or `receives`, and each 2.x channel that
+    holds a `publish` or `subscribe` operation as `channel <name> (AsyncAPI 2.x: direction not
+    stated)`. Its bounded reader reads only the `asyncapi`, `info`, `operations` and `channels`
+    keys, and one level more for an operation's `action` and its channel's `$ref`; a document
+    outside that shape is named as not read.
+  - Under its shared-library interfaces it lists each dependency on a package another repository
+    of the workspace declares as its own name: `package.json` (`dependencies`, `devDependencies`,
+    `peerDependencies`), PEP 621 `[project] dependencies` (names compared after PEP 503
+    normalisation), `go.mod` `require`, and a `.csproj`'s `PackageReference` and
+    `ProjectReference`. A third-party package is not listed, a `ProjectReference` that leads out
+    of the workspace is listed as `path-outside-workspace` and never opened, and a `.csproj`
+    holding a `<!DOCTYPE` is never parsed.
+  - Both are listed and never written: the team-map and overview blocks are byte-identical with and
+    without these files, and reading them changes no exit code, since a file they cannot read is
+    named as not read (a `package.json` the Language or Test command read cannot parse still exits
+    2, as before). The scan-surface line counts the manifests they open, so a repository's
+    `read N files` can rise with no new file in it, and the evidence lines count in the
+    `listed for the team` total.
+- **Why:** Event and shared-library contracts had no declared source, so the team filled them
+  from memory, and a contract nobody remembered was missing from the team map and from the drift
+  check, a risk the multi-service requirements record. How many teams declare these files is not
+  measured: no adopter's workspace has been indexed yet.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `tests/test_service_index.py`,
+  `tests/fixtures/four-language/` (an AsyncAPI 3.0.0 document in `orders`, a 2.6.0 one in
+  `shipping`, and a client package in `orders` that `portal` depends on),
+  `plugins/core/skills/kit-setup/references/workspace-mode.md`, `CHANGELOG.md`
+- **Affected workflows:** `kit-setup`'s workspace mode, whose proposal now shows the evidence
+  lines; every `service-index` run
+
 ### SKILL-MODIFIED: The scaffold names a kept `AGENTS.md` or `CLAUDE.md` that lacks what the kit adds, and `kit-setup` offers it
 
 - **What:**

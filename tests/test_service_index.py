@@ -14,6 +14,7 @@ in-process and reads stdout and the files. A case that expects nothing names its
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -525,11 +526,14 @@ def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
     parent_layout(ws)
     run = si(capsys, ws, "--tracked-location", str(ws))
     assert run.code == 0, run.out
-    # The fixture's scan-surface triples: folders walked, file names matched, files read.
+    # The fixture's scan-surface triples: folders walked, file names matched, files read. The
+    # listed-only readers open every manifest the walk matches (a pyproject.toml, a go.mod and
+    # a .csproj were matched by name only before) and every AsyncAPI document, and orders'
+    # client package adds two folders.
     triples = {
-        "orders": (1, 4, 3),
-        "billing": (4, 4, 3),
-        "shipping": (2, 4, 3),
+        "orders": (3, 6, 6),
+        "billing": (4, 4, 4),
+        "shipping": (2, 5, 5),
         "portal": (1, 5, 3),
     }
     for service, (folders, matched, read) in triples.items():
@@ -2234,3 +2238,1427 @@ def test_a_team_column_whose_name_holds_a_pipe_keeps_its_header_on_write(
     assert table_header(agents).endswith("| Tier \\| SLA |"), table_header(agents)
     after = rows_of(written(agents))
     assert dict(after["billing"].cells)["Tier | SLA"] == "gold"
+
+
+# --- declared-event-library-sources: AsyncAPI documents and sibling dependencies -------------
+#
+# Two listed-only sources. Each prints evidence lines directly under a service's
+# `fill event contracts` and `fill shared-library contracts` lines, writes nothing into the team
+# map, and changes no exit code: what a reader cannot read is a report-only `not read` line,
+# never a `could not read` entry.
+
+EVENTS = "event contracts"
+LIBRARIES = "shared-library contracts"
+OUTSIDE_LINE = f"path-outside-workspace: {workspace.NOT_OPENED}"
+ESCAPE = "\x1b"
+# A 3.x document in block style with one operation, `sendMade`, on line 9.
+ASYNCAPI_3 = (
+    "asyncapi: 3.0.0\n"
+    "info:\n"
+    "  title: Made events\n"
+    "  version: 1.0.0\n"
+    "channels:\n"
+    "  made:\n"
+    "    address: made\n"
+    "operations:\n"
+    "  sendMade:\n"
+    "    action: send\n"
+    "    channel:\n"
+    "      $ref: '#/channels/made'\n"
+)
+SENDS_MADE = "  repo/asyncapi.yaml:9: sends made (AsyncAPI 3.0.0)"
+
+
+def replaced(old: str, new: str) -> str:
+    """ASYNCAPI_3 with its one `old` replaced by `new`."""
+    assert ASYNCAPI_3.count(old) == 1, old
+    return ASYNCAPI_3.replace(old, new)
+
+
+def line_in(text: str, needle: str) -> int:
+    """The number of the one line of `text` that holds `needle`."""
+    numbers = [
+        number
+        for number, line in enumerate(text.splitlines(), start=1)
+        if needle in line
+    ]
+    assert len(numbers) == 1, f"{needle!r}: lines {numbers}"
+    return numbers[0]
+
+
+def package_json(**fields: object) -> str:
+    return json.dumps(fields, indent=2) + "\n"
+
+
+def csproj_text(*items: str, package_id: str | None = None) -> str:
+    """A `.csproj` holding `items` in one ItemGroup, with a PackageId when one is given."""
+    properties = (
+        "" if package_id is None else f"    <PackageId>{package_id}</PackageId>\n"
+    )
+    group = "".join(f"    {item}\n" for item in items)
+    return (
+        '<Project Sdk="Microsoft.NET.Sdk">\n'
+        "  <PropertyGroup>\n"
+        "    <TargetFramework>net8.0</TargetFramework>\n"
+        f"{properties}"
+        "  </PropertyGroup>\n"
+        f"  <ItemGroup>\n{group}  </ItemGroup>\n"
+        "</Project>\n"
+    )
+
+
+def plant_repository(ws: Path, name: str, files: Mapping[str, str | bytes]) -> None:
+    """A service repository `name` inside `ws` holding `files`, `git init`-ed as the fixture's
+    children are."""
+    for relative, content in files.items():
+        write(ws / name / relative, content)
+    git_init(ws / name)
+
+
+def proposal(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    repositories: Mapping[str, Mapping[str, str | bytes]],
+) -> Run:
+    """`service-index` over a workspace at `root/ws` that holds only `repositories` (the parent
+    layout), printing and writing nothing."""
+    ws = root / "ws"
+    ws.mkdir(parents=True)
+    for name, files in repositories.items():
+        plant_repository(ws, name, files)
+    parent_layout(ws)
+    return si(capsys, ws, "--tracked-location", str(ws))
+
+
+def under(run: Run, service: str, field: str) -> list[str]:
+    """The evidence lines directly under `<service>: fill <field> (owner ...)`: the indented
+    lines that follow it, two spaces kept, up to the first line that is not one."""
+    head = f"{service}: fill {field} (owner "
+    at = [position for position, line in enumerate(run.lines) if line.startswith(head)]
+    assert len(at) == 1, (service, field, run.out)
+    evidence: list[str] = []
+    for line in run.lines[at[0] + 1 :]:
+        if not line.startswith("  "):
+            break
+        evidence.append(line)
+    return evidence
+
+
+def surface_line(run: Run, service: str) -> str:
+    (line,) = [
+        line for line in run.lines if line.startswith(f"--- service-index {service}: ")
+    ]
+    return line
+
+
+def section(run: Run, title: str, following: str) -> list[str]:
+    """The lines of the `<title>` section, with the count its heading states checked against
+    the heading of the `<following>` section."""
+    head = next(
+        at for at, line in enumerate(run.lines) if line.startswith(f"{title}: ")
+    )
+    count = int(run.lines[head].rpartition(": ")[2])
+    assert run.lines[head + 1 + count].startswith(f"{following}: "), run.out
+    return run.lines[head + 1 : head + 1 + count]
+
+
+def test_an_asyncapi_3_document_is_listed_by_operation_under_the_event_contracts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-01"""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    document = ws / "orders" / "asyncapi.yaml"
+    sends = line_of(document, "publishOrderCreated:")
+    receives = line_of(document, "consumePaymentSettled:")
+    evidence = [
+        f"  orders/asyncapi.yaml:{sends}: sends orderCreated (AsyncAPI 3.0.0)",
+        f"  orders/asyncapi.yaml:{receives}: receives paymentSettled (AsyncAPI 3.0.0)",
+    ]
+    assert under(run, "orders", EVENTS) == evidence
+    # The fill line stays, the section's count holds its evidence lines, and a service with no
+    # AsyncAPI document has none (the control).
+    listed = section(run, "listed for the team", "could not read")
+    assert listed.count("orders: fill event contracts (owner -)") == 1
+    assert [line for line in listed if line.startswith("  orders/")] == evidence
+    assert under(run, "billing", EVENTS) == []
+    assert under(run, "portal", EVENTS) == []
+    # Nothing a listed-only source reads becomes a value: the document and the client package
+    # are in no line of `values read`.
+    values = section(run, "values read", "listed for the team")
+    assert not any("asyncapi" in line or "clients/js" in line for line in values)
+
+
+def test_an_asyncapi_2_channel_is_listed_with_no_direction(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-02"""
+    ws = copy_four_language(tmp_path / "fl")
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    channel = line_of(ws / "shipping" / "asyncapi.yaml", "shipments/dispatched:")
+    assert under(run, "shipping", EVENTS) == [
+        f"  shipping/asyncapi.yaml:{channel}: channel shipments/dispatched "
+        "(AsyncAPI 2.x: direction not stated)"
+    ]
+    # Both directions name a channel, and a channel that holds neither names nothing.
+    text = (
+        "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
+        "  made:\n    publish:\n      message: {}\n"
+        "  heard:\n    subscribe:\n      message: {}\n"
+        "  quiet:\n    description: no direction\n    parameters:\n      id: {}\n"
+    )
+    plant = proposal(tmp_path / "plant", capsys, {"repo": {"asyncapi.yaml": text}})
+    stated = "(AsyncAPI 2.x: direction not stated)"
+    assert under(plant, "repo", EVENTS) == [
+        f"  repo/asyncapi.yaml:{line_in(text, 'made:')}: channel made {stated}",
+        f"  repo/asyncapi.yaml:{line_in(text, 'heard:')}: channel heard {stated}",
+    ]
+
+
+def test_an_asyncapi_document_the_reader_cannot_read_is_named_and_changes_no_exit_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-03"""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    document = ws / "orders" / "asyncapi.yaml"
+    read = si(capsys, ws, "--tracked-location", str(ws))
+    assert len(under(read, "orders", EVENTS)) == 2, read.out  # Guard: the file reads.
+    operations = line_of(document, "operations:")
+    text = written(document)
+    flow = "operations: {publishOrderCreated: {action: send, channel: {$ref: '#/channels/orderCreated'}}}\n"
+    document.write_text(
+        text[: text.index("operations:")] + flow, encoding="utf-8", newline="\n"
+    )
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    (evidence,) = under(run, "orders", EVENTS)
+    assert evidence.startswith(f"  orders/asyncapi.yaml:{operations}: not read: ")
+    assert "flow style" in evidence, evidence
+    assert "orders: fill event contracts (owner -)" in run.lines
+    assert "could not read: 0" in run.lines, run.out
+    document.unlink()
+    without = si(capsys, ws, "--tracked-location", str(ws))
+    assert under(without, "orders", EVENTS) == []
+    assert read.code == run.code == without.code == 0, run.out
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "reason"),
+    [
+        pytest.param(
+            replaced(
+                "operations:\n  sendMade:\n    action: send\n    channel:\n      $ref: '#/channels/made'\n",
+                "operations: {sendMade: {action: send, channel: {$ref: '#/channels/made'}}}\n",
+            ),
+            8,
+            "block mapping",
+            id="operations-in-flow-style",
+        ),
+        pytest.param(
+            replaced(
+                "info:\n  title: Made events\n  version: 1.0.0\n",
+                "info: {title: Made events}\n",
+            ),
+            2,
+            "block mapping",
+            id="info-in-flow-style",
+        ),
+        pytest.param(
+            replaced("channels:\n", "channels: &shared\n"),
+            5,
+            "block mapping",
+            id="channels-with-an-anchor",
+        ),
+        pytest.param(
+            replaced("asyncapi: 3.0.0\n", "asyncapi: >\n  3.0.0\n"),
+            1,
+            "multi-line",
+            id="a-multi-line-version",
+        ),
+        pytest.param(
+            replaced("action: send", "action: reply"),
+            9,
+            "action",
+            id="an-action-other-than-send-or-receive",
+        ),
+        pytest.param(
+            replaced("    action: send\n", ""),
+            9,
+            "action",
+            id="an-operation-with-no-action",
+        ),
+        pytest.param(
+            replaced("#/channels/made", "#/components/channels/made"),
+            9,
+            "$ref",
+            id="a-ref-outside-the-channels",
+        ),
+        pytest.param(
+            replaced("#/channels/made", "#/channels/made/messages/m"),
+            9,
+            "$ref",
+            id="a-ref-into-a-channel",
+        ),
+        pytest.param(
+            replaced("asyncapi: 3.0.0", "asyncapi: 1.2.0"),
+            1,
+            "version",
+            id="a-version-that-is-neither-2-nor-3",
+        ),
+        pytest.param(
+            replaced("asyncapi: 3.0.0\n", ""), None, "version", id="no-version"
+        ),
+        pytest.param(
+            ASYNCAPI_3 + "operations:\n  again:\n    action: send\n",
+            13,
+            "second",
+            id="a-second-operations-key",
+        ),
+        pytest.param(
+            replaced(
+                "    channel:\n      $ref: '#/channels/made'\n",
+                "    channel: {$ref: '#/channels/made'}\n",
+            ),
+            11,
+            "block mapping",
+            id="a-channel-in-flow-style",
+        ),
+        pytest.param(
+            replaced(
+                "  sendMade:\n    action: send\n    channel:\n      $ref: '#/channels/made'\n",
+                "  sendMade: {action: send}\n",
+            ),
+            9,
+            "block mapping",
+            id="an-operation-in-flow-style",
+        ),
+        pytest.param(
+            replaced("action: send", "action: &verb send"),
+            10,
+            "flow style",
+            id="an-anchor-on-the-action",
+        ),
+        pytest.param(
+            replaced("    action: send\n", "\taction: send\n"),
+            10,
+            "tab",
+            id="a-tab-indent",
+        ),
+        pytest.param(
+            ASYNCAPI_3.encode() + b"\xff\n", 13, "UTF-8", id="a-document-not-in-utf-8"
+        ),
+    ],
+)
+def test_an_asyncapi_document_outside_the_bounded_reader_is_named_with_its_reason(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    text: str | bytes,
+    line: int | None,
+    reason: str,
+) -> None:
+    """declared-event-library-sources#TC-03: declared-event-library-sources#AC-03's forms, each one a change to the document
+    that the control (the unchanged one, `SENDS_MADE`) reads."""
+    run = proposal(tmp_path, capsys, {"repo": {"asyncapi.yaml": text}})
+    where = "repo/asyncapi.yaml" if line is None else f"repo/asyncapi.yaml:{line}"
+    (evidence,) = under(run, "repo", EVENTS)
+    assert evidence.startswith(f"  {where}: not read: "), run.out
+    assert reason in evidence, evidence
+    assert "repo: fill event contracts (owner -)" in run.lines
+    assert run.code == 0 and "could not read: 0" in run.lines, run.out
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "asyncapi.yaml",
+        "asyncapi.yml",
+        "asyncapi.json",
+        "docs/orders.asyncapi.yaml",
+        "docs/orders.asyncapi.yml",
+        "docs/orders.asyncapi.json",
+    ],
+)
+def test_an_asyncapi_document_is_found_by_each_of_its_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """declared-event-library-sources#TC-01: the file names of declared-event-library-sources#AC-01, at any depth."""
+    if name.endswith(".json"):
+        text = package_json(
+            asyncapi="3.0.0",
+            channels={"made": {"address": "made"}},
+            operations={
+                "sendMade": {"action": "send", "channel": {"$ref": "#/channels/made"}}
+            },
+        )
+        line = line_in(text, '"sendMade"')
+    else:
+        text, line = ASYNCAPI_3, 9
+    run = proposal(tmp_path, capsys, {"repo": {name: text}})
+    assert under(run, "repo", EVENTS) == [
+        f"  repo/{name}:{line}: sends made (AsyncAPI 3.0.0)"
+    ]
+    folders = 1 + name.count("/")
+    assert (
+        surface_line(run, "repo")
+        == f"--- service-index repo: walked {folders} folders, matched 1 file names, read 1 files ---"
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["asyncapi.txt", "my-asyncapi.yaml", "asyncapi.yaml.bak", "Asyncapi.yaml"],
+)
+def test_a_file_name_that_is_not_an_asyncapi_name_is_not_matched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """declared-event-library-sources#TC-01: the near misses of the names above, beside a control
+    in a folder of its own (a case-folding system holds `Asyncapi.yaml` and `asyncapi.yaml`
+    in one folder only once)."""
+    files = {name: ASYNCAPI_3, "ctl/asyncapi.yaml": ASYNCAPI_3}
+    run = proposal(tmp_path, capsys, {"repo": files})
+    assert under(run, "repo", EVENTS) == [
+        SENDS_MADE.replace("asyncapi.yaml", "ctl/asyncapi.yaml")
+    ]
+    assert (
+        surface_line(run, "repo")
+        == "--- service-index repo: walked 2 folders, matched 1 file names, read 1 files ---"
+    )
+
+
+def test_the_asyncapi_reader_reads_its_keys_and_skips_the_rest_wherever_it_sits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-01: what the bounded reader reads is the version, the
+    shape of `info`, `operations`, `channels`, and one level of each operation; flow style,
+    block scalars and indentless sequences anywhere else are skipped, not a reason to stop."""
+    text = (
+        "# a comment\n"
+        "---\n"
+        "asyncapi: '3.0.0'  # quoted, with a comment\n"
+        "defaultContentType: application/json\n"
+        "servers:\n"
+        "  prod: {host: example.test, protocol: kafka}\n"
+        "info:\n"
+        "  title: Made events\n"
+        "  description: |\n"
+        "    a block scalar\n"
+        "channels:\n"
+        "  made:\n"
+        "    messages:\n"
+        "      made: {payload: {type: string}}\n"
+        "operations:\n"
+        "  sendMade:\n"
+        "    title: A title\n"
+        '    action: "send"\n'
+        "    channel:\n"
+        '      $ref: "#/channels/made"\n'
+        "    messages:\n"
+        "    - $ref: '#/channels/made/messages/made'\n"
+        "    bindings: {kafka: {key: {type: string}}}\n"
+        "  takeHeard:\n"
+        "    action: receive # a trailing comment\n"
+        "    channel:\n"
+        "      $ref: '#/channels/heard'\n"
+        "components:\n"
+        "  messages: [one, two]\n"
+    )
+    run = proposal(tmp_path, capsys, {"repo": {"asyncapi.yaml": text}})
+    assert under(run, "repo", EVENTS) == [
+        f"  repo/asyncapi.yaml:{line_in(text, 'sendMade:')}: sends made (AsyncAPI 3.0.0)",
+        f"  repo/asyncapi.yaml:{line_in(text, 'takeHeard:')}: receives heard (AsyncAPI 3.0.0)",
+    ]
+    assert run.code == 0 and "could not read: 0" in run.lines, run.out
+
+
+def test_asyncapi_json_documents_are_listed_with_their_lines_and_named_when_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-01, #TC-02 and #TC-03 for the JSON form."""
+    three = package_json(
+        asyncapi="3.0.0",
+        info={"title": "t", "version": "1"},
+        channels={"made": {"address": "made"}, "heard": {"address": "heard"}},
+        operations={
+            "sendMade": {"action": "send", "channel": {"$ref": "#/channels/made"}},
+            "takeHeard": {"action": "receive", "channel": {"$ref": "#/channels/heard"}},
+        },
+    )
+    two = package_json(
+        asyncapi="2.6.0",
+        channels={"made": {"publish": {}}, "quiet": {"description": "none"}},
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {"three": {"asyncapi.json": three}, "two": {"asyncapi.json": two}},
+    )
+    sends = line_in(three, '"sendMade"')
+    receives = line_in(three, '"takeHeard"')
+    channel = line_in(two, '"made"')
+    assert under(run, "three", EVENTS) == [
+        f"  three/asyncapi.json:{sends}: sends made (AsyncAPI 3.0.0)",
+        f"  three/asyncapi.json:{receives}: receives heard (AsyncAPI 3.0.0)",
+    ]
+    assert under(run, "two", EVENTS) == [
+        f"  two/asyncapi.json:{channel}: channel made (AsyncAPI 2.x: direction not stated)"
+    ]
+    # declared-event-library-sources#AC-03: a shape the reader does not read, and a document that is no JSON, are named.
+    bad = package_json(asyncapi="3.0.0", operations=["sendMade"])
+    broken = '{"asyncapi": "3.0.0",\n'
+    run = proposal(
+        tmp_path / "bad",
+        capsys,
+        {"bad": {"asyncapi.json": bad}, "broken": {"asyncapi.json": broken}},
+    )
+    key = line_in(bad, '"operations"')
+    (named,) = under(run, "bad", EVENTS)
+    assert named.startswith(f"  bad/asyncapi.json:{key}: not read: "), named
+    (named,) = under(run, "broken", EVENTS)
+    assert named.startswith("  broken/asyncapi.json:1: not read: "), named
+    assert run.code == 0 and "could not read: 0" in run.lines, run.out
+
+
+def test_an_asyncapi_document_changes_nothing_the_run_writes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-04"""
+    runs: dict[str, Run] = {}
+    texts: dict[str, str] = {}
+    for name in ("with", "without"):
+        ws = copy_four_language(tmp_path / name)
+        parent_layout(ws)
+        if name == "without":
+            (ws / "orders" / "asyncapi.yaml").unlink()
+        runs[name] = si(capsys, ws, "--tracked-location", str(ws), "--write")
+        assert runs[name].code == 0, runs[name].out
+        texts[name] = written(ws / "AGENTS.md")
+    # Guard: the first run read the document, the second had none to read.
+    assert len(under(runs["with"], "orders", EVENTS)) == 2, runs["with"].out
+    assert under(runs["without"], "orders", EVENTS) == []
+    for block in (workspace.TEAM_MAP, OVERVIEW):
+        assert block_lines(texts["with"], block) == block_lines(texts["without"], block)
+    assert "orderCreated" not in texts["with"] and "AsyncAPI" not in texts["with"]
+
+
+def test_a_dependency_on_a_sibling_package_is_listed_under_the_shared_library_contracts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-05"""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    plant_repository(
+        ws,
+        "models",
+        {"package.json": package_json(name="@example/models", version="1")},
+    )
+    plant_repository(
+        ws,
+        "web",
+        {
+            "package.json": package_json(
+                name="web", dependencies={"@example/models": "1.0.0"}
+            )
+        },
+    )
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    declared = line_of(ws / "models" / "package.json", '"name"')
+    used = line_of(ws / "web" / "package.json", '"@example/models"')
+    assert under(run, "web", LIBRARIES) == [
+        f"  web/package.json:{used}: depends on @example/models "
+        f"(declared by models at models/package.json:{declared})"
+    ]
+    assert under(run, "models", LIBRARIES) == []  # the control: it depends on nothing
+    assert "web: fill shared-library contracts (owner -)" in run.lines
+
+
+def test_the_fixtures_sibling_dependency_is_listed_under_the_portal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-05: the fixture's own arrangement. The client package
+    sits below the root of orders, so orders' Language and Test command stay as they were."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    declared = line_of(ws / "orders" / "clients" / "js" / "package.json", '"name"')
+    used = line_of(ws / "portal" / "package.json", '"@example/orders-client"')
+    assert under(run, "portal", LIBRARIES) == [
+        f"  portal/package.json:{used}: depends on @example/orders-client "
+        f"(declared by orders at orders/clients/js/package.json:{declared})"
+    ]
+    for service in ("orders", "billing", "shipping"):
+        assert under(run, service, LIBRARIES) == []
+    orders = rows_of(run.out)["orders"]
+    assert (orders.language, orders.test_command) == ("Python", "`uv run pytest`")
+    assert rows_of(run.out)["portal"].language == "TypeScript"
+
+
+@pytest.mark.parametrize(
+    ("section", "listed_one"),
+    [
+        ("dependencies", True),
+        ("devDependencies", True),
+        ("peerDependencies", True),
+        ("optionalDependencies", False),
+    ],
+)
+def test_the_three_npm_dependency_sections_are_read_and_no_other(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    section: str,
+    listed_one: bool,
+) -> None:
+    """declared-event-library-sources#TC-05: `dependencies`, `devDependencies` and
+    `peerDependencies`; any other section is not read."""
+    web = package_json(name="web", **{section: {"@example/models": "1.0.0"}})
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "models": {"package.json": package_json(name="@example/models")},
+            "web": {"package.json": web},
+        },
+    )
+    used = line_in(web, '"@example/models"')
+    expected = (
+        [
+            f"  web/package.json:{used}: depends on "
+            "@example/models (declared by models at models/package.json:2)"
+        ]
+        if listed_one
+        else []
+    )
+    assert under(run, "web", LIBRARIES) == expected
+    assert run.code == 0, run.out
+
+
+def test_evidence_lines_of_every_kind_are_ordered_by_path_then_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-05: the lines come from separate lists (the siblings
+    found, and what a source could not read), so the order of the lines is the sort's, not any
+    list's: a line that could not be read sits between two that are."""
+    reference = '<ProjectReference Include="..\\lib\\src\\Lib.csproj" />'
+    project = csproj_text(reference)
+    package = package_json(
+        name="app",
+        dependencies={"@example/models": "1", "@example/ui": "1"},
+        devDependencies={"@example/models": "2"},
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "models": {"package.json": package_json(name="@example/models")},
+            "ui": {"package.json": package_json(name="@example/ui")},
+            "lib": {"src/Lib.csproj": csproj_text()},
+            "app": {
+                "a.csproj": project,
+                "b.csproj": "<Project>\n",
+                "package.json": package,
+            },
+        },
+    )
+    found = [line.split(":", 1)[0] for line in under(run, "app", LIBRARIES)]
+    assert found == [
+        "  app/a.csproj",
+        "  app/b.csproj",
+        "  app/package.json",
+        "  app/package.json",
+        "  app/package.json",
+    ], run.out
+    # The three lines of one file follow its own line order.
+    lines = [line for line in under(run, "app", LIBRARIES) if "package.json" in line]
+    numbers = [int(line.split(":")[1]) for line in lines]
+    assert numbers == sorted(numbers) and len(set(numbers)) == 3, lines
+
+
+def test_python_names_are_matched_after_pep_503_normalisation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-06"""
+    analytics = (
+        '[project]\nname = "analytics"\nversion = "1.0"\n'
+        "dependencies = [\n"
+        '  "Example_Models>=1",\n'
+        "  \"requests[security]>=2; python_version >= '3.9'\",\n"
+        '  "other.models @ https://example.test/other.whl",\n'
+        "]\n"
+        "\n[project.optional-dependencies]\n"
+        'extra = ["example-models"]\n'
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "models": {"pyproject.toml": '[project]\nname = "example-models"\n'},
+            "others": {"pyproject.toml": '[project]\nname = "Other_Models"\n'},
+            "analytics": {"pyproject.toml": analytics},
+        },
+    )
+    assert run.code == 0, run.out
+    assert under(run, "analytics", LIBRARIES) == [
+        f"  analytics/pyproject.toml:{line_in(analytics, 'Example_Models')}: depends on "
+        "Example_Models (declared by models at models/pyproject.toml:2)",
+        f"  analytics/pyproject.toml:{line_in(analytics, 'other.models')}: depends on "
+        "other.models (declared by others at others/pyproject.toml:2)",
+    ]
+
+
+def test_go_requires_and_dotnet_project_references_are_listed_and_an_outside_project_is_never_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-07"""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    plant_repository(ws, "gomodels", {"go.mod": "module example.test/gomodels\n"})
+    plant_repository(
+        ws, "gocore", {"go.mod": 'module "example.test/gocore" // quoted\n'}
+    )
+    gomod = (
+        "module example.test/goclient\n\ngo 1.22\n\n"
+        "require example.test/gomodels v1.0.0\n\n"
+        "require (\n"
+        "\texample.test/gocore v0.3.0 // indirect\n"
+        "\texample.org/third-party v2.0.0\n"
+        ")\n\n"
+        "replace example.test/gomodels => ../gomodels\n"
+    )
+    plant_repository(ws, "goclient", {"go.mod": gomod})
+    plant_repository(ws, "dotlib", {"src/Lib/Lib.csproj": csproj_text()})
+    token = "OUTSIDE-TOKEN-7731"
+    write(tmp_path / "outside" / "Outside.csproj", csproj_text(package_id=token))
+    inside = '<ProjectReference Include="..\\..\\..\\dotlib\\src\\Lib\\Lib.csproj" />'
+    outside = '<ProjectReference Include="..\\..\\..\\..\\outside\\Outside.csproj" />'
+    app = csproj_text(inside, outside)
+    plant_repository(ws, "dotapp", {"src/App/App.csproj": app})
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert under(run, "goclient", LIBRARIES) == [
+        f"  goclient/go.mod:{line_in(gomod, 'require example.test/gomodels')}: depends on "
+        "example.test/gomodels (declared by gomodels at gomodels/go.mod:1)",
+        f"  goclient/go.mod:{line_in(gomod, 'example.test/gocore v0.3.0')}: depends on "
+        "example.test/gocore (declared by gocore at gocore/go.mod:1)",
+    ]
+    where = "dotapp/src/App/App.csproj"
+    assert under(run, "dotapp", LIBRARIES) == [
+        f"  {where}:{line_in(app, 'Lib.csproj')}: depends on Lib "
+        "(declared by dotlib at dotlib/src/Lib/Lib.csproj)",
+        f"  {where}:{line_in(app, 'Outside.csproj')}: {OUTSIDE_LINE}",
+    ]
+    assert token not in run.out
+    # Never opened, never in the exit code: without the second reference the code and the scan
+    # surface of dotapp are the same.
+    write(ws / "dotapp" / "src" / "App" / "App.csproj", csproj_text(inside))
+    control = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == control.code == 0
+    assert surface_line(run, "dotapp") == surface_line(control, "dotapp")
+    assert len(under(control, "dotapp", LIBRARIES)) == 1
+
+
+def test_dotnet_names_and_package_references_are_read_by_local_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-07: a `.csproj` declares its PackageId, else its file
+    name, and an MSBuild namespace or prefix does not hide an element."""
+    prefixed = (
+        '<msb:Project xmlns:msb="http://schemas.microsoft.com/developer/msbuild/2003">\n'
+        "  <msb:PropertyGroup>\n"
+        "    <msb:PackageId>Example.Contracts</msb:PackageId>\n"
+        "  </msb:PropertyGroup>\n"
+        "</msb:Project>\n"
+    )
+    app = (
+        '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\n'
+        "  <ItemGroup>\n"
+        '    <PackageReference Include="Example.Contracts" Version="1.0.0" />\n'
+        '    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />\n'
+        '    <PackageReference Include="Lib"\n'
+        '                      Version="1.0.0" />\n'
+        "  </ItemGroup>\n"
+        "</Project>\n"
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "contracts": {"Contracts.csproj": prefixed},
+            "lib": {"src/Lib.csproj": csproj_text()},
+            "app": {"App.csproj": app},
+        },
+    )
+    assert run.code == 0, run.out
+    contracts = line_in(app, "Example.Contracts")
+    lib = line_in(app, 'Include="Lib"')
+    assert under(run, "app", LIBRARIES) == [
+        f"  app/App.csproj:{contracts}: depends on "
+        "Example.Contracts (declared by contracts at contracts/Contracts.csproj:3)",
+        f"  app/App.csproj:{lib}: depends on Lib (declared by lib at lib/src/Lib.csproj)",
+    ]
+
+
+def test_a_dependency_no_workspace_repository_declares_is_not_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-08, with three more near misses: a name another
+    ecosystem declares, a name the same repository declares, and a name only a sibling's
+    dependencies hold."""
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "shop": {
+                "package.json": package_json(
+                    name="shop", dependencies={"left-pad": "1.3.0"}
+                ),
+                "pyproject.toml": '[project]\nname = "shop"\ndependencies = ["requests>=2"]\n',
+            },
+            "pyshared": {"pyproject.toml": '[project]\nname = "shared"\n'},
+            "webx": {
+                "package.json": package_json(name="webx", dependencies={"shared": "1"})
+            },
+            "mono": {
+                "apps/web/package.json": package_json(
+                    name="@example/web", dependencies={"@example/ui": "1"}
+                ),
+                "packages/ui/package.json": package_json(name="@example/ui"),
+            },
+        },
+    )
+    assert run.code == 0, run.out
+    for service in ("shop", "webx", "mono", "pyshared"):
+        assert under(run, service, LIBRARIES) == [], service
+    # The manifests were read: shop's package.json by the Test command read, its pyproject.toml
+    # by the new reader.
+    assert (
+        surface_line(run, "shop")
+        == "--- service-index shop: walked 1 folders, matched 2 file names, read 2 files ---"
+    )
+
+
+def test_a_sibling_dependency_changes_nothing_the_run_writes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-09"""
+    runs: dict[str, Run] = {}
+    texts: dict[str, str] = {}
+    for name in ("with", "without"):
+        ws = copy_four_language(tmp_path / name)
+        parent_layout(ws)
+        plant_repository(
+            ws, "models", {"package.json": package_json(name="@example/models")}
+        )
+        dependencies = {"@example/models": "1"} if name == "with" else {}
+        plant_repository(
+            ws,
+            "web",
+            {"package.json": package_json(name="web", dependencies=dependencies)},
+        )
+        runs[name] = si(capsys, ws, "--tracked-location", str(ws), "--write")
+        assert runs[name].code == 0, runs[name].out
+        texts[name] = written(ws / "AGENTS.md")
+    # Guard: the first run listed the dependency, the second had none to list.
+    assert len(under(runs["with"], "web", LIBRARIES)) == 1, runs["with"].out
+    assert under(runs["without"], "web", LIBRARIES) == []
+    for block in (workspace.TEAM_MAP, OVERVIEW):
+        assert block_lines(texts["with"], block) == block_lines(texts["without"], block)
+    assert "@example/models" not in texts["with"]
+
+
+def test_a_csproj_holding_a_doctype_is_named_not_read_and_never_parsed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-10: (a). The planted dependent names the entity's text,
+    so a parse that expanded the entity would match it and print it."""
+    planted = "PLANTED-ENTITY-TEXT"
+    entity = (
+        '<?xml version="1.0"?>\n'
+        f'<!DOCTYPE Project [<!ENTITY x "{planted}">]>\n'
+        '<Project Sdk="Microsoft.NET.Sdk">\n'
+        "  <PropertyGroup>\n"
+        "    <PackageId>&x;</PackageId>\n"
+        "  </PropertyGroup>\n"
+        "</Project>\n"
+    )
+    dependent = csproj_text(f'<PackageReference Include="{planted}" Version="1" />')
+    files = {
+        "lib": {"Lib.csproj": entity},
+        "app": {"App.csproj": dependent},
+    }
+    run = proposal(tmp_path / "plant", capsys, files)
+    (evidence,) = under(run, "lib", LIBRARIES)
+    doctype = line_in(entity, "<!DOCTYPE")
+    assert evidence.startswith(f"  lib/Lib.csproj:{doctype}: not read: "), evidence
+    assert "DOCTYPE" in evidence, evidence
+    assert under(run, "app", LIBRARIES) == []
+    assert planted not in run.out
+    # Control: the same file without its DOCTYPE and entity is read, so the dependent matches.
+    plain = entity.replace(f'<!DOCTYPE Project [<!ENTITY x "{planted}">]>\n', "")
+    plain = plain.replace("&x;", planted)
+    control = proposal(
+        tmp_path / "control", capsys, {**files, "lib": {"Lib.csproj": plain}}
+    )
+    assert len(under(control, "app", LIBRARIES)) == 1
+    assert planted in control.out
+    # The exit code is the one the same workspace gives without the file.
+    without = proposal(tmp_path / "without", capsys, {"app": files["app"]})
+    assert run.code == without.code == 0, run.out
+
+
+@pytest.mark.parametrize("version", ["3", "2"])
+def test_a_control_character_in_a_channel_name_is_listed_as_unprintable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], version: str
+) -> None:
+    """declared-event-library-sources#TC-10: (b). The 0x1B byte is never printed, and a name
+    outside ASCII is printed as every listed value is."""
+    two = (
+        "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
+        "  made:\n    publish:\n      message: {}\n"
+    )
+    for label, name in (("escape", f"made{ESCAPE}x"), ("accent", "café")):
+        text = (
+            two.replace("  made:", f"  {name}:")
+            if version == "2"
+            else replaced("channels/made'", f"channels/{name}'")
+        )
+        run = proposal(tmp_path / label, capsys, {"repo": {"asyncapi.yaml": text}})
+        (evidence,) = under(run, "repo", EVENTS)
+        assert run.out.isascii() and run.code == 0, run.out
+        if label == "escape":
+            assert ESCAPE not in run.out
+            assert evidence.endswith(": unprintable value"), evidence
+        else:
+            assert " caf? " in evidence, evidence
+
+
+@pytest.mark.parametrize(
+    ("manifest", "text", "line"),
+    [
+        pytest.param(
+            "package.json",
+            '{"name": "repo", "dependencies": ["a"]}\n',
+            1,
+            id="npm-dependencies-not-an-object",
+        ),
+        pytest.param("package.json", '{"name": 1}\n', 1, id="npm-name-not-a-string"),
+        pytest.param(
+            "pyproject.toml",
+            "[project\nname = 'repo'\n",
+            None,
+            id="toml-that-does-not-parse",
+        ),
+        pytest.param(
+            "pyproject.toml",
+            '[project]\nname = "repo"\ndependencies = "requests"\n',
+            3,
+            id="pep-621-dependencies-not-a-list",
+        ),
+        pytest.param(
+            "pyproject.toml",
+            '[project]\nname = "repo"\ndependencies = [1]\n',
+            3,
+            id="pep-621-dependency-not-a-string",
+        ),
+        pytest.param(
+            "pyproject.toml",
+            '[project]\nname = "repo"\ndependencies = [">=1"]\n',
+            3,
+            id="a-requirement-with-no-name",
+        ),
+        pytest.param("go.mod", 'module "example.test/repo\n', 1, id="go-open-quote"),
+        pytest.param(
+            "go.mod",
+            "module example.test/repo\nrequire (\n\texample.test/a v1.0.0\n",
+            2,
+            id="go-block-never-closed",
+        ),
+        pytest.param(
+            "go.mod",
+            "module example.test/repo\nrequire example.test/a\n",
+            2,
+            id="go-require-with-no-version",
+        ),
+        pytest.param(
+            "go.mod",
+            "module example.test/repo\nmodule example.test/other\n",
+            2,
+            id="go-second-module-line",
+        ),
+        pytest.param(
+            "repo.csproj", "<Project>\n  <ItemGroup>\n", 2, id="xml-never-closed"
+        ),
+        pytest.param(
+            "repo.csproj",
+            csproj_text(package_id="one").replace(
+                "  </PropertyGroup>\n",
+                "    <PackageId>two</PackageId>\n  </PropertyGroup>\n",
+            ),
+            5,
+            id="two-package-ids",
+        ),
+        pytest.param(
+            "repo.csproj",
+            csproj_text().replace("<Project ", "<!doctype x><Project "),
+            1,
+            id="a-doctype-in-any-case",
+        ),
+    ],
+)
+def test_a_manifest_that_cannot_be_read_is_named_and_changes_no_exit_code(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    manifest: str,
+    text: str,
+    line: int | None,
+) -> None:
+    """declared-event-library-sources#TC-10: declared-event-library-sources#AC-04's manifests that cannot be parsed, one line
+    each, report-only."""
+    run = proposal(tmp_path, capsys, {"repo": {manifest: text}})
+    where = f"repo/{manifest}" if line is None else f"repo/{manifest}:{line}"
+    (evidence,) = under(run, "repo", LIBRARIES)
+    assert evidence.startswith(f"  {where}: not read: "), run.out
+    assert run.code == 0 and "could not read: 0" in run.lines, run.out
+
+
+def test_a_nested_package_json_that_is_no_json_is_named_while_a_root_one_keeps_its_own_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-10: the Test command read opens the root package.json
+    and reports it under `could not read` (exit 2, as before); the new reader adds no second
+    line for it. A package.json that read never opens gets its own report-only line."""
+    root = proposal(
+        tmp_path / "root", capsys, {"repo": {"package.json": "{not json\n"}}
+    )
+    assert root.code == 2, root.out
+    assert [
+        line for line in root.lines if "package.json" in line and "could not" in line
+    ] == ["repo/package.json:1: could not measure: the file is not valid JSON"]
+    assert under(root, "repo", LIBRARIES) == []
+    nested = proposal(
+        tmp_path / "nested",
+        capsys,
+        {
+            "repo": {
+                "pyproject.toml": '[project]\nname = "repo"\n',
+                "sub/package.json": "{not json\n",
+            }
+        },
+    )
+    assert nested.code == 0, nested.out
+    (evidence,) = under(nested, "repo", LIBRARIES)
+    assert evidence == "  repo/sub/package.json:1: not read: the file is not valid JSON"
+
+
+def test_go_mod_lines_are_read_with_their_comments_and_quotes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-07: the go.mod forms the line reader reads, and the
+    blocks of other directives it skips."""
+    gomod = (
+        "// a comment above the module\n"
+        'module "example.test/client" // trailing\n\n'
+        "go 1.22\n"
+        "toolchain go1.22.1\n\n"
+        "replace (\n"
+        "\texample.test/core => ../core\n"
+        ")\n\n"
+        "require (\n"
+        '\t"example.test/core" v1.0.0 // indirect\n'
+        "\t`example.test/util` v1.1.0\n"
+        ")\n"
+        "exclude example.test/core v0.9.0\n"
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "core": {"go.mod": "module example.test/core\n"},
+            "util": {"go.mod": "module example.test/util\n"},
+            "client": {"go.mod": gomod},
+        },
+    )
+    assert run.code == 0, run.out
+    core = line_in(gomod, '"example.test/core" v1.0.0')
+    util = line_in(gomod, "example.test/util")
+    assert under(run, "client", LIBRARIES) == [
+        f"  client/go.mod:{core}: depends on "
+        "example.test/core (declared by core at core/go.mod:1)",
+        f"  client/go.mod:{util}: depends on "
+        "example.test/util (declared by util at util/go.mod:1)",
+    ]
+    assert under(run, "core", LIBRARIES) == []
+
+
+def test_a_repository_index_built_with_its_five_fields_has_no_evidence() -> None:
+    """declared-event-library-sources#NFR-03 and the data model: the fields the listed-only
+    sources add come after the original five and each has a default, so a construction that
+    names only the original five still works."""
+    names = [item.name for item in dataclasses.fields(service_index.RepositoryIndex)]
+    assert names[:5] == ["repository", "found", "listed", "unread", "surface"]
+    assert len(names) > 5
+    assert all(
+        item.default is not dataclasses.MISSING
+        or item.default_factory is not dataclasses.MISSING
+        for item in dataclasses.fields(service_index.RepositoryIndex)[5:]
+    )
+    index = service_index.RepositoryIndex(
+        workspace.Repository("repo", Path("repo")),
+        (),
+        (),
+        (),
+        service_index.Surface(0, 0, 0),
+    )
+    assert service_index.merge((), (index,)).rows[0].service == "repo"
+    assert all(getattr(index, name) == () for name in names[5:])
+
+
+def test_a_source_that_resolves_outside_is_listed_as_outside_never_opened_and_exits_as_before(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#NFR-01: an AsyncAPI document and a manifest that are links
+    out of the workspace are never opened: the line is report-only, and the token is never
+    printed."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    before = si(capsys, ws, "--tracked-location", str(ws))
+    outside = tmp_path / "leak"
+    write(outside / "events.yaml", ASYNCAPI_3.replace("made", "leaked-token"))
+    write(
+        outside / "package.json",
+        package_json(name="leaked-token", dependencies={"@example/orders-client": "1"}),
+    )
+    try:
+        (ws / "shipping" / "leak.asyncapi.yaml").symlink_to(outside / "events.yaml")
+        (ws / "billing" / "src" / "package.json").symlink_to(outside / "package.json")
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert f"  shipping/leak.asyncapi.yaml: {OUTSIDE_LINE}" in under(
+        run, "shipping", EVENTS
+    )
+    assert under(run, "billing", LIBRARIES) == [
+        f"  billing/src/package.json: {OUTSIDE_LINE}"
+    ]
+    assert "leaked-token" not in run.out
+    assert run.code == before.code == 0
+
+
+def test_a_manifest_nested_past_the_parsers_limits_is_named_and_the_run_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """declared-event-library-sources#TC-10: `tomllib` and `json` raise RecursionError on a
+    document nested past the interpreter's limit. Left uncaught it ends the run with a
+    traceback, and no exit code may follow from these files (declared-event-library-sources#NFR-03): each is one `not read`
+    line. The same repository without them gives the same exit code (the control)."""
+    depth = 20_000
+    nested = "[" * depth + "]" * depth
+    files = {
+        "pyproject.toml": f"[project]\nname = 'repo'\ndependencies = {nested}\n",
+        "sub/package.json": '{"dependencies": {"a": ' + nested + "}}\n",
+    }
+    run = proposal(tmp_path / "plant", capsys, {"repo": files})
+    toml, package = under(run, "repo", LIBRARIES)
+    assert toml == "  repo/pyproject.toml: not read: the file is not valid TOML"
+    assert package.startswith("  repo/sub/package.json: not read: "), package
+    control = proposal(tmp_path / "control", capsys, {"repo": {"go.mod": "module x\n"}})
+    assert run.code == control.code == 0, run.out
+
+
+def text_of(*lines: str) -> str:
+    """The lines as the text of a file, each ended by a newline."""
+    return "".join(f"{line}\n" for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("pyproject", "expected"),
+    [
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  "alpha>=1",',
+                '  "beta>=2",',
+                "]",
+            ),
+            [("alpha", 4), ("beta", 5)],
+            id="double-quoted",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                "name = 'demo'",
+                "dependencies = [",
+                "  'alpha>=1',",
+                "  \"beta>=2\", 'gamma>=3',",
+                "]",
+            ),
+            [("alpha", 4), ("beta", 5), ("gamma", 5)],
+            id="single-quoted-and-two-to-a-line",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  "alpha>=1",',
+                '  "alpha>=1",',
+                '  "beta>=2",',
+                '  "alpha>=1",',
+                "]",
+            ),
+            [("alpha", 4), ("alpha", 4), ("beta", 6), ("alpha", 7)],
+            id="a-repeated-requirement",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  "alpha>=1",',
+                '  "\\u0062eta>=2",',
+                '  "gamma>=3; platform_machine == \\"x86_64\\"",',
+                '  "delta>=4",',
+                "]",
+            ),
+            [("alpha", 4), ("beta", None), ("gamma", None), ("delta", 7)],
+            id="a-toml-escape-spells-the-requirement-differently",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  # pinned to "alpha>=1" until the fix ships',
+                '  "alpha>=1",',
+                "]",
+            ),
+            [("alpha", 4)],
+            id="a-comment-above-the-real-line",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                'description = "alpha>=1"',
+                "dependencies = [",
+                '  "alpha>=1",',
+                "]",
+            ),
+            [("alpha", 5)],
+            id="the-same-text-above-the-dependencies-key",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  # "beta>=2" was dropped',
+                '  "alpha>=1",',
+                '  "beta>=2",',
+                "]",
+            ),
+            [("alpha", 5), ("beta", 6)],
+            id="a-comment-above-the-last-answer",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                "  \"alpha>=1; python_version < '3.9'\",",
+                "  'beta>=2; sys_platform == \"win32\"',",
+                '  "alpha>=1",',
+                "]",
+            ),
+            [("alpha", 4), ("beta", 5), ("alpha", 6)],
+            id="markers-quoted-the-other-way-and-a-requirement-that-starts-another",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                "  # the marker 'alpha>=1; python_version < ' is cut short here",
+                "  \"alpha>=1; python_version < '3.9'\",",
+                "]",
+            ),
+            [("alpha", 5)],
+            id="a-comment-that-holds-only-the-start-of-a-requirement-with-a-quote",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                '  """alpha>=1; python_version >= "3.9" """,',
+                '  "beta>=2",',
+                "]",
+            ),
+            [("alpha", 4), ("beta", 5)],
+            id="quotes-inside-a-multi-line-string",
+        ),
+        pytest.param(
+            text_of(
+                "[project]",
+                'name = "demo"',
+                "dependencies = [",
+                "  # it's \"alpha>=1\" and that's all",
+                '  "alpha>=1",',
+                "]",
+            ),
+            [("alpha", 4)],
+            id="apostrophes-around-a-quoted-text-in-a-comment",
+        ),
+    ],
+)
+def test_a_requirement_is_read_at_the_first_line_from_the_last_answer_that_spells_it(
+    tmp_path: Path, pyproject: str, expected: list[tuple[str, int | None]]
+) -> None:
+    """declared-event-library-sources#TC-06: the line of a requirement is the first line, from
+    the line of the last answer on (the `dependencies` key's before any), that holds it between
+    two quotes. A comment line counts, a requirement repeated one line after itself gets that
+    line again, and one a TOML escape spells differently from the file has none. Each row is a
+    table and the lines the reader answered while it searched the table line by line, written
+    out: the lookup that replaced that search answers the same. Some rows are there for a
+    lookup built differently. `a-repeated-requirement`, `a-comment-above-the-last-answer` and
+    `the-same-text-above-the-dependencies-key` break one that forgets the cursor or moves it
+    wrongly; `quotes-inside-a-multi-line-string` and `apostrophes-around-a-quoted-text-in-a-comment`
+    break one that lists only the `"..."` and `'...'` runs of each line; and
+    `a-comment-that-holds-only-the-start-of-a-requirement-with-a-quote` breaks one that takes
+    the start of a text for the text."""
+    source = pyproject.splitlines()
+    for name, line in expected:
+        assert line is None or name in source[line - 1], f"{name} is not on line {line}"
+    index = one_repository(tmp_path, {"pyproject.toml": pyproject})
+    assert [(item.name, item.line) for item in index.dependencies] == expected
+
+
+def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> None:
+    """declared-event-library-sources#TC-06: a requirement written with a TOML escape is
+    spelled in no line of the file, and the search for it ran to the end of the table before
+    the search for the next began, so a table of N of them cost N squared. The time is the
+    reader's alone: the files are written before it starts. The last requirement is plain, and
+    is found at its own line after every lookup before it found nothing."""
+    count = 20_000
+    escaped = [f'  "\\u0062ar-{number}>=1",' for number in range(count)]
+    pyproject = text_of(
+        "[project]",
+        'name = "big"',
+        "dependencies = [",
+        *escaped,
+        '  "plain-last>=1",',
+        "]",
+    )
+    assert '"bar-0>=1"' not in pyproject  # the plant is spelled with the escape
+    ws = tmp_path / "ws"
+    write(ws / "repo" / "pyproject.toml", pyproject)
+    git_init(ws / "repo")
+    start = time.perf_counter()
+    index = service_index.index_repository(
+        ws, workspace.Repository("repo", ws / "repo")
+    )
+    elapsed = time.perf_counter() - start
+    # The bound is wide on purpose: the search this replaced took minutes on this table, so
+    # 5 s still tells the two apart by a wide margin, and a slow or busy machine does not
+    # turn the case red.
+    assert elapsed < 5.0, f"read in {elapsed:.1f} s"
+    assert [item.name for item in index.dependencies] == [
+        *(f"bar-{number}" for number in range(count)),
+        "plain-last",
+    ]
+    assert [item.line for item in index.dependencies] == [*([None] * count), 4 + count]
+    assert index.not_read == () and index.unread == ()
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        pytest.param("require (", id="spaced"),
+        pytest.param("require(", id="no-space"),
+        pytest.param("require( // direct", id="no-space-with-a-comment"),
+    ],
+)
+def test_a_go_require_block_is_read_whether_or_not_its_parenthesis_has_a_space(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], opening: str
+) -> None:
+    """declared-event-library-sources#TC-07: Go's own lexer reads `(` and `)` as tokens of
+    their own, so `require(` opens the block `require (` opens, and a `require` line after the
+    `)` that closes it is read as the line it is. The spaced form is the control, and the lines
+    under it are the lines every form must give."""
+    gomod = text_of(
+        "module example.test/client",
+        "",
+        opening,
+        "\texample.test/core v1.0.0 // indirect",
+        "\texample.test/util v1.1.0",
+        ")",
+        "require example.test/other v2.0.0",
+    )
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "core": {"go.mod": "module example.test/core\n"},
+            "util": {"go.mod": "module example.test/util\n"},
+            "other": {"go.mod": "module example.test/other\n"},
+            "client": {"go.mod": gomod},
+        },
+    )
+    assert run.code == 0, run.out
+    assert under(run, "client", LIBRARIES) == [
+        f"  client/go.mod:{line_in(gomod, 'example.test/core v1.0.0')}: depends on "
+        "example.test/core (declared by core at core/go.mod:1)",
+        f"  client/go.mod:{line_in(gomod, 'example.test/util v1.1.0')}: depends on "
+        "example.test/util (declared by util at util/go.mod:1)",
+        f"  client/go.mod:{line_in(gomod, 'require example.test/other')}: depends on "
+        "example.test/other (declared by other at other/go.mod:1)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        pytest.param(("require(example.test/core v1.0.0)",), id="no-space-on-one-line"),
+        pytest.param(("require (example.test/core v1.0.0)",), id="spaced-on-one-line"),
+        pytest.param(
+            ("require (", "\texample.test/core v1.0.0)", ")"),
+            id="a-closing-parenthesis-on-a-requirement",
+        ),
+    ],
+)
+def test_a_go_require_with_a_parenthesis_on_its_own_line_is_named_as_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: tuple[str, ...]
+) -> None:
+    """declared-event-library-sources#TC-07 and #NFR-03: `go` rejects these forms. Its grammar
+    is `"require" ( RequireSpec | "(" newline { RequireSpec } ")" newline )`, and its parser
+    takes a `(` that is followed by anything but the end of the line, and a `)` that is not
+    first on a line, as ordinary tokens of that line, which then holds more than a module path
+    and a version (`usage: require module/path v1.2.3`). So the reader names the file as not
+    read, as it does any require line that does not parse, and lists nothing from it: before,
+    the first form was passed over unnamed and the other two read a path with a parenthesis
+    in it. The same dependency written without parentheses is listed (the control)."""
+    gomod = text_of("module example.test/client", "", *block)
+    siblings = {"core": {"go.mod": "module example.test/core\n"}}
+    run = proposal(
+        tmp_path / "plant", capsys, {**siblings, "client": {"go.mod": gomod}}
+    )
+    assert under(run, "client", LIBRARIES) == [
+        f"  client/go.mod:{line_in(gomod, 'example.test/core')}: not read: "
+        "a require line that does not parse"
+    ]
+    assert run.code == 0 and "could not read: 0" in run.lines, run.out
+    plain = text_of(
+        "module example.test/client", "", "require example.test/core v1.0.0"
+    )
+    control = proposal(
+        tmp_path / "control", capsys, {**siblings, "client": {"go.mod": plain}}
+    )
+    assert under(control, "client", LIBRARIES) == [
+        f"  client/go.mod:{line_in(plain, 'require example.test/core')}: depends on "
+        "example.test/core (declared by core at core/go.mod:1)"
+    ]

@@ -44,6 +44,31 @@ double-quoted scalars. When the `openapi`, `swagger` or `info` keys, or `info`'s
 `version`, use flow style, an anchor, an alias, a tag or a multi-line scalar, the file is could
 not measure and its interfaces are listed; every other key is skipped unread.
 
+**The listed-only sources** give the last two fields above evidence, never a value, and write
+nothing. Under a service's `fill event contracts` line the run prints, indented by two spaces,
+what its AsyncAPI documents (`asyncapi.*` and `*.asyncapi.*`, as YAML or JSON) say: for a 3.x
+document each operation with an `action` and a `channel` that is a `$ref` to
+`#/channels/<name>`, as `<path:line>: sends|receives <name> (AsyncAPI <version>)`; for a 2.x
+document each channel holding a `publish` or `subscribe` key, as `<path:line>: channel <name>
+(AsyncAPI 2.x: direction not stated)`. An operation says the application sends or receives,
+never that it owns the contract. Under its `fill shared-library contracts` line it prints each
+dependency on a package that ANOTHER repository of the workspace declares, as `<path:line>:
+depends on <package> (declared by <repository> at <path:line>)`. A repository declares the
+`name` of a `package.json`, the `[project] name` of a `pyproject.toml` (compared after PEP 503
+normalisation), the `module` of a `go.mod`, and the `PackageId` of a `.csproj`, else its file
+name. It depends on the keys of `dependencies`, `devDependencies` and `peerDependencies`, on the
+PEP 621 `[project] dependencies`, on the `require` lines of a `go.mod`, and on the
+`PackageReference` and `ProjectReference` of a `.csproj`; a name is compared only within its
+own ecosystem, and a dependency no other repository declares is not listed. These readers run
+after the others, never add to the could-not-read list and so never change the exit code, and
+nothing they read reaches the team map or the overview. What they cannot read is one
+`<path[:line]>: not read: <reason>` line under its field: flow style, an anchor, an alias, a tag
+or a multi-line scalar in a part they read, an AsyncAPI version other than 2.x and 3.x, a
+manifest that does not parse, a `.csproj` holding a DOCTYPE (which is never parsed). A
+`ProjectReference` that leaves the workspace is `path-outside-workspace`, never opened. A file
+an earlier read of the same run already reported gets no second line. Each field's lines are
+ordered by path, then line, and the scan-surface line counts the files they open.
+
 **The Markdown sources**, a repository's root `AGENTS.md` and `README.md`, are could not measure
 when they hold a code block that never closes, named at the block's opening fence: the block
 would hide a route table below it. In every other source a line of backticks is text.
@@ -70,20 +95,24 @@ folder, and every printed line is ASCII with no control character.
 Exit 0 when every declared source was read: the values left for the team are listed, not
 findings. Exit 2 when a declared source could not be read (the blocks are still written with
 `--write`), the workspace holds no service repository, the tracked location is unusable, or the
-write was refused. Standard library only.
+write was refused. The listed-only sources change neither answer. Standard library only.
 """
 
 from __future__ import annotations
 
+import bisect
 import fnmatch
+import itertools
 import json
 import os
 import re
 import subprocess
-from collections.abc import Iterator, Mapping, Sequence
+import tomllib
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import cast
+from xml.parsers import expat
 
 from lemmi_ai_kit import checks, workspace
 from lemmi_ai_kit.spec_tables import (
@@ -162,6 +191,24 @@ NO_VALUE = "none"
 UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
 
+# The listed-only sources: the contract fields they print under, and how they name a file they
+# cannot read.
+EVENT_CONTRACTS, LIBRARY_CONTRACTS = CONTRACT_FIELDS
+NOT_READ = "not read"
+ASYNCAPI_NAME_RE = re.compile(r"(?:asyncapi|.+\.asyncapi)\.(?:ya?ml|json)")
+JSON_SUFFIX = ".json"
+# A dependency is matched to a declared name only inside its own ecosystem.
+NPM, PYPI, GO_MODULE, NUGET = "npm", "pypi", "go-module", "nuget"
+PYPROJECT = "pyproject.toml"
+GO_MOD = "go.mod"
+CSPROJ_SUFFIX = ".csproj"
+# The `package.json` sections whose keys are dependencies. `DEPENDENCY_KEYS` stays as it is: it
+# decides TypeScript detection, which these three would change.
+LIBRARY_KEYS = ("dependencies", "devDependencies", "peerDependencies")
+PEP_503_SEPARATORS_RE = re.compile(r"[-_.]+")
+PEP_508_NAME_RE = re.compile(r"\s*(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
+DOCTYPE_RE = re.compile(r"<!DOCTYPE", re.IGNORECASE)
+
 TEAM_MAP_BEGIN = (
     "<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every "
     "value the team wrote) -->"
@@ -215,12 +262,54 @@ class Surface:
 
 
 @dataclass(frozen=True)
+class Evidence:
+    """A line printed under one of the contract fields the team fills: what a declared source
+    says of a contract, or that it could not be read. Never a value, never written."""
+
+    contract: str  # the contract field it is printed under
+    path: Path
+    line: int | None
+    what: str
+
+
+@dataclass(frozen=True)
+class Declared:
+    """A package name a repository declares as its own, and where; `line` is None for a
+    `.csproj` named by its file."""
+
+    ecosystem: str
+    name: str
+    path: Path
+    line: int | None
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """A package a manifest depends on, and where. A `ProjectReference` carries the project it
+    points at, a path inside the workspace, in `target`."""
+
+    ecosystem: str
+    name: str
+    path: Path
+    line: int | None
+    target: Path | None = None
+
+
+@dataclass(frozen=True)
 class RepositoryIndex:
     repository: workspace.Repository
     found: tuple[Found, ...]
     listed: tuple[Listed, ...]
     unread: tuple[CouldNotMeasure, ...]  # declared sources that could not be read
     surface: Surface
+    # What the listed-only sources found. They come last, each with a default, so a construction
+    # that names only the five fields above keeps working.
+    events: tuple[Evidence, ...] = ()  # what the AsyncAPI documents say
+    not_read: tuple[
+        Evidence, ...
+    ] = ()  # report-only: what those sources could not read
+    declared: tuple[Declared, ...] = ()
+    dependencies: tuple[Dependency, ...] = ()
 
     def values(self, column: str) -> list[Found]:
         return [value for value in self.found if value.column == column]
@@ -310,6 +399,11 @@ class _Reader:
         self.documents: dict[Path, Document | None] = {}
         self.opened = 0  # files the guard let through and the reader opened
         self.packages: dict[Path, dict[str, object] | None] = {}
+        # The listed-only sources keep their own lists: they never add to `unread`.
+        self.events: list[Evidence] = []
+        self.notes: list[Evidence] = []
+        self.declared: list[Declared] = []
+        self.dependencies: list[Dependency] = []
 
     def index(self) -> RepositoryIndex:
         matched = [path for path in self.files if self._is_source(path)]
@@ -317,6 +411,7 @@ class _Reader:
         self._rules_file()
         self._test_command()
         self._produces(matched)
+        self._listed_only(matched)
         surface = Surface(self.folders, len(matched), self.opened)
         return RepositoryIndex(
             self.repository,
@@ -324,6 +419,10 @@ class _Reader:
             tuple(self.listed),
             tuple(self.unread),
             surface,
+            tuple(self.events),
+            tuple(self.notes),
+            tuple(self.declared),
+            tuple(self.dependencies),
         )
 
     # --- reading ---------------------------------------------------------------------------
@@ -339,7 +438,7 @@ class _Reader:
         locks = {lock for lock, _ in LOCK_FILES}
         if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
             return True
-        return _is_interface_file(name)
+        return _is_interface_file(name) or ASYNCAPI_NAME_RE.fullmatch(name) is not None
 
     def _document(self, path: Path) -> Document | None:
         """The file at `path`, read once through the guard; None, with an unread entry, when
@@ -539,6 +638,108 @@ class _Reader:
             return
         for line, root in _graphql_roots(document):
             self.listed.append(Listed(path, line, f"name {root}, version {NO_VALUE}"))
+
+    # --- the listed-only sources -----------------------------------------------------------
+
+    def _listed_only(self, matched: Sequence[Path]) -> None:
+        """AsyncAPI documents and manifests, after every other read, which keep their own rules
+        and their own `unread` entries. Nothing here adds to `unread`, so no run exits 2 because
+        of these files."""
+        for path in sorted(matched, key=lambda found: self._relative(found).as_posix()):
+            name = path.name
+            if ASYNCAPI_NAME_RE.fullmatch(name):
+                self._asyncapi(path)
+            elif name == PACKAGE_JSON:
+                self._manifest(path, NPM, _npm_manifest)
+            elif name == PYPROJECT:
+                self._manifest(path, PYPI, _pypi_manifest)
+            elif name == GO_MOD:
+                self._manifest(path, GO_MODULE, _go_manifest)
+            elif name.endswith(CSPROJ_SUFFIX):
+                self._manifest(path, NUGET, _dotnet_manifest)
+
+    def _note(self, contract: str, path: Path, line: int | None, what: str) -> None:
+        """A report-only line under `contract`; a reason holding a control character is printed
+        as `unprintable value`."""
+        shown_what = UNPRINTABLE if UNPRINTABLE_RE.search(what) else what
+        self.notes.append(Evidence(contract, path, line, shown_what))
+
+    def _not_read(self, contract: str, problem: CouldNotMeasure) -> None:
+        self._note(contract, problem.path, problem.line, f"{NOT_READ}: {problem.what}")
+
+    def _soft_document(self, path: Path, contract: str) -> Document | None:
+        """`path` read through the guard like `_document`, but report-only. A file an earlier read
+        opened is reused with whatever that read reported, and nothing more; any other is opened
+        here and counted, and what fails is a `not read` line under `contract`, never an `unread`
+        entry. The shared `documents` cache is read here and never written, so a problem an
+        existing read would report is never hidden."""
+        if path in self.documents:
+            return self.documents[path]
+        opened = workspace.guard(self.workspace, path).path
+        if opened is None:
+            self._note(contract, path, None, OUTSIDE)
+            return None
+        self.opened += 1
+        try:
+            return read_document(path, opened, markdown=False)
+        except CouldNotMeasure as problem:
+            self._not_read(contract, problem)
+            return None
+
+    def _asyncapi(self, path: Path) -> None:
+        document = self._soft_document(path, EVENT_CONTRACTS)
+        if document is None:
+            return
+        try:
+            if path.suffix == JSON_SUFFIX:
+                api = _asyncapi_json(document)
+            else:
+                api = _AsyncApiReader(document).read_asyncapi()
+        except CouldNotMeasure as problem:
+            self._not_read(EVENT_CONTRACTS, problem)
+            return
+        self.events += [
+            Evidence(EVENT_CONTRACTS, path, said.line, _said_text(said, api.version))
+            for said in api.said
+        ]
+
+    def _manifest(
+        self, path: Path, ecosystem: str, read: Callable[[Document], _Manifest]
+    ) -> None:
+        """One manifest's own name and its dependencies; one `not read` line under the
+        shared-library contracts when it does not parse. A `package.json` an earlier read already
+        reported under `unread` gets no second line."""
+        if path in self.packages and self.packages[path] is None:
+            return
+        document = self._soft_document(path, LIBRARY_CONTRACTS)
+        if document is None:
+            return
+        try:
+            manifest = read(document)
+        except CouldNotMeasure as problem:
+            self._not_read(LIBRARY_CONTRACTS, problem)
+            return
+        if manifest.declared is not None:
+            name, line = manifest.declared.name, manifest.declared.line
+            self.declared.append(Declared(ecosystem, name, path, line))
+        self.dependencies += [
+            Dependency(ecosystem, item.name, path, item.line)
+            for item in manifest.dependencies
+        ]
+        for reference in manifest.projects:
+            self._project_reference(path, reference)
+
+    def _project_reference(self, csproj: Path, reference: _Mention) -> None:
+        """A `ProjectReference`: a path inside the workspace is kept for the matching; one that
+        leaves it is a report-only line, and its target is never opened."""
+        include = reference.name.replace("\\", "/")
+        if workspace.guard(self.workspace, include, base=csproj.parent).path is None:
+            self._note(LIBRARY_CONTRACTS, csproj, reference.line, OUTSIDE)
+            return
+        target = Path(os.path.normpath(os.path.join(csproj.parent, include)))
+        self.dependencies.append(
+            Dependency(NUGET, include, csproj, reference.line, target)
+        )
 
 
 def index_repository(
@@ -807,6 +1008,28 @@ def _space(text: str, index: int) -> int:
     return index if match is None else match.end()
 
 
+def _json_member_lines(document: Document, keys: Sequence[str]) -> dict[str, int]:
+    """The line of each member of the object `keys` names, in a document that parsed, from one
+    walk of that object however many members it has (`_json_line` walks from the top for every
+    member it is asked about); empty when the object is not there."""
+    text = "\n".join(line.text for line in document.lines)
+    decoder = json.JSONDecoder()
+    start = _space(text, 0)
+    for key in keys:
+        members = _json_members(decoder, text, start)
+        if key not in members:
+            return {}
+        start = members[key][1]
+    # Each line starts one character after the end of the line above it (the join's newline).
+    starts = list(
+        itertools.accumulate((len(line.text) + 1 for line in document.lines), initial=0)
+    )
+    return {
+        key: bisect.bisect_right(starts, offset)
+        for key, (offset, _) in _json_members(decoder, text, start).items()
+    }
+
+
 # --- OpenAPI ---------------------------------------------------------------------------------
 
 
@@ -895,6 +1118,21 @@ class _YamlReader:
     def read(self) -> _Info:
         info: _Info | None = None
         seen: set[str] = set()
+        for line, match, start, end in self._top_level():
+            key = _unquoted(match["key"])
+            if key in TOP_KEYS:
+                if key in seen:
+                    raise self.broken(line, f"a second {key} key")
+                seen.add(key)
+                if key == "info":
+                    info = self._info(line, match["value"], start, end)
+                else:
+                    self._scalar(line, match["value"], start, end)
+        return info or _Info(None, None, None)
+
+    def _top_level(self) -> Iterator[tuple[SourceLine, re.Match[str], int, int]]:
+        """Each top-level key of the document: its line, its match, and the range of lines below
+        it that belong to it (`_body_end`). Could not measure for a line that is no key."""
         index = 0
         started = False
         while index < len(self.lines):
@@ -913,18 +1151,9 @@ class _YamlReader:
             match = YAML_KEY_RE.fullmatch(text)
             if match is None:
                 raise self.broken(line, "the line is not a key of a block mapping")
-            key = _unquoted(match["key"])
             body_end = self._body_end(index + 1)
-            if key in TOP_KEYS:
-                if key in seen:
-                    raise self.broken(line, f"a second {key} key")
-                seen.add(key)
-                if key == "info":
-                    info = self._info(line, match["value"], index + 1, body_end)
-                else:
-                    self._scalar(line, match["value"], index + 1, body_end)
+            yield line, match, index + 1, body_end
             index = body_end
-        return info or _Info(None, None, None)
 
     def _body_end(self, start: int) -> int:
         """The index after the lines that belong to the key above `start`: indented lines,
@@ -1051,6 +1280,707 @@ def _unquoted(key: str) -> str:
     if len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
         return key[1:-1]
     return key.strip()
+
+
+# --- AsyncAPI --------------------------------------------------------------------------------
+
+ASYNCAPI = "asyncapi"
+INFO, OPERATIONS, CHANNELS = "info", "operations", "channels"
+ASYNCAPI_KEYS = (ASYNCAPI, INFO, OPERATIONS, CHANNELS)
+ACTION, CHANNEL, REF = "action", "channel", "$ref"
+# What an operation's `action` says: the application sends, or receives.
+ACTION_VERBS = {"send": "sends", "receive": "receives"}
+# A 2.x channel names `publish` and `subscribe`, from the other side: no direction is stated.
+DIRECTIONS = ("publish", "subscribe")
+ASYNCAPI_2, ASYNCAPI_3 = "2.", "3."
+CHANNEL_REF_RE = re.compile(r"#/channels/(?P<name>[^/]+)")
+NOT_A_MAPPING = (
+    "is not a block mapping: flow style, an anchor, an alias, a tag or a scalar"
+)
+NOT_2_OR_3 = "an AsyncAPI version other than 2.x and 3.x"
+
+
+@dataclass(frozen=True)
+class _Said:
+    """One thing an AsyncAPI document says: the line it says it on, the channel and, for a 3.x
+    operation, its action. A 2.x channel has no action: its document names no direction."""
+
+    line: int | None
+    channel: str
+    action: str | None
+
+
+@dataclass(frozen=True)
+class _AsyncApi:
+    version: str  # as the document writes it
+    said: tuple[_Said, ...]
+
+
+def _said_text(said: _Said, version: str) -> str:
+    """The evidence line for `said`. A name or a version holding a control character is
+    `unprintable value`: it is never printed."""
+    if UNPRINTABLE_RE.search(said.channel) or UNPRINTABLE_RE.search(version):
+        return UNPRINTABLE
+    if said.action is None:
+        return f"channel {said.channel} (AsyncAPI 2.x: direction not stated)"
+    return f"{ACTION_VERBS[said.action]} {said.channel} (AsyncAPI {version})"
+
+
+def _operation_said(path: Path, line: int | None, action: object, ref: object) -> _Said:
+    """A 3.x operation from its `action` and its channel's `$ref`, in whatever form the
+    document wrote them. Could not measure for an action other than send or receive, and for a
+    `$ref` that is not `#/channels/<name>`; the name is as the `$ref` writes it."""
+    if not isinstance(action, str) or action not in ACTION_VERBS:
+        raise CouldNotMeasure(
+            path, line, "an operation whose action is not send or receive"
+        )
+    match = CHANNEL_REF_RE.fullmatch(ref) if isinstance(ref, str) else None
+    if match is None:
+        raise CouldNotMeasure(
+            path, line, "an operation whose channel is no $ref to #/channels/<name>"
+        )
+    return _Said(line, match["name"], action)
+
+
+def _asyncapi_json(document: Document) -> _AsyncApi:
+    """A JSON AsyncAPI document, read with `json` under the shape rules the YAML reader keeps:
+    the version, then `info`, `operations` and `channels` as objects."""
+    data = _json_object(document)
+    version = data.get(ASYNCAPI)
+    at_version = _json_line(document, (ASYNCAPI,))
+    if not isinstance(version, str):
+        raise CouldNotMeasure(
+            document.path, at_version, "no asyncapi version, or it is not a string"
+        )
+    for key in (INFO, OPERATIONS, CHANNELS):
+        if key in data and _json_object_value(data[key]) is None:
+            line = _json_line(document, (key,))
+            raise CouldNotMeasure(document.path, line, f"{key} is not a JSON object")
+    if version.startswith(ASYNCAPI_3):
+        return _AsyncApi(version, _json_operations(document, data))
+    if version.startswith(ASYNCAPI_2):
+        return _AsyncApi(version, _json_channels(document, data))
+    raise CouldNotMeasure(document.path, at_version, NOT_2_OR_3)
+
+
+def _json_operations(
+    document: Document, data: Mapping[str, object]
+) -> tuple[_Said, ...]:
+    operations = _json_object_value(data.get(OPERATIONS)) or {}
+    lines = _json_member_lines(document, (OPERATIONS,))
+    said: list[_Said] = []
+    for name, value in operations.items():
+        operation = _json_object_value(value) or {}
+        channel = _json_object_value(operation.get(CHANNEL)) or {}
+        said.append(
+            _operation_said(
+                document.path,
+                lines.get(name),
+                operation.get(ACTION),
+                channel.get(REF),
+            )
+        )
+    return tuple(said)
+
+
+def _json_channels(document: Document, data: Mapping[str, object]) -> tuple[_Said, ...]:
+    channels = _json_object_value(data.get(CHANNELS)) or {}
+    lines = _json_member_lines(document, (CHANNELS,))
+    said: list[_Said] = []
+    for name, value in channels.items():
+        channel = _json_object_value(value)
+        if channel is None:
+            raise CouldNotMeasure(
+                document.path, lines.get(name), "a channel that is not a JSON object"
+            )
+        if any(direction in channel for direction in DIRECTIONS):
+            said.append(_Said(lines.get(name), name, None))
+    return tuple(said)
+
+
+@dataclass(frozen=True)
+class _Block:
+    """A top-level key of an AsyncAPI document that holds a block mapping, with its lines."""
+
+    line: SourceLine
+    lines: Sequence[SourceLine]
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """One key of a block mapping, with the lines nested under it."""
+
+    line: SourceLine
+    key: str
+    value: str | None
+    body: Sequence[SourceLine]
+
+
+class _AsyncApiReader(_YamlReader):
+    """`_YamlReader` taught one level more. It reads the version and the shape of `info`,
+    `operations` and `channels` (each a block mapping); for 3.x each operation's `action` and
+    its channel's `$ref`; for 2.x the key names under each channel. Every other key, and
+    everything deeper, is skipped unread, whatever style it is written in."""
+
+    def read_asyncapi(self) -> _AsyncApi:
+        blocks: dict[str, _Block] = {}
+        seen: set[str] = set()
+        version: tuple[SourceLine, str] | None = None
+        for line, match, start, end in self._top_level():
+            key = _unquoted(match["key"])
+            if key not in ASYNCAPI_KEYS:
+                continue
+            if key in seen:
+                raise self.broken(line, f"a second {key} key")
+            seen.add(key)
+            if key == ASYNCAPI:
+                version = (line, self._scalar(line, match["value"], start, end))
+            else:
+                content = self._content(start, end)
+                blocks[key] = self._block(line, key, match["value"], content)
+        return self._by_version(version, blocks)
+
+    def _by_version(
+        self, version: tuple[SourceLine, str] | None, blocks: Mapping[str, _Block]
+    ) -> _AsyncApi:
+        if version is None:
+            raise CouldNotMeasure(self.path, None, "no asyncapi version")
+        line, text = version
+        if text.startswith(ASYNCAPI_3):
+            return _AsyncApi(text, self._operations(blocks.get(OPERATIONS)))
+        if text.startswith(ASYNCAPI_2):
+            return _AsyncApi(text, self._channels(blocks.get(CHANNELS)))
+        raise self.broken(line, NOT_2_OR_3)
+
+    def _block(
+        self,
+        line: SourceLine,
+        key: str,
+        value: str | None,
+        content: Sequence[SourceLine],
+    ) -> _Block:
+        if (value and not value.startswith("#")) or not content:
+            raise self.broken(line, f"{key} {NOT_A_MAPPING}")
+        return _Block(line, content)
+
+    def _operations(self, block: _Block | None) -> tuple[_Said, ...]:
+        if block is None:
+            return ()
+        return tuple(self._operation(entry) for entry in self._entries(block.lines))
+
+    def _channels(self, block: _Block | None) -> tuple[_Said, ...]:
+        if block is None:
+            return ()
+        return tuple(
+            _Said(entry.line.number, entry.key, None)
+            for entry in self._entries(block.lines)
+            if any(item.key in DIRECTIONS for item in self._mapping(entry, "a channel"))
+        )
+
+    def _operation(self, entry: _Entry) -> _Said:
+        fields = self._fields(entry, (ACTION, CHANNEL), "an operation")
+        action = self._text(fields[ACTION]) if ACTION in fields else None
+        channel = fields.get(CHANNEL)
+        ref = None if channel is None else self._channel_ref(channel)
+        return _operation_said(self.path, entry.line.number, action, ref)
+
+    def _channel_ref(self, entry: _Entry) -> str | None:
+        ref = self._fields(entry, (REF,), "the channel of an operation").get(REF)
+        return None if ref is None else self._text(ref)
+
+    def _fields(
+        self, entry: _Entry, wanted: Sequence[str], noun: str
+    ) -> dict[str, _Entry]:
+        """The wanted keys of the block mapping under `entry`, each at most once."""
+        found: dict[str, _Entry] = {}
+        for item in self._mapping(entry, noun):
+            if item.key not in wanted:
+                continue
+            if item.key in found:
+                raise self.broken(item.line, f"{item.key} is repeated")
+            found[item.key] = item
+        return found
+
+    def _mapping(self, entry: _Entry, noun: str) -> list[_Entry]:
+        """The keys of the block mapping under `entry`; could not measure when its value is
+        written on the key's own line (flow style, an anchor, a tag, a scalar)."""
+        if entry.value and not entry.value.startswith("#"):
+            raise self.broken(entry.line, f"{noun} {NOT_A_MAPPING}")
+        return self._entries(entry.body)
+
+    def _text(self, entry: _Entry) -> str:
+        """The scalar of a key that holds one line and nothing nested."""
+        if entry.body:
+            raise self.broken(
+                entry.line, f"{entry.key} is a multi-line value or a nested mapping"
+            )
+        return self._scalar(entry.line, entry.value, 0, 0)
+
+    def _entries(self, lines: Sequence[SourceLine]) -> list[_Entry]:
+        """The keys of the block mapping `lines` hold, each with the lines nested under it."""
+        entries: list[_Entry] = []
+        indent: int | None = None
+        position = 0
+        while position < len(lines):
+            item = lines[position]
+            text = item.text
+            if text.lstrip(" ").startswith("\t"):
+                raise self.broken(item, "a tab indents a line")
+            depth = _depth(text)
+            if depth == 0:
+                raise self.broken(item, "a sequence where the reader reads a mapping")
+            indent = depth if indent is None else indent
+            if depth != indent:
+                raise self.broken(item, "the keys of a mapping are not aligned")
+            match = YAML_KEY_RE.fullmatch(text[depth:])
+            if match is None:
+                raise self.broken(item, "a line that is not a key of a block mapping")
+            below = position + 1
+            while below < len(lines) and _nested(lines[below].text, indent):
+                below += 1
+            key = _unquoted(match["key"])
+            entries.append(
+                _Entry(item, key, match["value"], lines[position + 1 : below])
+            )
+            position = below
+        return entries
+
+
+def _nested(text: str, indent: int) -> bool:
+    """Whether a line belongs to the key above it, at `indent`: indented deeper, or a sequence
+    item at the key's own indent (a sequence written without extra indentation)."""
+    depth = _depth(text)
+    if depth > indent:
+        return True
+    rest = text[depth:]
+    return depth == indent and (rest.startswith("- ") or rest.rstrip() == "-")
+
+
+# --- the manifests ---------------------------------------------------------------------------
+
+MODULE, REQUIRE = "module", "require"
+OPEN_BLOCK, CLOSE_BLOCK = "(", ")"
+# A go.mod line's words, as Go's own lexer reads them: a `//` comment, a quoted path
+# (interpreted or raw), a parenthesis, which is a word of its own wherever it stands
+# (`require(` is `require` and `(`), or a bare word, which holds none.
+GO_WORD_RE = re.compile(
+    r'\s*(?:(?P<comment>//.*)|"(?P<quoted>[^"]*)"|`(?P<raw>[^`]*)`|(?P<word>[()]|(?:(?!//)[^\s"`()])+))'
+)
+PROJECT_HEADER_RE = re.compile(r"\s*\[\s*project\s*\]\s*(?:#.*)?")
+TABLE_HEADER_RE = re.compile(r"\s*\[")
+NAME_KEY_RE = re.compile(r"\s*name\s*=")
+DEPENDENCIES_KEY_RE = re.compile(r"\s*dependencies\s*=")
+# The two characters a TOML string is quoted with.
+TOML_QUOTES = ('"', "'")
+PACKAGE_REFERENCE, PROJECT_REFERENCE, PACKAGE_ID = (
+    "PackageReference",
+    "ProjectReference",
+    "PackageId",
+)
+# Where a project's own package name sits: `<Project><PropertyGroup><PackageId>`.
+PACKAGE_ID_PATH = ("Project", "PropertyGroup", PACKAGE_ID)
+
+
+@dataclass(frozen=True)
+class _Mention:
+    """A package name a manifest writes, and the line it writes it on (None when no line is
+    found)."""
+
+    name: str
+    line: int | None
+
+
+@dataclass(frozen=True)
+class _Manifest:
+    """What one manifest declares: its own package name, the packages it depends on and, for a
+    `.csproj`, its `ProjectReference` paths as written."""
+
+    declared: _Mention | None
+    dependencies: tuple[_Mention, ...] = ()
+    projects: tuple[_Mention, ...] = ()
+
+
+def _npm_manifest(document: Document) -> _Manifest:
+    """A `package.json`: its `name`, and the keys of its dependency sections."""
+    package = _json_object(document)
+    dependencies: list[_Mention] = []
+    for key in LIBRARY_KEYS:
+        if key not in package:
+            continue
+        section = _json_object_value(package[key])
+        if section is None:
+            line = _json_line(document, (key,))
+            raise CouldNotMeasure(document.path, line, f"{key} is not a JSON object")
+        lines = _json_member_lines(document, (key,))
+        dependencies += [_Mention(name, lines.get(name)) for name in section]
+    return _Manifest(_npm_name(document, package), tuple(dependencies))
+
+
+def _npm_name(document: Document, package: Mapping[str, object]) -> _Mention | None:
+    name = package.get("name")
+    if name is None:
+        return None
+    line = _json_line(document, ("name",))
+    if not isinstance(name, str):
+        raise CouldNotMeasure(document.path, line, "name is not a string")
+    return _Mention(name, line) if name else None
+
+
+def _quoted_runs(
+    lines: Sequence[SourceLine], quote: str
+) -> dict[str, list[tuple[int, int]]]:
+    """Each text a line holds between two consecutive `quote` characters, with the position of
+    that line in `lines` and the offset of the opening quote in it, in the order of the file."""
+    runs: dict[str, list[tuple[int, int]]] = {}
+    for at, line in enumerate(lines):
+        pieces = line.text.split(quote)
+        offset = len(pieces[0])
+        for piece in pieces[1:-1]:
+            runs.setdefault(piece, []).append((at, offset))
+            offset += len(piece) + 1
+    return runs
+
+
+class _ProjectTable:
+    """The lines of a `pyproject.toml`'s `[project]` table, from its header to the next table's.
+    `tomllib` keeps no positions, so the line of a value it parsed is found here; a value whose
+    line is not found has none."""
+
+    def __init__(self, document: Document) -> None:
+        lines = document.lines
+        header = next(
+            (
+                at
+                for at, line in enumerate(lines)
+                if PROJECT_HEADER_RE.fullmatch(line.text)
+            ),
+            None,
+        )
+        end = len(lines)
+        if header is not None:
+            end = next(
+                (
+                    at
+                    for at in range(header + 1, len(lines))
+                    if TABLE_HEADER_RE.match(lines[at].text)
+                ),
+                len(lines),
+            )
+        self.lines = () if header is None else lines[header + 1 : end]
+        self.cursor = 0  # where the next search for a quoted value starts
+        # The quoted runs of every line, by quote character: made once, so a search is a
+        # lookup however many values are asked for.
+        self.runs = {quote: _quoted_runs(self.lines, quote) for quote in TOML_QUOTES}
+
+    def key(self, pattern: re.Pattern[str]) -> int | None:
+        """The line of the first key `pattern` matches; the next `quoted` search starts there."""
+        at = next(
+            (at for at, line in enumerate(self.lines) if pattern.match(line.text)), None
+        )
+        if at is None:
+            return None
+        self.cursor = at
+        return self.lines[at].number
+
+    def quoted(self, text: str) -> int | None:
+        """The line of the first `text` in quotes from the cursor on."""
+        found = [
+            at for quote in TOML_QUOTES if (at := self._first(quote, text)) is not None
+        ]
+        if not found:
+            return None
+        self.cursor = min(found)
+        return self.lines[self.cursor].number
+
+    def _first(self, quote: str, text: str) -> int | None:
+        """The position in `lines` of the first line from the cursor on that holds `text` between
+        two `quote` characters. A text with no `quote` in it sits between two that are
+        consecutive on their line, which `runs` lists, so its first place at or after the cursor
+        is the answer. A text with one sits between two that are not, which `runs` does not
+        list; `runs` lists where the text up to its first `quote` sits, and each of those places
+        is checked against the whole text."""
+        sought = f"{quote}{text}{quote}"
+        places = self.runs[quote].get(text.partition(quote)[0], [])
+        start = bisect.bisect_left(places, (self.cursor, 0))
+        return next(
+            (
+                at
+                for at, offset in itertools.islice(places, start, None)
+                if self.lines[at].text.startswith(sought, offset)
+            ),
+            None,
+        )
+
+
+def _pypi_manifest(document: Document) -> _Manifest:
+    """A `pyproject.toml`'s PEP 621 `[project]` table: its `name` and the names of its
+    `dependencies`. A requirement is read as far as its PEP 508 name; extras, versions and
+    markers are skipped."""
+    text = "\n".join(line.text for line in document.lines)
+    try:
+        data: object = tomllib.loads(text)
+    except (ValueError, RecursionError):
+        raise CouldNotMeasure(
+            document.path, None, "the file is not valid TOML"
+        ) from None
+    project = _json_object_value((_json_object_value(data) or {}).get("project"))
+    if project is None:
+        return _Manifest(None)
+    table = _ProjectTable(document)
+    name = project.get("name")
+    declared = None
+    if name is not None:
+        line = table.key(NAME_KEY_RE)
+        if not isinstance(name, str):
+            raise CouldNotMeasure(document.path, line, "name is not a string")
+        declared = _Mention(name, line) if name else None
+    return _Manifest(declared, _pypi_dependencies(document, project, table))
+
+
+def _pypi_dependencies(
+    document: Document, project: Mapping[str, object], table: _ProjectTable
+) -> tuple[_Mention, ...]:
+    requirements = project.get("dependencies")
+    if requirements is None:
+        return ()
+    key = table.key(DEPENDENCIES_KEY_RE)
+    listed = (
+        cast("list[object]", requirements) if isinstance(requirements, list) else None
+    )
+    if listed is None or not all(isinstance(item, str) for item in listed):
+        raise CouldNotMeasure(
+            document.path, key, "dependencies is not a list of strings"
+        )
+    mentions: list[_Mention] = []
+    for requirement in cast("list[str]", listed):
+        line = table.quoted(requirement)
+        parsed = PEP_508_NAME_RE.match(requirement)
+        if parsed is None:
+            raise CouldNotMeasure(
+                document.path, line, "a dependency that is not a PEP 508 requirement"
+            )
+        mentions.append(_Mention(parsed["name"], line))
+    return tuple(mentions)
+
+
+@dataclass(frozen=True)
+class _Directive:
+    """A go.mod directive: its verb, its words and its line. A line inside a `verb ( ... )`
+    block is a directive of that verb."""
+
+    verb: str
+    words: tuple[str, ...]
+    line: int
+
+
+def _go_words(text: str) -> list[str] | None:
+    """The words of one go.mod line, a quoted path unquoted and a `//` comment dropped; None
+    when a quote is not closed."""
+    words: list[str] = []
+    position = 0
+    while (match := GO_WORD_RE.match(text, position)) is not None:
+        if match["comment"] is not None:
+            return words
+        words.append(
+            next(
+                match[kind]
+                for kind in ("quoted", "raw", "word")
+                if match[kind] is not None
+            )
+        )
+        position = match.end()
+    return words if not text[position:].strip() else None
+
+
+def _go_directives(document: Document) -> list[_Directive]:
+    directives: list[_Directive] = []
+    block: tuple[str, int] | None = None  # the verb and line of the block that is open
+    for line in document.lines:
+        words = _go_words(line.text)
+        if words is None:
+            raise CouldNotMeasure(
+                document.path, line.number, "a quote that is not closed"
+            )
+        if not words:
+            continue
+        if block is not None:
+            if words == [CLOSE_BLOCK]:
+                block = None
+            else:
+                directives.append(_Directive(block[0], tuple(words), line.number))
+        elif words[1:] == [OPEN_BLOCK]:
+            block = (words[0], line.number)
+        else:
+            directives.append(_Directive(words[0], tuple(words[1:]), line.number))
+    if block is not None:
+        raise CouldNotMeasure(document.path, block[1], "a block that is not closed")
+    return directives
+
+
+def _go_manifest(document: Document) -> _Manifest:
+    """A `go.mod`: its `module` path and the paths of its `require` lines, single-line and block
+    forms; every other directive is skipped."""
+    modules: list[_Mention] = []
+    requires: list[_Mention] = []
+    for directive in _go_directives(document):
+        if directive.verb not in (MODULE, REQUIRE):
+            continue
+        wanted = 1 if directive.verb == MODULE else 2
+        if len(directive.words) != wanted:
+            raise CouldNotMeasure(
+                document.path,
+                directive.line,
+                f"a {directive.verb} line that does not parse",
+            )
+        mention = _Mention(directive.words[0], directive.line)
+        (modules if directive.verb == MODULE else requires).append(mention)
+    if len(modules) > 1:
+        raise CouldNotMeasure(document.path, modules[1].line, "a second module line")
+    return _Manifest(modules[0] if modules else None, tuple(requires))
+
+
+class _ProjectFile:
+    """The elements of a `.csproj` that name a package, read once with expat, the parser
+    ElementTree runs on. Expat gives the line of each start tag, which ElementTree keeps none of;
+    an element is matched by its local name, so an MSBuild namespace or prefix hides nothing."""
+
+    def __init__(self) -> None:
+        self.parser = expat.ParserCreate()
+        self.parser.buffer_text = True
+        self.parser.StartElementHandler = self._start
+        self.parser.EndElementHandler = self._end
+        self.parser.CharacterDataHandler = self._text
+        self.names: list[str] = []  # the open elements, by local name
+        self.package_ids: list[_Mention] = []
+        self.packages: list[_Mention] = []
+        self.projects: list[_Mention] = []
+        # The PackageId element that is open: its line, and the text read since it opened.
+        self.id_line: int | None = None
+        self.id_text: list[str] = []
+
+    def _start(self, name: str, attributes: dict[str, str]) -> None:
+        local = name.rpartition(":")[2]
+        self.names.append(local)
+        line = self.parser.CurrentLineNumber
+        include = attributes.get("Include")
+        if local == PACKAGE_REFERENCE and include:
+            self.packages.append(_Mention(include, line))
+        elif local == PROJECT_REFERENCE and include:
+            self.projects.append(_Mention(include, line))
+        elif tuple(self.names[-3:]) == PACKAGE_ID_PATH:
+            self.id_line, self.id_text = line, []
+
+    def _text(self, data: str) -> None:
+        if self.id_line is not None:
+            self.id_text.append(data)
+
+    def _end(self, name: str) -> None:
+        if self.id_line is not None and tuple(self.names[-3:]) == PACKAGE_ID_PATH:
+            text = "".join(self.id_text).strip()
+            self.package_ids.append(_Mention(text, self.id_line))
+            self.id_line = None
+        self.names.pop()
+
+
+def _dotnet_manifest(document: Document) -> _Manifest:
+    """A `.csproj`: its `PackageId`, else its file name, and its `PackageReference` and
+    `ProjectReference` includes. A file holding a DOCTYPE is never parsed: an entity could
+    expand into anything."""
+    doctype = next(
+        (line.number for line in document.lines if DOCTYPE_RE.search(line.text)), None
+    )
+    if doctype is not None:
+        raise CouldNotMeasure(
+            document.path, doctype, "the file holds a DOCTYPE, which is never parsed"
+        )
+    project = _ProjectFile()
+    try:
+        project.parser.Parse("\n".join(line.text for line in document.lines), True)
+    except expat.ExpatError as error:
+        raise CouldNotMeasure(
+            document.path, error.lineno, "the file is not well-formed XML"
+        ) from None
+    named = [item for item in project.package_ids if item.name]
+    if len(named) > 1:
+        raise CouldNotMeasure(
+            document.path, named[1].line, "a second PackageId element"
+        )
+    stem = document.path.name.removesuffix(CSPROJ_SUFFIX)
+    declared = named[0] if named else (_Mention(stem, None) if stem else None)
+    return _Manifest(declared, tuple(project.packages), tuple(project.projects))
+
+
+# --- the sibling dependencies ----------------------------------------------------------------
+
+
+def _package_key(ecosystem: str, name: str) -> str:
+    """The form a name is compared in: PEP 503's for a Python package, as written for the rest."""
+    return PEP_503_SEPARATORS_RE.sub("-", name).lower() if ecosystem == PYPI else name
+
+
+def _path_key(path: Path) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+@dataclass
+class _Declarations:
+    """The package names the workspace's repositories declare, as `(repository, declaration)`,
+    by ecosystem and name, and each `.csproj` by its path: where a dependency finds the
+    repository it depends on."""
+
+    by_name: dict[tuple[str, str], list[tuple[str, Declared]]] = field(
+        default_factory=dict[tuple[str, str], list[tuple[str, Declared]]]
+    )
+    by_project: dict[str, list[tuple[str, Declared]]] = field(
+        default_factory=dict[str, list[tuple[str, Declared]]]
+    )
+
+    def add(self, repository: str, declared: Declared) -> None:
+        owner = (repository, declared)
+        key = (declared.ecosystem, _package_key(declared.ecosystem, declared.name))
+        self.by_name.setdefault(key, []).append(owner)
+        if declared.ecosystem == NUGET:
+            self.by_project.setdefault(_path_key(declared.path), []).append(owner)
+
+    def of(self, dependency: Dependency) -> list[tuple[str, Declared]]:
+        if dependency.target is not None:
+            return self.by_project.get(_path_key(dependency.target), [])
+        name = _package_key(dependency.ecosystem, dependency.name)
+        return self.by_name.get((dependency.ecosystem, name), [])
+
+
+def _siblings(
+    indexes: Sequence[RepositoryIndex], root: Path
+) -> dict[str, list[Evidence]]:
+    """Each repository's dependencies that ANOTHER repository of the workspace declares, as the
+    lines printed under its shared-library contracts, by repository name."""
+    declarations = _Declarations()
+    for index in indexes:
+        for declared in index.declared:
+            declarations.add(index.repository.name, declared)
+    found: dict[str, list[Evidence]] = {}
+    for index in indexes:
+        service = index.repository.name
+        for dependency in index.dependencies:
+            found.setdefault(service, []).extend(
+                _depends_on(dependency, owner, declared, root)
+                for owner, declared in declarations.of(dependency)
+                if owner != service
+            )
+    return found
+
+
+def _depends_on(
+    dependency: Dependency, owner: str, declared: Declared, root: Path
+) -> Evidence:
+    """The line for one dependency on a package `owner` declares. A `ProjectReference` is named
+    by the project's declared name, a package by the name its dependent wrote."""
+    name = declared.name if dependency.target is not None else dependency.name
+    where = _where(declared.path, declared.line, root)
+    what = f"depends on {name} (declared by {owner} at {where})"
+    if UNPRINTABLE_RE.search(name):
+        what = UNPRINTABLE
+    return Evidence(LIBRARY_CONTRACTS, dependency.path, dependency.line, what)
 
 
 # --- the merge -------------------------------------------------------------------------------
@@ -1560,14 +2490,39 @@ def _listings(
         for service in merged.without_folder
     ]
     services = {index.repository.name for index in indexes}
+    evidence = _evidence(indexes, root)
     for row in merged.rows:
         if row.service not in services:
             continue
         owner = row.cells[OWNER] or EMPTY
-        lines += [
-            f"{row.service}: fill {name} (owner {owner})" for name in to_fill(row)
-        ]
+        for name in to_fill(row):
+            lines.append(f"{row.service}: fill {name} (owner {owner})")
+            lines += evidence.get((row.service, name), [])
     return lines
+
+
+def _evidence(
+    indexes: Sequence[RepositoryIndex], root: Path
+) -> dict[tuple[str, str], list[str]]:
+    """The evidence lines printed under each service's contract fields, by service and field:
+    two spaces in, ordered by path, then line."""
+    siblings = _siblings(indexes, root)
+    grouped: dict[tuple[str, str], list[Evidence]] = {}
+    for index in indexes:
+        service = index.repository.name
+        for item in (*index.events, *index.not_read, *siblings.get(service, ())):
+            grouped.setdefault((service, item.contract), []).append(item)
+    return {
+        key: [
+            f"  {_where(item.path, item.line, root)}: {item.what}"
+            for item in sorted(items, key=lambda item: _evidence_order(item, root))
+        ]
+        for key, items in grouped.items()
+    }
+
+
+def _evidence_order(item: Evidence, root: Path) -> tuple[str, int]:
+    return (shown(item.path, root), -1 if item.line is None else item.line)
 
 
 def _warnings(prepared: _Prepared) -> list[str]:

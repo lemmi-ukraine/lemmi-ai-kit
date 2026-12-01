@@ -6,6 +6,9 @@
     "build": "tsc",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@example/orders-client": "1.0.0"
+  },
   "devDependencies": {
     "typescript": "5.4.5",
     "vitest": "1.6.0"
