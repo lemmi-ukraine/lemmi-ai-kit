@@ -68,6 +68,9 @@ PRE-PLANNING                PLANNING                    IMPLEMENTATION          
    │                           │                            │                          │
    └─→ tasks/FEATURE-*         ├─→ test-planner             │                          ├─→ task-learnings
                                │   (task)                   │                          │   (task)
+/lemmi-ai-kit-core:requirements-review                      │                          │
+(task)                         │                            │                          │
+   └─→ .specs/{name}/reviews/  │                            │                          │
                                │                            │                          │
                                ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
                                │   (review)                                               (task)
@@ -112,6 +115,12 @@ Uses: product-brief (task)
 - For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-core:product-brief` first.
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
 - Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
+
+### Requirements review (pre-planning)
+Uses: requirements-review (task)
+- For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
+- It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
+- test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
@@ -163,7 +172,8 @@ Uses: orchestrate (workflow), agent-delegate (task)
   parent's model, and size a wave in tokens rather than agents before you start it; see
   `references/limit-recovery.md` in the `orchestrate` skill.
 - Keep single-agent when judgment is the work or the subtasks can't be crisply named.
-- With Core alone, work in one agent. If the user requests an Orchestration workflow,
+- With Core alone, work in one agent; a single sub-agent that a Core skill names, such as the
+  scenario probe, is not an Orchestration workflow. If the user requests an Orchestration workflow,
   report `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
 
 ### Parallel research source planning

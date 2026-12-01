@@ -335,6 +335,12 @@ direction = "upstream-origin"
 note = "Renamed on extraction to drop the org prefix. The upstream directory keeps the old name. Local override, 2026-11-03: the Linting Scope section points at the project's lint command (its AGENTS.md Commands section) in place of one repository's gate and violation counts. Re-apply on the next sync. Local override, 2026-11-04: references/coding-patterns.md gains two subsections under its timeouts section (a deadline on an event or future uses asyncio.timeout on 3.11, and tasks awaited with asyncio.wait outlive a cancelled caller) and SKILL.md's Constants section gains a bullet on grepping a name before adding a module-level constant; references/coding-patterns.md's Narrowing section gains a paragraph and a three-line example on a declared Optional that keeps its declared type when assigned an `Any` value; the deadline-on-an-event section says the cancel is lost when the event is set just before it (what reproduced), not 'around' it. Re-apply on the next sync."
 
 [[skills]]
+name = "requirements-review"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-01 through the skill-creation workflow, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
 name = "research-source-claim"
 upstream = "research-source-claim"
 direction = "upstream-origin"

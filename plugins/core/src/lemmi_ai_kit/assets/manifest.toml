@@ -57,6 +57,12 @@ invocation = "user"
 summary = "Shape a product idea into a team-readable task brief with assumption challenges and UX content"
 
 [[skills]]
+name = "requirements-review"
+profile = "core"
+invocation = "user"
+summary = "Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts"
+
+[[skills]]
 name = "plan-critic"
 profile = "core"
 invocation = "internal"

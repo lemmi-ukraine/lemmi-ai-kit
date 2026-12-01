@@ -9,7 +9,8 @@ description: >
   size gets the lightest of four artifacts its risk and time budget allow (a fix
   verification, a checklist, a checklist with a technique table, or full written cases).
   Use when the user says "test plan", "test cases", "QA step", "verification plan", or
-  "what should we test". Not for running tests, or for checking a code change yourself.
+  "what should we test". Not for running tests, for checking a code change yourself, or for
+  reviewing the requirements themselves before design (requirements-review).
 argument-hint: "[task-name or ticket]"
 when_to_use: >
   "write a test plan", "create test cases", "add a QA step", "verification plan",
@@ -146,11 +147,11 @@ in the pipeline cross-checking the two. Cite the id; add only what the requireme
 already carry.
 
 **Read an open requirements review first.** When the requirements were reviewed and the review's
-findings are still open (a saved plan-critic report, a review in the spec folder's `reviews/`, or
-findings the tester relays), each open finding is a known requirements gap: list it under Open
-Gaps (Questions in `checklist.md`), and mark every case that depends on it `[UNGROUNDED]` until its
-owner answers. A case
-designed over a reported defect is wrong on arrival.
+findings are still open (a saved plan-critic report, a review in the spec folder's `reviews/` such
+as a `requirements-review-<date>.md` report, whose findings are open while undecided or approved
+with no Answer, or findings the tester relays), each open finding is a known requirements gap:
+list it under Open Gaps (Questions in `checklist.md`), and mark every case that depends on it
+`[UNGROUNDED]` until its owner answers. A case designed over a reported defect is wrong on arrival.
 
 ## Step 2 — Expand conditions into cases, with a named technique
 
