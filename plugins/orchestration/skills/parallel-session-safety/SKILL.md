@@ -54,6 +54,7 @@ inside one set invalidated **15 fixtures** owned by another. The sets were synta
 is in what counts as *valid*, not in what counts as *written*. When a session's deliverable is a
 **rule, schema, validator or format** rather than content, enumerate who consumes it and warn them
 explicitly — a partition cannot do it for you.
+**Separate repositories are the same case.** Their bytes are disjoint and their meaning is coupled through the contracts between them: a contract one repository produces and another consumes is the rule whose consumers you enumerate and warn.
 
 ## 2. A spec-recorded ownership split is not a runtime lock
 
@@ -72,8 +73,7 @@ was recorded.
 2. Fresh-read every shared file immediately before editing.
 3. On a real ownership collision, **STOP and surface options** — do not silently absorb or
    revert the other session's work. Refactor-preserving-semantics beats both.
-4. Budget for a reconcile step (their-work → agreed-architecture) instead of assuming
-   disjointness held.
+4. Budget for a reconcile step (their-work → agreed-architecture) instead of assuming disjointness held.
 
 **A start-of-session ownership snapshot is a ONE-SHOT test that can only detect peers who started
 EARLIER.** The usual check — *"a file dirty now, minus what was dirty when I began, minus what I

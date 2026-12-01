@@ -323,8 +323,7 @@ choosing a worker.**
 > `derived N / dispatched M`. Before dispatching, read those two fields and dispatch what the plan
 > says; if you are about to deviate, change the plan first so the deviation is recorded rather
 > than re-derived. `grep -c 'pasted' .specs/<init>/execution-plan.md` is the whole check, and it
-> is what turns "43% of sessions were hand-pasted" from a 129-session transcript sweep into one
-> command.
+> is what turns "43% of sessions were hand-pasted" from a 129-session transcript sweep into one command.
 >
 > **Transition rule, because the column is new.** For a plan authored from 2026-08-20 onward, a
 > missing `Dispatch` column means the plan is not yet executable — send it back to
@@ -353,6 +352,7 @@ Measured: one orchestrator planned *"Window 1 … Window 2 — start immediately
 had to ask **twice** ("Can we run them in parallel", "can i tun them simultaniously?"), and the
 serialization rationale was then **proven false by the worker**. Re-derive the cap per wave; do not
 inherit a previous wave's serialization.
+A changed cross-repository contract is a named contended input too: the streams of a multi-service plan, their order and the checks before each wave are in [references/multi-service-streams.md](references/multi-service-streams.md).
 
 - Native subagents: send independent `Agent` calls in a single message so they run concurrently.
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
