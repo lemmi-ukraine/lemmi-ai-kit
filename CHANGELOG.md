@@ -34,6 +34,60 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-11-30
 
+### RULE-ADDED: Never ask for a credential in the conversation, write one into a file, or pass one on a command line
+
+- **What:** The consumer `AGENTS.md` template, and this repository's own, gain one universal rule:
+  the person enters a credential at a prompt that does not echo it, or in a credential store, and a
+  script reads it from there without printing it. A placeholder in an example file is not a
+  credential. A credential pasted anyway is to be rotated.
+- **Why:** A secret typed into the conversation stays in its history; one on a command line stays in
+  the shell's history and can be read by other users of the machine while the command runs; a file
+  can be committed or synced.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`.
+- **Affected workflows:** every session in a project set up from the template. A project set up
+  before this receives the rule only when someone copies it in, because kit releases do not rewrite
+  a seeded `AGENTS.md` outside its marked blocks.
+
+### SKILL-MODIFIED: plan-critic asks more of a spec and reports its newest checks instead of fixing them, and requirements get a wider sweep and a scenario probe
+
+- **What:**
+  - `plan-critic` asks more of a design or plan: which screens and roles show the changed data and
+    what happens to existing data and to records part-way through a process (test-planner's
+    affected-area questions), and, for a change to a schema, an API contract or a message format or
+    one scored High impact, whether a rollback rehearsal and a production check, with its signal and
+    time window, are planned. For a test plan it checks that each expected result names where it is
+    observed and its value (or, for a value fixed only at run time, the property, range or schema
+    that decides), that a full written case leads with what the user sees, that each case traces to
+    a condition, a risk or a root cause, that no two cases contradict each other, that a touched step
+    of your critical journeys has what test-planner says it owes, and that the volume fits a stated
+    time budget with every cut written down. The Requirements table gains a create, read, update,
+    delete and list sweep, a currency row and an ambiguity row. It reviews test-planner's new
+    `checklist.md` at that artifact's own level, and links test-planner's list of ways a case can
+    pass without proving anything instead of keeping a copy, which had drifted.
+  - Each of these new checks is Minor and report-only while it is on trial: plan-critic lists its
+    findings with the words they are about and never edits them into your document, raises them as
+    a Question, or lets them change its verdict. The kit's maintainers end the trial after five real
+    reviews or on 2027-02-28, and promote, narrow or retire each check by how often it found a real
+    gap.
+  - spec-driven-dev's requirements guide adds a sweep of further branches after the adversarial five
+    (duplicates and replays, dependencies that are not AI models, forbidden states and timers, what
+    each consumer observes), a boundary rule that states each limit and the outcome at it and just
+    past it, a rule against words two readers read differently, and a Sources section in which an
+    agreement made in a call is a cited source. A new optional scenario probe tests the requirements
+    before plan-critic's first run by trying to write a few acceptance scenarios from them alone, and
+    records each place it would have to guess.
+- **Why:** A real review of a consumer project's Medium spec judged 4 of the 8 findings from the new
+  checks real gaps, 3 of them reachable through no existing check; the causes of three of the other
+  four were narrowed before release. As plain Minor findings, all 8 would have been edited into the
+  spec without being shown, which is why the new checks report instead. The probe's run on the same
+  spec found 15 gaps, and the 3 checked against the spec were real.
+- **Files:** `plugins/core/skills/plan-critic/` (SKILL.md and three references),
+  `plugins/core/skills/spec-driven-dev/references/` (`requirements-guide.md`, `spec-folder.md`, and
+  `scenario-probe.md`, new), `plugins/core/skills/test-planner/references/written-cases.md`.
+- **Affected workflows:** the spec-driven pipeline at every plan-critic review and at the
+  requirements gate, and test-planner's ticket entry, whose checklist plan-critic now reviews. It
+  arrives with the plugin update.
+
 ### SKILL-MODIFIED: test-planner designs verification for a single ticket, and a project can keep its critical journeys and review rules
 
 - **What:**

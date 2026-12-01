@@ -17,6 +17,14 @@
 
 ## 2026-11-30
 
+### [SKILL-MODIFIED] Half of plan-critic's report-only findings are real gaps once the three noisy criteria are narrowed
+- **Category:** Quality
+- **Hypothesis:** By narrowing the three criteria that produced noise on the first real run (critical journeys asked only where the register has rows, a cut accepted wherever a reader of the plan finds it, ambiguity checked outside the NFR targets) and keeping every new criterion report-only, we expect at least half of the report-only findings in the next five real plan-critic reviews to be judged real gaps, against 4 of 8 at `13745a3`, because those three criteria produced three of that run's four noise findings.
+- **Signal:** The "Report-only" lists of the next five real plan-critic reviews in which a report-only criterion could fire (saved in `reviews/` of a consumer project's spec folder, or under `.specs/qa-skills-extension/runs/`), each finding judged a real gap or noise by the spec's owner or by a session that checks it against the document, with each review's counts added here as a dated validation note: confirm when at least half are real gaps; refute when fewer than a third are. Window: the five reviews or 2027-02-28, whichever comes first, the same as the trial's exit in plan-critic's `finding-format.md`. Baseline: 4 of 8 at `13745a3`, judged by the reviewing model itself.
+- **Risk:** A review that lists its findings in one line after the document, or a spec folder deleted at its close, leaves nothing to count, and the counts reach this ledger only when a session elects to write them; a model judging its own findings tends to call them real; noise on a plan the user approved unchanged is the sharper measure and is not tracked; the narrowing could hide real gaps the three criteria would have found, which no count here shows.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Widen plan-critic and the requirements guide, add a scenario probe, and report the new checks while they are on trial
+
 ### [SKILL-MODIFIED] Two independent ticket-entry runs on one ticket agree on its band and level
 - **Category:** Consistency
 - **Hypothesis:** By anchoring Likelihood and Impact and deriving the artifact level from a change-type by band matrix, we expect two independent ticket-entry runs of test-planner on the same frozen ticket and the same intake answers to agree on the band and the level, because the anchors and the matrix leave the judgment to two named calls (whether a fix also takes its layer's type, and which Likelihood anchor matches) instead of to the whole level.
