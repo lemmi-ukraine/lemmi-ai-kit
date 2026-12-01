@@ -17,6 +17,22 @@
 
 ## 2026-12-01
 
+### [INFRA-MODIFIED] A team's first workspace-mode run over AsyncAPI documents or sibling packages fills a contract from the evidence lines
+- **Category:** Quality
+- **Hypothesis:** By listing AsyncAPI operations and sibling-package dependencies as evidence under each service's event and shared-library contracts, we expect the first consumer team that runs workspace mode on a workspace holding either to fill at least one such contract cell from those lines, where before it started from memory.
+- **Signal:** That team's report-back after its first workspace-mode run (the kit report `session-retrospective` writes), counting the event and shared-library contract cells it filled that cite an evidence line: confirm at one or more, refute at zero when evidence lines were printed.
+- **Risk:** No adopter's workspace has been indexed yet, so the window may stay empty (DORMANT); a workspace that declares neither source gives no signal; a team may fill a cell from memory and credit the line.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — service-index lists AsyncAPI operations and sibling-package dependencies as evidence, never written
+
+### [SKILL-MODIFIED] A project set up after another tool wrote its instruction files ends with the kit's rules loaded and no --reseed
+- **Category:** Quality
+- **Hypothesis:** By listing a kept `AGENTS.md` without the kit's sections and a `CLAUDE.md` that does not import it in a block of their own, and by offering the append and the import in kit-setup, we expect every adopter report-back that mentions another tool writing instruction files to show the kit's rules in `AGENTS.md` and a `CLAUDE.md` that imports it after kit-setup, with no `--reseed` run.
+- **Signal:** Adopter report-backs that mention such a tool: confirm when the first three show the rules present and no `--reseed`; refute when one shows the kit's rules missing after kit-setup, or a `--reseed` that overwrote the other tool's file.
+- **Risk:** No adopter on record runs such a tool (the case is a recorded risk, not a measured failure), so the window may stay empty (DORMANT); a report-back may not say which tool wrote a file.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — kit-setup offers what a kept AGENTS.md or CLAUDE.md lacks, after the scaffold names it
+
 ### [SKILL-ADDED] Most findings of requirements-review are kept by the person, and no criterion is mostly declined
 - **Category:** Quality
 - **Hypothesis:** By applying named criteria each through a procedure, setting severity by the consequence for the next activity and making the person decide every finding, we expect the person to approve at least two thirds of the findings in the next five real requirements reviews, with no criterion declined more often than approved across them, against 32 approved of 36 decided (declined: testability 2, consistency 1, completeness 1) in the skill's one real run on 2026-12-01, because the criteria and their procedures are the ones the research found people act on and a decline costs one word.
