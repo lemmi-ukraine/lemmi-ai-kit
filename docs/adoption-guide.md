@@ -463,7 +463,7 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 11  seeded: 6  overwritten: 0  unchanged: 0
+[dry-run] written: 12  seeded: 6  overwritten: 0  unchanged: 0
 
 [dry-run] kept 1 instruction file(s) that lack the kit's sections or import, or could not be read; --reseed would overwrite them, so follow kit-setup's "Instruction files without the kit's sections" instead:
   - AGENTS.md: holds none of the kit's sections (no "### Project rules" heading, no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)
