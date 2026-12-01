@@ -910,6 +910,7 @@ def test_a_brief_outside_the_workspace_is_could_not_measure_and_never_read(
         (S3_CONTRACTS, ["- Contracts: consumes C1@v2 (changed)"], 0),
         (S3_TESTS, ["- Contract tests: orders/tests/contracts/c1/"], 0),
         (S3_TESTS, ["- Contract tests: C1: none"], 0),
+        (S3_TESTS, ["- Contract tests: C1: none:"], 0),
         (
             S3_SCOPE,
             ["- Write scope: billing/src/invoices/, , billing/.scratch/S3/ (scratch)"],
@@ -921,6 +922,7 @@ def test_a_brief_outside_the_workspace_is_could_not_measure_and_never_read(
         "contracts grammar",
         "contract test entry",
         "untested entry with no reason",
+        "untested entry with an empty reason",
         "empty scope value",
         "second Files",
     ],

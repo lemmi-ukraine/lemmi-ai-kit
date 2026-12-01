@@ -103,7 +103,7 @@ CONTRACT_TEST_RE = re.compile(
 # The entry of a changed contract no test is possible for, as the spec's contract table writes it:
 # `<contract id>: none: <reason>`. It covers the contract and cites no path.
 NO_TEST_RE = re.compile(
-    r"(?P<id>[A-Za-z][A-Za-z0-9-]*):\s*none(?::\s*(?P<reason>\S.*))?"
+    r"(?P<id>[A-Za-z][A-Za-z0-9-]*):\s*none(?:\s*:\s*(?P<reason>.*))?"
 )
 PUBLISHED_RE = re.compile(r"\(published by\s+[^()]+\)")
 # `<repository>@<7 to 40 hex digits>`, read from the value's first word: the rest is a free note.
@@ -386,7 +386,10 @@ def _entries(path: Path, bullet: BriefField) -> tuple[_Entry, ...]:
     for value in split_values(bullet.value, EMPTY):
         untested = NO_TEST_RE.fullmatch(value)
         match = CONTRACT_TEST_RE.fullmatch(value) if untested is None else None
-        if match is None and (untested is None or untested["reason"] is None):
+        # A `none` with no reason, or an empty one, is no entry the brief can be held to.
+        if match is None and (
+            untested is None or not (untested["reason"] or "").strip()
+        ):
             raise _unreadable(
                 path,
                 bullet,
