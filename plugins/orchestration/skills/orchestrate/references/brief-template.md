@@ -55,7 +55,7 @@ reads no file of the parent folder.
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
-- Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test>
+- Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
 - Write scope: <path>, <path>, <path> (scratch) <every path starts with the repository folder; one is the scratch folder>
 - Predecessor streams: <stream ids, or `none`>
 - Predecessor pull requests: <repository#number (what it adds), or `none`>

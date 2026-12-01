@@ -19,7 +19,8 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from test_spec_check import (
     git_init,
     imported_names,
     non_standard_imports,
+    refuse_stat,
 )
 
 from lemmi_ai_kit import service_index, spec_tables, workspace
@@ -1974,3 +1976,166 @@ def test_a_tracked_location_holding_a_language_source_is_warned_about(
     run = si(capsys, ws, "--tracked-location", str(specs))
     assert run.code == 0, run.out
     assert not any(line.startswith("warning:") for line in run.lines), run.out
+
+
+# --- the cold read's fixes ------------------------------------------------------------------
+
+
+def rewrite_team_table(path: Path, change: Callable[[list[str]], list[str]]) -> None:
+    """Apply `change` to the cells of every line of the written team-map table (header,
+    delimiter and rows), the way a team edits its table by hand."""
+    lines = written(path).splitlines()
+    begin = next(at for at, line in enumerate(lines) if line.startswith(TEAM_MAP_BEGIN))
+    end = lines.index(TEAM_MAP_END)
+    header = next(at for at in range(begin, end) if lines[at].startswith("| Service |"))
+    for at in range(header, end):
+        cells = [cell.strip() for cell in lines[at].strip().strip("|").split("|")]
+        lines[at] = "| " + " | ".join(change(cells)) + " |"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def table_header(path: Path) -> str:
+    return next(
+        line for line in written(path).splitlines() if line.startswith("| Service |")
+    )
+
+
+def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-1: a team that swaps two columns, then adds one, keeps its header
+    on each `--write`: every value stays under its own column, a row the indexer fills keeps the
+    team's added cell, and the map stays readable. The first write's kit header is the control:
+    a map with no team edit is written in the kit's seven columns."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    agents = ws / "AGENTS.md"
+    first = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert first.code == 0, first.out
+    assert table_header(agents) == HEADER_ROW
+    language = rows_of(written(agents))["billing"].language
+    assert language not in ("", "-"), (
+        "the fixture's billing row has no language to compare"
+    )
+    assert spec_tables.TEAM_MAP_COLUMNS[1:3] == ("Owner", "Language")
+
+    def reorder(cells: list[str]) -> list[str]:
+        cells[1], cells[2] = cells[2], cells[1]
+        if cells[0] == "billing":
+            cells[2] = "team-billing"  # the Owner column, now third
+        return cells
+
+    rewrite_team_table(agents, reorder)
+    swapped = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert swapped.code == 0, swapped.out
+    reordered_header = "| Service | Language | Owner | Rules file | Test command | Produces | Consumes |"
+    assert table_header(agents) == reordered_header
+    billing = rows_of(written(agents))["billing"]
+    assert (billing.owner, billing.language) == ("team-billing", language)
+
+    def widen(cells: list[str]) -> list[str]:
+        if cells[0] == "Service":
+            return [*cells, "Notes"]
+        if all(cell and set(cell) <= set("-:") for cell in cells):
+            return [*cells, "---"]
+        if cells[0] == "billing":
+            cells[1] = (
+                "-"  # the Language column: the indexer fills it, so the row is rewritten
+            )
+            return [*cells, "note for billing"]
+        return [*cells, ""]
+
+    rewrite_team_table(agents, widen)
+    widened = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert widened.code == 0, widened.out
+    assert table_header(agents) == reordered_header.removesuffix(" |") + " | Notes |"
+    rows = rows_of(written(agents))
+    billing = rows["billing"]
+    assert (billing.owner, billing.language) == ("team-billing", language)
+    assert dict(billing.cells)["Notes"] == "note for billing"
+    assert all(
+        dict(row.cells)["Notes"] == ""
+        for name, row in rows.items()
+        if name != "billing"
+    )
+
+
+def test_a_workspace_folder_the_system_refuses_to_stat_stops_the_index_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#CC-5: a stat of the `--workspace` folder the system refuses stops
+    the run naming the argument, as spec-check names it, never an error line holding the
+    machine's path. The same run without the refusal reads the workspace (the control)."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    clean = si(capsys, ws, "--tracked-location", str(ws))
+    assert clean.code == 0, clean.out
+    refuse_stat(monkeypatch, ws)
+    code = main(
+        ["service-index", "--workspace", str(ws), "--tracked-location", str(ws)]
+    )
+    captured = capsys.readouterr()
+    printed = captured.out + captured.err
+    assert code == 2, printed
+    reason = "the folder could not be read (PermissionError)"
+    assert f"the --workspace folder {ws.name}: {reason}" in printed, printed
+    assert "Errno" not in printed and str(tmp_path) not in printed
+
+
+def test_a_child_link_out_of_the_workspace_stops_the_index_and_one_inside_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-3: a child link to a folder inside the workspace is not entered,
+    since the index reaches its target on its own, and the output names it; one that leads out
+    of the workspace may hold a service nothing else reaches, so the run stops, naming it. The
+    run with no link names none (the control)."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    before = si(capsys, ws, "--tracked-location", str(ws))
+    assert before.code == 0, before.out
+    assert not any(line.startswith("child links not entered") for line in before.lines)
+    _link_to(ws / "billing-alias", ws / "billing")
+    inside = si(capsys, ws, "--tracked-location", str(ws))
+    assert inside.code == 0, inside.out
+    at = inside.lines.index("child links not entered: 1")
+    assert inside.lines[at + 1] == "billing-alias", inside.out
+    outside = tmp_path / "ledger"
+    outside.mkdir()
+    git_init(outside)
+    _link_to(ws / "ledger", outside)
+    stopped = si(capsys, ws, "--tracked-location", str(ws))
+    assert stopped.code == 2, stopped.out
+    assert any(
+        "ledger: could not measure: a link that leads out of the workspace" in line
+        for line in stopped.lines
+    ), stopped.out
+
+
+ADVERSARIAL_LINES = (
+    ("HEADING_RE", "# Notes" + " " * 100_000 + "x"),
+    ("LABEL_RE", " " * 100_000 + "x"),
+    ("YAML_KEY_RE", "a" + " " * 100_000 + "x"),
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"), ADVERSARIAL_LINES, ids=[name for name, _ in ADVERSARIAL_LINES]
+)
+def test_a_long_run_of_spaces_is_read_in_linear_time(name: str, text: str) -> None:
+    """multi-service-specs#CC-4: a line of 100,000 spaces is matched in well under a second
+    (each pattern rescanned the run from every position, about 30 s on one README line); what
+    the groups hold on an ordinary line is unchanged (the control)."""
+    pattern = {
+        "HEADING_RE": spec_tables.HEADING_RE,
+        "LABEL_RE": service_index.LABEL_RE,
+        "YAML_KEY_RE": service_index.YAML_KEY_RE,
+    }[name]
+    start = time.perf_counter()
+    pattern.fullmatch(text)
+    assert time.perf_counter() - start < 1.0, name
+    heading = spec_tables.HEADING_RE.fullmatch("## Notes  and more   ")
+    assert heading is not None and heading.groups() == ("##", "Notes  and more")
+    label = service_index.LABEL_RE.fullmatch("- Test command: `uv run pytest`  ")
+    assert label is not None and label["command"] == "`uv run pytest`"
+    key = service_index.YAML_KEY_RE.fullmatch("title:   Orders API  ")
+    assert key is not None and (key["key"], key["value"]) == ("title", "Orders API")

@@ -33,6 +33,7 @@ from test_spec_check import (
     kind_census,
     line_of,
     plant_line,
+    refuse_stat,
     spec_of,
     to_specs_layout,
 )
@@ -904,6 +905,7 @@ def test_a_brief_outside_the_workspace_is_could_not_measure_and_never_read(
     [
         (S3_CONTRACTS, ["- Contracts: consumes C1@v2 (changed)"], 0),
         (S3_TESTS, ["- Contract tests: orders/tests/contracts/c1/"], 0),
+        (S3_TESTS, ["- Contract tests: C1: none"], 0),
         (
             S3_SCOPE,
             ["- Write scope: billing/src/invoices/, , billing/.scratch/S3/ (scratch)"],
@@ -914,6 +916,7 @@ def test_a_brief_outside_the_workspace_is_could_not_measure_and_never_read(
     ids=[
         "contracts grammar",
         "contract test entry",
+        "untested entry with no reason",
         "empty scope value",
         "second Files",
     ],
@@ -1214,3 +1217,68 @@ def test_every_kind_brief_check_declares_has_a_planted_case() -> None:
         ["planted-kind"],
         [],
     )
+
+
+# --- the cold read's fixes -------------------------------------------------------------------
+
+NO_TEST_ENTRY = (
+    "- Contract tests: C1: none: the consumer runs only against live traffic"
+)
+
+
+def test_a_changed_contract_no_test_is_possible_for_takes_a_none_entry_with_its_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-2: the spec's contract table writes `none: <reason>` when no test
+    is possible, so the brief's entry `<id>: none: <reason>` covers the changed contract and
+    cites no path. No entry at all stays `no-contract-test` (multi-service-specs#TC-341, the
+    control), and a `none` with no reason is could not measure (the unreadable-bullet case)."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    plant_line(brief, S3_TESTS, [NO_TEST_ENTRY])
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+
+
+def test_a_backticked_none_is_the_empty_token_on_either_predecessor_bullet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-6: the template writes the empty token `none` in backticks, so a
+    brief may keep them. Pull requests `none` in backticks beside a predecessor stream is the
+    finding a plain `none` gives (multi-service-specs#TC-343); streams `none` in backticks beside
+    pull requests `none` is no finding, as a plain `none` is not (the clean contract-first brief,
+    the control)."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    line = plant_line(brief, S3_PRS, ["- Predecessor pull requests: `none`"])
+    run = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        run, "multi-service-specs#TC-343", "Predecessor pull requests", line
+    )
+    first = brief_path(ws, S1)
+    clean = run_brief_check(capsys, first, ws)
+    assert clean.code == 0, clean.out + clean.err
+    plant_line(first, S1_STREAMS, ["- Predecessor streams: `none`"])
+    ticked = run_brief_check(capsys, first, ws)
+    assert ticked.code == 0, ticked.out + ticked.err
+    assert_no_finding(ticked)
+
+
+def test_a_workspace_folder_the_system_refuses_to_stat_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#CC-5: a stat of the `--workspace` folder the system refuses is could
+    not measure naming the argument, as spec-check names it, never an error line holding the
+    machine's path. The same run without the refusal passes (the control)."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    clean = run_brief_check(capsys, brief, ws)
+    assert clean.code == 0, clean.out + clean.err
+    refuse_stat(monkeypatch, ws)
+    run = run_brief_check(capsys, brief, ws)
+    printed = run.out + run.err
+    assert run.code == 2, printed
+    reason = "the folder could not be read (PermissionError)"
+    assert f"the --workspace folder {ws.name}: {reason}" in printed, printed
+    assert "Errno" not in printed and str(tmp_path) not in printed

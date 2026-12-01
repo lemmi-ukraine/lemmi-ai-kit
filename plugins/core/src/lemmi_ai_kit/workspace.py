@@ -14,7 +14,9 @@ the blocks, line endings included, and `write_file` writes them through the guar
 repeated marker is could not measure, so nothing is written over a block it cannot find.
 
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
-junction is listed as skipped, never entered; an `AGENTS.md` that resolves outside the
+junction is never entered: one that leads out of the workspace or loops is could not measure,
+since it may hold a service nothing else reaches, and one that stays inside, whose target the
+scan reaches on its own, is listed as skipped; an `AGENTS.md` that resolves outside the
 workspace is never opened; and `guard` checks a cited path lexically, then again after
 resolving links, before a caller opens it. Standard library only.
 """
@@ -70,7 +72,7 @@ class WorkspaceScan:
     )  # the tracked location, when it is a child repository
     links_skipped: tuple[
         str, ...
-    ]  # child entries that are symlinks or junctions, never entered
+    ]  # child links that stay inside the workspace, never entered
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,12 @@ def _children(workspace: Path) -> tuple[list[Repository], list[str]]:
         path = Path(entry.path)
         try:
             if is_link(path):
+                if guard(workspace, entry.name).path is None:
+                    raise CouldNotMeasure(
+                        path,
+                        None,
+                        "a link that leads out of the workspace or loops; it is not entered",
+                    )
                 links.append(entry.name)
             elif entry.is_dir(follow_symlinks=False) and _marks_a_repository(path):
                 repositories.append(Repository(entry.name, path))

@@ -100,6 +100,11 @@ PIN_RE = re.compile(VERSION)
 CONTRACT_TEST_RE = re.compile(
     r"(?P<id>[A-Za-z][A-Za-z0-9-]*):\s*(?P<path>[^\s()]+)(?P<rest>.*)"
 )
+# The entry of a changed contract no test is possible for, as the spec's contract table writes it:
+# `<contract id>: none: <reason>`. It covers the contract and cites no path.
+NO_TEST_RE = re.compile(
+    r"(?P<id>[A-Za-z][A-Za-z0-9-]*):\s*none(?::\s*(?P<reason>\S.*))?"
+)
 PUBLISHED_RE = re.compile(r"\(published by\s+[^()]+\)")
 # `<repository>@<7 to 40 hex digits>`, read from the value's first word: the rest is a free note.
 REVISION_RE = re.compile(r"[^\s@]+@[0-9A-Fa-f]{7,40}")
@@ -157,7 +162,8 @@ class _Contract:
 
 @dataclass(frozen=True)
 class _Entry:
-    """One entry under Contract tests: `<contract id>: <path> ...`."""
+    """One entry under Contract tests: `<contract id>: <path> ...`, or `<contract id>: none:
+    <reason>`, whose path is empty."""
 
     contract: str
     path: str
@@ -261,7 +267,15 @@ def _check_arguments(brief: Path, workspace_folder: Path) -> None:
             raise _Refused(
                 f"{name} {path.as_posix()} is a relative path; every path argument is absolute"
             )
-    if not workspace_folder.is_dir():
+    # `workspace.is_folder`, not `Path.is_dir`: a stat the system refuses is could not measure
+    # naming the argument, never an error line holding the machine's full path.
+    try:
+        is_folder = workspace.is_folder(workspace_folder)
+    except CouldNotMeasure as problem:
+        raise _Refused(
+            f"the --workspace folder {workspace_folder.name}: {problem.what}"
+        ) from None
+    if not is_folder:
         raise _Refused(
             f"the --workspace folder {workspace_folder.name} is not a folder"
         )
@@ -323,7 +337,9 @@ def _read_brief(document: Document, block: ServiceBlock) -> _Brief:
         citations.append(_Citation(rules.value, rules.line))
     if tests is not None:
         citations += [
-            _Citation(entry.path, tests.line, not entry.published) for entry in entries
+            _Citation(entry.path, tests.line, not entry.published)
+            for entry in entries
+            if entry.path
         ]
     if scope is not None:
         citations += [_Citation(item.path, scope.line, False, True) for item in paths]
@@ -368,13 +384,19 @@ def _entries(path: Path, bullet: BriefField) -> tuple[_Entry, ...]:
     """The entries of Contract tests, separated by commas outside parentheses."""
     found: list[_Entry] = []
     for value in split_values(bullet.value, EMPTY):
-        match = CONTRACT_TEST_RE.fullmatch(value)
-        if match is None:
+        untested = NO_TEST_RE.fullmatch(value)
+        match = CONTRACT_TEST_RE.fullmatch(value) if untested is None else None
+        if match is None and (untested is None or untested["reason"] is None):
             raise _unreadable(
                 path,
                 bullet,
-                "holds an entry that does not read `<contract id>: <path>`",
+                "holds an entry that reads neither `<contract id>: <path>` nor "
+                "`<contract id>: none: <reason>`",
             )
+        if untested is not None:
+            found.append(_Entry(untested["id"], "", False))
+            continue
+        assert match is not None
         published = PUBLISHED_RE.search(match["rest"]) is not None
         found.append(_Entry(match["id"], match["path"], published))
     return tuple(found)
@@ -490,10 +512,16 @@ def _no_predecessor_prs(context: _Context) -> Iterator[Finding]:
     if (
         streams is not None
         and requests is not None
-        and streams.value != EMPTY
-        and requests.value == EMPTY
+        and not _is_empty(streams.value)
+        and _is_empty(requests.value)
     ):
         yield Finding(requests.line, "no-predecessor-prs", requests.name)
+
+
+def _is_empty(value: str) -> bool:
+    """Whether a value is the empty token `none`, written plain or in backticks as the
+    template writes it."""
+    return value.strip().strip("`").strip() == EMPTY
 
 
 def _bad_revision(context: _Context) -> Iterator[Finding]:

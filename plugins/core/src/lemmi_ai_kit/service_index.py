@@ -97,7 +97,7 @@ from lemmi_ai_kit.spec_tables import (
     SourceLine,
     TeamMapRow,
     read_document,
-    read_team_map,
+    read_team_map_table,
     sections,
     shown,
     split_values,
@@ -562,8 +562,11 @@ def index_workspace(
 
 # --- the line readers ------------------------------------------------------------------------
 
+# Neither two runs of spaces side by side nor a command that may end in one, so no run of spaces is
+# rescanned from each of its positions (quadratic on a long one).
 LABEL_RE = re.compile(
-    r"[ \t]*(?:[-*+]|[0-9]+[.)])?[ \t]*Test command:[ \t]*(?P<command>.*?)[ \t]*"
+    r"[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]*)?Test command:[ \t]*"
+    r"(?P<command>(?:[^ \t](?:.*[^ \t])?)?)[ \t]*"
 )
 BACKTICKED_RE = re.compile(r"(?P<ticks>`+)\s*(?P<inner>.*?)\s*(?P=ticks)")
 # A `test` target among a rule's targets: `test:` or `check test::`, never `test := x`.
@@ -831,9 +834,16 @@ def _openapi_json(document: Document) -> _Info:
     return _Info(line, values[0], values[1])
 
 
+# A plain key takes a run of spaces whole and only before a character that may continue it, and
+# a value neither starts nor ends with a space or tab, so no run of spaces is rescanned from each
+# of its positions (quadratic on a long one); what each group holds is unchanged.
+_KEY_TAIL = r"(?:[^# \t]|[ \t]++(?=[^ \t#]))*?"
 YAML_KEY_RE = re.compile(
-    r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s#'\"\-?:,\[\]{}&*!|>%@`][^#]*?|-[^\s#][^#]*?)"
-    r"[ \t]*:(?:[ \t]+(?P<value>.*?))?[ \t]*"
+    r"(?P<key>\"[^\"]*\"|'[^']*'|[^\s#'\"\-?:,\[\]{}&*!|>%@`]"
+    + _KEY_TAIL
+    + r"|-[^\s#]"
+    + _KEY_TAIL
+    + r")[ \t]*:(?:[ \t]+(?P<value>(?:[^ \t](?:.*[^ \t])?)?))?[ \t]*"
 )
 YAML_SINGLE_RE = re.compile(r"'(?P<text>(?:[^']|'')*)'(?:[ \t]+#.*)?")
 YAML_DOUBLE_RE = re.compile(r"\"(?P<text>(?:[^\"\\]|\\.)*)\"(?:[ \t]+#.*)?")
@@ -1048,7 +1058,8 @@ def _unquoted(key: str) -> str:
 
 @dataclass(frozen=True)
 class MapRow:
-    """One team-map row: its seven cells as written, and the row's line."""
+    """One team-map row: its cells by column (the seven the kit reads, and any column the team
+    added), and the row's text."""
 
     cells: Mapping[str, str]
     text: str
@@ -1074,6 +1085,7 @@ class Merge:
     rows: tuple[MapRow, ...]
     differences: tuple[Difference, ...]
     without_folder: tuple[str, ...]  # rows kept whose folder is no service repository
+    columns: tuple[str, ...] = TEAM_MAP_COLUMNS  # the header the map is written with
 
 
 def _empty(cell: str) -> bool:
@@ -1093,9 +1105,14 @@ def _same(column: str, kept: str, read: str) -> bool:
     return kept.strip() == read.strip()
 
 
-def _row_text(cells: Mapping[str, str]) -> str:
+def _row_text(cells: Mapping[str, str], columns: Sequence[str]) -> str:
+    """A row in `columns`' order: an empty cell of the kit's columns is written `-`, and a
+    column the team added keeps what the team wrote, empty in a row the kit adds."""
     written = (
-        (cells[column] or EMPTY).replace("|", "\\|") for column in TEAM_MAP_COLUMNS
+        (cells.get(column) or (EMPTY if column in TEAM_MAP_COLUMNS else "")).replace(
+            "|", "\\|"
+        )
+        for column in columns
     )
     return "| " + " | ".join(written) + " |"
 
@@ -1109,12 +1126,23 @@ def _cells_of(row: TeamMapRow) -> dict[str, str]:
         TEST_COMMAND: row.test_command,
         PRODUCES: ", ".join(row.produces) or EMPTY,
         CONSUMES: ", ".join(row.consumes) or EMPTY,
+        **{
+            column: value
+            for column, value in row.cells
+            if column not in TEAM_MAP_COLUMNS
+        },
     }
 
 
-def merge(existing: Sequence[TeamMapRow], indexes: Sequence[RepositoryIndex]) -> Merge:
+def merge(
+    existing: Sequence[TeamMapRow],
+    indexes: Sequence[RepositoryIndex],
+    columns: Sequence[str] = TEAM_MAP_COLUMNS,
+) -> Merge:
     """The team map after this run: `existing` rows in their order, each indexed value filling
-    an empty cell only, then a new row for each repository the map did not name."""
+    an empty cell only, then a new row for each repository the map did not name. Rows are
+    written in `columns`, the team table's header (its order, and any column the team added),
+    so a value never lands under another column's name and a team's column is kept."""
     by_service = {index.repository.name: index for index in indexes}
     rows: list[MapRow] = []
     differences: list[Difference] = []
@@ -1144,7 +1172,7 @@ def merge(existing: Sequence[TeamMapRow], indexes: Sequence[RepositoryIndex]) ->
             elif not _same(column, kept, read):
                 at = index.values(column)[0]
                 differences.append(Difference(row.service, column, kept, read, at))
-        text = row.text if updated == cells else _row_text(updated)
+        text = row.text if updated == cells else _row_text(updated, columns)
         rows.append(MapRow(updated, text))
     for name in sorted(by_service):
         if name in merged_services:
@@ -1153,8 +1181,8 @@ def merge(existing: Sequence[TeamMapRow], indexes: Sequence[RepositoryIndex]) ->
         cells = {column: EMPTY for column in TEAM_MAP_COLUMNS}
         cells[SERVICE] = name
         cells.update({column: index.cell(column) for column in INDEXED})
-        rows.append(MapRow(cells, _row_text(cells)))
-    return Merge(tuple(rows), tuple(differences), tuple(without_folder))
+        rows.append(MapRow(cells, _row_text(cells, columns)))
+    return Merge(tuple(rows), tuple(differences), tuple(without_folder), tuple(columns))
 
 
 def to_fill(row: MapRow) -> tuple[str, ...]:
@@ -1179,9 +1207,11 @@ def spec_location(workspace_folder: Path, tracked: Path) -> str:
     return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
 
 
-def team_map_block(rows: Sequence[MapRow], location: str) -> list[str]:
-    header = "| " + " | ".join(TEAM_MAP_COLUMNS) + " |"
-    delimiter = "|" + "---|" * len(TEAM_MAP_COLUMNS)
+def team_map_block(
+    rows: Sequence[MapRow], location: str, columns: Sequence[str] = TEAM_MAP_COLUMNS
+) -> list[str]:
+    header = "| " + " | ".join(columns) + " |"
+    delimiter = "|" + "---|" * len(columns)
     body = [row.text for row in rows]
     return [
         TEAM_MAP_BEGIN,
@@ -1317,7 +1347,9 @@ def _usable(workspace_folder: Path, tracked: Path) -> None:
         raise _Stop(
             f"the tracked location {place} is a link, or its name cannot be written"
         )
-    if workspace.guard(workspace_folder, tracked).path is None or not tracked.is_dir():
+    if workspace.guard(workspace_folder, tracked).path is None or not _folder(
+        tracked, f"the tracked location {place}"
+    ):
         raise _Stop(
             f"the tracked location {place} is not a folder inside the workspace"
         )
@@ -1369,9 +1401,19 @@ def _arguments(
                 f"{flag} {path.as_posix()} is a relative path; every path argument is absolute"
             )
     folder = Path(os.path.normpath(workspace_folder))
-    if not folder.is_dir():
+    if not _folder(folder, f"the --workspace folder {folder.name}"):
         raise _Stop(f"the --workspace folder {folder.name} is not a folder")
     return folder, None if tracked is None else Path(os.path.normpath(tracked))
+
+
+def _folder(path: Path, named: str) -> bool:
+    """Whether `path` is a folder. A stat the system refuses stops the run naming the folder
+    as `named` does, never with an error line holding the machine's full path, which
+    `Path.is_dir` would raise."""
+    try:
+        return workspace.is_folder(path)
+    except CouldNotMeasure as problem:
+        raise _Stop(f"{named}: {problem.what}") from None
 
 
 def _language_source(root: Path) -> Path | None:
@@ -1389,6 +1431,7 @@ class _Prepared:
     agents: Path
     rows: tuple[TeamMapRow, ...]
     scan: workspace.WorkspaceScan
+    columns: tuple[str, ...]  # the team map's header, or the kit's when there is no map
 
 
 def _prepare(workspace_folder: Path, tracked_location: Path | None) -> _Prepared:
@@ -1406,9 +1449,12 @@ def _prepare(workspace_folder: Path, tracked_location: Path | None) -> _Prepared
             ".git, apart from the specs repository"
         )
     rows: tuple[TeamMapRow, ...] = ()
+    columns: tuple[str, ...] = TEAM_MAP_COLUMNS
     if existing is not None:
-        rows = read_team_map(existing.path, existing.body, existing.begin_line)
-    return _Prepared(folder, tracked, agents, rows, scan)
+        columns, rows = read_team_map_table(
+            existing.path, existing.body, existing.begin_line
+        )
+    return _Prepared(folder, tracked, agents, rows, scan, columns)
 
 
 def _printable(line: str) -> str:
@@ -1445,8 +1491,9 @@ def run(
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
-    merged = merge(prepared.rows, indexes)
-    team = team_map_block(merged.rows, spec_location(root, prepared.tracked))
+    merged = merge(prepared.rows, indexes, prepared.columns)
+    location = spec_location(root, prepared.tracked)
+    team = team_map_block(merged.rows, location, merged.columns)
     overview = overview_block(merged.rows)
     blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
     try:
@@ -1458,6 +1505,9 @@ def run(
     lines += _section("values read", _values_read(indexes, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
+    if prepared.scan.links_skipped:
+        # A link that stays inside the workspace: its target is indexed on its own.
+        lines += _section("child links not entered", list(prepared.scan.links_skipped))
     lines += _warnings(prepared)
     lines += _surface(indexes)
     refused = False

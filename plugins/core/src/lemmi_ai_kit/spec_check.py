@@ -250,6 +250,7 @@ class Surface:
     flow_documents: int | None = None  # None: no --flows given
     hops: int = 0
     tasks_absent: bool = False
+    links_skipped: tuple[str, ...] = ()  # child links inside the workspace, not entered
 
 
 @dataclass(frozen=True)
@@ -404,6 +405,7 @@ def _read(
     block = workspace.find_team_map(workspace_folder)
     scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
     surface.repositories = len(scan.repositories)
+    surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)
     read_spec = (
         None if spec is None else _read_spec(workspace_folder, spec, flows, surface)
@@ -485,7 +487,10 @@ def _briefs(
     try:
         with os.scandir(listed) as entries:
             names = sorted(
-                entry.name for entry in entries if entry.name.endswith(".md")
+                entry.name
+                for entry in entries
+                # In any case: brief-check reads a brief named `.MD`, so this run does too.
+                if entry.name.lower().endswith(".md")
             )
     except OSError as error:
         raise CouldNotMeasure(
@@ -1367,6 +1372,8 @@ def _scan_line(report: Report) -> str:
         read += f", {surface.flow_documents} flow documents, {surface.hops} hops"
     if surface.tasks_absent:
         read += f"; {TASKS_ABSENT}"
+    if surface.links_skipped:
+        read += "; child links not entered: " + ", ".join(surface.links_skipped)
     return f"--- spec-check: {blockers} blocker(s), {majors} major(s); read {read} ---"
 
 

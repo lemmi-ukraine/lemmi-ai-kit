@@ -103,7 +103,13 @@ rewritten except inside `kit-setup`'s own marked blocks.
     and `README.md`, OpenAPI, `.proto` and GraphQL files, and route tables. Nothing in a
     repository is run or imported. Without `--write` it prints the proposal, the fields the team
     must fill and every source it could not read. With `--write` it writes the two blocks into
-    the tracked location's `AGENTS.md` and nothing else, and a value your team wrote is kept.
+    the tracked location's `AGENTS.md` and nothing else, and a value your team wrote is kept: the
+    team map keeps its header as your team ordered it, with any column your team added.
+  - A child of the workspace that is a symlink or a junction is never entered. One that leads out
+    of the workspace may hold a service nothing else reaches, so `spec-check` and `service-index`
+    report it as could not measure; one that stays inside is named on their output. A brief whose
+    contract no test is possible for writes `<id>: none: <reason>` under Contract tests, as the
+    spec's contract table writes `none: <reason>`.
   - `spec-check` and `brief-check` write nothing. They exit 0 when clean, 1 with findings and 2
     when they could not measure or give no verdict, which is never a pass; `service-index` exits 0
     when it read every declared source and 2 when it could not measure or refused. Every path

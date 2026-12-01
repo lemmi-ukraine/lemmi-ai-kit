@@ -235,7 +235,9 @@ def read_document(
     return document
 
 
-HEADING_RE = re.compile(r"(#{1,6})[ \t]+(.*?)[ \t]*")
+# The title is empty or starts and ends with a character that is no space or tab, so the
+# pattern never rescans a run of spaces from each of its positions (quadratic on a long one).
+HEADING_RE = re.compile(r"(#{1,6})[ \t]+((?:[^ \t](?:.*[^ \t])?)?)[ \t]*")
 
 
 @dataclass(frozen=True)
@@ -1399,6 +1401,8 @@ class TeamMapRow:
     test_command: str
     produces: tuple[str, ...]  # interface names, `<name>@<version>`; () for `-`
     consumes: tuple[str, ...]
+    # Every cell as read, by its column in the header's order, a column the team added included.
+    cells: tuple[tuple[str, str], ...] = ()
 
 
 def read_team_map(
@@ -1407,6 +1411,14 @@ def read_team_map(
     """The rows of a team-map block's table; `body` is the block between its markers and
     `begin_line` its begin marker's line, which an error about a block with nothing in it
     names (a body gives it too, as the line above its first)."""
+    return read_team_map_table(path, body, begin_line)[1]
+
+
+def read_team_map_table(
+    path: Path, body: Sequence[SourceLine], begin_line: int | None = None
+) -> tuple[tuple[str, ...], tuple[TeamMapRow, ...]]:
+    """The columns of a team-map block's table, in the order its header gives them and with any
+    column the team added, and its rows, as `read_team_map` reads them."""
     where_line = begin_line
     if where_line is None and body:
         where_line = body[0].number - 1
@@ -1425,6 +1437,7 @@ def read_team_map(
                 cells.text("Test command"),
                 cells.values("Produces", "-"),
                 cells.values("Consumes", "-"),
+                tuple((column, row.cells[column]) for column in table.columns),
             )
         )
-    return tuple(rows)
+    return table.columns, tuple(rows)

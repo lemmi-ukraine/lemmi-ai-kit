@@ -4686,3 +4686,68 @@ def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
         ["planted-kind"],
         [],
     )
+
+
+# --- the cold read's fixes -------------------------------------------------------------------
+
+
+def refuse_stat(monkeypatch: pytest.MonkeyPatch, refused: Path) -> None:
+    """Make every stat of `refused` raise PermissionError, as a folder the run may not look at
+    does. Replaces code, to simulate what Windows cannot make: a folder without search
+    permission, which the chmod cases above make where the system allows it."""
+    named = os.path.normcase(os.path.abspath(refused))
+
+    def refusing(
+        real: Callable[..., os.stat_result],
+    ) -> Callable[..., os.stat_result]:
+        def stat_unless_refused(
+            path: object, *args: object, **kwargs: object
+        ) -> os.stat_result:
+            # A file descriptor or bytes goes through to the real call.
+            if (
+                isinstance(path, (str, Path))
+                and os.path.normcase(os.path.abspath(path)) == named
+            ):
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+
+        return stat_unless_refused
+
+    monkeypatch.setattr(os, "stat", refusing(os.stat))
+    monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+
+
+def test_a_brief_named_with_an_upper_case_suffix_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-7: brief-check reads a brief named `S3-billing.MD`, so spec-check
+    reads it too and the clean run still counts four briefs, as the fixture's own names give
+    (the control)."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    brief = spec_of(ws) / "briefs" / "S3-billing.md"
+    brief.rename(brief.with_name("S3-billing.MD"))
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_child_link_out_of_the_workspace_is_could_not_measure_and_one_inside_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-3: a child reached through a link that leads out of the workspace
+    may hold a service nothing else reaches, so the run is could not measure, naming it. A link
+    to a folder inside is not entered, since the scan reaches its target on its own, and the
+    scan line names it; the clean fixture is the control."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    _link_to(ws / "billing-alias", ws / "billing")
+    named = (
+        CLEAN_SCAN.removesuffix(" ---") + "; child links not entered: billing-alias ---"
+    )
+    assert_clean(run_b0(capsys, ws), named)
+    outside = tmp_path / "ledger"
+    outside.mkdir()
+    git_init(outside)
+    _link_to(ws / "ledger", outside)
+    run = run_b0(capsys, ws)
+    lines = assert_unmeasured_at(run, "ledger")
+    assert any("leads out of the workspace" in line for line in lines), lines

@@ -115,7 +115,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 It puts the `team-map` and `workspace-overview` blocks first in the tracked location's `AGENTS.md`,
 under its title and ahead of the kit's rules, so the generic rules are what comes last if the file is
 ever cut. A block already there is replaced where it stands, and every byte outside the blocks and
-every value the team wrote in the team map is kept. The overview is generated from the team map's
+every value the team wrote in the team map is kept, the table's header too: a team that reorders
+its columns or adds one keeps them, and a row the indexer fills is written in that header's order
+with the team's added cells. The overview is generated from the team map's
 rows, one line per service with what it produces and who consumes it, so an edit inside it is
 overwritten: the team's own edits belong in the team map. When step 4 was declined and the file does
 not exist, it creates the file with a short header and the two blocks only. It refuses a block with
@@ -159,7 +161,10 @@ merge rule below keeps what the team wrote.
 
 It visits every folder of each child, skipping dot-folders, `node_modules`, `vendor`, `bin`, `obj`,
 `dist`, `build`, `target`, `.venv`, `venv` and every symlink or junction, and opens only files named
-as a source below, each through a check that refuses a path resolving outside the workspace.
+as a source below, each through a check that refuses a path resolving outside the workspace. A child
+of the workspace that is itself a link is never entered: one that leads out of the workspace stops
+the run as could not measure, since it may hold a service nothing else reaches, and one that stays
+inside is listed under `child links not entered`.
 
 | Value | Declared source (the first hit wins, except for Produces) |
 |---|---|
