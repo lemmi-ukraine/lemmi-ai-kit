@@ -15,6 +15,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   set. Maintainer-facing, not adopter-facing.
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
+- `brief-check` — the multi-service brief lint: one brief's Service section against
+  the workspace's team map. Read-only; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
   child repositories and, with a spec, the spec's declared ids against each other.
   Read-only; see `spec_check.py`.
@@ -34,7 +36,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit import __version__, checks, publish, scaffold, spec_check
+from lemmi_ai_kit import __version__, brief_check, checks, publish, scaffold, spec_check
 from lemmi_ai_kit.manifest import (
     PACKS,
     ManifestError,
@@ -265,6 +267,28 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="report what would be written without writing",
+    )
+
+    brief_check_p = sub.add_parser(
+        "brief-check",
+        help="the multi-service brief lint: one brief's Service section against the team map",
+        description=(
+            "Reads one brief and the workspace's team map: the brief's Service section, "
+            "its pinned contracts, its write scope and the paths it cites. A brief with no "
+            "Service section gets no verdict. Read-only. Exit 0 clean, 1 findings, 2 could "
+            "not measure or no verdict. Every path is absolute."
+        ),
+    )
+    brief_check_p.add_argument(
+        "brief",
+        metavar="FILE",
+        help="the brief file, absolute",
+    )
+    brief_check_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its team map names the services",
     )
 
     spec_check_p = sub.add_parser(
@@ -1192,6 +1216,16 @@ def _unrecognized_arguments(command: str, extras: list[str]) -> str:
     return message
 
 
+def _cmd_brief_check(args: argparse.Namespace) -> int:
+    """Print brief-check's report; both path arguments are checked absolute by the check."""
+    report = brief_check.check(
+        Path(cast(str, args.brief)), Path(cast(str, args.workspace))
+    )
+    for line in brief_check.render(report):
+        print(line)
+    return report.exit_code
+
+
 def _cmd_spec_check(args: argparse.Namespace) -> int:
     """Print spec-check's report; every path argument is checked absolute by the check."""
     spec = cast("str | None", args.spec)
@@ -1225,6 +1259,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_publish_check(args)
         if args.command == "new-pack":
             return _cmd_new_pack(args)
+        if args.command == "brief-check":
+            return _cmd_brief_check(args)
         if args.command == "spec-check":
             return _cmd_spec_check(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:

@@ -427,6 +427,35 @@ def _raw_paths(command: str) -> list[tuple[str, str]]:
     return found
 
 
+# A path a subcommand takes by position instead of by flag, named as a finding names it: the
+# brief file of `brief-check`. Every option of those subcommands takes a value.
+_PATH_POSITIONALS = {"brief-check": "the brief argument"}
+
+
+def _raw_positionals(command: str) -> list[tuple[str, str]]:
+    """The path a subcommand of `_PATH_POSITIONALS` takes by position, as printed: the first word
+    after the subcommand that is neither an option nor an option's value."""
+    module = _MODULE.search(command)
+    if module is None:
+        return []
+    try:
+        words = shlex.split(command[module.end() :])
+    except ValueError:
+        return []
+    name = _PATH_POSITIONALS.get(words[0]) if words else None
+    if name is None:
+        return []
+    skip = False
+    for word in words[1:]:
+        if skip:
+            skip = False
+        elif word.startswith("-"):
+            skip = "=" not in word
+        else:
+            return [(name, word)]
+    return []
+
+
 def _expected_root(relative: str) -> str:
     """The plugin-root variable a printed command may use in this file."""
     pack = relative.split("/")[1]
@@ -504,6 +533,7 @@ def _module_problems(
             "audit-skills": "project",
             "publish-check": "repo",
             "new-pack": "repo",
+            "brief-check": "workspace",
             "spec-check": "workspace",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
@@ -544,7 +574,7 @@ def _module_problems(
                 "path resolves inside the plugin under `uv --directory`. Print an "
                 "`<absolute ...>` placeholder",
             )
-            for flag, value in _raw_paths(command)
+            for flag, value in (*_raw_paths(command), *_raw_positionals(command))
             if not _ABSOLUTE_PLACEHOLDER.match(value)
         ]
     return problems
@@ -1105,6 +1135,70 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
 def test_clean_text_raises_no_finding() -> None:
     """The negative half: each form the skills may print passes, so no rule is over-broad."""
     for relative, text in _CLEAN:
+        found = [_render(relative, finding) for finding in _findings(relative, text)]
+        assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
+
+
+# `brief-check` takes its brief by position, and the absolute-placeholder rule reads that word as it
+# reads a path flag. Each plant must raise exactly that finding: any other would mean the rule
+# never read the line (a `parse` finding) or read it twice.
+_BRIEF_CHECK_PLANTED: tuple[tuple[str, str, str], ...] = (
+    (
+        "the brief argument",
+        _CORE,
+        _fence(
+            f'{_UV} brief-check "<brief file>" '
+            '--workspace "<absolute workspace folder>"'
+        ),
+    ),
+    (
+        "the brief argument",
+        _CORE,
+        _fence(
+            f"{_UV} brief-check .specs/order-events-v2/briefs/S3-billing.md "
+            '--workspace "<absolute workspace folder>"'
+        ),
+    ),
+    (
+        "--workspace",
+        _CORE,
+        _fence(
+            f'{_UV} brief-check "<absolute brief file>" --workspace "<workspace folder>"'
+        ),
+    ),
+)
+_BRIEF_CHECK_CLEAN: tuple[tuple[str, str], ...] = (
+    (
+        _CORE,
+        _fence(
+            f'{_UV} brief-check "<absolute brief file>" '
+            '--workspace "<absolute workspace folder>"'
+        ),
+    ),
+    (
+        _OTHER,
+        _fence(
+            f'{_UV_OTHER} brief-check "<absolute brief file>" '
+            '--workspace "<absolute workspace folder>"'
+        ),
+    ),
+)
+
+
+def test_each_planted_brief_check_line_fires_one_finding_naming_its_path() -> None:
+    """multi-service-specs#TC-370, multi-service-specs#TC-371"""
+    for named, relative, text in _BRIEF_CHECK_PLANTED:
+        found = _findings(relative, text)
+        assert [finding.rule for finding in found] == ["relative-project"], (
+            text,
+            found,
+        )
+        assert named in found[0].message, found[0].message
+
+
+def test_the_canonical_brief_check_lines_raise_no_finding() -> None:
+    """multi-service-specs#TC-372, with the Core form beside it: the negative of the plants above"""
+    for relative, text in _BRIEF_CHECK_CLEAN:
         found = [_render(relative, finding) for finding in _findings(relative, text)]
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
 
