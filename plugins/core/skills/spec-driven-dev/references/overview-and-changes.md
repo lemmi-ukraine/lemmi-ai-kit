@@ -20,15 +20,16 @@ These terms have one meaning here and in every skill that points to this file:
 
 | Moment | What to do |
 | --- | --- |
-| The first gate | Write the overview from the template before the plan-critic step, so plan-critic reads it with the document |
-| Every later gate | Refresh it before the plan-critic step |
+| The first gate | Write the overview from the template before the plan-critic step, so plan-critic reads it with the document, with a D row for each decision and a Q row for each open question the document raises |
+| Every later gate | Refresh it before the plan-critic step: a D row for each decision and a Q row for each open question the document under review raises, and the approval events since the last gate |
 | After the plan-critic step | Update it for anything that review changed |
 | Each STOP | Show the overview first and name what is new since the last gate, then show the document under review |
 
 **New since the last gate** means the rows whose Gate is the current gate, plus the CH rows dated
-since the last gate. Naming them spares the reviewer a comparison of two versions. When the reviewer
-asks for a revision at a gate, update the overview together with the document before you show them
-again, because the reviewer reads the overview first and takes it as current.
+since the last gate, plus any Answer or Approval cell filled since. Naming them spares the reviewer
+a comparison of two versions. When the reviewer asks for a revision at a gate, update the overview
+together with the document before you show them again, because the reviewer reads the overview
+first and takes it as current.
 
 ### The seven sections
 
@@ -39,7 +40,7 @@ Seven sections follow, with these headings, in this order, and no eighth:
 | # | Heading | Holds |
 | --- | --- | --- |
 | 1 | `## What and why` | at most five plain lines |
-| 2 | `## Documents` | `\| Document \| What it holds \| Approval \|`, one row per spec document, in reading order |
+| 2 | `## Documents` | `\| Document \| What it holds \| Approval \|`, one row per spec document other than the overview itself, in reading order |
 | 3 | `## Key decisions` | `\| Id \| Decision \| Detail \| Gate \| Approval \|` |
 | 4 | `## Main risks` | `\| Id \| Risk \| Detail \|`, up to five R- ids from the risk table |
 | 5 | `## Open questions` | `\| Id \| Question \| Who answers \| Blocks \| Gate \| Answer \|` |
@@ -117,7 +118,7 @@ Sort every change into one kind before the work goes on:
 | --- | --- | --- | --- |
 | `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited; Agreed reads `none needed` |
 | `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on; re-reconcile the test plan if the change reaches it |
-| `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-harvest the affected test conditions; log a row |
+| `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-run test-planner's Step 1 (harvest) for the affected ids, then its Step 7 (reconcile); log a row |
 
 **Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
 "Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
@@ -165,7 +166,8 @@ does not read as a bug.
 A spec that had passed a gate before its project got this rule (its folder holds an approved
 document and no `overview.md`) finishes under the old rule. Its changes keep going to the Deviations
 Log at the end of its `tasks.md`, and no overview is added mid-way, so that one spec's changes stay
-in one log.
+in one log. If its `tasks.md` is written from the new template, put the old table back under its
+Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer.
 
 ### The close
 
@@ -176,6 +178,6 @@ reviewer sees every change once more.
 Under the `delete` choice the spec leaves the tree when its work ships: its record stays in git
 history if it was ever committed, and nowhere if it was kept untracked, unless its decisions and
 changes were first copied into the PR description. So under that choice, and when the project
-records none (cleanup then deletes the spec too), copy the D and CH rows into the PR description
-(or the commit body when there is no PR) before the spec is retired.
+records none (cleanup then deletes the spec too), copy the D and CH rows into the description of the
+PR that ships the work (or its commit body when there is no PR) before the spec is retired.
 [spec-folder.md](spec-folder.md) names the choices a team has and where a project records its own.

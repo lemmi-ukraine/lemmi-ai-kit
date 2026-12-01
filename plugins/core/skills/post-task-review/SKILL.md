@@ -362,7 +362,7 @@ Present the review results using this structure:
 {Summary of lint and diagnostic results}
 
 ### 7. Documentation Impact
-- **Docs checked**: {list}
+- **Docs checked**: {list}; for a spec, its Documentation Impact rows ticked or reported, and its CH rows listed (CH-nn and kind, or none)
 - **Docs updated**: {list with brief description of changes}
 - **No updates needed**: {list}
 

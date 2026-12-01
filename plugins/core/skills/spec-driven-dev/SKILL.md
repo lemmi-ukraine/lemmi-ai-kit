@@ -123,7 +123,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 > **File requirement**: All spec documents, with their diagrams, tables, reviews and scratch files, must be written to disk in `.specs/{task-name}/`, laid out as [references/spec-folder.md](references/spec-folder.md) says.
 > IDE-specific plan tools (if available) do not substitute for file creation.
 >
-> **The overview** (Medium and Large only; a Small task gets none): `.specs/{task-name}/overview.md` is the first read of the reviewer (who approves each gate and agrees to changes after approval) and holds the spec's change log. Write it from `.ai/templates/overview.md` before the plan-critic step of the first gate and refresh it before that step of every later gate.
+> **The overview** (Medium and Large only; a Small task gets none, and a spec that passed a gate before its project got this rule finishes without one): `.specs/{task-name}/overview.md` is the first read of the reviewer (who approves each gate and agrees to changes after approval) and holds the spec's change log. Write it from `.ai/templates/overview.md` before the plan-critic step of the first gate and refresh it before that step of every later gate.
 > At each STOP show it first, updated for anything the review changed, and name what is new since the last gate; then present the document. A project with no such template starts from `${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/overview.md`: say so when you show it. Sections, ids and the rules for changes after approval: [references/overview-and-changes.md](references/overview-and-changes.md).
 
 ### Small Tasks — Direct Implementation
@@ -179,7 +179,7 @@ same approved design, and neither is an input to the other until they are reconc
 3. **Tasks**: Create `.specs/{task-name}/tasks.md` (only after design approved)
    - Use `.ai/templates/tasks.md` as the starting template
    - Derive tasks from the design document
-   - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task
+   - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code
    - Identify parallel groups and dependencies
    - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM.**
      Task-to-cause mapping is assumed at planning time and rarely re-checked, so a plan can be
@@ -366,8 +366,8 @@ after the workflow ends, and that run is the one that counts for any step a gate
 When implementing from a spec (phased or non-phased):
 
 - Work through tasks in dependency order
-- Mark each task as complete in the tasks document when done
-- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement, a scope change stops the work. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
+- Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
+- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement, a scope change stops the work. A change that touches an AC-, UC- or NFR- id, or a Files NOT to modify entry, is never a detail. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
 
@@ -443,7 +443,7 @@ will land across more than one PR names its layer there rather than discovering 
 Before presenting a spec for approval, verify:
 
 **Structure & Architecture**
-- [ ] Files-to-modify and files-NOT-to-modify are explicit
+- [ ] Files-to-modify and files-NOT-to-modify are explicit; the spec's Documentation Impact table is filled, or reads `None: searched <where> for <what>.`
 - [ ] Risk assessment identifies at least one risk
 - [ ] Alternatives section is filled in (at least one alternative considered)
 - [ ] Design follows the project's architecture conventions

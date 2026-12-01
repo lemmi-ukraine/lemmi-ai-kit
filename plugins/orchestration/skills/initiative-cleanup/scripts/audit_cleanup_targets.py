@@ -114,7 +114,10 @@ KIND_RESULT = "result"
 
 LIFE_END: dict[str, str] = {
     KIND_DECISION: "NOTHING ends it. It is the durable why -- keep, always. Status transition only",
-    KIND_SLICE_SPEC: "step 4a: the deliverable exists in CODE (`evidence` = IMPLEMENTED)",
+    KIND_SLICE_SPEC: (
+        "step 4a: the deliverable exists in CODE (`evidence` = IMPLEMENTED) -- and no recorded "
+        "Shipped specs choice keeps it (step 4b)"
+    ),
     KIND_SCAFFOLDING: "the session returned AND its reasoning is in a decision record (`extraction`)",
     KIND_ROLLBACK: "the change it reverts is DEPLOYED **and** VALIDATED -- operator-confirmed",
     KIND_INSTRUMENT: "every documented invocation is spent: none future-scheduled, none open",

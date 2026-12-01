@@ -71,8 +71,9 @@ says `delete` or there is no line.
   ships: its record stays in git history if it was ever committed, and nowhere if it was kept
   untracked, unless its decisions and changes were first copied into the PR description. So copy
   the D rows (Key decisions) and the CH rows (Changes after approval) of its `overview.md` into
-  the description of the cleanup's PR, or into its commit body when there is no PR, and say in the
-  report where they went. A spec written before the overview existed has no such rows.
+  the description of the PR that ships the work, or of the cleanup's PR once that one has merged
+  (the commit body when there is no PR), and say in the report where they went. A spec written
+  before the overview existed has no such rows.
 - **A diagram that exists only in the spec**: a `mermaid` block in one of its documents, or a file
   in its `diagrams/` folder, that no project doc holds. Move it, brought up to what was built, to
   the project doc it explains (the spec's Documentation Impact table names that doc, when the spec

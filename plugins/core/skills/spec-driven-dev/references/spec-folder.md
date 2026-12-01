@@ -107,6 +107,10 @@ shipped spec.
 | `keep untracked` | never committed | kept | the local folder only |
 | any other text after `Shipped specs:`, or two such lines | (unchanged) | cleanup asks the operator and deletes nothing | (unchanged) |
 
+A multi-service spec follows [multi-service.md](multi-service.md): it is committed once in the
+workspace's tracked location whatever the label, and the label decides only what cleanup does once
+the work ships.
+
 With no line, today's rule applies: the first row, which SKILL.md's Spec Storage Convention states.
 The warning for the `delete` choice, in one sentence:
 
