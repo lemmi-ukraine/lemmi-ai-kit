@@ -621,8 +621,7 @@ def test_the_plan_comparison_runs_over_test_paths_only_in_both_directions(
     lines = _section(run, 7)
     assert "plan: 3 of 6 plan path(s) are test paths" in lines
     assert (
-        "changed test paths not in plan (5): tests/helpers.py, tests/test_gone.py, "
-        "tests/test_moved_to.py, tests/test_renamed_new.py, tests/test_renamed_old.py"
+        "changed test paths not in plan: 5 (not listed; run without --plan to list them)"
     ) in lines
     assert "planned test paths not changed (1): tests/test_never_touched.py" in lines
     text = "\n".join(lines)
@@ -634,6 +633,22 @@ def test_the_plan_comparison_runs_over_test_paths_only_in_both_directions(
     assert any(x.startswith("changed, not in plan") for x in _section(run, 2)), (
         "section 2 still compares every path"
     )
+
+
+def test_a_plan_reads_no_hunk_outside_it_so_a_moved_assertion_reads_removed(
+    planted: _Facts, planted_run: _Run, tmp_path: Path
+) -> None:
+    """The identical line lies in a file the plan does not cover: under the plan it is another
+    session's text, so it cannot account for the assertion the planned file lost."""
+    where = f"tests/test_moved_from.py:{planted.moved_from_line}"
+    assert _find(_section(planted_run, 7), "MOVED?", where) is not None, (
+        "control: read whole, the removal pairs with the identical line in test_moved_to.py"
+    )
+    plan = tmp_path / "plan.txt"
+    plan.write_text("tests/test_moved_from.py\n", encoding="utf-8")
+    lines = _section(_run(planted.repo, "--plan", str(plan)), 7)
+    assert _find(lines, "REMOVED", where) is not None, lines
+    assert not any("test_moved_to.py" in line for line in lines), lines
 
 
 def test_without_a_plan_the_section_says_so_and_does_not_count_a_second_skip(
@@ -825,12 +840,12 @@ def test_a_git_failure_in_the_diff_read_is_not_checked_and_exits_two(
     """White-box on purpose, and one of two such tests (the other reads the call's arguments): no
     black-box input makes git fail on this one call and not on the earlier ones, so the script is
     imported and its git runner is made to fail for the section's own diff read (the one call that
-    pins the a/ and b/ prefixes)."""
+    asks for --text)."""
     module = _load_script()
     real_git = module._git  # pyright: ignore[reportPrivateUsage]
 
     def failing(root: Path | None, *args: str, **kwargs: tuple[int, ...]) -> bytes:
-        if "--src-prefix=a/" in args:
+        if "--text" in args:
             raise module._GitError("planted failure")  # pyright: ignore[reportPrivateUsage]
         return real_git(root, *args, **kwargs)
 
@@ -982,7 +997,7 @@ def test_the_text_form_is_asked_for_code_files_only(
     calls: list[tuple[str, ...]] = []
 
     def spy(root: Path | None, *args: str, **kwargs: tuple[int, ...]) -> bytes:
-        if "--src-prefix=a/" in args:
+        if "--text" in args:
             calls.append(args)
         return real_git(root, *args, **kwargs)
 
@@ -1538,7 +1553,9 @@ _MUTATIONS = (
         _case_removed,
     ),
 )
-_STUB_ANCHOR = "_test_changes(report, root, args, tracked, untracked, counts)"
+_STUB_ANCHOR = (
+    "_test_changes(report, root, args, tracked, untracked, counts, entries, outside)"
+)
 
 
 def _copy_with(tmp_path: Path, anchor: str | None, replacement: str) -> Path:

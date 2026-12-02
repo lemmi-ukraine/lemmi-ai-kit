@@ -128,6 +128,12 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   command first: its last words can predate its last write. Small sub-agents resumed more than an
   hour after the stop finished normally (observed once), and a sub-agent that had already finished
   re-sent its old report when messaged (observed once). A worker that wrote checkpoints is resumed from its latest one ([worker preamble](assets/worker-preamble.md), section 3).
+- **After a stop you made.** A sub-agent you stopped yourself (for memory or pace) is resumed the
+  same way, in place with `SendMessage` after you re-read its files by command. Launch a fresh copy
+  only when that resume is refused or the worker ended near its window (next bullet), and give the
+  copy its own output path and name the predecessor's files as claims to re-check: in a consumer
+  project, four of six stopped workers told to continue from ledgers they had never written
+  started over, and a successor rewrote its predecessor's return note.
 - **Near the context window.** Do not resume a session that ended near its window: the resume
   compacts almost at once, and past the prompt-cache lifetime it first re-reads the whole context
   uncached (reasoned, not tried). Resume only a session well under its window and within that

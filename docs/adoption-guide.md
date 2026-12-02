@@ -261,7 +261,8 @@ told to establish every fact from a real file and to leave an honest
 | `AGENTS.md` | Your AI workflow rules. Commands, conventions, restart steps and project rules detected from the project | **yours** — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | Empty intake and log files the learnings loop appends to | **yours** — never overwritten |
-| `.ai/templates/design.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner`, and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force` |
+| `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
+| `.ai/templates/design.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 
@@ -405,8 +406,8 @@ are written down, and your reasonable fear is that installing something called a
 
 #### What actually happens to your existing files
 
-The scaffold classifies `AGENTS.md`, `CLAUDE.md` and the `.ai/` state logs as
-*seed* files: it writes them **only if they do not already exist**. If yours
+The scaffold classifies `AGENTS.md`, `CLAUDE.md`, the `.ai/` state logs and the
+two `.ai/` registers as *seed* files: it writes them **only if they do not already exist**. If yours
 exists and differs from the template, it is left byte-for-byte alone and reported
 as kept.
 
@@ -421,7 +422,7 @@ Against a project that already has an `AGENTS.md`, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 10  seeded: 4  overwritten: 0  unchanged: 0
+[dry-run] written: 11  seeded: 6  overwritten: 0  unchanged: 0
 
 [dry-run] kept 1 project-owned seed file(s) (use --reseed to overwrite):
   - AGENTS.md
@@ -431,12 +432,15 @@ Against a project that already has an `AGENTS.md`, that prints:
 written — `--dry-run` only reports.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
-> `CLAUDE.md` and your `.ai/` state logs with fresh templates. There is no reason
-> to pass it during adoption. (`--force` is milder — it touches only the
-> kit-managed files, which are everything the scaffold places under `.ai/` except
-> the state logs: today `.ai/templates/`, `.ai/git-stacked-pr-workflow.md` and the
-> self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and
-> `.ai/retrospectives/`. It never touches a seed file.)
+> `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
+> differs from the kit's, with fresh templates. There is no reason to pass it during adoption. (`--force` is
+> milder — it touches only the kit-managed files, which are everything the scaffold
+> places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
+> `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
+> `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. It never touches a seed
+> file, and it keeps a hand-off template that differs from the kit's (edited, or an
+> older kit version), writing the kit's copy beside it as
+> `.ai/templates/handoff.md.kit-new` instead.)
 
 #### So how do you get the kit's content into a file it refuses to write?
 
@@ -642,12 +646,16 @@ That is worse, and this guide will not pretend otherwise.
 ## 7. Staying up to date
 
 Skills live in the plugin, not in your repository, so they update when the plugin
-updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your
-`.ai/` state logs, are yours and are never updated behind you. The rest of what the
+updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your
+`.ai/` state logs and your two `.ai/` registers are yours and are never updated behind you. The rest of what the
 helper places under `.ai/` is kit-managed, as the table in
 [section 4](#4-set-up-a-project) shows: a plain run skips a file that differs from
 the kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first.
+overwrites it, and `--dry-run` shows the plan first. The one exception is the
+hand-off template: once your copy differs from the kit's (edited, or an older kit
+version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
+beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, and only
+`--reseed` overwrites it.
 
 Enable, disable and update each installed pack through your host's plugin
 interface. Research and Python remain usable by themselves; if you disable

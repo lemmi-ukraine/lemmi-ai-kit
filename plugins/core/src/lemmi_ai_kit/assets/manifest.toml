@@ -30,7 +30,7 @@ summary = "Spec-driven development pipeline with task-size detection and require
 name = "test-planner"
 profile = "core"
 invocation = "user"
-summary = "Derive a verification plan from an approved spec: conditions by id, one owning test level per case, a verification method per NFR"
+summary = "Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR"
 
 [[skills]]
 name = "post-task-review"
@@ -55,6 +55,24 @@ name = "product-brief"
 profile = "core"
 invocation = "user"
 summary = "Shape a product idea into a team-readable task brief with assumption challenges and UX content"
+
+[[skills]]
+name = "requirements-review"
+profile = "core"
+invocation = "user"
+summary = "Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts"
+
+[[skills]]
+name = "test-case-review"
+profile = "core"
+invocation = "user"
+summary = "Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts"
+
+[[skills]]
+name = "release-readiness"
+profile = "core"
+invocation = "user"
+summary = "Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides"
 
 [[skills]]
 name = "plan-critic"

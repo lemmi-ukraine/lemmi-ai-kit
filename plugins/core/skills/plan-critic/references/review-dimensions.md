@@ -34,6 +34,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 **YAGNI**
 - Is the plan solving the stated problem — or a generalized future version of it?
 - Are "nice to have" features bundled into the core implementation without acknowledgment?
+- Does every requirement, task and work slice trace back to the request, or to a line of a source document that asks for it? One that does not is a proposal for the user to confirm, not scope.
 
 > Challenge trigger: "What breaks if we remove this component?" — if nothing breaks today, justify its presence.
 
@@ -55,7 +56,10 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Are structured logs, metrics, or traces part of the plan for new async or background flows?
 - Can an on-call engineer diagnose a production failure from what this plan produces?
 
-> Automatic flag: any external I/O with no failure handling is an incomplete plan.
+> Automatic flag: any external I/O with no failure handling is an incomplete plan. A stated failure
+> behavior counts: a step that fails as a whole and logs the failure has failure handling and a failure
+> contract. Per-part fallbacks and extra checking or corrective AI calls are themselves a Dimension 2
+> finding unless a measured failure rate supports them.
 
 ---
 
@@ -65,6 +69,9 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Does this modify an existing API contract (request shape, response shape, HTTP status, message or event type)?
 - Are there consumers of changed interfaces outside the stated scope? (frontend, other backend features, internal clients)
 - Does this change the wire format of any message or event its consumers parse? Stale-client behavior must be defined.
+- Does the plan answer test-planner's affected-area questions on the screens and roles that show or
+  use the changed data and on backward compatibility (its `references/design-techniques.md`,
+  questions 4, 5 and 7)? Minor, report-only.
 
 **Database & Data Layer**
 - Does this add, modify, or remove schema elements? Is there a migration?
@@ -74,6 +81,9 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 **Deployment & Rollout**
 - Does this require infrastructure changes not captured in the plan (env vars, secrets, Docker, cloud deployment config)?
 - Is there a rollback path? (migration downgrade, feature flag, old endpoint preserved?)
+- For a change that touches a schema, an API contract or a message or event format, or that the
+  design scores High impact, is a rollback rehearsal planned, and is a production check named, with
+  the signal it reads and its time window? Minor, report-only.
 
 **Performance**
 - Does this add latency or query overhead to existing hot paths (e.g., message handlers, real-time streams)?
@@ -123,9 +133,15 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 ## Dimension 6 — Verification Coverage
 
-**Applies only when reviewing `test-cases.md` or `test-plan.md`.** Skip entirely for every other
-document — the testing bullets in Dimension 5 are about the *implementation's* tests and do not
-substitute for this pass.
+**Applies only when reviewing `test-cases.md`, `test-plan.md` or the ticket entry's `checklist.md`.**
+Skip entirely for every other document — the testing bullets in Dimension 5 are about the
+*implementation's* tests and do not substitute for this pass. For a ticket-entry artifact
+(`checklist.md`, or a level-4 `test-cases.md` written from a ticket), apply a block of this
+dimension only where test-planner's `references/artifact-levels.md` ("Which Output Contract items
+apply") says its item applies at that level. There, read Grounding as "every check and every
+expected result cites its source" (a criterion, a section of the ticket, or a verbal source); run
+the fabricated-id grep only when the folder holds a requirements document; and take risk bands from
+that reference's anchors when there is no `design.md`.
 
 **Grounding**
 - Does every expected result cite the `AC-`/`UC-`/`NFR-` id or named design contract it derives
@@ -137,19 +153,41 @@ substitute for this pass.
   citation — Blocker. Check by grep, not by reading.)
 
 **Vacuous passes**
-- Can any case pass without proving anything? Five shapes: (1) it iterates a population that may be
-  empty and is not guarded; (2) its expected result is a falsy value (`None`, `False`, `[]`,
-  "rejected") that more than one code path produces; (3) its precondition cannot hold in the
-  target environment, so it is skipped rather than run; (4) it is an absence check with no
-  positive precondition (the handler's own evidence that it ran), so it passes whenever nothing
-  happens; (5) it is an id-coverage check that reads a region restating the ids (a closing
-  paragraph or an index), so it passes whatever the bodies cite. Was each new checker command run
-  once where the right answer is fail, and does the plan name that tree? A case that passes for
-  want of a reachable precondition is indistinguishable from a correct one and never fails. Major.
+- Can any case pass without proving anything? Check every shape in test-planner's Step 4 list
+  ("Can this case pass without proving anything?" in
+  [test-planner's SKILL.md](../../test-planner/SKILL.md)), read from that skill rather than restated
+  here: two copies of the list drifted on their first change. Was each new checker command run once
+  where the right answer is fail, and does the plan name that tree? A case that passes for want of a
+  reachable precondition is indistinguishable from a correct one and never fails. Minor,
+  report-only, for "An oracle read from the place it checks" and "A case that stops before its
+  outcome" (added 2026-11-30, until real runs show how often they fire on sound plans); Major for
+  every other shape in the list.
 
 **No duplication of the requirements**
 - Is any Given/When/Then text copied from `requirements.md` rather than cited? Two copies of one
   scenario diverge on the first requirement edit, and nothing cross-checks them. Flag as Major.
+
+**Case quality** *(added 2026-11-30: each is Minor, report-only, as SKILL.md Step 4 defines, until
+real runs show how often it fires on sound plans)*
+- Does every expected result name where it is observed and its exact value, or, for a value the
+  system cannot fix in advance (generated text, an id, a timestamp), the property, range or schema
+  that decides pass or fail, as test-planner's written-case standard asks
+  (`references/written-cases.md`)?
+- Does every full written case lead with what the end user can see, before the internal layers (a
+  system case with no user interface says so instead)?
+- Is any case linked to no condition? Regression checks, risk-driven checks and exploratory charters
+  cite their risk, dependent or root cause instead, and are not asked. For the rest, report it with
+  its three readings (redundant, obsolete, or a requirement missing from the sources); neither
+  delete it nor raise it as a Question.
+- Do two cases expect opposite outcomes for the same role, state and input? Does a case whose
+  starting state another case produces name that case, and does that case end in that state? (A
+  setup script that builds the state is often better than a chain: one failure in a chain fails
+  every case after it.)
+- Where the project's `.ai/critical-journeys.md` has rows, does a touched step get what
+  test-planner's Step 6 says it owes? A touched step with neither a case nor an accepted
+  Non-Coverage row is still the Non-coverage Major below. A project with no rows is not asked.
+- Where the plan states a time budget, does its run-time estimate fit it, with every cut stated where
+  a reader of the plan finds it (a Non-Coverage row, or the task that records it)?
 
 **Technique discipline**
 - Does every condition name the design technique used to expand it into cases?

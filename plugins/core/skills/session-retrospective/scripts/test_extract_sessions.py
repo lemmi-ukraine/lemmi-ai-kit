@@ -1253,6 +1253,74 @@ def test_slash_commands_captured_and_merged(tmp_path, monkeypatch):
     }
 
 
+def _skill_load(call_id, skill, is_error=False):
+    """A Skill-tool call and its result."""
+    return [
+        _tool_call_with_input(call_id, "Skill", {"skill": skill}),
+        _tool_result(call_id, f"Launching skill: {skill}", is_error=is_error),
+    ]
+
+
+def test_skill_loads_inside_subagents_are_counted_apart_from_the_main_thread(
+    tmp_path, monkeypatch
+):
+    """A helper's Skill-tool loads went uncounted. They have keys of their own, per session and
+    per skill, so skillsUsed, skillInvocationModes and skillsBlocked keep meaning the main
+    thread and none of their counts moves."""
+    sdir = tmp_path / "src"
+    sid = "skl00001-0000-0000-0000-000000000000"
+    _write_rows_deep(
+        sdir / f"{sid}.jsonl",
+        _minimal_session_rows(extra=_skill_load("m1", "post-task-review")),
+    )
+    _write_rows_deep(
+        sdir / sid / "subagents" / "agent-s.jsonl",
+        [
+            _A_TASK,
+            *_skill_load("s1", "task-learnings"),
+            *_skill_load("s2", "commit-message", is_error=True),
+        ],
+    )
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    s = agg["sessions"][0]
+    assert s["skillInvocations"] == [{"skill": "post-task-review", "blocked": False}]
+    assert s["subAgents"]["skillInvocations"] == [
+        {"skill": "task-learnings", "blocked": False},
+        {"skill": "commit-message", "blocked": True},
+    ]
+    stats = agg["stats"]
+    assert stats["subAgentSkillInvocations"] == {
+        "commit-message": {"invoked": 1, "blocked": 1},
+        "task-learnings": {"invoked": 1, "blocked": 0},
+    }
+    assert stats["skillsUsed"] == ["post-task-review"]
+    assert stats["skillInvocationModes"] == {
+        "post-task-review": {"user": 0, "model": 1, "harness": 0}
+    }
+    assert stats["skillsBlocked"] == []
+
+
+def test_the_aggregate_adds_up_sub_agent_skill_loads_over_sessions(
+    tmp_path, monkeypatch
+):
+    """One skill loaded by a helper of each of two sessions, once refused: the roll-up adds the
+    sessions up rather than keeping one of them."""
+    sdir = tmp_path / "src"
+    for sid, is_error in (
+        ("skl00002-0000-0000-0000-000000000000", False),
+        ("skl00003-0000-0000-0000-000000000000", True),
+    ):
+        _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows())
+        _write_rows_deep(
+            sdir / sid / "subagents" / "agent-s.jsonl",
+            [_A_TASK, *_skill_load("s1", "task-learnings", is_error=is_error)],
+        )
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    assert agg["stats"]["subAgentSkillInvocations"] == {
+        "task-learnings": {"invoked": 2, "blocked": 1}
+    }
+
+
 def test_models_and_compactions_captured(tmp_path, monkeypatch):
     """v4 (C-4): per-session assistant model ids and compact_boundary count."""
     sdir = tmp_path / "src"
@@ -3375,21 +3443,25 @@ def test_hook_denials_are_counted_whatever_the_tool_and_keep_their_category(tmp_
     assert sess["userRejected"] == 0
 
 
+# (tool, result text, is_error) triples that carry a hook's words and are no denial.
+_HOOK_LOOK_ALIKES = (
+    # output that quotes a denial is data, and so is an error that quotes one mid-text
+    ("Bash", f"build log: {_HOOK_DENIAL}", False),
+    ("Bash", f"Exit code 1\n12:  -> ERROR(runtime-exit): {_HOOK_DENIAL}", True),
+    # a file whose content starts with the prefix is data unless the tool itself failed
+    ("Read", _HOOK_DENIAL, False),
+    # a hook that never answered is a timeout, not a denial
+    (
+        "Read",
+        "PreToolUse hook did not respond before its timeout (host client may be unreachable).",
+        True,
+    ),
+    ("Bash", "PostToolUse:Bash hook error: not a block", True),
+)
+
+
 def test_text_that_only_resembles_a_hook_denial_is_not_counted(tmp_path):
-    rows = _hook_session_rows(
-        # output that quotes a denial is data, and so is an error that quotes one mid-text
-        ("Bash", f"build log: {_HOOK_DENIAL}", False),
-        ("Bash", f"Exit code 1\n12:  -> ERROR(runtime-exit): {_HOOK_DENIAL}", True),
-        # a file whose content starts with the prefix is data unless the tool itself failed
-        ("Read", _HOOK_DENIAL, False),
-        # a hook that never answered is a timeout, not a denial
-        (
-            "Read",
-            "PreToolUse hook did not respond before its timeout (host client may be unreachable).",
-            True,
-        ),
-        ("Bash", "PostToolUse:Bash hook error: not a block", True),
-    )
+    rows = _hook_session_rows(*_HOOK_LOOK_ALIKES)
     assert _digest_lines_of(tmp_path, rows)[0]["hookDenials"] == 0
     # known positive: the same session with one real denial added counts exactly that one
     real = _hook_session_rows(("Bash", _HOOK_DENIAL, True))
@@ -3398,11 +3470,12 @@ def test_text_that_only_resembles_a_hook_denial_is_not_counted(tmp_path):
 
 
 def test_a_hook_reason_that_carries_no_prefix_is_not_counted(tmp_path):
-    """The KNOWN LOSS. A hook that denies by JSON returns only its own reason as the result text:
-    no prefix, no harness sentence. In a real store the only marker is the harness's
-    toolDenialKind stamp ("permission-rule"), which a don't-ask mode, a built-in safety check and a
-    protected path also carry, so a count by the stamp would add those. No marker names a hook, so
-    this form is not counted and the aggregate says so in its documentation."""
+    """The KNOWN LOSS. A hook that denies by JSON has come back in two forms: behind the harness's
+    prefix, which is counted, and as its own reason alone, with no prefix and no harness sentence.
+    In the store that held the bare form the only marker is the harness's toolDenialKind stamp
+    ("permission-rule"), which a don't-ask mode, a built-in safety check and a protected path also
+    carry, so a count by the stamp would add those. No marker names a hook, so the bare form is
+    still not counted, and the aggregate says so in its documentation."""
     rows = _hook_session_rows(("Bash", _HOOK_REASON, True))
     rows[-1]["toolDenialKind"] = "permission-rule"
     assert _digest_lines_of(tmp_path, rows)[0]["hookDenials"] == 0
@@ -3440,6 +3513,85 @@ def test_hook_denials_inside_subagents_are_not_in_the_session_count(
     s = agg["sessions"][0]
     assert s["hookDenials"] == 1
     assert s["subAgents"]["errorsByCategory"] == {"runtime-exit": 1}
+
+
+def _session_with_one_helper(tmp_path, sid, helper_rows):
+    """process_session over a one-turn session whose one helper's transcript is `helper_rows`."""
+    _write_rows_deep(tmp_path / f"{sid}.jsonl", _minimal_session_rows())
+    _write_rows_deep(tmp_path / sid / "subagents" / "agent-h.jsonl", helper_rows)
+    (tmp_path / "sessions").mkdir()
+    return ex.process_session(tmp_path / f"{sid}.jsonl", tmp_path / "sessions")[0]
+
+
+def _sub_agents_line(err):
+    """The Sub-agents line of a run's stderr: the main line carries a hook-denials count too."""
+    return next(ln for ln in err.splitlines() if ln.startswith("Sub-agents: "))
+
+
+def test_hook_denials_inside_subagents_are_counted_beside_their_category(
+    tmp_path, monkeypatch, capsys
+):
+    """A helper's denial is counted in a count of the helpers' own, as the main thread's is in
+    the session's, and it keeps its ordinary category in the sub-agent taxonomy as well."""
+    sdir = tmp_path / "src"
+    sdir.mkdir()
+    sid = "hk000010-0000-0000-0000-000000000000"
+    _write_rows(sdir / f"{sid}.jsonl", _hook_session_rows(("Bash", _HOOK_DENIAL, True)))
+    _write_rows_deep(
+        sdir / sid / "subagents" / "agent-h.jsonl",
+        _hook_session_rows(("Bash", _HOOK_DENIAL, True)),
+    )
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    s = agg["sessions"][0]
+    assert s["hookDenials"] == 1
+    assert s["subAgents"]["hookDenials"] == 1
+    assert s["subAgents"]["errorsByCategory"] == {"runtime-exit": 1}
+    assert agg["subAgentErrorTaxonomy"]["hookDenials"] == 1
+    assert "hook-denials=1" in _sub_agents_line(capsys.readouterr().err)
+    # known negative: a helper whose results only resemble a denial counts none, and the same
+    # helper with one real denial added counts exactly that one
+    look_alikes = _session_with_one_helper(
+        tmp_path / "look-alikes",
+        "hk000011-0000-0000-0000-000000000000",
+        _hook_session_rows(*_HOOK_LOOK_ALIKES),
+    )
+    assert look_alikes["subAgents"]["hookDenials"] == 0
+    one_real = _session_with_one_helper(
+        tmp_path / "one-real",
+        "hk000012-0000-0000-0000-000000000000",
+        _hook_session_rows(*_HOOK_LOOK_ALIKES, ("Bash", _HOOK_DENIAL, True)),
+    )
+    assert one_real["subAgents"]["hookDenials"] == 1
+
+
+def test_subagent_hook_denials_are_counted_past_the_sample_and_emission_caps(
+    tmp_path, monkeypatch, capsys
+):
+    """A helper keeps SAMPLES_PER_CATEGORY * 2 samples and a session emits
+    MAX_SUBAGENT_EMIT_PER_SESSION transcripts. Every helper here goes past the first and there is
+    one helper more than the second, so a count taken from the samples or from the emitted
+    helpers comes out lower than the number of denials. The main thread has none."""
+    helpers = ex.MAX_SUBAGENT_EMIT_PER_SESSION + 1
+    per_helper = ex.SAMPLES_PER_CATEGORY * 2 + 1
+    sdir = tmp_path / "src"
+    sid = "hk000013-0000-0000-0000-000000000000"
+    _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows())
+    for i in range(helpers):
+        _write_rows_deep(
+            sdir / sid / "subagents" / f"agent-h{i}.jsonl",
+            _hook_session_rows(*[("Bash", _HOOK_DENIAL, True)] * per_helper),
+        )
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    sub = agg["sessions"][0]["subAgents"]
+    assert sub["hookDenials"] == helpers * per_helper
+    assert sub["errorsByCategory"] == {"runtime-exit": helpers * per_helper}
+    assert sub["transcriptsEmitted"] == ex.MAX_SUBAGENT_EMIT_PER_SESSION
+    assert sub["errorAgentsNotEmitted"] == 1
+    assert sub["agentsWithErrors"] == helpers
+    assert agg["subAgentErrorTaxonomy"]["hookDenials"] == helpers * per_helper
+    assert agg["errorTaxonomy"]["hookDenials"]["count"] == 0
+    line = _sub_agents_line(capsys.readouterr().err)
+    assert f"hook-denials={helpers * per_helper}" in line
 
 
 def test_the_aggregate_rolls_hook_denials_up(tmp_path, monkeypatch, capsys):
@@ -3528,17 +3680,17 @@ def test_the_hook_sample_carries_the_key_when_nothing_redacts(tmp_path, monkeypa
 
 
 # --- what a helper's digest can show --------------------------------------------------------
-# A sub-agent digest keeps the helper's messages and tool calls. A tool call's return is cut to
-# "ok" or an error line, and a plain-text final report to PER_MESSAGE_TEXT_CAP characters, so a
-# structured returned result (the payload of a structured-output call, the content of a tool
-# result) is not in it. The report template says so, because an analyst who reads only the digest
-# cannot otherwise tell "the helper returned nothing" from "the digest cannot show it".
+# A sub-agent digest keeps the helper's messages and tool calls. What a helper hands back is the
+# evidence a retrospective audits, so the line of a hand-back call shows its message and the line
+# of a structured-output call each top-level key with the start of its value, RETURN_PREVIEW_CAP
+# characters in all, while a plain-text final report keeps PER_MESSAGE_TEXT_CAP. A tool call's
+# return is still cut to "ok" or an error line.
 _REPORT_TEMPLATE = (
     Path(__file__).resolve().parent.parent / "references" / "report-template.md"
 )
 
 
-def test_a_subagent_digest_cannot_show_a_structured_returned_result(tmp_path):
+def test_a_subagent_digest_shows_what_a_helper_handed_back(tmp_path):
     long_report = "REPORT " + "r" * 2990
     path = tmp_path / "agent-h.jsonl"
     _write_rows(
@@ -3549,24 +3701,90 @@ def test_a_subagent_digest_cannot_show_a_structured_returned_result(tmp_path):
                 "so1", "StructuredOutput", {"parts": [{"part": "STRUCTUREDPAYLOAD"}]}
             ),
             _result_record("so1", "STRUCTUREDRETURN accepted", {"ok": True}),
+            _tool_call_with_input(
+                "hb1",
+                "SubagentHandback",
+                {"message": "HANDBACKREPORT all checks passed"},
+            ),
             {"type": "assistant", "message": {"content": [_text(long_report)]}},
         ],
     )
     text, _, _, _ = ex.render_subagent(path)
     lines = text.split("\n")
-    assert "STRUCTUREDPAYLOAD" not in text and "STRUCTUREDRETURN" not in text
-    assert "  [StructuredOutput] " in lines and "    -> ok" in lines
+    structured = [ln for ln in lines if ln.startswith("  [StructuredOutput] ")]
+    handback = [ln for ln in lines if ln.startswith("  [SubagentHandback] ")]
+    assert len(structured) == 1 and "STRUCTUREDPAYLOAD" in structured[0], structured
+    assert len(handback) == 1 and "HANDBACKREPORT" in handback[0], handback
+    # a tool call's return is still cut to ok or an error line
+    assert "STRUCTUREDRETURN" not in text and "    -> ok" in lines
     report = next(ln for ln in lines if ln.startswith("ASSISTANT: REPORT"))
     assert (
         len(report) == len("ASSISTANT: ") + ex.PER_MESSAGE_TEXT_CAP < len(long_report)
     )
 
 
-def test_the_report_template_says_a_helper_digest_cannot_show_a_structured_result():
-    flat = " ".join(_REPORT_TEMPLATE.read_text(encoding="utf-8").split())
-    section = flat.split("### Sub-Agent Deep-Dive")[1].split("## ")[0]
-    assert "sub-agent digest cannot show a structured returned result" in section
-    assert "PER_MESSAGE_TEXT_CAP" in section
+def test_a_hand_back_summary_is_its_message_on_one_line_cut_at_the_return_cap():
+    message = "first line\nsecond line\r\nthird line " + "m" * 3000
+    summary = ex.tool_input_summary("SubagentHandback", {"message": message})
+    assert summary.startswith("first line second line third line mmm"), summary[:60]
+    assert "\n" not in summary and "\r" not in summary
+    assert len(summary) == ex.RETURN_PREVIEW_CAP < len(message)
+
+
+def test_a_structured_output_summary_shows_each_top_level_key_with_the_start_of_its_value():
+    """A first value longer than the whole cap hides none of the keys after it, a short value is
+    shown whole, and a value that is no string is shown as JSON, all on one line."""
+    payload = {
+        "report": "R" * 3000,
+        "verdict": "PASS",
+        "files": ["a.py", "b.py"],
+        "notes": "line one\nline two",
+    }
+    summary = ex.tool_input_summary("StructuredOutput", payload)
+    assert summary.startswith("report: " + "R" * 100), summary[:120]
+    tail = '; verdict: PASS; files: ["a.py", "b.py"]; notes: line one line two'
+    assert summary.endswith(tail), summary[-120:]
+    assert len(summary) == ex.RETURN_PREVIEW_CAP
+    assert ex.tool_input_summary("StructuredOutput", {}) == ""
+
+
+def test_the_other_tools_keep_their_summaries():
+    skill = ex.tool_input_summary("Skill", {"skill": "task-learnings"})
+    assert skill == "task-learnings"
+    assert ex.tool_input_summary("UnknownTool", {"description": "x" * 300}) == "x" * 100
+    assert ex.tool_input_summary("UnknownTool", {"message": "a hand-back's word"}) == ""
+
+
+def _returns_carrying(key):
+    """(tool, input) for each return tool, the key put where a cut at RETURN_PREVIEW_CAP would
+    split it: what is left of it before the cut, ten characters of its body, is too short for
+    the redaction to match, so only a redaction made before the cut masks it. A blank goes
+    before the key, because a key glued to a word is the word's tail to the redaction."""
+    split = ex.RETURN_PREVIEW_CAP - len("sk-") - 10
+    return (
+        ("SubagentHandback", {"message": "m" * (split - 1) + " " + key}),
+        (
+            "StructuredOutput",
+            {"report": "m" * (split - len("report: ") - 1) + " " + key},
+        ),
+        ("StructuredOutput", {"verdict": "PASS", "detail": f"token {key} ok"}),
+    )
+
+
+def test_a_key_in_a_return_is_redacted_in_its_summary():
+    key = _key("j")
+    for name, tool_input in _returns_carrying(key):
+        summary = ex.tool_input_summary(name, tool_input)
+        assert "j" * 8 not in summary, (name, summary[-60:])
+        assert "[REDACTED_K" in summary, (name, summary[-60:])
+
+
+def test_a_return_summary_carries_the_key_when_nothing_redacts(monkeypatch):
+    """Known positive for the test above: with the redactions emptied (to show the guard bites)
+    the same summaries carry the key's body, so its absence there is the redaction's doing."""
+    monkeypatch.setattr(ex, "REDACTIONS", [])
+    for name, tool_input in _returns_carrying(_key("j")):
+        assert "j" * 8 in ex.tool_input_summary(name, tool_input), name
 
 
 def test_the_report_template_says_dotnet_build_failures_moved_to_the_build_class():
@@ -4566,6 +4784,17 @@ def test_an_error_shell_result_opening_with_the_gates_move_text_is_a_cd_denial(o
     assert ex.environment_shape(origin, True, move) == "cd-denial"
 
 
+@pytest.mark.parametrize("origin", ["Bash", "PowerShell"])
+def test_the_gates_move_text_behind_the_hook_error_prefix_is_a_cd_denial(origin):
+    """The gate denies by JSON, and a JSON denial has come back behind the harness's hook-error
+    prefix as well as bare: behind it the move text is the same refusal, and the record is still
+    counted as a hook denial."""
+    text = f"PreToolUse:{origin} hook error: " + _gate_texts()[0]
+    assert ex.classify_error(origin, True, text) == "environment"
+    assert ex.environment_shape(origin, True, text) == "cd-denial"
+    assert ex.is_hook_denial(True, text) is True
+
+
 def test_the_cd_denial_anchor_opens_the_gates_move_text_and_no_other():
     move, others = _gate_texts()
     assert _opens(ex.CD_DENIAL_ANCHOR, move)
@@ -4622,6 +4851,31 @@ _NOT_ENVIRONMENT = {
         "tool-error",
     ),
     "move-text-from-a-tool-that-is-no-shell": ("Edit", True, _MOVE, "tool-error"),
+    # behind a hook prefix the move text is a cd-denial only in a shell tool's PreToolUse error
+    "move-text-behind-the-hook-error-prefix-from-a-tool-that-is-no-shell": (
+        "Edit",
+        True,
+        "PreToolUse:Edit hook error: " + _MOVE,
+        "tool-error",
+    ),
+    "move-text-behind-another-hook-events-prefix": (
+        "Bash",
+        True,
+        "PostToolUse:Bash hook error: " + _MOVE,
+        "runtime-exit",
+    ),
+    "another-hooks-reason-behind-the-hook-error-prefix": (
+        "Bash",
+        True,
+        "PreToolUse:Bash hook error: " + _HOOK_REASON,
+        "runtime-exit",
+    ),
+    "move-text-behind-the-hook-error-prefix-in-a-result-that-is-no-error": (
+        "Bash",
+        False,
+        "PreToolUse:Bash hook error: " + _MOVE,
+        None,
+    ),
     "sleep-refusal-text-in-a-result-that-is-no-error": (
         "Bash",
         False,
@@ -4823,6 +5077,42 @@ def test_a_helper_with_an_error_of_its_own_goes_before_helpers_the_limit_stopped
     assert sub["errorAgentsNotEmitted"] == stopped + 1 - len(emitted)
     picks = [p["file"] for p in agg["subAgentDeepDiveCandidates"]["selected"]]
     assert picks[0] == "agent-z.md", picks
+
+
+def test_a_helper_with_an_error_of_its_own_goes_before_helpers_the_gate_denied_behind_the_prefix(
+    tmp_path, monkeypatch
+):
+    """The test above for the gate's move text behind the hook-error prefix, which counted as a
+    runtime exit before it counted as a cd-denial: more helpers denied by it, and by nothing
+    else, than one session emits, larger and before by path, and one helper with an error of its
+    own. A denial by the gate is no measure of the agent: the helper with the error is emitted
+    first and picked first, and the denials are still counted as hook denials."""
+    sdir = tmp_path / "src"
+    sid = "env00010-0000-0000-0000-000000000000"
+    _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows())
+    helpers = sdir / sid / "subagents"
+    denied = ex.MAX_SUBAGENT_EMIT_PER_SESSION + 1
+    denial = "PreToolUse:Bash hook error: " + _gate_texts()[0]
+    worked = {"type": "assistant", "message": {"content": [_text("worked " * 80)]}}
+    for i in range(denied):
+        rows = [_A_TASK, worked, *_tool_error_rows([("Bash", denial)])]
+        _write_rows_deep(helpers / f"agent-a{i}.jsonl", rows)
+    _write_rows_deep(
+        helpers / "agent-z.jsonl",
+        [_A_TASK, *_tool_error_rows([("Read", "File does not exist: z.md")])],
+    )
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+
+    sub = agg["sessions"][0]["subAgents"]
+    assert sub["agentsWithErrors"] == denied + 1, "a denial still makes a helper fail"
+    emitted = [h["file"] for h in sub["highSignal"]]
+    assert len(emitted) == ex.MAX_SUBAGENT_EMIT_PER_SESSION
+    assert emitted[0] == "agent-z.md", emitted
+    assert sub["errorAgentsNotEmitted"] == denied + 1 - len(emitted) == 2
+    picks = [p["file"] for p in agg["subAgentDeepDiveCandidates"]["selected"]]
+    assert picks[0] == "agent-z.md", picks
+    assert sub["environmentShapes"] == {"cd-denial": denied}
+    assert sub["hookDenials"] == denied
 
 
 def test_the_deep_dive_ranks_errors_outside_environment_first():

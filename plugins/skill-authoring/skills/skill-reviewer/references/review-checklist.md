@@ -73,7 +73,9 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] Uses `$ARGUMENTS` / `$N` if skill accepts parameters
 - [ ] Uses `argument-hint` for discoverability
 - [ ] Considers `!`command`` for dynamic context injection
-- [ ] Considers `${CLAUDE_SKILL_DIR}` / `${CLAUDE_PROJECT_DIR}` for bundled script paths
+- [ ] Considers `${CLAUDE_SKILL_DIR}` / `${CLAUDE_PROJECT_DIR}` for bundled script paths, and never
+  writes `${CLAUDE_SKILL_DIR}` into another skill's arguments: there it expands to the invoked
+  skill's folder, not the caller's, so name such a path in words
 - [ ] Considers `ultrathink` keyword for complex reasoning skills
 - [ ] `hooks` field documented if lifecycle events are relevant
 - [ ] Considers `when_to_use` for trigger phrases (preferred for new skills)

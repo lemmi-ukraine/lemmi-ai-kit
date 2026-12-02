@@ -10,16 +10,23 @@ git log --oneline origin/<trunk>..HEAD
 ```
 
 When HEAD sits on another initiative's unmerged chain, "fork from the current branch" ties the new
-initiative's merge path to that chain: put the fork base to the operator as a decision, with each
-option's measured side effect:
+initiative's merge path to that chain: its pull request carries the chain's commits until the chain
+lands. Measure each option's side effect:
 
 ```bash
 git diff --name-status origin/<trunk> HEAD
 ```
 
 Its `M` and `D` rows list the files that differ from the trunk: a landing that takes HEAD's tree
-reverts those the trunk changed since the chain forked and removes those only the trunk has. A
-standing "fork from the current branch" rule stays the operator's to waive; do not waive it for them.
+reverts those the trunk changed since the chain forked and removes those only the trunk has.
+
+With no standing fork rule, put the fork base to the operator as a decision, with each option's
+side effect. With a standing "fork from the current branch" rule, apply it and write its side
+effect and merge path into the topology instead of asking; the rule stays the operator's to waive,
+so do not waive it for them. Ask only when the chain below has already landed on the trunk as new
+commits: `git cherry origin/<trunk> HEAD` marks a commit landed by rebase or cherry-pick with `-`,
+but a squash merge of several commits leaves every row `+`, so on a squash-merging trunk check
+whether the chain's pull requests are merged.
 
 ## Where the tests of unmerged layers ride
 

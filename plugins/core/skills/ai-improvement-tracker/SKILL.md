@@ -53,7 +53,7 @@ METR study, adapted for AI development infrastructure.
 |----------|-----------------|----------------|
 | **Consistency** | Reduced variance in AI output quality | Fewer off-convention outputs, less human correction |
 | **Speed** | Time from task start to acceptable completion | Fewer review cycles, faster first-pass generation |
-| **Quality** | Correctness, compliance, fewer regressions | Fewer post-task-review findings, reduced rework |
+| **Quality** | Correctness, compliance, fewer regressions | Fewer regressions reported after merge, reduced rework |
 | **Cognitive Load** | Reduced mental effort for humans | Fewer redirections, simpler prompts produce correct output |
 | **Knowledge Retention** | Institutional knowledge persists and is reused | Learnings consulted before tasks, gaps caught earlier |
 | **Coverage** | Breadth of scenarios the AI handles correctly | New edge cases handled, more features covered by skills |
@@ -95,8 +95,8 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
 - **Hypothesis** — must use the "By X, we expect Y because Z" structure. The "because"
   clause is what makes it useful; without a causal mechanism, the hypothesis is a wish.
 - **Signal** — mandatory. The falsifiability test: if you cannot describe what you would
-  observe, the hypothesis is not worth recording. Four signal-design rules from the
-  2026-08-02 meta-synthesis (n=22 — these patterns decided whether an entry could ever
+  observe, the hypothesis is not worth recording. Signal-design rules (1 to 4 from the
+  2026-08-02 meta-synthesis, n=22 — these patterns decided whether an entry could ever
   resolve):
   1. Name only measuring instruments that EXIST at write time — Glob/`git log` the file,
      report, or script before citing it (4 of 6 INCONCLUSIVE verdicts named instruments
@@ -107,6 +107,15 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      first") — rare events strand PENDINGs; the validator parks them DORMANT at 8 weeks.
   4. Never write a signal the system's own operation satisfies (a skill's hypothesis
      confirmed by the skill merely running is a cheap CONFIRMED that measures nothing).
+  5. Never choose a signal that rewards producing more artifacts (test cases, review
+     findings, documents): producing more is cheap, so the count rises with padding, and a
+     change made to cut volume reads as a regression (Campbell's law, in
+     `metric-validity-check`'s Non-negotiables). Name the outcome the artifacts exist for and
+     the count it replaces, with its instrument and baseline: for a test-planning change, not
+     "more cases per spec" but "fewer defects filed in the ticket tracker against the plan's
+     areas in the 8 weeks after release than in the 8 weeks before (name the query)"; for a
+     review change, not "findings per review" but "the share of findings the author acts on,
+     and the misses a human raised".
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
   remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.

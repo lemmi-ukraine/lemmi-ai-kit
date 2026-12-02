@@ -9,7 +9,7 @@ copied into your repository.**
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
 wrong last time. This kit offers that process as native plugins for **Claude Code**
-and **Codex**. Across five optional packs it carries 40 skills — a
+and **Codex**. Across five optional packs it carries 43 skills — a
 *skill* being a markdown document your agent loads when it becomes relevant, not code
 your project depends on — plus the files that hold your team's own conventions.
 
@@ -67,7 +67,10 @@ flowchart LR
 | When you need to… | Start with | What it produces |
 |---|---|---|
 | Turn an idea into a team task | Core · [product-brief](plugins/core/skills/product-brief/SKILL.md) | A codebase-grounded brief with challenged assumptions and UX copy |
-| Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design |
+| Check requirements others wrote before building on them | Core · [requirements-review](plugins/core/skills/requirements-review/SKILL.md) | Findings anchored in the sources and addressed to the role that can answer them, an optional blind scenario probe, your decision on each finding, and copy-ready questions you post |
+| Check test cases others wrote against their requirements | Core · [test-case-review](plugins/core/skills/test-case-review/SKILL.md) | A blind coverage baseline from the requirements, a coverage matrix, findings on the cases and the suite that you decide, and copy-ready comments you post; nothing changes in your test tool |
+| Decide whether a release candidate may go out | Core · [release-readiness](plugins/core/skills/release-readiness/SKILL.md) | An outcome computed against your written release standard from results on the candidate's own build, what is under-verified, and a follow-up plan a named person decides; nothing is approved or posted for you |
+| Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases |
 | Coordinate work across several sessions | Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md) | A charter, branch topology, execution plan and roadmap |
 | Split one session's work among agents | Orchestration · [orchestrate](plugins/orchestration/skills/orchestrate/SKILL.md) | Scoped assignments and verified results; use [agent-delegate](plugins/orchestration/skills/agent-delegate/SKILL.md) for one named worker |
 | Decide how to divide dependent PRs | Orchestration · [stacked-pr-planner](plugins/orchestration/skills/stacked-pr-planner/SKILL.md) | A layer table assigning each deliverable its branch, risk and review lane |
@@ -186,7 +189,9 @@ should honor their Core prerequisites. No new configuration format is needed.
 2. Paste the prompt. Core can be installed before you choose a language or framework.
    If the stack is already decided, say so; otherwise unknown commands stay explicit.
 3. Review the generated instructions and `.ai/` files, then start a fresh session
-   when the client needs it to load the installed skills and MCP tools.
+   when the client needs it to load the installed skills and MCP tools. The `.ai/`
+   folder kit-setup creates is also what the kit's checks look for to find the
+   project, so they work before the folder is a Git repository.
 
 ### Existing project
 
@@ -280,7 +285,7 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | empty intake and log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed |
+| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
 
@@ -288,6 +293,14 @@ Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits las
 the file, so where your rules and the kit's disagree, yours win. That seam is why
 nobody needs to fork this — the [adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
 walks through it, including what to do when you already have conventions written.
+
+**Where the checks look.** The kit's skills always tell its checks (the lint of the `.ai/`
+files and the skill audit) which project to read, with `--project <path>`. Run by hand
+without it, the checks look up from the folder they run in: first for the nearest folder
+holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder, or the
+`.git` file of a worktree or a submodule). With no such folder they stop with exit 2. If
+one is found but it is not your project, such as a home folder kept in Git, they check that
+folder instead, so pass `--project <path>` whenever you run them from outside the project.
 
 ## How this differs from a prompt library
 

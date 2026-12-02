@@ -6,8 +6,9 @@ ships one template, `.ai/templates/handoff.md`, whose line 1 is the version labe
 sections are the contract: the five the lint always required and the two a v2 note adds. Core owns
 it because Core alone has the lint, so the template is what shows a Core-only project the contract.
 
-What each test holds: the file is planned by the scaffold as a kit-managed file and the kit's own
-copy is its byte twin; line 1 is the label of the newest contract version; the unfilled template
+What each test holds: the file is planned by the scaffold as an adaptable kit file (a project may
+keep an edited copy, which a forced refresh leaves alone) and the kit's own copy is its byte
+twin; line 1 is the label of the newest contract version; the unfilled template
 passes the lint and has exactly the required sections in order; each defect planted in it is found,
 so the clean result means something; the comments do not nest (the label closes a comment, so a
 comment that quoted it would end early); and the skill section, the three docs pages and the FAQ
@@ -80,12 +81,12 @@ def _cut(text: str, start: str, end: str) -> str:
 # --- the file and where it lands --------------------------------------------------------------
 
 
-def test_the_template_is_planned_by_the_scaffold_as_a_kit_managed_file() -> None:
+def test_the_template_is_planned_by_the_scaffold_as_an_adaptable_kit_file() -> None:
     planned = {item.relative: item for item in scaffold.plan(load_manifest())}
     item = planned.get(_PLANNED)
 
     assert item is not None, f"the scaffold plans no {_PLANNED}"
-    assert item.kind == "managed"
+    assert item.kind == "adaptable"
     assert item.content == _SEEDED.read_bytes()
 
 

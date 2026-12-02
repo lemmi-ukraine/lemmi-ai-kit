@@ -60,12 +60,12 @@ Every delegation gets a written brief. A good brief has exactly:
 2. **Enough context that the worker doesn't re-explore the repo** — name the files, paste the
    relevant snippets/constraints, state the conventions that apply. Workers don't invent the plan.
 3. **A definition of done the worker can check on its own** — a command that must pass, an
-   observable behavior, a concrete artifact. **Run every zero-hit DoD grep against the brief's own
-   required literals before dispatch.** A brief that mandates a verbatim footer naming
+   observable behavior, a concrete artifact. **Before dispatch, walk every work item and DoD item
+   against every limit the brief sets ([the limits](references/brief-template.md)), and run every
+   zero-hit DoD grep against its required literals.** A brief that mandates a verbatim footer naming
    "Pydantic/response-model ordering, GCS prompt ops, realtime-session lore" while its DoD demands
-   0 hits for `pydantic|GCS|realtime` in the same file is jointly unsatisfiable; the worker resolved
-   it by paraphrasing and flagging the conflict, but a weaker one would have silently failed a side.
-   A conflict found by the worker costs a round-trip; found by the author it costs nothing.
+   0 hits for `pydantic|GCS|realtime` in the same file is jointly unsatisfiable. A conflict found by
+   the worker costs a round-trip; found by the author it costs nothing.
    **Presence-checks need tokens the OLD text cannot produce.** A precondition grep for
    `must-have\|red.flag\|Persona-specific WARM\|motivation` predicted 0 hits on a pre-feature file
    and returned **7** — `motivation` is an ordinary domain word the old file already used 7 times,
@@ -158,8 +158,8 @@ Every delegation gets a written brief. A good brief has exactly:
      nothing returns, so you cannot tell a missing gate from a passing one. In the one recorded
      controlled contrast, the worker given this clause survived the window that killed its sibling.
      Also treat it as a hypothesis with a test: re-measure the no-return rate. A harness may refuse a
-     sub-agent's write of a report file: such a sub-agent returns its findings as text, so "write your
-     report early" applies only to workers allowed to write.
+     sub-agent's write of a report-named file: the worker then returns the report instead and still
+     writes its checkpoint under a name that is not a report's (worker preamble section 3).
 
    Both clauses exist because **a prose rule does not bind, and a seam binds only the exact shape it
    matches.** When you add a guard, match the resulting *state*, not a leading token: guards that
@@ -197,9 +197,9 @@ Every delegation gets a written brief. A good brief has exactly:
    >    language, no internal ids, with the review's step list and the lessons result in it, and say
    >    in plain words that the session may be closed.
    >
-   > Write the hand-off from `.ai/templates/handoff.md`: line 1 stays
-   > `<!-- handoff-contract: v3 -->`, and `## Continue` and `## Orchestrator summary` stay in it;
-   > run the one-file hand-off lint on it before step 5.
+   > Write the hand-off from your project's `.ai/templates/handoff.md`, keeping its line 1 and its
+   > headings as they are (in the kit's template, `<!-- handoff-contract: v3 -->`, `## Continue`
+   > and `## Orchestrator summary`); run the one-file hand-off lint on it before step 5.
 
    Step 4 writes a file: a sub-agent whose harness refuses the write returns the handoff content as
    text (item 8).
@@ -280,7 +280,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   still states its own cap on simultaneous agents and counts every live session on the account
   toward it; the kit sets no number and no default cap. A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
-  item ("two workers ran this assignment" was found by the worker, not the orchestrator). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
+  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Epic implementation slices leave the session by default** — the plan-time rule, now owned by
   `initiative-planner` (step 3 assigns each slice a session; step 4 derives what may run at once).
   What still binds you at run time: the orchestrator thread keeps plan, briefs, verification and
@@ -439,7 +439,7 @@ definition-of-done check yourself (or have fast-worker run it), and reconcile ag
 outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)).
 **A verifier is an instrument too.** Give it one to three controls: real claims with one fact changed, planted unmarked by the
 dispatcher or invented by the pass. Trust its confirmations only if it rejected every control; a return without control
-results is unverified. Keep the key out of the artifact. A fresh reader (a new agent that re-derives each claim from the
+results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder). A fresh reader (a new agent that re-derives each claim from the
 pinned source) gets a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the
 repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
 A note's status line and update time, and a workflow's findings, are claims too: [references/reading-returns.md](references/reading-returns.md).

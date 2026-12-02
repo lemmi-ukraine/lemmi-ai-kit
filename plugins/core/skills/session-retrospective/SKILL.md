@@ -73,7 +73,7 @@ Run the behavioral extractor. It emits an aggregate JSON **and** per-session rea
 all redacted, into a gitignored temp dir.
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
 
@@ -86,20 +86,20 @@ python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.
 - `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`.
-- The extractor is pure stdlib. Use the project `.venv` python or system `python`; do NOT use
-  `uv run` (it may trigger an environment sync that rebuilds project deps this stdlib script
-  doesn't need). On Windows the venv python is `.venv/Scripts/python.exe`.
+- The extractor is pure stdlib. Run it as printed: `uv run --no-project` does not sync the
+  project environment, which a bare `uv run` may do (rebuilding project deps this stdlib script
+  doesn't need).
 - **Porting this script elsewhere** — it pins Python **3.11+**, redacts SECRET shapes only (no
   email/PII patterns), and reads the working directory as the project root (the kit's `lint`
   command looks for `.ai` + `.git` instead): [references/extractor-output-schema.md](references/extractor-output-schema.md) § Porting.
 - **Date default:** the extractor has NO built-in default — with no `--since/--until` it processes
   ALL history. To honor the 14-day default, THIS skill computes `--since` (today − 14 days) and
   passes it unless the user gave a range. `--since/--until` filter on date *overlap*, not strict
-  containment.
+  containment. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting.
 
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,
-agents-with-errors, transcripts emitted), and `SELF-CHECK PASSED`. If self-check fails (exit 3),
+agents-with-errors, transcripts emitted, hook denials), and `SELF-CHECK PASSED`. If self-check fails (exit 3),
 STOP — a secret shape leaked; do not proceed. If no sessions match the range, inform the user and
 stop.
 
@@ -112,7 +112,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or
    rules the AI violated).
-4. **available skills** — project `.claude/skills/` (if present) plus the lemmi-ai-kit plugin catalog (effectiveness analysis).
+4. **available skills** — project `.claude/skills/` (if present), the `skills/` folder of any plugin the project itself ships, plus the lemmi-ai-kit plugin catalog (effectiveness analysis).
 5. The most recent prior report in `.ai/retrospectives/` (if any) — don't repeat its findings,
    AND extract its **Recommendations** (P1–P5) for the Phase-4h reconciliation.
 6. **`.ai/improvement-hypotheses.md`** — the `PENDING` hypotheses whose Signal window overlaps
@@ -153,7 +153,7 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    > If a category has nothing, write "none observed". Do NOT invent; quote only what is in the file.
 
 3. **Fallback:** if a sub-agent fails or returns nothing, fall back to the JSON metrics for that
-   session and note it. **Never block the whole retrospective on one sub-agent.**
+   session and note it. **Never block the whole retrospective on one sub-agent.** A run that fans out wider than Phases 3 and 3b (more readers, units of several items, a verification fan-out) follows [references/run-design.md](references/run-design.md).
 
 4. **When the user named FOCUS AREAS, three compensations are MANDATORY technique, not
    improvisation.** Keep the ranking deterministic (LLM re-ranking is a known error class), but
@@ -184,7 +184,7 @@ emits **redacted** transcripts for the high-signal ones (any error, or the large
 
 1. **Always — report the aggregate sub-agent taxonomy.** Read `subAgentErrorTaxonomy.byCategory`
    (counts + sessions + redacted `[id/sub]` samples) and the totals (`totalAgents`,
-   `agentsWithErrors`, `transcriptsEmitted`). A sub-agent error class that recurs across sessions is
+   `agentsWithErrors`, `transcriptsEmitted`, `hookDenials`). A sub-agent error class that recurs across sessions is
    a finding exactly like a main-thread one — cite it with its `[id/sub]` provenance.
 
    **Decompose the headline by SHAPE before comparing windows.** The ORIGIN-tool classifier is
@@ -267,7 +267,7 @@ default, config, or rule the agent should know without asking.
 #### 4e. Uncaptured Feedback (corrections / preferences / redirections)
 From deep-dive "corrections" + a **REQUIRED full-corpus sweep of user messages across ALL emitted
 transcripts** — not only the deep-dived ones. Run
-`python "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" <output-dir>`
+`uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" <output-dir>`
 (defaults to `.ai/tmp/retro`; writes `user_corrections_sweep.txt`; the marker regex and
 machinery-block skip-list live in the script), then classify the hits BY HAND with this section's
 false-positive filters. **The deep-dives do not substitute for this sweep**:
@@ -285,9 +285,9 @@ Calibration: a ~2-week / ~15-session period typically yields ~3–5 strong corre
 preferences. Significantly more → re-check for false positives.
 
 #### 4f. Skill Effectiveness & Convention Coverage
-- Which skills were invoked (`stats.skillsUsed` — since v4 this includes `/slash` runs, whoever typed
-  them, previously invisible; `stats.skillInvocationModes` breaks down user, model and harness per skill),
-  how often; which exist but went unused; tasks done manually that a skill could have handled.
+- Which skills were invoked (`stats.skillsUsed`, `/slash` runs included whoever typed them; per skill,
+  `stats.skillInvocationModes` splits user, model and harness and `stats.subAgentSkillInvocations`
+  counts sub-agent loads), how often; which exist but went unused; work done by hand that a skill covers.
   Cross-check user-mode names against `ls .claude/skills/` — they may include built-in commands.
 - **Diagnose every zero-invocation skill — do not just list it.** For each skill that exists,
   never fired in the window, AND whose job the window contains evidence of being done by hand,
@@ -295,7 +295,7 @@ preferences. Significantly more → re-check for false positives.
   a qualifier that reads as "not for you" — a model name, a tool name, a role — and does
   `stats.models` show most sessions outside that qualifier? (b) do its description's trigger
   phrases match how the user actually phrased the work this window? (c) is it blocked, or
-  buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>"` reports the fleet total; a relative `--project` resolves inside the plugin and measures nothing)?
+  buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
   **Worked example — this check exists because the 2026-08-01 run failed it.** That report wrote
   "`a87a6289` orchestrated 5 delegated sessions by hand while `agent-delegate` and
   `fable-orchestrate` went unused", filed it as a Notable aside, and concluded "P3: none — the
@@ -363,20 +363,20 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
    `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
    `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it).
+   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote.
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names
    it. Otherwise say "now covered" or "untested on that build", not "the rule failed"; quote both.
 
 3. **Dispatched == returned.** Reconcile every fan-out worker BEFORE writing; one returning after the report is written is dropped in silence. State `dispatched N == returned M + dropped K`.
-4. **The report-completeness gate, mechanical, last thing before presenting.** Run `python "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them):
+4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them):
    0 = complete, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
 
 ### Phase 6 — Generate Report
 
 Use [references/report-template.md](references/report-template.md). Write to
-`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` (create the dir if needed).
+`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` (create the dir if needed). In a project that consumes the kit, when any finding is owned by an installed kit plugin, alone or with the project, also write `.ai/retrospectives/{YYYY-MM-DD}-kit-report.md` from [references/kit-report.md](references/kit-report.md).
 
 **SETTLED 2026-08-07 (operator decision) — do not re-litigate this per run.** `.ai/retrospectives/`
 is **gitignored**; the report is local scratch and is *expected* to be lost. Three runs offered to
@@ -392,7 +392,7 @@ either: chat is not a reconciliation source.
 - Every finding: session id(s) + redacted quote/metric + ≥2 occurrences + whether already captured.
 - Every recommendation is specific and actionable ("add rule to AGENTS.md: re-read hot files —
   e.g., frequently-edited prompt templates — immediately before editing" — not "improve editing").
-- Prioritized: P1 convention gaps, P2 skill updates, P3 new skills, P4 learnings, P5 workflow.
+- Prioritized: P1 convention gaps, P2 skill updates, P3 new skills, P4 learnings, P5 workflow. A defect with a known mechanical fix is P1 or P2 work, never a P4 learning.
 - **Required section:** include "Sub-Agent Behavioral Findings" (Phase 3b) — the sub-agent error
   taxonomy + any deep-dive findings, or an explicit "sub-agents ran clean" if none. Never omit it.
 - **Required section:** "Prior-Report Reconciliation" (Phase 4h) whenever a prior report exists —
@@ -412,7 +412,7 @@ either: chat is not a reconciliation source.
 - **Privacy:** the report contains ONLY synthesized findings + redacted snippets. NEVER
   paste raw transcript dumps or `transcriptPath` values. Before saving, gate the draft with the
   extractor's leak scanner (same code path as the artifact `--self-check`):
-  `python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
   means a secret shape leaked; redact and re-run until it passes.
 - Be conservative — 5 high-confidence findings beat 20 speculative ones. 1 occurrence is not a
   pattern.
@@ -441,7 +441,7 @@ that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when
 instead of applying them and step 4 offers the consolidation; steps 2 and 3 run either way.
 
 1. **Apply the P1/P2 recommendations in-session now** — unless the seam applies: then **register
-   them instead**, each named in the changelog entry, applying none and leaving their
+   them instead**, each named in the changelog entry (unless the project's own rule gives proposals no ledger entry), applying none and leaving their
    application to `learning-consolidator`. Applied, they are visible, reviewable edits (AGENTS.md
    rules, skill updates); the momentum to land them is lost once the session ends.
    **Applied, route them through the same completion gates as feature work** — an `ai-changelog`
@@ -451,7 +451,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    automatically for feature work never engages — the 2026-08-02 session's highest-impact changes
    (a hook + two always-loaded rules) shipped with no changelog entry, no hypothesis, and no test
    until an explicit end-of-session audit caught all three.
-   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is).
+   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
 2. **Auto-append the P4 items to `.ai/learnings.md`** following the `task-learnings` placement
    rules (non-destructive intake; feeds `/lemmi-ai-kit-core:learning-consolidator`). Behavioral P4s take
@@ -489,8 +489,8 @@ On autonomous (model-initiated) runs, steps 1–4 ARE the behavior — no ask-me
 - **No sessions for range:** check the session dir exists; timestamps are UTC — widen the range.
 - **Self-check failed (exit 3):** a secret shape reached the output. Do not proceed; inspect the
   reported match and strengthen redaction in the extractor before re-running.
-- **`uv run` fails syncing/building native deps:** expected — don't use `uv run` for this stdlib
-  script. Call the venv/system python directly.
+- **`uv run` tries to sync or build project deps:** the call lacked `--no-project`; run the
+  extractor exactly as Phase 1 prints it (`uv run --no-project python -B "<script path>"`).
 - **Output too large:** narrow the date range, or rely on the aggregate + fewer deep-dives.
 - **A deep-dive sub-agent fails:** that session falls back to JSON-only; the run continues.
 - **`transcriptsEmitted: 0` for a session:** it had no sub-agents, or none were high-signal (no

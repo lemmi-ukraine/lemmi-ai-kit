@@ -11,7 +11,7 @@ import pytest
 
 from lemmi_ai_kit import checks, cli, publish
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.manifest import load_manifest
+from lemmi_ai_kit.manifest import assets_root, load_manifest
 
 
 def test_list_prints_full_catalog(capsys: pytest.CaptureFixture[str]) -> None:
@@ -43,6 +43,128 @@ def test_scaffold_and_rerun_roundtrip(
 def test_scaffold_rejects_missing_target(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["scaffold", "/nonexistent/definitely-not-here"]) == 2
     assert "not a directory" in capsys.readouterr().out
+
+
+# --- scaffold: an edited hand-off template is kept, and the report says what to do ------
+#
+# A project writes its hand-offs from its own `.ai/templates/handoff.md`, so a forced
+# scaffold keeps an edited copy and writes the kit's current copy beside it. These tests
+# read the report a person reads: which files it names, what it tells them to do, and
+# whether it promises an overwrite that will not happen.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_HANDOFF = ".ai/templates/handoff.md"
+_KIT_NEW = ".ai/templates/handoff.md.kit-new"
+_REQUIREMENTS = ".ai/templates/requirements.md"
+
+
+def _kit_handoff() -> bytes:
+    return (assets_root() / "ai" / "templates" / "handoff.md").read_bytes()
+
+
+def _edited_handoff_project(root: Path, capsys: pytest.CaptureFixture[str]) -> bytes:
+    """Scaffold `root`, give its hand-off template a project edit, return the edit."""
+    assert main(["scaffold", str(root)]) == 0
+    capsys.readouterr()  # drop the first run's report
+    edited = _kit_handoff() + b"\n## Our own section\n"
+    (root / _HANDOFF).write_bytes(edited)
+    return edited
+
+
+def _after_the_target_line(out: str) -> str:
+    """The report without its first line, which prints the target as the caller gave it."""
+    return "\n".join(out.splitlines()[1:])
+
+
+def test_scaffold_force_keeps_an_edited_hand_off_template_and_names_both_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edited = _edited_handoff_project(tmp_path, capsys)
+
+    assert main(["scaffold", str(tmp_path), "--force"]) == 0
+    body = _after_the_target_line(capsys.readouterr().out)
+
+    assert (tmp_path / _HANDOFF).read_bytes() == edited
+    assert (tmp_path / _KIT_NEW).read_bytes() == _kit_handoff()
+    # The project's file is named on its own, not only as the prefix of the kit's copy.
+    assert re.search(re.escape(_HANDOFF) + r"(?!\.kit-new)", body), body
+    assert _KIT_NEW in body
+    for word in ("compare", "merge", "replace"):
+        assert word in body.lower(), f"the report does not say to {word}:\n{body}"
+    assert "overwritten: 0" in body  # kept is not overwritten
+    assert body.isascii(), f"non-ASCII in the report: {body!r}"
+    # Paths are relative to the project root: neither the target nor any other absolute
+    # path (a drive letter, or a leading slash) may appear in what the report adds.
+    assert str(tmp_path) not in body, "the report prints the target's absolute path"
+    assert not re.search(r"(?<![\w.])(?:[A-Za-z]:[\\/]|/)", body), (
+        f"the report prints an absolute path:\n{body}"
+    )
+
+
+def test_scaffold_force_prints_no_hand_off_block_for_a_copy_that_matches_the_kit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["scaffold", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+    assert main(["scaffold", str(tmp_path), "--force"]) == 0
+    out = capsys.readouterr().out
+
+    assert ".kit-new" not in out
+    assert not (tmp_path / _KIT_NEW).exists()
+
+
+def test_scaffold_without_force_does_not_promise_an_overwrite_of_the_hand_off_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edited = _edited_handoff_project(tmp_path, capsys)
+    # A second, plain managed file edited too: the near miss, which keeps today's wording.
+    requirements = tmp_path / _REQUIREMENTS
+    requirements.write_bytes(requirements.read_bytes() + b"locally edited\n")
+
+    assert main(["scaffold", str(tmp_path)]) == 0
+    body = _after_the_target_line(capsys.readouterr().out)
+
+    assert (tmp_path / _HANDOFF).read_bytes() == edited
+    assert not (tmp_path / _KIT_NEW).exists()
+    blocks = body.split("\n\n")
+    plain = [b for b in blocks if "locally modified managed file" in b]
+    assert len(plain) == 1, body
+    assert _REQUIREMENTS in plain[0] and _HANDOFF not in plain[0], plain[0]
+    assert "use --force to overwrite" in plain[0]
+    own = [b for b in blocks if _HANDOFF in b]
+    assert len(own) == 1, body
+    for option in ("--force", ".kit-new", "--reseed"):
+        assert option in own[0], (
+            f"the hand-off block does not mention {option}:\n{own[0]}"
+        )
+
+
+def test_scaffold_reseed_overwrites_an_edited_hand_off_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _edited_handoff_project(tmp_path, capsys)
+
+    assert main(["scaffold", str(tmp_path), "--reseed"]) == 0
+    out = capsys.readouterr().out
+
+    assert "overwritten: 1" in out
+    assert (tmp_path / _HANDOFF).read_bytes() == _kit_handoff()
+    assert not (tmp_path / _KIT_NEW).exists()
+
+
+def test_scaffold_dry_run_with_force_names_both_files_and_writes_neither(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edited = _edited_handoff_project(tmp_path, capsys)
+
+    assert main(["scaffold", str(tmp_path), "--force", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+
+    assert out.startswith("[dry-run] ")
+    assert _KIT_NEW in out
+    assert (tmp_path / _HANDOFF).read_bytes() == edited
+    assert not (tmp_path / _KIT_NEW).exists()
 
 
 # --- audit-skills: the gate must never pass by scanning nothing --------------------

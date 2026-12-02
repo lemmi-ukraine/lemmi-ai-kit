@@ -198,7 +198,7 @@ def test_the_skill_prints_one_command_that_starts_with_the_script() -> None:
     assert len(naming) == 1, f"{len(naming)} fenced blocks name the backup script"
     first = next(line for line in naming[0].splitlines() if line.strip())
     assert first.startswith(
-        'python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" '
+        'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" '
     )
     assert _SCRIPT.is_file(), "the printed command points at a script that is not there"
     offenders = [line for block in blocks for line in _assignment_led(block)]

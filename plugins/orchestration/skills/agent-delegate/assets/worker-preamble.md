@@ -31,6 +31,11 @@ by a shell hook. Put the value inline in the command, write multi-step logic to 
 use the interpreter's UTF-8 mode flag (`python -X utf8` for Python) instead of an environment
 variable.
 
+**Quoting (a kit default).** Write any multi-line probe, regex or script with your file tool and run
+it by path. Passed through a second shell layer (`python -c`, `bash -c`, a heredoc, a command handed
+on from PowerShell), its quotes and backslashes break or change without a warning: a broken quote
+was the most common sub-agent error shape in one measured corpus (21 of 150 transcripts).
+
 ---
 
 ## 1 · Evidence discipline — how you are allowed to make a claim
@@ -106,6 +111,9 @@ Assume this checkout is shared and that other sessions are writing to it right n
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
 - **Never create a git worktree** unless explicitly asked.
+- **If your Edit tool needs a prior read (Claude Code's does), read each file with the Read tool
+  before its first Edit**, even after viewing it with `cat` or `sed`: a shell view does not count,
+  and every edit sent before that read fails (`File has not been read yet`).
 - **Never combine a check with the action it gates in one call.** The check's result is stale the
   instant the same call acts on it. Run the check, read it, then act — and scope the action by
   explicit pathspec. (One recorded commit took 74 files where 6 were intended, because the index
@@ -116,7 +124,8 @@ Assume this checkout is shared and that other sessions are writing to it right n
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
   background job and read its completion notice, or use the host's monitor tool (Monitor) with an
-  until-loop on the condition, then run the command.
+  until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
+  instead: section 4).
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:
@@ -137,9 +146,12 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
 
 ## 3 · Write your report file EARLY and INCREMENTALLY
 
-Write the deliverable as you go, not at the end — **but only if you are allowed to write.** A harness
-may refuse a sub-agent's write of a report file. If yours does, do not retry or route around the
-refusal: return your findings as text in your final message (section 4) and say the write was refused.
+Write the deliverable as you go, not at the end — **but only if you are allowed to write.** Append in
+the order you find things, and build anything ordered or derived (a severity-sorted list, a quote of
+a file still being edited, your return) once, after your last edit: patching it in as you go costs an
+edit per change. A harness may refuse a sub-agent's write of a file named like a report (report,
+findings, summary, analysis). If yours does, do not retry it or rename the report: return it through
+section 4 and say the write was refused. The refusal ends the report file only, not your checkpoint.
 
 Workers are killed mid-run by usage limits often enough to matter — **22% of one measured
 sub-agent corpus returned nothing at all**. A worker that dies returns exactly what a worker that
@@ -153,17 +165,25 @@ a practice with a named test (re-measure the no-return rate after adopting it), 
 successor can pick it up if you are stopped before the report or the continuation prompt of section
 5 is written. These rules bind the orchestrating session as much as every worker it starts.
 
-- **If you may write files, write a checkpoint at each milestone and at the latest every hour
-  (starting value, uncalibrated).** A milestone is a verified step, a commit, a finished sub-task or
-  a hand-off to another worker. A worker that may not write files writes none and returns its
-  findings as text (section 4).
+- **A worker creates its checkpoint within its first three tool calls and adds to it after each
+  finished item and at least every 15 tool calls; a session writes one at each milestone and at the
+  latest every hour (starting values, uncalibrated).** A milestone is a verified step, a commit, a
+  finished sub-task or a hand-off to another worker. A checkpoint that exists when you start is
+  continued, not started over, unless your brief makes an existing file a stop. Read-only means the
+  repository: only a worker whose brief or sandbox bars every write keeps none, and it returns its
+  findings through section 4 alone.
 - **A checkpoint says what is done, what is left and where the results are.** Name the commit ids,
   the report files and paths, and the state of anything shared that you hold, such as a lock.
 - **A checkpoint names its next wake condition: the event or the time that resumes the work, with
   the command that reads it.** A successor that cannot tell what you were waiting for starts over.
 - **Write it where your brief says.** That is the hand-off file it names, in its Status, "Not done"
-  and Continue sections, or the checkpoint file it names, with the newest block first. A brief that
-  names neither asks for no checkpoint.
+  and Continue sections, or the checkpoint file it names, one line or block per finished item, newest
+  last. A brief that names neither still asks for one: a notes file named for your task in the
+  scratch folder your brief or host gives you, whose path your return names. Never name a checkpoint
+  like a report (report, findings, summary, analysis): a harness that refuses those names accepts
+  others. A resumer reads the newest entry first, and a file kept in sections (Status, "Not
+  done", Continue, Next) has them rewritten from what has landed at every save, so no Next item names
+  landed work.
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
   acting, and only the work since that checkpoint is lost.
@@ -176,9 +196,14 @@ once, and a resume starts from that state.
 
 ## 4 · Returning your result
 
-- **Your final message *is* the return value** — data for the orchestrator, not a status report.
-- **If the harness refused your report file, your final message is the report:** return the
-  findings as text, in the report format your brief gave, and say the write was refused (section 3).
+- **Return once, as your last act, through the channel your host gives you** — data for the
+  orchestrator, not a status report. If your tools include a hand-back tool (SubagentHandback, or
+  StructuredOutput when your caller gave a schema), your return is one call of it: a plain-text final
+  message is not delivered. Without one, your final message *is* the return value. Under a hand-back
+  tool, do not end your turn to wait for agents or jobs you started (run what you wait for in the
+  foreground): a turn end can read as a missing return, and an interim hand-back as your result.
+- **If the harness refused your report file, your return is the report:** give the findings in the
+  report format your brief gave, and say the write was refused (section 3).
   Without that, the refusal reads as a worker that found nothing.
 - **Results are claims.** State what you ran and what it output. If you could not verify something,
   say UNKNOWN and name what would settle it.

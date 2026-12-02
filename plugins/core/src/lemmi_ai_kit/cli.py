@@ -11,7 +11,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `audit-skills` — audit a project's `.claude/skills/` against the mechanical
   subset of the skill-review checklist.
 - `publish-check` — the pre-publish guard: refuse to publish while the plugin
-  payload carries files git does not track. Maintainer-facing, not adopter-facing.
+  payload carries files git does not track, or has changed since its version was
+  set. Maintainer-facing, not adopter-facing.
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
 
@@ -68,12 +69,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. The hand-off template is the exception: a copy that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) — destructive to project customizations",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -112,7 +113,10 @@ def _build_parser() -> argparse.ArgumentParser:
     lint_p.add_argument(
         "--project",
         metavar="DIR",
-        help="project root (default: nearest ancestor of the working directory with .ai/ or .git/)",
+        help=(
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
+        ),
     )
     lint_p.add_argument(
         "--since",
@@ -161,7 +165,10 @@ def _build_parser() -> argparse.ArgumentParser:
     audit_p.add_argument(
         "--project",
         metavar="DIR",
-        help="project root (default: nearest ancestor of the working directory with .ai/ or .git/)",
+        help=(
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
+        ),
     )
     audit_p.add_argument(
         "--skills-dir",
@@ -181,12 +188,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     publish_p = sub.add_parser(
         "publish-check",
-        help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files",
+        help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files, or changed under an unchanged version",
         description=(
             "`plugin install` copies the WORKING tree, not the git tree, so anything "
             "sitting under a pack directory ships to whoever installs. Exit 0 clean, "
             "1 blocked, 2 could not be measured. There is deliberately no flag to "
-            "excuse a path: the tree must be EMPTY, not 'only my files'."
+            "excuse a path: the tree must be EMPTY, not 'only my files'. It also "
+            "blocks a pack whose payload changed since its version string was set, "
+            "which needs the full history: a shallow clone exits 2."
         ),
     )
     publish_p.add_argument(
@@ -259,9 +268,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _project_root(raw: str | None) -> Path:
-    """The project these checks run against: an explicit --project, or discovery from cwd."""
+    """The project these checks run against: an explicit --project, or discovery from cwd.
+
+    Discovery that finds no marker stops the run instead of guessing: measuring the
+    working directory would check the wrong folder, and `lint all` would pass over nothing.
+    """
     if raw is None:
-        return checks.find_project_root()
+        start = Path.cwd().resolve()
+        found = checks.find_project_root(start)
+        if found is None:
+            markers = " or ".join(f"{marker}/" for marker in checks.PROJECT_MARKERS)
+            raise _UsageError(
+                checks.ascii_safe(
+                    f"no project found: looked for {markers} in {start} and in every "
+                    "folder above it. Run the command inside the project, or pass "
+                    "--project <path>."
+                )
+            )
+        return found
     root = Path(raw).resolve()
     if not root.is_dir():
         raise _UsageError(f"--project is not a directory: {root}")
@@ -296,7 +320,7 @@ def _parse_since(raw: str | None) -> date | None:
 
 
 class _UsageError(ValueError):
-    """A bad flag combination or value: reported on stdout, exit 2."""
+    """A bad flag combination or value, or no project to run on: reported on stdout, exit 2."""
 
 
 def _parse_stand_ins(raw: list[str]) -> dict[str, str]:
@@ -527,6 +551,36 @@ def _fails_threshold(findings: list[checks.AuditFinding], threshold: str) -> boo
 _MAX_LISTED = 25
 
 
+def _print_refusal(
+    consequence: str,
+    context: tuple[str, ...],
+    paths: tuple[str, ...],
+    remedy: tuple[str, ...],
+) -> None:
+    """The body of one BLOCKED probe: why it matters, what it found, how to clear it."""
+    print(checks.ascii_safe(f"         {consequence}"))
+    for line in context:
+        print(checks.ascii_safe(f"           {line}"))
+    for path in paths[:_MAX_LISTED]:
+        # A trailing slash means git stopped at a nested repository and cannot say
+        # how many files are inside. Marked, because an unmarked directory entry
+        # reads as one file.
+        note = (
+            " <- a whole directory git cannot look inside; all of it ships"
+            if path.endswith("/")
+            else ""
+        )
+        print(checks.ascii_safe(f"           - {path}{note}"))
+    hidden = len(paths) - _MAX_LISTED
+    if hidden > 0:
+        print(checks.ascii_safe(f"           ... and {hidden} more"))
+    # The remedy travels with the refusal. A publisher told only "no", at the moment
+    # they are trying to ship, is a publisher who goes looking for a --force.
+    print(checks.ascii_safe("         to clear it:"))
+    for line in remedy:
+        print(checks.ascii_safe(f"           {line}"))
+
+
 def _cmd_publish_check(args: argparse.Namespace) -> int:
     if args.repo is None:
         root = publish.checkout_root()
@@ -557,26 +611,28 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
         previous_blocked = result.blocks
         status = "BLOCKED" if result.blocks else "ok     "
         print(checks.ascii_safe(f"{status} {result.probe.label} ({len(result.paths)})"))
-        if not result.blocks:
-            continue
-        print(checks.ascii_safe(f"         {result.probe.consequence}"))
-        for path in result.paths[:_MAX_LISTED]:
-            # A trailing slash means git stopped at a nested repository and cannot say
-            # how many files are inside. Marked, because an unmarked directory entry
-            # reads as one file.
-            note = (
-                " <- a whole directory git cannot look inside; all of it ships"
-                if path.endswith("/")
-                else ""
+        if result.blocks:
+            _print_refusal(
+                result.probe.consequence, (), result.paths, result.probe.remedy
             )
-            print(checks.ascii_safe(f"           - {path}{note}"))
-        hidden = len(result.paths) - _MAX_LISTED
-        if hidden > 0:
-            print(checks.ascii_safe(f"           ... and {hidden} more"))
-        # The remedy travels with the refusal. A publisher told only "no", at the moment
-        # they are trying to ship, is a publisher who goes looking for a --force.
-        print(checks.ascii_safe("         to clear it:"))
-        for line in result.probe.remedy:
+
+    # The version probe. Every pack's line prints, blocked or not: it is the scan
+    # surface, so a pack the probe never measured cannot hide inside a green total.
+    changed = tuple(path for record in report.drift for path in record.paths)
+    if previous_blocked:
+        print()
+    status = "BLOCKED" if changed else "ok     "
+    print(checks.ascii_safe(f"{status} {publish.DRIFT_LABEL} ({len(changed)})"))
+    surface = tuple(record.summary for record in report.drift)
+    if changed:
+        _print_refusal(
+            publish.DRIFT_CONSEQUENCE,
+            surface,
+            changed,
+            publish.drift_remedy(report.drifted),
+        )
+    else:
+        for line in surface:
             print(checks.ascii_safe(f"           {line}"))
 
     if report.extra:
@@ -590,12 +646,23 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
             )
         )
 
-    blocking = sum(1 for result in report.results if result.blocks)
+    files_blocking = sum(1 for result in report.results if result.blocks)
+    blocking = files_blocking + (1 if report.drifted else 0)
     if blocking:
+        advice = (
+            "Commit it, delete it, or do not publish -- there is no third option here."
+            if files_blocking
+            else ""
+        )
+        if report.drifted:
+            advice += (
+                " Restamp the changed packs, or do not publish -- an unchanged version "
+                "hides the change from every installed copy."
+            )
         print(
             checks.ascii_safe(
-                f"\nPUBLISH BLOCKED ({blocking} of {len(report.results)} probe(s) non-empty). "
-                "Commit it, delete it, or do not publish -- there is no third option here."
+                f"\nPUBLISH BLOCKED ({blocking} of {len(report.results) + 1} probe(s) "
+                f"non-empty). {advice.strip()}"
             )
         )
         return 1
@@ -605,6 +672,39 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
+    """The hand-off template, the one managed file `--force` keeps instead of overwriting.
+
+    Its own blocks rather than the managed-file list, because that list promises
+    `--force` overwrites what it names, and for this file it does not. The wording
+    names the hand-off template because it is the only adaptable file; a second one
+    would need these lines made general. Paths are the plan's own, relative to the
+    project root, and every character is ASCII.
+    """
+    skipped = report.by_action("skipped-exists", kind="adaptable")
+    if skipped:
+        print(
+            f"\n{prefix}skipped {len(skipped)} hand-off template(s) that differ from the kit's copy "
+            "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
+            "or --reseed to overwrite yours):"
+        )
+        for rel in skipped:
+            print(f"  - {rel}")
+    kept = report.by_action("kept-kit-new")
+    if kept:
+        print(
+            f"\n{prefix}kept {len(kept)} hand-off template(s) that differ from the kit's copy, "
+            "as they are, with the kit's current copy beside each:"
+        )
+        for rel in kept:
+            print(f"  - yours, kept:  {rel}")
+            print(f"    kit's copy:   {scaffold.kit_new_relative(rel)}")
+        print(
+            "  Compare yours with the kit's copy, then merge what you want into yours "
+            "or replace yours with it, and delete the .kit-new file."
+        )
 
 
 def _cmd_scaffold(args: argparse.Namespace) -> int:
@@ -628,13 +728,14 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
         f"overwritten: {report.count('overwritten')}  unchanged: {report.count('unchanged')}"
     )
-    skipped_managed = report.by_action("skipped-exists")
+    skipped_managed = report.by_action("skipped-exists", kind="managed")
     if skipped_managed:
         print(
             f"\n{prefix}skipped {len(skipped_managed)} locally modified managed file(s) (use --force to overwrite):"
         )
         for rel in skipped_managed:
             print(f"  - {rel}")
+    _print_hand_off_template_report(report, prefix)
     skipped_seeds = report.by_action("skipped-seed")
     if skipped_seeds:
         print(

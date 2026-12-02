@@ -72,6 +72,15 @@ Moving a case **up** a level requires a written reason on the case. Moving it **
 The asymmetry is deliberate: upward drift is what produces a brittle, slow suite, and it always
 happens one defensible case at a time.
 
+## An end-to-end case drives what a real actor can do
+
+An end-to-end case is a business action by a user or by the system, followed by what can be
+observed. It drives only actions a real actor can perform through the product: a direct call that no
+actor can make belongs at the endpoint level, or nowhere. An API response inside an end-to-end case
+is one observation layer, not a contract check; error codes for direct calls, request validation and
+schemas belong at the endpoint level. A background process with no user interface is an end-to-end
+case only when it says it is a system case and names who or what produces its trigger.
+
 ## Stating exclusions
 
 When a case plausibly belongs at more than one level, name what you excluded. One clause is
@@ -99,6 +108,23 @@ Rare, and always deliberate. Two shapes qualify:
 
 Anything else at two levels is duplication. If you cannot write which distinct assertion the
 second one makes, it does not make one.
+
+## Smoke and sanity
+
+The ISTQB glossary treats sanity test as a synonym of smoke test; much industry usage keeps the
+words apart. This kit keeps them apart, by what each run is for:
+
+- **Smoke** is the gate a new build passes before anyone tests it further or ships it: shallow cases
+  showing that the main paths work. The kit's `smoke` tag is their end-to-end subset: the journey
+  wiring cases of the first shape above and, where the project keeps `.ai/critical-journeys.md`, at
+  least one happy-path case per registered journey, together reaching every step it lists. A
+  Low-band condition may be covered by one of them (Step 6 of SKILL.md).
+- **Sanity** is a narrow re-check of the area a fix or a small change touched, run before the wider
+  regression.
+
+Keep each tag to its purpose: a smoke set that grows past it stops being something anyone runs on
+every build, and a tag half the suite carries selects nothing. The project's own markers, such as
+its levels or profiles, are its conventions, not these tags.
 
 ## Ownership
 

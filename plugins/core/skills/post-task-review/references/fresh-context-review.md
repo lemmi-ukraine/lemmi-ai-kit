@@ -22,7 +22,8 @@ Give the agent one inline brief, because it knows only what the brief carries:
   the fix-round rule (a real claim with one fact changed, left unmarked);
 - the gates already run, with their exit codes, as claims to re-run and not as results;
 - the skill's Output Format, and read-only terms: the reviewer reports and does not edit, stage or
-  commit anything.
+  commit anything, and opens nothing in the run folder but the files the brief names and its own
+  return.
 
 Leave out the author's verdict on the work: the reviewer reaches its own.
 

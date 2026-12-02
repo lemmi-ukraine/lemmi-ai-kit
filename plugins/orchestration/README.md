@@ -24,8 +24,8 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
 ```
 
 Run each command as printed, with nothing set in front of it. `--project` names the consuming
-project: under `uv --directory` the working directory is core's `src/`, so without it the checks
-measure that directory, not the project (a single-file lint target exits 2 for the missing file;
-`lint all` skips every file and still prints a pass). A checkout of the kit can run the same
+project: under `uv --directory` the working directory is core's `src/`, so without it discovery
+starts inside the plugin. It stops with exit 2 when no folder above holds `.ai/` or `.git/`, and
+otherwise measures the folder above the plugin that does, not the project. A checkout of the kit can run the same
 subcommands from its repository root. Installing a plugin does not install a Python package into
 the consumer's environment. Never assume the current plugin root contains core's `src/`.

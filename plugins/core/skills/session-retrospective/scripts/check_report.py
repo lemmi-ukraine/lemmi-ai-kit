@@ -49,10 +49,10 @@ EXIT CODES
     2  bad invocation
 
 PROBE THIS CHECKER BEFORE QUOTING ITS ZERO (AGENTS.md, gate-verdict clause 5):
-    python ${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py \
-      --cmd 'python ${CLAUDE_SKILL_DIR}/scripts/check_report.py --check sections --report {file}' \
-      --positive ${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md \
-      --negative ${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md
+    uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
+      --cmd 'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
+      --positive "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md" \
+      --negative "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md"
 """
 
 from __future__ import annotations

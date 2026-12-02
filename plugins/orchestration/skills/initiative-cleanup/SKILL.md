@@ -41,15 +41,13 @@ session after out-violated the whole pre-rule window. A hook fixed that one; a s
 So the decisions that determine whether a file is deleted are **executable and exit non-zero**:
 
 ```bash
-S="${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py"
-
-python "$S" census     --root .specs                       # Step 3 — per-file partition + exhaustiveness
-python "$S" kinds      --root .specs/<initiative>          # Step 3b — per-file ARTIFACT KIND + completeness
-python "$S" evidence   --symbol <SymbolTheWorkIntroduced> --ref origin/dev  # Step 4a — CODE vs DOC-ONLY vs ABSENT, on the ref Step 1 verified
-python "$S" extraction --target <scaffolding file>         # Step 4a-bis — is the reasoning elsewhere?
-python "$S" fundep     --target <path being moved>         # Step 4b-bis — does a PROGRAM read this?
-python "$S" refs       --target .specs/<name>              # Step 4b — inbound refs; never exclude the target's OWN dir
-python "$S" coverage   --root .specs --plan <plan.md>      # Step 6 — whole population dispositioned?
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census     --root .specs                       # Step 3 — per-file partition + exhaustiveness
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds      --root .specs/<initiative>          # Step 3b — per-file ARTIFACT KIND + completeness
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence   --symbol <SymbolTheWorkIntroduced> --ref origin/dev  # Step 4a — CODE vs DOC-ONLY vs ABSENT, on the ref Step 1 verified
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target <scaffolding file>         # Step 4a-bis — is the reasoning elsewhere?
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep     --target <path being moved>         # Step 4b-bis — does a PROGRAM read this?
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs       --target .specs/<name>              # Step 4b — inbound refs; never exclude the target's OWN dir
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage   --root .specs --plan <plan.md>      # Step 6 — whole population dispositioned?
 ```
 
 All are read-only. **A non-zero exit is a stop, not a warning** — if `evidence` says DOC-ONLY,
@@ -80,7 +78,7 @@ anything.** A task doc is a claim, and claims age.
 initiative's own docs happen to mention is circular:
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census --root .specs
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census --root .specs
 ```
 
 ### Ask the operator two things now, not after the plan is written
@@ -245,7 +243,7 @@ not produce is out of scope — list it, do not touch it.
 Run the artifact-kind gate before dispositioning specs, briefs, instruments, captures, or results:
 
 ```bash
-python "$S" kinds --root .specs/<initiative> --list
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds --root .specs/<initiative> --list
 ```
 
 Each file gets exactly one kind and a life-ending condition. Kind is not disposition: pending
@@ -275,7 +273,7 @@ Prove it by **content, not by ancestry** — squash-merge makes the original SHA
 the code is in `dev`:
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol <Symbol> --ref origin/dev
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol <Symbol> --ref origin/dev
 ```
 
 **Use the script, not a bare `git grep`.** An earlier revision of this step recommended
@@ -399,20 +397,19 @@ survived its own audit.
 ### 5.5a — Run every gate. Each must exit 0, or the plan is not ready
 
 ```bash
-S="${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py"
-python "$S" census   --root .specs
-python "$S" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
-python "$S" coverage --root .specs/<initiative> --per-file \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
                    --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here
 for name in <every deletion candidate>; do
-  python "$S" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite
-  python "$S" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop
 done
 for brief in <every scaffolding file proposed for archive>; do
-  python "$S" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays
 done
 for sym in <every 4a symbol>; do
-  python "$S" evidence --symbol "$sym" --ref origin/dev  # exit 1 = DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # exit 1 = DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
 done
 ```
 

@@ -27,8 +27,9 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, and the publish guard |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `profile`, `invocation` and `summary` |
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
-| `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs, the stacked-PR workflow note, and the spec and hand-off templates |
+| `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
+| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
@@ -93,8 +94,8 @@ makes re-running it safe.
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
 | `--dry-run` | reports what would change and writes nothing |
-| `--force` | overwrites every kit-managed file that differs from the kit's copy. Kit-managed means everything the scaffold places under `.ai/` except the state logs; today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md` or state log is left alone |
-| `--reseed` | resets seed files to their templates — it will discard a customized `AGENTS.md` or a non-empty `.ai/` log |
+| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
+| `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
 
 `--reseed` is the blunt one and it is **not** an upgrade path.
 [Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
@@ -124,9 +125,14 @@ A release-version bump touches `pyproject.toml` and both manifests of every pack
 `plugins/_template/` is the exception. It carries a `{{VERSION}}` placeholder that
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
-version at all. A pack whose content changed between releases can carry a SemVer
-build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, so
-installed copies see a new version while the package release remains `0.2.0`. Tests require the manifest's base release to match
+version at all. A pack whose payload changed since its version was last set must carry a new SemVer
+build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, before the
+change reaches `main`: Claude Code keeps an installed copy while the version string matches
+the one it recorded, so `claude plugin update` reports it already at the latest version.
+One UTC stamp serves every pack bumped together, and the package release remains `0.2.0`.
+`publish-check` blocks a pack whose payload changed since the commit that set its version
+in either host manifest, and it reads that from git history: in a shallow clone it exits 2,
+which is why CI checks out the full history. Tests require the manifest's base release to match
 `pyproject.toml` and the two host manifests to match each other exactly.
 
 The native plugin manager handles installation, enabling, disabling, and updates
@@ -147,6 +153,16 @@ A branch push runs no gate: `.github/workflows/ci.yaml` runs on pull requests an
 `main` only, and a merged head branch is not deleted, so a stacked second pull request is not
 retargeted to `main` by itself. Plan one branch and one pull request in commit groups that each
 revert alone, and stack only when a stage must merge before the next exists.
+
+A squash merge keeps the commits only on the branch, so a pull request that may be squashed
+cannot promise that each commit group reverts alone on `main`. After one, merging `main` into a
+branch that had merged the squashed branch and changed its files since conflicts on every such
+file, because git compares the squash commit with the old base; taking `main`'s side of a drained
+learnings buffer brings back every entry the drain removed. When `origin/main^{tree}` equals the
+squashed tip's tree and that tip is an ancestor of `HEAD`, `main` adds nothing: list the conflicts
+with `git merge-tree --write-tree --name-only HEAD origin/main`, which touches neither the working
+tree nor the index, merge with `git merge -s ours origin/main`, and check that `HEAD^{tree}` is
+unchanged. Otherwise resolve the conflicts by hand.
 
 ## Syncing from upstream
 

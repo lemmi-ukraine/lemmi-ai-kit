@@ -15,6 +15,9 @@ Apply when reviewing `requirements.md` or `spec.md`:
 | Are AI-specific behaviors specified where the feature involves AI model interaction? | Missing AI failure contract | Major |
 | Can a test be written for each scenario or use case step independently? | Criteria are not independently verifiable | Major |
 | Do NFRs have quantifiable targets (no adjectives: "fast", "properly", "good")? | Vague non-functional requirements | Minor |
+| For every business object the change creates, or whose lifecycle or states it changes, are create, read, update, delete or deactivate, and list (filters, sorting, paging) each specified or declared out of scope? An operation neither specified nor excluded is a proposal for the user, never added scope. | Completeness — an operation neither specified nor excluded, most often delete, deactivate or list | Minor, report-only |
+| Do the acceptance criteria reflect the latest decisions (the spec's question log, the ticket's later comments, the cited sources' current versions), with no decision since reversed still standing? Where the ticket or a source cannot be read here, answer `not checked: {source} not available`, not "Unknown". | Currency — a requirement overtaken by a later decision | Minor, report-only |
+| Outside the NFR targets (the row above covers those), does every quality have a measure and a reference point, every requirement statement and When step an actor and a trigger (a Then step names its observable and its value instead), every quantity and reference a specific value (not "some fields"; "as now" only when it names the test or document that pins the current behaviour), and every term two readers could read differently a definition? | Ambiguity — two readers would implement it differently | Minor, report-only |
 | Are scope boundaries explicit — both in-scope deliverables and out-of-scope exclusions? | Scope ambiguity | Minor |
 | Are dependencies and constraints identified? | Implicit assumptions | Minor |
 
@@ -33,7 +36,8 @@ Apply when reviewing `design.md`, `spec.md` (combined), or any implementation pl
 
 ## Verification DoR Table
 
-Apply when reviewing `test-cases.md` or `test-plan.md`. Pair it with Dimension 6.
+Apply when reviewing `test-cases.md` or `test-plan.md`. Pair it with Dimension 6. Not for a
+ticket-entry `checklist.md`: Dimension 6 covers it at its level.
 
 | Verification question | If "No" or "Unknown" | Severity |
 |-----------------------|---------------------|----------|

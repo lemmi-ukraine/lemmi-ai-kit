@@ -48,6 +48,13 @@ _MATRIX = (
     "| New feature created | create a README |\n"
 )
 
+# A peer's untracked code file in a shared checkout: one definition more than the default
+# --max-symbols (30), so read whole the tree crosses the cap on the peer's names alone. The test's
+# control run shows the crossing, so a changed default fails the control rather than passing.
+_PEER_BULK = "".join(f"def peer_name_{n:02d}(): return {n}\n" for n in range(31))
+_DELIVERABLE = "# kept out of git\n"
+_NOT_LISTED = "(not listed; run without --plan to list them)"
+
 
 class _Run(NamedTuple):
     repo: Path
@@ -147,6 +154,12 @@ def _section(run: _Run, number: int) -> list[str]:
     return kept
 
 
+def _plan_file(folder: Path, *entries: str) -> Path:
+    plan = folder / "plan.txt"
+    plan.write_text("".join(f"{entry}\n" for entry in entries), encoding="utf-8")
+    return plan
+
+
 @pytest.fixture(scope="module")
 def tasked(tmp_path_factory: pytest.TempPathFactory) -> _Run:
     repo = _base_repo(tmp_path_factory.mktemp("core") / "repo")
@@ -205,10 +218,7 @@ def test_plan_comparison_reports_both_directions(tasked: _Run, tmp_path: Path) -
     run = _run(tasked.repo, "--plan", str(plan))
     lines = _section(run, 2)
     assert "plan: 3 path(s) in plan.txt" in lines
-    assert (
-        "changed, not in plan (5): blob.bin, keep.cfg, legacy.cfg, mixed.txt, src/new_feature.py"
-        in lines
-    )
+    assert f"changed, not in plan: 5 {_NOT_LISTED}" in lines
     assert "in plan, not changed (2): docs/, src/user.py" in lines
     assert run.result.returncode == 0
 
@@ -226,6 +236,98 @@ def test_no_plan_is_skipped_and_an_unreadable_plan_is_not_checked(
     assert any(line.startswith("== 4. ") for line in run.lines), (
         "the other sections still ran"
     )
+
+
+def test_a_plan_limits_every_section_to_its_paths_and_counts_the_rest(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "notes" / "peer-only-name.md", "a peer's draft\n")
+    _write(repo / "peer" / "bulk.py", _PEER_BULK)
+    whole = _run(repo)
+    assert "?\tnotes/peer-only-name.md" in _section(whole, 1)
+    assert any(
+        line.startswith("NOT CHECKED: dependents: ") and "not searched" in line
+        for line in whole.lines
+    )
+    assert whole.result.returncode == 2, (
+        "control: read whole, the tree crosses the cap on the peer's names, or this proves nothing"
+    )
+
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "src/app.py")))
+    assert run.result.returncode == 0, run.result.stdout
+    assert "peer-only-name" not in run.result.stdout
+    assert "peer_name_" not in run.result.stdout
+    for number, column in ((1, 1), (2, 1), (4, 0), (6, 0)):
+        rows = [line.split("\t") for line in _section(run, number) if "\t" in line]
+        assert rows and {row[column] for row in rows} == {"src/app.py"}, (number, rows)
+    assert [line for line in _section(run, 5) if "\t" in line] == [
+        ".py\t1 file(s)\truff"
+    ]
+    dependents = _section(run, 3)
+    assert any(line.startswith("gamma (added): ") for line in dependents)
+    assert not any("Widget" in line for line in dependents)
+    diffed = _git(repo, "diff", "--no-renames", "--name-only", "HEAD").splitlines()
+    untracked = _git(repo, "ls-files", "-o", "--exclude-standard").splitlines()
+    outside = len(set(diffed) | set(untracked)) - 1
+    assert (
+        "changed: 1 in the plan (1 tracked, 0 untracked, 0 git-ignored); "
+        f"outside the plan: {outside} changed path(s), not listed (run without --plan to list them)"
+    ) in _section(run, 1)
+    assert f"changed, not in plan: {outside} {_NOT_LISTED}" in _section(run, 2)
+    assert run.lines[-1].startswith(
+        f"review_core: 1 changed file(s) in the plan, {outside} outside it (not listed); "
+    )
+
+
+def test_a_git_ignored_plan_file_is_listed_as_ignored_not_as_unchanged(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / ".git" / "info" / "exclude", "scratch/\n")
+    _write(repo / "scratch" / "deliverable.md", _DELIVERABLE)
+    assert "scratch/deliverable.md" not in _git(
+        repo, "ls-files", "-o", "--exclude-standard"
+    ), "control: git leaves the excluded file out of its untracked list"
+    plan = _plan_file(tmp_path, "src/app.py", "scratch/deliverable.md")
+    run = _run(repo, "--plan", str(plan))
+    assert run.result.returncode == 0, run.result.stdout
+    files = _section(run, 1)
+    assert "!\tscratch/deliverable.md\tignored (not diffed)" in files
+    assert any(
+        line.startswith(
+            "changed: 2 in the plan (1 tracked, 0 untracked, 1 git-ignored); "
+        )
+        for line in files
+    )
+    assert not any(
+        line.startswith("in plan, not changed") and "scratch/deliverable.md" in line
+        for line in run.lines
+    )
+    stat = f"+{len(_DELIVERABLE.splitlines())} -0\tscratch/deliverable.md"
+    assert stat in _section(run, 2)
+    assert "scratch/deliverable.md\tlf" in _section(run, 4), (
+        "every section reads the ignored plan file as a new file"
+    )
+    assert "ignored.txt" not in run.result.stdout, (
+        "an ignored file the plan does not name stays out"
+    )
+
+
+def test_a_plan_keeps_the_names_its_files_define_under_a_mnemonic_diff_prefix(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _git(repo, "config", "diff.mnemonicPrefix", "true")
+    assert "+++ w/src/app.py" in _git(repo, "diff", "HEAD", "--", "src/app.py"), (
+        "control: the configured diff names the work tree w/, not b/"
+    )
+    lines = _section(_run(repo, "--plan", str(_plan_file(tmp_path, "src/app.py"))), 3)
+    assert any(line.startswith("alpha (signature changed): ") for line in lines)
+    assert any(line.startswith("gamma (added): ") for line in lines)
 
 
 def test_derived_symbols_are_labelled_and_skipped_names_are_counted(
@@ -353,6 +455,21 @@ def test_symbols_beyond_the_cap_are_not_checked_and_named(tasked: _Run) -> None:
         line.startswith("NOT CHECKED: ") and "not searched" in line
         for line in run.lines
     ), run.result.stdout
+
+
+def test_given_symbols_are_searched_before_the_derived_names_fill_the_cap(
+    tasked: _Run,
+) -> None:
+    run = _run(tasked.repo, "--max-symbols", "1", "--symbol", "zzz_given_name")
+    assert run.result.returncode == 2
+    assert (
+        "zzz_given_name (given): 0 hits in 0 files; 0 outside the changed set"
+        in _section(run, 3)
+    )
+    again = _run(tasked.repo, "--max-symbols", "1", "--symbol", "gamma")
+    assert any(line.startswith("gamma (added): ") for line in _section(again, 3)), (
+        "a given name that the diff also derives is searched first as well"
+    )
 
 
 def test_readers_beyond_the_file_cap_are_counted_not_dropped(tasked: _Run) -> None:
@@ -491,4 +608,168 @@ def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
     assert _SCRIPT.is_file()
     assert len(lines) <= 499, (
         "499 lines is the most the audit allows: it counts one more"
+    )
+
+
+def _listed(run: _Run) -> set[str]:
+    """The paths section 1 lists, tracked and untracked alike."""
+    return {line.split("\t")[1] for line in _section(run, 1) if "\t" in line}
+
+
+@pytest.mark.parametrize(
+    ("plan_bytes", "shape"),
+    [
+        ("﻿src/app.py\n".encode(), "a UTF-8 plan that opens with a byte-order mark"),
+        (b"src\n", "a directory named without its trailing slash"),
+    ],
+    ids=["bom", "bare-directory"],
+)
+def test_a_plan_in_a_common_shape_still_covers_the_tasks_own_file(
+    tmp_path: Path, plan_bytes: bytes, shape: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = tmp_path / "plan.txt"
+    plan.write_bytes(plan_bytes)
+    run = _run(repo, "--plan", str(plan))
+    assert "src/app.py" in _listed(run), (shape, run.result.stdout)
+
+
+def test_a_plan_entry_with_brackets_covers_its_literal_path(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "app" / "[id]" / "page.py", "def page():\n    return 1\n")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "app/[id]/page.py")))
+    assert "app/[id]/page.py" in _listed(run), run.result.stdout
+
+
+def test_a_plan_in_another_encoding_is_not_checked_and_does_not_crash(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = tmp_path / "plan.txt"
+    # Windows PowerShell 5.1's `>` writes UTF-16 with a byte-order mark.
+    plan.write_bytes("src/app.py\n".encode("utf-16"))
+    run = _run(repo, "--plan", str(plan))
+    assert "Traceback" not in run.result.stderr, run.result.stderr
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(line.startswith("NOT CHECKED: plan") for line in run.lines)
+
+
+def test_a_plan_entry_outside_the_work_tree_is_noted_and_does_not_fail_the_run(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    plan = _plan_file(tmp_path, "src/app.py", "../elsewhere/notes.md", "./")
+    run = _run(repo, "--plan", str(plan))
+    assert run.result.returncode == 0, run.result.stdout
+    assert "src/app.py" in _listed(run)
+    assert any(
+        "outside the work tree" in line and "../elsewhere/notes.md" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [("src/not_changed.py", "docs/"), ()],
+    ids=["paths-that-did-not-change", "a-plan-with-no-path"],
+)
+def test_a_plan_that_covers_no_changed_path_is_not_checked(
+    tmp_path: Path, entries: tuple[str, ...]
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    covered = _run(repo, "--plan", str(_plan_file(tmp_path, "src/app.py")))
+    assert covered.result.returncode == 0, (
+        "control: the same tree with a plan that covers a changed path must pass, "
+        f"or this proves nothing\n{covered.result.stdout}"
+    )
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *entries)))
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan")
+        and "covers none of the changed paths" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+def test_committed_work_under_its_plan_without_base_is_not_checked(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task")
+    plan = str(_plan_file(tmp_path, "src/app.py"))
+    run = _run(repo, "--plan", plan)
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan") and "--base" in line for line in run.lines
+    ), run.result.stdout
+    based = _run(repo, "--plan", plan, "--base", "HEAD~1")
+    assert based.result.returncode == 0, based.result.stdout
+    assert "src/app.py" in _listed(based)
+
+
+@pytest.mark.parametrize(
+    ("entries", "ignored_file"),
+    [
+        (("src/",), "src/__pycache__/app.cpython-311.pyc"),
+        (("src/app.py", "tasks/FEATURE-x.md"), "tasks/FEATURE-x.md"),
+    ],
+    ids=[
+        "a-folder-that-holds-an-ignored-file",
+        "a-plan-that-also-lists-an-ignored-task-doc",
+    ],
+)
+def test_an_ignored_file_under_the_plan_does_not_hide_committed_work(
+    tmp_path: Path, entries: tuple[str, ...], ignored_file: str
+) -> None:
+    """A git-ignored file under a plan entry is listed whether or not it changed, so it must
+    not count as the plan's work: committed code with no --base still measured nothing."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task")
+    _write(repo / ".git" / "info" / "exclude", "__pycache__/\ntasks/\n")
+    _write(repo / ignored_file, "x\n")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *entries)))
+    assert f"!\t{ignored_file}\tignored (not diffed)" in _section(run, 1), (
+        f"control: the ignored file is read as part of the plan\n{run.result.stdout}"
+    )
+    assert run.result.returncode == 2, run.result.stdout
+    assert any(
+        line.startswith("NOT CHECKED: plan")
+        and "covers none of the changed paths" in line
+        for line in run.lines
+    ), run.result.stdout
+
+
+def test_a_plan_that_names_only_ignored_files_is_read_as_it_is(tmp_path: Path) -> None:
+    """The near miss: a planning task's plan names only git-ignored files, and no tracked
+    file it names went unchanged, so the run lists them and is not stopped."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".git" / "info" / "exclude", "scratch/\n")
+    _write(repo / "scratch" / "deliverable.md", _DELIVERABLE)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "scratch/")))
+    assert "!\tscratch/deliverable.md\tignored (not diffed)" in _section(run, 1)
+    assert run.result.returncode == 0, run.result.stdout
+
+
+def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "my mod.py", "def omega():\n    return 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a module whose path has a space")
+    _write(
+        repo / "src" / "my mod.py",
+        "def omega():\n    return 2\n\n\ndef sigma():\n    return 3\n",
+    )
+    run = _run(repo)
+    assert any(line.startswith("sigma (added): ") for line in _section(run, 3)), (
+        _section(run, 3)
     )

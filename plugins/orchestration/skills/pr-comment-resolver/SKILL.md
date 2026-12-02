@@ -122,8 +122,8 @@ is not new work, and an unresolved thread may already carry a reply (resolution 
 "unresolved" never means "unanswered"). Split the work list into *unanswered* / *answered-but-open*
 and say which is which.
 
-**Auth note:** `gh auth login --with-token` rejects a token lacking `read:org`, but `GH_TOKEN=…
-gh api` works for both REST and GraphQL. A failed `gh auth login` is therefore **not** evidence that
+**Auth note:** `gh auth login --with-token` rejects a token lacking `read:org`, but `gh api` run with a `GH_TOKEN`
+environment variable works for both REST and GraphQL. A failed `gh auth login` is therefore **not** evidence that
 PR state is unreachable — try the API before reporting UNKNOWN.
 
 **Remote PR state is part of the definition of done, not context the operator supplies.** Measured: **5 of 14** operator messages carried state the session had credentials to fetch itself — a corrected PR count, two PRs' failing checks, one merge conflict, two PRs' review contents. It had an authenticated `gh` throughout and used it for *posting*, never polling; it reported "ready to merge" **three times** before CI state or mergeability had been checked once. Before claiming any PR ready, check `mergeable`, the check-run conclusion **against the current head SHA**, and unanswered threads. A completion claim scoped to local commits is not a completion claim about a PR.
@@ -451,7 +451,7 @@ recorded as addressed.
    the *introducing* commit, which is in **L1's** branch. (The `-1`-only form returns the
    top-of-stack review-fix commit instead — verified on this repo, and it is how the fix ends up back
    at the top.) Then walk the topology table upward for the first layer containing that sha.
-3. Fix committed **on L1's branch**, capturing `OLD=$(git rev-parse HEAD)` *before* the commit.
+3. Fix committed **on L1's branch**, recording the old tip (`git rev-parse HEAD`) *before* the commit.
 4. Backup tags for every branch above it; preflight; **stop and hand back** — the cascade is the
    operator's call.
 5. After the authorized cascade: `git fetch --prune`, then `--is-ancestor` for each adjacent pair;

@@ -99,7 +99,7 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   python "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```
@@ -176,7 +176,10 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
    measured rather than quote it at length: **no verbatim user quote longer than ~15 words**, no
    transcript path, and nothing whose safety depends on redaction that was never written to catch
    it. "The same request was restated twice before it landed" is the finding; the user's two
-   messages are the evidence, and they stay in the digest.
+   messages are the evidence, and they stay in the digest. A scan of these outputs for a leaked
+   session id finds this session's own id in every path it prints, because the id names the output
+   folder: match ids in file content, not in printed paths, and plant a synthetic id in content
+   first, so a scan that cannot see one is caught.
 
 **Division of labor — do not duplicate `session-retrospective`:**
 
@@ -380,6 +383,7 @@ If a finding reveals a gap in existing project rules:
 **Rules for updating rules:**
 - Always explain the rationale in the learnings entry first
 - Only add to rules — never modify or remove existing rules without human approval
+- When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
 - Keep additions concise and consistent with the surrounding style
 - If unsure whether something belongs in rules, record it in learnings only
 

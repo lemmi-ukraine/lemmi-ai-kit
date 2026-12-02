@@ -6,7 +6,15 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **5**. v5 renames and removes no key, but it MOVES counts, which is why the
+`schemaVersion`: **6**. v6 renames and removes no key. It adds `sessions[].subAgents.hookDenials`
+and `subAgentErrorTaxonomy.hookDenials`, the sub-agents' hook denials counted beside their
+categories as the main thread's are, and `sessions[].subAgents.skillInvocations` and
+`stats.subAgentSkillInvocations`, the Skill-tool loads inside sub-agents; and it moves one count: the kit shell-prefix gate's MOVE text
+behind the harness's hook-error prefix is `environment` (`cd-denial`), no longer `runtime-exit`, so
+a sub-agent whose only errors are such denials is emitted and picked after those with errors of
+their own. **A report that compares a window with one built by v5 must say so.**
+
+v5 renames and removes no key, but it MOVES counts, which is why the
 version changed. The `environment` category (see `errorTaxonomy`) takes the results the harness or
 a hook refused or stopped out of the behavioural categories (`runtime-exit`, `test-failure`,
 `build-compile`, `tool-error`), and it counts the usage-limit stops that no category counted
@@ -58,7 +66,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -109,6 +117,7 @@ these lists as-is; qualifiers beyond the cap are listed in `overCap` (never sile
   "skillsUsed": ["…"],                                  // v4: union of model-invoked (Skill tool) AND /slash names (every `slashCommands` name, whoever typed it) — same list shape; slash entries may include built-in commands (cross-check against `ls .claude/skills/`)
   "skillInvocationModes": { "session-retrospective": { "user": 2, "model": 0, "harness": 0 }, … },  // v4 — per-skill counts by invocation mode: user = a /command the operator typed, model = the Skill tool; v5 adds harness = a /command the harness typed (see `slashCommands[].by`)
   "skillsBlocked": ["…"],                               // skills invoked via the Skill tool that errored (disable-model-invocation friction)
+  "subAgentSkillInvocations": { "task-learnings": { "invoked": 3, "blocked": 0 }, … }, // v6 — the Skill tool inside sub-agent transcripts, per skill; skillsUsed, skillInvocationModes and skillsBlocked stay main-thread
   "allToolsUsed": { "Read": 344, "Edit": 456, … }
 }
 ```
@@ -157,12 +166,14 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   `byCategory` moved, so a hook-heavy window still inflates those buckets, and this count is how to
   take it back out. Output that quotes the prefix mid-text, a non-error result that starts with it,
   and a hook that did not answer in time are not denials. **Known loss:** a hook that denies by
-  JSON returns only its own reason, with no prefix, and nothing else in the record names a hook (the
-  harness's `toolDenialKind` stamp is shared with don't-ask mode, built-in safety checks and
-  protected paths), so that form is NOT counted and the count is a floor. The one such hook read by
-  its text is the kit's own shell-prefix gate, and it is read under `environment` (`cd-denial`),
-  not here. Sub-agent transcripts are not counted here; their denials stay in the sub-agent
-  taxonomy under their ordinary category.
+  JSON has come back in two forms: behind the same prefix (every denial in a consumer project's
+  store, 2026-11, whose hooks deny by JSON) and as its own reason alone (the store this count was
+  first built on). Nothing else in the bare form's record names a hook (the harness's
+  `toolDenialKind` stamp is shared with don't-ask mode, built-in safety checks and protected
+  paths), so that form is NOT counted and the count is a floor. The kit's own shell-prefix gate is
+  read under `environment` (`cd-denial`) in both forms, and in the prefixed one it is counted here
+  as well. Sub-agent denials are counted the same way, in `sessions[].subAgents.hookDenials` and
+  `subAgentErrorTaxonomy.hookDenials` (v6), and keep their ordinary category there too.
 - Category definitions:
   | Category | Meaning |
   |---|---|
@@ -173,7 +184,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   | `skill-blocked` | Skill tool result errored (e.g. `disable-model-invocation`) |
   | `runtime-exit` | Shell non-zero exit, other |
   | `tool-error` | Any other non-shell tool with `is_error` — the non-shell catch-all |
-  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of three shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); `cd-denial`, the kit shell-prefix gate's own MOVE text (`CD_DENIAL_ANCHOR`, which a test holds equal to the hook's text; shell tools only). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
+  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of three shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); `cd-denial`, the kit shell-prefix gate's own MOVE text (`CD_DENIAL_ANCHOR`, which a test holds equal to the hook's text; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
   | `other` | Reserved/forward-compat bucket — always emitted, currently always 0; `classify_error()` never returns it (catch-alls are `tool-error` for non-shell, `runtime-exit` for shell) |
 
   Shell errors are tested `build-compile` **before** `test-failure` (a result matching both
@@ -203,6 +214,7 @@ before v3.
   "totalAgents": 246,         // total sub-agents seen across all sessions
   "agentsWithErrors": 12,     // sub-agents with >=1 classified error
   "transcriptsEmitted": 31,   // redacted sub-agent transcripts written under sessions/sub/
+  "hookDenials": 9,           // v6 — sub-agent results a PreToolUse hook blocked (see errorTaxonomy.hookDenials), counted beside byCategory, which still holds them; NOT capped
   "environmentShapes": { "sleep-denial": 4, "usage-limit": 6, "cd-denial": 0 }   // v5 — the sub-agents' environment count by shape; every shape listed
 }
 ```
@@ -235,10 +247,12 @@ taxonomies.
   "subAgents": {
     "count": 4, "bytes": 12345, "msgs": 120,
     "agents": [ { "type": "Explore", "goal": "find files" } ],          // metadata list, capped at 30
+    "skillInvocations": [ { "skill": "task-learnings", "blocked": false } ], // v6 — Skill-tool loads inside this session's sub-agents, the main-thread list's shape; NOT capped
     "errorsByCategory": { "path-not-found": 2 },                        // sub-agent errors, this session
     "agentsWithErrors": 1,
     "errorSamples": { "path-not-found": ["[id/sub] Read: File does not exist…"] },
     "transcriptsEmitted": 3,                                            // # redacted sub-agent .md written
+    "hookDenials": 1,                                                   // v6 — this session's sub-agent results a PreToolUse hook blocked, beside errorsByCategory, which still counts them; NOT capped
     "errorAgentsNotEmitted": 0,                                         // v4 — error-bearing agents beyond the emission cap (taxonomy-only; NOT derivable from agentsWithErrors − transcriptsEmitted, since emitted includes top-by-bytes non-error agents)
     "environmentShapes": { "usage-limit": 1 },                          // v5 — the sub-agents' errorsByCategory.environment split by shape; a shape never seen is left out
     "workflowAgents": 1,                                                // v5 — of `count`, the helpers a Workflow run started (under subagents/workflows/); the rest are native
@@ -299,11 +313,11 @@ fields first.
 # <session-dir> is derived from the working directory, which must be the project root — omit it.
 # From anywhere else the run exits 1 and asks for it as the first argument.
 # `generatedFor.sessionDir` records which dir was used.
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
-Pure stdlib (no third-party deps). The project `.venv` python or system `python` both work;
-`uv run` is NOT required (and may trigger an environment sync/rebuild).
+Pure stdlib (no third-party deps), so `uv run --no-project` is all it needs: it does not sync or
+rebuild the project environment, which a bare `uv run` may.
 
 `--since`/`--until` filter on date **overlap** (a session straddling a boundary is included), not
 strict containment. With neither flag, ALL history is processed (the 14-day default is applied by
@@ -312,7 +326,7 @@ the calling skill, not the extractor).
 ### Session scoping (`--session`, `--sessions-from`, `--digest`) — consumed by `task-learnings`
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID|current> --digest --self-check
 ```
 
@@ -390,7 +404,7 @@ parameter, not a constant.
 #### Task mode (`--sessions-from`, or `--session` given twice or more)
 
 ```bash
-python "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID> \
   --sessions-from <HAND-OFF> --digest --self-check
 ```

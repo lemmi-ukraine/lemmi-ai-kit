@@ -113,6 +113,121 @@ rules, the interaction *is* the thing under test — that is a decision table.
 
 ---
 
+## More Sources of Conditions
+
+The requirement ids are the first source of conditions and the adversarial five the second. Four
+more find what both miss, and each condition they yield still cites what it came from.
+
+### Focus by change type
+
+Each kind of change has its own blind spots. Check the row of every type the change has.
+
+| Change type | Look for |
+|---|---|
+| User interface | Every state of each screen it touches: empty, loading, error, filled. Validations at their boundaries. What each role can see and do. Layout across screen sizes only where that is a requirement |
+| Back end | The processing rules, as a decision table. The interface contract: required fields, types, response codes. What is written where. The events emitted and their key fields. The same call or input received twice. A dependency that fails |
+| Integration | Who produces and who consumes. The other side slow, unavailable or rejecting. Whether both sides hold the same data afterwards |
+| Fix | The reproduction, the corrected outcome, and regression checks placed by the root cause |
+| Configuration or flag | The behaviour with the setting on, with it off, and across the switch |
+
+### Affected areas: who consumes the change
+
+What changed is half the picture; who consumes it is the other half. This is change impact
+analysis, the step that sizes regression testing. Answer seven questions, and write "not affected"
+as an answer rather than skipping one:
+
+1. Data: which tables and fields change, and who else reads them?
+2. Events: which topics or streams are written or read, does a message's shape change, and who
+   consumes it?
+3. Interfaces: does a contract change, and which clients use it?
+4. User interface: which screens show this data?
+5. Roles: which groups of users are affected?
+6. Critical journeys: which registered step is touched, directly or indirectly?
+7. Backward compatibility: existing data, files already uploaded, records part-way through a
+   process.
+
+Never guess a consumer: ask the developer who owns the change. Write the answers as three lists,
+direct, indirect and critical steps, and derive the regression checks from them.
+
+### Commonly missed conditions
+
+Happy-path coverage misses the same few things again and again. Look for each:
+
+- **An external integration:** the direct flow, a retry after a rejection, the same request twice or
+  two at once, and the branch where the integration must not be called at all.
+- **Permissions:** each new action with and without the permission it needs.
+- **States:** each action in a state that allows it and in one that forbids it.
+- **Side effects elsewhere:** the state after the action as other surfaces show it: lists, change
+  history, comments, emitted events, stored data.
+
+### Error guessing from named sources
+
+Error guessing anticipates the failures likely here, from three kinds of knowledge: how this area
+has failed before (its defect history), the mistakes developers tend to make, and the failures seen
+in similar products. Typical conditions: the same input submitted twice, an empty input, a
+duplicate key, a value at a unit or time-zone seam. Name the source of each guess (the defect links,
+or the failure list or product it comes from), so the case count stays as traceable as a
+technique's: a guess with no named source cannot be reviewed.
+
+---
+
+## Discriminating Data
+
+A case is only as strong as its data's power to tell the right rule from a plausible wrong one. Ask
+of every expected value: would a wrong implementation produce a different value from this data? If
+not, the case passes on broken code.
+
+The method: list the plausible wrong rules first, then choose data until each one gives a value
+different from the right rule's. One datum rarely does it; usually it takes one input on each side
+of the rule. Then add a negative control to each case: the value a wrong rule would produce, which
+the result must not be.
+
+Two shapes recur. **Rounding:** whole-unit inputs never exercise it, so pick intermediate values
+that land on a tie and just off one. **Precedence:** a specific setting equal to the default proves
+nothing about which one wins, so give the specific setting a different value, once above the
+default and once below it.
+
+```text
+Condition: the average rating is shown to one decimal, rounding half up (AC-04)
+Wrong rules to separate: half to even, truncation, always rounding up
+GOOD  ratings 4, 4, 5, 4 (mean 4.25)      → "4.3" (AC-04); must not be "4.2" (half to even, truncation)
+GOOD  ratings 4 seven times, 5 once (4.125) → "4.1" (AC-04); must not be "4.2" (always rounding up)
+BAD   ratings 4, 5 (mean 4.5), which needs no rounding at all
+
+Condition: a project's retention period overrides the global default (AC-07)
+Wrong rules to separate: the default applied, the longest period wins, the shortest period wins
+GOOD  global 30 days, project 90, a file 60 days old → kept (AC-07); must not be deleted (default, shortest)
+GOOD  global 30 days, project 10, a file 20 days old → deleted (AC-07); must not be kept (default, longest)
+BAD   global 30 days, project 30, where every rule gives the same answer
+```
+
+Each pair separates the right rule from every listed wrong one, where either datum alone lets one
+wrong rule pass.
+
+---
+
+## Exploratory Charter
+
+Scripted cases need a specification to script from. Exploration pays most where that is weak or
+time is short: add an exploratory charter, a `manual` row in Step 5 that a tester runs as one
+time-boxed session, where the specification is thin (a new screen whose criteria are still moving)
+or absent, on the riskiest area when the budget is short, or when the budget is generous. With no
+criteria at all, the session is judged only by implicit oracles (a crash, an error page, lost data,
+data shown to the wrong role), and its output is questions and candidate conditions, not verdicts.
+
+```text
+Explore    <the target: a screen, a flow, an interface>
+With       <the resources: test data, tools, techniques, configurations>
+To find    <the information sought: defects, gaps in the requirements, risks>
+Time box   <minutes, set before the session starts; a starting value, not a calibrated one>
+```
+
+The session ends with notes and a short debrief with the ticket's owner: what was covered, what was
+found, and the cases or questions it produced. A charter replaces no case the requirements can
+ground; it finds the ones they did not.
+
+---
+
 ## Traps
 
 **BVA on unordered input.** Booleans, enums, categorical values and unordered sets have no

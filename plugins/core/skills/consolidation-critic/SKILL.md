@@ -66,11 +66,11 @@ restore-point commit, and a base ref, which is mandatory (no ref exits 2):
 
 ```bash
 # Promotions still UNCOMMITTED: HEAD is the pre-promotion state.
-python "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <pre-drain-snapshot>.md HEAD
 
 # Promotions ALREADY COMMITTED: the commit before the promotion commit, never HEAD.
-python "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <pre-drain-snapshot>.md <promo-commit>~1
 ```
 
@@ -153,6 +153,9 @@ home plus a consumer that must not miss it). Three or more means the drain scatt
 
 A promotion that corrects a fact must correct **every** statement of that fact in the same file and
 its siblings. Grep the *old* claim, not the new one — the stale copy is what you are hunting.
+A rule against a practice makes the practice's own instructions the old claim: grep the
+intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
+states against the commits and briefs the practice came from.
 
 The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and
 README that cites a promoted rule, because a contradiction sits where the diff does not look. The

@@ -83,6 +83,25 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+# The kit's own stamp shape, `<release>+codex.<UTC timestamp>`, and the two host manifests
+# every pack carries. Spelled out here rather than imported, so the tests state the
+# contract instead of echoing the module under test.
+_STAMP = "0.2.0+codex.20260101000000"
+_RESTAMP = "0.2.0+codex.20260102000000"
+_HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
+
+
+def _write_manifests(
+    pack: Path, version: str, *hosts: str, description: str | None = None
+) -> None:
+    """Both host manifests at `version`, or only the `hosts` named."""
+    data: dict[str, str] = {"name": pack.name, "version": version}
+    if description is not None:
+        data["description"] = description
+    for host in hosts or _HOST_MANIFESTS:
+        _write(pack / host, json.dumps(data, indent=2) + "\n")
+
+
 def _fixture_repo(
     tmp_path: Path,
     *,
@@ -100,6 +119,10 @@ def _fixture_repo(
         _write(repo / ".agents" / "plugins" / "marketplace.json", json.dumps(codex))
     _write(repo / "plugins" / "core" / "skills" / "demo" / "SKILL.md", "# demo\n")
     _write(repo / "plugins" / "python" / "skills" / "demo-py" / "SKILL.md", "# py\n")
+    # Each pack's version lives in its host manifests, and the drift probe cannot measure
+    # a pack without one -- so the fixture carries them, committed with the payload.
+    _write_manifests(repo / "plugins" / "core", _STAMP)
+    _write_manifests(repo / "plugins" / "python", _STAMP)
     # A tracked file OUTSIDE the payload, so "dirty anywhere blocks" is testable.
     _write(repo / "README.md", "fixture\n")
     _write(repo / ".gitignore", "__pycache__/\n")
@@ -184,11 +207,11 @@ def test_the_shipped_file_count_is_reported(
     _write(repo / "plugins" / "python" / "__pycache__" / "x.cpython-311.pyc", "x")
 
     report = publish.check(repo)
-    assert report.tracked == 2, "one SKILL.md per pack"
+    assert report.tracked == 6, "one SKILL.md and two host manifests per pack"
     assert report.extra == 2, "one untracked plus one ignored"
 
     assert main(["publish-check", "--repo", str(repo)]) == 1
-    assert "would copy 4 file(s) out of the payload" in capsys.readouterr().out
+    assert "would copy 8 file(s) out of the payload" in capsys.readouterr().out
 
 
 # --- counting: a guard about what ships cannot undercount what ships -------------------
@@ -506,6 +529,315 @@ def test_checkout_root_outside_a_checkout_raises(tmp_path: Path) -> None:
         publish.checkout_root(outside)
 
 
+# --- version drift: the payload moved, the version string did not ----------------------
+#
+# Kit content moved from 906622e to 42dc8fb under one unchanged version string, the
+# plugin manager answered "already at latest", and a consumer refreshed all five plugin
+# caches by hand. Every test here drives real git in a throwaway repo.
+
+_DRIFT = "payload changed since its version was set"
+_DEMO_SKILL = "plugins/demo/skills/x/SKILL.md"
+
+
+def _rev(repo: Path) -> str:
+    completed = subprocess.run(
+        ("git", "rev-parse", "HEAD"), cwd=repo, capture_output=True, check=True
+    )
+    return completed.stdout.decode("ascii").strip()
+
+
+def _commit_all(repo: Path, message: str) -> str:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _rev(repo)
+
+
+def _stamped_repo(tmp_path: Path) -> tuple[Path, str]:
+    """One pack, `./plugins/demo`, both host manifests at `_STAMP`, in one commit."""
+    repo = tmp_path / "stamped"
+    market = {
+        "name": "fixture",
+        "plugins": [{"name": "demo", "source": "./plugins/demo"}],
+    }
+    _write(repo / ".claude-plugin" / "marketplace.json", json.dumps(market))
+    _write_manifests(repo / "plugins" / "demo", _STAMP)
+    _write(repo / _DEMO_SKILL, "# x\n")
+    _write(repo / "README.md", "fixture\n")
+    _git(repo, "init", "-q")
+    return repo, _commit_all(repo, "stamp")
+
+
+def _edit_skill(repo: Path) -> None:
+    _write(repo / _DEMO_SKILL, "# x, edited\n")
+
+
+def _demo_drift(repo: Path) -> "publish.VersionDrift":
+    (record,) = publish.check(repo).drift
+    assert record.pack == "plugins/demo"
+    return record
+
+
+def test_a_payload_change_under_an_unchanged_version_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, stamped = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _commit_all(repo, "edit the skill, keep the version")
+
+    record = _demo_drift(repo)
+    assert record.version == _STAMP
+    assert record.set_at == (stamped,)
+    assert record.paths == (_DEMO_SKILL,)
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (1)" in out
+    assert f"- {_DEMO_SKILL}" in out
+    assert "restamp both host manifests" in out
+    assert out.count("to clear it:") == 1, "the tree is clean; only the drift blocks"
+
+
+def test_restamping_both_host_manifests_clears_the_drift(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control for the test above: the same edit, then the remedy it prints."""
+    repo, _ = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _commit_all(repo, "edit the skill")
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP)
+    restamped = _commit_all(repo, "restamp both host manifests")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (restamped,)
+    assert record.paths == ()
+
+    assert main(["publish-check", "--repo", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert f"ok      {_DRIFT} (0)" in out
+    assert "PUBLISH CHECK PASSED" in out
+
+
+def test_restamping_one_host_manifest_still_blocks(tmp_path: Path) -> None:
+    """Each host reads its own manifest, so a half restamp leaves the other host stale."""
+    repo, stamped = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _commit_all(repo, "edit the skill")
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, _HOST_MANIFESTS[0])
+    restamped = _commit_all(repo, "restamp the Claude manifest only")
+
+    record = _demo_drift(repo)
+    assert set(record.set_at) == {restamped, stamped}
+    assert record.paths == (_DEMO_SKILL,)
+
+
+def test_a_shallow_clone_cannot_measure_the_version_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The commit that set a version can sit below the cut, so a shallow clone is exit 2.
+
+    CI's checkout is shallow unless told otherwise; `fetch-depth: 0` in ci.yaml is what
+    keeps its publish-check step measurable.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _commit_all(repo, "a second commit, so depth 1 really cuts something")
+    clone = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", repo.as_uri(), str(clone))
+    probe = subprocess.run(
+        ("git", "rev-parse", "--is-shallow-repository"),
+        cwd=clone,
+        capture_output=True,
+        check=True,
+    )
+    assert probe.stdout.strip() == b"true", "fixture precondition: the clone is shallow"
+
+    with pytest.raises(publish.PublishCheckError, match="this clone is shallow"):
+        publish.check(clone)
+    assert main(["publish-check", "--repo", str(clone)]) == 2
+    assert "this clone is shallow" in capsys.readouterr().out
+
+
+def test_a_git_too_old_to_answer_the_shallow_question_cannot_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before git 2.15, `rev-parse` echoes an option it does not know and exits 0.
+
+    `subprocess.run` is replaced to prove the guard bites: no git that old is at hand,
+    and only that one question is answered falsely -- every other call runs real git.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    real_run = subprocess.run
+
+    # The keywords `publish._git` passes, spelled out so the real call stays typed.
+    def old_git(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path,
+        input: bytes | None,
+        capture_output: bool,
+        env: dict[str, str],
+        timeout: float,
+        check: bool,
+    ) -> subprocess.CompletedProcess[bytes]:
+        if argv[1:] == ("rev-parse", "--is-shallow-repository"):
+            # The echo, minus its newline: the guard strips the answer either way.
+            return subprocess.CompletedProcess(argv, 0, b"--is-shallow-repository", b"")
+        return real_run(
+            argv,
+            cwd=cwd,
+            input=input,
+            capture_output=capture_output,
+            env=env,
+            timeout=timeout,
+            check=check,
+        )
+
+    monkeypatch.setattr(subprocess, "run", old_git)
+    with pytest.raises(publish.PublishCheckError, match="git 2.15 or newer"):
+        publish.check(repo)
+
+
+def test_an_uncommitted_restamp_is_not_drift(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new version that is in no commit yet is the remedy in progress, not drift.
+
+    The run still blocks: the restamped manifests are a dirty tree, and that probe says
+    so. The drift probe has nothing to add until they are committed.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _commit_all(repo, "edit the skill")
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP)
+
+    record = _demo_drift(repo)
+    assert record.version == _RESTAMP
+    assert record.set_at == ()
+    assert record.paths == ()
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert "working tree (2)" in out
+    assert f"ok      {_DRIFT} (0)" in out
+
+
+def test_an_uncommitted_payload_edit_is_drift_too(tmp_path: Path) -> None:
+    """The install gate: `plugin install` copies the working tree, committed or not."""
+    repo, stamped = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (_DEMO_SKILL,)
+
+
+def test_only_the_pack_that_changed_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Measured per pack: python never changed, so it stays ok while core blocks."""
+    repo = _both(tmp_path)
+    _write(repo / "plugins" / "core" / "skills" / "demo" / "SKILL.md", "# edited\n")
+    _commit_all(repo, "edit core only")
+
+    drift = {record.pack: record for record in publish.check(repo).drift}
+    assert set(drift) == {"plugins/core", "plugins/python"}
+    assert drift["plugins/core"].paths == ("plugins/core/skills/demo/SKILL.md",)
+    assert drift["plugins/python"].paths == ()
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    assert f"BLOCKED {_DRIFT} (1)" in capsys.readouterr().out
+
+
+def test_a_manifest_edit_that_keeps_the_version_does_not_move_the_stamp(
+    tmp_path: Path,
+) -> None:
+    """The version was set where it CHANGED, not at the newest commit touching a manifest.
+
+    The skill edit rides in the same commit as a description added to both manifests.
+    Measured from that commit the edit would vanish; measured from the stamp it blocks.
+    """
+    repo, stamped = _stamped_repo(tmp_path)
+    _write_manifests(repo / "plugins" / "demo", _STAMP, description="now described")
+    _edit_skill(repo)
+    _commit_all(repo, "describe the pack and edit the skill, keep the version")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (_DEMO_SKILL,)
+
+
+def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
+    tmp_path: Path,
+) -> None:
+    """Stamp, then edit and restamp, then back to the first stamp: a reverted restamp.
+
+    A copy installed at the first stamp holds the unedited skill and is told it is
+    current, so the drift is measured from every commit that set the string, not only
+    from the newest run of it.
+    """
+    repo, stamped = _stamped_repo(tmp_path)
+    _edit_skill(repo)
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP)
+    _commit_all(repo, "edit and restamp")
+    _write_manifests(repo / "plugins" / "demo", _STAMP)
+    reverted = _commit_all(repo, "back to the first stamp")
+
+    record = _demo_drift(repo)
+    assert set(record.set_at) == {reverted, stamped}
+    assert record.paths == (_DEMO_SKILL,)
+
+
+def test_a_pack_with_no_host_manifest_cannot_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No version string to hold the payload to is cannot-measure, never a pass."""
+    repo, _ = _stamped_repo(tmp_path)
+    for host in _HOST_MANIFESTS:
+        (repo / "plugins" / "demo" / host).unlink()
+    _commit_all(repo, "drop both host manifests")
+
+    with pytest.raises(publish.PublishCheckError, match="no host manifest"):
+        publish.check(repo)
+    assert main(["publish-check", "--repo", str(repo)]) == 2
+    assert "error:" in capsys.readouterr().out
+
+
+def test_a_long_drift_list_is_capped_and_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The count above the list is what blocks; the list itself stops at a screenful."""
+    repo, _ = _stamped_repo(tmp_path)
+    for index in range(30):
+        _write(
+            repo / "plugins" / "demo" / "skills" / f"s{index:02d}" / "SKILL.md", "s\n"
+        )
+    _commit_all(repo, "thirty new skills, no restamp")
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (30)" in out
+    assert out.count("           - plugins/demo/skills/") == 25
+    assert "... and 5 more" in out
+
+
+def test_a_whole_repository_payload_reads_the_root_manifests(tmp_path: Path) -> None:
+    """A `./` source ships the whole repository, so its version lives at the root."""
+    repo = tmp_path / "whole"
+    market = {"name": "fixture", "plugins": [{"name": "whole", "source": "./"}]}
+    _write(repo / ".claude-plugin" / "marketplace.json", json.dumps(market))
+    _write_manifests(repo, _STAMP)
+    _write(repo / "README.md", "fixture\n")
+    _git(repo, "init", "-q")
+    stamped = _commit_all(repo, "stamp")
+    _write(repo / "README.md", "edited\n")
+    _commit_all(repo, "edit the README, keep the version")
+
+    (record,) = publish.check(repo).drift
+    assert record.pack == "."
+    assert record.set_at == (stamped,)
+    assert record.paths == ("README.md",)
+
+
 # --- this repository -------------------------------------------------------------------
 
 
@@ -542,6 +874,17 @@ def test_the_payload_matches_what_the_marketplaces_declare() -> None:
     assert publish.payload_roots(_REPO_ROOT) == tuple(
         sorted(f"plugins/{pack}" for pack in PACKS)
     )
+
+
+def test_this_checkout_measures_every_pack_version() -> None:
+    """The drift probe saw every real pack -- and, as above, nothing about the verdict.
+
+    Run in a shallow clone this raises, and that is correct: the history it needs is not
+    there. CI's checkout fetches the full history for this reason.
+    """
+    report = publish.check(_REPO_ROOT)
+    assert tuple(record.pack for record in report.drift) == report.payload
+    assert all(record.version for record in report.drift)
 
 
 # --- decoding -------------------------------------------------------------------------

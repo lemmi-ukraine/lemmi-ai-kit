@@ -3,7 +3,8 @@
 
 <!--
 STUB, the first write of a delegated session: create this file at the hand-off path the brief names,
-before any precondition, with an operation that fails if the path exists. Keep line 1. Replace each
+before any precondition, with an operation that fails if the path exists. Keep line 1, or put the
+line 1 of your project's `.ai/templates/handoff.md` there if it pins another version. Replace each
 example value from the brief. `Task:` is the slug of that path, its file name between the date and
 `.md` (or `--{part}`, when it has one). `Sessions:` copies the ids of every note of this task you were
 given, then ends with your own id, the name of the folder that holds your scratchpad, which `Written:`

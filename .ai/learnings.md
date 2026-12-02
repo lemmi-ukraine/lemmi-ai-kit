@@ -24,184 +24,491 @@ to its home above and removed here.
 
 ---
 
+## Architecture Decisions
+
+### [2026-11-30] A register a project fills in must be a seed file, because `kit-setup --force` overwrites managed files
+- **Context**: qa-skills-extension: S0 planning; deciding what kind of file a project-owned register is when the kit seeds it under `.ai/`.
+- **Finding**: `scaffold.py` treats everything under `.ai/` that is not a stateful log or the hand-off template as managed, and `kit-setup --force` overwrites managed files, so a register filled by a project and seeded as a template would be lost on the next forced refresh. The seed kinds are managed, adaptable and seed.
+- **Impact**: Make a project-owned register a seed file, never a managed one.
+- **Category**: architecture
+- **Home**: comment:plugins/core/src/lemmi_ai_kit/scaffold.py:_SEED_REGISTER_FILES
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/scaffold.py
+- **Scope**: durable
+
 ## Common Pitfalls
 
-### [2026-10-29] A lint run with no --project from the plugin's own folder measures that folder and passes
-- **Context**: Giving every printed support-CLI command `--project` and running the printed forms from a foreign working directory.
-- **Finding**: `find_project_root` returns its starting directory when no ancestor holds a project marker, and a printed command runs under `uv --directory <plugin root>/src`, so without `--project` the working directory is the plugin's own folder. `lint all`, `lint`, `lint handoffs` and `audit-skills` then exit 0 with "LINT PASSED (0 finding(s))" over nothing, while `lint changelog` and `lint learnings` exit 2 ("no such file"). A relative `--project .` resolves inside the plugin the same way.
-- **Impact**: Read a clean lint as evidence only when the run named an absolute project root, and never from a printed form that lacks one. Failing closed in the CLI (cannot measure is never a pass) is an open decision, not a built change.
-- **Category**: pitfall
-- **Home**: comment:plugins/core/src/lemmi_ai_kit/checks.py:find_project_root
-- **Enforce-via**: test
-- **Verify-at**: tests/test_printed_commands.py
-- **Scope**: durable
-
-### [2026-11-03] A rule pasted into every brief must work for every kind of worker the brief goes to
-- **Context**: The Close block of the brief contract is pasted into every brief, and its step 2 told the worker to run the completion review through the Skill tool.
-- **Finding**: A worker run by an external agent CLI has no Skill tool, so the step could not be done as written there, and nothing in the block said what such a worker does until one sentence was added to step 2; step 3 still names the skill the same way.
-- **Impact**: Beside a rule that every brief carries, list the kinds of worker the brief goes to (a native sub-agent, each external CLI) and ask of each whether it can follow the rule as written; put the fallback in the rule itself.
-- **Category**: pitfall
-- **Home**: skill:orchestrate
-- **Enforce-via**: test
-- **Verify-at**: tests/test_brief_close_block_wording.py
-- **Scope**: durable
-
-### [2026-11-04] A shared list file that another tool rewrites on Windows can carry carriage returns, and a shell loop that reads it makes them part of every name
-- **Context**: Building a chain of scratch commits from a package list that another session rewrites while the chain is being built.
-- **Finding**: The list was rewritten with CRLF line endings between two runs (the file grew from 42 to 60 bytes). `read -r id` kept the carriage return, so every patch name read `<name><CR>.patch` and the build stopped with a message naming a file that exists. The Python readers of the same file split on whitespace and were not affected.
-- **Impact**: Strip carriage returns at every shell read of a file another tool may rewrite (`${id//$'\r'/}` or `tr -d '\r'`), read such lists with a whitespace split in Python, and fire the loader once at a CRLF copy before trusting it.
+### [2026-11-28] New skill, doc and ledger text can fail shipped-content tests that only the full suite runs
+- **Context**: consumer-retro-consolidation: landing 101 planned text edits, a changelog entry and a contributor note, each checked by script for its anchor, the SKILL.md line cap and leaked names, with the full suite run once on the integrated tree.
+- **Finding**: Four new texts failed tests no per-edit check ran: a template that numbered its example findings `K-01` (the content-safety scan reads that shape as an internal request id), a test-planner fallback and a changelog Files line that named the package without its `plugins/core/` prefix (`tests/test_repo_path_references.py`), and a contributor sentence that named a host manifest as if it sat at the repository root (`tests/test_doc_references.py`). Each was found by a full-suite run, the last two only by the cold read's run after the ledger commit. On 2026-11-29 a fifth: a README note that put the CLI subcommand `audit-skills` alone in a code span failed `tests/test_doc_references.py`, which reads a bare hyphenated code span in README.md as a skill name; only a builder's full-suite run caught it.
+- **Impact**: After writing skill, reference, doc or ledger text, run `tests/test_content_safety.py`, `tests/test_repo_path_references.py` and `tests/test_doc_references.py` before its commit (seconds, not the six-minute suite), so the full run confirms rather than discovers.
 - **Category**: pitfall
 - **Home**: agents-rule
-- **Enforce-via**: prose
-- **Verify-at**: AGENTS.md
+- **Enforce-via**: test
+- **Verify-at**: tests/test_repo_path_references.py
 - **Scope**: durable
 
-### [2026-11-04] A replace-once edit whose old text is the first words of its new text applies again on every run
-- **Context**: Writing a re-runnable script that applies a review's 16 exact text replacements to a record, three ledgers and a test docstring.
-- **Finding**: One item replaced a sentence with the same words plus a new sentence, so the old text was still present after the edit and the first version of the script appended the new sentence again on the second run (it printed 1 applied and 15 already applied). An item whose old text is not inside its new text does not do this, and only a second run showed it.
-- **Impact**: Test whether the new text is already present before testing the old text, and run every edit script twice before it is committed, expecting it to say nothing to do the second time.
+### [2026-11-29] A git-diff scan of added lines does not see a new untracked file
+- **Context**: consumer-retro-consolidation follow-up: the privacy scan of added lines before committing four builder patches, two of which added new test files.
+- **Finding**: The scan, built on `git diff --unified=0 <base>`, printed "919 lines scanned, 0 hits" while the two new test files (389 and 847 lines) were untracked and so outside `git diff` altogether; scanning them separately found 0 hits. The rule that this public repository's added lines are scanned before a commit says nothing about where those lines come from.
+- **Impact**: Build an added-lines scan from `git diff <base>` plus every file `git ls-files --others --exclude-standard` lists (or run `git add -N` first), and print both surfaces beside the hits, so a new file cannot pass unread.
 - **Category**: pitfall
 - **Home**: agents-rule
-- **Enforce-via**: prose
-- **Verify-at**: AGENTS.md
-- **Scope**: durable
-
-### [2026-11-06] A trimmed test file keeps dead machinery when a kept test is an instrument table over removed checks
-- **Context**: Trimming 24 files to their provable tests with a script that keeps the named tests and the helpers they reach.
-- **Finding**: `tests/test_consolidation_text.py` still held 808 lines for 7 tests, because its kept planted-positive test fired controls at the checks of pins that were removed; 194 lines in 18 helpers were reached only by that test and applied to no real file. A detector (helpers reached only by tests whose names say planted, sees, spares or flags) found it, and removing the whole statements of the test that used those helpers brought the file to 463 lines. The same script also wrote a kept test's cooked docstring text into a generated module docstring, and a backslash in it raised a DeprecationWarning; escape backslashes and triple quotes when generated text goes back into a source literal.
-- **Impact**: After a trim, list the helpers that only instrument tests reach and read each flagged file; and run the trimmed files with `-W error::DeprecationWarning`.
-- **Category**: pitfall
-- **Scope**: durable
-
-### [2026-10-29] A prompt that names one note can miss a newer note of the same family written the same day
-- **Context**: A session was dispatched with a prompt that named one change-request note, and that note had been superseded the same day by a second version the prompt did not name.
-- **Finding**: The named note said on its third line that a newer note in the same folder, written the same day and holding 28 items against its 10, superseded it; the prompt named only the old one.
-- **Impact**: Before reading a note a prompt names, glob its source folder for a newer file of the same family.
-- **Category**: pitfall
-- **Home**: skill:orchestrate
-- **Enforce-via**: prose
-- **Verify-at**: plugins/orchestration/skills/orchestrate/references/dispatch-gates.md
-- **Scope**: durable
-
-### [2026-10-30] A skill-directory variable passed in another skill's arguments is replaced by that skill's folder
-- **Context**: A skill invoked another skill and passed it a path written with the skill-directory variable.
-- **Finding**: The variable in the arguments was replaced with the invoked skill's own folder, not the caller's, so the path pointed into the wrong skill (one record in a return note, not re-tested).
-- **Impact**: Describe such a path in words, not as a skill-directory variable in another skill's arguments.
-- **Category**: pitfall
-- **Home**: skill:skill-reviewer
-- **Enforce-via**: prose
-- **Scope**: durable
-
-### [2026-11-09] The Write tool turns a typed `\u00a0` escape into the raw character, so a file meant to hold the escape holds a non-ASCII byte instead
-- **Context**: task-scoped-learning-capture: the T13 builder's lesson, reproduced by a review (the typed `\u00a0` landed as bytes C2 A0; a typed `\xa0` stayed literal)
-- **Finding**: A file written through the Write tool with a backslash-u escape in its text contains the decoded character, not the six characters typed. A test fixture or a document that must carry the escape itself is silently changed, and nothing in the tool's reply says so.
-- **Impact**: After writing any file that is meant to contain a backslash escape, scan it for non-ASCII bytes (`python -c "..."` over the bytes, or `grep -P '[^\x00-\x7F]'`) before trusting it; write such fixtures through a heredoc or a script instead.
-- **Category**: pitfall
-- **Home**: skill:post-task-review
-- **Enforce-via**: prose
-- **Verify-at**: plugins/core/skills/post-task-review/references/fixture-design.md
-- **Scope**: durable
-
-### [2026-11-09] A literal phrase grep is blind to a line wrap, so fire it where the phrase is known to exist before trusting its zero
-- **Context**: task-scoped-learning-capture: TC-68's check `git grep -n "improvement candidate"` printed nothing on the pin, where the phrase sits as "*Extractor improvement" at the end of one line and "candidate:*" at the start of the next (`session-retrospective/SKILL.md:200-201` at `12c92ab`); the review's wrapped form `-E 'Extractor improvement$|^ +candidate:\*'` found it
-- **Finding**: A review check written as a grep for a multi-word phrase answers zero on the pin and zero after the edit alike when the phrase wraps, so "none before, none after" reads as a pass for a check that never saw its target. The two wording-test entries of 2026-10-30 and 2026-11-01 describe the same blindness in tests.
-- **Impact**: Fire every phrase grep at the revision where the phrase is known to exist and demand a hit there first; when the phrase may wrap, grep each half, or fold line breaks before matching, and say which was done beside the zero.
-- **Category**: pitfall
-- **Home**: skill:post-task-review
 - **Enforce-via**: script
-- **Verify-at**: plugins/core/skills/post-task-review/scripts/probe_checker.py
+- **Verify-at**: AGENTS.md
 - **Scope**: durable
 
-### [2026-11-09] A privacy scan over output files flags the running session's own id in every path, so scan content and name the paths' folder as the exclusion
-- **Context**: task-scoped-learning-capture: the main session's bar D/E probe over the extractor's outputs flagged this session's id, which names the output folder (`.ai/tmp/task-learnings/<SESSION-ID>/` and the scratchpad path), in every line that printed a path
-- **Finding**: Any scan for session ids over files written under a folder named by the session finds that id in the paths it prints, so a hit in a path is not a leak and a scan that counts it reports a leak that is not there; a scan that excludes the id itself would also miss a real leak of the same id into content.
-- **Impact**: Match ids in file content, not in the path strings the run prints; list the output folder's own name as the one allowed site, and keep a planted real id in content as the positive control.
+### [2026-11-30] Claims about other skills, a test's coverage and a zero count were written from a reading, and each review round caught some
+- **Context**: consumer-retro-consolidation, the 2026-11-30 follow-up: `spec-driven-dev/references/spec-folder.md`, a spec-folder layout that names where other kit skills write their files and how initiative-cleanup's `kinds` gate treats them, and the ledger entries that describe it.
+- **Finding**: Three review rounds each found claims the author had written from reading other skills' prose rather than their code. `execution-plan.md` was called orchestrate's, and it is initiative-planner's. An initiative's `topology.md`, `roadmap.md` and `execution-plan.md` were placed in a spec folder. The `kinds` gate was described wrongly twice: it classifies by extension wherever a file sits, and a bare `research/*` rule would hide a script from its instrument checks. One gate run never reads a spec inside an initiative. Two more claims were written without the run that would have refuted them. A ledger line said `tests/test_agents_template_size_bands.py` compares the two AGENTS.md sections; it compares only the size bullets, which a reviewer's mutation run showed. "The consumer project tracks no spec file" came from `git ls-files .specs` run inside `.specs/`; run from the root, `git ls-files` and `git ls-tree` both count 21.
+- **Impact**: Before writing what another skill writes, reads or classifies, grep that skill for the file name and run its script on a planted layout, and cite the line. Run a git count from the repository root (or with `git -C <root>`) and print its scan surface. The underlying rules are already in AGENTS.md (Guards, Measuring, Documents). This is a recurrence, so a drain should strengthen them with this worked example rather than archive the entry.
 - **Category**: pitfall
-- **Home**: skill:task-learnings
+- **Home**: agents-rule
 - **Enforce-via**: prose
-- **Verify-at**: plugins/core/skills/task-learnings/SKILL.md
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-11-30] `new-pack` prints six registration steps, and the suite needs three more
+- **Context**: qa-skills-extension: S0 planning; a fresh-reader experiment on a scratch export of `e712581` applied exactly the registration steps `new-pack` printed.
+- **Finding**: It got 2 failures. The suite needs three more than the six printed steps: the pack's own `README.md` (`tests/test_pack_isolation.py:82-85`), its Core dependency in `.claude-plugin/plugin.json` with the pack added to the allowed set at `tests/test_plugin.py:111`, and the pinned kit-origin set in `tests/test_upstream_sync.py`.
+- **Impact**: After applying the steps `new-pack` prints, also add those three before running the suite. Candidate fix: make `_registration_steps` print all of them.
+- **Category**: pitfall
+- **Home**: readme:docs/authoring-a-pack.md
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/cli.py
+- **Scope**: durable
+
+### [2026-11-30] A leak denylist built from a source's identifiers does not cover the consumer project's own name
+- **Context**: qa-skills-extension: S0 planning; scanning the plan for leaked names with a denylist built from a source's identifiers.
+- **Finding**: The plan named that project 13 times and scanned clean. A commit-only pattern block, fired at a planted line in five spellings, closed it.
+- **Impact**: Add such a block for the consumer project's own name, and fire it at a planted line before trusting its verdict. For an English-only payload, one pattern for any character outside the payload's own script catches every term of a source written in another script at once.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: script
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-11-30] On Windows `python -I` ignores the environment variable that sets Python's I/O encoding, so a scanner crash read like a "blocked" verdict
+- **Context**: qa-skills-extension: S0 planning; a leak scanner printing a non-ASCII hit on the cp1252 console of Windows.
+- **Finding**: `python -I` ignores the environment variable that sets Python's I/O encoding. A scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the "blocked" verdict.
+- **Impact**: Reconfigure stdout to UTF-8 inside the script; fire the control before trusting the exit code.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-11-30] A targeted test selection misses the whole-surface scanners
+- **Context**: qa-skills-extension: S1 (test-planner's ticket entry, the registers and the templates); choosing the test files to run by the paths the edits touched, before the first full gate run on `da0f59a`.
+- **Finding**: Picking the test files that name the touched paths left out `tests/test_markdown_structure.py`, which reads every Markdown file by surface, not by name; the first full gate run on `da0f59a` caught a table row it read inside an HTML comment (a `-->` directly under a table row is a one-cell row).
+- **Impact**: Run that file with any Markdown change, and keep the rule's first full run on the integrated tree.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: tests/test_markdown_structure.py
+- **Scope**: durable
+
+### [2026-11-30] Only an A/B real run can credit a finding to a skill change
+- **Context**: qa-skills-extension: S1; the real run of the changed spec-driven-dev skill on a frozen consumer spec, with the old skill run blind on the same input.
+- **Finding**: The new spec-driven run found a contradiction in the spec and marked the case `[UNGROUNDED]`; the old skill, run blind on the same frozen input, found the same one.
+- **Impact**: Run old and new on one frozen input before claiming a gain, and say "no regression, no gain" when that is what it shows.
+- **Category**: pitfall
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] A rule about wording is broken first by the examples in its own file
+- **Context**: qa-skills-extension: S2; adding an ambiguity rule to the requirements guide.
+- **Finding**: The ambiguity rule banned "immediately", passive actions and qualities without a measure while four of the guide's Gherkin patterns used "closes immediately after", "a user-friendly error message", "degrades gracefully" and "is stored and surfaced".
+- **Impact**: When a change adds a wording rule, search the same file's examples for the words it bans.
+- **Category**: pitfall
+- **Home**: skill:spec-driven-dev
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/spec-driven-dev/references/requirements-guide.md
+- **Scope**: durable
+
+### [2026-11-30] A run that judges its own findings gives a model's opinion, not a signal rate
+- **Context**: qa-skills-extension: S2; the plan-critic real run on a consumer spec, whose new-criterion findings the run itself labelled signal or noise.
+- **Finding**: The plan-critic run labelled its new-criterion findings signal or noise itself (4 of 8); the hypothesis keeps that as a baseline only and counts owner-judged or checked findings.
+- **Impact**: Measure a new criterion's signal rate on findings an owner judged or a check confirmed, and keep a run's own labels as a baseline only.
+- **Category**: pitfall
+- **Home**: skill:ai-improvement-tracker
+- **Enforce-via**: prose
+- **Verify-at**: .ai/improvement-hypotheses.md
+- **Scope**: durable
+
+### [2026-12-01] Times written from a sense of elapsed time were wrong within the hour
+- **Context**: qa-skills-extension: S3; stamping the times of events in the session's records.
+- **Finding**: Within one hour, "12:5x" and "13:0x" were written for events at 12:37 and 12:42; the records were corrected from the files' modification times.
+- **Impact**: Stamp a time from `date` or a file's mtime, never from a sense of elapsed time. The recompute rule covers times as well as counts.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-01] A blind deriver told "one condition per observable outcome, no merging" floods the matrix
+- **Context**: qa-skills-extension: S4 (the test-case-review build); the first real run of test-case-review, in which a blind reader derived test conditions from the requirements.
+- **Finding**: test-case-review's first real run got 375 conditions for 31 narrowed requirement entries (106 under one use case), a 1,422-line report and 22 grouped coverage findings.
+- **Impact**: Do not tell a blind deriver "one condition per observable outcome, no merging". The condition unit is now one per distinct behaviour with literal details inside it, checked past about eight per entry; exactness of a value stays the per-case pass's job.
+- **Category**: pitfall
+- **Home**: skill:test-case-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/test-case-review/SKILL.md
+- **Scope**: durable
+
+### [2026-12-01] A workflow script re-invoked by path runs its own hard-coded text
+- **Context**: qa-skills-extension: S4; starting the next fix round by re-invoking the previous round's workflow script by path.
+- **Finding**: Passing `args` it never reads would have re-run round 1's contract as round 2; it was stopped within a minute and the build diffed clean.
+- **Impact**: Write a new script, or make the script read `args`.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] A helper's "false positive" can be the kit's own test failing
+- **Context**: qa-skills-extension: S4; the link-check helper's hit on an inline-code placeholder link in the test-case-review build.
+- **Finding**: `check_links.py`'s hit on an inline-code placeholder link was dismissed as the helper's fault; the structural review ran `tests/test_pack_isolation.py`'s own function on a copy and showed it would fail once installed (its regex strips fences, not code spans).
+- **Impact**: Run the kit's test before calling a hit noise.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: tests/test_pack_isolation.py
+- **Scope**: durable
+
+### [2026-12-02] A default local clone of this checkout can lack a pack index, so make scratch clones with `git clone --no-local` and fsck them
+- **Context**: qa-skills-extension: S6; making a scratch clone of this checkout to commit a patch in.
+- **Finding**: A default local clone of this checkout (hard-linked objects) failed at its first commit with "pack-b39a... index unavailable": its pack folder held a hard link to the main pack but not that pack's `.idx` or `.rev`, and its hard-linked multi-pack-index named a cruft pack it lacked. The repository was healthy; `git index-pack --rev-index` in place did not cure the clone; a `--no-local` clone passed `git fsck --connectivity-only` and worked. Cost: about seven minutes.
+- **Impact**: Make every scratch clone with `git clone --no-local`, and fsck it before use.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] `grep -c $'\r'` in Git Bash reports carriage returns in files that have none
+- **Context**: qa-skills-extension: S6; counting carriage returns in three ledgers before a line-ending rewrite.
+- **Finding**: `grep -c $'\r'` reported 714, 491 and 597 carriage returns in three ledgers where Python counted 0 in each, and the files were LF throughout (`git ls-files --eol`: w/lf). A number from one instrument nearly sent a correct file through a line-ending rewrite. Writing the draft of this entry through a `python -c` string then dropped the `\r` from it: shell-quoted text loses its escapes silently.
+- **Impact**: Count bytes with Python, not `grep -c $'\r'` in Git Bash, and write such text with the file-writing tool.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] A worker's summary number was written into the notes without recounting it from the worker's own table
+- **Context**: qa-skills-extension: S6; writing the session's notes from a builder's return.
+- **Finding**: The S6 notes said qa-skills-extension#E5 landed "32 of 33"; the builder's table had 30 landed, 1 deferred and 2 rejected. It was corrected in place the next hour, before it reached a ledger.
+- **Impact**: Recount a worker's summary number from its own table before writing it.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-02] A new cross-cutting pattern contradicted the shipped skills that already do the thing, and only a cold read found it
+- **Context**: qa-skills-extension: S7 (the authoring patterns for Skill-authoring, built as a patch); reviewing the new pattern against the kit's skills.
+- **Finding**: S7's authoring pattern "cap what is generated and merge" contradicted `requirements-review` and `test-case-review`, which never merge derived conditions, and its uv advice contradicted the kit's own printed-command rule; the structural and content reviews passed both, and only a cold read that set the pattern beside the kit's skills found them (qa-skills-extension#V1, #V2, both MAJOR).
+- **Impact**: Check a new cross-cutting pattern against every shipped skill that already does the thing. A pattern that contradicts the kit's own skills teaches the opposite of what they do.
+- **Category**: pitfall
+- **Home**: skill:skill-creator
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md
+- **Scope**: durable
+
+### [2026-12-02] A ruling that makes a checker refuse more needs a control built from the skill's own inputs
+- **Context**: qa-skills-extension: S5 (the release-readiness build); round 4 of its fix rounds, whose query clause tightened what the checker accepts.
+- **Finding**: Round 4's query clause refused every `query:` source whose Use was not a pull, and so refused the history query the skill's own intake step asks for; 295 tests stayed green because none built that input.
+- **Impact**: Before landing such a ruling, grep the skill's references for inputs of the refused shape and add one as a control that must still pass.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/skills/release-readiness/SKILL.md
+- **Scope**: durable
+
+### [2026-12-02] Two records are one instrument when one was written from the other
+- **Context**: qa-skills-extension: S8 (the close); cross-checking S5's per-id marks list against the reconciliation's marks.
+- **Finding**: S5's per-id marks list was written from the reconciliation's own marks file, which came from S5's research brief, so the list and the brief agree by construction and their cross-check proves nothing.
+- **Impact**: Ask how each record was made before counting it as independent; for S5 the independent check is the built skill's text.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-02] "Landed if any part landed" hides a deferral no session took
+- **Context**: qa-skills-extension: S8 (the close); reconciling which of the initiative's ideas each session landed.
+- **Finding**: S1 deferred qa-skills-extension#TD-13's "Covered by" column to S2 "as a candidate"; S2's brief never carried it, the reconciliation counted TD-13 landed, and only a spot check of the shipped text found the missing half (4 of 24 sampled landed ids were partly present).
+- **Impact**: Hand a deferral to the next session's brief by id, and list ids landed with a part deferred together with the part's owner.
+- **Category**: pitfall
+- **Home**: skill:initiative-planner
+- **Enforce-via**: prose
+- **Scope**: durable
+
+## External Service Quirks
+
+### [2026-12-01] A session restart stops a workflow for good, but a single agent resumes by message
+- **Context**: qa-skills-extension: S3; the review-round workflow of the requirements-review build, stopped by two Claude Code restarts.
+- **Finding**: Two Claude Code restarts (10:31, after 11:05) stopped the review-round workflow: its journal held only "started" lines, and its two fixers' reports were lost although their file edits stayed. The two review agents launched with the Agent tool were resumed with SendMessage after the second restart and finished from their own transcripts.
+- **Impact**: Run long, separable steps as single agents; read a stopped agent's transcript trail (`scratchpad/agent_progress.py`) to brief its successor.
+- **Category**: external-api
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] The 5-hour usage limit is per model, and was hit three times in one evening
+- **Context**: qa-skills-extension: S4; an evening of the test-case-review build with parallel lanes running.
+- **Finding**: opus stopped at 16:50, 18:05 and 22:05, sonnet at 20:11; parallel lanes only reached the cap sooner until the operator reset the limits.
+- **Impact**: Keep every return in a file at once, resume a stopped agent by message and a workflow by run id, and while agents wait the main session can still do text fixes (S4 did a whole fix round's text that way).
+- **Category**: external-api
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
 - **Scope**: durable
 
 ## Performance Insights
 
-### [2026-11-06] Removing 83 wording-test files cut the test count in half and the suite time by nothing
-- **Context**: The sentence-pin removal (83 files, 1,750 items) was expected to be partly a speed gain.
-- **Finding**: `pytest --collect-only` went from 4,782 to 2,412 items, but the six-process split's longest process went from 171 s to 181 s (the files are dealt differently to the processes), and the 83 removed files run in 11 s serially against about 560 s of process time in all. Substring and count tests cost milliseconds; the time is in the tests that start hooks, scripts and git.
-- **Impact**: Do not promise a faster suite from removing wording tests, and measure the removed files alone (`pytest <files> --durations`) before writing any time claim; the case for removal is maintenance and false reds.
+### [2026-12-01] A real run's turns grow with its context, so it can outspend every review
+- **Context**: qa-skills-extension: S3; the cost of Phase 8, the real run of the requirements-review build, against the four reviews.
+- **Finding**: The run agent's six turns cost 143K, 176K, 275K, 395K, 424K and 473K tokens (each re-reads everything before it): 2.07M with the probe, against 1.03M for all four reviews together.
+- **Impact**: Size a creation session's real run at about 2M, and give the run agent each stop's answer in one message.
 - **Category**: performance
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
 - **Scope**: durable
 
 ## Pattern Discoveries
 
-### [2026-11-09] A new taxonomy class changes every count that sums the taxonomy, so enumerate those consumers before the class lands
-- **Context**: task-scoped-learning-capture: `environment` joined `ERROR_CATEGORIES` in `aabd7c0`; a cold read found that a sub-agent stopped only by the usage limit then counted as error-bearing, filled the 8 emitted transcripts and the deep-dive picks in path order, and pushed out the one agent that failed on its own; the digest's twice-or-more gate also tripped on two unrelated refusals (fixed in `1b5e6c2`)
-- **Finding**: Adding a category to a classifier is additive at the classifier and silently non-additive everywhere a total is summed, a boolean "has errors" is derived or a rank is taken from the sum: `agentsWithErrors`, the emission order, the deep-dive rank and the digest's gate all changed meaning without any test moving.
-- **Impact**: Before landing a new class, grep every consumer of the summed count and the derived boolean (`errorsByCategory`, `errorCount`, `agentsWithErrors`, `_qualifying`) and decide for each whether the new class belongs in it; write the test that plants more new-class items than the cap beside one old-class item.
+### [2026-11-30] A role-played tester over a three-turn protocol finds what reviews miss
+- **Context**: qa-skills-extension: S1; the two real runs of test-planner's ticket entry, with the session answering the intake and confirming the level through SendMessage.
+- **Finding**: The two ticket-entry runs surfaced 12 usability findings that two reviews had not (ask after reading the ticket; a fix's type; budget grades; an exposure anchor; must-tier inflation against mandatory checks). It was cheap: about 230K tokens per run.
+- **Impact**: Run a role-played tester over the skill's own three-turn protocol beside the reviews.
 - **Category**: pattern
-- **Home**: comment:plugins/core/skills/session-retrospective/scripts/extract_sessions.py:ERROR_CATEGORIES
-- **Enforce-via**: test
-- **Verify-at**: plugins/core/skills/session-retrospective/scripts/extract_sessions.py:_errors_outside_environment
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] Put a research wave's synthesizer last and its slices in the journal, and a limit costs one call
+- **Context**: qa-skills-extension: S3 (the requirements-review build); a research wave of three researchers and a synthesizer, stopped by the 5-hour limit and resumed after the reset.
+- **Finding**: S3's three researchers returned at 03:58 and the synthesizer hit the 5-hour limit; after the 07:00 reset a `resumeFromRunId` replayed the three slices from cache and only the synthesizer ran (0.25M tokens, against 1.22M for the first run). S1's barrier-shaped wave lost 1.27M to the same limit with nothing kept (see the 2026-11-30 entry on the barrier-shaped research wave).
+- **Impact**: Put the synthesizer last and the slices in the journal. Save the returned slices to files before resuming, so a second failure loses nothing either.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-01] Run the real run beside the reviews, then regression-check its report on the final checker
+- **Context**: qa-skills-extension: S3; Phase 8, the real run of the requirements-review build, run on a frozen copy while Phases 6 and 7 fixed the live build.
+- **Finding**: Phase 8 ran on a frozen copy of the build while Phases 6 and 7 fixed the live one; its friction went into the second fix round. Putting the run's report through the final checker then reproduced the run's export on every key but the one intended change, a regression check on a real-world fixture that no planted test supplies.
+- **Impact**: Run the real run on a frozen copy beside the reviews, then put its report through the final checker as a regression check.
+- **Category**: pattern
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
+- **Scope**: durable
+
+### [2026-12-01] Two fixers on disjoint files work when the main session fixes every cross-file choice first
+- **Context**: qa-skills-extension: S3; a fix round of the requirements-review build, with a grammar-and-code fixer and a text fixer editing at once.
+- **Finding**: A contract of 22 decided items (qa-skills-extension#D-a to #D-v) let the grammar-and-code fixer and the text fixer edit at once; both reached the same reading of the one open point (title-only counts as read), and the only cross-file line left over was flagged by both returns.
+- **Impact**: Before fixers edit disjoint files at once, have the main session decide every cross-file choice and hand it over as one contract of decided items.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] A long sub-agent reply is passed on by extracting it from the transcript, at no output cost
+- **Context**: qa-skills-extension: S3; handing the probe's long reply to the run agent that was to read it.
+- **Finding**: `scratchpad/extract_handback.py` copied the probe's 41,755-character reply from its transcript to the file the run agent read, exactly, at no output cost; retyping it would have cost about 10K tokens and invited errors.
+- **Impact**: Pass a long sub-agent reply on by extracting it from the transcript instead of retyping it.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: script
+- **Scope**: durable
+
+### [2026-12-01] A verifier per major finding pays for itself
+- **Context**: qa-skills-extension: S4; the content review of the test-case-review build, with one verifier per finding.
+- **Finding**: Of nine content findings all were confirmed, and three verifiers replaced a proposed code change with a smaller text fix that held up (qa-skills-extension#CR-2, #CR-4, the leak check's heuristics dropped); one verifier's patch was applied as written (qa-skills-extension#RR-2).
+- **Impact**: Give each major finding its own verifier before fixing it.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] After the item verifiers, one fresh tester who plants inputs nobody listed found what they and a cold read passed
+- **Context**: qa-skills-extension: S5 (the release-readiness build); three fix rounds that passed their item verifiers and a cold read.
+- **Finding**: Three fix rounds of `release-readiness` passed their item verifiers and a cold read; an adversarial tester then made the checker print a wrong outcome in 11 of 37 planted reports, one of them a waiver that waived an unknown no scope names. Item verifiers check the fixes they are handed. Cost: two more fix rounds, about 2.5 hours and 2.2M agent tokens.
+- **Impact**: After the item verifiers, add one fresh tester who plants inputs nobody listed.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+## Convention Clarifications
+
+### [2026-11-29] Name the channel a change reaches an adopter by from the code, not from AGENTS.md's prose
+- **Context**: consumer-retro-consolidation: the report-back of 2026-11-28 told a consumer project that K-08's and K-10's AGENTS.md text would reach it through `kit-setup refresh`.
+- **Finding**: It does not. The template carries no markers, kit-setup writes AGENTS.md once, and refresh rewrites only the four blocks it marks (commands, conventions, restart, project-rules). The claim repeated AGENTS.md's own sentence that the kit part "is refreshed when the kit updates", which the same consolidation had listed as an open item, and it was caught only when the maintainer ruled on that item the next day.
+- **Impact**: Before telling an adopter how a change reaches them, take the channel from the code: skills and scripts by plugin update; a seeded file (AGENTS.md, CLAUDE.md, the state logs) by hand or `--reseed`; a managed `.ai/` file by `scaffold --force`; an edited hand-off template never by `--force`. A table of these channels in docs/working-on-the-kit.md would make the check one read.
+- **Category**: convention
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/scaffold.py
+- **Scope**: durable
+
+### [2026-11-28] In this repository the landing audit's default surface misses the skills, so pass this repository's homes
+- **Context**: consumer-retro-consolidation: the drain landing audit (`drain_audit.py <snapshot> <restore point>`) after draining 53 entries.
+- **Finding**: The audit's ten default globs are a sample layout (`AGENTS.md`, `docs/**/*.md`, `.claude/skills/**`, `src/**`, and so on), and none reaches `plugins/`, where this repository's skills, references and scripts live: 26 of 53 entries read as candidate losses. With `--surface` for `plugins/**/*.md`, `plugins/**/*.py`, `tests/**/*.py`, `.github/**/*.yaml`, `CONTRIBUTING.md` and `docs/**/*.toml` it read 9, and all 9 were then adjudicated landed, merged or archived; 21 entries had no probe tokens at all.
+- **Impact**: Run this repository's landing audit with those six `--surface` globs, and adjudicate the rest from each entry's planned edit at the tip rather than from probe tokens.
+- **Category**: convention
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/learning-consolidator/scripts/drain_audit.py
+- **Scope**: durable
+
+### [2026-11-30] A criterion added to plan-critic at plain Minor is edited into the spec unseen
+- **Context**: qa-skills-extension: S2 (plan-critic's new checks, the requirements sweep and the scenario probe); the first real run of eight new plan-critic criteria on a consumer spec.
+- **Finding**: plan-critic fixes a Minor silently and never reports it, so the first real run of eight new criteria would have rewritten a consumer spec eight times, four of them noise, and left no count to judge the criteria by.
+- **Impact**: Define a report-only class and the ledger for its counts before a new criterion's first run (`b39f5fb`).
+- **Category**: convention
+- **Home**: skill:plan-critic
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/plan-critic/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] A cross-skill link was declined as against house style, but no such house rule existed
+- **Context**: qa-skills-extension: S2; ruling on a reviewer's proposed cross-skill link.
+- **Finding**: The session declined a reviewer's cross-skill link as against house style; `git grep` found four orchestration files that link across skills with `../../<skill>/`, so the rule did not exist (`1c8fe6f`).
+- **Impact**: Grep the repository before citing a house rule.
+- **Category**: convention
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] Grep the sibling skill before ruling on a shared rule
+- **Context**: qa-skills-extension: S4; ruling on how test-case-review grades an accepted gap on a touched critical step.
+- **Finding**: qa-skills-extension#S4-D21a (an accepted gap keeps the blocker on a touched critical step) contradicted test-planner's Step 6, which allows a touched step a Non-Coverage row naming who accepted the gap; the cold read caught it and qa-skills-extension#S4-D22 reversed it to the major floor.
+- **Impact**: Grep the sibling skill before ruling on a shared rule.
+- **Category**: convention
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/test-planner/SKILL.md
+- **Scope**: durable
+
+### [2026-12-02] A patch to an upstream-origin skill owes its upstream-sync note, and only the landing session can write it
+- **Context**: qa-skills-extension: S6; the structural review of a patch built in an export of the skill files.
+- **Finding**: S6's export held the skill files but not `docs/upstream-sync.toml`, so the structural review's qa-skills-extension#S-1 ("the next sync silently drops these changes") could not be fixed by the fixer; no test enforces the notes.
+- **Impact**: Put the note on the landing checklist beside the ledgers and the stamp.
+- **Category**: convention
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: docs/upstream-sync.toml
 - **Scope**: durable
 
 ## Interaction & Workflow Friction
 
-### [2026-11-08] A classifier of objective tests built from code signals misses the objective checks that live inside prose files, and only a full cold read shows how many
-- **Context**: The sentence-pin removal classified 135 test files with two code-signal detectors and independent reads of the 19 flagged files; five more files were found by chance to compare a stated count with the list it counts.
-- **Finding**: A cold re-read of all 83 removed files and of what was dropped from 24 trimmed files, by twelve independent readers, marked 63 of the 107 as holding at least one code-provable assertion that the tip leaves unguarded or half guarded (234 assertions: 64 covered, 52 partly, 118 not). The 24 refutations that ran refuted none (13 confirmed, 11 partly; 5 rated major). The kinds: counts against lists, forbidden-class scans, reachability of a reference from its SKILL.md, ids cited against headings, copies that must agree. A reachability probe found no orphan reference today; a table-shape probe found one malformed row (an unescaped pipe in a code span) in a shipped skill that no removed test covered either.
-- **Impact**: Before a bulk deletion of tests, have someone other than the classifier read every file, and restore each recurring class as one generic check (reachability, table shape, cited-heading resolution) instead of keeping per-file pins or accepting the loss silently.
-- **Category**: interaction
-- **Scope**: durable
-
-### [2026-11-08] A verdict table and the appendix that drives the script can disagree, and the script's input wins
-- **Context**: Twenty-four trims were applied by a script from a per-file keep list (an appendix) while the verdict table carried a note per file.
-- **Finding**: For one file the note said to keep the one test that derives the score bands from the skill; the appendix listed four other tests, and the trimmer followed the appendix. The kept set held two skill pins and the control of a helper that no kept test applies to the real files, and the one invariant that mattered was gone.
-- **Impact**: Generate the script's keep list from the verdict table (one source), or assert after the run that every test a note names is present at the tip.
-- **Category**: interaction
-- **Scope**: durable
-
-### [2026-11-08] A rule against a practice needs the practice's origin traced by commit and by brief, and its live carriers fixed in the same change
-- **Context**: The AGENTS.md bullet against sentence-pin tests was justified by the decision record's "named test" column prescribing a wording test per row.
-- **Finding**: The column names a wording test in 5 to 7 of 28 rows. Most pins came from the passes' build method (test first, red on the old text, a planted removal) and from an untracked kickoff brief that still says every wording test fires at a planted removal. Live carriers were left after the first version of the change: seven intake entries that anchor on removed tests, of which five teach wording-test craft and name `agents-rule` or `skill:test-conventions` as their home (the next drain would have promoted them; they were marked superseded in the same change, and the two general lessons among the seven stay), and a sub-agent line of AGENTS.md that expected "a new test red on the old text and green on the patch" (reworded in the same change).
-- **Impact**: Before writing a rule against a practice, trace its origin by commit log and by the briefs that drove it, grep the intake buffer and the always-loaded files for the practice's own instructions, and annotate or reword each carrier in the same change.
-- **Category**: interaction
-- **Scope**: durable
-
-### [2026-11-08] Broken shell quoting is the top sub-agent error shape, so run a multi-line probe from a file
-- **Context**: First session retrospective, 2026-10-25 to 2026-11-08 (41 sessions, 792 sub-agents, 14 deep-dives).
-- **Finding**: "unexpected EOF while looking for matching" appears in 21 of the 150 emitted sub-agent transcripts, from 12 parent sessions, the most common shape by transcripts (second by hits, 26 against 27 for never-read edits); the deep-dives add heredocs that mangled a regex, `python -c` with backslashes, backticks run inside double quotes, and nested quotes passed from PowerShell into a container. The taxonomy files all 26 emitted hits as runtime-exit, so they read as failed runs.
-- **Impact**: Write a multi-line probe to a file in the scratch directory and run it by path; never pass a script or a regex through a second shell layer. The worker preamble already asks for a script file, but only for the `NAME=` hook's case; widen that line.
-- **Category**: interaction
-- **Home**: skill:agent-delegate
-- **Enforce-via**: template
-- **Verify-at**: plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md
-- **Scope**: durable
-
-### [2026-11-08] The Edit tool needs a Read-tool read first, and a shell view does not count
-- **Context**: First session retrospective, 2026-10-25 to 2026-11-08, sub-agent deep-dives.
-- **Finding**: Two sub-agents each lost a batch of 6 edits to "File has not been read yet. Read it first before writing to it." on files they had only viewed with `cat` or `sed`. The extractor's `edit-stale-read` class (99 hits in 13 sessions) also counts "File has been modified since read"; in the 150 emitted transcripts the split is 27 never-read to 11 modified-since-read.
-- **Impact**: Read each file with the Read tool before its first Edit, even after viewing it in a shell.
-- **Category**: interaction
-- **Home**: skill:agent-delegate
-- **Enforce-via**: template
-- **Verify-at**: plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md
-- **Scope**: durable
-
-### [2026-11-08] Hand off at a wave boundary before the context runs out
-- **Context**: First session retrospective, 2026-10-25 to 2026-11-08, session deep-dives.
-- **Finding**: In 3 of the 8 deep-dived sessions the context ran out before a hand-off was written: in 2 the operator had to order the hand-over, and 1 worked to 7.58 MB past the operator's 5 MB line. The orchestrate skill already says to hand off on a leading trigger and to state the hand-off decision at every wave boundary (in the kit since 2026-08-23), but none of the 3 sessions invoked that skill.
-- **Impact**: Do not add more wording to orchestrate: put the wave-boundary decision ("continuing, N waves left" or "handing off") where these sessions read it, as a line in the kickoff and hand-off templates that `lint handoffs` checks.
+### [2026-11-28] A find-then-verify review started late in a long session lost every verifier to the usage limit
+- **Context**: consumer-retro-consolidation: the closing cold read ran as one workflow, four finders each followed by one adversarial verifier, after the session's earlier waves, with no usage reading available.
+- **Finding**: All four verifiers stopped at the 5-hour usage limit (the session's sub-agent block: environment, usage-limit 4, of 26 sub-agents walked) while the four finders' results survived, so the main thread re-checked every finding by hand before fixing any. orchestrate's `limit-recovery.md` already says to reserve the verification budget first and run verifiers in sub-waves; the session had not loaded it. It recurred on 2026-11-29, at the start of the follow-up: two workflows were launched together (four builders, and a describe-then-verify wave paced as a one-group pilot then chunks of three) with no usage reading taken, and 8 describe agents of the second wave stopped at the 5-hour limit while the builders and the pilot's verifier finished. Across the session the sub-agent block counts usage-limit stops for 12 of 47 sub-agents walked. It recurred twice more in the multi-service-specs design session: all three design readers stopped at 00:46 on 2026-11-29 after reading only, and the fix round's single re-reader stopped at about 11:18; each run was relaunched whole after the reset, with the dead readers' scratch folders moved aside so the new readers did not resume from their notes. It recurred in the multi-service-specs tasks stage (2026-11-29 to 2026-11-30): the session's sub-agent block counts usage-limit stops for 33 of 71 sub-agents walked, and 7 of its 17 operator turns were requests to resume. It recurred in the multi-service-specs Phase 1 build (2026-11-30): the session's sub-agent block counts 21 usage-limit refusals over 40 sub-agents walked, and 4 of its 11 operator turns were "proceed", one of them saying the limits had reset.
+- **Impact**: When one wave both finds and verifies and no usage reading exists, start it only with the window the verification needs still free, or have each finder verify its own top findings, so the half a limit cuts is never the only check; say in the report when findings were re-checked by hand. Size workflows that run at the same time together, per model, not each on its own: a pilot paces a wave but measures nothing unless a usage reading is taken before and after it.
 - **Category**: interaction
 - **Home**: skill:orchestrate
-- **Enforce-via**: lint
-- **Verify-at**: plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
 - **Scope**: durable
 
-### [2026-11-09] A checkpoint whose Landed section is kept current while its Running and Next sections keep the morning's plan sends a resumer to repeat landed work
-- **Context**: task-scoped-learning-capture: `CONTINUE.md` at 11:35 listed T3 under "Patches ready, not landed" and "Next 1: land T3, then build T4, then T5" while its Landed section recorded all three commits; its Next list omitted the built T13
-- **Finding**: A checkpoint is appended to at each milestone, so the sections that record facts grow correctly while the sections that prescribe action keep their first text; the file then contradicts itself, and a resumer who reads "Next" first acts on the stale half.
-- **Impact**: At every checkpoint save, rewrite "Running", "Patches ready" and "Next" from the Landed section (or delete the ones that no longer apply) and move the header's time; a hand-off lint could refuse a Next item that names a commit the log already holds.
+### [2026-11-30] A document asked for "to review and understand" was first delivered as a list of changes, and the request was restated
+- **Context**: consumer-retro-consolidation, the 2026-11-29 follow-up: the maintainer asked for every change of the consolidation, and its reason, in a PDF to review one by one.
+- **Finding**: The session's interaction digest shows the request in operator turn 16 and a restatement in turn 18, asking again for the improvements in a form to review and understand. The first PDF had listed each change with its reason and diff. The rebuild put a plain-language section ahead of the change entries (what went wrong before, what the kit does now, which commits to read), and the maintainer did not raise the PDF again in the four operator turns that followed (turns 19 to 22).
+- **Impact**: When the operator asks for a document to review and understand, open with what improved and why, in plain words, before the per-change detail. A change list answers "what changed", not "can I judge it".
+- **Category**: interaction
+- **Home**: memory
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-11-30] A consumer project's untracked spec folders are not a stable input for a real run
+- **Context**: qa-skills-extension: S0 planning; choosing the input for the real runs of the new skills, a consumer project's `.specs/` folders.
+- **Finding**: Between 17:46 and 17:50 on 2026-11-30 the consumer project's own sessions moved most of its `.specs/` (42 folders to 19; `test-cases.md` 5 to 0), and nothing of it is in its git.
+- **Impact**: Freeze a copy of the input into this repository's `.specs/skill-<name>/run/input/` at the session's start.
+- **Category**: interaction
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] Parallel extractors number their findings per item, so ids collide across items
+- **Context**: qa-skills-extension: S0 planning; three readers extracted findings in parallel and the plan cited their ids.
+- **Finding**: Three readers each produced an `XC-01`; the plan then cited one ambiguously.
+- **Impact**: Make ids unique (prefix by item) before any document cross-references them, and check every cited id mechanically against the inventory, including what the id means, not only that it exists.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-11-30] The kit's own workflow facts drift in a plan written from memory
+- **Context**: qa-skills-extension: S0 planning; the plan described the kit's own skills and workflows from memory.
+- **Finding**: The plan said the creation workflow has two approval gates; it has one (Phase 3), and `test-planner` grew a line between two reads of the same afternoon.
+- **Impact**: Re-derive kit facts with `git show HEAD:<path>` at the moment they are written.
+- **Category**: interaction
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-11-30] A sub-agent brief that omits a forbidden path gets it opened
+- **Context**: qa-skills-extension: S1; briefing the structural reviewer of the build, and four agents of the real runs.
+- **Finding**: The structural reviewer's brief listed the constraints to check but not "never open `temp/`", and the reviewer opened it to hunt for leaks; the four real-run briefs that named it did not.
+- **Impact**: Repeat every forbidden path verbatim in every brief, review briefs included.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
+### [2026-11-30] A barrier-shaped research wave lost everything to one usage-limit hit
+- **Context**: qa-skills-extension: S1; a research wave of five web researchers and a synthesizer that waits for all of them, run for a skill's research brief.
+- **Finding**: Five web researchers and a synthesizer spent 1.27M tokens and returned nothing when all hit the 5-hour limit together (the synthesizer waits for all); one-word probes on opus, sonnet and haiku answered minutes later.
+- **Impact**: Cap each researcher's scope, make each result usable alone, and size the wave in tokens against the window first.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-11-30] An author-written research brief misses the author's own narrowing, and the independent content reviewer caught it
+- **Context**: qa-skills-extension: S1; after the research wave failed, the session wrote the research brief itself, and the independent content reviewer checked the skill against it.
+- **Finding**: The session's brief rated error guessing and exploratory charters "established" while the skill had narrowed both; the independent content reviewer, told to verify the top claims itself, caught it (7 Major).
+- **Impact**: Treat an anchored brief as a claim: tell the content reviewer to verify the top claims itself, because its independent check is what makes the content review worth running.
+- **Category**: interaction
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
+- **Scope**: durable
+
+### [2026-11-30] A sub-agent report kept only in the conversation does not survive a compaction
+- **Context**: qa-skills-extension: S2; the content review of the session's skill changes, which existed only as the review agent's reply when the conversation was compacted.
+- **Finding**: The S2 content review existed only as the agent's reply; after the compaction it took a scan of the session transcript (6 matches for two strings) to recover it.
+- **Impact**: Save each report to the run folder when it arrives, before acting on it.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-01] Three agents stopped by usage limits lost no work: each one's checkpoint folder held its result
+- **Context**: indexer-adoption-rollout (2026-12-01): a cold read (two Fable readers) and a fix wave (two Sonnet builders), each briefed to keep a `CHECKPOINT.md` from its first three tool calls (AGENTS.md, "Sub-agents with their own context").
+- **Finding**: Three sub-agents stopped at the 5-hour limit (the task digest's sub-agent block: environment, usage-limit 3), and the workflows returned nothing for them. The two readers' checkpoints held their confirmed findings with reproductions, which became the fix round's briefs; the stopped fix builder's checkpoint, saved green copies and mutant logs held its finished fix, and the main session built its patch after checking that no process still wrote its folder and that its files equalled the green copies byte for byte. No reader or builder was relaunched.
+- **Impact**: When a workflow reports an agent stopped by a limit, read its checkpoint folder before relaunching it or waiting for the reset: the result may already be there. Before finishing a stopped builder's work, look for an orphan process in its folder (a stopped mutant runner can still be planting) and compare its files with its saved green copy, then build the patch yourself.
 - **Category**: interaction
 - **Home**: skill:orchestrate
 - **Enforce-via**: template
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-01] An agent launched in the same message as the command that writes its brief searched for its missing brief
+- **Context**: qa-skills-extension: S4; launching an agent in the same message as a bash heredoc that was to write its brief.
+- **Finding**: A bash heredoc holding quotes broke (unexpected EOF) and wrote nothing, while the agent launched beside it searched for its missing brief and walked folders its rules forbid (it printed five file names, opened none).
+- **Impact**: Never launch an agent in the same message as the command that writes its brief. Write briefs with the file tool, check the file exists, then launch.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
 - **Scope**: durable

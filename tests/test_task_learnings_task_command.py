@@ -192,12 +192,14 @@ def _hand_off(project: Path) -> Path:
 
 
 def _run(command: str, store: _Store) -> subprocess.CompletedProcess[str]:
-    """The filled command, run with this interpreter from the project root under the fake
-    home."""
+    """The filled command from its script on, run with this interpreter from the project root
+    under the fake home: the interpreter stands in for the launcher words in front of the
+    script."""
     words = shlex.split(command)
-    assert words[0] == "python" and words[1].endswith("extract_sessions.py"), words[:2]
+    named = [i for i, word in enumerate(words) if word.endswith("extract_sessions.py")]
+    assert len(named) == 1, words
     return subprocess.run(
-        [sys.executable, "-B", *words[1:]],
+        [sys.executable, "-B", *words[named[0] :]],
         cwd=store.project,
         env={**os.environ, "HOME": str(store.home), "USERPROFILE": str(store.home)},
         capture_output=True,

@@ -254,11 +254,165 @@ def test_project_root_prefers_the_ai_directory_over_the_checkout(
     assert checks.find_project_root(deep) == inner.resolve()
 
 
-def test_project_root_falls_back_to_the_starting_directory(tmp_path: Path) -> None:
-    """No marker anywhere is not an error: a plugin install has no ancestor in the project."""
+# --- discovery that finds no project stops the run ---------------------------------------
+#
+# The marker rule is restated here rather than imported, so the skip check below does not
+# lean on the code it guards; `test_the_restated_marker_rule_is_the_module_rule` keeps the
+# two copies equal.
+_MARKERS = (".ai", ".git")
+
+# Every subcommand that finds its project by discovery, in the forms a session runs.
+_DISCOVERING_RUNS = {
+    "lint-all": ["lint"],
+    "lint-one-file": ["lint", "changelog"],
+    "lint-list-commands": ["lint", "handoffs", "--list-commands"],
+    "audit-skills": ["audit-skills"],
+    "audit-skills-gate": ["audit-skills", "--fail-on", "major"],
+}
+
+
+def _skip_if_a_marker_is_above(start: Path) -> None:
+    """Skip when `start` or a folder above it holds a marker, naming the one found.
+
+    The no-project tests need a folder with nothing above it. A machine whose temporary
+    folder sits under a marker (a home directory kept in git, say) cannot give them one,
+    so they skip rather than pass for the wrong reason or fail for an environmental one.
+    """
+    base = start.resolve()
+    for marker in _MARKERS:
+        for candidate in (base, *base.parents):
+            entry = candidate / marker
+            # Restated, not imported: a folder, or a `.git` file (a worktree or submodule).
+            if entry.is_dir() or (marker == ".git" and entry.is_file()):
+                pytest.skip(f"a project marker sits above the test folder: {entry}")
+
+
+def test_the_restated_marker_rule_is_the_module_rule() -> None:
+    """Two copies of one fact: the skip check must look for what discovery looks for."""
+    assert checks.PROJECT_MARKERS == _MARKERS
+
+
+@pytest.mark.parametrize("marker", _MARKERS)
+def test_the_skip_check_fires_at_a_planted_marker(tmp_path: Path, marker: str) -> None:
+    """The skip check fires at a marker and only there: one that always fired would turn
+    the tests below into silent skips."""
+    nested = tmp_path / "planted" / "below"
+    nested.mkdir(parents=True)
+    _skip_if_a_marker_is_above(nested)  # the near miss: nothing planted yet
+
+    (tmp_path / "planted" / marker).mkdir()
+    with pytest.raises(pytest.skip.Exception, match="planted"):
+        _skip_if_a_marker_is_above(nested)
+
+
+def test_the_skip_check_fires_at_a_planted_git_file(tmp_path: Path) -> None:
+    """Discovery takes a `.git` file (a worktree or submodule root), so the skip check must
+    too, or a machine with one above its temporary folder fails the no-project tests."""
+    nested = tmp_path / "planted" / "below"
+    nested.mkdir(parents=True)
+    _skip_if_a_marker_is_above(nested)
+
+    (tmp_path / "planted" / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    with pytest.raises(pytest.skip.Exception, match="planted"):
+        _skip_if_a_marker_is_above(nested)
+
+
+def test_project_root_is_none_when_no_folder_holds_a_marker(tmp_path: Path) -> None:
+    """No marker anywhere is no project. Answering with the start folder made a plugin's
+    own folder look like a project, and `lint all` passed there having checked nothing."""
     bare = tmp_path / "nowhere"
     bare.mkdir()
-    assert checks.find_project_root(bare) == bare.resolve()
+    _skip_if_a_marker_is_above(bare)
+
+    assert checks.find_project_root(bare) is None
+
+
+@pytest.mark.parametrize("marker", _MARKERS)
+def test_project_root_counts_a_marker_in_the_start_folder_itself(
+    tmp_path: Path, marker: str
+) -> None:
+    """The near miss: a marker in the start folder is found, not stepped over."""
+    _skip_if_a_marker_is_above(tmp_path)  # an outer .ai/ outranks a .git/ planted here
+    start = tmp_path / "project"
+    (start / marker).mkdir(parents=True)
+
+    assert checks.find_project_root(start) == start.resolve()
+
+
+def test_a_git_file_marks_a_worktree_or_submodule_root_and_an_ai_file_does_not(
+    tmp_path: Path,
+) -> None:
+    """A linked worktree or a submodule has a `.git` FILE, and its root is a project. An
+    `.ai` file is not the `.ai/` folder the checks read, so it marks nothing."""
+    _skip_if_a_marker_is_above(tmp_path)
+    worktree = tmp_path / "worktree"
+    (worktree / "src").mkdir(parents=True)
+    (worktree / ".git").write_text(
+        "gitdir: /elsewhere/.git/worktrees/w\n", encoding="utf-8"
+    )
+    assert checks.find_project_root(worktree / "src") == worktree.resolve()
+
+    lookalike = tmp_path / "lookalike"
+    lookalike.mkdir()
+    (lookalike / ".ai").write_text("not a folder\n", encoding="utf-8")
+    assert checks.find_project_root(lookalike) is None
+
+
+@pytest.mark.parametrize(
+    "argv", list(_DISCOVERING_RUNS.values()), ids=list(_DISCOVERING_RUNS)
+)
+def test_a_run_with_no_project_above_it_stops_with_exit_2(
+    argv: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Measuring the working directory instead checks the wrong folder, and can pass:
+    `lint all` and `audit-skills --fail-on major` both exited 0 over an empty folder."""
+    bare = tmp_path / "nowhere"
+    bare.mkdir()
+    _skip_if_a_marker_is_above(bare)
+    monkeypatch.chdir(bare)
+
+    assert main(argv) == 2
+    out = capsys.readouterr().out
+    assert out.isascii(), out
+    # One line and nothing before it: the run measured nothing before it stopped.
+    assert len(out.splitlines()) == 1, out
+    assert out.startswith("error: no project found"), out
+    for marker in _MARKERS:
+        assert f"{marker}/" in out, f"the message does not say it looked for {marker}/"
+    assert checks.ascii_safe(str(bare.resolve())) in out, "nor where it looked from"
+    assert "--project <path>" in out, "nor how to name the project"
+
+
+@pytest.mark.parametrize("marker", _MARKERS)
+def test_a_run_below_a_marker_still_finds_the_project(
+    marker: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The near miss: discovery that finds a marker is unchanged, however deep it starts.
+
+    The skill sits only in the project, so its finding proves the audit measured the
+    project and not the folder the run started in.
+    """
+    _skip_if_a_marker_is_above(tmp_path)  # an outer .ai/ outranks a .git/ planted here
+    project = tmp_path / "project"
+    (project / marker).mkdir(parents=True)
+    _skill(project / ".claude" / "skills", "demo", frontmatter="")
+    nested = project / "src" / "deeper"
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(nested)
+
+    assert main(["audit-skills", "--fail-on", "major"]) == 1
+    out = capsys.readouterr().out
+    assert "skill fleet audit: .claude/skills" in out
+    assert "demo: frontmatter unparseable" in out
+
+    assert main(["lint"]) == 0
+    assert "LINT PASSED" in capsys.readouterr().out
 
 
 def test_read_text_strips_a_byte_order_mark(tmp_path: Path) -> None:

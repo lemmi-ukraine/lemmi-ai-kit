@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from lemmi_ai_kit import scaffold
-from lemmi_ai_kit.manifest import Manifest, load_manifest
+from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
 
 @pytest.fixture(scope="module")
@@ -102,3 +102,277 @@ def test_attribution_link_comes_from_package_metadata() -> None:
     # The repo link is read from [project.urls], never hardcoded in assets/code.
     line = scaffold.attribution_line()
     assert "[lemmi-ai-kit](https://" in line
+
+
+# --- the hand-off template: the one managed file a project may keep edited ---------------
+#
+# The kit tells a project to write its hand-offs from its own `.ai/templates/handoff.md`,
+# and which contract version that copy pins is the project's choice, so a copy that
+# differs from the kit's can differ on purpose, even by being an older kit version. A
+# forced scaffold keeps it and writes the kit's current copy beside it.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_HANDOFF = ".ai/templates/handoff.md"
+_KIT_NEW = ".ai/templates/handoff.md.kit-new"
+_FLAG_PAIRS = [(False, False), (True, False), (False, True), (True, True)]
+
+
+def _kit_copy() -> bytes:
+    """The kit's hand-off template, read from the payload and not from `scaffold.plan`."""
+    return (assets_root() / "ai" / "templates" / "handoff.md").read_bytes()
+
+
+def _older_contract() -> bytes:
+    """A project copy that pins an older contract version: its line 1 is a v2 label."""
+    kit = _kit_copy()
+    older = b"<!-- handoff-contract: v2 -->\n" + kit.partition(b"\n")[2]
+    assert older != kit, (
+        "the plant must differ from the kit's copy, or the test is vacuous"
+    )
+    return older
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    """Every file under `root` by relative posix path: the surface a tree diff reads."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_plan_marks_the_hand_off_template_and_no_other_file_adaptable(
+    manifest: Manifest,
+) -> None:
+    planned = scaffold.plan(manifest)
+
+    assert [p.relative for p in planned if p.kind == "adaptable"] == [_HANDOFF]
+    managed = [p.relative for p in planned if p.kind == "managed"]
+    assert managed, "no managed file is planned, so nothing is left to compare against"
+    assert _HANDOFF not in managed
+
+
+def test_each_result_carries_the_kind_of_its_file(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    report = scaffold.scaffold(tmp_path, manifest)
+
+    kinds = {item.relative: item.kind for item in scaffold.plan(manifest)}
+    assert {r.relative: r.kind for r in report.results} == kinds
+    assert set(kinds.values()) == {"managed", "seed", "adaptable"}
+
+
+def test_force_keeps_an_edited_hand_off_template_and_writes_the_kit_copy_beside_it(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    project_copy = _older_contract()
+    (tmp_path / _HANDOFF).write_bytes(project_copy)
+    before = _snapshot(tmp_path)
+    # Two instruments for the surface: the directory walk and the plan name the same files.
+    assert set(before) == {item.relative for item in scaffold.plan(manifest)}
+    assert len(before) > 0
+
+    report = scaffold.scaffold(tmp_path, manifest, force=True)
+
+    assert report.by_action("kept-kit-new") == [_HANDOFF]
+    assert report.by_action("overwritten") == []
+    after = _snapshot(tmp_path)
+    assert after[_HANDOFF] == project_copy
+    assert after[_KIT_NEW] == _kit_copy()
+    # Nothing else moved: the one difference from before is the one new file.
+    assert set(after) - set(before) == {_KIT_NEW}
+    assert {name: data for name, data in after.items() if name != _KIT_NEW} == before
+
+
+def test_a_forced_run_replaces_a_stale_kit_new_and_a_second_run_changes_nothing(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    (tmp_path / _HANDOFF).write_bytes(_older_contract())
+    (tmp_path / _KIT_NEW).write_bytes(b"an earlier kit copy, now stale\n")
+
+    first = scaffold.scaffold(tmp_path, manifest, force=True)
+    assert (tmp_path / _KIT_NEW).read_bytes() == _kit_copy()
+    settled = _snapshot(tmp_path)
+
+    second = scaffold.scaffold(tmp_path, manifest, force=True)
+    assert _snapshot(tmp_path) == settled
+    assert second.results == first.results
+
+
+@pytest.mark.parametrize(("force", "reseed"), _FLAG_PAIRS)
+def test_a_hand_off_template_equal_to_the_kit_copy_is_unchanged(
+    tmp_path: Path, manifest: Manifest, force: bool, reseed: bool
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    before = _snapshot(tmp_path)
+    assert len(before) > 0
+
+    report = scaffold.scaffold(tmp_path, manifest, force=force, reseed=reseed)
+
+    assert _HANDOFF in report.by_action("unchanged")
+    assert _snapshot(tmp_path) == before  # and so no .kit-new beside it
+
+
+@pytest.mark.parametrize(("force", "reseed"), _FLAG_PAIRS)
+def test_a_hand_off_template_that_differs_only_by_crlf_is_unchanged(
+    tmp_path: Path, manifest: Manifest, force: bool, reseed: bool
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    kit = _kit_copy()
+    crlf = kit.replace(b"\n", b"\r\n")
+    assert crlf != kit and crlf.replace(b"\r\n", b"\n") == kit
+    (tmp_path / _HANDOFF).write_bytes(crlf)
+    before = _snapshot(tmp_path)
+
+    report = scaffold.scaffold(tmp_path, manifest, force=force, reseed=reseed)
+
+    assert _HANDOFF in report.by_action("unchanged")
+    assert _snapshot(tmp_path) == before  # still CRLF, and no .kit-new beside it
+
+
+def test_crlf_does_not_hide_a_real_edit_in_the_hand_off_template(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    kit = _kit_copy()
+    plants = [
+        kit.replace(b"\n", b"\r\n")
+        + b"\r\n## Our own section\r\n",  # CRLF plus an edit
+        kit.rstrip(b"\n"),  # the final newline dropped
+        kit.replace(b"\n", b"\r"),  # lone carriage returns are not CRLF
+    ]
+    assert len(plants) > 0
+    for number, plant in enumerate(plants):
+        assert plant.replace(b"\r\n", b"\n") != kit, f"plant {number} is no edit"
+        project = tmp_path / f"project-{number}"
+        project.mkdir()
+        scaffold.scaffold(project, manifest)
+        (project / _HANDOFF).write_bytes(plant)
+
+        report = scaffold.scaffold(project, manifest, force=True)
+
+        assert report.by_action("kept-kit-new") == [_HANDOFF], f"plant {number}"
+        assert (project / _HANDOFF).read_bytes() == plant
+        assert (project / _KIT_NEW).read_bytes() == kit
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_an_absent_hand_off_template_is_written(
+    tmp_path: Path, manifest: Manifest, force: bool
+) -> None:
+    report = scaffold.scaffold(tmp_path, manifest, force=force)
+
+    assert _HANDOFF in report.by_action("written")
+    assert (tmp_path / _HANDOFF).read_bytes() == _kit_copy()
+    assert not (tmp_path / _KIT_NEW).exists()
+
+
+def test_an_edited_hand_off_template_is_skipped_without_force(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    (tmp_path / _HANDOFF).write_bytes(_older_contract())
+    before = _snapshot(tmp_path)
+
+    report = scaffold.scaffold(tmp_path, manifest)
+
+    assert report.by_action("skipped-exists") == [_HANDOFF]
+    assert _snapshot(tmp_path) == before  # kept byte for byte, and no .kit-new
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_reseed_overwrites_an_edited_hand_off_template(
+    tmp_path: Path, manifest: Manifest, force: bool
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    (tmp_path / _HANDOFF).write_bytes(_older_contract())
+
+    report = scaffold.scaffold(tmp_path, manifest, force=force, reseed=True)
+
+    assert report.by_action("overwritten") == [_HANDOFF]
+    assert (tmp_path / _HANDOFF).read_bytes() == _kit_copy()
+    assert not (tmp_path / _KIT_NEW).exists()
+
+
+def test_a_dry_run_with_force_reports_the_kept_template_and_writes_nothing(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    (tmp_path / _HANDOFF).write_bytes(_older_contract())
+    before = _snapshot(tmp_path)
+
+    report = scaffold.scaffold(tmp_path, manifest, force=True, dry_run=True)
+
+    assert report.by_action("kept-kit-new") == [_HANDOFF]
+    assert _snapshot(tmp_path) == before
+
+
+def test_every_other_managed_file_keeps_its_behaviour(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    managed = [item for item in scaffold.plan(manifest) if item.kind == "managed"]
+    others = sorted(item.relative for item in managed)
+    assert others, "no managed file is planned, so there is nothing to hold constant"
+    for item in managed:
+        (tmp_path / item.relative).write_bytes(item.content + b"locally edited\n")
+    edited = _snapshot(tmp_path)
+
+    plain = scaffold.scaffold(tmp_path, manifest)
+    reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
+    assert sorted(plain.by_action("skipped-exists")) == others
+    assert sorted(reseeded.by_action("skipped-exists")) == others
+    assert _snapshot(tmp_path) == edited
+
+    forced = scaffold.scaffold(tmp_path, manifest, force=True)
+    assert sorted(forced.by_action("overwritten")) == others
+    assert forced.by_action("kept-kit-new") == []
+    assert [name for name in _snapshot(tmp_path) if name.endswith(".kit-new")] == []
+
+
+def test_a_crlf_only_difference_in_another_managed_file_is_still_overwritten(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    relative = ".ai/templates/requirements.md"
+    kit = (assets_root() / "ai" / "templates" / "requirements.md").read_bytes()
+    crlf = kit.replace(b"\n", b"\r\n")
+    assert crlf != kit
+    (tmp_path / relative).write_bytes(crlf)
+
+    report = scaffold.scaffold(tmp_path, manifest, force=True)
+
+    assert report.by_action("overwritten") == [relative]
+    assert (tmp_path / relative).read_bytes() == kit
+
+
+# --- the project registers: seeds that a forced refresh never touches ---------------------
+#
+# A register holds rows the project fills in: its critical journeys, its review rules. Placed
+# as a managed file, a register would be replaced by the kit's empty copy on the next
+# `--force`, and the project's rows would be gone.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_REGISTERS = (".ai/critical-journeys.md", ".ai/review-rules.md")
+
+
+@pytest.mark.parametrize("relative", _REGISTERS)
+def test_a_filled_register_survives_force_byte_for_byte(
+    tmp_path: Path, manifest: Manifest, relative: str
+) -> None:
+    scaffold.scaffold(tmp_path, manifest)
+    register = tmp_path / relative
+    seeded = register.read_bytes()
+    filled = seeded + b"| a project row the kit never wrote |\n"
+    register.write_bytes(filled)
+
+    forced = scaffold.scaffold(tmp_path, manifest, force=True)
+
+    assert forced.by_action("skipped-seed") == [relative]
+    assert register.read_bytes() == filled
+
+    reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
+
+    assert reseeded.by_action("seeded") == [relative]
+    assert register.read_bytes() == seeded

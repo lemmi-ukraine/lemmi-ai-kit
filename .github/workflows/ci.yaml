@@ -33,6 +33,12 @@ jobs:
       # move `v4` can run their code in this workflow. The trailing comment records
       # which release the SHA was, since the SHA alone is unreadable.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history, not the default single commit. publish-check walks each
+          # pack's manifest history to find the commit that set its version, and on a
+          # shallow clone it exits 2; the pytest cases that measure this checkout fail
+          # with it.
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -70,6 +76,8 @@ jobs:
       # normally trivial, and that is the point: the one it earns its place on is the
       # gitignored-in-payload probe, because a plugin install copies the payload
       # directory rather than the git tree, so anything .gitignore hides still ships.
+      # Its version probe earns it too: a pack whose payload changed since its version
+      # was set blocks here, before an installed copy is told it is already current.
       #
       # Exit 2 means could-not-measure, which is not a pass -- gating on `!= 0` rather
       # than on a specific code is deliberate.

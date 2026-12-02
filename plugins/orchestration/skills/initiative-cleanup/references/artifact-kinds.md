@@ -43,7 +43,7 @@ bytes in version control. They are archivable the day the upload is validated, a
 ## The extraction check — before ANY scaffolding is archived
 
 ```bash
-python $S extraction --target <the brief>      # exit 1 = NOT SPENT, it stays
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target <the brief>      # exit 1 = NOT SPENT, it stays
 ```
 
 **"The session returned" is not the test.** A returned session whose traps were never written down
@@ -68,7 +68,7 @@ What counts as a decision record is configurable (`--records`); the default set 
 ## The functional-dependency guard — derived vs load-bearing
 
 ```bash
-python $S fundep --target <path you are about to move>   # exit 1 = STOP
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target <path you are about to move>   # exit 1 = STOP
 ```
 
 A path inside a shell array or a python literal is an **argument to a running program**, not a

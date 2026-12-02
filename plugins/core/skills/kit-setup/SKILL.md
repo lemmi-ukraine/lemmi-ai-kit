@@ -55,8 +55,7 @@ with TODO stubs, CLAUDE.md with the skill index already rendered, and the `.ai/`
 scaffolding), with seed semantics — existing files are never overwritten:
 
 ```bash
-KIT_PROJECT_ROOT="$(pwd)"
-uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "${KIT_PROJECT_ROOT}"
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "$(pwd)"
 ```
 
 Use the project's uv/Python conventions. The explicit target prevents the core
@@ -162,7 +161,12 @@ the kit's repository and move on.
    for the host detected in Step 0 — marketplace first, then install — from
    `references/packs-and-hosts.md`. Print them; do not run them.
 3. Say plainly that the new skills load on the next session, not this one.
-4. If the user already asked you to install, run the native commands, verify the
+4. On Claude Code, say that all enabled skills share one description budget (1% of
+   the context window by default; past it the least-invoked skills lose their
+   descriptions and stop matching requests), so recommend only the packs the project
+   uses, and raise `skillListingBudgetFraction` if `/doctor` shows the listing over
+   budget. `skillOverrides` does not apply to plugin skills.
+5. If the user already asked you to install, run the native commands, verify the
    inventory, and explain that a fresh session loads the changed skills.
 
 ## Step 3 — Fill the placeholders

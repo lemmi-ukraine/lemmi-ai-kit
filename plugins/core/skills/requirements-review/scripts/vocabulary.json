@@ -1,0 +1,168 @@
+{
+  "format": 1,
+  "about": "Every closed vocabulary the requirements-review report uses. Keys are stable English identifiers; labels are for display and a project may change them. The list order is the display order, and for severities it is also the sort order (most severe first). Each vocabulary is listed in exactly one table in references/, marked by an HTML comment naming it; a test compares that table's keys with this file.",
+  "vocabularies": {
+    "criteria": [
+      {"key": "completeness", "label": "Completeness", "settled_by": "text"},
+      {"key": "consistency", "label": "Consistency", "settled_by": "text"},
+      {"key": "unambiguity", "label": "Unambiguity", "settled_by": "text"},
+      {"key": "testability", "label": "Testability", "settled_by": "text"},
+      {"key": "atomicity", "label": "Atomicity", "settled_by": "text"},
+      {"key": "traceability", "label": "Traceability", "settled_by": "text"},
+      {"key": "currency", "label": "Currency", "settled_by": "text"},
+      {"key": "correctness", "label": "Correctness", "settled_by": "role"},
+      {"key": "feasibility", "label": "Feasibility", "settled_by": "role"},
+      {"key": "prioritization", "label": "Prioritization", "settled_by": "role"},
+      {"key": "exposure", "label": "Exposure of a secret or personal data", "settled_by": "text"}
+    ],
+    "severities": [
+      {"key": "blocker", "label": "Blocker"},
+      {"key": "major", "label": "Major"},
+      {"key": "minor", "label": "Minor"}
+    ],
+    "forms": [
+      {"key": "question", "label": "Question"},
+      {"key": "proposal", "label": "Proposal"},
+      {"key": "issue", "label": "Issue"}
+    ],
+    "roles": [
+      {"key": "analyst", "label": "Analyst"},
+      {"key": "product-owner", "label": "Product owner"},
+      {"key": "domain-expert", "label": "Domain expert"},
+      {"key": "developer", "label": "Developer"},
+      {"key": "designer", "label": "Designer"},
+      {"key": "source-owner", "label": "Owner of the cited source"}
+    ],
+    "anchor_types": [
+      {"key": "quote", "label": "Quote"},
+      {"key": "absent", "label": "Absent"},
+      {"key": "image", "label": "Image"},
+      {"key": "relayed", "label": "Relayed agreement"},
+      {"key": "section", "label": "Section, not quoted"}
+    ],
+    "destinations": [
+      {"key": "ticket", "label": "Ticket comment", "takes_value": true},
+      {"key": "page", "label": "Page comment", "takes_value": true},
+      {"key": "discussion", "label": "Discussion agenda", "takes_value": false}
+    ],
+    "decisions": [
+      {"key": "approve", "label": "Approve"},
+      {"key": "decline", "label": "Decline"}
+    ],
+    "provenance": [
+      {"key": "review", "label": "Review"},
+      {"key": "probe", "label": "Probe"},
+      {"key": "both", "label": "Review and probe"},
+      {"key": "person", "label": "Added by the person"}
+    ],
+    "quote_checks": [
+      {"key": "unique", "label": "Found once"},
+      {"key": "repeated", "label": "Found more than once"},
+      {"key": "missing", "label": "Not found"},
+      {"key": "unchecked", "label": "Could not be looked for again"}
+    ],
+    "finding_states": [
+      {"key": "undecided", "label": "Undecided"},
+      {"key": "declined", "label": "Declined"},
+      {"key": "open", "label": "Open"},
+      {"key": "answered", "label": "Answered"}
+    ],
+    "verdicts": [
+      {"key": "not-ready", "label": "Not ready"},
+      {"key": "ready-with-questions", "label": "Ready, with questions"},
+      {"key": "unconfirmed", "label": "Unconfirmed"},
+      {"key": "ready", "label": "Ready"}
+    ],
+    "recheck_states": [
+      {"key": "unchanged", "label": "Unchanged"},
+      {"key": "changed", "label": "Changed"},
+      {"key": "read-failed", "label": "Read before; fresh read failed or could not be attempted"},
+      {"key": "not-rechecked", "label": "Not re-checked"}
+    ],
+    "recheck_choices": [
+      {"key": "continue", "label": "Continue"},
+      {"key": "review-again", "label": "Review again"}
+    ],
+    "probe_states": [
+      {"key": "merged", "label": "Ran blind and merged"},
+      {"key": "no-gaps", "label": "No gaps on the paths probed"},
+      {"key": "not-blinded", "label": "Not blinded"},
+      {"key": "not-measured", "label": "Did not measure"},
+      {"key": "did-not-run", "label": "Did not run"}
+    ],
+    "control_results": [
+      {"key": "reported", "label": "Planted gap reported"},
+      {"key": "missed", "label": "Planted gap missed"},
+      {"key": "not-run", "label": "Control not run"}
+    ],
+    "levels": [
+      {"key": "epic", "label": "Epic"},
+      {"key": "story", "label": "Story"},
+      {"key": "task", "label": "Task"},
+      {"key": "bug", "label": "Bug"},
+      {"key": "document", "label": "Document"}
+    ],
+    "change_types": [
+      {"key": "fix", "label": "Fix"},
+      {"key": "user-interface", "label": "User interface"},
+      {"key": "back-end", "label": "Back end"},
+      {"key": "integration", "label": "Integration"},
+      {"key": "configuration", "label": "Configuration or flag"}
+    ],
+    "touches": [
+      {"key": "none-registered", "label": "No journey registered"},
+      {"key": "not-touched", "label": "Not touched"},
+      {"key": "direct", "label": "Direct"},
+      {"key": "indirect", "label": "Indirect"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "next_activities": [
+      {"key": "planning", "label": "Planning"},
+      {"key": "design", "label": "Design"},
+      {"key": "development", "label": "Development"},
+      {"key": "test-design", "label": "Test design"},
+      {"key": "estimation", "label": "Estimation"},
+      {"key": "acceptance", "label": "Acceptance"},
+      {"key": "discussion", "label": "Discussion of a draft"}
+    ],
+    "source_kinds": [
+      {"key": "ticket", "label": "Ticket", "takes_value": true},
+      {"key": "page", "label": "Page", "takes_value": true},
+      {"key": "file", "label": "File", "takes_value": true},
+      {"key": "paste", "label": "Paste", "takes_value": true},
+      {"key": "verbal", "label": "Verbal agreement", "takes_value": true}
+    ],
+    "tiers": [
+      {"key": "main", "label": "Main item"},
+      {"key": "parent", "label": "Parent"},
+      {"key": "linked", "label": "Linked item"},
+      {"key": "dependency", "label": "Dependency"},
+      {"key": "child", "label": "Child"},
+      {"key": "page", "label": "Linked page"},
+      {"key": "image", "label": "Image"},
+      {"key": "second-hop", "label": "Link of a link"},
+      {"key": "given", "label": "Given by the person"},
+      {"key": "verbal", "label": "Verbal agreement"}
+    ],
+    "read_statuses": [
+      {"key": "full", "label": "Read in full"},
+      {"key": "partial", "label": "Partly read"},
+      {"key": "title-only", "label": "Title only"},
+      {"key": "not-opened", "label": "Not opened"},
+      {"key": "could-not-read", "label": "Could not read"},
+      {"key": "relayed", "label": "Relayed by a person"}
+    ],
+    "version_markers": [
+      {"key": "rev", "label": "Revision id", "takes_value": true},
+      {"key": "updated", "label": "Last-updated time", "takes_value": true},
+      {"key": "hash", "label": "Content hash", "takes_value": true},
+      {"key": "none", "label": "No marker exposed", "takes_value": false}
+    ],
+    "id_prefixes": [
+      {"key": "finding", "label": "Finding by the review", "prefix": "F-"},
+      {"key": "person", "label": "Finding added by the person", "prefix": "P-"},
+      {"key": "source", "label": "Source register row", "prefix": "S-"},
+      {"key": "discard", "label": "Discarded probe gap", "prefix": "D-"}
+    ]
+  }
+}

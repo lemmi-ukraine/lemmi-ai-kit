@@ -15,6 +15,120 @@
 
 ---
 
+## 2026-12-02
+
+### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
+- **Category:** Quality
+- **Hypothesis:** By judging each area only from results that ran on the candidate's own build, we expect, over the next five releases assessed with release-readiness, more defects reported in the four weeks after release per area the report marked `not-exercised` or `unknown` than per area it marked `exercised`, because the verdict then reflects whether an area's behaviour was run on what shipped.
+- **Signal:** Each report's Areas table joined to the team's defect tracker (the query named in each dated validation note): the defects filed against each area in the four weeks after release, per area of each verdict. Confirm when the rate for `not-exercised` or `unknown` areas exceeds the rate for `exercised` areas in at least four of the five releases; refute when it is equal or lower in three or more. The number of areas or findings is never the outcome.
+- **Risk:** It needs a team that files defects against areas; until a consumer project assesses a release with the skill, the entry may stall and the validator park it DORMANT. The one real run was on this repository, which keeps no defect tracker.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Add release-readiness, an assessment of one release candidate against the project's own written standard
+
+### [SKILL-MODIFIED] New workflow skills ship one eval for each way a run can start
+- **Category:** Quality
+- **Hypothesis:** By adding the one-eval-per-way-in pattern to skill-patterns.md and pointing Phase 8 of skill-creation-workflow at it, we expect each of the next three workflow skills built or substantially improved through that workflow to ship an evals.json with a behavioural case for each way a run can start, each with its fixtures and at least one must-not assertion, because the author meets the pattern at the step where a run is persisted as an eval.
+- **Signal:** The evals.json of the next three workflow skills that go through skill-creation-workflow after 2026-12-02, read at a validator pass. Confirm when all three have a case for each way in (a fresh run, a resume from a decided state file, a diagnostic run where the skill has one) with `files` and at least one assertion that something must not happen; refute when two or more lack a resume case or a must-not assertion.
+- **Risk:** The pattern is optional prose that an author meets only by opening the reference; a session that skips Phase 8's optional eval step never reads it, the elected-action mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts
+
+### [SKILL-MODIFIED] Authors act on most of what pr-review-concise posts, and the human adds few defects it missed
+- **Category:** Quality
+- **Hypothesis:** By reading the change before judging it (the register, the change's scope, a pass of its own for test code) and posting only what passes the gate, we expect authors to act on at least two thirds of the findings `pr-review-concise` posts, and the human reviewer to add at most one comment per review that states a defect the review missed, because each posted finding now rests on a written rule or a checked reading rather than taste.
+- **Signal:** Over the next five pull requests reviewed with the skill and closed, the share of its posted findings that the author acted on (a commit that changes the anchored lines, or a reply that accepts the finding) and the human's added defect comments per review, as `references/posting-protocol.md` § 7 separates them, added here as dated validation notes. Confirm when at least two thirds are acted on and the median of missed defects per review is at most one; refute when fewer than half are acted on or the median is three or more. No baseline: the one real run (on `fc48b57`) posted nothing.
+- **Risk:** Reviews with this skill may be rare, so the entry may stall until the validator parks it DORMANT; the close-of-loop step runs only when the operator asks for it, which is a session electing to act.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — The review skills read the change before judging it, apply the team's review rules, give test code its own pass, and post through a checked protocol
+
+### [SKILL-MODIFIED] New hypotheses stop using a count of produced artifacts as their signal
+- **Category:** Consistency
+- **Hypothesis:** By adding signal-design rule 5 to `ai-improvement-tracker` and the matching Non-negotiable to `metric-validity-check`, we expect no hypothesis recorded in this ledger after 2026-12-02 to take a count of produced artifacts (cases, findings, documents) as its signal, because the rule is read at the moment a signal is chosen.
+- **Signal:** The next ten hypotheses recorded in this file after 2026-12-02, read at a validator pass. Confirm when none of them uses such a count as its signal; refute when two or more do.
+- **Risk:** The rule is prose, and applying it depends on a session electing to read rule 5 when it writes a signal, the mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — A count of produced artifacts is never a quality signal or a target
+
+## 2026-12-01
+
+### [SKILL-ADDED] The blind baseline finds coverage gaps a case-by-case read misses, and the person keeps most findings
+- **Category:** Quality
+- **Hypothesis:** By deriving test conditions from the requirements before any case is opened and matching the cases to them, we expect coverage findings to make up at least a quarter of the findings the person approves, and the person to approve at least two thirds of all findings, in real reviews.
+- **Signal:** The checker's `criteria:` line (approved and declined per criterion), which each review quotes at its Step 9, from the next five real reviews, added here as dated validation notes: confirm when coverage approvals are at least a quarter of all approvals and at least two thirds of findings are approved; refute when coverage approvals are under a tenth of all approvals or fewer than half the findings are approved. The number of findings is never the outcome; only the share the person keeps is.
+- **Risk:** The baseline run's decisions were made by the building session playing the person (26 of 33 approved, 16 of 22 coverage findings); in that run the leak check reported three coincidental sequences and the coverage read "not measured", so the baseline's independence is itself unmeasured.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Add test-case-review, a review of test cases others wrote, against the requirements they were designed from
+
+### [SKILL-ADDED] Most findings of requirements-review are kept by the person, and no criterion is mostly declined
+- **Category:** Quality
+- **Hypothesis:** By applying named criteria each through a procedure, setting severity by the consequence for the next activity and making the person decide every finding, we expect the person to approve at least two thirds of the findings in the next five real requirements reviews, with no criterion declined more often than approved across them, against 32 approved of 36 decided (declined: testability 2, consistency 1, completeness 1) in the skill's one real run on 2026-12-01, because the criteria and their procedures are the ones the research found people act on and a decline costs one word.
+- **Signal:** The checker's `criteria:` line (approved and declined per criterion), which each review quotes at its Step 8, from the next five real reviews, added here as dated validation notes: confirm when at least two thirds are approved and no criterion has more declines than approvals; refute when fewer than half are approved, or when one criterion is declined more often than approved in three of the five. Window: the five reviews or 2027-03-31, whichever comes first. Baseline: 32 of 36 at the real run.
+- **Risk:** The baseline's decisions were made by the building session playing the person, not by a QA engineer; a person who approves everything inflates the rate, and the gate makes each decision explicit but cannot prove attention; the counts reach this ledger only when a session writes them, and a spec folder deleted at its close leaves nothing to count; the run's 35 findings on one concept document suggest that decision load may push people to decline in bulk, which this count would read as noise.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Add requirements-review, a review of requirements others wrote, before design and test design
+
+## 2026-11-30
+
+### [SKILL-MODIFIED] Half of plan-critic's report-only findings are real gaps once the three noisy criteria are narrowed
+- **Category:** Quality
+- **Hypothesis:** By narrowing the three criteria that produced noise on the first real run (critical journeys asked only where the register has rows, a cut accepted wherever a reader of the plan finds it, ambiguity checked outside the NFR targets) and keeping every new criterion report-only, we expect at least half of the report-only findings in the next five real plan-critic reviews to be judged real gaps, against 4 of 8 at `13745a3`, because those three criteria produced three of that run's four noise findings.
+- **Signal:** The "Report-only" lists of the next five real plan-critic reviews in which a report-only criterion could fire (saved in `reviews/` of a consumer project's spec folder, or under `.specs/qa-skills-extension/runs/`), each finding judged a real gap or noise by the spec's owner or by a session that checks it against the document, with each review's counts added here as a dated validation note: confirm when at least half are real gaps; refute when fewer than a third are. Window: the five reviews or 2027-02-28, whichever comes first, the same as the trial's exit in plan-critic's `finding-format.md`. Baseline: 4 of 8 at `13745a3`, judged by the reviewing model itself.
+- **Risk:** A review that lists its findings in one line after the document, or a spec folder deleted at its close, leaves nothing to count, and the counts reach this ledger only when a session elects to write them; a model judging its own findings tends to call them real; noise on a plan the user approved unchanged is the sharper measure and is not tracked; the narrowing could hide real gaps the three criteria would have found, which no count here shows.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Widen plan-critic and the requirements guide, add a scenario probe, and report the new checks while they are on trial
+
+### [SKILL-MODIFIED] Two independent ticket-entry runs on one ticket agree on its band and level
+- **Category:** Consistency
+- **Hypothesis:** By anchoring Likelihood and Impact and deriving the artifact level from a change-type by band matrix, we expect two independent ticket-entry runs of test-planner on the same frozen ticket and the same intake answers to agree on the band and the level, because the anchors and the matrix leave the judgment to two named calls (whether a fix also takes its layer's type, and which Likelihood anchor matches) instead of to the whole level.
+- **Signal:** Pairs of ticket-entry runs recorded under `.specs/qa-skills-extension/runs/` (two agents, the same frozen ticket and answers, the same register, each blind to the other): confirm when band and level agree in at least 2 of the next 3 pairs; refute when they agree in at most 1. Window: the next 3 pairs or 8 weeks (2027-01-25), whichever comes first. Baseline: the 2026-11-30 runs T1 and T2 agreed on both (High, level 2) but used different registers, so they are not a pair and do not count. It may stay open: no session in the initiative's plan is scheduled to run paired ticket entries.
+- **Risk:** Two runs of one model can agree because they share its bias, not because of the anchors, and a level both get wrong still confirms; the signal relies on a later session electing to run pairs.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Give test-planner a ticket entry with four artifact levels, and seed two project registers
+
+### [CONV-MODIFIED] A spec folder written to the layout keeps its top level to documents
+- **Category:** Quality
+- **Hypothesis:** By laying out `.specs/{task-name}/`, with the documents at the top and reviews, research, worker briefs and scratch work in named subfolders, we expect spec folders created on a build carrying this change to keep scripts, data files and saved reviews off their top level: at most a fifth of the first 10 such folders in a consumer project hold one, against 18 of 42 measured in that project on 2026-11-30.
+- **Signal:** In a consumer project, take the first 10 spec folders created after it installs a build carrying this change, or every one created by 2027-02-28 if fewer, and count the folders for which `find <folder> -maxdepth 1 -type f \( \( ! -name '*.md' ! -name 'cleanup-kinds.txt' \) -o -iname '*review*' -o -iname '*critic*' -o -iname '*challenge*' \)` prints anything (the baseline's filter less initiative-cleanup's `cleanup-kinds.txt`, which the layout keeps at the top level; the baseline project holds no such file, so its count stands; fire the filter first at a planted folder): confirm when at most a fifth of the folders counted hold one (2 of 10); refute at two fifths or more (4 of 10), about the baseline's rate; between the two, or fewer than 5 new folders, leaves it inconclusive.
+- **Risk:** The layout reaches a session through a reference and two AGENTS.md sentences, prose that the kit's own record says raises probability without changing behaviour, and the sentences reach an existing project only by hand; the filter misses a review saved under another name and counts a non-review file whose name holds one of the three words; the baseline project tracks files in only 9 of its 42 spec folders (21 files under `.specs/`, by `git ls-files` and `git ls-tree` alike), so creation order comes from git history where a folder is tracked and from its oldest file time elsewhere, which copying a folder resets.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line
+
+## 2026-11-29
+
+### [INFRA-MODIFIED] A count in a hand-off is written with the command that derived it
+- **Category:** Quality
+- **Hypothesis:** By having `lint handoffs` note every line of a hand-off that states a count with no command or path beside it in backticks, we expect counts written from memory and later found wrong to appear in at most 2 of every 8 deep-dived sessions, against 6 of 8 in the 2026-11-08 retrospective, because the note fires while the note is being written, where the two prose rules never fired at all.
+- **Signal:** In the first session-retrospective run in this repository whose window holds at least 8 deep-dived sessions that wrote a hand-off or kickoff note on a build carrying this change, or by 2027-01-31, whichever comes first, count the deep-dived sessions in which a count, hash or claim typed from memory was later found wrong anywhere in the session, the class the 2026-11-08 baseline counted, and report apart how many of those sat in a hand-off or kickoff note and how many count notes the lint printed per note: confirm if at most 2 of 8 (the same share of a larger sample); refute if 5 of 8 or more; anything between, or fewer than 8 such sessions, leaves it inconclusive.
+- **Risk:** The note is report-only and can be ignored; any backtick span on the line silences it, even one unrelated to the count; a wrong count written beside its command is still wrong; the baseline is one retrospective's deep-dives, and "later found wrong" is the analysts' reading.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-29 — Close the consolidation's open items on the maintainer's rulings of 2026-11-29
+
+### [INFRA-MODIFIED] The kit's markdown checks leave no reference, table or anchor mistake for a reader to find
+- **Category:** Quality
+- **Hypothesis:** By checking in the test suite that every skill reference file is named by its skill, that every table row is as wide as its header, and that every link fragment in plugin markdown lands on a heading, we expect no mistake of those three kinds to reach main in the next pull requests, where the cold re-read after the sentence-pin removal found small unguarded assertions, of seven kinds that include these three, in more than half of 107 files (decision record section 22).
+- **Signal:** Over the next 10 merged pull requests that change a file under plugins/ or docs/, or by 2027-02-28, whichever comes first: confirm if no reader, reviewer or later check finds on main a reference file its skill does not name, a table row of the wrong width or a fragment link that lands on no heading, in a file the checks scan; refute if one such mistake is found on main in a scanned file; fewer than 10 such pull requests leaves it inconclusive.
+- **Risk:** The checks see only the shapes they were built for (a reference named only by another reference that nothing names still passes, and a file name shared within a skill can stand in for another); an exemption added later can hide a real case; and a confirm can come from nobody looking.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-29 — Close the consolidation's open items on the maintainer's rulings of 2026-11-29
+
+## 2026-11-28
+
+### [CONSOLIDATION] A delegated worker cut by a usage limit leaves a checkpoint its resume can start from
+- **Category:** Knowledge Retention
+- **Hypothesis:** By having every delegated worker that may write create its checkpoint within its first three tool calls, add to it after each finished item and at least every 15 calls, and write a notes file never named like a report when its brief names none, we expect the share of limit-cut workers that left no checkpoint file to fall from 16 of 63 (about 25%, a consumer project's 2026-11-27 kit report, on the build before this change) to at most 5%, because the first checkpoint now lands before most of the work instead of at a milestone or an hour in, and a refused report-named write no longer leaves a worker with nothing.
+- **Signal:** In the first session retrospective, in any project, whose window holds at least 10 delegated workers cut by a usage limit on a build carrying this change, or by 2027-01-31, whichever comes first, count the cut workers that had written no checkpoint file before the cut (the extractor's sub-agent block and each worker's scratch folder): confirm if at most 5% left none; refute if 15% or more left none; between the two, or fewer than 10 cut workers, leaves it inconclusive.
+- **Risk:** The rule is prose in the worker preamble and in a brief line, carried out only when a worker elects to act on it, the mechanism every refuted verdict so far shares; a window with fewer limit cuts tests it weakly; the 3-call and 15-call values are uncalibrated starting values; and an early checkpoint that records little may still leave the resume to redo the work.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-28 — Drain a consumer project's kit report into the kit (53 entries processed)
+
+### [CONSOLIDATION] A widened retrospective wave sized from a pilot's share of the usage window returns verdicts before any cut
+- **Category:** Speed
+- **Hypothesis:** By sizing each wave wider than Phases 3 and 3b from a pilot agent's measured share of the usage window (agents at once no more than the remaining share divided by one agent's share, with a margin), after the mechanical checks have run by script and with several candidates per agent, we expect the next widened verification wave to return a verdict for at least 80% of its candidates before any usage-limit cut, where the consumer's first such wave returned 0 verdicts from about 10.2M tokens, because the wave can no longer start wider than the window can finish.
+- **Signal:** In the first two session-retrospective runs, in any project on a build carrying this change, that fan out a verification wave wider than Phases 3 and 3b, or by 2027-02-28, whichever comes first, read each run's wave record (its dispatched, returned and dropped counts, which references/run-design.md asks every wave to state): confirm if every first wave returned verdicts for at least 80% of its candidates before any limit cut; refute if any first wave was cut with fewer than 20% returned; anything between, or no such run, leaves it inconclusive.
+- **Risk:** The formula needs a usage reading, and a run with none falls back to the project's own wave rule, so the change may rarely be the thing that sized a wave; the maintainer chose this formula over leaving width to the project's wave rule (2026-11-28), so a refute bears on that ruling; a cut can also come from another session on the same account.
+- **Status:** PENDING
+- **Changelog ref:** 2026-11-28 — Drain a consumer project's kit report into the kit (53 entries processed)
+
 ## 2026-11-10
 
 ### [SKILL-MODIFIED] A task's close records the lessons its sub-agents and earlier sessions found
@@ -22,7 +136,8 @@
 - **Hypothesis:** By shipping the v3 task ledger, the extractor's task mode and Step 0's chain measurement together, we expect the share of lesson drafts parked in hand-off and return notes that reach no shared home to fall from 16 of 62 (about 26%, measured on 2026-11-08 under the build installed before 2026-11-05) to at most 10% for tasks that ran on this build.
 - **Signal:** One to two weeks after this build is installed, or by 2026-12-01, whichever comes first, re-run the 2026-11-08 audit's census over the hand-off and return notes written on the new build, and judge each drafted lesson's landing with a rewording-aware search: confirm if at most 10% reach no shared home, refute if 20% or more do.
 - **Risk:** The baseline came from an older installed build; few task chains may run inside the window; the landing judgement is a reader's call; and drains in between move entries, so a promoted home must count as a home.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-11-28):** The window closed by 2026-11-24, two weeks after the build reached the installed plugin cache on 2026-11-10 (the 2026-11-27 consumer kit report). This repository wrote no hand-off or return note on the build, and the census was not re-run over a consumer project's notes. What would settle it: the 2026-11-08 census over the notes written after 2026-11-10; a fresh hypothesis records it when it runs.
 - **Changelog ref:** 2026-11-10 — Extract learning per task, from every session of its hand-off chain and every sub-agent they started
 
 ### [RULE-ADDED] A session here waits on a completion notice or one Monitor instead of polling by hand
@@ -58,6 +173,7 @@
 - **Hypothesis:** By shipping the checkpoint rule in the worker preamble, the brief template and the seeded `AGENTS.md`, we expect workers and sessions that may write files and that a usage limit, a network error or a crash stops in a project on this version to be resumed from a checkpoint written in the hour before the stop more often than re-run from the start, because the brief names the checkpoint file and the cadence and the preamble says what a checkpoint holds and how a resume re-checks it.
 - **Signal:** Over the next 5 workers or sessions that may write files and that a usage limit, a network error or a crash stops in a project on this version, or by 2026-12-28, whichever comes first, read the checkpoint file or hand-off that each one's brief named and the transcript of its resume: confirm if at least 4 of the 5 left a checkpoint dated within the hour before the stop and were resumed from it; refute if fewer than 3 of the 5 left one; inconclusive with fewer than 5 stops.
 - **Risk:** The rule is prose that a worker must choose to follow, the mechanism that the tracker skill says all refuted verdicts so far share; the hour is an uncalibrated starting value; a checkpoint's time is what the worker wrote, which can be guessed and not read from the clock.
+- **Validation notes (2026-11-28):** A consumer project on this version since 2026-11-05 had 63 workers cut by usage limits in the 2026-11-27 consumer kit report's window, with the loss recurring after the fix, but the stops are not split by date, so the 5-stop count is unproven. Window-wide, 16 of the 63 had written no file, and the 7 whose brief carried an append rule lost 0 to 6 calls. To read before the transcripts expire (about 2026-12-05): the first 5 writing workers stopped after 2026-11-05, each checkpoint's time against its stop and the transcript of its resume. consumer-retro-consolidation#K-10 replaces the hourly worker cadence this entry measures, so count only stops on builds before it.
 - **Status:** PENDING
 - **Changelog ref:** 2026-11-04 — Ship the checkpoint rule to adopters: a Checkpoints group in the worker preamble, a checkpoint line in the brief template and a bullet in both AGENTS.md files
 
@@ -131,7 +247,8 @@
 - **Signal:** Over the next 5 hand-offs written in a project that updated to this version, or by 2026-12-28, whichever comes first, run `lint handoffs` over them: confirm if at least 4 of the 5 carry the v2 label on line 1 and pass with both new sections present; refute if fewer than 3 of the 5 carry the label; inconclusive with fewer than 5 hand-offs in the window.
 - **Risk:** The label is optional by design, so a project can ignore it and still pass at five sections; the compliance figure is quoted and was not re-measured; the thresholds are uncalibrated defaults; the lint checks that the two sections are non-empty, not that they are useful.
 - **Validation notes (2026-11-10):** 1 of the 5 hand-offs the signal needs: the one hand-off of 2026-11-08 carries the v2 label and passed the lint (2026-11-08 retrospective).
-- **Status:** PENDING
+- **Status:** SUPERSEDED
+- **Resolution (2026-11-28):** SUPERSEDED: v3 replaced the v2 label on 2026-11-10, and the one consumer project on this version follows its own pinned v1 contract (153 of its 160 notes from 2026-10-28 to 11-27 are v1, from the 2026-11-27 consumer kit report, not checked here), so its notes do not test the label; this repository wrote 1 labelled note. The follow-up is consumer-retro-consolidation#K-16: the text briefs copy now defers to the project's own hand-off template.
 - **Changelog ref:** 2026-11-04 — Apply the third session of change requests: 21 verified packages across the review, planning, orchestration, drain and hand-off skills
 
 ### [SKILL-MODIFIED] A project that switches the drain-due nudge on drains its learnings buffer sooner
@@ -139,6 +256,7 @@
 - **Hypothesis:** By shipping a default-off SessionStart nudge that prints the buffer-pressure line when a session opens, we expect a project that switches it on to drain its learnings buffer within 7 days of the line first appearing more often than on the prose nudges alone, because the task-learnings and session-retrospective skills speak only when they run and the hook speaks at every session start.
 - **Signal:** Over the next 3 drain-due episodes in a project that switched the hook on, or by 2026-12-28, whichever comes first, compare the date the line first appeared with the date of the drain commit: confirm if at least 2 of the 3 drains came within 7 days; refute if fewer than 1 of 3 did, or if the hook ran in an enabled project and the session never mentioned the line; inconclusive if no project switched it on or fewer than 3 episodes occurred.
 - **Risk:** The line reaches the session only if the harness shows hook output to the model, which was not tried live; the 7 days is an uncalibrated default; a project that switches the hook on may already care about draining.
+- **Validation notes (2026-11-28):** Episode 1 of 3: this repository switched the hook on (local switch file dated 2026-11-09) and its buffer was due from 2026-11-17, 7 days after the 2026-11-10 drain; this drain closes the episode. The date the line first appeared is to be read from the first session start here on or after 2026-11-17. A consumer project keeps the hook off.
 - **Status:** PENDING
 - **Changelog ref:** 2026-11-04 — Apply the third session of change requests: 21 verified packages across the review, planning, orchestration, drain and hand-off skills
 
@@ -181,6 +299,7 @@
 - **Hypothesis:** By adding the assignment-led test with an allowlist of the six occurrences that existed (five distinct commands), we expect no new shipped line to open a command with an assignment before 2026-12-28 and the allowlist to only shrink, because the shipped hook's own judge decides the rule and any new line fails by file and line.
 - **Signal:** By 2026-12-28, read the allowlist in tests/test_assignment_led_commands.py and the history of shipped text: confirm if no entry was added and no shipped line opens with an assignment while the suite is green; refute if a new such line ships with the suite green or an entry is added without a fix; inconclusive if the test was removed.
 - **Risk:** The test judges a command the way the hook does and nothing else: a command that is not in a fenced shell block or an inline code span is not seen.
+- **Validation notes (2026-11-28):** The allowlist is unchanged since the test was added (8819745, 2026-11-03). consumer-retro-consolidation#K-19 counts `NAME=value`-led shell blocks in shipped skills and says the test exempts a block that opens with a comment; the 2026-12-28 read checks whether any such block shipped after 2026-11-03.
 - **Status:** PENDING
 - **Changelog ref:** 2026-11-03 — Add instrument lessons to post-task-review, add a style column to test planning, add an amendment sweep to the dispatch gates and test commands that open with an assignment
 
@@ -189,6 +308,7 @@
 - **Hypothesis:** By making the drain audit refuse the changelog and hypotheses ledgers by file name and print its scan surface, and by making the consolidation critic and the safety rule describe the backup as the committed restore point, we expect the next two drains to commit no second backup of the buffer and to report no entry as landed whose only hit is in a ledger, because the three texts a drain loads now say what the drain procedure says, and the ledgers that quote drained entries are refused by name.
 - **Signal:** Over the next 2 drains in a project that runs the consolidator, or by 2026-12-28, whichever comes first, read each drain's commits and its audit output: confirm if neither drain commits a byte copy or a snapshot file beside its restore-point commit, and each audit prints its scan surface line with no landing whose only hit is a ledger; refute if a drain commits such a file, or an audit lands an entry through a ledger; inconclusive with fewer than 2 drains.
 - **Risk:** The reference's landing-audit paragraph called the byte copies pre-drain snapshots and named no ledger until 441ac8d rewrote it, so a session that reads an older copy may describe the refusal wrongly; a refusal by file name also refuses a real home that happens to share a ledger's name; two drains are few.
+- **Validation notes (2026-11-28):** Drain 1 of 2 (this repository, 2026-11-10, fcef534): no byte copy, snapshot or gate record is tracked and the drain commit adds none; its audit output stays in the local gate record, so the scan-surface half is unread. Drain 2 of 2 (this repository, 2026-11-28, drain commit 27e3068): the drain's commits add no byte copy or snapshot file beside restore point `3d3c91e` (the copy stays in the ignored `.ai/consolidation-gates/`), and its audit printed its scan surface line, 16 globs none of which is under `.ai/`, so no entry could land through a ledger.
 - **Status:** PENDING
 - **Changelog ref:** 2026-11-03 — Align the drain audit, the consolidation critic and the safety rule with the restore-point drain, read .NET commands as build-and-test loops, point plan-critic's callers at its run cap, and fix the smaller claims the last review found
 
@@ -222,6 +342,7 @@
 - **Hypothesis:** By having the operator commit the learnings buffer in its own commit before a drain's first removal, and by keeping the byte copy and the gate record local and ignored, we expect the changelog entries of the next two drains to cite that commit's id as the landing audit's input and none to cite a snapshot file path, because a commit is not removed before the merge the way a committed snapshot file was, so no citation of it breaks.
 - **Signal:** Over the next 2 drains in a project that runs this skill, or by 2026-12-28, whichever comes first, read each drain's changelog entry and the audit command it cites: confirm if both cite a restore-point commit id and neither cites a snapshot file path or commits the byte copy or the gate record; refute if either cites a path, cites no commit, or commits the copy or the record; inconclusive with fewer than 2 drains in the window.
 - **Risk:** The consolidation critic's Inputs row and printed audit lines, and the audit script's closing line, named the snapshot file until the polish chain (39cf685, a5f71e3) rewrote them, so a session that reads an older copy may cite a path anyway; kit-setup seeds neither ignore entry, so a project without them may commit the copy or the record; the eight citations rewritten after a committed snapshot was removed are one observation.
+- **Validation notes (2026-11-28):** Drain 1 of 2 (this repository, 2026-11-10): its CONSOLIDATION entry cites restore point `5185220`, the drain commit's parent, whose buffer is byte-identical to the one the drain started from (61 entries); no snapshot path is cited and neither the copy nor the record is committed. Drain 2 of 2 (this repository, 2026-11-28): its CONSOLIDATION entry cites restore point `3d3c91e` as the landing audit's input, the commit before the promotion commits and the drain commit 27e3068, whose buffer is byte-identical to the one the drain started from (53 entries); no snapshot path is cited and neither the copy nor the gate record is committed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-11-03 — Delete the PR-review skill's bare-decorator bullet, commit the learnings buffer as a drain's restore point, give the brief template a blocker line and a problem and value line, send the preamble's host rules to the project's own file, and add a SQL hand-off trap and two prompt-sweep checks
 
@@ -368,7 +489,8 @@
 - **Hypothesis:** By giving the post-task review a script that prints the changed files (untracked ones included), the raw diff stat against the plan, Step 0's dependents with the count of files searched, line endings, lint scope and the matrix lookups, we expect the next completion reviews to carry a dependents list with every reader marked and a comparison of the changed files against the plan even when the session is near its context line, because those lists no longer have to be recalled and retyped from commands with known blind spots.
 - **Signal:** In the next 5 completion reviews, or by 2026-12-28, whichever comes first: confirm if at least 4 of 5 review reports carry the script's summary line or an equivalent list, name each dependent as checked or UNKNOWN, and state the diff-against-plan result; refute if 2 of the 5 skip Step 0's list or the plan comparison with the script available, or if one reads a zero or a capped list from the script as complete; inconclusive with fewer than 5 reviews.
 - **Risk:** The script names symbols only from definition lines of code files, finds readers by name and not by call, and caps its lists, so a review may read its output as the whole blast radius; a session short of context may run it and skip the judgment steps, which is the shrinkage this change is meant to prevent, now with a tool's authority behind it.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-11-28):** Elapsed by events: the script ran in 22 sessions of a consumer project on this version (117 saved outputs; the 2026-11-27 consumer kit report). No review report was read. Leaning against: it took the whole shared checkout as its changed set, exited 2 and missed git-ignored deliverables (consumer-retro-consolidation#K-01), which a report reading its list as complete would turn into a refutation. What would settle it: the first 5 completion-review reports written with the script after 2026-11-05.
 - **Changelog ref:** 2026-11-02 — Give the post-task review a script that prints its mechanical checks
 
 ### [INFRA-MODIFIED] A kickoff's paste line is printed, filled and obeyed before the first write
@@ -422,7 +544,8 @@
 - **Signal:** Over the next 2 retrospective runs whose session store holds at least one message that opens with "proceed", or by 2026-12-30, whichever comes first: confirm if neither report lists such a message after a platform stop or a guard wait as a correction, preference or redirection, and every "proceed" a report does list names the message above it; refute if a report lists a restart as feedback or lists a "proceed" without naming what preceded it; inconclusive if fewer than 2 such runs happen.
 - **Risk:** The share comes from one corpus and may not hold in another; a reader who files every "proceed" as a restart would hide a real premature-completion finding, which is why the paragraph names that kind too.
 - **Validation notes (2026-11-10):** Run 1 of 2: the 2026-11-08 retrospective's session store holds messages that open with "proceed", and its report lists none of them as a correction, a preference or a redirection.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-11-28):** Run 2 of 2 is a consumer project's retrospective of 2026-11-27 (173 sessions, on a build that carries the schema sentence); its feedback lists were not read, only its kit-facing extract. What would settle it: that report's feedback sections, read for a "proceed" after a stop or a guard wait filed as feedback, and for a listed "proceed" that does not name the message above it.
 - **Changelog ref:** 2026-10-30 — Say how to read a message that opens with proceed, and add six short evidence lessons to existing skills
 
 ### [INFRA-MODIFIED] A branch switch starts from a backup that exists
@@ -430,6 +553,7 @@
 - **Hypothesis:** By making the pre-switch backup one command that starts with `python`, writes under the git directory and exits non-zero on any failed step, we expect every model-initiated branch switch to be preceded by a complete six-file backup folder and a quoted path, because the old block's assignment-led first line, its unignored folder and its same-day overwrite no longer exist.
 - **Signal:** Over the next 3 model-initiated branch switches, or by 2026-12-30, whichever comes first: confirm if each is preceded by a folder under the git directory's `pre-switch-backups` holding all 6 files, the session reports its path before switching, and no run of the backup command is denied by a shell guard; refute if a switch happens with no such folder or the command is denied; inconclusive if fewer than 3 switches happen.
 - **Risk:** A machine whose `python` is not on the path under that name fails the command, and by design the switch then waits; a repository with an unwritable git directory does the same.
+- **Validation notes (2026-11-28):** A consumer project on this version made model-initiated switches with pre-switch backup folders (at least two, one switch on 2026-11-12; the 2026-11-27 consumer kit report), so the 3-switch count may be reached. To read: the file count of the first 3 folders under that project's `pre-switch-backups` dated after 2026-11-05, and each switch's transcript for the reported path and any denial of the backup command.
 - **Status:** PENDING
 - **Changelog ref:** 2026-10-30 — Back a branch switch up with a script, make the projection certifier say what it did not check, and add four short lessons to existing skills
 
@@ -440,7 +564,8 @@
 - **Hypothesis:** By running the validator's Steps 1 to 4 before the Phase 3 gate and putting its verdict table and ledger-state line in the plan, we expect consolidation runs to stop skipping `hypothesis-validator`, because the plan the operator approves now shows an empty section without it.
 - **Signal:** Over the next 2 consolidation runs, or by 2026-12-23, whichever comes first: confirm if each run's changelog entry or gate record carries the line `N PENDING · M terminal · last verdict <date>`; refute if either run has none; inconclusive if fewer than 2 runs happen.
 - **Risk:** The validator's reads now happen before approval, so a run that stops at the gate pays for them; its writes still wait for Phase 6.5.
-- **Status:** PENDING
+- **Status:** CONFIRMED
+- **Resolution (2026-11-28):** Both runs carry the line: the 2026-11-10 CONSOLIDATION entry and this drain's gate record. Against: the procedure itself writes the line, so this confirms that the step ran, not that a run would otherwise have skipped the validator; a case for the meta-synthesis.
 - **Changelog ref:** 2026-10-29 — Make the landing audit refuse to guess, give the lint a ledger-growth note and a one-file hand-off mode, and print every CLI command in one runnable form
 
 ### [INFRA-MODIFIED] The lint prints the meta-synthesis note the validator waits for
@@ -448,6 +573,7 @@
 - **Hypothesis:** By printing `NOTE: meta-synthesis due` at 10 terminal verdicts not yet covered by a synthesis, we expect the next ledger that reaches 10 to get its meta-synthesis in the following consolidation pass, because the note fires for whoever runs the lint and nobody has to remember the count.
 - **Signal:** In the first ledger that reaches 10 uncovered terminal verdicts after this ships, or by 2026-12-23, whichever comes first, read its `Last meta-synthesis` marker: confirm if the marker moved within two consolidation runs of the note first printing, refute if the note printed in both runs and the marker did not move, inconclusive if no ledger reaches 10.
 - **Risk:** A ledger whose marker is never updated keeps printing the note; it is a note, so no gate fails on it.
+- **Validation notes (2026-11-28):** Before this run's verdicts this ledger held 4 terminal verdicts and no marker, and the lint printed no NOTE (it prints one on a copy with 10, a planted control); this run's 7 verdicts took it to 11 terminal with no marker, the lint first printed the NOTE on 2026-11-28 (this run's Phase 6.5), and the synthesis was carried to the next run, so this ledger is the signal's first to reach 10 and this run is run 1 of 2. A consumer project's ledger, which resolved at least 7 entries in a pass started 2026-10-30, has an unread terminal count and has had no consolidation run since.
 - **Status:** PENDING
 - **Changelog ref:** 2026-10-29 — Make the landing audit refuse to guess, give the lint a ledger-growth note and a one-file hand-off mode, and print every CLI command in one runnable form
 
@@ -457,7 +583,8 @@
 - **Signal:** Over the next 2 retrospectives or by 2026-12-23, whichever comes first, Grep the emitted digests for `No module named lemmi_ai_kit` and for a printed lint or audit run without `--project`: confirm at 0 in both, refute if either shows one, inconclusive if no session ran a printed command.
 - **Risk:** It helps only a session that runs the printed line; one that retypes a shorter command still passes `lint all` without `--project`, because the CLI does not fail closed.
 - **Validation notes (2026-11-10):** Retrospective 1 of 2 (2026-11-08): 0 "No module named lemmi_ai_kit" in its 190 digest files; 7 of 17 lint or audit mentions lack --project, all of them help calls, truncated forms or variables, not yet classified as printed runs.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-11-28):** Retrospective 2 of 2 is a consumer project's of 2026-11-27; its digests were not grepped, and retrospective 1's 7 lint or audit mentions without `--project` remain unclassified. Every printed lint or audit line in session-retrospective carries `--project` at HEAD. What would settle it: both counts taken in that run's digests, and the 7 mentions classified.
 - **Changelog ref:** 2026-10-29 — Make the landing audit refuse to guess, give the lint a ledger-growth note and a one-file hand-off mode, and print every CLI command in one runnable form
 
 ### [INFRA-MODIFIED] Read a checker's one-number output, run a checker script without a shell, and find a citation's file from a scratch export
@@ -488,7 +615,8 @@
 - **Signal:** Over the next 30 days of recorded sessions, or the next 40 denials of this guard, whichever comes first, classify each denial of a shell command by reading the command. Confirm if fewer than 10% are plain reads or appends; refute if more than a quarter are. A python script that reads the file and writes another is a known false positive and is counted separately, not here. Fewer than 20 denials leaves the hypothesis inconclusive.
 - **Risk:** A guard that denies less can let a rewrite through; the python-on-stdin shape is now denied, but the known gaps listed in its docstring remain open.
 - **Validation notes (2026-11-10):** The three sessions whose read-only calls naming the buffer were denied (2026-11-08 retrospective) ran the 2026-09-14 installed build, the old shell arm, so they do not test this change. A measurement on 2026-11-09 found the current hook denying 0 of 11 read-only calls that name the buffer, which closed the retrospective's re-check of this guard, and in one session a call that ran an inline python write of another file beside a path naming the buffer was denied: the known false positive this signal counts separately. 1 denial counted so far, far from the 40 or the 30 days.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-11-28):** The 30 days from the change ended 2026-11-26 with 1 denial counted, the python write the signal counts apart; fewer than 20 leaves it inconclusive by its own rule. The installed build carried the old shell arm until 2026-11-05, and on 2026-11-09 the new arm denied 0 of 11 read-only calls that name the buffer. What would settle it: 20 or more shell-command denials by the new arm, classified. Not re-armed: the 2026-11-09 measurement closed the check that prompted it.
 - **Changelog ref:** 2026-10-27 — Collect the skill tests in CI, rebuild the learnings guard's shell arm and fix the extractor's rejection count
 
 ## 2026-09-14

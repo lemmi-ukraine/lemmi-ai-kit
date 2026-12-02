@@ -20,13 +20,18 @@ USAGE (from anywhere inside the repository)
 
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
     --plan FILE      the plan's file list, one path per line: a trailing `/` covers a directory, a
-                     bullet, backticks and text after the path are ignored, `#` starts a comment
+                     bullet, backticks and text after the path are ignored, `#` starts a comment.
+                     A readable plan limits every section to the changed paths it covers, plus the
+                     git-ignored files it covers (listed as `!` and read as new files); every other
+                     changed path is printed as one count, so another session's work in a shared
+                     checkout is not listed
     --symbol NAME    add a name to the dependents search (a flag, a key, a message: anything the
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
                      file, and the way to list the readers of a name the diff adds
     --roots PATH     limit the dependents search to these paths (default: the whole repository)
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
-    --max-symbols N  search at most N names (default 30); the rest are printed as NOT CHECKED
+    --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
+                     printed as NOT CHECKED
     --max-files N    list at most N readers outside the diff per name (default 15); the rest are
                      counted as NOT CHECKED, so a long list is never silently cut
     --tests PATH     replace the printed rule for test paths with the project's own entries, written
@@ -45,8 +50,9 @@ with the limit of its own instrument.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, no Commands section to read, a changed
-       test file that git printed no hunk for, or more names or rows than a cap allows.
+       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
+       paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
+       changed test file that git printed no hunk for, or more names or rows than a cap allows.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -204,10 +210,15 @@ class _Report:
         print(f"SKIPPED (not asked): {message}")
         self.skipped += 1
 
-    def finish(self, changed: int, ran: int) -> int:
+    def finish(self, changed: int, ran: int, outside: int | None = None) -> int:
         print("== Summary ==")
+        scope = (
+            f"{changed} changed file(s)"
+            if outside is None
+            else f"{changed} changed file(s) in the plan, {outside} outside it (not listed)"
+        )
         print(
-            f"review_core: {changed} changed file(s); {ran} of {_SECTIONS} sections ran; "
+            f"review_core: {scope}; {ran} of {_SECTIONS} sections ran; "
             f"{self.not_checked} NOT CHECKED; {self.skipped} skipped (not asked)"
         )
         return 2 if self.not_checked else 0
@@ -227,23 +238,42 @@ def _style(data: bytes) -> tuple[str, int, int]:
 
 def _read_plan(path: Path) -> list[str]:
     entries: list[str] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
+    # kept, it glues itself to the first entry, which then matches nothing.
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         line = re.sub(r"^[-*+]\s+", "", line)
         ticked = re.search(r"`([^`]+)`", line)
         token = ticked.group(1) if ticked else line.split()[0]
-        entries.append(token.replace("\\", "/").removeprefix("./"))
+        token = token.replace("\\", "/").removeprefix("./")
+        if token:
+            entries.append(token)
     return list(dict.fromkeys(entries))
 
 
 def _covers(entry: str, path: str) -> bool:
-    if entry.endswith("/"):
-        return path.startswith(entry)
+    # The literal path first: read as a pattern, `app/[id]/page.py` matches `app/i/page.py` and not
+    # itself. A directory is named with or without its trailing slash.
+    if path == entry or path.startswith(entry.rstrip("/") + "/"):
+        return True
     if any(char in entry for char in "*?["):
         return fnmatch.fnmatchcase(path, entry)
-    return path == entry
+    return False
+
+
+def _in_work_tree(entry: str) -> bool:
+    """False for a plan entry git refuses as a pathspec: absolute, or climbing out of the tree."""
+    return not (
+        entry.startswith("/")
+        or re.match(r"^[A-Za-z]:", entry) is not None
+        or ".." in entry.split("/")
+    )
+
+
+def _in_plan(entries: list[str], path: str) -> bool:
+    return any(_covers(entry, path) for entry in entries)
 
 
 def _definition(text: str, path: str) -> str | None:
@@ -254,9 +284,10 @@ def _definition(text: str, path: str) -> str | None:
 
 
 def _derive_symbols(
-    root: Path, base: str, untracked: list[str]
+    root: Path, base: str, untracked: list[str], keep: set[str]
 ) -> tuple[dict[str, set[str]], set[str]]:
-    """Names a definition line adds or removes, and the names the skip rule dropped."""
+    """Names a definition line adds or removes in a path of `keep` (the changed set), and the names
+    the skip rule dropped."""
     seen: dict[str, set[str]] = {}
     skipped: set[str] = set()
 
@@ -270,19 +301,30 @@ def _derive_symbols(
         else:
             seen.setdefault(name, set()).add(side)
 
-    diff = _git(root, "diff", "--no-renames", "-U0", "--no-color", base, "--").decode(
-        "utf-8", "replace"
-    )
+    # Fixed prefixes, so that `current` is the path itself under diff.mnemonicPrefix or
+    # diff.noprefix and the `keep` test below compares like with like.
+    diff = _git(
+        root,
+        "diff",
+        "--no-renames",
+        "-U0",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        base,
+        "--",
+    ).decode("utf-8", "replace")
     current, in_header = "", False
     for line in diff.splitlines():
         if line.startswith("diff --git "):
             current, in_header = "", True
         elif in_header and line.startswith(("--- ", "+++ ")):
-            target = line[4:].removeprefix("a/").removeprefix("b/")
-            current = target if target != "/dev/null" else current
+            # git appends a tab to a header path that holds a space; _read_hunks cuts it the same way
+            target = line[4:].split("\t")[0]
+            current = target[2:] if target != "/dev/null" else current
         elif line.startswith("@@"):
             in_header = False
-        elif not in_header and line[:1] in ("+", "-"):
+        elif not in_header and line[:1] in ("+", "-") and current in keep:
             name = _definition(line[1:], current)
             if name:
                 note(name, "added" if line[0] == "+" else "removed")
@@ -572,9 +614,13 @@ def _test_changes(
     tracked: list[tuple[str, str]],
     untracked: list[str],
     counts: dict[str, tuple[str, str]],
+    entries: list[str] | None,
+    outside: list[str] | None,
 ) -> None:
     """Section 7: the census of changed test paths, the plan over test paths only, and one row for
-    each hunk that removes or changes an assertion in an edited test or a shared test helper."""
+    each hunk that removes or changes an assertion in an edited test or a shared test helper.
+    `entries` is the plan read in main() (None when there is none or it was unreadable), and
+    `outside` the changed paths it does not cover (None unless the plan is in effect)."""
     rule: list[str] | None = (
         None
         if args.tests is None
@@ -618,32 +664,25 @@ def _test_changes(
         print(
             "plan: comparison over test paths not run (no --plan given; counted once, in section 2)"
         )
+    elif entries is None or outside is None:
+        print(
+            "plan: comparison over test paths not run (the plan was unreadable, see section 2)"
+        )
     else:
-        try:
-            entries = _read_plan(Path(args.plan))
-        except OSError:
-            print(
-                "plan: comparison over test paths not run (the plan was unreadable, see section 2)"
-            )
-        else:
-            planned = [entry for entry in entries if _is_test_path(entry, rule)]
-            outside = [
-                path
-                for path in changed
-                if not any(_covers(entry, path) for entry in entries)
-            ]
-            idle = [
-                entry
-                for entry in planned
-                if not any(_covers(entry, path) for path in changed)
-            ]
-            print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
-            print(
-                f"changed test paths not in plan ({len(outside)}): {', '.join(outside) or 'none'}"
-            )
-            print(
-                f"planned test paths not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
-            )
+        planned = [entry for entry in entries if _is_test_path(entry, rule)]
+        elsewhere = sum(1 for path in outside if _is_test_path(path, rule))
+        idle = [
+            entry
+            for entry in planned
+            if not any(_covers(entry, path) for path in changed)
+        ]
+        print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
+        print(
+            f"changed test paths not in plan: {elsewhere} (not listed; run without --plan to list them)"
+        )
+        print(
+            f"planned test paths not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+        )
 
     try:
         diff = _git(
@@ -665,6 +704,11 @@ def _test_changes(
         report.fail(f"test changes: the diff could not be read ({exc})")
         hunks = None
     if hunks is not None:
+        if outside is not None:
+            # Under a plan only its own paths' hunks are read, so a removed assertion is never
+            # matched as MOVED? to identical text in a file outside it.
+            kept = set(every)
+            hunks = [hunk for hunk in hunks if hunk.path in kept]
         pool = _added_text(hunks, root, untracked, rule)
         rows: list[_Row] = []
         other: dict[str, int] = {}
@@ -801,6 +845,52 @@ def main(argv: list[str] | None = None) -> int:
     print(f"review_core: base={args.base} ({sha[:7]})")
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
+    entries: list[str] | None = None
+    unreadable: OSError | None = None
+    plan_name = ""
+    if args.plan is not None:
+        plan_name = Path(args.plan).name
+        try:
+            entries = _read_plan(Path(args.plan))
+        except OSError as exc:
+            unreadable = exc
+        except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
+            unreadable = OSError(0, f"not UTF-8 text ({exc.reason}); save the plan as UTF-8")
+    # A readable plan scopes every section: the tracked diff and the untracked files it covers, plus
+    # the git-ignored files it covers, read as new files. Every other changed path is only counted.
+    outside: list[str] | None = None
+    ignored: list[str] = []
+    local: list[str] = []
+    beyond: list[str] = []
+    unlisted: _GitError | None = None
+    if entries is not None:
+        outside = sorted(
+            path
+            for path in {path for _, path in tracked} | set(untracked)
+            if not _in_plan(entries, path)
+        )
+        tracked = [(ltr, path) for ltr, path in tracked if _in_plan(entries, path)]
+        untracked = [path for path in untracked if _in_plan(entries, path)]
+        local = [entry for entry in entries if _in_work_tree(entry)]
+        beyond = [entry for entry in entries if entry not in local]
+        if local:  # with no pathspec, the same call lists every ignored file in the tree
+            try:
+                listed = _git(
+                    root,
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--ignored",
+                    "--exclude-standard",
+                    "--",
+                    *local,
+                )
+                ignored = sorted(
+                    path for path in _split_nul(listed) if _in_plan(entries, path)
+                )
+            except _GitError as exc:
+                unlisted = exc
+        untracked = sorted(set(untracked) | set(ignored))
     changed = sorted({path for _, path in tracked} | set(untracked))
     changed_set = set(changed)
     deleted = {path for letter, path in tracked if letter == "D"}
@@ -810,14 +900,25 @@ def main(argv: list[str] | None = None) -> int:
     for letter, path in sorted(tracked, key=lambda item: item[1]):
         print(f"{letter}\t{path}")
     for path in sorted(untracked):
-        print(f"?\t{path}")
-    print(
-        f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
-        f"of {tracked_total} tracked and {len(untracked)} untracked files"
-    )
-    if not changed:
+        print(f"!\t{path}\tignored (not diffed)" if path in ignored else f"?\t{path}")
+    if outside is None:
         print(
-            f"NOTE: nothing differs from {args.base}; if the work is already committed, pass --base <ref>"
+            f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
+            f"of {tracked_total} tracked and {len(untracked)} untracked files"
+        )
+    else:
+        print(
+            f"changed: {len(changed)} in the plan ({len(tracked)} tracked, "
+            f"{len(untracked) - len(ignored)} untracked, {len(ignored)} git-ignored); "
+            f"outside the plan: {len(outside)} changed path(s), not listed "
+            "(run without --plan to list them)"
+        )
+    for entry in beyond:
+        print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
+    if not changed:
+        scope = "nothing differs" if outside is None else "nothing the plan covers differs"
+        print(
+            f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>"
         )
 
     report.open(2, "Diff stat (raw counts; untracked files counted by lines)")
@@ -853,37 +954,54 @@ def main(argv: list[str] | None = None) -> int:
         f"total: +{added_total} -{deleted_total} in {len(changed)} file(s)"
         + (f" ({binary} binary)" if binary else "")
     )
-    if args.plan is None:
+    if unreadable is not None:
+        report.fail(f"plan {plan_name} unreadable ({unreadable.strerror})")
+    elif entries is None or outside is None:
         report.skip("plan comparison (no --plan given)")
     else:
-        try:
-            entries = _read_plan(Path(args.plan))
-        except OSError as exc:
-            report.fail(f"plan {Path(args.plan).name} unreadable ({exc.strerror})")
-        else:
-            outside = [
-                path
-                for path in changed
-                if not any(_covers(entry, path) for entry in entries)
-            ]
-            idle = [
-                entry
-                for entry in entries
-                if not any(_covers(entry, path) for path in changed)
-            ]
-            print(f"plan: {len(entries)} path(s) in {Path(args.plan).name}")
-            print(
-                f"changed, not in plan ({len(outside)}): {', '.join(sorted(outside)) or 'none'}"
+        idle = [
+            entry
+            for entry in entries
+            if not any(_covers(entry, path) for path in changed)
+        ]
+        print(f"plan: {len(entries)} path(s) in {plan_name}")
+        print(
+            f"changed, not in plan: {len(outside)} (not listed; run without --plan to list them)"
+        )
+        print(
+            f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+        )
+        if unlisted is not None:
+            report.fail(
+                f"plan: the git-ignored files it covers could not be listed ({unlisted})"
             )
-            print(
-                f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
-            )
+        # A plan names the task's work; when none of it shows in what git can diff, every
+        # section below ran over nothing of the task, and an exit 0 would read as a clean
+        # review. A git-ignored file under a plan entry is listed whether or not it changed,
+        # so it never stands in for that work; a plan that names only ignored files (a
+        # planning task) names no tracked file that could have changed, and is read as it is.
+        diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
+        if not diffable:
+            try:
+                named = (
+                    _split_nul(_git(root, "ls-files", "-z", "--", *local)) if local else []
+                )
+            except _GitError as exc:
+                report.fail(f"plan: the tracked files it names could not be listed ({exc})")
+            else:
+                if named or not local:
+                    report.fail(
+                        f"plan {plan_name} covers none of the changed paths ({len(outside)} "
+                        "changed path(s) outside it), so none of the plan's work was "
+                        "reviewed; check the plan's paths, or pass --base <ref> if the work "
+                        "is already committed"
+                    )
 
     report.open(3, "Dependents of changed and given names")
     derived: dict[str, set[str]] = {}
     skipped: set[str] = set()
     try:
-        derived, skipped = _derive_symbols(root, args.base, untracked)
+        derived, skipped = _derive_symbols(root, args.base, untracked, changed_set)
     except _GitError as exc:
         report.fail(f"dependents: the diff could not be read ({exc})")
     labels = {
@@ -891,7 +1009,9 @@ def main(argv: list[str] | None = None) -> int:
         for name, sides in derived.items()
     }
     given = [name for name in dict.fromkeys(args.symbol) if name not in labels]
-    names = sorted(labels) + given
+    # Every name given with --symbol is searched first, one the diff also derives included, so
+    # the derived names never push a name the session asked for past --max-symbols.
+    names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
     code_specs = _code_pathspecs(args.roots)
     scope_all = _scope(root, args.roots)
     scope_code = _scope(root, code_specs)
@@ -945,6 +1065,12 @@ def main(argv: list[str] | None = None) -> int:
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
         "or leave it UNKNOWN."
+        + (
+            ""
+            if outside is None
+            else " Readers inside git-ignored files are not searched, and "
+            "git grep --untracked --no-exclude-standard reaches them."
+        )
     )
 
     report.open(4, "Line endings (worktree against the base's stored form)")
@@ -1064,9 +1190,13 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     report.open(7, "Test changes")
-    _test_changes(report, root, args, tracked, untracked, counts)
+    _test_changes(report, root, args, tracked, untracked, counts, entries, outside)
 
-    return report.finish(len(changed), _SECTIONS - len(report.failed))
+    return report.finish(
+        len(changed),
+        _SECTIONS - len(report.failed),
+        None if outside is None else len(outside),
+    )
 
 
 if __name__ == "__main__":

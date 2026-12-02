@@ -102,9 +102,9 @@ backend/app/features/{feature_name}/
 ## Scaffolding a New Feature
 
 ```bash
-FEATURE=my_feature
-mkdir -p backend/app/features/${FEATURE}/{api/models/internal,services/models/{ai_requests,ai_responses,internal},services/enums,storage/{entities,enums,repositories},config,exceptions,utils,tests}
-find backend/app/features/${FEATURE} -type d -exec touch {}/__init__.py \;
+# <feature> is the new feature's snake_case name.
+mkdir -p backend/app/features/<feature>/{api/models/internal,services/models/{ai_requests,ai_responses,internal},services/enums,storage/{entities,enums,repositories},config,exceptions,utils,tests}
+find backend/app/features/<feature> -type d -exec touch {}/__init__.py \;
 ```
 
 Then register the router in `backend/app/api/api.py`:

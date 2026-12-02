@@ -29,7 +29,7 @@ uv run pytest tests/
   changes (`task-scoped-learning-capture`, not `fix-stuff`): short enough for a file name, specific
   enough to search. `lint handoffs` checks a hand-off's `Task:` line and its file name.
 - No date, ticket number, version or other project's name goes in a slug: dates belong in file names,
-  and the rest goes stale or leaks.
+  a ticket on the first spec document's optional `**Ticket:**` line, and the rest goes stale or leaks.
 - The first artifact fixes the slug and nothing renames it, because hand-off ledgers and learnings
   cite it; a task that splits gives each part its own slug.
 - A second hand-off of one task on one day is `<YYYY-MM-DD>-<slug>--<part>.md` (`<part>` one short
@@ -68,12 +68,19 @@ PRE-PLANNING                PLANNING                    IMPLEMENTATION          
    │                           │                            │                          │
    └─→ tasks/FEATURE-*         ├─→ test-planner             │                          ├─→ task-learnings
                                │   (task)                   │                          │   (task)
+/lemmi-ai-kit-core:requirements-review                      │                          │
+(task)                         │                            │                          │
+   └─→ .specs/{name}/reviews/  │                            │                          │
+/lemmi-ai-kit-core:test-case-review                         │                          │
+(task)                         │                            │                          │
+   └─→ .specs/{name}/reviews/  │                            │                          │
                                │                            │                          │
                                ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
                                │   (review)                                               (task)
                                │
-                               └─→ .specs/{name}/
-                                   (state files)
+                               └─→ .specs/{name}/                                     /lemmi-ai-kit-core:release-readiness
+                                   (state files)                                      (task)
+                                                                                         └─→ .specs/{name}/reviews/
 
 SKILL CREATION                          PERIODIC (weekly/biweekly)
 ──────────────                          ──────────────────────────
@@ -113,6 +120,24 @@ Uses: product-brief (task)
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
 - Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
 
+### Requirements review (pre-planning)
+Uses: requirements-review (task)
+- For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
+- It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
+- test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
+
+### Test-case review
+Uses: test-case-review (task)
+- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-core:test-case-review`.
+- A blind reader derives test conditions from the requirements before any case is opened; the review matches the cases to them in a coverage matrix, reads each case for whether it can fail when the behaviour is wrong, checks the suite, and stops so the person decides every finding; it writes the report and copy-ready text to `.specs/{name}/reviews/`, changes no case and posts nothing.
+- test-planner reads its open findings addressed to the requirement owner (undecided, or approved with no Answer) as known gaps.
+
+### Release readiness
+Uses: release-readiness (task)
+- For a release candidate about to be decided (a build, a version or a commit range going out), run `/lemmi-ai-kit-core:release-readiness`.
+- It re-reads the project's written release standard each run, takes the candidate's membership from two sources, compares the declared affected area with the actual change, and judges each change and area only from results that ran on the candidate's own build; a checker computes go, go-with-actions, no-go or not-assessed, and unknown is never met.
+- A named person decides every follow-up and the release; the skill writes the report and the copy-ready plan to `.specs/{name}/reviews/`, approves nothing and posts nothing.
+
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
@@ -123,7 +148,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
-- All spec documents must be written to `.specs/{task-name}/` as actual files. IDE-specific plan tools do not substitute for file creation.
+- All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
 - Large tasks with natural phase boundaries: use phased execution with intermediate quality gates to reduce context load and catch drift early.
 - Templates live in `.ai/templates/`. See the `spec-driven-dev` skill for the full pipeline.
 
@@ -139,8 +164,8 @@ Uses: post-task-review (workflow), task-learnings (task), commit-message (task)
 ### Plan self-review (plan-critic)
 Uses: plan-critic (review) — **universal, not limited to spec-driven-dev**
 - **Before presenting ANY plan, spec, or design document to the user**, run the plan-critic self-review. This applies to bug-fix plans, feature specs, refactoring plans, and any other structured plan.
-- Invoke the `plan-critic` skill after writing: a medium task's three documents (spec, tasks, test plan), together in one full review, `design.md` (large tasks), `tasks.md` (large tasks, completeness-only), `test-cases.md` / `test-plan.md` (Dimension 6 plus the citation check), or any bug-fix/task plan.
-- Resolve all Blocker and Major findings silently before presenting. Minor findings are fixed without mention.
+- Invoke the `plan-critic` skill after writing: a medium task's three documents (spec, tasks, test plan), together in one full review, `design.md` (large tasks), `tasks.md` (large tasks, completeness-only), `test-cases.md` / `test-plan.md` (Dimension 6 plus the citation check), a ticket-entry `checklist.md` (Dimension 6 at its level), or any bug-fix/task plan.
+- Resolve all Blocker and Major findings silently before presenting. Minor findings are fixed without mention, except those plan-critic marks report-only (a check still on trial), which are listed and never fixed.
 - If any Blockers or Questions cannot be resolved without user input, surface them prominently at the top of the presented document — do not suppress them.
 
 ### Orchestration and delegation
@@ -153,16 +178,18 @@ Uses: orchestrate (workflow), agent-delegate (task)
 - A worker's summary is a claim: verify the actual output against the definition of done before
   merging. For high-stakes decisions, task independent workers in parallel without showing them
   each other's answers, then synthesize.
-- A session or worker that may write files, on a task that may outlive its turn or usage window (a wave, a delegated
-  task, a hand-off), writes a checkpoint to the file its brief or hand-off names at each milestone and at the latest
-  every hour (starting value, uncalibrated): what is done, what is left, where the results are, and the next wake
+- A session or worker that may write files, on a task that may outlive its turn, its context or its usage window (a
+  wave, a delegated task, a hand-off), writes a checkpoint to the file its brief or hand-off names, else to a notes
+  file it creates: a sub-agent from its first three tool calls on, a session at each milestone and at the latest every
+  hour (starting values, uncalibrated). It says what is done, what is left, where the results are, and the next wake
   condition. One stopped by a usage limit, a network error or a crash resumes from its latest checkpoint, re-checked
   by command, and loses only the work since (Orchestration pack: `agent-delegate` worker preamble, section 3).
 - Pass an explicit `model` on every sub-agent call, because a call that names none inherits its
   parent's model, and size a wave in tokens rather than agents before you start it; see
   `references/limit-recovery.md` in the `orchestrate` skill.
 - Keep single-agent when judgment is the work or the subtasks can't be crisply named.
-- With Core alone, work in one agent. If the user requests an Orchestration workflow,
+- With Core alone, work in one agent; a single sub-agent that a Core skill names, such as the
+  scenario probe, is not an Orchestration workflow. If the user requests an Orchestration workflow,
   report `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
 
 ### Parallel research source planning
@@ -181,10 +208,11 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Invoke a Workflow Skill from within another Workflow Skill (max 1 level of skill nesting).
 - Auto-invoke side-effect skills that take outward or destructive action (commit, deploy, review, branch-switch) without an explicit user request. **Standing exception:** the model MAY proactively run `session-retrospective` and `learning-consolidator` — the retrospective only writes a report, and the consolidator presents its plan and waits for approval before editing any rule, skill, or learning, so the destructive step stays gated.
 - Hardcode an absolute local path — a drive-letter path, `/Users/…`, `/home/…`, or a per-machine session directory — in a shared skill, script, or doc. These are machine-specific, so a hardcoded path works for exactly ONE person. Derive at runtime instead: relative to the referring file, repo-root-relative, `${CLAUDE_SKILL_DIR}`, or `Path(__file__)` / `Path.home()`. Enforced by the skill-reviewer portability check.
+- Ask for a credential (a token, a password, an API key) in the conversation, write one into a file, or pass one as a command-line argument. The person enters it at a prompt that does not echo it, or in a credential store, and a script reads it from there without printing it: a secret typed into the conversation stays in its history, one on a command line stays in the shell's history and can be read by other users of the machine while the command runs, and a file can be committed or synced. A placeholder is not a credential: an example file may name the variable and leave its value empty for the person to set. If one is pasted anyway, tell the person to rotate it.
 - Build scope the task didn't ask for. Volunteering speculative features, fallbacks, or examples "just in case" is over-engineering — surface optional scope as a decision in the plan and implement it only on approval.
 - Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: keep coupled/load-bearing pieces in the main thread, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS read each sub-agent's actual output files and reconcile them against the source-of-truth before integrating.
 - Edit a file you read earlier in the session without re-reading it first when it may have changed since — a file open in the IDE, touched by a linter/formatter, edited as part of a sibling change, or an append-only log (`.ai/*.md`). For append-heavy markdown, copy an Edit's `old_string` verbatim from a fresh Read of the target region — never reconstruct it from memory.
-- `Read` a conventional or assumed path before confirming it exists — `Glob`/verify first.
+- `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
 - Start implementing bug fixes without presenting a brief plan first — even for "quick" fixes. If the fix touches more than 1 file or involves data flow changes, write a plan and get approval before coding.
 - Treat task docs as runtime configuration, or let tasks drift from current implementation without updating status.
@@ -199,10 +227,13 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 
 ### Project rules
 
-Everything above this heading is shipped by the kit and is refreshed when the kit
-updates. **Nothing below it is ever generated, overwritten, or reordered** —
-`kit-setup refresh` rewrites only its own marked blocks — which is what makes this
-the one place in the file a convention can safely live.
+Everything above this heading came from the kit when this file was seeded, and kit
+releases do not change it afterwards: `kit-setup refresh` rewrites only its own
+marked blocks, and only with your approval, so a newer kit rule reaches this file
+when someone copies it in from the template in the installed Core plugin. **Below
+this heading nothing is generated, overwritten, or reordered** outside a marked
+block, which is what makes this the one place in the file a convention can safely
+live.
 
 A rule belongs here when it is a do-not, specific to THIS repository, that a
 newcomer would otherwise learn by breaking something. Three near-misses go

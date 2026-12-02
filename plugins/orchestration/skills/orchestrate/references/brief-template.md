@@ -16,8 +16,9 @@ that names none means the project has none.
 - Shell hook: a leading `NAME=value` assignment before a command can be denied. Put the value inline,
   write multi-step logic to a script file, or use the interpreter's UTF-8 mode flag instead of an
   environment variable.
-- Report file: a harness may refuse a sub-agent's write of a report file. If yours does, return your
-  findings as text; "write your report early" applies only if you are allowed to write.
+- Report file: a harness may refuse a sub-agent's write of a file named like a report (report,
+  findings, summary, analysis). If yours does, return the report instead (preamble section 4); the
+  refusal ends the report file only, and your checkpoint, never named like that, is still written.
 
 ## Goal (one concern)
 <single outcome this worker owns>
@@ -34,7 +35,7 @@ that names none means the project has none.
 - Out of scope: <adjacent things this brief must NOT touch>
 - Budget: <how many sessions this work needs and how it splits, written before phase 1>
 - Stop line: <unit, number, and the command that measures it; for context size the command can be
-  `python "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
   only reads and never stops or advises>
 - Ledgers: `.ai/learnings.md`, `.ai/ai-changelog.md` and, for appends only,
   `.ai/improvement-hypotheses.md` stay open to your appends whatever the file set says (a Status or
@@ -60,9 +61,9 @@ If you may write files, write this report file EARLY and INCREMENTALLY, not at t
 killed mid-run by usage limits often enough that a report written only at the end is often never
 written at all.
 
-- Checkpoint: if you may write files, write one to `<the hand-off file or a checkpoint file>` at each
-  milestone and at the latest every `<cadence>`; section 3 of the worker preamble says what it holds
-  and how a stopped worker is resumed from it.
+- Checkpoint: create `<the hand-off file, or a notes file not named like a report>` within your
+  first three tool calls and add to it after each finished item and at least every 15 tool calls.
+  Section 3 of the worker preamble says what it holds and how a stopped worker is resumed from it.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
@@ -78,9 +79,9 @@ written at all.
    language, no internal ids, with the review's step list and the lessons result in it, and say
    in plain words that the session may be closed.
 
-Write the hand-off from `.ai/templates/handoff.md`: line 1 stays `<!-- handoff-contract: v3 -->`,
-and `## Continue` and `## Orchestrator summary` stay in it; run the one-file hand-off lint on it
-before step 5.
+Write the hand-off from your project's `.ai/templates/handoff.md`, keeping its line 1 and its
+headings as they are (in the kit's template, `<!-- handoff-contract: v3 -->`, `## Continue` and
+`## Orchestrator summary`); run the one-file hand-off lint on it before step 5.
 ```
 
 Rules of thumb:
@@ -166,6 +167,11 @@ the brief: apply each one to the brief you are about to send.
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
+- **A rule pasted into every brief must hold for every worker and every project it reaches.**
+  Name the kinds of worker it goes to (a native sub-agent, each external CLI) and put the fallback,
+  or a pointer to the project's own value, in the rule itself: the close block once told external
+  CLI workers, which have no Skill tool, to run a skill through it, and its hard-coded hand-off
+  marker `v3` drew 25 override sentences in the briefs of a consumer project that pins `v1`.
 - **A brief that lists acceptance criteria names who ticks the boxes and who writes the Status
   line.** A worker that is not named edits no task file; the worker preamble says how it returns
   the criteria.
@@ -178,3 +184,10 @@ the brief: apply each one to the brief you are about to send.
   session reads its brief and the files the brief names once, so a change that is only written to
   a file reaches only the sessions that happen to read it again. The revision line under the
   blocker line says which version each one read.
+- **Walk every work item and every DoD item against every limit the brief sets.** The limits are
+  the allowed commands and tools, the write set (with the tests, manifests and version bump the
+  work needs), network access, call or token caps, the final-message format and any document the
+  brief tells the worker to obey. Resolve each conflict or name the exception in the brief: a
+  worker that meets one stops, asks or returns UNKNOWN, a round trip each. In a consumer project
+  (11 sessions, 2026-10-28 to 2026-11-24), 40 of one worker's 79 shell calls broke a read-only
+  allowlist that left out commands the brief's own evidence rule needed.

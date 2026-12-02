@@ -29,7 +29,12 @@ memory of what each clause was meant to say. Its brief carries at most four real
 planted one, so that the extra run stays short. The planted claim (a real claim with one fact
 changed, left unmarked) is the control: trust the reader's confirmations only if it rejected the
 planted claim, and treat a return that says nothing about it as unverified. Keep the key, which
-claim is false, out of the artifact, so that the verdict on the control cannot become an edit.
+claim is false, out of the artifact, so that the verdict on the control cannot become an edit,
+and out of every other file the reader can open while it runs (its brief, a status file or ledger
+in the run folder, another reader's notes), so that the control stays blind: hold the key in the
+launching script or in a file no brief names. Tell the reader to open nothing in the run folder but
+the files its brief names and its own return (observed twice: a reviewer read the key in a status
+file in its scratch folder, and a verifier read another reader's notes in a shared run folder).
 
 ### 2a. The reader's brief reaches past the diff
 
