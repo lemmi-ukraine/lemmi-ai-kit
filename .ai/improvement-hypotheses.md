@@ -15,6 +15,24 @@
 
 ---
 
+## 2026-12-02
+
+### [SKILL-MODIFIED] Authors act on most of what pr-review-concise posts, and the human adds few defects it missed
+- **Category:** Quality
+- **Hypothesis:** By reading the change before judging it (the register, the change's scope, a pass of its own for test code) and posting only what passes the gate, we expect authors to act on at least two thirds of the findings `pr-review-concise` posts, and the human reviewer to add at most one comment per review that states a defect the review missed, because each posted finding now rests on a written rule or a checked reading rather than taste.
+- **Signal:** Over the next five pull requests reviewed with the skill and closed, the share of its posted findings that the author acted on (a commit that changes the anchored lines, or a reply that accepts the finding) and the human's added defect comments per review, as `references/posting-protocol.md` § 7 separates them, added here as dated validation notes. Confirm when at least two thirds are acted on and the median of missed defects per review is at most one; refute when fewer than half are acted on or the median is three or more. No baseline: the one real run (on `fc48b57`) posted nothing.
+- **Risk:** Reviews with this skill may be rare, so the entry may stall until the validator parks it DORMANT; the close-of-loop step runs only when the operator asks for it, which is a session electing to act.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — The review skills read the change before judging it, apply the team's review rules, give test code its own pass, and post through a checked protocol
+
+### [SKILL-MODIFIED] New hypotheses stop using a count of produced artifacts as their signal
+- **Category:** Consistency
+- **Hypothesis:** By adding signal-design rule 5 to `ai-improvement-tracker` and the matching Non-negotiable to `metric-validity-check`, we expect no hypothesis recorded in this ledger after 2026-12-02 to take a count of produced artifacts (cases, findings, documents) as its signal, because the rule is read at the moment a signal is chosen.
+- **Signal:** The next ten hypotheses recorded in this file after 2026-12-02, read at a validator pass. Confirm when none of them uses such a count as its signal; refute when two or more do.
+- **Risk:** The rule is prose, and applying it depends on a session electing to read rule 5 when it writes a signal, the mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — A count of produced artifacts is never a quality signal or a target
+
 ## 2026-12-01
 
 ### [SKILL-ADDED] The blind baseline finds coverage gaps a case-by-case read misses, and the person keeps most findings
