@@ -57,7 +57,7 @@ Then, for each dependent, record one of: *checked and unaffected* · *checked an
 *"Four sites set `<flag>`; I checked two, assumed a third, never opened the fourth."* The outcome
 was a live production regression. In the same window a diff-driven impact tool was built for exactly
 this, honestly backtested from 0/10 to 7/10 answerability, probe-stamped — and **gated nothing**:
-the corpus's maintain interface ran **738×** against **5** impact queries, a 33:1 ratio of
+the corpus's maintain interface ran **738×** against **5** impact queries, a 147.6:1 ratio (738 / 5) of
 maintaining the asset to consulting it. *Measured and wired in are independent properties, and only
 the second changes outcomes.* A dependency check that produces no artifact is not wired in.
 
