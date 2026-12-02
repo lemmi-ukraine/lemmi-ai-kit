@@ -102,7 +102,10 @@ folder's own `CLAUDE.md` must then import the tracked location's `AGENTS.md`:
 ```
 
 On a no, nothing in this step is written. Claude Code (v2.1.277 or later) then reads the tracked
-location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the session.
+location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the session. Claude Code also
+counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own `~/.claude/CLAUDE.md` does not
+count): if you keep one at or above the tracked location, your sessions stop reading `AGENTS.md`,
+team map included, unless you set **Project instructions** to `claude-md-and-agents-md`.
 
 ### 5. Write the blocks
 
@@ -185,6 +188,11 @@ character, a pipe or a backtick; a value holding a control character is listed a
 `<path:line>: unprintable value`, never printed raw. A file it cannot read, such as an OpenAPI
 document in flow style, is reported as could not measure with its name, and its interfaces are listed.
 
+`service-index` with `--write` copies values, such as a service's test command, from each service's
+own repository into the tracked location's `AGENTS.md`. It withholds a value with an unprintable or
+non-ASCII character, a pipe or a backtick, but does not look for secrets: read both blocks before
+you commit them.
+
 **Evidence, listed and never written.** Under each service's event interfaces the indexer lists its
 AsyncAPI documents (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x
 operation as `<path:line>: sends <channel> (AsyncAPI <version>)`, or `receives`, and each 2.x channel
@@ -225,19 +233,25 @@ kit's sections" offers what it lacks.
 
 ## What the hosts load
 
-Quoted from each host's documentation as read on 2026-12-01. Hosts change, so read the page again
-before you rely on a quote.
+Quoted from each host's documentation as read on 2026-12-01; the second Claude Code bullet was read
+again on 2026-12-02. Hosts change, so read the page again before you rely on a quote.
 
 - **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
   "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
   syntax." So a session in the workspace folder, or in a service below it, gets the team map through
   the parent's `CLAUDE.md` and its import.
-- **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no `CLAUDE.md`
-  in your working directory or above it." Under a parent `CLAUDE.md` a service's own `AGENTS.md` is
-  therefore not read by default, which step 3 lists. The page's remedy is step 6's one-line file:
-  "you can still keep it as the one file every tool shares by putting an `@AGENTS.md` import in a
-  `CLAUDE.md` next to it."
+- **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
+  `CLAUDE.md` in your working directory or above it", and the files that count for that check are "a
+  `CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` in your working directory or any directory
+  above it". Under a parent `CLAUDE.md` a service's own `AGENTS.md` is therefore not read by
+  default, which step 3 lists. The page's remedy is step 6's one-line file: "you can still keep it
+  as the one file every tool shares by putting an `@AGENTS.md` import in a `CLAUDE.md` next to it."
+  It also warns: "Because `CLAUDE.local.md` counts, adding one to keep your own uncommitted
+  instructions in a project that relies on `AGENTS.md` stops Claude from reading `AGENTS.md` for
+  you." That is step 4's declined path. The page's way out, setting **Project instructions** to
+  `claude-md-and-agents-md`, is each person's own: Claude Code "ignores it in project and local
+  settings files".
 - **Claude Code, same page, on cost and derived content:** "imported files load together with the
   CLAUDE.md that imports them", so the team map and the overview cost context in every session under
   the workspace folder, and the page's target is "under 200 lines per CLAUDE.md file". It says to
