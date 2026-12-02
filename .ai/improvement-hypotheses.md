@@ -17,6 +17,14 @@
 
 ## 2026-12-02
 
+### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
+- **Category:** Quality
+- **Hypothesis:** By judging each area only from results that ran on the candidate's own build, we expect, over the next five releases assessed with release-readiness, more defects reported in the four weeks after release per area the report marked `not-exercised` or `unknown` than per area it marked `exercised`, because the verdict then reflects whether an area's behaviour was run on what shipped.
+- **Signal:** Each report's Areas table joined to the team's defect tracker (the query named in each dated validation note): the defects filed against each area in the four weeks after release, per area of each verdict. Confirm when the rate for `not-exercised` or `unknown` areas exceeds the rate for `exercised` areas in at least four of the five releases; refute when it is equal or lower in three or more. The number of areas or findings is never the outcome.
+- **Risk:** It needs a team that files defects against areas; until a consumer project assesses a release with the skill, the entry may stall and the validator park it DORMANT. The one real run was on this repository, which keeps no defect tracker.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Add release-readiness, an assessment of one release candidate against the project's own written standard
+
 ### [SKILL-MODIFIED] New workflow skills ship one eval for each way a run can start
 - **Category:** Quality
 - **Hypothesis:** By adding the one-eval-per-way-in pattern to skill-patterns.md and pointing Phase 8 of skill-creation-workflow at it, we expect each of the next three workflow skills built or substantially improved through that workflow to ship an evals.json with a behavioural case for each way a run can start, each with its fixtures and at least one must-not assertion, because the author meets the pattern at the step where a run is persisted as an eval.
