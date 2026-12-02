@@ -165,7 +165,7 @@ measures what you think, it must separate groups you already know differ.
 
 | Verdict | Condition | What it licenses |
 | --- | --- | --- |
-| **SEPARATES** | Moves with the label, in the right direction, at a stated n | You may use it as a decision metric **for this outcome**, and must say which outcome |
+| **SEPARATES** | Moves with the label, in the right direction, at a stated n | You may use it as a decision metric **for this outcome**, and must say which outcome; never a count of produced artifacts that is cheap to produce (Non-negotiables) |
 | **DOES NOT SEPARATE** | Flat or inconsistent across the extremes | You may **not** report movement in it as user impact. Go to Phase D before concluding anything about the system |
 | **UNDERPOWERED** | Too few in an arm to tell | State the n you would need, and escalate rather than wait (below). An underpowered null is not a null |
 | **SUSPECT** | Separates almost perfectly | Check for leakage before celebrating. Cronbach & Meehl: *"an item that correlates .95 with age in an elementary school sample would surely be suspect"* — near-perfect correspondence usually means the metric is reading the label, not the construct |
@@ -227,7 +227,7 @@ Coverage per arm: {low arm x% · high arm y%}
 | metric | worst arm (n=) | best arm (n=) | direction | test | p | verdict |
 
 ## What this licenses
-- Metrics usable as decision metrics for {outcome}: {list}
+- Metrics usable as decision metrics for {outcome}: {list, with no cheap count of produced artifacts}
 - Metrics that must NOT be reported as user impact: {list}
 - Nulls attributable to label blindness (Phase A list): {list}
 - Nulls with no user signal: {list}
@@ -237,6 +237,13 @@ Coverage per arm: {low arm x% · high arm y%}
 
 - **Never report a metric movement as user impact** unless that metric has a `SEPARATES` verdict
   against the outcome you are claiming impact on.
+- **When producing more is cheap, a count of produced artifacts is never a quality metric or a
+  target.** Reward the number of test cases written, findings raised or documents filed and it
+  rises with padding (Campbell, 1976: the more an indicator is used for decisions, "the more
+  subject it will be to corruption pressures and the more apt it will be to distort and corrupt
+  the social processes it is intended to monitor"), so a `SEPARATES` verdict measured before the
+  count was rewarded says nothing about it after. Name the outcome the artifacts exist for
+  instead: not "cases per feature" but "defects that reached users on the steps those cases cover".
 - **A null is a claim about the metric, not about the system.** Say "the harness cannot see this",
   not "this does not matter".
 - **If every metric in a suite is the same instrument class** (all lexical, all latency-derived, all
