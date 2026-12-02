@@ -91,7 +91,7 @@
 - **Signal:** In a consumer project, take the first 10 spec folders created after it installs a build carrying this change, or every one created by 2027-02-28 if fewer, and count the folders for which `find <folder> -maxdepth 1 -type f \( \( ! -name '*.md' ! -name 'cleanup-kinds.txt' \) -o -iname '*review*' -o -iname '*critic*' -o -iname '*challenge*' \)` prints anything (the baseline's filter less initiative-cleanup's `cleanup-kinds.txt`, which the layout keeps at the top level; the baseline project holds no such file, so its count stands; fire the filter first at a planted folder): confirm when at most a fifth of the folders counted hold one (2 of 10); refute at two fifths or more (4 of 10), about the baseline's rate; between the two, or fewer than 5 new folders, leaves it inconclusive.
 - **Risk:** The layout reaches a session through a reference and two AGENTS.md sentences, prose that the kit's own record says raises probability without changing behaviour, and the sentences reach an existing project only by hand; the filter misses a review saved under another name and counts a non-review file whose name holds one of the three words; the baseline project tracks files in only 9 of its 42 spec folders (21 files under `.specs/`, by `git ls-files` and `git ls-tree` alike), so creation order comes from git history where a folder is tracked and from its oldest file time elsewhere, which copying a folder resets.
 - **Status:** PENDING
-- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line, on a consumer team's feedback
+- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line
 
 ## 2026-11-29
 

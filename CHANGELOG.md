@@ -207,10 +207,10 @@ rewritten except inside `kit-setup`'s own marked blocks.
     as `AC-12` is not read as an acceptance-criterion id.
   - The AGENTS.md sentence that sends spec documents to `.specs/{task-name}/` names their diagrams,
     tables, reviews and scratch files and points to the layout.
-- **Why:** A consumer project's team asked for every file of a spec, diagrams, tables and test
-  documents included, to sit in one folder, and for the spec to carry its ticket number where it
-  has one. The kit already wrote the documents to one folder, but it had no rule for diagrams or
-  tables and nothing that kept supporting files apart: in that project, 18 of 42 spec folders held
+- **Why:** Every file of a spec, diagrams, tables and test documents included, belongs in one
+  folder, and a spec needs a place for its ticket number. The kit already wrote the documents to
+  one folder, but it had no rule for diagrams or tables and nothing that kept supporting files
+  apart: in a consumer project, 18 of 42 spec folders held
   a script, a data file or a saved review at their top level, 83 files in all (measured
   2026-11-30).
 - **Files:** `plugins/core/skills/spec-driven-dev/references/spec-folder.md` (new),
