@@ -325,6 +325,57 @@ The skill asks before it writes, in this order:
 the detail and quotes each host's own documentation for what it loads; hosts change, so read
 those pages again before you rely on a quote.
 
+### A map of your app for people (optional): floorplan
+
+The kit gives agents instructions and, in workspace mode, a team map; it draws no map of your
+app for people to read.
+[floorplan](https://github.com/haydenschmitty/floorplan/blob/94f81b463b7617e06d873ac71323ce71644c8399/README.md)
+is a separate, MIT-licensed plugin for Claude Code and Codex that does: it draws an
+interactive, plain-English map of one app, keeps it out of git, and lets agents look things up
+in it when they need to. It is optional and never a dependency of the kit: nothing in the kit
+installs it, calls it or needs it. This section was written against its release 0.11.0 (commit
+`94f81b463b7617e06d873ac71323ce71644c8399`), whose README says how to install it. It needs Node
+18 or newer and git, and it bundles the elkjs layout engine under EPL-2.0 and the Inter and
+JetBrains Mono fonts under SIL OFL 1.1.
+
+The kit's analysis of that release found these against it, as well as the map it gives you:
+
+- In Claude Code its optional session note goes into a `CLAUDE.local.md`, and that file stops
+  Claude Code reading `AGENTS.md` in a project that relies on `AGENTS.md` alone. Steps 1 and 2
+  below avoid this.
+- It finds few of a .NET service's calls to other services: a typed or factory HTTP client
+  calling a relative path yields none. For such a service an empty "who calls whom" proves
+  nothing.
+- Its note's start and end markers must stay in pairs (step 5).
+- Its map stays out of git and holds your machine's absolute paths, so a team shares it as an
+  export rather than through git.
+- It brings an EPL-2.0 layout engine and a Node requirement, which no kit pack has.
+
+To use it in a kit project:
+
+1. Make sure `CLAUDE.md` imports `AGENTS.md`. kit-setup's seed does, and kit-setup offers to
+   add the import to a `CLAUDE.md` it keeps. With the import, Claude Code reads `AGENTS.md`
+   whatever other files are present.
+2. In a project with an `AGENTS.md` and no `CLAUDE.md`, decline floorplan's session note until
+   a `CLAUDE.md` imports `AGENTS.md`, or until each person sets **Project instructions** to
+   `claude-md-and-agents-md`, a personal setting a project cannot ship. Otherwise the new
+   `CLAUDE.local.md` stops Claude Code reading `AGENTS.md`.
+3. Leave its map folder untracked; floorplan ignores the folder by itself.
+4. In a workspace: when the workspace folder is itself a git repository, floorplan maps it as
+   one repository and does not go into the services, so run it in each service; when it is not,
+   running it in the workspace folder maps every repository side by side, the specs repository
+   included.
+5. Keep its note's markers in pairs: a start marker without its end marker in `CLAUDE.local.md`
+   can cost you the text after it on the next build.
+6. Under Codex nothing changes: floorplan writes no note there, and Codex reads `AGENTS.md` as
+   before.
+7. After the first map, check once: `git status` shows `AGENTS.md` and `CLAUDE.md` unchanged
+   (and no `CLAUDE.local.md`, which floorplan hides through `.git/info/exclude`), and
+   `CLAUDE.md` still imports `AGENTS.md`.
+
+These steps were checked against Claude Code's documentation and the code of both tools;
+floorplan itself was not run for this guide.
+
 ---
 
 ## 5. The seam — where your conventions attach
