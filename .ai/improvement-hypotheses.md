@@ -15,7 +15,49 @@
 
 ---
 
+## 2026-12-02
+
+### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
+- **Category:** Quality
+- **Hypothesis:** By judging each area only from results that ran on the candidate's own build, we expect, over the next five releases assessed with release-readiness, more defects reported in the four weeks after release per area the report marked `not-exercised` or `unknown` than per area it marked `exercised`, because the verdict then reflects whether an area's behaviour was run on what shipped.
+- **Signal:** Each report's Areas table joined to the team's defect tracker (the query named in each dated validation note): the defects filed against each area in the four weeks after release, per area of each verdict. Confirm when the rate for `not-exercised` or `unknown` areas exceeds the rate for `exercised` areas in at least four of the five releases; refute when it is equal or lower in three or more. The number of areas or findings is never the outcome.
+- **Risk:** It needs a team that files defects against areas; until a consumer project assesses a release with the skill, the entry may stall and the validator park it DORMANT. The one real run was on this repository, which keeps no defect tracker.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Add release-readiness, an assessment of one release candidate against the project's own written standard
+
+### [SKILL-MODIFIED] New workflow skills ship one eval for each way a run can start
+- **Category:** Quality
+- **Hypothesis:** By adding the one-eval-per-way-in pattern to skill-patterns.md and pointing Phase 8 of skill-creation-workflow at it, we expect each of the next three workflow skills built or substantially improved through that workflow to ship an evals.json with a behavioural case for each way a run can start, each with its fixtures and at least one must-not assertion, because the author meets the pattern at the step where a run is persisted as an eval.
+- **Signal:** The evals.json of the next three workflow skills that go through skill-creation-workflow after 2026-12-02, read at a validator pass. Confirm when all three have a case for each way in (a fresh run, a resume from a decided state file, a diagnostic run where the skill has one) with `files` and at least one assertion that something must not happen; refute when two or more lack a resume case or a must-not assertion.
+- **Risk:** The pattern is optional prose that an author meets only by opening the reference; a session that skips Phase 8's optional eval step never reads it, the elected-action mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts
+
+### [SKILL-MODIFIED] Authors act on most of what pr-review-concise posts, and the human adds few defects it missed
+- **Category:** Quality
+- **Hypothesis:** By reading the change before judging it (the register, the change's scope, a pass of its own for test code) and posting only what passes the gate, we expect authors to act on at least two thirds of the findings `pr-review-concise` posts, and the human reviewer to add at most one comment per review that states a defect the review missed, because each posted finding now rests on a written rule or a checked reading rather than taste.
+- **Signal:** Over the next five pull requests reviewed with the skill and closed, the share of its posted findings that the author acted on (a commit that changes the anchored lines, or a reply that accepts the finding) and the human's added defect comments per review, as `references/posting-protocol.md` § 7 separates them, added here as dated validation notes. Confirm when at least two thirds are acted on and the median of missed defects per review is at most one; refute when fewer than half are acted on or the median is three or more. No baseline: the one real run (on `fc48b57`) posted nothing.
+- **Risk:** Reviews with this skill may be rare, so the entry may stall until the validator parks it DORMANT; the close-of-loop step runs only when the operator asks for it, which is a session electing to act.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — The review skills read the change before judging it, apply the team's review rules, give test code its own pass, and post through a checked protocol
+
+### [SKILL-MODIFIED] New hypotheses stop using a count of produced artifacts as their signal
+- **Category:** Consistency
+- **Hypothesis:** By adding signal-design rule 5 to `ai-improvement-tracker` and the matching Non-negotiable to `metric-validity-check`, we expect no hypothesis recorded in this ledger after 2026-12-02 to take a count of produced artifacts (cases, findings, documents) as its signal, because the rule is read at the moment a signal is chosen.
+- **Signal:** The next ten hypotheses recorded in this file after 2026-12-02, read at a validator pass. Confirm when none of them uses such a count as its signal; refute when two or more do.
+- **Risk:** The rule is prose, and applying it depends on a session electing to read rule 5 when it writes a signal, the mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — A count of produced artifacts is never a quality signal or a target
+
 ## 2026-12-01
+
+### [SKILL-ADDED] The blind baseline finds coverage gaps a case-by-case read misses, and the person keeps most findings
+- **Category:** Quality
+- **Hypothesis:** By deriving test conditions from the requirements before any case is opened and matching the cases to them, we expect coverage findings to make up at least a quarter of the findings the person approves, and the person to approve at least two thirds of all findings, in real reviews.
+- **Signal:** The checker's `criteria:` line (approved and declined per criterion), which each review quotes at its Step 9, from the next five real reviews, added here as dated validation notes: confirm when coverage approvals are at least a quarter of all approvals and at least two thirds of findings are approved; refute when coverage approvals are under a tenth of all approvals or fewer than half the findings are approved. The number of findings is never the outcome; only the share the person keeps is.
+- **Risk:** The baseline run's decisions were made by the building session playing the person (26 of 33 approved, 16 of 22 coverage findings); in that run the leak check reported three coincidental sequences and the coverage read "not measured", so the baseline's independence is itself unmeasured.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Add test-case-review, a review of test cases others wrote, against the requirements they were designed from
 
 ### [WORKFLOW-MODIFIED] The first team specs after the release show the overview at the first gate and log every change after approval in it
 - **Category:** Quality
@@ -81,7 +123,7 @@
 - **Signal:** In a consumer project, take the first 10 spec folders created after it installs a build carrying this change, or every one created by 2027-02-28 if fewer, and count the folders for which `find <folder> -maxdepth 1 -type f \( \( ! -name '*.md' ! -name 'cleanup-kinds.txt' \) -o -iname '*review*' -o -iname '*critic*' -o -iname '*challenge*' \)` prints anything (the baseline's filter less initiative-cleanup's `cleanup-kinds.txt`, which the layout keeps at the top level; the baseline project holds no such file, so its count stands; fire the filter first at a planted folder): confirm when at most a fifth of the folders counted hold one (2 of 10); refute at two fifths or more (4 of 10), about the baseline's rate; between the two, or fewer than 5 new folders, leaves it inconclusive.
 - **Risk:** The layout reaches a session through a reference and two AGENTS.md sentences, prose that the kit's own record says raises probability without changing behaviour, and the sentences reach an existing project only by hand; the filter misses a review saved under another name and counts a non-review file whose name holds one of the three words; the baseline project tracks files in only 9 of its 42 spec folders (21 files under `.specs/`, by `git ls-files` and `git ls-tree` alike), so creation order comes from git history where a folder is tracked and from its oldest file time elsewhere, which copying a folder resets.
 - **Status:** PENDING
-- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line, on a consumer team's feedback
+- **Changelog ref:** 2026-11-30 — Lay out the spec folder and give a spec an optional ticket line
 
 ## 2026-11-29
 

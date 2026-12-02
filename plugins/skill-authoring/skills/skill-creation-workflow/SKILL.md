@@ -224,10 +224,20 @@ Triage what the run surfaces with **n=1 discipline**:
 - New execution modes, flipped cost defaults, added process → DEFER until the pattern recurs
   on a second run; record the deferral in the Phase 9 summary
 - Optionally persist the run as an eval case in `{skill}/evals/evals.json`
-  (format documented in `skill-creator`'s `references/skill-patterns.md`, under Eval Methodology)
+  (format documented in `skill-creator`'s `references/skill-patterns.md`, under Eval Methodology,
+  where a workflow skill gets one case per way in, with `files` and `assertions`)
 
 Skip only for trivial pure-reference skills with no executable steps — and say so explicitly
 in the Phase 9 summary.
+
+Optional, for a skill that takes several kinds of input and goes to a team: after the one run, run
+it on a few more real inputs, one for each kind the team will feed it most and one degraded (vague
+or partial). Price them from the first run's cost before you start, and stop each run once the
+output to judge exists. Judge each output by three questions: is its level of detail right for its
+reader, does it hold anything the reader does not need, can the reader find the key results? Fix the
+references from what the runs show, under the same triage; a friction seen on two inputs has
+recurred. One input tunes the skill to its own kind, and the team then meets the first awkward kind
+unprepared.
 
 ### Phase 9 — Present Results
 

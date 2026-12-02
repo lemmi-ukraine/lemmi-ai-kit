@@ -63,6 +63,18 @@ invocation = "user"
 summary = "Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts"
 
 [[skills]]
+name = "test-case-review"
+profile = "core"
+invocation = "user"
+summary = "Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts"
+
+[[skills]]
+name = "release-readiness"
+profile = "core"
+invocation = "user"
+summary = "Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides"
+
+[[skills]]
 name = "plan-critic"
 profile = "core"
 invocation = "internal"

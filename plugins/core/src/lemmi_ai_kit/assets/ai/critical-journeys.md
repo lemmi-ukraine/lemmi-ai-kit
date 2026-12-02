@@ -8,7 +8,10 @@
 >
 > **Who reads it:** `test-planner` reads it to decide what a change owes each step it touches, and
 > a review that judges coverage reads it the same way; `requirements-review` reads it to set a
-> severity floor for a finding on a listed step.
+> severity floor for a finding on a listed step; `test-case-review` reads it to check that a touched
+> step has the case it owes; `release-readiness` reads it to re-classify each step against a release
+> candidate's actual change and to check that a touched step has what it owes, with results on the
+> candidate.
 >
 > **How it changes:** whoever creates or updates a case for a listed step proposes the row change
 > (the step, the case, the new expected state) to the owner, and the owner applies it. A skill

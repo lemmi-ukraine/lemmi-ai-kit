@@ -1,0 +1,251 @@
+{
+  "format": 1,
+  "about": "Every closed vocabulary the release-readiness report uses. Keys are stable English identifiers; labels are for display and a project may change them. The list order is the display order, and the order in which a cell that lists every key (Results, Skips) writes them. Each unknown_reasons entry carries its action, each destinations, source_kinds and version_markers entry whether it takes a value, each source_uses entry whether it is a pull, and each id_prefixes entry its prefix. Each vocabulary is listed in exactly one table in references/, marked by an HTML comment naming it; a test compares that table's keys with this file. The first six partial_missing keys are test-case-review's, in its order, and version_markers holds requirements-review's keys; a test compares each with that skill's file.",
+  "vocabularies": {
+    "outcomes": [
+      {"key": "go", "label": "Go"},
+      {"key": "go-with-actions", "label": "Go, with actions after release"},
+      {"key": "no-go", "label": "No-go"},
+      {"key": "not-assessed", "label": "Not assessed"}
+    ],
+    "criterion_kinds": [
+      {"key": "criterion", "label": "Exit criterion"},
+      {"key": "trigger", "label": "Automatic no-go trigger"}
+    ],
+    "criterion_states": [
+      {"key": "met", "label": "Met"},
+      {"key": "not-met", "label": "Not met"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "trigger_states": [
+      {"key": "not-fired", "label": "Not fired"},
+      {"key": "fired", "label": "Fired"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "unknown_reasons": [
+      {"key": "pull-failed", "label": "The pull failed", "action": "pull again"},
+      {"key": "pull-short", "label": "The pull stopped short", "action": "pull again to the declared end, or ask for an export"},
+      {"key": "control-not-returned", "label": "The control did not return", "action": "fix the query, or name an item it must return"},
+      {"key": "beyond-retention", "label": "Beyond the source's retention", "action": "ask for an export that covers the window"},
+      {"key": "input-not-provided", "label": "Input not provided", "action": "ask for the input, as a file or a paste"},
+      {"key": "parameter-undefined", "label": "Parameter undefined", "action": "define the parameter in the profile, or in the standard for a role the standard owns"},
+      {"key": "not-on-candidate", "label": "Not on the candidate", "action": "run again on the candidate, or record the build the run used"},
+      {"key": "tier-not-run", "label": "The required tier has not run", "action": "run the tier on the candidate"}
+    ],
+    "waiver_rules": [
+      {"key": "not-waivable", "label": "Not waivable"},
+      {"key": "undefined", "label": "Waiver rule undefined"}
+    ],
+    "change_verdicts": [
+      {"key": "verified", "label": "Verified"},
+      {"key": "partial", "label": "Partly verified"},
+      {"key": "not-verified", "label": "Not verified"},
+      {"key": "unknown", "label": "Unknown"},
+      {"key": "reverted", "label": "In range, reverted"}
+    ],
+    "partial_missing": [
+      {"key": "layer", "label": "The observation layer"},
+      {"key": "branch", "label": "A branch or variant"},
+      {"key": "boundary", "label": "A boundary"},
+      {"key": "role", "label": "A role"},
+      {"key": "value", "label": "The exact value"},
+      {"key": "asserted-outcome", "label": "An asserted outcome (the case only explores)"},
+      {"key": "goal", "label": "The outcome the change exists for"},
+      {"key": "flaky", "label": "A pass without a failing attempt on the candidate"},
+      {"key": "build", "label": "A result on the candidate's build"}
+    ],
+    "link_states": [
+      {"key": "matched", "label": "Matched"},
+      {"key": "weak", "label": "Weak link"},
+      {"key": "change-without-item", "label": "Change without an item"},
+      {"key": "item-without-change", "label": "Item without a change"}
+    ],
+    "late_states": [
+      {"key": "before-cut-off", "label": "Before the cut-off"},
+      {"key": "after-cut-off", "label": "After the cut-off"},
+      {"key": "exception-confirmed", "label": "After the cut-off, exception confirmed"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "area_kinds": [
+      {"key": "service", "label": "Service or component"},
+      {"key": "store", "label": "Data store or schema"},
+      {"key": "contract", "label": "Interface or event contract"},
+      {"key": "flag", "label": "Feature flag"},
+      {"key": "configuration", "label": "Configuration"},
+      {"key": "step", "label": "Critical-journey step"},
+      {"key": "path", "label": "Path, where no area map exists"},
+      {"key": "other", "label": "Other"}
+    ],
+    "area_tiers": [
+      {"key": "touched", "label": "Touched"},
+      {"key": "reached", "label": "Reached"},
+      {"key": "suggested", "label": "Suggested"},
+      {"key": "not-found", "label": "Declared, not found"}
+    ],
+    "area_verdicts": [
+      {"key": "exercised", "label": "Exercised"},
+      {"key": "not-exercised", "label": "Not exercised"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "answers": [
+      {"key": "yes", "label": "Yes"},
+      {"key": "no", "label": "No"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "bindings": [
+      {"key": "attested", "label": "Attested"},
+      {"key": "recorded", "label": "Recorded"},
+      {"key": "source-only", "label": "Source only"},
+      {"key": "inferred", "label": "Inferred"},
+      {"key": "none", "label": "None"}
+    ],
+    "read_statuses": [
+      {"key": "full", "label": "Read in full"},
+      {"key": "partial", "label": "Partly read"},
+      {"key": "short", "label": "Pull stopped short"},
+      {"key": "beyond-retention", "label": "Window beyond retention"},
+      {"key": "could-not-read", "label": "Could not read"},
+      {"key": "not-opened", "label": "Not opened"}
+    ],
+    "result_statuses": [
+      {"key": "passed", "label": "Passed"},
+      {"key": "failed", "label": "Failed"},
+      {"key": "errored", "label": "Errored"},
+      {"key": "skipped", "label": "Skipped"},
+      {"key": "cancelled", "label": "Cancelled"},
+      {"key": "not-run", "label": "Not run"},
+      {"key": "unknown", "label": "Unknown"}
+    ],
+    "skip_reasons": [
+      {"key": "placeholder", "label": "Placeholder or reminder case"},
+      {"key": "environment", "label": "Environment or precondition missing"},
+      {"key": "known-defect", "label": "Expected failure citing a known defect"},
+      {"key": "quarantined", "label": "Quarantined or disabled on purpose"},
+      {"key": "out-of-scope", "label": "Declared out of scope at intake"},
+      {"key": "no-reason", "label": "No reason"}
+    ],
+    "attempt_views": [
+      {"key": "all", "label": "Every attempt visible"},
+      {"key": "final-only", "label": "Final statuses only"},
+      {"key": "totals-only", "label": "Totals only, no result per case"}
+    ],
+    "source_kinds": [
+      {"key": "file", "label": "File", "takes_value": true},
+      {"key": "page", "label": "Page", "takes_value": true},
+      {"key": "ticket", "label": "Ticket", "takes_value": true},
+      {"key": "query", "label": "Saved query", "takes_value": true},
+      {"key": "paste", "label": "Paste", "takes_value": true}
+    ],
+    "source_uses": [
+      {"key": "standard", "label": "The written release standard", "pull": false},
+      {"key": "profile", "label": "The project profile", "pull": false},
+      {"key": "summary", "label": "The internal release summary", "pull": false},
+      {"key": "items", "label": "The work items carrying the release", "pull": true},
+      {"key": "defects", "label": "A defect query", "pull": true},
+      {"key": "waivers", "label": "The waiver store", "pull": true},
+      {"key": "deployment", "label": "A deployment record", "pull": false},
+      {"key": "area-map", "label": "The area map", "pull": false},
+      {"key": "journeys", "label": "The critical-journeys register", "pull": false},
+      {"key": "history", "label": "An earlier release's report", "pull": false},
+      {"key": "other", "label": "Other", "pull": false}
+    ],
+    "version_markers": [
+      {"key": "rev", "label": "Revision id", "takes_value": true},
+      {"key": "updated", "label": "Last-updated time", "takes_value": true},
+      {"key": "hash", "label": "Content hash", "takes_value": true},
+      {"key": "none", "label": "No marker exposed", "takes_value": false}
+    ],
+    "control_results": [
+      {"key": "returned", "label": "Known item returned"},
+      {"key": "not-returned", "label": "Known item not returned"},
+      {"key": "not-run", "label": "Control not run"}
+    ],
+    "waiver_faults": [
+      {"key": "incomplete", "label": "A required cell is empty"},
+      {"key": "other-candidate", "label": "Written for another candidate"},
+      {"key": "expired", "label": "Expired"},
+      {"key": "not-waivable", "label": "The criterion is not waivable"},
+      {"key": "rule-undefined", "label": "The criterion's waiver rule is undefined"},
+      {"key": "wrong-approver", "label": "An approver role the rule requires is missing"},
+      {"key": "not-separate", "label": "Separation from the release owner not shown"},
+      {"key": "net-not-in-place", "label": "The safety net it relies on is not in place"}
+    ],
+    "safety_elements": [
+      {"key": "flag", "label": "Feature flag, off configuration tested on the candidate"},
+      {"key": "rollback", "label": "Rollback plan, rehearsed for high-risk changes"},
+      {"key": "monitoring", "label": "Monitoring that names the change's signal"},
+      {"key": "on-call", "label": "On-call role named"},
+      {"key": "post-deploy-check", "label": "Post-deploy check covering every deployment target"}
+    ],
+    "safety_states": [
+      {"key": "met", "label": "Met"},
+      {"key": "not-met", "label": "Not met"},
+      {"key": "unknown", "label": "Unknown"},
+      {"key": "not-applicable", "label": "Not applicable"}
+    ],
+    "signals": [
+      {"key": "skip-share", "label": "A high skip share with no failure"},
+      {"key": "short-tier", "label": "A tier much shorter than its recent runs"},
+      {"key": "result-burst", "label": "Manual results stamped seconds apart"},
+      {"key": "recurring-waiver", "label": "The same criterion waived in consecutive releases"},
+      {"key": "rolling-reason", "label": "A waiver reason that rests on an earlier release's result"}
+    ],
+    "signal_states": [
+      {"key": "raised", "label": "Raised"},
+      {"key": "clear", "label": "Clear"},
+      {"key": "not-evaluated", "label": "Not evaluated"}
+    ],
+    "buckets": [
+      {"key": "before-release", "label": "Before release"},
+      {"key": "after-release", "label": "After release"},
+      {"key": "later", "label": "Later"}
+    ],
+    "priorities": [
+      {"key": "blocker", "label": "Blocker"},
+      {"key": "major", "label": "Major"},
+      {"key": "minor", "label": "Minor"}
+    ],
+    "debt_types": [
+      {"key": "write", "label": "Write a case"},
+      {"key": "update", "label": "Update a case"},
+      {"key": "archive", "label": "Archive a case"},
+      {"key": "delete", "label": "Delete a case"},
+      {"key": "link", "label": "Link a case to its item"},
+      {"key": "move-level", "label": "Move a check to its level"},
+      {"key": "automate", "label": "Automate a case"}
+    ],
+    "destinations": [
+      {"key": "new-item", "label": "A new tracker item the person creates", "takes_value": false},
+      {"key": "ticket", "label": "A comment on an existing item", "takes_value": true},
+      {"key": "discussion", "label": "The person's agenda", "takes_value": false}
+    ],
+    "decisions": [
+      {"key": "approve", "label": "Approve"},
+      {"key": "decline", "label": "Decline"}
+    ],
+    "release_decisions": [
+      {"key": "go", "label": "Go"},
+      {"key": "go-with-actions", "label": "Go, with actions after release"},
+      {"key": "no-go", "label": "No-go"}
+    ],
+    "recheck_states": [
+      {"key": "unchanged", "label": "Unchanged"},
+      {"key": "changed", "label": "Changed"},
+      {"key": "read-failed", "label": "Read before; fresh read failed or could not be attempted"},
+      {"key": "not-rechecked", "label": "Not re-checked"}
+    ],
+    "recheck_choices": [
+      {"key": "continue", "label": "Continue"},
+      {"key": "assess-again", "label": "Assess again"}
+    ],
+    "id_prefixes": [
+      {"key": "criterion", "label": "Exit criterion or trigger", "prefix": "EC-"},
+      {"key": "change", "label": "Change in the candidate", "prefix": "CH-"},
+      {"key": "area", "label": "Area", "prefix": "AR-"},
+      {"key": "run", "label": "Test run", "prefix": "RUN-"},
+      {"key": "waiver", "label": "Waiver read", "prefix": "WV-"},
+      {"key": "follow-up", "label": "Follow-up entry", "prefix": "FU-"},
+      {"key": "source", "label": "Source register row", "prefix": "S-"}
+    ]
+  }
+}

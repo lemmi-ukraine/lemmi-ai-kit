@@ -71,12 +71,16 @@ PRE-PLANNING                PLANNING                    IMPLEMENTATION          
 /lemmi-ai-kit-core:requirements-review                      │                          │
 (task)                         │                            │                          │
    └─→ .specs/{name}/reviews/  │                            │                          │
+/lemmi-ai-kit-core:test-case-review                         │                          │
+(task)                         │                            │                          │
+   └─→ .specs/{name}/reviews/  │                            │                          │
                                │                            │                          │
                                ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
                                │   (review)                                               (task)
                                │
-                               └─→ .specs/{name}/
-                                   (state files)
+                               └─→ .specs/{name}/                                     /lemmi-ai-kit-core:release-readiness
+                                   (state files)                                      (task)
+                                                                                         └─→ .specs/{name}/reviews/
 
 SKILL CREATION                          PERIODIC (weekly/biweekly)
 ──────────────                          ──────────────────────────
@@ -121,6 +125,18 @@ Uses: requirements-review (task)
 - For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
 - It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
 - test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
+
+### Test-case review
+Uses: test-case-review (task)
+- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-core:test-case-review`.
+- A blind reader derives test conditions from the requirements before any case is opened; the review matches the cases to them in a coverage matrix, reads each case for whether it can fail when the behaviour is wrong, checks the suite, and stops so the person decides every finding; it writes the report and copy-ready text to `.specs/{name}/reviews/`, changes no case and posts nothing.
+- test-planner reads its open findings addressed to the requirement owner (undecided, or approved with no Answer) as known gaps.
+
+### Release readiness
+Uses: release-readiness (task)
+- For a release candidate about to be decided (a build, a version or a commit range going out), run `/lemmi-ai-kit-core:release-readiness`.
+- It re-reads the project's written release standard each run, takes the candidate's membership from two sources, compares the declared affected area with the actual change, and judges each change and area only from results that ran on the candidate's own build; a checker computes go, go-with-actions, no-go or not-assessed, and unknown is never met.
+- A named person decides every follow-up and the release; the skill writes the report and the copy-ready plan to `.specs/{name}/reviews/`, approves nothing and posts nothing.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
