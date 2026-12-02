@@ -192,6 +192,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-02
 
+### INFRA-MODIFIED: The kit CLI exits 2 when a command stops on an unexpected error
+- **What:** A kit subcommand that raises an exception the CLI does not handle now exits 2, could not measure, instead of Python's status 1, which the kit uses for findings: after anything the command printed before it stopped, stdout gets one more line, `error: could not measure: unexpected <type>, traceback on stderr`, and stderr gets the traceback. An exit or an interrupt passes through as before.
+- **Why:** A crash must not read as a verdict: a skill that branches on the exit code would record it as findings. No such crash is recorded; the four error types the CLI already named keep their exit 2.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`
+- **Affected workflows:** every skill that runs a kit subcommand and reads its exit code.
+
 ### INFRA-MODIFIED: `spec-check` says it could not measure when it read nothing
 - **What:** A `spec-check` run that finds nothing now exits 2, could not measure, when it read no service repository in the workspace or, with `--spec`, no row in the design's Services table; its first line names the empty input. A run with findings prints them and exits 1 as before, however little it read.
 - **Why:** The check exited 0, "0 blocker(s), 0 major(s)", over a workspace holding no repository and no team-map row, and over a spec whose tables and diagrams were all empty and which held no task and no brief (measured on planted copies of the test fixture), while `service-index` already refused an empty workspace. Cannot-measure is never a pass.
