@@ -10,8 +10,9 @@ description: >
   verification, a checklist, a checklist with a technique table, or full written cases).
   Use when the user says "test plan", "test cases", "QA step", "verification plan", or
   "what should we test". Not for running tests, for checking a code change yourself, for
-  reviewing the requirements themselves before design (requirements-review), or for reviewing
-  test cases someone already wrote (test-case-review).
+  reviewing the requirements themselves before design (requirements-review), for reviewing
+  test cases someone already wrote (test-case-review), or for deciding whether a release
+  candidate may go out (release-readiness).
 argument-hint: "[task-name or ticket]"
 when_to_use: >
   "write a test plan", "create test cases", "add a QA step", "verification plan",
