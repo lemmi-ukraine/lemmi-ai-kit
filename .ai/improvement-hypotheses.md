@@ -17,6 +17,14 @@
 
 ## 2026-12-02
 
+### [SKILL-MODIFIED] New workflow skills ship one eval for each way a run can start
+- **Category:** Quality
+- **Hypothesis:** By adding the one-eval-per-way-in pattern to skill-patterns.md and pointing Phase 8 of skill-creation-workflow at it, we expect each of the next three workflow skills built or substantially improved through that workflow to ship an evals.json with a behavioural case for each way a run can start, each with its fixtures and at least one must-not assertion, because the author meets the pattern at the step where a run is persisted as an eval.
+- **Signal:** The evals.json of the next three workflow skills that go through skill-creation-workflow after 2026-12-02, read at a validator pass. Confirm when all three have a case for each way in (a fresh run, a resume from a decided state file, a diagnostic run where the skill has one) with `files` and at least one assertion that something must not happen; refute when two or more lack a resume case or a must-not assertion.
+- **Risk:** The pattern is optional prose that an author meets only by opening the reference; a session that skips Phase 8's optional eval step never reads it, the elected-action mechanism every REFUTED verdict here shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts
+
 ### [SKILL-MODIFIED] Authors act on most of what pr-review-concise posts, and the human adds few defects it missed
 - **Category:** Quality
 - **Hypothesis:** By reading the change before judging it (the register, the change's scope, a pass of its own for test code) and posting only what passes the gate, we expect authors to act on at least two thirds of the findings `pr-review-concise` posts, and the human reviewer to add at most one comment per review that states a defect the review missed, because each posted finding now rests on a written rule or a checked reading rather than taste.
