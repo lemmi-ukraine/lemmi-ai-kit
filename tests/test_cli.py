@@ -227,6 +227,50 @@ def test_audit_skills_without_the_fallback_would_scan_nothing(
     assert exit_code == 0, "a vacuous scan exits 0 -- which is exactly the defect"
 
 
+def test_an_unexpected_exception_exits_2_never_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A crash is could not measure (exit 2), never findings (exit 1). The control: the same
+    command exits 0 before the plant."""
+    assert main(["list"]) == 0
+    capsys.readouterr()
+
+    def crash() -> int:
+        raise RuntimeError("planted crash")
+
+    # Replaces code, to prove the guard bites: no input makes a kit command crash on purpose.
+    monkeypatch.setattr(cli, "_cmd_list", crash)
+    assert main(["list"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "error: could not measure: unexpected RuntimeError, traceback on stderr"
+    ]
+    assert "RuntimeError: planted crash" in captured.err
+
+
+def test_an_exit_or_an_interrupt_still_passes_through_main(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only an Exception is could not measure: a SystemExit keeps its own code and an
+    interrupt still interrupts, as they did before the crash handler."""
+
+    def exits() -> int:
+        raise SystemExit(3)
+
+    def interrupted() -> int:
+        raise KeyboardInterrupt
+
+    # Replaces code, to prove the guard bites only on an Exception: no input makes a kit
+    # command exit or be interrupted on purpose.
+    monkeypatch.setattr(cli, "_cmd_list", exits)
+    with pytest.raises(SystemExit) as raised:
+        main(["list"])
+    assert raised.value.code == 3
+    monkeypatch.setattr(cli, "_cmd_list", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        main(["list"])
+
+
 @pytest.mark.parametrize("host", ["codex", "claude", None])
 def test_audit_registration_uses_native_manifests_or_project_index(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], host: str | None
