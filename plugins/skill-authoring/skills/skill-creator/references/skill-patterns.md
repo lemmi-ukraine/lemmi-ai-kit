@@ -30,6 +30,46 @@ Example structure:
 {Confirm the action succeeded}
 ```
 
+The notes below go by what each step does, whatever a skill calls its steps.
+
+In Step 1, Gather Context:
+- **Ask for every missing input in one message at intake**, when no question depends on another's
+  answer and nothing runs in the background. What is missing depends on the skill; a review, for
+  example, may lack its scope, sources the agent has no access to, agreements nobody wrote down, who
+  answers the questions it raises, how long it may take, an environment with test data, and what it
+  leaves out. Skip what the request or an upstream artifact already holds, and name the artifacts
+  reused. One question at a time turns intake into ping-pong, and work started before the answers are
+  in builds on a partial picture. A blocking question in the middle of the work stays one per turn
+  (Orchestration pack: `orchestrate` skill, `references/operator-questions.md`), because it comes
+  while work is under way and its answer can change what is asked next.
+- **After discovery, list the sources found and ask what is missing**: pages out of reach, unlinked
+  items, other repositories. Record the answers as sources. Discovery finds only what is linked, so a
+  list nobody checked reads as complete.
+- **Cap what is read.** Read related items whole only up to a small number and let the person choose
+  among the rest; of the links found inside linked items, read only the titles. Unbounded reading
+  costs tokens and buries the findings in noise.
+
+In Step 2, Validate Inputs:
+- **Declare each input required or optional, and say what its absence does.** A missing required
+  input stops the run: with no access to the requirements there is no review. A missing optional
+  input lets the run go on, and the output names the gap: an item that could not be fetched is marked
+  not reviewed, a step whose sibling skill is not installed is skipped with a note. Send an access
+  failure to the person (to connect, sign in or open the page) rather than working around it, and
+  never weaken transport security to get through. A half-done analysis presented as complete
+  misleads; a named gap does not.
+- **Let the quality of what was read set the shape of the output.** Use a concrete input as given.
+  Turn a vague one into a draft with TODO markers where the values belong, plus a question list. When
+  the part the output is built from is missing (a ticket with no acceptance criteria), produce only
+  the questions and a list of what is needed. A draft built on a guess reads as finished unless the
+  guess is marked.
+
+In Step 3, Execute Core Action:
+- **Cap what the person reads, not what is derived.** Order generated items (scenarios, conditions,
+  nits) by consequence and group minor points of one kind into one item decided once; never group a
+  blocker or a major, and never drop or merge derived conditions to fit a number: a merged condition
+  reports a partly covered check as covered. A long list of near-duplicates hides the few items that
+  matter.
+
 ## Pattern 2: Iterative Refinement
 
 **Use when:** Output quality improves with iteration.
@@ -58,6 +98,8 @@ Key techniques:
 - Detailed rules/patterns in `references/` files
 - Claude reads references only when working on relevant code
 - No task steps — just knowledge and examples
+- A reference that condenses a living external standard names the source and its version or date,
+  so its age shows; a skill that gates on it re-reads the source on each run (Pattern 10 below)
 
 ## Pattern 5: Pipeline Stage
 
@@ -169,9 +211,22 @@ into benchmark deltas (pass-rate gain vs token/time cost). An official `skill-cr
 
 **This pack's position:** this pipeline is self-contained — do NOT install the official plugin
 or add `skills-ref` as a dependency. Use only the evals.json FILE FORMAT (plain JSON, zero
-tooling) to persist trigger tests (skill-creator Phase 5). If the official plugin is ever
-installed, add a disambiguation note to our skill-creator description (plugin skills are
+tooling) to persist trigger tests (skill-creator Phase 5) and behavioural cases (below). If the
+official plugin is ever installed, add a disambiguation note to our skill-creator description (plugin skills are
 namespaced `skill-creator:...`, but description-level routing can still confuse).
+
+**A workflow skill gets one eval per way in.** A trigger case (skill-creator Phase 5) needs only
+`id`, `prompt` and `expected_output`, and never reaches the resume, gate or diagnostic paths, where
+workflow skills regress. Add one behavioural case for each way a run can start (from nothing, from a
+state file whose decisions are filled in, as a diagnostic only), not one per state a resume can meet.
+List its fixture files under `files` (paths such as `evals/files/<name>`) and put at least one thing
+that must not happen in `assertions`, one sentence each: nothing is posted before an explicit yes,
+nothing is collected again on a resume, an exit 2 is never presented as ready. A "must not" inside
+`expected_output` is not an assertion: grading reads only `assertions`. Where the outputs cannot show
+the thing, grade from the run's transcript of tool calls or from the target's state: an output folder
+looks the same whether or not a comment was posted. This goes past agentskills.io, which grades
+"against the actual outputs"; the grader of the skill-creator it links reads "an execution
+transcript and outputs".
 
 ## Pattern 6: Parameterized Skill (Claude Code)
 
@@ -214,6 +269,139 @@ agent: Explore
 
 Summarize what this PR changes and why.
 ```
+
+## Pattern 8: Skill That Depends on an Integration
+
+**Use when:** the skill cannot run without an external system: a connector, a command-line tool that
+calls a service, a credential. A skill that only prefers an integration, and falls back to a file or
+a paste without it, needs none of this: declaring that input optional (Pattern 1) is enough.
+
+Key techniques:
+- **Ship a diagnostic script with a setup reference.** The diagnostic covers everything the skill
+  needs before it can run: the host lists the integration under the name the skill uses, its program
+  is found, its address and credential are set, and each service answers an authenticated who-am-I
+  call. What a later step needs (a sibling skill, an upload tool) it reports as information and does
+  not block on.
+- **Give each line a status and each failure its fix.** Every line carries one status (OK, INFO,
+  ERROR or NOT MEASURED), and an ERROR names, by number, the setup step that fixes it. The exit
+  follows the contract under Bundled Scripts below: 0 when the skill can run, 1 when something needs
+  setting up, 2 when it could not check (network, VPN, TLS). Any NOT MEASURED line makes it 2, so an
+  offline run, which skips the authenticated calls, never reads as ready.
+- **Make the diagnostic testable.** An offline mode and a config-path option let a test plant a broken
+  config and see the ERROR line. A config it cannot read is reported as such, never treated as empty.
+- **Run it when the integration fails:** when its tool is missing or the skill's first real call to
+  it fails, and when the person asks for it by an argument of its own. Stop until every required
+  service answers. Running it on every invocation would add its calls to runs that work without it.
+- **Key a troubleshooting table to the diagnostic's literal messages.** The setup reference has one
+  row for each literal message, from the diagnostic and from the host, with its cause and the setup
+  step that fixes it; the cases where the two disagree get rows too. A test can then prove that every
+  message the diagnostic prints has a row; the host's rows are kept by hand.
+- **Say which observation wins when the diagnostic disagrees with the real path.** The diagnostic
+  takes its own way to each service (the certificate store of its own Python, its own network path),
+  so it can fail while the integration works, or pass while the integration fails to start. Report a
+  failure on that way as NOT MEASURED, name what wins (the host's live status for the integration),
+  and say how to check the real path directly. Otherwise a user reconfigures a working setup.
+- **Show one command line, for the person's platform.** When the person must run a command, take the
+  line for their OS and shell, as the environment reports them, from the setup reference; fill in the
+  known values and show only that line. Never fill a secret into it.
+- Credentials: see Bundled Scripts below; the diagnostic reads them and prints them nowhere. A script
+  shipped in this kit imports no network module (the kit's test
+  `test_no_shipped_script_imports_a_network_module`), so in a kit skill the agent makes the who-am-I
+  call with the integration's own tool and the script checks only local facts; the skill reports
+  ready only when the script exits 0 and each required call succeeded, and reports a call the agent
+  could not make as NOT MEASURED. The test matches import names against a fixed list, so a script
+  that started a network client as a subprocess, called `asyncio.open_connection` or imported a
+  module by name at run time would pass it and still reach the network: that is no way around the
+  rule, and it needs the same recorded decision as an import.
+
+## Pattern 9: Outward Actions
+
+**Use when:** the skill writes outside the repository: it posts comments, files tickets or pushes
+records into a shared tool.
+
+Key techniques:
+- **Write nothing before an explicit yes.** Show the person each item and where it goes; an item
+  changed after the yes needs a new one.
+- **Journal each write as it happens.** Right after each successful call, append a line with the
+  target, the item ids and the time; after a failure, append its reason. A rerun skips the writes
+  recorded as done and retries the ones recorded as failed. A stop between a call and its line leaves
+  at most one write unrecorded, so before repeating the first write with no line, look for it at the
+  target by its identity or a marker it carries. The journal also gives the closing summary its list
+  of what landed where. Without a journal, a rerun after a crash posts everything again.
+- **Write one item first and check it where it landed.** A bulk push can restructure a shared system,
+  and a comment can render differently from its draft, so repeat for the batch only after the first
+  write looks right in place. Where the target takes the whole batch in one atomic call, keep it
+  whole and read it back once it lands.
+- **Update a record through its identity.** Look up the existing record's id first, and keep its
+  identity key when the record goes out to a file, is edited and comes back in. An import without the
+  key creates a duplicate.
+
+## Pattern 10: Snapshot of a Living Standard
+
+**Use when:** the skill's pass conditions come from a written standard that people own and change (a
+team's quality standard, an external specification), and the skill ships a shortened copy of it.
+
+Key techniques:
+- **Take the pass conditions from the standard itself.** An agent left to judge invents criteria
+  nobody approved.
+- **Pin the copy to its source:** its location and its version or date, at the top of the copy.
+- **Re-read the live source on each run, and let it win.** On a divergence, apply the source and tell
+  the person the copy is stale, so it gets refreshed. A copy nobody checks enforces a policy that has
+  since changed. When the source ships in the same repository as the copy, a test that compares the
+  two at build time does this job, and a run need not re-read it.
+- **When the source cannot be reached,** go on with the copy and label the verdict as made against
+  the copy of that date, never silently.
+
+## Bundled Scripts and Agent Definitions
+
+- **A script that checks something exits 0 when clean, 1 on a finding and 2 when it could not
+  measure, and 2 takes precedence over 1.** The skill presents 2 as not measured, never as a pass: a
+  check that could not see its subject has not passed (Pattern 8 applies this to a diagnostic). Its
+  tests plant an input for each exit, 1 and 2 included.
+- **Import only from the standard library, and name the oldest Python the script supports** in its
+  docstring and once in SKILL.md, beside the first line that runs it: the oldest you ran its tests
+  under, since a scan of the features it uses gives only a lower bound. A script that needs a package
+  fails on the first machine without it, and a stated floor lets the person check before the run.
+- **Run a script by its path.** Measured 2026-12-02 (Python 3.11.15 and 3.12.13, uv 0.10.12, Windows)
+  with a `json.py` planted in the current folder: a script run by its path had its own folder on the
+  import path, not the current folder, and the planted module was not imported. Under `python -c`
+  and `python -m` the current folder was on the path and the planted module was imported, and so it
+  was when `PYTHONPATH` named the folder.
+- **Isolated mode (`-I`) closes the rest of Python's import path, at a cost.** It ignores
+  `PYTHONPATH`, the other `PYTHON*` variables and the user site: the planted module stayed out of
+  every `-I` run (scripts under plain `python` and under `uv run --no-project`, and `-c`). Its costs:
+  the script's own folder leaves the path, so a sibling import fails with `ModuleNotFoundError` until
+  the script adds the folder first (`sys.path.insert(0, str(Path(__file__).resolve().parent))`);
+  `PYTHONDONTWRITEBYTECODE` is ignored, so `-B`, or the script setting
+  `sys.dont_write_bytecode = True` before its sibling import, keeps bytecode out (with neither, a run
+  wrote the sibling's `.pyc` into `__pycache__` beside the script); and `-m` no longer finds a module in the
+  current folder (exit 1). This kit's printed script form leaves `-I` out for the sibling-import
+  cost, and a kit script keeps to that form. Outside the kit, add it to a skill whose scripts inherit
+  an environment you do not trust, with the folder insert and `-B`.
+- **`-I` does not reach a launcher such as uv, which reads the working folder first.** Measured
+  2026-12-02 (uv 0.10.12, Windows), from a folder: `uv run --no-project` ran a `.venv` there or in a
+  parent folder when no environment was active, followed a `.python-version` there or in a parent
+  naming an interpreter in the folder even with one active, and applied settings from a `uv.toml` or
+  a `[tool.uv]` table there or in a parent. `--no-config` stopped the pin and the settings, not the
+  `.venv`; `--python <full path>` ran that interpreter. Outside the kit, from a folder you do not
+  trust or one inside it, name the interpreter by its full path and add `--no-config` under uv, which
+  also drops the person's own user-level uv settings, such as an index or a mirror. A kit script keeps
+  the printed script form (the bullet above), which the kit's printed-commands test holds to.
+- **Design the script so a secret never passes through its arguments or its output.** It reads the
+  secret from where the person entered it, a credential store or a prompt that does not echo (the
+  credential rule in the AGENTS.md template), or from the integration's own stored login, and prints
+  no line that carries it, the diagnostic's included. A secret it finds in the data it reads is
+  reported by where it is, never quoted. A variable set on the typed command line does not get
+  around the rule: the shell's history keeps that line, variable and all.
+- **Give an agent definition the shortest tool list its job needs** (verified 2026-12-02 against
+  code.claude.com/docs/en/sub-agents — re-fetch before editing). In an agent definition that goes
+  with a skill (`.claude/agents/` for a project skill, `~/.claude/agents/` for a personal one; the
+  plugin's `agents/` folder for a plugin skill, where `hooks` and `permissionMode` are ignored, so
+  only `tools` and `disallowedTools` limit what it can call), `tools` is an allowlist, but a listed
+  shell can still change files, and the `memory` field adds Read, Write and Edit even when `tools`
+  leaves them out (`disallowedTools` removes them). A read-only role is enforced only when the agent
+  ends up with no write tool, no shell and no `Agent` tool (by default a sub-agent can start its own,
+  up to three layers deep); otherwise it is an instruction, and the definition says so.
 
 ## Anti-Patterns to Avoid
 

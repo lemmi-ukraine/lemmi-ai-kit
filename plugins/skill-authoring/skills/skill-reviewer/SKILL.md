@@ -251,6 +251,12 @@ Check against existing project skills:
    others LINK to it (never re-define), then diff every field name + controlled-vocabulary value across
    producer↔consumer for mismatches (e.g. bare vs composite enum forms, off-contract status values).
    Reviewing each skill in isolation misses these — run an explicit cross-skill consistency pass.
+   Then check that the contract names its owner (the role that approves any change to it) and, where
+   the owning skill can be absent because it ships in another plugin or pack, that each consumer
+   names the file instead of linking it (a link into another plugin breaks once they are installed
+   apart) and says what it does without the file (for example, it leaves out the step that needs it
+   and says so). A contract with no owner drifts into divergent copies, and a consumer with no
+   missing-file case fails midway.
 7. **Phase-number cross-references** — when a workflow skill gains or loses a phase, grep every other
    skill for references to the old phase numbers (`grep -r "Phase 7" .claude/skills/`); renumbering
    silently staleens any skill that cites a specific phase.
