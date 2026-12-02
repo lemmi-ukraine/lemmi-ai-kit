@@ -445,6 +445,10 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     the workspace that is a link is not read: it is named on the scan line);
   - a folder directly inside the workspace that the run may not look into, a repository or not.
 
+  A run that finds nothing also exits 2 when it read nothing: no service repository in the workspace or, with
+  `--spec`, no row in the design's Services table. Its first line names the empty input. A run with findings prints
+  them and exits 1, however little it read.
+
   For a design with none of the three sections the first line is
   `no verdict: not a multi-service spec`, also exit 2. The scan-surface line still follows either
   line and counts no finding, so go by the exit code: exit 2 is never a pass.

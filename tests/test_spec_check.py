@@ -816,6 +816,15 @@ PLANTED_KINDS: dict[str, frozenset[str]] = {
     "multi-service-specs#TC-328": frozenset({"repo-unmapped"}),
     "multi-service-specs#TC-507": frozenset({"unknown-contract"}),
     "multi-service-specs#TC-610": frozenset({"task-repo-not-node"}),
+    "multi-service-specs#TC-633": frozenset(
+        {
+            "brief-service-unknown",
+            "graph-table-mismatch",
+            "contract-not-drawn",
+            "task-repo-not-node",
+        }
+    ),
+    "multi-service-specs#TC-634": frozenset({"row-without-folder"}),
 }
 
 
@@ -1271,6 +1280,168 @@ def test_a_tasks_md_that_cannot_be_opened_is_could_not_measure_on_every_system(
     lines = assert_unmeasured(run, TASKS)
     assert any(line.startswith(f"{TASKS}: could not measure") for line in lines), lines
     assert run.scan.startswith(SCAN_PREFIX)  # still printed on every run
+
+
+# --- spec-check: a run that read nothing is could not measure, never clean --------------------
+
+
+def _header_only(path: Path, header: str) -> None:
+    """Keep the header row and separator of the one table of `path` whose header row starts
+    with `header`, and drop its data rows. It asserts there was exactly one such table and
+    that it held a row, so a plant that changed nothing fails here, not as a clean run."""
+    lines = _lines(path)
+    heads = [at for at, line in enumerate(lines) if line.startswith(header)]
+    assert len(heads) == 1, f"{header!r} starts {len(heads)} lines of {path.name}"
+    body = heads[0] + 2  # past the header row and its separator
+    separator = lines[body - 1] if body - 1 < len(lines) else ""
+    assert separator.startswith("|") and "-" in separator, (
+        f"no separator under {header!r}"
+    )
+    assert set(separator) <= set("|-: "), f"no separator under {header!r}"
+    end = body
+    while end < len(lines) and lines[end].startswith("|"):
+        end += 1
+    assert end > body, f"the table at {header!r} in {path.name} holds no row"
+    _write_lines(path, [*lines[:body], *lines[end:]])
+
+
+def _type_line_only(path: Path) -> None:
+    """Keep only the first line of each `mermaid` block of `path`, its diagram type, and
+    drop the rest of the block. It asserts it found a block, that no block was empty, and
+    that it dropped a line, so a plant that changed nothing fails here."""
+    lines = _lines(path)
+    kept: list[str] = []
+    blocks = 0
+    at = 0
+    while at < len(lines):
+        kept.append(lines[at])
+        opens = lines[at].startswith("```mermaid")
+        at += 1
+        if opens:
+            blocks += 1
+            assert not lines[at].startswith("```"), (
+                f"an empty mermaid block in {path.name}"
+            )
+            kept.append(lines[at])  # the diagram's type line
+            at += 1
+            while not lines[at].startswith("```"):  # drop the rest, up to the fence
+                at += 1
+    assert blocks, f"{path.name} holds no mermaid block"
+    assert len(kept) < len(lines), (
+        f"{path.name}: each mermaid block holds only its type line"
+    )
+    _write_lines(path, kept)
+
+
+def _without_task_blocks(path: Path) -> None:
+    """Drop each `### Task` block of `path`, up to the next level-2 or level-3 heading. It
+    asserts it dropped at least one."""
+    kept: list[str] = []
+    dropped = 0
+    inside = False
+    for line in _lines(path):
+        if line.startswith("### Task"):
+            dropped += 1
+            inside = True
+        elif line.startswith(("## ", "### ")):
+            inside = False
+        if not inside:
+            kept.append(line)
+    assert dropped, f"{path.name} holds no task block"
+    _write_lines(path, kept)
+
+
+def test_a_workspace_run_that_read_no_repository_and_found_nothing_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-631
+
+    The control is the clean workspace run (multi-service-specs#TC-327). The plant leaves the
+    team map no row and the workspace no repository, so the run reads nothing and finds
+    nothing: it said clean, and now says it could not measure, naming the empty input.
+    """
+    ws = copy_three_service(tmp_path)
+    control = run_spec_check(capsys, "--workspace", str(ws))
+    assert control.code == 0, control.out
+    for child in CHILDREN:
+        _remove_tree(ws / child)
+    _header_only(ws / "AGENTS.md", "| Service |")
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert_unmeasured(run, "holds no service repository")
+    assert run.scan == (
+        "--- spec-check: 0 blocker(s), 0 major(s); read 0 services, 0 contracts, "
+        "0 flow messages, 0 tasks, 0 briefs, 0 workspace repositories ---"
+    )
+    assert WORKSPACE_ONLY not in run.lines
+
+
+def test_a_spec_run_that_read_no_service_and_found_nothing_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-632
+
+    The plant empties the spec: every table keeps its header, every diagram its type line,
+    and no task block and no brief is left, while the workspace keeps its four repositories.
+    """
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    spec = spec_of(ws)
+    _header_only(spec / "design.md", "| Service |")
+    _header_only(spec / "design.md", "| Id |")
+    _type_line_only(spec / "design.md")
+    _without_task_blocks(spec / "tasks.md")
+    _header_only(spec / "tasks.md", "| Stream |")
+    _header_only(spec / "tasks.md", "| Step |")
+    shutil.rmtree(spec / "briefs")
+    run = run_b0(capsys, ws)
+    assert_unmeasured(run, DESIGN, "lists no service")
+    assert run.scan.endswith(
+        "read 0 services, 0 contracts, 0 flow messages, 0 tasks, 0 briefs, "
+        "4 workspace repositories ---"
+    )
+    assert not any(line.startswith("non-service participants") for line in run.lines)
+
+
+def test_an_empty_services_table_with_findings_keeps_them_and_exit_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-633
+
+    A run that read no service but found something prints what it found and exits 1: the
+    could-not-measure rule asks only for a run with no finding.
+    """
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    _header_only(spec_of(ws) / "design.md", "| Service |")
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert not any("could not measure" in line for line in run.lines), run.out
+    assert_kinds("multi-service-specs#TC-633", run.findings)
+    assert "read 0 services, " in run.scan
+
+
+def test_team_map_rows_with_no_repository_keep_their_findings_and_exit_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-634
+
+    The same plant as the workspace case above, with the team map's rows kept: each row now
+    names a folder that holds no repository, so the run found something and exits 1.
+    """
+    ws = copy_three_service(tmp_path)
+    control = run_spec_check(capsys, "--workspace", str(ws))
+    assert control.code == 0, control.out
+    for child in CHILDREN:
+        _remove_tree(ws / child)
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert run.code == 1, run.out
+    assert sorted((p.severity, p.kind, p.subject) for p in run.findings) == [
+        ("MAJOR", "row-without-folder", name)
+        for name in ("billing", "orders", "payments", "shipping")
+    ]
+    assert_kinds("multi-service-specs#TC-634", run.findings)
+    assert run.scan.endswith(", 0 workspace repositories ---")
+    assert run.lines[-1] == WORKSPACE_ONLY
 
 
 SINGLE_REPOSITORY_DESIGN = [

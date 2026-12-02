@@ -192,6 +192,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-02
 
+### INFRA-MODIFIED: `spec-check` says it could not measure when it read nothing
+- **What:** A `spec-check` run that finds nothing now exits 2, could not measure, when it read no service repository in the workspace or, with `--spec`, no row in the design's Services table; its first line names the empty input. A run with findings prints them and exits 1 as before, however little it read.
+- **Why:** The check exited 0, "0 blocker(s), 0 major(s)", over a workspace holding no repository and no team-map row, and over a spec whose tables and diagrams were all empty and which held no task and no brief (measured on planted copies of the test fixture), while `service-index` already refused an empty workspace. Cannot-measure is never a pass.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_check.py`, `tests/test_spec_check.py`, `plugins/core/skills/spec-driven-dev/references/multi-service.md`, `docs/upstream-sync.toml`
+- **Affected workflows:** multi-service specs: plan-critic's Step 2.8 and orchestrate's multi-service streams record an exit 2 as unresolved.
+
 ### INFRA-MODIFIED: The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
 - **What:**
   - Under the opt-in `lint handoffs --resolve-anchors`, each anchor that git resolves to a commit is now classed by

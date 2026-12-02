@@ -11,7 +11,10 @@ table, diagram or flow document declares is invisible to this check.
 
 The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict. Cannot-measure
 is never a pass: an input the readers cannot read stops the run with exit 2 and names it, and
-no finding is printed beside it. The run opens only paths that stay inside the workspace (the
+no finding is printed beside it. A run that found nothing because it
+read nothing (no service repository in the workspace or, with a spec, no row in its Services
+table) ends the same way, naming the empty input; a run with findings prints them and exits 1,
+however little it read. The run opens only paths that stay inside the workspace (the
 guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
 writes nothing, and prints only ids, names, paths and line numbers; a printed value holding a
 control character prints as `<path:line>: unprintable value`, and a could-not-measure line that
@@ -317,6 +320,11 @@ def check(
         return Report(workspace_folder, given, (), surface, None, unmeasured)
     except _NoVerdict:
         return Report(workspace_folder, given, (), surface, no_verdict=True)
+    # After every check has run: a run that found nothing because it read nothing could
+    # not measure, and says which input was empty. A run with findings keeps them and exit 1.
+    empty = None if findings else _read_nothing(context)
+    if empty is not None:
+        return Report(workspace_folder, given, (), surface, None, empty)
     spec_read = context.spec
     participants = (
         None if spec_read is None else _non_service_participants(context, spec_read)
@@ -346,6 +354,22 @@ def _findings(context: Context) -> tuple[Finding, ...]:
             key=lambda f: (shown(f.path, root), f.line, f.kind, f.subject),
         )
     )
+
+
+def _read_nothing(context: Context) -> str | None:
+    """The could-not-measure line of a run that read no service repository in the workspace,
+    or, in a run that names a spec, no row of the design's Services table; None when it read
+    both. `check` asks only when no check found anything, so no finding is ever hidden."""
+    if not context.scan.repositories:
+        return (
+            "could not measure: the workspace holds no service repository: no folder "
+            "directly inside it holds .git, apart from the specs repository"
+        )
+    spec = context.spec
+    if spec is not None and not spec.services:
+        what = "the Services table lists no service"
+        return CouldNotMeasure(spec.design_path, None, what).render(context.workspace)
+    return None
 
 
 def _check_arguments(
@@ -1379,9 +1403,9 @@ def _scan_line(report: Report) -> str:
 
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line, else one line
-    per finding; then the scan surface, on every run, and the line below it: that the
-    workspace scan ran alone when no spec was given and the scan ran, else the flows'
-    non-service participants."""
+    per finding; then the scan surface, on every run; then, only when the run could measure
+    and reached a verdict, the line below it: that the workspace scan ran alone when no spec
+    was given, else the flows' non-service participants."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
@@ -1390,7 +1414,8 @@ def render(report: Report) -> list[str]:
     lines += [_finding_line(finding, report.workspace) for finding in report.findings]
     lines.append(_scan_line(report))
     if not report.spec_given:
-        # A run that stopped before its scan finished did not scan the workspace.
+        # A run that could not measure says nothing below the scan line: it stopped before its
+        # scan finished, or its scan read nothing.
         if report.unmeasured is None:
             lines.append(WORKSPACE_ONLY)
     elif report.participants is not None:
