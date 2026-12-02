@@ -107,6 +107,13 @@ Each finding carries:
 - **Depth by lane, not uniform** (`pr-review-concise` step 4): a migration, a security hook, and a
   docs change in one branch do not get equal attention. State the depth allocated per lane, or a
   migration silently receives board-row scrutiny.
+- **Rule:** the id of the `.ai/review-rules.md` rule that backs the finding, or `none`.
+- **Decision**, the human's, filled offline (the skill writes the line empty): `act` (route it, fix
+  it or ask it) or `decline: <reason>`, and **Note:** the reviewer's own words, which override or
+  extend the finding's wording. A declined finding keeps its row and its reason, so a later run can
+  calibrate against it; its Disposition becomes `accepted: <reason>` for a risk taken without a fix or
+  `retracted: <why>` for a finding that is not a defect (§ 5), recorded as operator input (§ 7).
+  Findings the human adds take the ids `H1`, `H2`, … so they never collide with the `F` ids.
 
 State the trade-off even when the fix looks obvious. The source run's top finding had one worth naming:
 skipping finalization on eviction risks stranding a session at `IN_PROGRESS`, which is the better

@@ -62,14 +62,23 @@ placeholders; do not improvise leaner prompts — the guardrails in them are the
 ### 0. Scope + review profile (you, inline)
 
 - Resolve the diff: working tree vs `HEAD`, branch vs `base=<ref>`, or `gh pr diff`.
-  If the diff is empty, say so and stop.
-- Build a **review profile** — the domain-specific bar for this repo. Mine
-  `CLAUDE.md`, `AGENTS.md`, `.ai/learnings.md`, and nearby docs for invariants.
-  Keep a candidate rule only if ALL hold (DoorDash's profile filter):
+  If the diff is empty, say so and stop. Note its base revision for the deep
+  reviewers' brief: `HEAD` for the working tree, `git rev-parse <ref>` for a branch,
+  `gh pr view <n> --json baseRefOid` for a PR (the base branch's tip, as
+  `pr-review-concise` pins it).
+- Build a **review profile** — the domain-specific bar for this repo. **Start from
+  the team's review-rules register** (`.ai/review-rules.md`) when it exists: read it
+  whole, and each rule block that is not retired enters the profile as written, with
+  its id and severity (the commented-out block showing the shape is not a rule). Its
+  owner already accepted those rules, so they skip the filter below. Then mine
+  `CLAUDE.md`, `AGENTS.md`, `.ai/learnings.md`, and nearby docs for invariants the
+  register does not cover. Keep a mined candidate only if ALL hold (DoorDash's profile filter):
   - CI / typecheck / linters would NOT already catch violations of it;
   - it is NOT generic knowledge any strong model already applies;
   - you can point at concrete file-and-line evidence of it in this codebase.
-- Cap the profile at ~10 rules. Zero rules is fine; the pipeline still runs.
+- Cap the mined part at ~10 rules. Zero rules is fine; the pipeline still runs. A
+  finding a register rule backs cites its id, and the register's severity words map
+  to this pipeline's as [the severity table](../pr-review-concise/references/reading-the-change.md#severity-words) shows.
 
 ### 1. Lead scout (cheap model, read-only)
 
@@ -100,7 +109,10 @@ passes that value. Uncertain → refuted. Only findings that survive are reporta
 - If nothing survived: say exactly that, plus what was checked. Do not pad.
 - Close the loop: when the user accepts or rejects findings, append what the
   pipeline got right/wrong to `.ai/learnings.md` — rejected findings are future
-  profile filters, missed bugs (found later) are future scout hints.
+  profile filters, missed bugs (found later) are future scout hints. A miss that a
+  human raised and that states a reusable team agreement is drafted for the owner of
+  `.ai/review-rules.md` as a rule block, with a bad and a good example from that
+  review and its provenance; the owner accepts it and writes it, never this skill.
 
 ## Adjudication — when two reviewers disagree, or a re-review must prove fixes landed
 
@@ -134,4 +146,9 @@ Five rules, each paid for in a gated review round:
   adapter, a producer/consumer pair) while sibling implementations were not.
 - **Silent behavior changes** — same signature, different semantics: error handling
   that swallows more cases, cache misses handled differently, changed defaults.
+- **Test code in a mixed change** — test files draw fewer review comments, not fewer
+  defects (Spadini et al., ICSE 2018, not DoorDash): a new test that passes with the
+  behaviour broken, or one that waits on a fixed delay or on another test. The full
+  areas are in
+  [reviewing-test-code](../pr-review-concise/references/reviewing-test-code.md).
 - Whatever the review profile says has caused incidents here before.
