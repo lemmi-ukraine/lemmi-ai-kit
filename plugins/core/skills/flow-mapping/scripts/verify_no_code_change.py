@@ -3,6 +3,8 @@
 Run from the consumer root with a revision and root-relative file paths. Comments
 and actual docstrings are omitted; missing files, parse failures and token changes
 return nonzero. This does not establish runtime equivalence of docstring metadata.
+The comparison reads Python only: a file whose suffix is not `.py` is printed
+`NOT CHECKED <file>: not Python` and the run exits 2, because no comparison of it ran.
 """
 
 from __future__ import annotations
@@ -12,10 +14,12 @@ import io
 import subprocess
 import sys
 import tokenize
-from pathlib import Path
+from pathlib import Path, PurePath
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
+
+PYTHON_SUFFIX = ".py"
 
 
 def code_tokens(src: str) -> list[tuple[str, str]]:
@@ -65,8 +69,13 @@ def main(argv: list[str]) -> int:
         print("usage: verify_no_code_change.py <ref> <file>...", file=sys.stderr)
         return 2
     ref, files = argv[0], argv[1:]
-    bad = ok = missing = 0
+    bad = ok = missing = unchecked = 0
     for f in files:
+        if PurePath(f).suffix.casefold() != PYTHON_SUFFIX:
+            # Neither unchanged nor changed: nothing here compares another language's code.
+            print(f"NOT CHECKED {f}: not Python")
+            unchecked += 1
+            continue
         r = subprocess.run(
             ["git", "show", f"{ref}:{f}"],
             capture_output=True,
@@ -96,7 +105,12 @@ def main(argv: list[str]) -> int:
         else:
             print(f"    length differs: {ref}={len(a)} worktree={len(b)}")
 
-    print(f"\nidentical={ok}  changed={bad}  missing={missing}")
+    summary = f"\nidentical={ok}  changed={bad}  missing={missing}"
+    if unchecked:
+        summary += f"  not_checked={unchecked}"
+    print(summary)
+    if unchecked:
+        return 2
     return 1 if bad or missing else 0
 
 

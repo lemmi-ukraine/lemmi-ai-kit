@@ -246,8 +246,7 @@ write a **continuation** handoff immediately; its `## Status` (`parallel-session
 **Resolve is a session type because a plan that omits it silently assumes reviews find nothing.**
 The 2026-08-15 worked plan ran three Review sessions plus a re-measurement and a Clean Up, and **no
 row owned fixing what the reviews found** — while `orchestrate` §3 names `pr-comment-resolver`
-non-optional. Budget it explicitly; findings with no owning session are findings that die in a
-report.
+non-optional. Budget it explicitly; findings with no owning session are findings that die in a report.
 
 **Review before Clean Up, never after.** Clean Up settles the board and retires specs; running it
 before findings are resolved retires the specs that document what still needs fixing.
@@ -287,6 +286,7 @@ stacks needed. That single fact forbade the two stacks from running concurrently
 schedule was reordered to run the second stack *during the spec phase*, when the file was free. The
 payoff was a full serial stack saved and the conflict made **impossible rather than managed**. Look
 for this before writing any number.
+A changed cross-repository contract is a chokepoint too: name it in the derivation, put its contract-first stream first, and count the streams of the spec's graph under the cap ([multi-service streams](../orchestrate/references/multi-service-streams.md)).
 
 **3. The usage window.** Preflight the usage guard before any wave of ≥3 sessions; a reading older
 than a few minutes is stale during a fan-out. Past the warn threshold, do not start the wave:

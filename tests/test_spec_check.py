@@ -1,0 +1,4857 @@
+"""The readers every multi-service check shares, and the helpers the other new test files import.
+
+`spec-check`, `brief-check` and `service-index` all start from one parse of each input:
+`mermaid.py` reads the Mermaid subset the checks accept, `workspace.py` finds the one team map, and
+`spec_tables.py` reads the fixed-heading tables. Their cases live here, beside two helpers
+the other new test files import rather than copy:
+
+- `copy_three_service` is B0, the copy of `tests/fixtures/three-service/` every automated
+  case starts from: the fixture stores its spec under `specs-src/`, because this checkout
+  ignores every folder named `.specs/`, so the copier moves it into place and asserts it
+  arrived before any case plants anything.
+- `non_standard_imports` holds a module to the standard library (multi-service-specs#NFR-07):
+  every imported top-level name outside `sys.stdlib_module_names` and an allowed set, with
+  the count of imports read, so a module that reads none cannot pass as clean.
+
+`spec-check`'s own cases follow the readers': the clean copy first, which is every plant's
+negative control, then the could-not-measure inputs, the plants, the workspace scan, and last
+the kind census, which holds `spec_check.KINDS` to the kinds the planted cases assert.
+"""
+
+from __future__ import annotations
+
+import ast
+import difflib
+import errno
+import hashlib
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+import pytest
+
+from lemmi_ai_kit import mermaid, scaffold, spec_check, spec_tables, workspace
+from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import load_manifest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+THREE_SERVICE = REPO_ROOT / "tests" / "fixtures" / "three-service"
+SLUG = "order-events-v2"
+# The child repositories B0 initialises: three the change touches, and payments, which it does not.
+CHILDREN = ("orders", "billing", "shipping", "payments")
+# The four briefs of multi-service-specs#FF-7.
+BRIEFS = ("S1-contract-first.md", "S2-orders.md", "S3-billing.md", "S4-shipping.md")
+TEAM_MAP_BEGIN = (
+    "<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every "
+    "value the team wrote) -->"
+)
+TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
+
+
+# --- helpers the other new test files import -------------------------------------------------
+
+
+def git_init(folder: Path) -> None:
+    """`git init` in `folder`; fail loudly if git cannot."""
+    done = subprocess.run(
+        ["git", "init", "-q", str(folder)], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, f"git init {folder.name}: {done.stderr}"
+
+
+def copy_three_service(tmp_path: Path) -> Path:
+    """B0: the three-service fixture copied to `tmp_path/ws`, ready for one case's plant.
+
+    The spec moves from `specs-src/<slug>/` to `<ws>/.specs/<slug>/`, and `git init` runs in
+    the workspace and in orders, billing, shipping and payments. Before any plant it asserts
+    that `design.md`, `tasks.md` and the four briefs exist, so a move that silently lost
+    the spec fails here instead of turning every later case into a run over nothing.
+    """
+    ws = tmp_path / "ws"
+    shutil.copytree(THREE_SERVICE, ws)
+    spec = ws / ".specs" / SLUG
+    spec.parent.mkdir()
+    shutil.move(ws / "specs-src" / SLUG, spec)
+    if not any((ws / "specs-src").iterdir()):
+        (ws / "specs-src").rmdir()
+    git_init(ws)
+    for child in CHILDREN:
+        git_init(ws / child)
+    expected = ["design.md", "tasks.md", *(f"briefs/{name}" for name in BRIEFS)]
+    missing = [name for name in expected if not (spec / name).is_file()]
+    assert not missing, f"B0 lost {missing} from {spec}"
+    return ws
+
+
+def spec_of(ws: Path) -> Path:
+    """`<spec>` of a B0 copy in the parent layout."""
+    return ws / ".specs" / SLUG
+
+
+def _remove_tree(path: Path) -> None:
+    """`shutil.rmtree` that also removes git's read-only files on Windows."""
+
+    def make_writable(
+        function: Callable[[str], object], target: str, _info: object
+    ) -> None:
+        os.chmod(target, stat.S_IWRITE)
+        function(target)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=make_writable)
+    else:
+        shutil.rmtree(path, onerror=make_writable)
+
+
+def to_specs_layout(ws: Path) -> Path:
+    """F7c: turn a B0 copy into the specs layout and return the spec folder.
+
+    `<ws>` stops being a repository and loses its `AGENTS.md`; a new child repository
+    `specs/` holds both blocks, with the Spec location line naming it, and the spec moves to
+    `specs/.specs/<slug>/`.
+    """
+    _remove_tree(ws / ".git")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    text = (ws / "AGENTS.md").read_text(encoding="utf-8")
+    parent_line = "Spec location: the workspace folder, `.specs/`"
+    assert parent_line in text, "the fixture's Spec location line moved"
+    specs_line = "Spec location: the specs repository `specs`, `specs/.specs/`"
+    (specs / "AGENTS.md").write_text(
+        text.replace(parent_line, specs_line), encoding="utf-8", newline="\n"
+    )
+    (ws / "AGENTS.md").unlink()
+    (specs / ".specs").mkdir()
+    shutil.move(ws / ".specs" / SLUG, specs / ".specs" / SLUG)
+    (ws / ".specs").rmdir()
+    return specs / ".specs" / SLUG
+
+
+@dataclass(frozen=True)
+class ImportedName:
+    """One import statement's module, by its top-level name, and the line it is on."""
+
+    name: str
+    line: int
+
+
+def imported_names(source: str) -> tuple[ImportedName, ...]:
+    """Every module `source` imports, anywhere in it, by top-level name and in line order.
+
+    `import a.b` and `from a.b import c` both give `a`. A relative import gives its dots and
+    its module (`from . import x` gives `.`), which no standard-library name matches, so a
+    caller allows one only by naming it. A dynamic `importlib.import_module` is not seen.
+    """
+    found: list[ImportedName] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.extend(
+                ImportedName(alias.name.split(".")[0], node.lineno)
+                for alias in node.names
+            )
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            name = "." * node.level + module if node.level else module.split(".")[0]
+            found.append(ImportedName(name, node.lineno))
+    return tuple(sorted(found, key=lambda imported: (imported.line, imported.name)))
+
+
+def non_standard_imports(
+    source: str, allowed: Iterable[str] = ("lemmi_ai_kit",)
+) -> tuple[tuple[ImportedName, ...], int]:
+    """The imports of `source` outside the standard library and `allowed`, and how many it has.
+
+    The check behind multi-service-specs#NFR-07: a kit module imports the standard library and
+    `lemmi_ai_kit` only. The count is the caller's guard, because a source whose imports were
+    never read has no outsiders either.
+    """
+    names = imported_names(source)
+    permitted = set(sys.stdlib_module_names) | set(allowed)
+    return tuple(imported for imported in names if imported.name not in permitted), len(
+        names
+    )
+
+
+# --- mermaid.py: the subset it reads ----------------------------------------------------------
+
+# A plant document holds one block: its fence opens on line 3, so the block's first line is 4.
+PLANT = Path("plant.md")
+FIRST_BLOCK_LINE = 4
+
+
+def _block(lines: list[str]) -> spec_tables.Fence:
+    """The one Mermaid fence of a plant document holding `lines`."""
+    text = "\n".join(["# Plant", "", "```mermaid", *lines, "```", ""])
+    fences = spec_tables.fences(spec_tables.parse_document(PLANT, text))
+    assert len(fences) == 1 and fences[0].info == "mermaid"
+    return fences[0]
+
+
+# The solid C1 edge of the subset's first form, which every whitespace form must also give.
+EDGE_C1 = ("orders", "billing", True, "C1")
+
+
+def _edges(chart: mermaid.Flowchart) -> list[tuple[str, str, bool, str]]:
+    return [
+        (edge.source, edge.target, edge.solid, edge.contract_id) for edge in chart.edges
+    ]
+
+
+NODE_ORDERS = ("orders", "orders")
+NODE_BILLING = ("billing", "billing")
+
+
+@pytest.mark.parametrize(
+    ("lines", "nodes", "edges"),
+    [
+        (["flowchart LR"], [], []),
+        (["graph TD"], [], []),
+        (["flowchart LR", "orders"], [NODE_ORDERS], []),
+        (["flowchart LR", "o[orders]"], [("o", "orders")], []),
+        (
+            ["flowchart LR", "orders -->|C1 v2| billing"],
+            [NODE_ORDERS, NODE_BILLING],
+            [EDGE_C1],
+        ),
+        (
+            ["flowchart LR", "billing -.->|C2 v1| shipping"],
+            [NODE_BILLING, ("shipping", "shipping")],
+            [("billing", "shipping", False, "C2")],
+        ),
+        (["flowchart LR", "subgraph wave1", "orders", "end"], [NODE_ORDERS], []),
+        (["flowchart LR", "classDef hot fill:#f96"], [], []),
+        (["flowchart LR", "class orders hot"], [], []),
+        (["flowchart LR", "style orders fill:#f96"], [], []),
+        (["flowchart LR", "linkStyle 0 stroke:#f00"], [], []),
+        (["flowchart LR", "%% note"], [], []),
+    ],
+    ids=[
+        "flowchart-LR",
+        "graph-TD",
+        "node",
+        "node-text",
+        "solid-edge",
+        "dotted-edge",
+        "subgraph-end",
+        "classDef",
+        "class",
+        "style",
+        "linkStyle",
+        "comment",
+    ],
+)
+def test_the_flowchart_reader_accepts_each_form_of_the_subset(
+    lines: list[str],
+    nodes: list[tuple[str, str]],
+    edges: list[tuple[str, str, bool, str]],
+) -> None:
+    """multi-service-specs#TC-145"""
+    chart = mermaid.read_flowchart(_block(lines))
+    assert (chart.line, chart.direction) == (FIRST_BLOCK_LINE, lines[0].split()[1])
+    assert [(node.id, node.name) for node in chart.nodes] == nodes
+    assert _edges(chart) == edges
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "orders --> billing & shipping",
+        "orders -->|C1| billing -->|C2| shipping",
+        "orders ==> billing",
+        "orders --- billing",
+        "orders -- C1 v2 --> billing",
+        "orders --> billing",
+        'click orders "https://example.invalid"',
+        "orders@{ shape: rect }",
+    ],
+)
+def test_the_flowchart_reader_names_the_line_of_a_form_outside_the_subset(
+    form: str,
+) -> None:
+    """multi-service-specs#TC-146"""
+    with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+        mermaid.read_flowchart(_block(["flowchart LR", "orders", form]))
+    planted = FIRST_BLOCK_LINE + 2
+    assert (caught.value.path, caught.value.line) == (PLANT, planted)
+    assert caught.value.render(Path.cwd()).startswith(
+        f"plant.md:{planted}: could not measure"
+    )
+
+
+ARROWS = ("->>", "-->>", "->", "-->", "-x", "--x", "-)", "--)")
+MESSAGE_FORMS = [
+    f"orders{arrow}{activation}billing: C1 v2 OrderPlaced"
+    for arrow in ARROWS
+    for activation in ("", "+", "-")
+]
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "participant orders",
+        "participant B as billing",
+        "actor customer",
+        "actor C as customer",
+        *MESSAGE_FORMS,
+        "Note over orders,billing: x",
+        "activate orders",
+        "deactivate orders",
+        "autonumber",
+        "loop",
+        "alt",
+        "else",
+        "opt",
+        "par",
+        "and",
+        "critical",
+        "option",
+        "break",
+        "rect rgb(0,0,0)",
+        "end",
+        "%% note",
+    ],
+)
+def test_the_sequence_reader_accepts_each_form_of_the_subset(form: str) -> None:
+    """multi-service-specs#TC-147"""
+    diagram = mermaid.read_sequence(_block(["sequenceDiagram", form]))
+    assert diagram.line == FIRST_BLOCK_LINE
+    if form in MESSAGE_FORMS:
+        (message,) = diagram.messages
+        assert (message.source, message.target, message.contract_id) == (
+            "orders",
+            "billing",
+            "C1",
+        )
+        assert message.line == FIRST_BLOCK_LINE + 1
+    elif form.startswith(("participant ", "actor ")):
+        (participant,) = diagram.participants
+        expected = {
+            "participant orders": ("orders", None, False),
+            "participant B as billing": ("B", "billing", False),
+            "actor customer": ("customer", None, True),
+            "actor C as customer": ("C", "customer", True),
+        }[form]
+        assert (participant.id, participant.alias, participant.actor) == expected
+    else:
+        assert diagram.messages == ()
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "box Aqua Orders",
+        "create participant ledger",
+        "destroy ledger",
+        "link orders: Docs @ https://example.invalid",
+    ],
+)
+def test_the_sequence_reader_names_the_line_of_a_form_outside_the_subset(
+    form: str,
+) -> None:
+    """multi-service-specs#TC-148"""
+    with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+        mermaid.read_sequence(_block(["sequenceDiagram", "participant orders", form]))
+    planted = FIRST_BLOCK_LINE + 2
+    assert (caught.value.path, caught.value.line) == (PLANT, planted)
+    assert caught.value.render(Path.cwd()).startswith(
+        f"plant.md:{planted}: could not measure"
+    )
+
+
+@pytest.mark.parametrize(
+    "form", ["orders-->|C1 v2|billing", "orders   -->|C1 v2|   billing"]
+)
+def test_whitespace_around_an_arrow_and_its_label_is_ignored(form: str) -> None:
+    """multi-service-specs#TC-149"""
+    chart = mermaid.read_flowchart(_block(["flowchart LR", form]))
+    assert _edges(chart) == [EDGE_C1]
+
+
+# --- mermaid.py: the examples of the page that teaches the subset -----------------------------
+
+MULTI_SERVICE_REFERENCE = (
+    REPO_ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "spec-driven-dev"
+    / "references"
+    / "multi-service.md"
+)
+MERMAID_OPEN_RE = re.compile(r"\s*(?:`{3,}|~{3,})\s*mermaid(?:\s.*)?")
+# Design 4.3's two block kinds, each with one form it rejects: the plant that shows a read fails.
+REJECTED_FORM = {
+    "flowchart": "orders --> billing & shipping",
+    "sequenceDiagram": "box Aqua Orders",
+}
+
+
+def mermaid_examples(path: Path, text: str) -> dict[str, list[tuple[int, int]]]:
+    """The first and last line of every `mermaid` fence of `text`, by block kind, each one read.
+
+    A fence that opens with `sequenceDiagram` goes to the sequence reader and every other one
+    to the flowchart reader, which refuses any header but `flowchart` or `graph`. So no fence
+    is skipped for its kind, and a line outside the subset raises `CouldNotMeasure`
+    naming it, as it does when `spec-check` reads a design. The fences read are held to the
+    lines that open a `mermaid` fence, so an example another block swallowed cannot pass
+    unread.
+    """
+    document = spec_tables.parse_document(path, text)
+    examples: dict[str, list[tuple[int, int]]] = {kind: [] for kind in REJECTED_FORM}
+    for fence in spec_tables.fences(document):
+        if fence.info != "mermaid":
+            continue
+        content = (line.text.strip() for line in fence.body)
+        header = next((own for own in content if own and not own.startswith("%%")), "")
+        if header == mermaid.SEQUENCE_HEADER:
+            kind = "sequenceDiagram"
+            mermaid.read_sequence(fence)
+        else:
+            kind = "flowchart"
+            mermaid.read_flowchart(fence)
+        assert fence.close_line is not None, "the readers refuse a block never closed"
+        examples[kind].append((fence.open_line, fence.close_line))
+    read = sorted(first for spans in examples.values() for first, _ in spans)
+    opened = [
+        line.number for line in document.lines if MERMAID_OPEN_RE.fullmatch(line.text)
+    ]
+    assert read == opened, f"{path.name}: fences read at {read}, opened at {opened}"
+    return examples
+
+
+def test_the_multi_service_reference_shows_each_block_kind_in_accepted_forms() -> None:
+    """multi-service-specs#TC-150"""
+    text = MULTI_SERVICE_REFERENCE.read_text(encoding="utf-8")
+    examples = mermaid_examples(MULTI_SERVICE_REFERENCE, text)
+    counts = {kind: len(spans) for kind, spans in examples.items()}
+    print(
+        f"\n{MULTI_SERVICE_REFERENCE.name}: mermaid fences read with no error: {counts}"
+    )
+    assert min(counts.values()) >= 1, f"a block kind with no example: {counts}"
+
+    # The controls, on copies of the same text. A rejected form planted as a block's last line
+    # is named at that line, and without the blocks of one kind that kind counts zero.
+    lines = spec_tables.split_lines(text)
+    for kind, form in REJECTED_FORM.items():
+        _, last = examples[kind][0]
+        planted = [*lines[: last - 1], form, *lines[last - 1 :]]
+        with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+            mermaid_examples(PLANT, "\n".join(planted))
+        assert (caught.value.path, caught.value.line) == (PLANT, last)
+        dropped = {
+            number for first, end in examples[kind] for number in range(first, end + 1)
+        }
+        kept = [
+            line for number, line in enumerate(lines, start=1) if number not in dropped
+        ]
+        without = mermaid_examples(PLANT, "\n".join(kept))
+        assert {k: len(spans) for k, spans in without.items()} == {**counts, kind: 0}
+
+
+# --- workspace.py: the team-map finder --------------------------------------------------------
+
+
+def _lines(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def _write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def _searched(ws: Path) -> tuple[Path, ...]:
+    """Every AGENTS.md the finder searches in a B0 copy, in search order
+    (multi-service-specs#CL-35)."""
+    return (ws / "AGENTS.md", *(ws / child / "AGENTS.md" for child in sorted(CHILDREN)))
+
+
+def _assert_in_order(text: str, parts: list[str]) -> None:
+    """Each of `parts` appears in `text`, each after the one before it."""
+    position = 0
+    for part in parts:
+        found = text.find(part, position)
+        assert found >= 0, f"{part!r} missing after position {position} in {text!r}"
+        position = found + len(part)
+
+
+NO_TEAM_MAP_IN = "no team-map block in "
+
+
+def _assert_searched_list(line: str, ws: Path) -> None:
+    """What follows `no team-map block in ` on `line` is every searched AGENTS.md, workspace
+    first, joined by `, ` and nothing else. The line's own location prefix is `AGENTS.md:`,
+    so a looser search for each path in order would pass with the workspace's own file lost
+    from the list."""
+    _, phrase, listed = line.partition(NO_TEAM_MAP_IN)
+    assert phrase, f"{NO_TEAM_MAP_IN!r} is not in {line!r}"
+    expected = ", ".join(path.relative_to(ws).as_posix() for path in _searched(ws))
+    assert listed == expected, line
+
+
+def test_the_finder_returns_the_workspace_block_in_the_parent_layout(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#TC-301"""
+    ws = copy_three_service(tmp_path)
+    block = workspace.find_team_map(ws)
+    assert block.path == ws / "AGENTS.md"
+    lines = _lines(ws / "AGENTS.md")
+    assert lines[block.begin_line - 1] == TEAM_MAP_BEGIN
+    assert lines[block.end_line - 1] == TEAM_MAP_END
+    assert [line.number for line in block.body] == list(
+        range(block.begin_line + 1, block.end_line)
+    )
+    rows = spec_tables.read_team_map(block.path, block.body)
+    assert [row.service for row in rows] == list(CHILDREN)
+    assert all(lines[row.line - 1] == row.text for row in rows)
+
+
+def test_the_finder_returns_the_specs_repository_block_in_the_specs_layout(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#TC-302"""
+    ws = copy_three_service(tmp_path)
+    to_specs_layout(ws)
+    assert not (ws / "AGENTS.md").exists() and not (ws / ".git").exists()
+    block = workspace.find_team_map(ws)
+    assert block.path == ws / "specs" / "AGENTS.md"
+    assert block.tracked_location == ws / "specs"
+    assert _lines(block.path)[block.begin_line - 1] == TEAM_MAP_BEGIN
+
+
+def test_no_team_map_is_could_not_measure_naming_every_path_searched(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#TC-303"""
+    ws = copy_three_service(tmp_path)
+    lines = _lines(ws / "AGENTS.md")
+    begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
+    # Guard: a found block with nothing between its markers is a result, not "none".
+    _write_lines(ws / "AGENTS.md", lines[: begin + 1] + lines[end:])
+    empty = workspace.find_team_map(ws)
+    assert (empty.path, empty.body) == (ws / "AGENTS.md", ())
+    _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+    with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+        workspace.find_team_map(ws)
+    assert caught.value.paths == _searched(ws)
+    rendered = caught.value.render(ws)
+    assert "team-map" in rendered
+    _assert_searched_list(rendered, ws)
+
+
+@pytest.mark.parametrize("where", ["specs-repository", "same-file"])
+def test_two_team_maps_are_could_not_measure_naming_both(
+    tmp_path: Path, where: str
+) -> None:
+    """multi-service-specs#TC-304"""
+    ws = copy_three_service(tmp_path)
+    lines = _lines(ws / "AGENTS.md")
+    block = lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
+    first = f"AGENTS.md:{lines.index(TEAM_MAP_BEGIN) + 1}"
+    if where == "specs-repository":
+        (ws / "specs").mkdir()
+        git_init(ws / "specs")
+        _write_lines(ws / "specs" / "AGENTS.md", ["# Specs", "", *block])
+        expected = (ws / "AGENTS.md", ws / "specs" / "AGENTS.md")
+        second = "specs/AGENTS.md:3"
+    else:
+        _write_lines(ws / "AGENTS.md", [*lines, "", *block])
+        expected = (ws / "AGENTS.md",)
+        second = f"AGENTS.md:{len(lines) + 2}"
+    with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+        workspace.find_team_map(ws)
+    assert caught.value.paths == expected
+    _assert_in_order(caught.value.render(ws), [first, second])
+
+
+@pytest.mark.parametrize("plant", ["end-deleted", "second-begin"])
+def test_a_broken_marker_is_could_not_measure_naming_the_file(
+    tmp_path: Path, plant: str
+) -> None:
+    """multi-service-specs#TC-305"""
+    ws = copy_three_service(tmp_path)
+    clean = _lines(ws / "AGENTS.md")
+    planted = list(clean)
+    if plant == "end-deleted":
+        planted.remove(TEAM_MAP_END)
+        line = clean.index(TEAM_MAP_BEGIN) + 1
+    else:
+        planted.insert(clean.index(TEAM_MAP_END), TEAM_MAP_BEGIN)
+        line = clean.index(TEAM_MAP_END) + 1
+    # Guard: the plant differs from the clean parent-layout copy by exactly one marker line.
+    changed = [
+        line for line in difflib.ndiff(clean, planted) if line[:2] in ("- ", "+ ")
+    ]
+    assert changed in (["- " + TEAM_MAP_END], ["+ " + TEAM_MAP_BEGIN])
+    _write_lines(ws / "AGENTS.md", planted)
+    with pytest.raises(spec_tables.CouldNotMeasure) as caught:
+        workspace.find_team_map(ws)
+    assert (caught.value.path, caught.value.line, caught.value.paths) == (
+        ws / "AGENTS.md",
+        line,
+        (ws / "AGENTS.md",),
+    )
+    assert caught.value.render(ws).startswith(f"AGENTS.md:{line}: could not measure")
+
+
+# --- scaffold: the CLAUDE.md the kit seeds imports the AGENTS.md beside it --------------------
+
+
+def test_the_seeded_claude_md_imports_the_agents_md_beside_it(tmp_path: Path) -> None:
+    """multi-service-specs#TC-306"""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    git_init(ws)
+    scaffold.scaffold(ws, load_manifest())
+    assert "@AGENTS.md" in _lines(ws / "CLAUDE.md")
+    assert (ws / "AGENTS.md").is_file()
+
+
+# --- spec-check: running it and reading what it prints ----------------------------------------
+
+FINDING_RE = re.compile(
+    r"(?P<file>[^\s:]+):(?P<line>[0-9]+): (?P<severity>BLOCKER|MAJOR) "
+    r"(?P<kind>[a-z]+(?:-[a-z]+)*): (?P<subject>.*)"
+)
+# Any line carrying a severity token is a finding line, well formed or not.
+SEVERITY_TOKEN_RE = re.compile(r": (?:BLOCKER|MAJOR) ")
+SCAN_PREFIX = "--- spec-check: "
+SPEC = f".specs/{SLUG}"  # the spec folder as spec-check prints it, root-relative
+DESIGN = f"{SPEC}/design.md"
+TASKS = f"{SPEC}/tasks.md"
+# multi-service-specs#TC-175's scan surface: S counts the Services rows and F every message line
+# of both diagrams (multi-service-specs#CL-06).
+CLEAN_SCAN = (
+    "--- spec-check: 0 blocker(s), 0 major(s); read 3 services, 2 contracts, "
+    "8 flow messages, 5 tasks, 4 briefs, 4 workspace repositories ---"
+)
+PARTICIPANTS = "non-service participants: customer"
+WORKSPACE_ONLY = "spec: not given, workspace scan only"
+TASKS_ABSENT = "tasks.md: absent, task, stream and merge-order checks not run"
+NO_VERDICT = "no verdict: not a multi-service spec"
+NO_GRAPH = "could not measure: no service dependency graph"
+# The rows of multi-service-specs#FF-2, byte for byte, and of multi-service-specs#F7b.
+TEAM_ROWS = {
+    "billing": "| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 "
+    "| orders-events@v1 |",
+    "payments": "| payments | team-payments | Python | payments/AGENTS.md "
+    "| `uv run pytest` | payments-api@v1 | - |",
+    "shipping": "| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` "
+    "| - | orders-events@v1, billing-api@v1 |",
+}
+LEDGER_ROW = "| ledger | - | - | ledger/AGENTS.md | - | - | - |"
+C2_ROW = (
+    "| C2 | HTTP API | billing | shipping | v1 | v1 | yes | - | provider test at "
+    "billing/tests/contracts/c2/; written by shipping; run by billing |"
+)
+ORDER_PLACED = "orders/docs/flows/order-placed.md"
+INVOICE_ON_ORDER = "billing/docs/flows/invoice-on-order.md"
+HOP_C1 = "`contract: C1 v2 -> billing`"
+
+# The kinds each planted case asserts, by case. Every planted test reads its own row through
+# `assert_kinds`, so a row cannot name a kind its test does not see printed; the kind census
+# (multi-service-specs#TC-605) holds the union of the rows to `spec_check.KINDS`, so a kind
+# declared without a plant turns the suite red. A kind added to the module adds its plants'
+# rows here.
+PLANTED_KINDS: dict[str, frozenset[str]] = {
+    "multi-service-specs#TC-119": frozenset({"edge-style"}),
+    "multi-service-specs#TC-120": frozenset({"edge-style"}),
+    "multi-service-specs#TC-121": frozenset({"contract-not-drawn"}),
+    "multi-service-specs#TC-122": frozenset({"edge-not-contract"}),
+    "multi-service-specs#TC-123": frozenset(
+        {"edge-not-contract", "contract-not-drawn"}
+    ),
+    "multi-service-specs#TC-124": frozenset(
+        {"edge-not-contract", "contract-not-drawn"}
+    ),
+    "multi-service-specs#TC-125": frozenset({"wave-order"}),
+    "multi-service-specs#TC-132": frozenset({"no-migration-steps"}),
+    "multi-service-specs#TC-133": frozenset({"no-migration-steps"}),
+    "multi-service-specs#TC-135": frozenset({"no-contract-test"}),
+    "multi-service-specs#TC-140 control": frozenset({"message-without-contract"}),
+    "multi-service-specs#TC-141 control": frozenset({"message-without-contract"}),
+    "multi-service-specs#TC-142": frozenset({"message-without-contract"}),
+    "multi-service-specs#TC-158": frozenset({"contract-first-order"}),
+    "multi-service-specs#C-112 produces": frozenset({"contract-first-order"}),
+    "multi-service-specs#TC-161": frozenset({"merge-before-producer"}),
+    "multi-service-specs#TC-163": frozenset({"merge-before-producer"}),
+    "multi-service-specs#TC-166": frozenset({"shared-write-path"}),
+    "multi-service-specs#TC-169": frozenset({"contract-cycle"}),
+    "multi-service-specs#TC-172": frozenset({"contract-cycle"}),
+    "multi-service-specs#TC-179": frozenset({"task-repo-not-node"}),
+    "multi-service-specs#TC-180": frozenset({"node-without-task"}),
+    "multi-service-specs#TC-181a": frozenset(
+        {"node-unmapped", "repo-unmapped", "brief-service-unknown"}
+    ),
+    "multi-service-specs#TC-181b": frozenset({"node-unmapped"}),
+    "multi-service-specs#TC-182": frozenset({"brief-service-unknown"}),
+    "multi-service-specs#TC-183a": frozenset({"node-not-party", "node-without-task"}),
+    "multi-service-specs#TC-183b": frozenset({"node-not-party"}),
+    "multi-service-specs#C-118 party of an unchanged contract": frozenset(
+        {"node-not-party"}
+    ),
+    "multi-service-specs#TC-184": frozenset({"contract-not-drawn"}),
+    "multi-service-specs#TC-185": frozenset({"edge-not-contract"}),
+    "multi-service-specs#C-104 starts at a consumer": frozenset({"edge-not-contract"}),
+    "multi-service-specs#C-104 ends at a non-consumer": frozenset(
+        {"edge-not-contract"}
+    ),
+    "multi-service-specs#TC-186": frozenset({"contract-not-in-flows"}),
+    "multi-service-specs#D-6": frozenset({"contract-not-in-flows"}),
+    "multi-service-specs#D-8": frozenset({"contract-not-drawn"}),
+    "multi-service-specs#D-8 producer": frozenset(
+        {"contract-not-drawn", "edge-not-contract"}
+    ),
+    "multi-service-specs#TC-187": frozenset({"message-without-contract"}),
+    "multi-service-specs#TC-188": frozenset({"no-migration-steps"}),
+    "multi-service-specs#TC-189": frozenset({"no-contract-test"}),
+    "multi-service-specs#TC-190": frozenset({"shared-write-path"}),
+    "multi-service-specs#TC-191": frozenset({"shared-contract-change"}),
+    "multi-service-specs#TC-192": frozenset({"merge-before-producer"}),
+    "multi-service-specs#TC-193": frozenset({"graph-table-mismatch"}),
+    "multi-service-specs#TC-194": frozenset(
+        {"graph-table-mismatch", "node-not-party", "node-without-task"}
+    ),
+    "multi-service-specs#TC-129": frozenset({"duplicate-id"}),
+    "multi-service-specs#TC-130": frozenset({"duplicate-id"}),
+    "multi-service-specs#TC-131": frozenset({"duplicate-id"}),
+    "multi-service-specs#TC-210": frozenset({"task-repo-not-node"}),
+    "multi-service-specs#TC-211": frozenset({"message-without-contract"}),
+    "multi-service-specs#TC-212": frozenset({"path-outside-workspace"}),
+    "multi-service-specs#TC-212 control": frozenset({"brief-service-unknown"}),
+    "multi-service-specs#TC-320": frozenset({"repo-unmapped"}),
+    "multi-service-specs#TC-321a": frozenset({"row-without-folder"}),
+    "multi-service-specs#TC-321b": frozenset({"repo-unmapped", "row-without-folder"}),
+    "multi-service-specs#TC-322": frozenset({"repo-unmapped"}),
+    "multi-service-specs#TC-323": frozenset({"repo-unmapped"}),
+    "multi-service-specs#TC-324a": frozenset({"repo-unmapped"}),
+    "multi-service-specs#TC-324b": frozenset({"row-without-folder"}),
+    "multi-service-specs#TC-326": frozenset({"row-without-folder"}),
+    "multi-service-specs#TC-328": frozenset({"repo-unmapped"}),
+    "multi-service-specs#TC-507": frozenset({"unknown-contract"}),
+    "multi-service-specs#TC-610": frozenset({"task-repo-not-node"}),
+}
+
+
+class _Kinded(Protocol):
+    @property
+    def kind(self) -> str: ...
+
+
+def assert_kinds(case: str, findings: Iterable[_Kinded]) -> None:
+    """The kinds of `findings` are exactly the plant table's row for `case`."""
+    assert {finding.kind for finding in findings} == PLANTED_KINDS[case], case
+
+
+@dataclass(frozen=True)
+class Printed:
+    """One finding line, `<file>:<line>: <SEVERITY> <kind>: <subject>`."""
+
+    file: str
+    line: int
+    severity: str
+    kind: str
+    subject: str
+
+
+@dataclass(frozen=True)
+class Run:
+    code: int
+    out: str
+    err: str
+
+    @property
+    def lines(self) -> list[str]:
+        return self.out.splitlines()
+
+    @property
+    def findings(self) -> list[Printed]:
+        found: list[Printed] = []
+        for line in self.lines:
+            match = FINDING_RE.fullmatch(line)
+            if match is not None:
+                found.append(
+                    Printed(
+                        match["file"],
+                        int(match["line"]),
+                        match["severity"],
+                        match["kind"],
+                        match["subject"],
+                    )
+                )
+        return found
+
+    @property
+    def scan(self) -> str:
+        """The scan-surface line; there must be exactly one."""
+        scans = [line for line in self.lines if line.startswith(SCAN_PREFIX)]
+        assert len(scans) == 1, f"not one scan-surface line: {self.out!r}"
+        return scans[0]
+
+
+def run_spec_check(capsys: pytest.CaptureFixture[str], *argv: str) -> Run:
+    """`spec-check` in process, as `tests/test_cli.py` runs the CLI."""
+    code = main(["spec-check", *argv])
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def run_b0(capsys: pytest.CaptureFixture[str], ws: Path, *extra: str) -> Run:
+    """The B0 form: `--workspace <ws> --spec <spec>`, both absolute."""
+    return run_spec_check(
+        capsys, "--workspace", str(ws), "--spec", str(spec_of(ws)), *extra
+    )
+
+
+def assert_no_finding(run: Run) -> None:
+    printed = [line for line in run.lines if SEVERITY_TOKEN_RE.search(line)]
+    assert not printed, f"finding lines printed: {printed}"
+
+
+def assert_unmeasured(run: Run, *named: str) -> list[str]:
+    """Exit 2, no finding line, and `could not measure` lines that name each of `named`
+    (multi-service-specs#C-120: the words tell its cause from no verdict). Returns those lines."""
+    assert run.code == 2, f"exit {run.code}: {run.out}"
+    assert_no_finding(run)
+    lines = [line for line in run.lines if "could not measure" in line]
+    assert lines, f"no could-not-measure line: {run.out!r}"
+    for name in named:
+        assert any(name in line for line in lines), f"{name!r} is not named in {lines}"
+    return lines
+
+
+def plant_line(path: Path, old: str, new: Iterable[str]) -> int:
+    """Replace the one line of `path` that reads exactly `old` by `new` (no line, one or
+    several); return the replaced line's number."""
+    lines = _lines(path)
+    assert lines.count(old) == 1, f"{old!r} is not exactly one line of {path.name}"
+    at = lines.index(old)
+    _write_lines(path, [*lines[:at], *new, *lines[at + 1 :]])
+    return at + 1
+
+
+def insert_lines(path: Path, before: str, new: Iterable[str]) -> int:
+    """Insert `new` before the one line that reads `before`; return the first new line's number."""
+    lines = _lines(path)
+    assert lines.count(before) == 1, (
+        f"{before!r} is not exactly one line of {path.name}"
+    )
+    at = lines.index(before)
+    _write_lines(path, [*lines[:at], *new, *lines[at:]])
+    return at + 1
+
+
+def repeat_line(path: Path, row: str) -> tuple[int, int]:
+    """Repeat the one line reading `row` right below it; the two copies' line numbers."""
+    first = plant_line(path, row, [row, row])
+    return first, first + 1
+
+
+def line_of(path: Path, text: str) -> int:
+    lines = _lines(path)
+    assert lines.count(text) == 1, f"{text!r} is not exactly one line of {path.name}"
+    return lines.index(text) + 1
+
+
+def plant_task_6(spec: Path, repository: str = "payments") -> tuple[int, int]:
+    """multi-service-specs#TC-179's plant: a sixth task, in payments and stream S4. Returns the line of its
+    heading and of its Repository bullet."""
+    heading = insert_lines(
+        spec / "tasks.md",
+        "## Streams",
+        [
+            "### Task 6: Touch payments",
+            "",
+            f"- **Repository:** {repository}",
+            "- **Write scope:** payments/src/, payments/.scratch/S4/ (scratch)",
+            "- **Contracts:** produces none; consumes none; changes none",
+            "- **Stream:** S4",
+            "",
+        ],
+    )
+    return heading, heading + 2
+
+
+def remove_team_row(agents: Path, service: str) -> None:
+    plant_line(agents, TEAM_ROWS[service], [])
+
+
+def add_ledger_row(agents: Path) -> None:
+    """F7b: a `ledger` row, with no `ledger` folder."""
+    insert_lines(agents, TEAM_MAP_END, [LEDGER_ROW])
+
+
+def found(report: spec_check.Report) -> list[tuple[str, str, str]]:
+    """(kind, subject, severity) of every finding of a function-level run, in its order."""
+    return [
+        (finding.kind, finding.subject, finding.severity) for finding in report.findings
+    ]
+
+
+# --- spec-check: the clean copy, every plant's negative control ----------------------------
+
+
+def test_the_clean_fixture_gives_no_finding_and_the_full_scan_surface(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-175"""
+    ws = copy_three_service(tmp_path)
+    run = run_b0(capsys, ws)
+    assert (run.code, run.lines, run.err) == (0, [CLEAN_SCAN, PARTICIPANTS], "")
+
+
+def test_before_tasks_md_exists_the_task_checks_are_named_as_not_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-177"""
+    ws = copy_three_service(tmp_path)
+    (spec_of(ws) / "tasks.md").unlink()
+    shutil.rmtree(spec_of(ws) / "briefs")
+    run = run_b0(capsys, ws)
+    assert run.code == 0, run.out
+    assert_no_finding(run)
+    assert TASKS_ABSENT in run.scan
+    assert "0 tasks, 0 briefs, 4 workspace repositories" in run.scan
+
+
+def test_a_service_heading_with_text_after_service_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-178"""
+    ws = copy_three_service(tmp_path)
+    plant_line(
+        spec_of(ws) / "briefs" / "S3-billing.md",
+        "## Service",
+        ["## Service (only in a brief for one stream of a multi-service plan)"],
+    )
+    run = run_b0(capsys, ws)
+    # The read briefs are the positive precondition: the scan line still counts 4.
+    assert (run.code, run.lines) == (0, [CLEAN_SCAN, PARTICIPANTS])
+
+
+# --- spec-check: every input it cannot read is exit 2, named --------------------------------
+
+
+def test_no_team_map_is_could_not_measure_naming_every_agents_md_searched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-196"""
+    ws = copy_three_service(tmp_path)
+    lines = _lines(ws / "AGENTS.md")
+    begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
+    _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+    unmeasured = assert_unmeasured(run_b0(capsys, ws), "team-map")
+    [line] = [line for line in unmeasured if NO_TEAM_MAP_IN in line]
+    _assert_searched_list(line, ws)
+
+
+def test_a_second_team_map_in_a_child_is_could_not_measure_naming_both(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-197"""
+    ws = copy_three_service(tmp_path)
+    lines = _lines(ws / "AGENTS.md")
+    block = lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
+    rules = ws / "billing" / "AGENTS.md"
+    _write_lines(rules, [*_lines(rules), "", *block])
+    unmeasured = assert_unmeasured(run_b0(capsys, ws), "billing/AGENTS.md:")
+    _assert_in_order(
+        "\n".join(unmeasured),
+        [f"AGENTS.md:{lines.index(TEAM_MAP_BEGIN) + 1}", "billing/AGENTS.md:"],
+    )
+
+
+def test_the_specs_layout_is_clean_and_its_repository_is_not_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-198"""
+    ws = copy_three_service(tmp_path)
+    spec = to_specs_layout(ws)
+    run = run_spec_check(capsys, "--workspace", str(ws), "--spec", str(spec))
+    # 5 tasks, 4 briefs and 4 workspace repositories: specs is a fifth child, not counted.
+    assert (run.code, run.lines) == (0, [CLEAN_SCAN, PARTICIPANTS])
+
+
+def test_a_spec_without_design_md_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-199"""
+    ws = copy_three_service(tmp_path)
+    (spec_of(ws) / "design.md").unlink()
+    assert_unmeasured(run_b0(capsys, ws), DESIGN)
+
+
+@pytest.mark.parametrize(
+    "plant", ["flowchart-deleted", "section-deleted", "text-fence"]
+)
+def test_a_design_without_its_graph_block_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """multi-service-specs#TC-200"""
+    ws = copy_three_service(tmp_path)
+    design = spec_of(ws) / "design.md"
+    lines = _lines(design)
+    fence = lines.index("```mermaid")  # the first Mermaid block is the flowchart
+    if plant == "flowchart-deleted":
+        planted = lines[:fence] + lines[lines.index("```", fence + 1) + 1 :]
+    elif plant == "section-deleted":
+        start = lines.index("## Service dependency graph")
+        planted = lines[:start] + lines[lines.index("## Contract table") :]
+    else:
+        planted = [*lines[:fence], "```text", *lines[fence + 1 :]]
+    _write_lines(design, planted)
+    run = run_b0(capsys, ws)
+    assert_unmeasured(run, NO_GRAPH)
+    # still printed (multi-service-specs#NFR-06)
+    assert run.scan.startswith(SCAN_PREFIX)
+
+
+@pytest.mark.parametrize("plant", ["edge-list", "box"])
+def test_a_mermaid_line_outside_the_subset_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """multi-service-specs#TC-201"""
+    ws = copy_three_service(tmp_path)
+    design = spec_of(ws) / "design.md"
+    lines = _lines(design)
+    if plant == "edge-list":
+        at = lines.index("  billing -.->|C2 v1| shipping") + 1
+        new = "  orders --> billing & shipping"
+    else:
+        at = lines.index("sequenceDiagram", lines.index("**After**")) + 1
+        new = "  box Aqua Orders"
+    _write_lines(design, [*lines[:at], new, *lines[at:]])
+    assert_unmeasured(run_b0(capsys, ws), f"{DESIGN}:{at + 1}:")
+
+
+def drop_column(path: Path, header: str, column: str) -> int:
+    """Remove `column` from the table whose header row starts with `header`, from every row
+    of it; return the header's line number."""
+    lines = _lines(path)
+    at = next(index for index, line in enumerate(lines) if line.startswith(header))
+    cells = [cell.strip() for cell in lines[at].strip().strip("|").split("|")]
+    position = cells.index(column)
+    index = at
+    while index < len(lines) and lines[index].startswith("|"):
+        parts = lines[index].strip().strip("|").split("|")
+        del parts[position]
+        lines[index] = "|" + "|".join(parts) + "|"
+        index += 1
+    _write_lines(path, lines)
+    return at + 1
+
+
+@pytest.mark.parametrize(
+    ("document", "header", "column", "heading"),
+    [
+        ("design.md", "| Service |", "Wave", "## Service dependency graph"),
+        ("design.md", "| Id |", "Migration steps", "## Contract table"),
+        ("tasks.md", "| Stream |", "Owner session", "## Streams"),
+        ("tasks.md", "| Step |", "Waits for", "## Merge and deploy order"),
+    ],
+    ids=[
+        "services-wave",
+        "contracts-migration-steps",
+        "streams-owner",
+        "merge-waits-for",
+    ],
+)
+def test_a_table_without_a_required_column_is_could_not_measure(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    document: str,
+    header: str,
+    column: str,
+    heading: str,
+) -> None:
+    """multi-service-specs#TC-202"""
+    ws = copy_three_service(tmp_path)
+    line = drop_column(spec_of(ws) / document, header, column)
+    unmeasured = assert_unmeasured(run_b0(capsys, ws), f"{SPEC}/{document}:{line}:")
+    assert any(heading in text and column in text for text in unmeasured), unmeasured
+
+
+@pytest.mark.parametrize(
+    ("cell", "broken"),
+    [
+        (
+            "Contract test",
+            C2_ROW.replace("/; written by shipping; run by billing |", "/ |"),
+        ),
+        ("Producer", C2_ROW.replace("| HTTP API | billing |", "| HTTP API |  |")),
+    ],
+    ids=["contract-test-grammar", "producer-empty"],
+)
+def test_a_cell_that_breaks_the_grammar_is_could_not_measure_naming_its_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cell: str, broken: str
+) -> None:
+    """multi-service-specs#TC-202"""
+    assert broken != C2_ROW
+    ws = copy_three_service(tmp_path)
+    line = plant_line(spec_of(ws) / "design.md", C2_ROW, [broken])
+    unmeasured = assert_unmeasured(run_b0(capsys, ws), f"{DESIGN}:{line}:")
+    assert any(cell in text for text in unmeasured), unmeasured
+
+
+def _made_unreadable(path: Path) -> bool:
+    """Mode 000, and whether `open()` now refuses the file: not on Windows, nor as root."""
+    path.chmod(0)
+    try:
+        path.read_bytes()
+    except PermissionError:
+        return True
+    return False
+
+
+def test_an_unreadable_tasks_md_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-203"""
+    ws = copy_three_service(tmp_path)
+    tasks = spec_of(ws) / "tasks.md"
+    try:
+        if not _made_unreadable(tasks):
+            pytest.skip(
+                "open() still reads a mode-000 file here: counted, never a pass"
+            )
+        assert_unmeasured(run_b0(capsys, ws), TASKS)
+    finally:
+        tasks.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+
+def test_a_tasks_md_that_cannot_be_opened_is_could_not_measure_on_every_system(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-203, in a form that runs on every system
+
+    A folder named `tasks.md` is a path every system refuses to open as a file, with no
+    privilege and as any user, so the unreadable-file answer is executed on every platform,
+    where the mode-000 case above skips on Windows and as root.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = spec_of(ws) / "tasks.md"
+    tasks.unlink()
+    tasks.mkdir()
+    run = run_b0(capsys, ws)
+    lines = assert_unmeasured(run, TASKS)
+    assert any(line.startswith(f"{TASKS}: could not measure") for line in lines), lines
+    assert run.scan.startswith(SCAN_PREFIX)  # still printed on every run
+
+
+SINGLE_REPOSITORY_DESIGN = [
+    "# Design: order-history",
+    "",
+    "## Technical approach",
+    "",
+    "orders gains an order-history endpoint and the table behind it.",
+]
+
+
+def _no_verdict_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> Run:
+    ws = copy_three_service(tmp_path)
+    _write_lines(spec_of(ws) / "design.md", [*SINGLE_REPOSITORY_DESIGN, *extra])
+    return run_b0(capsys, ws)
+
+
+def test_a_single_repository_design_gets_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-204"""
+    run = _no_verdict_run(tmp_path, capsys, [])
+    assert run.code == 2
+    assert NO_VERDICT in run.lines
+    assert "could not measure" not in run.out + run.err
+    assert_no_finding(run)
+
+
+def test_the_three_headings_inside_a_fence_get_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-205"""
+    fenced = [
+        "",
+        "```markdown",
+        "## Service dependency graph",
+        "",
+        "| Service | Role | Wave |",
+        "|---|---|---|",
+        "| orders | touched | 1 |",
+        "",
+        "## Contract table",
+        "",
+        "## Cross-service flows",
+        "```",
+    ]
+    single = _no_verdict_run(tmp_path / "single", capsys, [])
+    assert single.code == 2 and NO_VERDICT in single.lines
+    assert _no_verdict_run(tmp_path / "fenced", capsys, fenced) == single
+
+
+@pytest.mark.parametrize("argument", ["workspace", "spec"])
+def test_a_relative_path_argument_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    argument: str,
+) -> None:
+    """multi-service-specs#TC-206"""
+    ws = copy_three_service(tmp_path)
+    # Process state, not code: the working directory is set so that the relative value would
+    # reach the clean fixture, so only the refusal can make this run exit 2.
+    if argument == "workspace":
+        monkeypatch.chdir(tmp_path)
+        argv = ["--workspace", ws.name, "--spec", str(spec_of(ws))]
+    else:
+        monkeypatch.chdir(ws)
+        argv = ["--workspace", str(ws), "--spec", SPEC]
+    assert_unmeasured(run_spec_check(capsys, *argv), f"--{argument}")
+    # Control: the same run with absolute paths is clean.
+    assert run_b0(capsys, ws).code == 0
+
+
+def test_a_run_without_workspace_is_refused_by_the_parser(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-207"""
+    ws = copy_three_service(tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        main(["spec-check", "--spec", str(spec_of(ws))])
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert "--workspace" in err and "required" in err, err
+    assert "invalid choice" not in err
+
+
+# --- spec-check: read-only, inside the workspace, no file content printed --------------------
+
+
+def _hashes(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("copy", ["clean", "multi-service-specs#TC-179"])
+def test_a_run_changes_no_byte_of_the_workspace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], copy: str
+) -> None:
+    """multi-service-specs#TC-210"""
+    ws = copy_three_service(tmp_path)
+    heading = (
+        plant_task_6(spec_of(ws))[0] if copy == "multi-service-specs#TC-179" else None
+    )
+    before = _hashes(ws)
+    run = run_b0(capsys, ws)
+    assert _hashes(ws) == before
+    if heading is None:
+        assert run.code == 0, run.out
+    else:
+        # Positive precondition: multi-service-specs#TC-179's run printed its finding.
+        assert run.findings == [
+            Printed(TASKS, heading, "BLOCKER", "task-repo-not-node", "payments")
+        ]
+        assert_kinds("multi-service-specs#TC-210", run.findings)
+
+
+def test_no_file_content_beyond_ids_and_names_is_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-211"""
+    ws = copy_three_service(tmp_path)
+    line = plant_line(
+        spec_of(ws) / "design.md",
+        "  orders->>billing: C1 v2 OrderPlaced",
+        ["  orders->>billing: OrderPlaced SENTINEL-c0ffee"],
+    )
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(
+            DESIGN, line, "BLOCKER", "message-without-contract", "orders -> billing"
+        )
+    ]
+    assert_kinds("multi-service-specs#TC-211", run.findings)
+    assert "SENTINEL-c0ffee" not in run.out + run.err
+
+
+def test_a_brief_that_resolves_outside_the_workspace_is_never_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-212"""
+    ws = copy_three_service(tmp_path)
+    brief = spec_of(ws) / "briefs" / "S3-billing.md"
+    shown = f"{SPEC}/briefs/S3-billing.md"
+    outside = tmp_path / "outside" / "S3-billing.md"
+    outside.parent.mkdir()
+    _write_lines(
+        outside,
+        [
+            "- Repository: ledger" if line == "- Repository: billing" else line
+            for line in _lines(brief)
+        ],
+    )
+    # Control first: the same file copied into briefs/ is read, and names ledger.
+    shutil.copyfile(outside, brief)
+    control = run_b0(capsys, ws)
+    assert control.findings == [
+        Printed(
+            shown,
+            line_of(brief, "## Service"),
+            "BLOCKER",
+            "brief-service-unknown",
+            "ledger",
+        )
+    ]
+    assert_kinds("multi-service-specs#TC-212 control", control.findings)
+    brief.unlink()
+    try:
+        brief.symlink_to(outside)
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(shown, 1, "BLOCKER", "path-outside-workspace", shown)
+    ]
+    assert_kinds("multi-service-specs#TC-212", run.findings)
+    assert "ledger" not in run.out + run.err
+    assert ", 3 briefs, " in run.scan
+
+
+def test_a_brief_that_is_a_link_leading_out_is_path_outside_workspace_on_every_system(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-212, in a form that runs on every system
+
+    A brief that is a link to a folder outside the workspace stays inside it as written and
+    leaves it once the link is resolved, so only the guard's second step turns it away. A
+    directory link needs no privilege on Windows (a junction), so that step is executed on
+    every platform, where the file symlink above skips without the privilege.
+    """
+    ws = copy_three_service(tmp_path)
+    brief = spec_of(ws) / "briefs" / "S3-billing.md"
+    shown = f"{SPEC}/briefs/S3-billing.md"
+    outside = tmp_path / "outside" / "S3-billing.md"
+    outside.mkdir(parents=True)
+    brief.unlink()
+    _link_to(brief, outside)
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(shown, 1, "BLOCKER", "path-outside-workspace", shown)
+    ]
+    assert_kinds("multi-service-specs#TC-212", run.findings)
+    assert ", 3 briefs, " in run.scan
+
+
+def test_a_spec_folder_outside_the_workspace_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-213"""
+    ws = copy_three_service(tmp_path)
+    elsewhere = tmp_path / "elsewhere" / SLUG
+    shutil.copytree(spec_of(ws), elsewhere)
+    plant_task_6(elsewhere)
+    run = run_spec_check(capsys, "--workspace", str(ws), "--spec", str(elsewhere))
+    assert_unmeasured(run, "--spec")
+    assert "payments" not in run.out + run.err
+
+
+def test_a_spec_folder_that_is_a_link_leading_out_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-213, with the folder outside reached through a link
+
+    `--spec` names a path inside the workspace that leads out once the link is resolved, so
+    only the guard's second step refuses it, and the copy outside is never read.
+    """
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    elsewhere = tmp_path / "elsewhere" / SLUG
+    elsewhere.parent.mkdir()
+    shutil.move(spec, elsewhere)
+    plant_task_6(elsewhere)
+    _link_to(spec, elsewhere)
+    run = run_b0(capsys, ws)
+    assert_unmeasured(run, "--spec")
+    assert "payments" not in run.out + run.err
+
+
+# --- spec-check --flows: a flow document's contract ids against the contract table ---------
+
+
+def _hops(path: Path) -> int:
+    """`contract:` occurrences outside fenced blocks, counted with this test's own pattern."""
+    count, fenced = 0, False
+    for line in _lines(path):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced:
+            count += line.count("contract:")
+    return count
+
+
+def _flows(ws: Path) -> list[str]:
+    return ["--flows", str(ws / ORDER_PLACED), "--flows", str(ws / INVOICE_ON_ORDER)]
+
+
+def test_only_a_hops_id_is_compared_and_a_fenced_hop_is_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-506"""
+    ws = copy_three_service(tmp_path)
+    document = ws / ORDER_PLACED
+    lines = _lines(document)
+    step = next(
+        index
+        for index, line in enumerate(lines)
+        if line.startswith("| 3 |") and HOP_C1 in line
+    )
+    lines[step] = lines[step].replace(HOP_C1, "`contract: C1 v9 -> payments`")
+    _write_lines(document, [*lines, "", "```text", "contract: C9 v1 -> billing", "```"])
+    counts = [_hops(ws / name) for name in (ORDER_PLACED, INVOICE_ON_ORDER)]
+    assert all(counts), counts  # the empty-population guard
+    run = run_b0(capsys, ws, *_flows(ws))
+    assert run.code == 0, run.out
+    assert_no_finding(run)
+    assert run.scan.endswith(f", 2 flow documents, {sum(counts)} hops ---"), run.scan
+
+
+@pytest.mark.parametrize("where", ["path-step", "prose"])
+def test_a_contract_id_the_table_does_not_define_is_unknown_contract(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """multi-service-specs#TC-507"""
+    ws = copy_three_service(tmp_path)
+    document = ws / ORDER_PLACED
+    lines = _lines(document)
+    hop = "contract: C9 v1 -> billing"
+    if where == "path-step":
+        at = next(i for i, line in enumerate(lines) if line.startswith("| OP-01 |"))
+        lines[at] = lines[at].replace(HOP_C1, f"`{hop}`")
+        assert hop in lines[at]
+        _write_lines(document, lines)
+        line = at + 1
+    else:
+        _write_lines(document, [*lines, "", hop])
+        line = line_of(document, hop)
+    run = run_b0(capsys, ws, *_flows(ws))
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(ORDER_PLACED, line, "BLOCKER", "unknown-contract", "C9")
+    ]
+    assert_kinds("multi-service-specs#TC-507", run.findings)
+
+
+def test_a_relative_flows_argument_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-508"""
+    ws = copy_three_service(tmp_path)
+    run = run_b0(capsys, ws, "--flows", ORDER_PLACED)
+    unmeasured = assert_unmeasured(run, "--flows")
+    assert any(ORDER_PLACED in line for line in unmeasured), unmeasured
+
+
+@pytest.mark.parametrize("row", ["absent", "no-spec", "outside"])
+def test_a_flows_document_spec_check_cannot_read_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """multi-service-specs#TC-509"""
+    ws = copy_three_service(tmp_path)
+    if row == "absent":
+        absent = "orders/docs/flows/absent.md"
+        run = run_b0(capsys, ws, "--flows", str(ws / absent))
+        assert_unmeasured(run, absent)
+    elif row == "no-spec":
+        run = run_spec_check(
+            capsys, "--workspace", str(ws), "--flows", str(ws / ORDER_PLACED)
+        )
+        assert_unmeasured(run, "--flows needs --spec")
+    else:
+        # A copy of multi-service-specs#TC-507's planted document, which names C9 if it is ever read.
+        outside = tmp_path / "outside" / "order-placed.md"
+        outside.parent.mkdir()
+        _write_lines(
+            outside, [*_lines(ws / ORDER_PLACED), "", "contract: C9 v1 -> billing"]
+        )
+        run = run_b0(capsys, ws, "--flows", str(outside))
+        unmeasured = assert_unmeasured(run, "--flows")
+        # The refusal names the document and says it is not opened; the folder holding it is
+        # also called `outside`, so that word alone would pass for any path.
+        assert any(
+            "order-placed.md" in line and "it is not opened" in line
+            for line in unmeasured
+        ), unmeasured
+    assert "unknown-contract" not in run.out
+
+
+# --- spec-check prints no control character from a file it reads ----------------------------
+
+
+def test_a_value_with_a_control_character_prints_as_unprintable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-610"""
+    # Guard: multi-service-specs#TC-179's plant with a printable name prints its finding, so the line below
+    # comes from the value.
+    printable = copy_three_service(tmp_path / "printable")
+    heading, _ = plant_task_6(spec_of(printable))
+    assert run_b0(capsys, printable).findings == [
+        Printed(TASKS, heading, "BLOCKER", "task-repo-not-node", "payments")
+    ]
+    ws = copy_three_service(tmp_path / "escaped")
+    heading, _ = plant_task_6(spec_of(ws), "pay\x1bments")
+    run = run_b0(capsys, ws)
+    assert run.code != 0
+    assert "\x1b" not in run.out + run.err
+    cited = [
+        int(match[1])
+        for match in re.finditer(
+            rf"{re.escape(TASKS)}:([0-9]+): unprintable value", run.out
+        )
+    ]
+    # Task 6's block runs from its heading to its Stream bullet, five lines below.
+    assert cited and all(heading <= number <= heading + 5 for number in cited), run.out
+    assert_kinds("multi-service-specs#TC-610", run.findings)
+
+
+# --- spec-check: duplicate-id in every master table ----------------------------------------
+
+
+DUPLICATED_ROWS = {
+    "services": ("design.md", "| billing | touched | 2 |", "billing"),
+    "contracts": ("design.md", C2_ROW, "C2"),
+    "streams": ("tasks.md", "| S2 | session-orders | not started | S1 |", "S2"),
+    "team-map": ("AGENTS.md", TEAM_ROWS["billing"], "billing"),
+}
+
+
+@pytest.mark.parametrize("table", [*DUPLICATED_ROWS, "task-ids"])
+def test_a_key_in_two_rows_of_a_master_table_is_a_duplicate_id_blocker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#TC-129"""
+    ws = copy_three_service(tmp_path)
+    if table == "task-ids":
+        tasks = spec_of(ws) / "tasks.md"
+        lines = _lines(tasks)
+        start = lines.index("### Task 3: Move billing's invoices to C1 v2")
+        end = lines.index("### Task 4: Move shipping's labels to C1 v2")
+        _write_lines(tasks, [*lines[:end], *lines[start:end], *lines[end:]])
+        shown, (first, second), key = TASKS, (start + 1, end + 1), "Task 3"
+    else:
+        document, row, key = DUPLICATED_ROWS[table]
+        in_spec = document != "AGENTS.md"
+        path = spec_of(ws) / document if in_spec else ws / document
+        shown = f"{SPEC}/{document}" if in_spec else document
+        first, second = repeat_line(path, row)
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(
+            shown, second, "BLOCKER", "duplicate-id", f"{key} (first at line {first})"
+        )
+    ]
+    assert_kinds("multi-service-specs#TC-129", run.findings)
+
+
+def test_a_repeated_merge_step_is_a_duplicate_id_keyed_by_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-130"""
+    ws = copy_three_service(tmp_path)
+    first, second = repeat_line(
+        spec_of(ws) / "tasks.md",
+        "| 2 | orders#41 | orders | S2 | add C1@v2 | orders#40 |",
+    )
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(
+            TASKS, second, "BLOCKER", "duplicate-id", f"Step 2 (first at line {first})"
+        )
+    ]
+    assert_kinds("multi-service-specs#TC-130", run.findings)
+
+
+def test_a_repeated_team_map_row_is_major_in_a_workspace_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-131"""
+    ws = copy_three_service(tmp_path)
+    first, second = repeat_line(ws / "AGENTS.md", TEAM_ROWS["billing"])
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert run.code == 1, run.out
+    assert run.findings == [
+        Printed(
+            "AGENTS.md",
+            second,
+            "MAJOR",
+            "duplicate-id",
+            f"billing (first at line {first})",
+        )
+    ]
+    assert_kinds("multi-service-specs#TC-131", run.findings)
+
+
+# --- spec-check: the workspace scan, the team map against the child repositories -----------
+
+
+def test_a_repository_with_no_team_map_row_is_repo_unmapped(tmp_path: Path) -> None:
+    """multi-service-specs#TC-320"""
+    ws = copy_three_service(tmp_path)
+    assert (
+        found(spec_check.check(ws)) == []
+    )  # the guard: the clean copy (multi-service-specs#TC-327)
+    remove_team_row(ws / "AGENTS.md", "payments")
+    assert (ws / "payments" / ".git").is_dir()
+    assert (ws / "payments" / "AGENTS.md").is_file()
+    report = spec_check.check(ws)
+    assert found(report) == [("repo-unmapped", "payments", "MAJOR")]
+    assert_kinds("multi-service-specs#TC-320", report.findings)
+
+
+@pytest.mark.parametrize("plant", ["ledger-row", "Billing-row"])
+def test_a_team_map_row_with_no_folder_is_row_without_folder(
+    tmp_path: Path, plant: str
+) -> None:
+    """multi-service-specs#TC-321"""
+    ws = copy_three_service(tmp_path)
+    assert found(spec_check.check(ws)) == []
+    agents = ws / "AGENTS.md"
+    if plant == "ledger-row":
+        add_ledger_row(agents)
+        case, expected = (
+            "multi-service-specs#TC-321a",
+            [("row-without-folder", "ledger", "MAJOR")],
+        )
+    else:
+        renamed = TEAM_ROWS["billing"].replace("| billing |", "| Billing |", 1)
+        plant_line(agents, TEAM_ROWS["billing"], [renamed])
+        # A Service matches its folder name exactly, on every file system
+        # (multi-service-specs#CL-36).
+        case, expected = (
+            "multi-service-specs#TC-321b",
+            [
+                ("repo-unmapped", "billing", "MAJOR"),
+                ("row-without-folder", "Billing", "MAJOR"),
+            ],
+        )
+    report = spec_check.check(ws)
+    assert sorted(found(report)) == sorted(expected)
+    assert_kinds(case, report.findings)
+
+
+def test_the_specs_repository_is_never_a_service(tmp_path: Path) -> None:
+    """multi-service-specs#TC-322"""
+    ws = copy_three_service(tmp_path)
+    to_specs_layout(ws)
+    assert found(spec_check.check(ws)) == []
+    remove_team_row(ws / "specs" / "AGENTS.md", "payments")
+    report = spec_check.check(ws)
+    # payments' finding shows the scan visited the children; none names specs.
+    assert found(report) == [("repo-unmapped", "payments", "MAJOR")]
+    assert_kinds("multi-service-specs#TC-322", report.findings)
+
+
+def test_only_repositories_directly_inside_the_workspace_are_services(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#TC-323"""
+    ws = copy_three_service(tmp_path)
+    (ws / "notes").mkdir()
+    (ws / "tools" / "archive").mkdir(parents=True)
+    git_init(ws / "tools" / "archive")
+    assert found(spec_check.check(ws)) == []
+    # Guard: the same copy with payments' row also removed gives exactly multi-service-specs#TC-320's finding.
+    remove_team_row(ws / "AGENTS.md", "payments")
+    report = spec_check.check(ws)
+    assert found(report) == [("repo-unmapped", "payments", "MAJOR")]
+    assert_kinds("multi-service-specs#TC-323", report.findings)
+
+
+@pytest.mark.parametrize("plant", ["payments-row-removed", "ledger-row-added"])
+def test_a_mismatch_the_change_does_not_touch_is_major_in_a_spec_run(
+    tmp_path: Path, plant: str
+) -> None:
+    """multi-service-specs#TC-324"""
+    ws = copy_three_service(tmp_path)
+    if plant == "payments-row-removed":
+        remove_team_row(ws / "AGENTS.md", "payments")
+        case, expected = (
+            "multi-service-specs#TC-324a",
+            [("repo-unmapped", "payments", "MAJOR")],
+        )
+    else:
+        add_ledger_row(ws / "AGENTS.md")
+        case, expected = (
+            "multi-service-specs#TC-324b",
+            [("row-without-folder", "ledger", "MAJOR")],
+        )
+    report = spec_check.check(ws, spec_of(ws))
+    assert found(report) == expected
+    assert_kinds(case, report.findings)
+
+
+@pytest.mark.parametrize("role", ["touched", "party"])
+def test_repo_unmapped_is_a_blocker_when_the_change_touches_the_repository(
+    tmp_path: Path, role: str
+) -> None:
+    """multi-service-specs#TC-325"""
+    ws = copy_three_service(tmp_path)
+    remove_team_row(ws / "AGENTS.md", "billing")
+    if role == "party":
+        plant_line(
+            spec_of(ws) / "design.md",
+            "| billing | touched | 2 |",
+            ["| billing | party | 2 |"],
+        )
+    report = spec_check.check(ws, spec_of(ws))
+    # A graph node, touched or party, is touched by the change (multi-service-specs#CL-34);
+    # the exact set this plant fires by nature is multi-service-specs#TC-181's.
+    assert [
+        (finding.subject, finding.severity)
+        for finding in report.findings
+        if finding.kind == "repo-unmapped"
+    ] == [("billing", "BLOCKER")]
+
+
+def test_a_touched_row_whose_folder_is_missing_is_a_blocker(tmp_path: Path) -> None:
+    """multi-service-specs#TC-326"""
+    ws = copy_three_service(tmp_path)
+    _remove_tree(ws / "billing")
+    report = spec_check.check(ws, spec_of(ws))
+    assert found(report) == [("row-without-folder", "billing", "BLOCKER")]
+    assert_kinds("multi-service-specs#TC-326", report.findings)
+
+
+@pytest.mark.parametrize("plant", ["ledger-row", "folder-removed"])
+def test_row_without_folder_is_printed_at_its_team_map_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """multi-service-specs#TC-321, multi-service-specs#TC-326
+
+    The finding is printed at the team-map row it is about, not at the block's begin marker,
+    in a workspace run (Major) and in a spec run (Blocker): the cases above read the findings
+    through `found`, which drops the file and the line.
+    """
+    ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    if plant == "ledger-row":
+        add_ledger_row(agents)
+        run = run_spec_check(capsys, "--workspace", str(ws))
+        expected = Printed(
+            "AGENTS.md",
+            line_of(agents, LEDGER_ROW),
+            "MAJOR",
+            "row-without-folder",
+            "ledger",
+        )
+    else:
+        _remove_tree(ws / "billing")
+        run = run_b0(capsys, ws)
+        expected = Printed(
+            "AGENTS.md",
+            line_of(agents, TEAM_ROWS["billing"]),
+            "BLOCKER",
+            "row-without-folder",
+            "billing",
+        )
+    assert run.code == 1, run.out
+    assert run.findings == [expected], run.out
+    assert expected.line != line_of(agents, TEAM_MAP_BEGIN)  # the two places differ
+
+
+def test_a_workspace_run_prints_its_scan_surface_and_says_no_spec_was_given(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-327"""
+    ws = copy_three_service(tmp_path)
+    shutil.rmtree(ws / ".specs")
+    repositories = sorted(
+        child.name for child in ws.iterdir() if (child / ".git").is_dir()
+    )
+    assert repositories == sorted(CHILDREN)
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert (run.code, run.lines) == (
+        0,
+        [
+            "--- spec-check: 0 blocker(s), 0 major(s); read 0 services, 0 contracts, "
+            f"0 flow messages, 0 tasks, 0 briefs, {len(repositories)} workspace "
+            "repositories ---",
+            WORKSPACE_ONLY,
+        ],
+    )
+
+
+def test_a_workspace_run_with_a_finding_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-328"""
+    ws = copy_three_service(tmp_path)
+    remove_team_row(ws / "AGENTS.md", "payments")
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert run.code == 1, run.out
+    printed = [line for line in run.lines if SEVERITY_TOKEN_RE.search(line)]
+    assert len(printed) == 1 and printed[0].endswith("MAJOR repo-unmapped: payments")
+    assert "0 blocker(s), 1 major(s)" in run.scan
+    assert "4 workspace repositories" in run.scan
+    assert_kinds("multi-service-specs#TC-328", run.findings)
+
+
+@pytest.mark.parametrize(
+    "stop", ["relative-workspace", "flows-without-spec", "no-team-map"]
+)
+def test_a_run_that_stopped_before_its_scan_does_not_say_a_workspace_scan_ran(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stop: str
+) -> None:
+    """multi-service-specs#C-308
+
+    The scan-surface line is printed on every run. The line below it says that no spec was
+    given and the workspace scan ran alone, which is untrue of a run that stopped before
+    its scan did.
+    """
+    ws = copy_three_service(tmp_path)
+    # Control: a workspace run that completes says so.
+    assert run_spec_check(capsys, "--workspace", str(ws)).lines[-1] == WORKSPACE_ONLY
+    if stop == "relative-workspace":
+        run = run_spec_check(capsys, "--workspace", ws.name)
+    elif stop == "flows-without-spec":
+        flows = str(ws / ORDER_PLACED)
+        run = run_spec_check(capsys, "--workspace", str(ws), "--flows", flows)
+    else:
+        lines = _lines(ws / "AGENTS.md")
+        begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
+        _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+        run = run_spec_check(capsys, "--workspace", str(ws))
+    assert run.code == 2, run.out
+    assert WORKSPACE_ONLY not in run.lines
+    assert run.scan.startswith(SCAN_PREFIX)
+
+
+@pytest.mark.parametrize(
+    ("stop", "read"),
+    [
+        (
+            "no-flows-section",
+            "3 services, 2 contracts, 0 flow messages, 0 tasks, 0 briefs, "
+            "4 workspace repositories",
+        ),
+        (
+            "no-flowchart",
+            "3 services, 0 contracts, 0 flow messages, 0 tasks, 0 briefs, "
+            "4 workspace repositories",
+        ),
+        (
+            "no-team-map",
+            "0 services, 0 contracts, 0 flow messages, 0 tasks, 0 briefs, "
+            "4 workspace repositories",
+        ),
+    ],
+)
+def test_the_scan_surface_counts_what_was_read_before_the_run_stopped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stop: str, read: str
+) -> None:
+    """multi-service-specs#C-117
+
+    Each count is set as soon as its input has been read, so a run that stops later still
+    says what it read: the tables of a design with no flows section, the Services table of a
+    design with no flowchart, and the child repositories whose AGENTS.md files were searched
+    for a team map that is not there.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    lines = _lines(design)
+    if stop == "no-flows-section":
+        _write_lines(design, lines[: lines.index("## Cross-service flows")])
+    elif stop == "no-flowchart":
+        fence = lines.index("```mermaid")
+        _write_lines(design, lines[:fence] + lines[lines.index("```", fence + 1) + 1 :])
+    else:
+        agents = _lines(ws / "AGENTS.md")
+        begin, end = agents.index(TEAM_MAP_BEGIN), agents.index(TEAM_MAP_END)
+        _write_lines(ws / "AGENTS.md", agents[:begin] + agents[end + 1 :])
+    run = run_b0(capsys, ws)
+    assert run.code == 2, run.out
+    assert run.scan == f"{SCAN_PREFIX}0 blocker(s), 0 major(s); read {read} ---"
+
+
+# --- spec-check with Core alone: a copied payload runs it -----------------------------------
+
+
+def test_a_copied_core_payload_runs_the_drift_check(tmp_path: Path) -> None:
+    """multi-service-specs#TC-391"""
+    ws = copy_three_service(tmp_path)
+    core = tmp_path / "core"
+    shutil.copytree(
+        REPO_ROOT / "plugins" / "core",
+        core,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    assert sorted(child.name for child in tmp_path.iterdir()) == ["core", "ws"]
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(core / "src"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    done = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--no-project",
+            "python",
+            "-B",
+            "-m",
+            "lemmi_ai_kit",
+            "spec-check",
+            "--workspace",
+            str(ws),
+            "--spec",
+            str(spec_of(ws)),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert CLEAN_SCAN in done.stdout.splitlines()
+
+
+# --- spec-check: the drift kinds, each plant's exact set and the controls of its negatives ----
+
+EDGE_C1_BILLING = "  orders -->|C1 v2| billing"
+EDGE_C1_SHIPPING = "  orders -->|C1 v2| shipping"
+EDGE_C2 = "  billing -.->|C2 v1| shipping"
+AFTER_C1_BILLING = "  orders->>billing: C1 v2 OrderPlaced"
+AFTER_C1_SHIPPING = "  orders->>shipping: C1 v2 OrderPlaced"
+C2_MESSAGE = "  shipping->>billing: C2 v1 GetInvoice"  # a line of both diagrams
+SHIPPING_SERVICE = "| shipping | touched | 2 |"
+PAYMENTS_PARTY = "| payments | party | 2 |"
+# A contract payments produces and orders consumes, unchanged: payments is a party to it and
+# to no changed contract.
+C3_UNCHANGED_ROW = (
+    "| C3 | HTTP API | payments | orders | v1 | v1 | yes | - | provider test at "
+    "payments/tests/contracts/c3/; written by orders; run by payments |"
+)
+EDGE_C3_UNCHANGED = "  payments -.->|C3 v1| orders"
+# A contract billing produces and shipping consumes that the change removes, and the one
+# message of it that is in a flow's Before diagram.
+C3_REMOVED_ROW = (
+    "| C3 | event | billing | shipping | v1 | removed | yes | - | provider test at "
+    "billing/tests/contracts/c3/; written by shipping; run by billing |"
+)
+EDGE_C3_REMOVED = "  billing -->|C3 v1| shipping"
+REFUND_ISSUED = "billing->>shipping: C3 v1 RefundIssued"
+MIGRATION = "Migration steps"
+CONTRACT_TEST = "Contract test"
+# A changed, incompatible contract from billing to orders, closing a cycle with C1.
+C4_ROW = (
+    "| C4 | HTTP API | billing | orders | v1 | v2 | no | expand: billing; migrate: orders; "
+    "contract: billing | provider test at billing/tests/contracts/c4/; written by orders; "
+    "run by billing |"
+)
+# A changed, incompatible contract from shipping to orders, closing two cycles with C1 and C2.
+C5_ROW = (
+    "| C5 | HTTP API | shipping | orders | v1 | v2 | no | expand: shipping; migrate: orders; "
+    "contract: shipping | provider test at shipping/tests/contracts/c5/; written by orders; "
+    "run by shipping |"
+)
+T3_CHANGES_C1 = "produces C2@v1; consumes C1@v2; changes C1"
+T4_HEADING = "### Task 4: Move shipping's labels to C1 v2"
+S2_SCOPE = (
+    "- **Write scope:** orders/src/events/, orders/.scratch/S2/ (scratch)"  # T2's, T5's
+)
+STREAM_S4 = "| S4 | session-shipping | not started | S1 |"
+STEP_2 = "| 2 | orders#41 | orders | S2 | add C1@v2 | orders#40 |"
+STEP_3 = "| 3 | billing#17 | billing | S3 | move C1@v2 | orders#41 |"
+STEP_4 = "| 4 | shipping#23 | shipping | S4 | move C1@v2 | orders#41 |"
+SHIPPING_BRIEF = f"{SPEC}/briefs/S4-shipping.md"
+REFUND = "shipping->>billing: C2 v1 RefundRequested"
+WAVE_ORDER = "billing (wave 1) consumes C1 from orders (wave 2)"
+CONTRACT_FIRST = "S4 uses C1 without its test's publisher S1 as a predecessor"
+CONTRACT_FIRST_S5 = CONTRACT_FIRST.replace("S4", "S5")
+MOVE_BEFORE_ADD = "S3 (move C1@v2) does not wait for S2 (add C1@v2)"
+REMOVE_BEFORE_MOVE = "S2 (remove C1@v1) does not wait for S4 (move C1@v2)"
+SHARED_C1 = "S2, S3 (C1)"
+UNDER_EVENTS = "orders/src/events/publisher/"
+SHARED_UNDER_EVENTS = "S2, S5 (orders/src/events/, orders/src/events/publisher/)"
+# The clean copy's scan surface with one count changed by a plant that fires nothing.
+NINE_MESSAGES = CLEAN_SCAN.replace("8 flow messages", "9 flow messages")
+SIX_TASKS = CLEAN_SCAN.replace("5 tasks", "6 tasks")
+THREE_CONTRACTS = NINE_MESSAGES.replace("2 contracts", "3 contracts")
+
+
+def design_of(ws: Path) -> Path:
+    return spec_of(ws) / "design.md"
+
+
+def tasks_of(ws: Path) -> Path:
+    return spec_of(ws) / "tasks.md"
+
+
+def _row_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _row_index(lines: list[str], key: str) -> int:
+    rows = [
+        at
+        for at, line in enumerate(lines)
+        if line.startswith("|") and _row_cells(line)[0] == key
+    ]
+    assert len(rows) == 1, f"{key!r} keys {len(rows)} table rows"
+    return rows[0]
+
+
+def row_line(path: Path, key: str) -> int:
+    """The line of the one table row of `path` whose first cell is `key`."""
+    return _row_index(_lines(path), key) + 1
+
+
+def edit_row(path: Path, key: str, cells: Mapping[str, str]) -> int:
+    """Set `cells` (column -> value) in the one table row of `path` whose first cell is
+    `key`; return the row's line number."""
+    lines = _lines(path)
+    at = delimiter = _row_index(lines, key)
+    while not lines[delimiter].startswith("|---"):
+        delimiter -= 1
+    columns, values = _row_cells(lines[delimiter - 1]), _row_cells(lines[at])
+    for column, value in cells.items():
+        values[columns.index(column)] = value
+    lines[at] = f"| {' | '.join(values)} |"
+    _write_lines(path, lines)
+    return at + 1
+
+
+def edit_task(tasks: Path, task: int, bullet: str, value: str) -> int:
+    """Set one of the four bullets of `### Task <task>`; return its line number."""
+    lines = _lines(tasks)
+    heading = next(
+        at for at, line in enumerate(lines) if line.startswith(f"### Task {task}:")
+    )
+    at = next(
+        at
+        for at in range(heading, len(lines))
+        if lines[at].startswith(f"- **{bullet}:**")
+    )
+    lines[at] = f"- **{bullet}:** {value}"
+    _write_lines(tasks, lines)
+    return at + 1
+
+
+def delete_task(tasks: Path, task: int) -> None:
+    lines = _lines(tasks)
+    start = next(
+        at for at, line in enumerate(lines) if line.startswith(f"### Task {task}:")
+    )
+    end = next(at for at in range(start + 1, len(lines)) if lines[at].startswith("#"))
+    _write_lines(tasks, [*lines[:start], *lines[end:]])
+
+
+def drop_lines(path: Path, *texts: str) -> None:
+    """Delete every line of `path` that reads exactly one of `texts`; each must be there."""
+    lines = _lines(path)
+    missing = [text for text in texts if text not in lines]
+    assert not missing, f"{missing} are no lines of {path.name}"
+    _write_lines(path, [line for line in lines if line not in texts])
+
+
+def plant_in_after(design: Path, old: str, new: Iterable[str]) -> int:
+    """Replace the line reading `old` in B0's After diagram; return its number."""
+    lines = _lines(design)
+    at = lines.index(old, lines.index("**After**"))
+    _write_lines(design, [*lines[:at], *new, *lines[at + 1 :]])
+    return at + 1
+
+
+def plant_refund_flow(design: Path, clean: list[str], mark: str, message: str) -> int:
+    """The clean design with a flow `refund issued` appended: its `mark` side (Before or
+    After) a diagram of `message` from shipping to billing, its other side the none-line of
+    a created or a removed flow. Returns the message's line."""
+    flow = ["", "### Flow: refund issued", ""]
+    for side, none in (("Before", "none (new flow)"), ("After", "none (removed flow)")):
+        if side != mark:
+            flow += [f"**{side}:** {none}", ""]
+            continue
+        flow += [f"**{side}**", "", "```mermaid", "sequenceDiagram"]
+        flow += [
+            "  participant shipping",
+            "  participant billing",
+            f"  {message}",
+            "```",
+        ]
+        flow += [""]
+    _write_lines(design, [*clean, *flow])
+    return line_of(design, f"  {message}")
+
+
+def plant_stream_s5(ws: Path, write_scope: str, predecessors: str = "none") -> int:
+    """A stream S5 in orders beside S2, with one task, Task 6, writing `write_scope`;
+    returns the line of S5's Streams row."""
+    tasks = tasks_of(ws)
+    insert_lines(
+        tasks,
+        "## Streams",
+        [
+            "### Task 6: Publish order events from a second orders session",
+            "",
+            "- **Repository:** orders",
+            f"- **Write scope:** {write_scope}, orders/.scratch/S5/ (scratch)",
+            "- **Contracts:** produces none; consumes none; changes none",
+            "- **Stream:** S5",
+            "",
+        ],
+    )
+    row = f"| S5 | session-orders-2 | not started | {predecessors} |"
+    return plant_line(tasks, STREAM_S4, [STREAM_S4, row]) + 1
+
+
+def plant_c4(ws: Path) -> None:
+    """C4 changes incompatibly from billing to orders, drawn and on an After message, with
+    billing moved to wave 1 so that wave-order cannot fire."""
+    design = design_of(ws)
+    plant_line(design, C2_ROW, [C2_ROW, C4_ROW])
+    plant_line(design, EDGE_C2, [EDGE_C2, "  billing -->|C4 v2| orders"])
+    plant_in_after(
+        design, C2_MESSAGE, [C2_MESSAGE, "  orders->>billing: C4 v2 GetQuote"]
+    )
+    edit_row(design, "billing", {"Wave": "1"})
+
+
+def plant_c5(ws: Path) -> None:
+    """C2 changes compatibly and C5 incompatibly from shipping to orders, each drawn and on
+    an After message, with every node in wave 1."""
+    design = design_of(ws)
+    plant_line(design, C2_ROW, [C2_ROW, C5_ROW])
+    edit_row(design, "C2", {"Version to": "v2"})
+    plant_line(
+        design,
+        EDGE_C2,
+        ["  billing -->|C2 v2| shipping", "  shipping -->|C5 v2| orders"],
+    )
+    plant_in_after(
+        design,
+        C2_MESSAGE,
+        [
+            "  shipping->>billing: C2 v2 GetInvoice",
+            "  orders->>shipping: C5 v2 GetLabel",
+        ],
+    )
+    for service in ("orders", "billing", "shipping"):
+        edit_row(design, service, {"Wave": "1"})
+
+
+def set_waves(design: Path, orders: int, billing: int, shipping: int) -> dict[str, int]:
+    """Set the three Wave cells; each Services row's line, by service."""
+    waves = {"orders": orders, "billing": billing, "shipping": shipping}
+    return {
+        service: edit_row(design, service, {"Wave": str(wave)})
+        for service, wave in waves.items()
+    }
+
+
+def blocker(file: str, line: int, kind: str, subject: str) -> Printed:
+    return Printed(file, line, "BLOCKER", kind, subject)
+
+
+def _order(printed: Printed) -> tuple[str, int, str, str]:
+    return (printed.file, printed.line, printed.kind, printed.subject)
+
+
+def assert_found(run: Run, case: str, *expected: Printed) -> None:
+    """The case's exact set: exit 1, the printed findings are `expected` and nothing else,
+    the scan line counts them, and their kinds are the plant table's row for `case`."""
+    assert run.code == 1, run.out
+    assert sorted(run.findings, key=_order) == sorted(expected, key=_order), run.out
+    blockers = sum(printed.severity == "BLOCKER" for printed in expected)
+    counts = f"{blockers} blocker(s), {len(expected) - blockers} major(s);"
+    assert run.scan.startswith(SCAN_PREFIX + counts), run.scan
+    assert_kinds(case, run.findings)
+
+
+def assert_clean(run: Run, scan: str = CLEAN_SCAN) -> None:
+    """No finding and exit 0, with the scan surface `scan`."""
+    assert (run.code, run.lines) == (0, [scan, PARTICIPANTS]), run.out
+
+
+# The graph's edges and nodes against the contract table and the Services table.
+
+
+@pytest.mark.parametrize(
+    ("case", "old", "new", "subject"),
+    [
+        (
+            "multi-service-specs#TC-119",
+            EDGE_C2,
+            "  billing -->|C2 v1| shipping",
+            "C2 (billing -> shipping): solid for an unchanged contract",
+        ),
+        (
+            "multi-service-specs#TC-120",
+            EDGE_C1_BILLING,
+            "  orders -.->|C1 v2| billing",
+            "C1 (orders -> billing): dotted for a changed contract",
+        ),
+    ],
+    ids=["solid-unchanged", "dotted-changed"],
+)
+def test_an_edge_whose_style_disagrees_with_its_contract_is_edge_style(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    old: str,
+    new: str,
+    subject: str,
+) -> None:
+    """multi-service-specs#TC-119, multi-service-specs#TC-120"""
+    ws = copy_three_service(tmp_path)
+    line = plant_line(design_of(ws), old, [new])
+    assert_found(run_b0(capsys, ws), case, blocker(DESIGN, line, "edge-style", subject))
+
+
+def test_a_pair_of_a_contract_with_no_edge_is_contract_not_drawn(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-121"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    plant_line(design, EDGE_C1_SHIPPING, [])
+    # Both ends of the pair orders-shipping keep their Services rows, so stay on the graph.
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-121",
+        blocker(
+            DESIGN,
+            row_line(design, "C1"),
+            "contract-not-drawn",
+            "C1 (orders -> shipping)",
+        ),
+    )
+
+
+def test_a_contract_that_labels_no_edge_is_contract_not_drawn(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-184"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    plant_line(design, EDGE_C2, [])
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-184",
+        blocker(DESIGN, row_line(design, "C2"), "contract-not-drawn", "C2"),
+    )
+
+
+# payments is a service of the workspace (it has a team-map row and a repository) and no node
+# of the graph: the Services table does not list it.
+
+
+def test_a_consumer_of_a_changed_contract_that_is_no_graph_node_is_contract_not_drawn(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-8"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = edit_row(design, "C1", {"Consumers": "billing, shipping, payments"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#D-8",
+        blocker(
+            DESIGN,
+            line,
+            "contract-not-drawn",
+            "C1 (consumer payments is no node of the graph)",
+        ),
+    )
+
+
+def test_a_producer_of_a_changed_contract_that_is_no_graph_node_is_contract_not_drawn(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-8
+
+    C1's two edges leave orders, which is no longer its producer, so they are
+    edge-not-contract as well; the finding under test is the one at the contract's row.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = edit_row(design, "C1", {"Producer": "payments"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#D-8 producer",
+        blocker(
+            DESIGN,
+            line,
+            "contract-not-drawn",
+            "C1 (producer payments is no node of the graph)",
+        ),
+        blocker(
+            DESIGN,
+            line_of(design, EDGE_C1_BILLING),
+            "edge-not-contract",
+            "C1 v2 (orders -> billing)",
+        ),
+        blocker(
+            DESIGN,
+            line_of(design, EDGE_C1_SHIPPING),
+            "edge-not-contract",
+            "C1 v2 (orders -> shipping)",
+        ),
+    )
+
+
+def test_an_unchanged_contract_may_name_a_service_that_is_no_graph_node(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-8
+
+    The rule is for a changed contract: C2 is unchanged, so its consumer payments, which is
+    no graph node, is left alone as before.
+    """
+    ws = copy_three_service(tmp_path)
+    edit_row(design_of(ws), "C2", {"Consumers": "shipping, payments"})
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("case", "edge", "subject"),
+    [
+        (
+            "multi-service-specs#TC-122",
+            "  shipping -.->|C2 v1| orders",
+            "C2 v1 (shipping -> orders)",
+        ),
+        (
+            "multi-service-specs#TC-185",
+            "  billing -.->|C9 v1| shipping",
+            "C9 v1 (billing -> shipping)",
+        ),
+        # Each of the two ends alone: the first edge starts at a consumer of C1, the second
+        # leaves C2's producer for a node that does not consume C2.
+        (
+            "multi-service-specs#C-104 starts at a consumer",
+            "  billing -->|C1 v2| shipping",
+            "C1 v2 (billing -> shipping)",
+        ),
+        (
+            "multi-service-specs#C-104 ends at a non-consumer",
+            "  billing -.->|C2 v1| orders",
+            "C2 v1 (billing -> orders)",
+        ),
+    ],
+    ids=["no-pair", "no-contract", "starts-at-a-consumer", "ends-at-a-non-consumer"],
+)
+def test_an_edge_of_no_pair_or_no_contract_is_edge_not_contract(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    edge: str,
+    subject: str,
+) -> None:
+    """multi-service-specs#TC-122, multi-service-specs#TC-185, multi-service-specs#C-104"""
+    ws = copy_three_service(tmp_path)
+    line = plant_line(design_of(ws), EDGE_C2, [EDGE_C2, edge]) + 1
+    assert_found(
+        run_b0(capsys, ws), case, blocker(DESIGN, line, "edge-not-contract", subject)
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "old", "new", "label", "pair"),
+    [
+        (
+            "multi-service-specs#TC-123",
+            EDGE_C2,
+            "  shipping -.->|C2 v1| billing",
+            "C2 v1 (shipping -> billing)",
+            "C2 (billing -> shipping)",
+        ),
+        (
+            "multi-service-specs#TC-124",
+            EDGE_C1_BILLING,
+            "  orders -->|C1 v2 C2| billing",
+            "C1 v2 C2 (orders -> billing)",
+            "C1 (orders -> billing)",
+        ),
+    ],
+    ids=["reversed", "two-ids"],
+)
+def test_a_reversed_edge_or_a_label_of_two_ids_leaves_its_pair_undrawn(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    old: str,
+    new: str,
+    label: str,
+    pair: str,
+) -> None:
+    """multi-service-specs#TC-123, multi-service-specs#TC-124"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = plant_line(design, old, [new])
+    contract = pair.split()[0]
+    assert_found(
+        run_b0(capsys, ws),
+        case,
+        blocker(DESIGN, line, "edge-not-contract", label),
+        blocker(DESIGN, row_line(design, contract), "contract-not-drawn", pair),
+    )
+
+
+def test_a_flowchart_node_missing_from_the_services_table_is_graph_table_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-193"""
+    ws = copy_three_service(tmp_path)
+    line = plant_line(design_of(ws), EDGE_C2, [EDGE_C2, "  payments"]) + 1
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-193",
+        blocker(DESIGN, line, "graph-table-mismatch", "payments"),
+    )
+
+
+def test_a_services_row_missing_from_the_flowchart_is_graph_table_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-194"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = plant_line(design, SHIPPING_SERVICE, [SHIPPING_SERVICE, PAYMENTS_PARTY]) + 1
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-194",
+        blocker(DESIGN, line, "graph-table-mismatch", "payments"),
+        blocker(DESIGN, line, "node-not-party", "payments"),
+        blocker(DESIGN, line, "node-without-task", "payments"),
+    )
+
+
+def test_a_node_drawn_through_its_text_matches_its_services_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-195"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    clean = _lines(design)
+    # Control: a node line the Services table lacks fires on this copy.
+    line = plant_line(design, EDGE_C2, [EDGE_C2, "  payments"]) + 1
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-193",
+        blocker(DESIGN, line, "graph-table-mismatch", "payments"),
+    )
+    first = clean.index(EDGE_C1_BILLING)
+    assert clean[first : first + 3] == [EDGE_C1_BILLING, EDGE_C1_SHIPPING, EDGE_C2]
+    nodes = ["  o[orders]", "  b[billing]", "  s[shipping]"]
+    edges = ["  o -->|C1 v2| b", "  o -->|C1 v2| s", "  b -.->|C2 v1| s"]
+    _write_lines(design, [*clean[:first], *nodes, *edges, *clean[first + 3 :]])
+    assert_clean(run_b0(capsys, ws))
+
+
+# The graph's nodes against the tasks, the team map and the briefs.
+
+
+def test_a_task_in_a_repository_that_is_no_node_is_task_repo_not_node(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-179"""
+    ws = copy_three_service(tmp_path)
+    heading, _ = plant_task_6(spec_of(ws))
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-179",
+        blocker(TASKS, heading, "task-repo-not-node", "payments"),
+    )
+
+
+def test_a_node_that_no_task_names_is_node_without_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-180"""
+    ws = copy_three_service(tmp_path)
+    delete_task(tasks_of(ws), 4)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-180",
+        blocker(
+            DESIGN, row_line(design_of(ws), "shipping"), "node-without-task", "shipping"
+        ),
+    )
+
+
+def test_a_node_with_no_team_map_row_is_node_unmapped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-181"""
+    ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    brief = spec_of(ws) / "briefs" / "S4-shipping.md"
+    remove_team_row(agents, "shipping")
+    node = blocker(
+        DESIGN, row_line(design_of(ws), "shipping"), "node-unmapped", "shipping"
+    )
+    run = run_b0(capsys, ws)
+    assert_found(
+        run,
+        "multi-service-specs#TC-181a",
+        node,
+        blocker(
+            "AGENTS.md", line_of(agents, TEAM_MAP_BEGIN), "repo-unmapped", "shipping"
+        ),
+        blocker(
+            SHIPPING_BRIEF,
+            line_of(brief, "## Service"),
+            "brief-service-unknown",
+            "shipping",
+        ),
+    )
+    assert run.lines[-1] == "non-service participants: customer, shipping"
+    # The isolated plant: no shipping folder and no shipping brief either.
+    _remove_tree(ws / "shipping")
+    brief.unlink()
+    assert_found(run_b0(capsys, ws), "multi-service-specs#TC-181b", node)
+
+
+@pytest.mark.parametrize("repository", ["payments", "ledger"])
+def test_a_brief_for_a_service_that_is_no_node_or_unmapped_is_brief_service_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], repository: str
+) -> None:
+    """multi-service-specs#TC-182"""
+    ws = copy_three_service(tmp_path)
+    brief = spec_of(ws) / "briefs" / "S4-shipping.md"
+    plant_line(brief, "- Repository: shipping", [f"- Repository: {repository}"])
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-182",
+        blocker(
+            SHIPPING_BRIEF,
+            line_of(brief, "## Service"),
+            "brief-service-unknown",
+            repository,
+        ),
+    )
+
+
+def test_a_party_node_that_uses_no_changed_contract_is_node_not_party(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-183"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = plant_line(design, SHIPPING_SERVICE, [SHIPPING_SERVICE, PAYMENTS_PARTY]) + 1
+    plant_line(design, EDGE_C2, [EDGE_C2, "  payments"])
+    not_party = blocker(DESIGN, line, "node-not-party", "payments")
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-183a",
+        not_party,
+        blocker(DESIGN, line, "node-without-task", "payments"),
+    )
+    # The design gate: no tasks.md and no briefs, so no task check runs.
+    (spec_of(ws) / "tasks.md").unlink()
+    shutil.rmtree(spec_of(ws) / "briefs")
+    run = run_b0(capsys, ws)
+    assert_found(run, "multi-service-specs#TC-183b", not_party)
+    assert TASKS_ABSENT in run.scan
+
+
+def test_a_party_node_that_consumes_a_changed_contract_is_no_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-226"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    clean = design.read_bytes()
+    # Control: a party node that uses no changed contract fires on this copy.
+    line = plant_line(design, SHIPPING_SERVICE, [SHIPPING_SERVICE, PAYMENTS_PARTY]) + 1
+    plant_line(design, EDGE_C2, [EDGE_C2, "  payments"])
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-183a",
+        blocker(DESIGN, line, "node-not-party", "payments"),
+        blocker(DESIGN, line, "node-without-task", "payments"),
+    )
+    design.write_bytes(clean)
+    edit_row(design, "billing", {"Role": "party"})
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_party_to_an_unchanged_contract_only_is_node_not_party_even_with_a_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-118
+
+    One plant pins both qualifiers of the rule: payments is a party to an unchanged contract
+    alone (a party to a changed one would be fine), and Task 6 names it (a task is no reason
+    for a party to stay).
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = plant_line(design, SHIPPING_SERVICE, [SHIPPING_SERVICE, PAYMENTS_PARTY]) + 1
+    plant_line(design, C2_ROW, [C2_ROW, C3_UNCHANGED_ROW])
+    plant_line(design, EDGE_C2, [EDGE_C2, EDGE_C3_UNCHANGED])
+    plant_task_6(spec_of(ws))
+    edit_task(
+        tasks_of(ws), 6, "Contracts", "produces C3@v1; consumes none; changes none"
+    )
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#C-118 party of an unchanged contract",
+        blocker(DESIGN, line, "node-not-party", "payments"),
+    )
+
+
+# The flows: none-lines, participants, and the contract ids on their messages.
+
+
+@pytest.mark.parametrize(
+    ("mark", "control"),
+    [
+        ("After", "multi-service-specs#TC-140 control"),
+        ("Before", "multi-service-specs#TC-141 control"),
+    ],
+    ids=["created", "removed"],
+)
+def test_a_created_or_a_removed_flow_is_read_through_its_one_diagram(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], mark: str, control: str
+) -> None:
+    """multi-service-specs#TC-140, multi-service-specs#TC-141"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    clean = _lines(design)
+    # Control: the message without its contract id fires, so the one diagram is read.
+    line = plant_refund_flow(design, clean, mark, "shipping->>billing: RefundRequested")
+    assert_found(
+        run_b0(capsys, ws),
+        control,
+        blocker(DESIGN, line, "message-without-contract", "shipping -> billing"),
+    )
+    plant_refund_flow(design, clean, mark, REFUND)
+    assert_clean(run_b0(capsys, ws), NINE_MESSAGES)
+
+
+@pytest.mark.parametrize("form", ["alias", "implicit"])
+def test_a_participant_is_a_service_by_its_id_or_its_alias(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """multi-service-specs#TC-142"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    lines = _lines(design)
+    after = lines.index("**After**")
+    if form == "alias":
+        message = "  orders->>B: OrderPlaced"
+        swap = {
+            "  participant billing": "  participant B as billing",
+            AFTER_C1_BILLING: message,
+            C2_MESSAGE: "  shipping->>B: C2 v1 GetInvoice",
+        }
+        tail = [swap.get(line, line) for line in lines[after:]]
+    else:
+        message = "  orders->>billing: OrderPlaced"
+        tail = [
+            message if line == AFTER_C1_BILLING else line
+            for line in lines[after:]
+            if not line.startswith("  participant ")
+        ]
+    _write_lines(design, [*lines[:after], *tail])
+    run = run_b0(capsys, ws)
+    assert_found(
+        run,
+        "multi-service-specs#TC-142",
+        blocker(
+            DESIGN,
+            line_of(design, message),
+            "message-without-contract",
+            "orders -> billing",
+        ),
+    )
+    assert run.lines[-1] == PARTICIPANTS
+
+
+def test_a_message_from_a_service_to_itself_has_no_contract_rule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-143"""
+    ws = copy_three_service(tmp_path)
+    plant_in_after(
+        design_of(ws), C2_MESSAGE, [C2_MESSAGE, "  orders->>orders: validate order"]
+    )
+    assert_clean(run_b0(capsys, ws), NINE_MESSAGES)
+
+
+def test_an_unchanged_contract_needs_no_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-144"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    clean = design.read_bytes()
+    # Control: the changed C1 on no After message fires on this copy.
+    drop_lines(design, AFTER_C1_BILLING, AFTER_C1_SHIPPING)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-186",
+        blocker(DESIGN, row_line(design, "C1"), "contract-not-in-flows", "C1"),
+    )
+    design.write_bytes(clean)
+    drop_lines(design, C2_MESSAGE)
+    six = CLEAN_SCAN.replace("8 flow messages", "6 flow messages")
+    assert_clean(run_b0(capsys, ws), six)
+
+
+def test_a_changed_contract_on_no_after_message_is_contract_not_in_flows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-186"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    drop_lines(design, AFTER_C1_BILLING, AFTER_C1_SHIPPING)
+    # Guard: C1 still labels both Before messages, so only After counts.
+    assert "  orders->>billing: C1 v1 OrderPlaced" in _lines(design)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-186",
+        blocker(DESIGN, row_line(design, "C1"), "contract-not-in-flows", "C1"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("side", "fires"),
+    [("Before", False), ("After", True), (None, True)],
+    ids=["before-message", "after-message-only", "no-message"],
+)
+def test_a_removed_contract_must_label_a_message_of_a_before_diagram(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], side: str | None, fires: bool
+) -> None:
+    """multi-service-specs#D-6
+
+    A contract the change removes cannot be drawn in an After diagram, so it is held to the
+    Before diagrams instead: one message of it in a Before diagram is enough, and one in an
+    After diagram alone is not.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    plant_line(design, C2_ROW, [C2_ROW, C3_REMOVED_ROW])
+    plant_line(design, EDGE_C2, [EDGE_C2, EDGE_C3_REMOVED])
+    scan = CLEAN_SCAN.replace("2 contracts", "3 contracts")
+    if side is not None:
+        plant_refund_flow(design, _lines(design), side, REFUND_ISSUED)
+        scan = THREE_CONTRACTS
+    run = run_b0(capsys, ws)
+    if fires:
+        assert_found(
+            run,
+            "multi-service-specs#D-6",
+            blocker(DESIGN, row_line(design, "C3"), "contract-not-in-flows", "C3"),
+        )
+    else:
+        assert_clean(run, scan)
+
+
+def test_a_message_between_services_with_no_contract_id_is_message_without_contract(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-187"""
+    ws = copy_three_service(tmp_path)
+    line = plant_line(
+        design_of(ws), AFTER_C1_BILLING, ["  orders->>billing: OrderPlaced"]
+    )
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-187",
+        blocker(DESIGN, line, "message-without-contract", "orders -> billing"),
+    )
+
+
+# The contract table: waves, migration steps and contract tests.
+
+
+def test_a_consumer_a_wave_before_its_changed_contracts_producer_is_wave_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-125"""
+    ws = copy_three_service(tmp_path)
+    rows = set_waves(design_of(ws), orders=2, billing=1, shipping=2)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-125",
+        blocker(DESIGN, rows["billing"], "wave-order", WAVE_ORDER),
+    )
+
+
+@pytest.mark.parametrize(
+    "waves", [(1, 1, 2), (1, 2, 1)], ids=["equal-wave", "unchanged-contract"]
+)
+def test_an_equal_wave_or_an_unchanged_contract_is_no_wave_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], waves: tuple[int, int, int]
+) -> None:
+    """multi-service-specs#TC-126, multi-service-specs#TC-127"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    # Control: billing a wave before orders fires on this copy.
+    rows = set_waves(design, orders=2, billing=1, shipping=2)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-125",
+        blocker(DESIGN, rows["billing"], "wave-order", WAVE_ORDER),
+    )
+    set_waves(design, *waves)
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize("wave", ["0", "two", ""], ids=["zero", "word", "empty"])
+def test_a_wave_that_is_no_positive_integer_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], wave: str
+) -> None:
+    """multi-service-specs#TC-128"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(design_of(ws), "billing", {"Wave": wave})
+    assert_unmeasured(run_b0(capsys, ws), f"{DESIGN}:{line}: could not measure", "Wave")
+
+
+@pytest.mark.parametrize(
+    ("case", "steps", "problem"),
+    [
+        (
+            "multi-service-specs#TC-132",
+            "expand: orders; contract: orders",
+            "missing migrate",
+        ),
+        (
+            "multi-service-specs#TC-133",
+            "migrate: billing, shipping; expand: orders; contract: orders",
+            "not in the order expand, migrate, contract",
+        ),
+        (
+            "multi-service-specs#TC-133",
+            "expand: ; migrate: billing, shipping; contract: orders",
+            "expand without a service",
+        ),
+        ("multi-service-specs#TC-188", "-", "missing expand, migrate, contract"),
+    ],
+    ids=["missing-migrate", "out-of-order", "no-service", "none"],
+)
+def test_an_incompatible_contract_without_its_three_steps_is_no_migration_steps(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    steps: str,
+    problem: str,
+) -> None:
+    """multi-service-specs#TC-132, multi-service-specs#TC-133, multi-service-specs#TC-188"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(design_of(ws), "C1", {MIGRATION: steps})
+    assert_found(
+        run_b0(capsys, ws),
+        case,
+        blocker(DESIGN, line, "no-migration-steps", f"C1 ({problem})"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "cell"),
+    [("multi-service-specs#TC-135", "none:"), ("multi-service-specs#TC-189", "-")],
+    ids=["empty-reason", "dash"],
+)
+def test_a_changed_contract_with_no_test_mock_or_reason_is_no_contract_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str, cell: str
+) -> None:
+    """multi-service-specs#TC-135, multi-service-specs#TC-189"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(design_of(ws), "C1", {CONTRACT_TEST: cell})
+    assert_found(
+        run_b0(capsys, ws), case, blocker(DESIGN, line, "no-contract-test", "C1")
+    )
+
+
+def test_a_reason_in_the_contract_test_cell_is_enough(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-134"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    # Control: the same cell with an empty reason fires on this copy.
+    line = edit_row(design, "C1", {CONTRACT_TEST: "none:"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-135",
+        blocker(DESIGN, line, "no-contract-test", "C1"),
+    )
+    reason = "none: no schema registry exists for events yet"
+    edit_row(design, "C1", {CONTRACT_TEST: reason})
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_mock_is_a_contract_test_and_an_unchanged_contract_needs_its_cell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-136"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    clean = design.read_bytes()
+    # Control: the changed C1 with a `-` cell is a finding, not could not measure.
+    line = edit_row(design, "C1", {CONTRACT_TEST: "-"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-189",
+        blocker(DESIGN, line, "no-contract-test", "C1"),
+    )
+    mock = (
+        "mock at orders/tests/mocks/c1/ (published by S1); written by orders; "
+        "run by billing"
+    )
+    edit_row(design, "C1", {CONTRACT_TEST: mock})
+    assert_clean(run_b0(capsys, ws))
+    design.write_bytes(clean)
+    line = edit_row(design, "C2", {CONTRACT_TEST: "-"})
+    run = run_b0(capsys, ws)
+    assert_unmeasured(run, f"{DESIGN}:{line}: could not measure", CONTRACT_TEST)
+    assert "no-contract-test" not in run.out
+
+
+# The plan: contract-first streams, the merge order and side-by-side streams.
+
+
+def test_a_stream_using_a_contract_before_its_test_is_published_is_contract_first_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-158"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "S4", {"Predecessors": "none"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-158",
+        blocker(TASKS, line, "contract-first-order", CONTRACT_FIRST),
+    )
+
+
+def test_the_publishing_stream_reached_through_another_is_a_predecessor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-159"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    # Control: S4 without S1 among its predecessors fires on this copy.
+    line = edit_row(tasks, "S4", {"Predecessors": "none"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-158",
+        blocker(TASKS, line, "contract-first-order", CONTRACT_FIRST),
+    )
+    edit_row(tasks, "S4", {"Predecessors": "S3"})
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_stream_producing_a_contract_before_its_test_is_published_is_contract_first_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-112
+
+    The rule covers a stream that produces the contract as well as one that consumes it:
+    S5 only produces C1, and is in order once S1 is among its predecessors.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    line = plant_stream_s5(ws, "orders/src/other/")
+    edit_task(tasks, 6, "Contracts", "produces C1@v2; consumes none; changes none")
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#C-112 produces",
+        blocker(TASKS, line, "contract-first-order", CONTRACT_FIRST_S5),
+    )
+    edit_row(tasks, "S5", {"Predecessors": "S1"})
+    assert_clean(run_b0(capsys, ws), SIX_TASKS)
+
+
+def test_a_publisher_that_is_no_streams_row_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-7
+
+    `(published by S9)` names a stream the Streams table does not hold. The run stops,
+    naming the contract's row and the stream, as it does for any other reference to a row
+    that is not there; it prints no contract-first-order finding against the streams that
+    use C1, S1, the real publisher, among them.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = row_line(design, "C1")
+    row = _lines(design)[line - 1]
+    assert "(published by S1)" in row
+    plant_line(design, row, [row.replace("(published by S1)", "(published by S9)")])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{line}", "C1", "S9")
+    assert "contract-first-order" not in run.out
+    # At the design gate there is no Streams table yet, and the stream may still be planned.
+    (spec_of(ws) / "tasks.md").unlink()
+    shutil.rmtree(spec_of(ws) / "briefs")
+    gate = run_b0(capsys, ws)
+    assert gate.code == 0 and TASKS_ABSENT in gate.scan, gate.out
+
+
+def test_a_publisher_that_is_no_streams_row_stops_the_run_on_an_unchanged_contract_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#D-7
+
+    The rule holds for every contract row, one the change leaves as it is included. C2 does
+    not change and its Contract test names no publisher; `(published by S9)` planted there
+    stops the run at C2's row, as it does at C1's in the case above, and prints no
+    contract-first-order finding against the streams that use C2.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = row_line(design, "C2")
+    row = _lines(design)[line - 1]
+    written = "c2/; written by"
+    assert row.count(written) == 1, row
+    plant_line(design, row, [row.replace(written, "c2/ (published by S9); written by")])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{line}", "C2", "S9")
+    assert "contract-first-order" not in run.out
+
+
+def test_a_move_step_that_does_not_wait_for_its_add_step_is_merge_before_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-192"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "3", {"Waits for": "none"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-192",
+        blocker(TASKS, line, "merge-before-producer", MOVE_BEFORE_ADD),
+    )
+
+
+def test_a_move_step_waiting_for_its_add_step_through_another_is_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-160"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    clean = tasks.read_bytes()
+    # Control: a move step that waits for nothing fires on this copy.
+    line = edit_row(tasks, "3", {"Waits for": "none"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-192",
+        blocker(TASKS, line, "merge-before-producer", MOVE_BEFORE_ADD),
+    )
+    tasks.write_bytes(clean)
+    edit_row(tasks, "4", {"Waits for": "billing#17"})
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_remove_step_that_does_not_wait_for_every_move_is_merge_before_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-161"""
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "5", {"Waits for": "billing#17"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-161",
+        blocker(TASKS, line, "merge-before-producer", REMOVE_BEFORE_MOVE),
+    )
+
+
+def test_a_remove_step_waiting_for_a_move_through_another_is_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-162"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    # Control: the removal waiting for billing's move alone fires on this copy.
+    line = edit_row(tasks, "5", {"Waits for": "billing#17"})
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-161",
+        blocker(TASKS, line, "merge-before-producer", REMOVE_BEFORE_MOVE),
+    )
+    edit_row(tasks, "5", {"Waits for": "shipping#23"})
+    edit_row(tasks, "4", {"Waits for": "billing#17"})
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_move_with_no_add_step_is_merge_before_producer_naming_that(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-163"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    plant_line(tasks, STEP_2, [])
+    lines = {step: edit_row(tasks, step, {"Waits for": "none"}) for step in ("3", "4")}
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-163",
+        blocker(
+            TASKS, lines["3"], "merge-before-producer", "S3 (move C1@v2): no add step"
+        ),
+        blocker(
+            TASKS, lines["4"], "merge-before-producer", "S4 (move C1@v2): no add step"
+        ),
+    )
+
+
+# One pull request on two rows, each with a Contract action of its own: step 3 split in two.
+SPLIT_STEP_3 = {
+    "action-on-the-second-row": (
+        "| 3 | billing#17 | billing | S3 | none | none |",
+        "| 6 | billing#17 | billing | S3 | move C1@v2 | orders#41 |",
+    ),
+    "wait-on-the-first-row": (
+        "| 3 | billing#17 | billing | S3 | none | orders#41 |",
+        "| 6 | billing#17 | billing | S3 | move C1@v2 | none |",
+    ),
+}
+
+
+@pytest.mark.parametrize("plant", list(SPLIT_STEP_3))
+def test_a_pull_request_on_two_merge_rows_waits_for_what_both_rows_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """multi-service-specs#C-113
+
+    A pull request merges once, so it waits for every pull request either of its rows
+    names, whichever row comes first: neither plant is a merge before its producer.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    first, second = SPLIT_STEP_3[plant]
+    plant_line(tasks, STEP_3, [first])
+    plant_line(tasks, STEP_5, [STEP_5, second])
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_cycle_through_the_second_row_of_a_pull_request_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-113
+
+    billing#17 waits for orders#42 on a second row, and orders#42 waits for billing#17: the
+    cycle is found in the pull requests' union of waits, and named at billing#17's first row.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    plant_line(
+        tasks, STEP_5, [STEP_5, "| 6 | billing#17 | billing | S3 | none | orders#42 |"]
+    )
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(
+        run, f"{TASKS}:{row_line(tasks, '3')}", "billing#17", "orders#42"
+    )
+
+
+# A sixth merge row in orders that moves C1 to v2. On orders#41 it shares its pull request with
+# step 2, the add; on orders#42 with step 5, the remove; orders#43 is a pull request of its own.
+MOVE_IN_ORDERS = "| 6 | {pull_request} | orders | S2 | move C1@v2 | {waits_for} |"
+SAME_STREAM_MOVE_BEFORE_ADD = "S2 (move C1@v2) does not wait for S2 (add C1@v2)"
+SAME_STREAM_REMOVE_BEFORE_MOVE = "S2 (remove C1@v1) does not wait for S2 (move C1@v2)"
+
+
+@pytest.mark.parametrize(
+    ("pull_request", "waits_for"),
+    [("orders#41", "orders#40"), ("orders#42", "orders#41")],
+    ids=["the-add-and-a-move", "a-move-and-the-remove"],
+)
+def test_two_steps_of_one_pull_request_are_in_order_with_each_other(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    pull_request: str,
+    waits_for: str,
+) -> None:
+    """multi-service-specs#C-113
+
+    A pull request on several merge rows merges once and carries every action of its rows. So
+    a move on the pull request that adds the version, and a move on the pull request that
+    removes the old one, is no merge before its producer: a pull request never waits for
+    itself. The case below is the control: on a pull request of its own the same row fires.
+    """
+    ws = copy_three_service(tmp_path)
+    row = MOVE_IN_ORDERS.format(pull_request=pull_request, waits_for=waits_for)
+    plant_line(tasks_of(ws), STEP_5, [STEP_5, row])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("waits_for", "step_5_waits_for", "at_step", "case", "subject"),
+    [
+        (
+            "orders#40",
+            "billing#17, shipping#23, orders#43",
+            "6",
+            "multi-service-specs#TC-192",
+            SAME_STREAM_MOVE_BEFORE_ADD,
+        ),
+        (
+            "orders#41",
+            "billing#17, shipping#23",
+            "5",
+            "multi-service-specs#TC-161",
+            SAME_STREAM_REMOVE_BEFORE_MOVE,
+        ),
+    ],
+    ids=["a-move-before-the-add", "the-remove-before-a-move"],
+)
+def test_two_steps_of_two_pull_requests_of_one_stream_are_still_held_to_waits_for(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    waits_for: str,
+    step_5_waits_for: str,
+    at_step: str,
+    case: str,
+    subject: str,
+) -> None:
+    """multi-service-specs#C-113
+
+    The control of the case above: the same move on orders#43, a pull request of its own in
+    the same stream, is a merge before its producer when it does not wait for the add, and
+    so is the remove when it does not wait for that move. One stream on both sides of the
+    finding is no exemption; one pull request is.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    row = MOVE_IN_ORDERS.format(pull_request="orders#43", waits_for=waits_for)
+    plant_line(tasks, STEP_5, [STEP_5, row])
+    edit_row(tasks, "5", {"Waits for": step_5_waits_for})
+    assert_found(
+        run_b0(capsys, ws),
+        case,
+        blocker(TASKS, row_line(tasks, at_step), "merge-before-producer", subject),
+    )
+
+
+def test_side_by_side_streams_that_change_one_contract_are_shared_contract_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-191"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    edit_task(tasks, 3, "Contracts", T3_CHANGES_C1)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-191",
+        blocker(TASKS, row_line(tasks, "S3"), "shared-contract-change", SHARED_C1),
+    )
+
+
+@pytest.mark.parametrize("relation", ["predecessor", "one-stream"])
+def test_streams_in_order_or_one_stream_may_change_one_contract(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], relation: str
+) -> None:
+    """multi-service-specs#TC-164, multi-service-specs#TC-165"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    edit_task(tasks, 3, "Contracts", T3_CHANGES_C1)
+    # Control: S3 changing C1 side by side with S2 fires on this copy.
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-191",
+        blocker(TASKS, row_line(tasks, "S3"), "shared-contract-change", SHARED_C1),
+    )
+    if relation == "predecessor":
+        edit_row(tasks, "S3", {"Predecessors": "S1, S2"})
+    else:
+        edit_task(tasks, 3, "Stream", "S2")
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("case", "write_scope", "subject"),
+    [
+        ("multi-service-specs#TC-166", UNDER_EVENTS, SHARED_UNDER_EVENTS),
+        (
+            "multi-service-specs#TC-190",
+            "orders/src/events/",
+            "S2, S5 (orders/src/events/)",
+        ),
+    ],
+    ids=["under", "same"],
+)
+def test_side_by_side_streams_whose_write_paths_overlap_are_shared_write_path(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    write_scope: str,
+    subject: str,
+) -> None:
+    """multi-service-specs#TC-166, multi-service-specs#TC-190"""
+    ws = copy_three_service(tmp_path)
+    line = plant_stream_s5(ws, write_scope)
+    assert_found(
+        run_b0(capsys, ws), case, blocker(TASKS, line, "shared-write-path", subject)
+    )
+
+
+def test_a_stream_after_another_may_write_its_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-167"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    clean = tasks.read_bytes()
+    # Control: the same path written side by side fires on this copy.
+    line = plant_stream_s5(ws, "orders/src/events/")
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-190",
+        blocker(TASKS, line, "shared-write-path", "S2, S5 (orders/src/events/)"),
+    )
+    tasks.write_bytes(clean)
+    plant_stream_s5(ws, "orders/src/events/", predecessors="S2")
+    assert_clean(run_b0(capsys, ws), SIX_TASKS)
+
+
+def test_a_stream_after_a_predecessor_of_a_predecessor_may_write_its_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-114
+
+    Side by side follows predecessors through other streams: S5 comes after S3 and S3 after
+    S2, so S5 may write the path S2 writes although S2 is no direct predecessor of S5.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    # Control: S5 after S3 alone, which does not come after S2, is side by side with S2.
+    line = plant_stream_s5(ws, "orders/src/events/", predecessors="S3")
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-190",
+        blocker(TASKS, line, "shared-write-path", "S2, S5 (orders/src/events/)"),
+    )
+    edit_row(tasks, "S3", {"Predecessors": "S1, S2"})
+    assert_clean(run_b0(capsys, ws), SIX_TASKS)
+
+
+def test_a_path_prefix_counts_by_whole_segments(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-168"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    clean = tasks.read_bytes()
+    # Control: a path under orders/src/events/ written side by side fires on this copy.
+    line = plant_stream_s5(ws, UNDER_EVENTS)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-166",
+        blocker(TASKS, line, "shared-write-path", SHARED_UNDER_EVENTS),
+    )
+    tasks.write_bytes(clean)
+    lines = _lines(tasks)
+    assert lines.count(S2_SCOPE) == 2  # Task 2's and Task 5's
+    no_slash = "- **Write scope:** orders/src/events, orders/.scratch/S2/ (scratch)"
+    _write_lines(tasks, [no_slash if line == S2_SCOPE else line for line in lines])
+    plant_stream_s5(ws, "orders/src/events-v2/")
+    assert_clean(run_b0(capsys, ws), SIX_TASKS)
+
+
+# Cycles of changed contracts.
+
+
+def test_a_cycle_of_changed_contracts_with_an_incompatible_change_is_contract_cycle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-169"""
+    ws = copy_three_service(tmp_path)
+    plant_c4(ws)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-169",
+        blocker(DESIGN, row_line(design_of(ws), "C1"), "contract-cycle", "C1, C4"),
+    )
+
+
+@pytest.mark.parametrize("variant", ["compatible", "unchanged"])
+def test_a_cycle_without_an_incompatible_change_among_changed_contracts_is_no_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], variant: str
+) -> None:
+    """multi-service-specs#TC-170, multi-service-specs#TC-171"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    plant_c4(ws)
+    # Control: the plant fires contract-cycle before this case's change.
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-169",
+        blocker(DESIGN, row_line(design, "C1"), "contract-cycle", "C1, C4"),
+    )
+    compatible = {"Backward compatible": "yes", MIGRATION: "-"}
+    if variant == "compatible":
+        edit_row(design, "C1", compatible)
+        edit_row(design, "C4", compatible)
+    else:
+        edit_row(design, "C4", {"Version to": "v1", **compatible})
+        plant_line(
+            design, "  billing -->|C4 v2| orders", ["  billing -.->|C4 v1| orders"]
+        )
+        plant_line(
+            design,
+            "  orders->>billing: C4 v2 GetQuote",
+            ["  orders->>billing: C4 v1 GetQuote"],
+        )
+    assert_clean(run_b0(capsys, ws), THREE_CONTRACTS)
+
+
+def test_one_contract_cycle_finding_per_component_names_its_changed_contracts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TC-172"""
+    ws = copy_three_service(tmp_path)
+    plant_c5(ws)
+    assert_found(
+        run_b0(capsys, ws),
+        "multi-service-specs#TC-172",
+        blocker(DESIGN, row_line(design_of(ws), "C1"), "contract-cycle", "C1, C2, C5"),
+    )
+
+
+# tasks.md inputs no kind names: a missing bullet, a dangling reference, a cycle.
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "named"),
+    [
+        ("- **Repository:** shipping", [], ("task 4", "Repository")),
+        ("- **Stream:** S4", [], ("task 4", "Stream")),
+        ("- **Stream:** S4", ["- **Stream:** S9"], ("task 4", "S9")),
+        (STREAM_S4, ["| S4 | session-shipping | not started | S9 |"], ("S4", "S9")),
+        (STEP_4, [STEP_4.replace("orders#41", "orders#99")], ("step 4", "orders#99")),
+    ],
+    ids=["no-repository", "no-stream", "task-stream", "predecessor", "waits-for"],
+)
+def test_a_task_or_a_plan_row_whose_relations_cannot_be_computed_is_could_not_measure(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    old: str,
+    new: list[str],
+    named: tuple[str, str],
+) -> None:
+    """multi-service-specs#TC-173"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    heading = line_of(tasks, T4_HEADING)
+    line = plant_line(tasks, old, new)
+    # A missing bullet is named at its task's heading, a dangling value at its own line.
+    at = line if new else heading
+    assert_unmeasured(run_b0(capsys, ws), f"{TASKS}:{at}: could not measure", *named)
+
+
+@pytest.mark.parametrize(
+    ("rows", "named"),
+    [
+        ({"S1": {"Predecessors": "S3"}}, ("S1", "S3")),
+        (
+            {"3": {"Waits for": "shipping#23"}, "4": {"Waits for": "billing#17"}},
+            ("billing#17", "shipping#23"),
+        ),
+    ],
+    ids=["predecessors", "waits-for"],
+)
+def test_a_cycle_in_predecessors_or_waits_for_is_could_not_measure(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    rows: Mapping[str, Mapping[str, str]],
+    named: tuple[str, str],
+) -> None:
+    """multi-service-specs#TC-174"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    first = [edit_row(tasks, key, cells) for key, cells in rows.items()][0]
+    run = run_b0(capsys, ws)
+    assert_unmeasured(run, f"{TASKS}:{first}: could not measure", "cycle", *named)
+    assert run.scan.startswith(SCAN_PREFIX)  # the scan line is still printed
+
+
+# --- spec-check: inputs the readers cannot read exactly, each one exit 2 naming where ----------
+# A reader never skips, re-decodes or crashes on what it cannot read: it stops the run, and the
+# line it prints names the file as it sits in the workspace and the line at fault.
+
+# A Mermaid block that none of the readers looks at, and that holds a message and a `click`.
+UNREAD_BLOCK = [
+    "```mermaid",
+    "sequenceDiagram",
+    "  orders->>billing: OrderPlaced",
+    "  click orders",
+    "```",
+    "",
+]
+TASK_5_HEADING = "### Task 5: Remove C1 v1 from the events orders publishes"
+STEP_5 = "| 5 | orders#42 | orders | S2 | remove C1@v1 | billing#17, shipping#23 |"
+S2_BRIEF = f"{SPEC}/briefs/S2-orders.md"  # the orders brief as spec-check prints it
+
+
+def assert_unmeasured_at(run: Run, where: str, *named: str) -> list[str]:
+    """`assert_unmeasured`, and one could-not-measure line starts `<where>: could not measure`."""
+    lines = assert_unmeasured(run, *named)
+    assert any(line.startswith(f"{where}: could not measure") for line in lines), lines
+    return lines
+
+
+def _link_to(link: Path, target: Path) -> None:
+    """Make `link` a link to `target`: a symlink, or on Windows, where a symlink needs a
+    privilege, a directory junction. Skips when neither can be made (counted, never a pass)."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+        return
+    except OSError as error:
+        if sys.platform != "win32":
+            pytest.skip(
+                f"no symlinks here ({type(error).__name__}): counted, never a pass"
+            )
+    done = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        pytest.skip(f"no junctions here ({done.stderr.strip()}): counted, never a pass")
+
+
+@pytest.mark.parametrize(
+    "plant",
+    ["flow-heading", "above-first-flow", "contract-table", "notes-heading", "control"],
+)
+def test_a_mermaid_block_outside_the_places_the_readers_look_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """multi-service-specs#TC-201
+
+    A block under one of the three fixed headings that is not the graph block or a flow's
+    Before or After diagram is read by no reader, so it is refused at its line. The `control`
+    row is the one place that was refused already: a block after the After diagram.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    assert_clean(run_b0(capsys, ws))
+    clean = _lines(design)
+    if plant == "flow-heading":
+        at = insert_lines(design, "**Before**", UNREAD_BLOCK)
+    elif plant == "above-first-flow":
+        at = insert_lines(design, "### Flow: order placed", UNREAD_BLOCK)
+    elif plant == "contract-table":
+        class_diagram = ["```mermaid", "classDiagram", "  class Orders", "```", ""]
+        at = insert_lines(design, "## Cross-service flows", class_diagram)
+    elif plant == "notes-heading":
+        # A heading that is no flow is refused first, so it is the line named.
+        _write_lines(design, [*clean, "", "### Notes", "", *UNREAD_BLOCK])
+        at = len(clean) + 2
+    else:
+        _write_lines(design, [*clean, "", *UNREAD_BLOCK])
+        at = len(clean) + 2
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{at}")
+    assert run.scan.startswith(SCAN_PREFIX)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "### task 5: Remove C1 v1 from the events orders publishes",
+        "### Tasks 5: Remove C1 v1 from the events orders publishes",
+        "### TASK 5: Remove C1 v1 from the events orders publishes",
+        "### T5: Remove C1 v1 from the events orders publishes",
+        "### Task5: Remove C1 v1 from the events orders publishes",
+        "### 5. Remove C1 v1 from the events orders publishes",
+        "### **Task 5:** Remove C1 v1 from the events orders publishes",
+    ],
+    ids=["lower", "plural", "upper", "short", "no-space", "numbered", "bold"],
+)
+def test_a_task_heading_that_does_not_read_task_id_title_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    edit_task(tasks, 5, "Repository", "payments")
+    # Control: under its right heading the block is read, and its Repository is a finding.
+    control = run_b0(capsys, ws)
+    assert [(f.kind, f.subject) for f in control.findings] == [
+        ("task-repo-not-node", "payments")
+    ]
+    line = plant_line(tasks, TASK_5_HEADING, [heading])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{TASKS}:{line}")
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "### flow: refund issued",
+        "### Flows: refund issued",
+        "### FLOW: refund issued",
+        "### Refund issued flow",
+        "### Notes",
+    ],
+    ids=["lower", "plural", "upper", "name-first", "notes"],
+)
+def test_a_flow_heading_that_does_not_read_flow_name_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    plant_refund_flow(
+        design, _lines(design), "After", "shipping->>billing: C9 v1 RefundRequested"
+    )
+    # Control: under its right heading the flow is read, and its message names no contract.
+    control = run_b0(capsys, ws)
+    assert [(f.kind, f.subject) for f in control.findings] == [
+        ("message-without-contract", "shipping -> billing")
+    ]
+    line = plant_line(design, "### Flow: refund issued", [heading])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{line}")
+
+
+def test_a_list_item_nested_under_a_task_bullet_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120"""
+    # Control: written on the bullet's own line, the path overlaps S2's and is a finding.
+    one_line = copy_three_service(tmp_path / "one-line")
+    plant_stream_s5(one_line, UNDER_EVENTS)
+    control = run_b0(capsys, one_line)
+    assert [f.kind for f in control.findings] == ["shared-write-path"], control.out
+    ws = copy_three_service(tmp_path / "nested")
+    plant_stream_s5(ws, "orders/docs/")
+    tasks = tasks_of(ws)
+    scope = "- **Write scope:** orders/docs/, orders/.scratch/S5/ (scratch)"
+    line = plant_line(tasks, scope, [scope, f"  - {UNDER_EVENTS}"])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{TASKS}:{line + 1}", "Write scope")
+    assert "shared-write-path" not in run.out
+
+
+@pytest.mark.parametrize("bullet", spec_tables.TASK_FIELDS)
+def test_a_list_item_nested_under_any_of_the_four_task_bullets_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bullet: str
+) -> None:
+    """multi-service-specs#C-120
+
+    Each of the four bullets is one line, so an item nested under any of them would be dropped
+    unread. Control: the fixture's own tasks nest an item under the template's Acceptance
+    criteria bullet, which is none of the four, and read clean.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    assert (
+        "  - [ ] billing issues an invoice for each C1 v2 OrderPlaced event."
+        in _lines(tasks)
+    )
+    assert_clean(run_b0(capsys, ws))
+    lines = _lines(tasks)
+    heading = lines.index("### Task 3: Move billing's invoices to C1 v2")
+    at = next(
+        at
+        for at in range(heading, len(lines))
+        if lines[at].startswith(f"- **{bullet}:**")
+    )
+    _write_lines(tasks, [*lines[: at + 1], "  - an item under it", *lines[at + 1 :]])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{TASKS}:{at + 2}", "task 3", bullet)
+
+
+# The five master tables, and for each the file that holds it and its last row.
+MASTER_TABLES = ["services", "contracts", "streams", "merge-order", "team-map"]
+# Prose that quotes a shell pipe: it holds a pipe and is no table row.
+PIPE_SENTENCE = "Run it with `dotnet test | tee c2.log` in billing."
+
+
+def _last_row(ws: Path, table: str) -> tuple[Path, str]:
+    return {
+        "services": (design_of(ws), SHIPPING_SERVICE),
+        "contracts": (design_of(ws), C2_ROW),
+        "streams": (tasks_of(ws), STREAM_S4),
+        "merge-order": (tasks_of(ws), STEP_5),
+        "team-map": (ws / "AGENTS.md", TEAM_ROWS["payments"]),
+    }[table]
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_table_row_after_a_blank_line_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
+    assert_clean(run_b0(capsys, ws))
+    blank = insert_lines(path, last, [""])
+    run = run_b0(capsys, ws)
+    where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
+    assert_unmeasured_at(run, f"{where}:{blank + 1}")
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_table_row_two_lines_below_its_table_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A blank line and a sentence lie between the table and its last row. The search for a
+    stranded row goes on to the end of the section or block: it does not stop at the line
+    after the table.
+    """
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
+    assert_clean(run_b0(capsys, ws))
+    first = insert_lines(path, last, ["", "The last row follows below."])
+    run = run_b0(capsys, ws)
+    where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
+    assert_unmeasured_at(run, f"{where}:{first + 2}")
+
+
+@pytest.mark.parametrize("table", MASTER_TABLES)
+def test_a_sentence_holding_a_pipe_below_a_table_is_no_stranded_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A later line is a stranded row only when it starts with a pipe, as every line of these
+    tables does. Prose below a table that quotes a shell pipe or an edge label is no row, so
+    the run reads on. The two cases above are this one's control: a real row there is refused.
+    """
+    ws = copy_three_service(tmp_path)
+    path, last = _last_row(ws, table)
+    plant_line(path, last, [last, "", PIPE_SENTENCE])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize("below", ["row", "sentence"])
+def test_below_a_table_written_without_leading_pipes_a_line_holding_a_pipe_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], below: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A table may be written without its outer pipes, and then a row cannot be told from a
+    sentence that holds a pipe. A row stranded below such a table must not be dropped without
+    a word, so there any later line that holds a pipe stops the run. Control: the same table
+    whole is read, and its step 5 is a finding.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    edit_row(tasks, "5", {"Waits for": "billing#17"})
+    lines = _lines(tasks)
+    start = lines.index("## Merge and deploy order")
+    bare = [
+        line.removeprefix("|").removesuffix("|").strip() for line in lines[start + 1 :]
+    ]
+    _write_lines(tasks, [*lines[: start + 1], *bare])
+    control = run_b0(capsys, ws)
+    assert [f.kind for f in control.findings] == ["merge-before-producer"], control.out
+    (step_5,) = (line for line in bare if line.startswith("5 | "))
+    if below == "row":
+        at = insert_lines(tasks, step_5, [""]) + 1
+    else:
+        _write_lines(tasks, [*_lines(tasks), "", PIPE_SENTENCE])
+        at = len(_lines(tasks))
+    assert_unmeasured_at(run_b0(capsys, ws), f"{TASKS}:{at}")
+
+
+def test_a_merge_step_after_a_blank_line_is_not_dropped_without_a_word(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120
+
+    The loss that nothing else shows: the scan line counts no merge steps, so a run that
+    dropped step 5 printed the clean line. Control: step 5, read, is a finding.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    line = edit_row(tasks, "5", {"Waits for": "billing#17"})
+    control = run_b0(capsys, ws)
+    assert [(f.kind, f.line) for f in control.findings] == [
+        ("merge-before-producer", line)
+    ]
+    blank = insert_lines(tasks, _lines(tasks)[line - 1], [""])
+    assert_unmeasured_at(run_b0(capsys, ws), f"{TASKS}:{blank + 1}")
+
+
+@pytest.mark.parametrize("document", ["design.md", "tasks.md"])
+def test_a_spec_document_that_is_a_link_loop_is_could_not_measure_where_it_sits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], document: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    loop = spec_of(ws) / document
+    loop.unlink()
+    _link_to(loop, loop)
+    # Run in process: a traceback out of `main` fails this test instead of printing a line.
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{SPEC}/{document}")
+    assert run.scan.startswith(SCAN_PREFIX)
+
+
+def test_an_agents_md_that_is_a_link_loop_is_could_not_measure_where_it_sits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    loop = ws / "AGENTS.md"
+    loop.unlink()
+    _link_to(loop, loop)
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert_unmeasured_at(run, "AGENTS.md")
+
+
+@pytest.mark.parametrize("linked", ["briefs", "tasks.md", "child-agents-md"])
+def test_an_input_linked_out_of_the_workspace_is_named_where_it_sits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], linked: str
+) -> None:
+    """multi-service-specs#C-124
+
+    The could-not-measure line names the refused input by the path it sits at, as a finding
+    line does, not by its bare name or by the folder it leads to.
+    """
+    ws = copy_three_service(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if linked == "briefs":
+        shutil.rmtree(spec_of(ws) / "briefs")
+        where, link = f"{SPEC}/briefs", spec_of(ws) / "briefs"
+    elif linked == "tasks.md":
+        where, link = TASKS, spec_of(ws) / "tasks.md"
+        link.unlink()
+    else:
+        where, link = "billing/AGENTS.md", ws / "billing" / "AGENTS.md"
+        link.unlink()
+    _link_to(link, outside)
+    assert_unmeasured_at(run_b0(capsys, ws), where, "outside the workspace")
+
+
+@pytest.mark.parametrize(
+    ("plant", "printable", "escaped"),
+    [
+        ("stream-bullet", "SX", "S\x1b[31mX"),
+        ("predecessor-cell", "S1x", "S1\x7fx"),
+    ],
+)
+def test_a_could_not_measure_line_prints_a_control_character_value_as_unprintable(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    plant: str,
+    printable: str,
+    escaped: str,
+) -> None:
+    """multi-service-specs#TC-610"""
+    lines: dict[str, int] = {}
+    runs: dict[str, Run] = {}
+    for label, value in (("printable", printable), ("escaped", escaped)):
+        ws = copy_three_service(tmp_path / label)
+        tasks = tasks_of(ws)
+        if plant == "stream-bullet":
+            lines[label] = edit_task(tasks, 1, "Stream", value)
+        else:
+            lines[label] = edit_row(tasks, "S2", {"Predecessors": value})
+        runs[label] = run_b0(capsys, ws)
+    # Guard: a printable value is quoted, so the line below comes from the control character.
+    quoted = assert_unmeasured_at(
+        runs["printable"], f"{TASKS}:{lines['printable']}", printable
+    )
+    assert not any("unprintable" in line for line in quoted), quoted
+    run = runs["escaped"]
+    where = f"{TASKS}:{lines['escaped']}"
+    unmeasured = assert_unmeasured_at(run, where)
+    assert f"{where}: could not measure: unprintable value" in unmeasured
+    assert "\x1b" not in run.out + run.err and "\x7f" not in run.out + run.err
+    # No part of the value is echoed, not even the printable part around the character.
+    assert "[31m" not in run.out and "S?" not in run.out and "1?x" not in run.out
+
+
+def test_could_not_measure_prints_its_location_without_following_a_link(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#C-124"""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = ws / "linked"
+    _link_to(link, outside)
+    problem = spec_tables.CouldNotMeasure(link, 7, "it is a link")
+    # The location is where the link sits, not where it leads (and not its bare name).
+    assert problem.render(ws) == "linked:7: could not measure: it is a link"
+    assert spec_tables.shown(link / "x.md", ws) == "linked/x.md"
+    assert spec_tables.shown(outside / "x.md", ws) == "x.md"
+
+
+def _guard_answering_with(
+    monkeypatch: pytest.MonkeyPatch, name: str, answer: Path
+) -> None:
+    """Make `workspace.guard` return `answer` as the path to open for every path called `name`
+    that it lets through. Replaces code, to prove the readers open the path the guard returns:
+    a guard that answers with another file makes the difference visible on every platform."""
+    real = workspace.guard
+
+    def guard(
+        root: Path, cited: str | Path, base: Path | None = None
+    ) -> workspace.GuardedPath:
+        guarded = real(root, cited, base)
+        if guarded.path is None or Path(cited).name != name:
+            return guarded
+        return workspace.GuardedPath(guarded.cited, answer, None)
+
+    monkeypatch.setattr(workspace, "guard", guard)
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["design.md", "tasks.md", "S3-billing.md", "order-placed.md", "AGENTS.md"],
+)
+def test_every_reader_opens_the_path_the_guard_returned(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+) -> None:
+    """multi-service-specs#C-124"""
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    path = {
+        "design.md": spec / "design.md",
+        "tasks.md": spec / "tasks.md",
+        "S3-billing.md": spec / "briefs" / "S3-billing.md",
+        "order-placed.md": ws / ORDER_PLACED,
+        "AGENTS.md": ws / "AGENTS.md",
+    }[target]
+    extra = ["--flows", str(path)] if target == "order-placed.md" else []
+    assert run_b0(capsys, ws, *extra).code == 0
+    lines = _lines(path)
+    planted = {
+        "design.md": [
+            "  orders->>billing: OrderPlaced" if line == AFTER_C1_BILLING else line
+            for line in lines
+        ],
+        "tasks.md": [
+            "- **Stream:** S9" if line == "- **Stream:** S4" else line for line in lines
+        ],
+        "S3-billing.md": [
+            "- Repository: ledger" if line == "- Repository: billing" else line
+            for line in lines
+        ],
+        "order-placed.md": [*lines, "", "contract: C9 v1 -> billing"],
+        "AGENTS.md": ["# an AGENTS.md with no team map"],
+    }[target]
+    answer = tmp_path / "answer" / target
+    answer.parent.mkdir()
+    _write_lines(answer, planted)
+    _guard_answering_with(monkeypatch, target, answer)
+    run = run_b0(capsys, ws, *extra)
+    named = {
+        "design.md": "message-without-contract",
+        "tasks.md": "S9",
+        "S3-billing.md": "brief-service-unknown",
+        "order-placed.md": "unknown-contract",
+        "AGENTS.md": "no team-map block",
+    }[target]
+    assert run.code != 0 and named in run.out, run.out
+    # The file is still named where it sits, never by the path it was read from.
+    assert "answer" not in run.out
+
+
+def test_the_spec_folder_is_asked_about_at_the_path_the_guard_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#C-124
+
+    The folder `--spec` names is asked about at the path the guard returned, as each reader
+    above opens the path the guard returned. A guard that answers with a place where nothing
+    sits makes the difference visible on every system: the run says the argument is no
+    folder, where the folder as given is one. Control: the run before the guard is replaced.
+    """
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    _guard_answering_with(monkeypatch, SLUG, tmp_path / "answer")
+    lines = assert_unmeasured(run_b0(capsys, ws), "--spec", SLUG)
+    assert any("is not a folder" in line for line in lines), lines
+
+
+def test_a_spec_argument_that_climbs_out_through_a_link_is_never_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-124
+
+    `<ws>/link/../.specs/<slug>` reads as `<ws>/.specs/<slug>` to the guard. Where a dot-dot
+    after a link leads out of the workspace (POSIX; Windows folds it first), the run must still
+    read only what the guard checked: here that is nothing, the folder is not there.
+    """
+    if sys.platform == "win32":
+        pytest.skip("Windows folds a dot-dot before it opens: counted, never a pass")
+    ws = copy_three_service(tmp_path)
+    outside = tmp_path / "outside"
+    (outside / "dir").mkdir(parents=True)
+    (outside / ".specs").mkdir()
+    shutil.move(spec_of(ws), outside / ".specs" / SLUG)
+    plant_task_6(outside / ".specs" / SLUG)
+    (ws / "link").symlink_to(outside / "dir", target_is_directory=True)
+    run = run_spec_check(
+        capsys, "--workspace", str(ws), "--spec", f"{ws}/link/../.specs/{SLUG}"
+    )
+    assert_unmeasured(run, "--spec")
+    assert "payments" not in run.out + run.err
+
+
+def test_a_dot_dot_in_the_spec_argument_is_folded_before_any_path_is_probed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#C-124, in a form that runs on every system
+
+    `<ws>/orders/../.specs/<slug>` names the spec folder through a dot-dot. The guard reads a
+    path lexically, so the run folds the argument once and derives every later path from the
+    result: no path it asks the system about, and none it hands to the guard, still holds a
+    dot-dot for the system to follow.
+    """
+    ws = copy_three_service(tmp_path)
+    seen: list[str] = []
+    real_present, real_guard = workspace.present, workspace.guard
+
+    def present(path: Path) -> bool:
+        seen.append(str(path))
+        return real_present(path)
+
+    def guard(
+        root: Path, cited: str | Path, base: Path | None = None
+    ) -> workspace.GuardedPath:
+        seen.extend(str(path) for path in (root, cited, base) if path is not None)
+        return real_guard(root, cited, base)
+
+    # Replaces code with recorders that call through, to keep a record of every path the run
+    # probes or hands to the guard: the paths are the subject, and no outcome shows them.
+    monkeypatch.setattr(workspace, "present", present)
+    monkeypatch.setattr(workspace, "guard", guard)
+    spec = f"{ws}{os.sep}orders{os.sep}..{os.sep}.specs{os.sep}{SLUG}"
+    run = run_spec_check(capsys, "--workspace", str(ws), "--spec", spec)
+    assert_clean(run)
+    # The surface: the design, tasks.md, the briefs folder and each brief went through.
+    for name in ("design.md", "tasks.md", "briefs", *BRIEFS):
+        assert any(Path(path).name == name for path in seen), (name, seen)
+    climbing = [path for path in seen if ".." in Path(path).parts]
+    assert not climbing, climbing
+
+
+def test_a_dangling_link_named_tasks_md_is_could_not_measure_not_absent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120
+
+    A link that leads nowhere is still an entry named `tasks.md`: the run must not take it
+    for "no tasks.md yet" and leave the task checks out with exit 0. Control: with no entry
+    there at all, that is what the run says.
+    """
+    ws = copy_three_service(tmp_path)
+    tasks = tasks_of(ws)
+    tasks.unlink()
+    control = run_b0(capsys, ws)
+    assert control.code == 0 and TASKS_ABSENT in control.scan, control.out
+    gone = spec_of(ws) / "gone"
+    gone.mkdir()
+    _link_to(tasks, gone)
+    gone.rmdir()
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, TASKS)
+    assert TASKS_ABSENT not in run.out
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le"], ids=["bom", "no-bom"])
+@pytest.mark.parametrize("target", ["design", "tasks", "brief", "flows", "agents"])
+def test_an_input_in_another_encoding_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, encoding: str
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    extra: list[str] = []
+    kinds: list[str] = []
+    if target == "design":
+        path, shown_as = spec / "design.md", DESIGN
+    elif target == "tasks":
+        path, shown_as = spec / "tasks.md", TASKS
+    elif target == "agents":
+        # A child's rules file, which the team-map search reads: a second team map could hide
+        # in it.
+        path, shown_as = ws / "billing" / "AGENTS.md", "billing/AGENTS.md"
+    elif target == "brief":
+        path, shown_as = spec / "briefs" / "S2-orders.md", f"{SPEC}/briefs/S2-orders.md"
+        plant_line(path, "- Repository: orders", ["- Repository: ledger"])
+        kinds = ["brief-service-unknown"]
+    else:
+        path, shown_as = ws / ORDER_PLACED, ORDER_PLACED
+        _write_lines(path, [*_lines(path), "", "contract: C9 v1 -> billing"])
+        extra = ["--flows", str(path)]
+        kinds = ["unknown-contract"]
+    # Control: as UTF-8 the file is read, and a brief's or a flows document's planted defect
+    # is a finding.
+    control = run_b0(capsys, ws, *extra)
+    assert [f.kind for f in control.findings] == kinds, control.out
+    path.write_bytes(path.read_text(encoding="utf-8").encode(encoding))
+    run = run_b0(capsys, ws, *extra)
+    assert_unmeasured_at(run, f"{shown_as}:1")
+    assert NO_VERDICT not in run.lines
+
+
+def test_a_byte_that_is_not_utf8_is_named_at_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    line = line_of(design, "| orders | touched | 1 |")
+    design.write_bytes(
+        design.read_bytes().replace(b"| orders | touched", b"| ord\xffers | touched")
+    )
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{line}")
+    assert "?" not in run.out, run.out
+
+
+def test_a_byte_order_mark_and_crlf_line_ends_read_as_the_same_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120
+
+    The control of the encoding cases: the two forms a Windows editor writes are still read.
+    """
+    ws = copy_three_service(tmp_path)
+    for path in (design_of(ws), tasks_of(ws), spec_of(ws) / "briefs" / "S2-orders.md"):
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes().replace(b"\n", b"\r\n"))
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize("first_line", ["graph-heading", "team-map-marker"])
+def test_a_byte_order_mark_before_a_first_line_the_readers_need_is_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], first_line: str
+) -> None:
+    """multi-service-specs#C-120
+
+    The mark sits on the first line, so only a file whose first line is read can show that it
+    was dropped: a design that opens with the graph heading, and an `AGENTS.md` that opens
+    with the team map's begin marker. Left in place, the mark makes that line no heading and
+    no marker. Control: the same file without the mark reads clean.
+    """
+    ws = copy_three_service(tmp_path)
+    if first_line == "graph-heading":
+        path, opening = design_of(ws), "## Service dependency graph"
+    else:
+        path, opening = ws / "AGENTS.md", TEAM_MAP_BEGIN
+    lines = _lines(path)
+    _write_lines(path, lines[lines.index(opening) :])
+    assert_clean(run_b0(capsys, ws))
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf" + opening.encode()[:8])
+    assert_clean(run_b0(capsys, ws))
+
+
+def _made_unsearchable(folder: Path) -> bool:
+    """Mode 000, and whether the system now refuses to look inside it: not on Windows, nor as
+    root."""
+    folder.chmod(0)
+    try:
+        (folder / ".git").stat()
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def test_a_child_folder_the_run_cannot_search_is_could_not_measure_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    data = ws / "pgdata"  # not a repository: a container volume next to the services
+    data.mkdir()
+    try:
+        if not _made_unsearchable(data):
+            pytest.skip("a mode-000 folder is searchable here: counted, never a pass")
+        run = run_b0(capsys, ws)
+        assert_unmeasured_at(run, "pgdata")
+        assert "Errno" not in run.out + run.err
+    finally:
+        data.chmod(stat.S_IRWXU)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "child-folder",
+        "child-agents-md",
+        "tasks-md",
+        "brief",
+        "workspace-folder",
+        "spec-folder",
+    ],
+)
+def test_an_entry_the_system_refuses_to_stat_is_could_not_measure_naming_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    entry: str,
+) -> None:
+    """multi-service-specs#C-120
+
+    The last two rows are the folders the path arguments name: a refused stat of one is could
+    not measure naming the argument, never an error line that prints the machine's path.
+    """
+    ws = copy_three_service(tmp_path)
+    if entry == "child-folder":
+        (ws / "pgdata").mkdir()
+    refused, where = {
+        "child-folder": (ws / "pgdata" / ".git", "pgdata"),
+        "child-agents-md": (ws / "billing" / "AGENTS.md", "billing/AGENTS.md"),
+        "tasks-md": (tasks_of(ws), TASKS),
+        "brief": (spec_of(ws) / "briefs" / "S2-orders.md", S2_BRIEF),
+        "workspace-folder": (ws, "--workspace"),
+        "spec-folder": (spec_of(ws), "--spec"),
+    }[entry]
+    # The entry as the run is given it and as the guard resolves it: a reader may hold either.
+    named = {
+        os.path.normcase(os.path.abspath(refused)),
+        os.path.normcase(os.path.realpath(refused)),
+    }
+
+    def refusing(
+        real: Callable[..., os.stat_result],
+    ) -> Callable[..., os.stat_result]:
+        def stat_unless_refused(
+            path: object, *args: object, **kwargs: object
+        ) -> os.stat_result:
+            # A file descriptor or bytes goes through to the real call.
+            if (
+                isinstance(path, (str, Path))
+                and os.path.normcase(os.path.abspath(path)) in named
+            ):
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+
+        return stat_unless_refused
+
+    # Replaces code, to simulate what Windows cannot make: an entry the run may not look at, as
+    # a folder without search permission is on Linux (the chmod case above is the real one).
+    monkeypatch.setattr(os, "stat", refusing(os.stat))
+    monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+    run = run_b0(capsys, ws)
+    if where.startswith("--"):
+        # A path argument is named by its flag and its folder's own name.
+        lines = assert_unmeasured(run, where)
+        named_as = f"the {where} folder {refused.name}: "
+        assert any(named_as in line for line in lines), lines
+    else:
+        assert_unmeasured_at(run, where)
+    assert "Errno" not in run.out + run.err
+    assert str(tmp_path) not in run.out + run.err
+
+
+@pytest.mark.parametrize("table", ["services", "merge-order"])
+def test_a_wave_or_a_step_of_thousands_of_digits_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    """multi-service-specs#C-120"""
+    column, key = ("Wave", "orders") if table == "services" else ("Step", "5")
+    lines: dict[str, int] = {}
+    runs: dict[str, Run] = {}
+    # Control: a long but sane number is read (the waves keep their order, so nothing fires).
+    for label, value in (("control", "100000"), ("plant", "9" * 4400)):
+        ws = copy_three_service(tmp_path / label)
+        path = design_of(ws) if table == "services" else tasks_of(ws)
+        if table == "services":
+            set_waves(path, 1, 100001, 100001)
+        lines[label] = edit_row(path, key, {column: value})
+        runs[label] = run_b0(capsys, ws)
+    assert runs["control"].code == 0, runs["control"].out
+    where = f"{SPEC}/{'design' if table == 'services' else 'tasks'}.md:{lines['plant']}"
+    assert_unmeasured_at(runs["plant"], where, column)
+
+
+def test_an_empty_team_map_block_is_could_not_measure_at_its_begin_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#C-120"""
+    ws = copy_three_service(tmp_path)
+    lines = _lines(ws / "AGENTS.md")
+    begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
+    _write_lines(ws / "AGENTS.md", lines[: begin + 1] + lines[end:])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"AGENTS.md:{begin + 1}", "team-map")
+
+
+@pytest.mark.parametrize("block", ["graph", "last-diagram"])
+def test_a_code_block_that_is_never_closed_is_named_at_its_opening_fence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str
+) -> None:
+    """multi-service-specs#C-120
+
+    One missing closing fence turns every later fence the other way round, so the sections
+    after it vanish; the fault is named where it is, not as a missing section.
+    """
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    lines = _lines(design)
+    openers = [at for at, line in enumerate(lines) if line == "```mermaid"]
+    opening = openers[0] if block == "graph" else openers[-1]
+    closing = lines.index("```", opening + 1)
+    _write_lines(design, [*lines[:closing], *lines[closing + 1 :]])
+    run = run_b0(capsys, ws)
+    assert_unmeasured_at(run, f"{DESIGN}:{opening + 1}")
+
+
+# A code block with no closing fence, and no Mermaid block.
+NEVER_CLOSED = ["```bash", "uv run pytest"]
+
+
+def _plan_tables_first(tasks: Path) -> None:
+    """Move `## Streams` and `## Merge and deploy order` above `## Task List`: an order the
+    readers accept, in which a block left open in a task hides the tasks below it and nothing
+    else."""
+    lines = _lines(tasks)
+    task_list, streams = lines.index("## Task List"), lines.index("## Streams")
+    _write_lines(
+        tasks,
+        [*lines[:task_list], *lines[streams:], "", *lines[task_list:streams]],
+    )
+
+
+def _second_team_map(ws: Path) -> list[str]:
+    """The workspace's team-map block, to plant as a second one in a child's AGENTS.md."""
+    lines = _lines(ws / "AGENTS.md")
+    return lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "design",
+        "tasks",
+        "brief",
+        "brief-before-another-block",
+        "flows",
+        "workspace-agents",
+        "child-agents",
+    ],
+)
+def test_a_code_block_that_is_never_closed_is_could_not_measure_in_every_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], document: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A block with no closing fence hides every line below it, so each document the readers
+    parse refuses it at its opening fence: the design, `tasks.md`, a brief, a flow document
+    and each `AGENTS.md` searched for the team map. Each control runs first and shows what the
+    block would hide: a finding, a second team map, or nothing (the clean line). In
+    `brief-before-another-block` a whole block follows the open one, whose opening fence
+    must not be taken for the missing closing fence.
+    """
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    extra: list[str] = []
+    kinds: list[str] = []
+    refused = ""  # what the control's own could-not-measure line names, when it has one
+    if document == "design":
+        path, shown_as = design_of(ws), DESIGN
+        lines = _lines(path)
+        planted, at = [*lines, "", *NEVER_CLOSED], len(lines) + 2
+    elif document == "tasks":
+        path, shown_as = tasks_of(ws), TASKS
+        _plan_tables_first(path)
+        edit_task(path, 5, "Repository", "payments")
+        kinds = ["task-repo-not-node"]
+        lines = _lines(path)
+        at = lines.index(TASK_5_HEADING) + 1
+        planted = [*lines[: at - 1], *NEVER_CLOSED, "", *lines[at - 1 :]]
+    elif document in ("brief", "brief-before-another-block"):
+        path, shown_as = spec / "briefs" / "S2-orders.md", S2_BRIEF
+        plant_line(path, "- Repository: orders", ["- Repository: ledger"])
+        kinds = ["brief-service-unknown"]
+        lines = _lines(path)
+        at = lines.index("## Service") + 1
+        planted = [*lines[: at - 1], *NEVER_CLOSED, "", *lines[at - 1 :]]
+        if document == "brief-before-another-block":
+            planted += ["", "```text", "an example", "```"]
+    elif document == "flows":
+        path, shown_as = ws / ORDER_PLACED, ORDER_PLACED
+        hop = ["", "contract: C9 v1 -> billing"]
+        lines = _lines(path)
+        _write_lines(path, [*lines, *hop])
+        extra = ["--flows", str(path)]
+        kinds = ["unknown-contract"]
+        planted, at = [*lines, "", *NEVER_CLOSED, *hop], len(lines) + 2
+    elif document == "workspace-agents":
+        path, shown_as = ws / "AGENTS.md", "AGENTS.md"
+        lines = _lines(path)
+        planted, at = [*lines, "", *NEVER_CLOSED], len(lines) + 2
+    else:
+        path, shown_as = ws / "billing" / "AGENTS.md", "billing/AGENTS.md"
+        lines, block = _lines(path), _second_team_map(ws)
+        _write_lines(path, [*lines, "", *block])
+        refused = "2 team-map blocks"
+        planted, at = [*lines, "", *NEVER_CLOSED, "", *block], len(lines) + 2
+    control = run_b0(capsys, ws, *extra)
+    if refused:
+        assert_unmeasured(control, refused)
+    else:
+        assert [f.kind for f in control.findings] == kinds, control.out
+        assert control.code == (1 if kinds else 0), control.out
+    _write_lines(path, planted)
+    assert planted[at - 1] == NEVER_CLOSED[0]
+    run = run_b0(capsys, ws, *extra)
+    assert_unmeasured_at(run, f"{shown_as}:{at}")
+    if refused:
+        assert refused not in run.out, run.out
+
+
+LONGER_FENCE = [
+    "````markdown",
+    "```mermaid",
+    "flowchart LR",
+    "  orders -->|C9| ledger",
+    "```",
+    "````",
+]
+OTHER_FENCE = ["~~~markdown", "```bash", "uv run pytest", "```", "~~~"]
+
+
+@pytest.mark.parametrize(
+    ("example", "place"),
+    [
+        (LONGER_FENCE, "under-the-last-flow"),
+        (OTHER_FENCE, "under-the-last-flow"),
+        (LONGER_FENCE, "above-the-sections"),
+        (LONGER_FENCE, "tasks"),
+    ],
+    ids=["longer-fence", "other-character", "above-the-sections", "tasks"],
+)
+def test_an_example_block_inside_a_longer_or_another_fence_is_one_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], example: list[str], place: str
+) -> None:
+    """multi-service-specs#C-120
+
+    A fence closes only on a fence line of its own character, at least as long as the line
+    that opened it and with nothing after it. So four backticks around an example that
+    itself holds a three-backtick block, or tildes around one, are one block: its lines are
+    an example, an edge in it is no edge of the graph, and the run reads on.
+    """
+    ws = copy_three_service(tmp_path)
+    if place == "tasks":
+        path = tasks_of(ws)
+        _write_lines(path, [*_lines(path), "", *example])
+    elif place == "under-the-last-flow":
+        path = design_of(ws)
+        _write_lines(path, [*_lines(path), "", *example])
+    else:
+        insert_lines(design_of(ws), "## Service dependency graph", [*example, ""])
+    assert_clean(run_b0(capsys, ws))
+
+
+@pytest.mark.parametrize(
+    ("lines", "blocks"),
+    [
+        (LONGER_FENCE, [(1, 6, "markdown")]),
+        (OTHER_FENCE, [(1, 5, "markdown")]),
+        (["```text", "a", "`````", "b"], [(1, 3, "text")]),
+        (["````text", "a", "```", "b"], [(1, None, "text")]),
+        (["```text", "~~~", "a", "```"], [(1, 4, "text")]),
+        (["```text", "```bash", "a", "```"], [(1, 4, "text")]),
+        (["```", "a", "```  ", "```bash", "b", "```"], [(1, 3, ""), (4, 6, "bash")]),
+        (["   ```text", "a", "  ```"], [(1, 3, "text")]),
+    ],
+    ids=[
+        "shorter-inside",
+        "other-character-inside",
+        "a-longer-fence-closes",
+        "a-shorter-fence-does-not",
+        "another-character-does-not",
+        "an-info-string-does-not",
+        "two-blocks",
+        "indented",
+    ],
+)
+def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
+    lines: list[str], blocks: list[tuple[int, int | None, str]]
+) -> None:
+    """multi-service-specs#C-120
+
+    The blocks the readers see, and the lines they skip as fenced: every line of a block, its
+    fence lines included, and no line outside one.
+    """
+    document = spec_tables.parse_document(PLANT, "\n".join(lines) + "\n")
+    read = [
+        (fence.open_line, fence.close_line, fence.info)
+        for fence in spec_tables.fences(document)
+    ]
+    assert read == blocks
+    inside = {
+        number
+        for first, last, _ in blocks
+        for number in range(first, (last or len(lines)) + 1)
+    }
+    assert {line.number for line in document.lines if line.fenced} == inside
+
+
+# --- the shipped modules cite no id of the plan they were built from --------------------------
+
+# The ids a plan numbers its parts with: an acceptance criterion, a requirement, a
+# clarification, a test case or a decision (`multi-service-specs#AC-21`), a design section and a
+# question or a risk. That plan is never committed here, so an id of it in a shipped module
+# points at a document no reader can open; a module says the rule in plain words instead.
+SPEC_ID_RE = re.compile(
+    r"\b(?:AC|NFR|CL|TC|D)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b"
+)
+# One of each form of id, built from parts so that this file holds none of them bare.
+PLANTED_IDS = tuple(
+    "".join(parts)
+    for parts in (
+        ("AC", "-21"),
+        ("NFR", "-08"),
+        ("CL", "-18"),
+        ("TC", "-150"),
+        ("D", "-6"),
+        ("design", " 5.2"),
+        ("design", " 10.1"),
+        ("design", " 13"),
+        ("Q", "6"),
+        ("R", "15"),
+    )
+)
+# Text that sits beside an id's shape in the modules and is none: a file name, a gate, an
+# example heading, ids of the contracts and streams a spec declares, an encoding.
+NOT_IDS = (
+    "reads `design.md` and the design gate",
+    "an example heading `### Task 1: <title>`",
+    "`C1 v2 OrderPlaced` and the stream S1",
+    "the file is not UTF-8 text",
+    "wave 2 and step 4",
+)
+# The one id-shaped example the shipped sources carry on purpose: `checks.py` says a count is
+# never read out of an id, and shows one.
+ID_EXAMPLES = {"checks.py": "an id (`AC-07`)"}
+# An id that a line break cuts at its space, in a docstring and in a comment: the two lines as
+# written, and the first line's number. Built from parts, as the ids above are.
+WRAPPED_IDS = (
+    (
+        [
+            "    a cell that breaks " + "design",
+            "    " + "4.2's grammar, or a task block",
+        ],
+        1,
+    ),
+    (["x = 1", "# the kinds, in " + "design", "# " + "5.2's order."], 2),
+)
+
+
+def _continued(line: str) -> str:
+    """A line as it continues the one above it: its indentation and comment marker dropped."""
+    return line.strip().removeprefix("#").strip()
+
+
+def spec_id_lines(source: str) -> list[tuple[int, str]]:
+    """Every line of `source` that holds an id of a plan, with its number and its text.
+
+    An id that a line break cuts in two (`design`, then its number on the next line) is found
+    too: each line is also read joined to the next one by a single space, the next line's
+    indentation and comment marker dropped, and a match that spans the join counts for the
+    first of the two lines, with both lines as its text.
+    """
+    lines = source.splitlines()
+    found: list[tuple[int, str]] = []
+    for at, line in enumerate(lines):
+        if SPEC_ID_RE.search(line):
+            found.append((at + 1, line.strip()))
+            continue
+        head = line.rstrip()
+        tail = _continued(lines[at + 1]) if at + 1 < len(lines) else ""
+        spans = (match.span() for match in SPEC_ID_RE.finditer(f"{head} {tail}"))
+        if any(start < len(head) < end for start, end in spans):
+            found.append((at + 1, f"{line.strip()} {tail}"))
+    return found
+
+
+# The skill scripts this plan added: shipped like the modules under `src/`, so held to the same
+# rule. The older skill scripts are not: they cite earlier plans' ids from before the rule.
+ADDED_SCRIPTS = ("code_index.py", "ts_symbols.py")
+
+
+def shipped_sources() -> list[Path]:
+    """Every Python module under a pack's `src/`, the code an adopter installs."""
+    return sorted(REPO_ROOT.glob("plugins/*/src/**/*.py"))
+
+
+@pytest.mark.parametrize("planted", PLANTED_IDS)
+def test_the_id_scan_finds_each_form_of_id(planted: str) -> None:
+    """multi-service-specs#NFR-13
+
+    The planted positive: the scan below is shown to see each form before its zero counts.
+    """
+    line = f"    x = 1  # the rule of {planted}"
+    assert spec_id_lines(f"import os\n{line}\n") == [(2, line.strip())]
+
+
+@pytest.mark.parametrize(("lines", "number"), WRAPPED_IDS, ids=["docstring", "comment"])
+def test_the_id_scan_finds_an_id_cut_by_a_line_break(
+    lines: list[str], number: int
+) -> None:
+    """multi-service-specs#NFR-13
+
+    The planted positive of the joined read: an id whose two halves sit on two lines is found
+    at the first of them, and neither half alone is an id.
+    """
+    assert [SPEC_ID_RE.search(line) for line in lines] == [None] * len(lines)
+    found = spec_id_lines("\n".join(lines) + "\n")
+    assert [at for at, _ in found] == [number], found
+
+
+@pytest.mark.parametrize("text", NOT_IDS)
+def test_the_id_scan_leaves_the_text_beside_an_id_alone(text: str) -> None:
+    """multi-service-specs#NFR-13: the control of the planted positives."""
+    assert spec_id_lines(f"# {text}\n") == []
+    # Nor does the joined read make an id of the text across a line break.
+    words = text.split(" ")
+    for cut in range(1, len(words)):
+        broken = f"# {' '.join(words[:cut])}\n# {' '.join(words[cut:])}\n"
+        assert spec_id_lines(broken) == [], broken
+
+
+def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
+    """multi-service-specs#NFR-13
+
+    An adopter reads these modules in a public repository that never holds the plan, so a
+    docstring or a comment that points at the plan by id leaves the rule it carried out of
+    reach. The scan surface is printed and held to a second count of the same files.
+    """
+    sources = shipped_sources()
+    walked = sorted(
+        Path(folder, name)
+        for pack in (REPO_ROOT / "plugins").iterdir()
+        for folder, _, names in os.walk(pack / "src")
+        for name in names
+        if name.endswith(".py")
+    )
+    assert sources == walked, "two counts of the shipped modules disagree"
+    named = {"spec_check.py", "spec_tables.py", "mermaid.py", "workspace.py"}
+    assert named <= {path.name for path in sources}, "a spec module is outside the scan"
+    # multi-service-specs#TF-9: the skill scripts this plan added ship too, outside any `src/`.
+    added = [
+        REPO_ROOT / "plugins/core/skills/flow-mapping/scripts" / name
+        for name in ADDED_SCRIPTS
+    ]
+    assert all(path.is_file() for path in added), added
+    sources = [*sources, *added]
+    print(
+        f"\nshipped modules scanned: {len(sources)}, {len(added)} of them skill scripts"
+    )
+    found: list[str] = []
+    for path in sources:
+        example = ID_EXAMPLES.get(path.name)
+        for number, text in spec_id_lines(path.read_text(encoding="utf-8")):
+            if example is None or example not in text:
+                found.append(f"{path.name}:{number}: {text}")
+    assert found == [], f"{len(found)} lines cite a plan's id:\n" + "\n".join(found)
+
+
+def test_the_one_id_shaped_example_is_still_in_the_shipped_sources() -> None:
+    """multi-service-specs#NFR-13: an exemption names text that exists, or it is removed."""
+    for name, example in ID_EXAMPLES.items():
+        (path,) = (path for path in shipped_sources() if path.name == name)
+        lines = spec_id_lines(path.read_text(encoding="utf-8"))
+        assert any(example in text for _, text in lines), f"{name}: {example!r} is gone"
+
+
+# --- spec-check: the kind census -----------------------------------------------------------
+
+
+def kind_census(
+    declared: Iterable[str], planted: Mapping[str, frozenset[str]]
+) -> tuple[list[str], list[str]]:
+    """(declared kinds no planted case asserts, asserted kinds the module does not declare)."""
+    kinds = set(declared)
+    asserted = set[str]().union(*planted.values())
+    return sorted(kinds - asserted), sorted(asserted - kinds)
+
+
+def cases_no_test_names(source: str, planted: Iterable[str]) -> list[str]:
+    """The planted cases no collected test of `source` names: a case counts toward the kind
+    census only while a `test_` function holds its id in a string, so a row whose test was
+    removed, or renamed out of collection, no longer keeps its kind counted."""
+    strings: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+            strings += [
+                inner.value
+                for inner in ast.walk(node)
+                if isinstance(inner, ast.Constant) and isinstance(inner.value, str)
+            ]
+    return sorted(
+        case
+        for case in planted
+        if not any(re.search(re.escape(case) + r"(?![\w-])", text) for text in strings)
+    )
+
+
+def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
+    """multi-service-specs#TC-605"""
+    assert spec_check.KINDS, "spec_check declares no kind"
+    assert len(set(spec_check.KINDS)) == len(spec_check.KINDS), spec_check.KINDS
+    assert kind_census(spec_check.KINDS, PLANTED_KINDS) == ([], [])
+    # Control: a declared kind with no planted case is named, so a kind added without a
+    # plant turns the suite red.
+    assert kind_census((*spec_check.KINDS, "planted-kind"), PLANTED_KINDS) == (
+        ["planted-kind"],
+        [],
+    )
+    # multi-service-specs#TF-8: each planted case is named by a test that still runs, and a
+    # case whose test is renamed out of collection is named here (the control).
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert cases_no_test_names(source, PLANTED_KINDS) == []
+    renamed = "def _gone(\n    tmp_path: Path) -> None:\n    case = 'planted-case'\n"
+    assert cases_no_test_names(renamed, ["planted-case"]) == ["planted-case"]
+
+
+# --- the cold read's fixes -------------------------------------------------------------------
+
+
+def refuse_stat(
+    monkeypatch: pytest.MonkeyPatch, refused: Path, *, lstat: bool = True
+) -> None:
+    """Make every stat of `refused` raise PermissionError, as a folder the run may not look at
+    does. Replaces code, to simulate what Windows cannot make: a folder without search
+    permission, which the chmod cases above make where the system allows it."""
+    named = os.path.normcase(os.path.abspath(refused))
+
+    def refusing(
+        real: Callable[..., os.stat_result],
+    ) -> Callable[..., os.stat_result]:
+        def stat_unless_refused(
+            path: object, *args: object, **kwargs: object
+        ) -> os.stat_result:
+            # A file descriptor or bytes goes through to the real call.
+            if (
+                isinstance(path, (str, Path))
+                and os.path.normcase(os.path.abspath(path)) == named
+            ):
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+
+        return stat_unless_refused
+
+    monkeypatch.setattr(os, "stat", refusing(os.stat))
+    if lstat:
+        monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+
+
+def test_a_brief_named_with_an_upper_case_suffix_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-7: brief-check reads a brief named `S3-billing.MD`, so spec-check
+    reads it too and the clean run still counts four briefs, as the fixture's own names give
+    (the control)."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    brief = spec_of(ws) / "briefs" / "S3-billing.md"
+    brief.rename(brief.with_name("S3-billing.MD"))
+    assert_clean(run_b0(capsys, ws))
+
+
+def test_a_child_link_is_never_entered_and_stops_no_run_and_the_scan_line_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#CC-3, as the fix read's F3 ruled: a child of the workspace that is a
+    link, to a folder inside it or out of it, is never entered and stops no run; the scan line
+    names each. A team-map service behind such a link is a row without a folder, so nothing it
+    holds passes unseen (the planted row); the clean fixture is the control of the names."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    _link_to(ws / "billing-alias", ws / "billing")
+    outside = tmp_path / "ledger"
+    outside.mkdir()
+    git_init(outside)
+    _link_to(ws / "ledger", outside)
+    named = (
+        CLEAN_SCAN.removesuffix(" ---")
+        + "; child links not entered: billing-alias, ledger ---"
+    )
+    assert_clean(run_b0(capsys, ws), named)
+    payments = (
+        "| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` "
+        "| payments-api@v1 | - |"
+    )
+    ledger = "| ledger | - | Python | ledger/AGENTS.md | `uv run pytest` | - | - |"
+    plant_line(ws / "AGENTS.md", payments, [payments, ledger])
+    run = run_b0(capsys, ws)
+    assert [(f.kind, f.subject) for f in run.findings] == [
+        ("row-without-folder", "ledger")
+    ], run.out
+
+
+def test_the_briefs_folder_is_listed_at_the_path_the_guard_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multi-service-specs#TF-12: the briefs folder is listed at the path the guard returned,
+    as every reader opens the path the guard returned. A guard that answers with an empty folder
+    makes the difference visible on every system: no brief is read. The clean run, four briefs,
+    is the control."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    answer = tmp_path / "answer"
+    answer.mkdir()
+    _guard_answering_with(monkeypatch, "briefs", answer)
+    run = run_b0(capsys, ws)
+    assert ", 0 briefs, " in run.scan, run.out
+
+
+C1_ROW_HEAD = "| C1 | event | orders | billing, shipping | v1 | v2 | no |"
+
+
+def test_a_move_needs_an_add_of_the_same_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TF-14: the merge order's add of C1 at another version than the moves
+    of C1@v2 below it leaves each move with no add step. The clean fixture is the control."""
+    ws = copy_three_service(tmp_path)
+    assert_clean(run_b0(capsys, ws))
+    plant_line(tasks_of(ws), STEP_2, [STEP_2.replace("add C1@v2", "add C1@v3")])
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert [(f.kind, f.subject) for f in run.findings] == [
+        ("merge-before-producer", "S3 (move C1@v2): no add step"),
+        ("merge-before-producer", "S4 (move C1@v2): no add step"),
+    ], run.out
+
+
+def test_a_contract_a_service_consumes_from_itself_is_no_cycle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """multi-service-specs#TF-14: a producer named among its own contract's consumers is an edge
+    the graph does not draw, the one finding; a cycle needs two services or more."""
+    ws = copy_three_service(tmp_path)
+    design = design_of(ws)
+    lines = design.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith(C1_ROW_HEAD))
+    lines[at] = lines[at].replace(
+        "| orders | billing, shipping |", "| orders | orders, billing, shipping |"
+    )
+    design.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    run = run_b0(capsys, ws)
+    assert [(f.severity, f.kind, f.subject) for f in run.findings] == [
+        ("BLOCKER", "contract-not-drawn", "C1 (orders -> orders)")
+    ], run.out

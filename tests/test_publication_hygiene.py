@@ -38,6 +38,7 @@ catch.
 
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -143,17 +144,53 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
     "tests/test_commit_message_hygiene.py": ("source-project reference",),
 }
 
+# The text types the scan reads: by suffix, and by name for a file that has none.
+# Every file under `tests/fixtures/` must be one of them, or
+# test_every_fixture_file_is_read_by_the_scan fails, so a fixture of a new kind is a
+# decision made here and not a file nobody reads. The fixtures stand for projects in
+# four languages, so the set holds their sources, build files, interface definitions and
+# lock files too; `uv.lock` at the root is read by the same rule.
 _TEXT_SUFFIXES = frozenset(
-    {".md", ".py", ".toml", ".txt", ".json", ".yaml", ".yml", ".cfg", ".ini"}
+    {
+        ".md",
+        ".py",
+        ".toml",
+        ".txt",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".cfg",
+        ".ini",
+        ".cs",
+        ".csproj",
+        ".sln",
+        ".go",
+        ".mod",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".java",
+        ".proto",
+        ".graphql",
+        ".gql",
+        ".lock",
+    }
 )
+_TEXT_NAMES = frozenset({"Makefile"})
 
 
-def _tracked_text_files() -> list[str]:
-    """Repo-relative paths of published text files outside the asset/skill trees."""
+def _is_read(relative: str) -> bool:
+    """Whether the scan reads this path: a text suffix, or a text file's name."""
+    path = Path(relative)
+    return path.suffix.lower() in _TEXT_SUFFIXES or path.name in _TEXT_NAMES
+
+
+def _published_files(root: Path) -> list[str]:
+    """Every file git would publish under `root`: tracked, or untracked and unignored."""
     try:
         result = subprocess.run(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=_REPO_ROOT,
+            cwd=root,
             capture_output=True,
             check=False,
         )
@@ -167,28 +204,26 @@ def _tracked_text_files() -> list[str]:
     return sorted(
         raw
         for raw in result.stdout.decode("utf-8").split("\0")
-        if raw
-        and (_REPO_ROOT / raw).is_file()
-        and not raw.startswith(_ALREADY_COVERED)
-        and Path(raw).suffix.lower() in _TEXT_SUFFIXES
+        if raw and (root / raw).is_file()
     )
 
 
-def test_the_tracked_set_is_not_empty() -> None:
-    """Guard the guard: an empty file list would make every check below vacuous."""
-    files = _tracked_text_files()
-    assert len(files) > 10, (
-        f"only {len(files)} tracked text files found outside the asset tree — "
-        "the enumeration is probably broken, which would make this suite pass vacuously"
-    )
+def _tracked_text_files(root: Path = _REPO_ROOT) -> list[str]:
+    """Repo-relative paths of published text files outside the asset/skill trees."""
+    return [
+        relative
+        for relative in _published_files(root)
+        if not relative.startswith(_ALREADY_COVERED) and _is_read(relative)
+    ]
 
 
-def test_no_tracked_file_carries_a_forbidden_pattern() -> None:
+def _forbidden_pattern_violations(root: Path) -> list[str]:
+    """Every forbidden pattern in the text files git would publish under `root`."""
     violations: list[str] = []
-    for relative in _tracked_text_files():
+    for relative in _tracked_text_files(root):
         allowed = _ALLOWLIST.get(relative, ())
         try:
-            text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+            text = (root / relative).read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError) as exc:
             # Never skip silently. An unreadable tracked file is precisely the
             # "passed because the scan never looked" failure this test exists for.
@@ -203,6 +238,23 @@ def test_no_tracked_file_carries_a_forbidden_pattern() -> None:
             for match in pattern.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
                 violations.append(f"{relative}:{line}: {why} ({match.group(0)!r})")
+    return violations
+
+
+def test_the_tracked_set_is_not_empty() -> None:
+    """Guard the guard: an empty file list would make every check below vacuous."""
+    files = _tracked_text_files()
+    assert len(files) > 10, (
+        f"only {len(files)} tracked text files found outside the asset tree — "
+        "the enumeration is probably broken, which would make this suite pass vacuously"
+    )
+    # The tracked lock file is read by the suffix the fixtures brought in. Named, so a
+    # set narrowed again cannot drop it from the scan in silence.
+    assert "uv.lock" in files, "uv.lock is no longer scanned"
+
+
+def test_no_tracked_file_carries_a_forbidden_pattern() -> None:
+    violations = _forbidden_pattern_violations(_REPO_ROOT)
 
     assert not violations, (
         "tracked files carrying a forbidden pattern:\n"
@@ -267,4 +319,216 @@ def test_every_imported_pattern_is_carried_over() -> None:
         f"expected exactly one locally substituted pattern "
         f"({_DRIVE_LETTER_REASON!r}), found {substituted!r}. Every other pattern "
         "must be the shared object itself, or the two contracts have forked."
+    )
+
+
+# --- the file types the fixtures use, and every fixture file ------------------------
+
+# The suffixes the scan read before the multi-service fixtures arrived. The types added
+# since are computed against this set, so the test sees the additions rather than
+# trusting a list of them.
+_SUFFIXES_BEFORE_THE_FIXTURES = frozenset(
+    {".md", ".py", ".toml", ".txt", ".json", ".yaml", ".yml", ".cfg", ".ini"}
+)
+
+# What the fixtures and the languages they stand for need read: the sources and build
+# files of four languages, interface definitions, lock files, and a Makefile by name.
+_FIXTURE_TYPES = frozenset(
+    {
+        ".cs",
+        ".csproj",
+        ".sln",
+        ".go",
+        ".mod",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".java",
+        ".proto",
+        ".graphql",
+        ".gql",
+        ".lock",
+        "Makefile",
+    }
+)
+
+_FIXTURES = "tests/fixtures/"
+# A folder of `tests/fixtures/` that groups fixtures instead of being one: each folder
+# inside it is a fixture of its own, such as the small repository of one language.
+_FIXTURE_GROUP = "symbols"
+_FIXTURE_PLANT = "tests/fixtures/symbols/python/tests/test_entries.py"
+
+
+@dataclass(frozen=True)
+class _FixtureCensus:
+    """The files under `tests/fixtures/`, as the scan meets them.
+
+    `read`: git lists the file and the scan reads its type. `unread`: git lists it and
+    the scan skips its type. `unlisted`: on disk, but git ignores it, so it is never
+    committed and never scanned.
+    """
+
+    read: tuple[str, ...]
+    unread: tuple[str, ...]
+    unlisted: tuple[str, ...]
+
+
+def _fixture_files_on_disk(root: Path) -> list[str]:
+    """The second instrument: every file under `tests/fixtures/` by a walk, no git."""
+    folder = root / _FIXTURES
+    if not folder.is_dir():
+        return []
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in folder.rglob("*")
+        if path.is_file()
+    )
+
+
+def _fixture_census(root: Path) -> _FixtureCensus:
+    listed = [path for path in _published_files(root) if path.startswith(_FIXTURES)]
+    listed_set = set(listed)
+    return _FixtureCensus(
+        read=tuple(path for path in listed if _is_read(path)),
+        unread=tuple(path for path in listed if not _is_read(path)),
+        unlisted=tuple(
+            path for path in _fixture_files_on_disk(root) if path not in listed_set
+        ),
+    )
+
+
+def _fixture_roots(root: Path) -> list[str]:
+    """Each fixture, read from the tree: a folder of `tests/fixtures/`, or a folder of
+    the group."""
+    folder = root / _FIXTURES
+    if not folder.is_dir():
+        return []
+    roots: list[str] = []
+    for child in sorted(path for path in folder.iterdir() if path.is_dir()):
+        if child.name == _FIXTURE_GROUP:
+            roots.extend(
+                f"{_FIXTURES}{child.name}/{inner.name}/"
+                for inner in sorted(path for path in child.iterdir() if path.is_dir())
+            )
+        else:
+            roots.append(f"{_FIXTURES}{child.name}/")
+    return roots
+
+
+def _cat(*fragments: str) -> str:
+    return "".join(fragments)
+
+
+# A machine path of a shape the scan forbids, held as fragments so this file never
+# carries it whole.
+_PLANTED_MATCH = _cat("/Us", "ers/")
+_PLANTED_PATH = _cat(_PLANTED_MATCH, "example/notes.txt")
+_PLANTED_REASON = "absolute macOS home path"
+
+
+def _git_repository(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(folder)], check=True, capture_output=True)
+    return folder
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def test_each_type_the_fixtures_use_is_read_and_an_unlisted_type_is_not(
+    tmp_path: Path,
+) -> None:
+    """multi-service-specs#TC-614
+
+    One planted machine path per type the scan gained, each reported with its file and
+    line, and the same path in `data.bin`, a type the scan does not read, reported
+    nowhere: the hits come from the set, not from a scan that reads everything.
+    """
+    new_types = (_TEXT_SUFFIXES | _TEXT_NAMES) - _SUFFIXES_BEFORE_THE_FIXTURES
+    missing = sorted(_FIXTURE_TYPES - new_types)
+    assert not missing, f"the scan does not read {missing}, which the fixtures use"
+
+    repo = _git_repository(tmp_path / "repo")
+    expected: list[str] = []
+    for kind in sorted(new_types):
+        name = f"sample{kind}" if kind.startswith(".") else kind
+        _write(repo / name, f"a first line\nsee {_PLANTED_PATH}\n")
+        expected.append(f"{name}:2: {_PLANTED_REASON} ({_PLANTED_MATCH!r})")
+    _write(repo / "data.bin", f"see {_PLANTED_PATH}\n")
+
+    listed = _published_files(repo)
+    assert "data.bin" in listed and len(listed) == len(new_types) + 1, listed
+    assert sorted(_forbidden_pattern_violations(repo)) == sorted(expected)
+
+
+def test_every_fixture_file_is_read_by_the_scan(tmp_path: Path) -> None:
+    """multi-service-specs#TC-615
+
+    Every file under `tests/fixtures/` is of a type the scan reads, and the scan sees as
+    many fixture files as a walk of the disk finds: a fixture file git ignores is never
+    committed. The fixtures are read from the tree, so one added later is counted
+    without an edit here.
+    """
+    planted_repo = _git_repository(tmp_path / "planted")
+    _write(planted_repo / ".gitignore", "dist/\n")
+    _write(planted_repo / "tests/fixtures/x/kept.md", "kept\n")
+    _write(planted_repo / "tests/fixtures/x/data.unread", "unread\n")
+    _write(planted_repo / "tests/fixtures/x/dist/built.md", "built\n")
+    planted = _FixtureCensus(
+        read=("tests/fixtures/x/kept.md",),
+        unread=("tests/fixtures/x/data.unread",),
+        unlisted=("tests/fixtures/x/dist/built.md",),
+    )
+    assert _fixture_census(planted_repo) == planted, (
+        "the census cannot name an unread type or an ignored file, so its silence on "
+        "the real tree would prove nothing"
+    )
+
+    census = _fixture_census(_REPO_ROOT)
+    assert not census.unread, (
+        f"fixture files of a type the scan does not read: {list(census.unread)}. Add "
+        "the suffix to _TEXT_SUFFIXES or the name to _TEXT_NAMES, with a plant."
+    )
+    assert not census.unlisted, (
+        f"fixture files git does not list: {list(census.unlisted)}. They are never "
+        "committed: rename a folder named .specs/ or tasks/, or one a .gitignore drops, "
+        "or delete a local leftover the ignore rules hide, such as a cache."
+    )
+    on_disk = _fixture_files_on_disk(_REPO_ROOT)
+    assert len(census.read) == len(on_disk), (len(census.read), len(on_disk))
+    scanned = set(_tracked_text_files())
+    assert set(census.read) <= scanned, sorted(set(census.read) - scanned)
+
+    roots = _fixture_roots(_REPO_ROOT)
+    first = {"tests/fixtures/three-service/", "tests/fixtures/symbols/python/"}
+    assert first <= set(roots), roots
+    read_per_root = {
+        root: sum(1 for path in census.read if path.startswith(root)) for root in roots
+    }
+    assert all(count > 0 for count in read_per_root.values()), read_per_root
+
+
+def test_a_fixture_test_file_is_tracked_for_the_exclusions_to_leave_out() -> None:
+    """multi-service-specs#TC-618
+
+    `pyproject.toml` keeps `tests/fixtures` out of pytest, ruff and basedpyright. Their
+    green runs show that only while a fixture holds a test file they would otherwise
+    collect, lint and type-check.
+    """
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--", _FIXTURES],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, "git ls-files failed: the fixtures cannot be listed"
+    tracked = [raw for raw in result.stdout.decode("utf-8").split("\0") if raw]
+    test_files = [
+        path for path in tracked if re.fullmatch(r"test_\w*\.py", Path(path).name)
+    ]
+    assert _FIXTURE_PLANT in test_files, (
+        f"no tracked test file under {_FIXTURES} (found {test_files}): the plant that "
+        "shows each exclusion matters is gone"
     )

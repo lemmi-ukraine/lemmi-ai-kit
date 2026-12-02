@@ -1,0 +1,3 @@
+[quantifiers] scripts/fixtures/flow_map/probe-quantifiers.md:22: scenario CF-03 uses the universal word 'only' but cites src/policy.py, whose Coverage note does not start 'read in full': narrow the word, or read the file through and record that in the note
+[quantifiers] scripts/fixtures/flow_map/probe-quantifiers.md:30: expansion CF-02 uses the universal word 'never' but cites src/policy.py, whose Coverage note does not start 'read in full': narrow the word, or read the file through and record that in the note
+[quantifiers] scripts/fixtures/flow_map/probe-quantifiers.md:63: invariant INV-01 uses the universal word 'every' but cites src/policy.py, whose Coverage note does not start 'read in full': narrow the word, or read the file through and record that in the note

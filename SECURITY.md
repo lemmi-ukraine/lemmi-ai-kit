@@ -65,7 +65,7 @@ skill and your working tree.
 
 ## If you install this kit
 
-Two things worth knowing, neither of them a vulnerability report:
+Three things worth knowing, none of them a vulnerability report:
 
 1. **Review skills before trusting them**, particularly anything from a
    community pack rather than from this repo. `SKILL.md` is plain markdown and
@@ -74,3 +74,14 @@ Two things worth knowing, neither of them a vulnerability report:
    and `.ai/`, and it declares which files it owns versus which are yours. Run it
    in a clean working tree the first time, so `git diff` shows you exactly what
    it did.
+3. **The first flow check over C#, Go or TypeScript code downloads.** The
+   `flow-mapping` skill reads those languages with a helper script, `ts_symbols.py`,
+   that `uv` runs. `uv` fetches four packages from PyPI, pinned in the lock file
+   beside the script, `ts_symbols.py.lock`, and checked against its SHA-256 digests,
+   about 9 MB in uv's cache. When no CPython 3.11 to 3.14 is installed, `uv` also
+   downloads one. Later runs reuse uv's cache, offline too, and a repository whose
+   source is all Python fetches nothing. The helper reads your code locally and
+   prints only names, kinds, paths and lines. `uv` is looked for in the absolute
+   folders on your PATH only, never in the current folder or a relative PATH
+   entry, so a `uv` that the analysed repository holds is not found through
+   either.

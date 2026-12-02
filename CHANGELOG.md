@@ -78,6 +78,125 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/skills/requirements-review/` (SKILL.md, six references, the checker, its tests, vocabulary.json)
 - **Affected workflows:** requirements reviews; a report written before this change fails R2 until its header names the next activity.
 
+### WORKFLOW-MODIFIED: Every Medium and Large spec gets an overview, a change log in three kinds and planned doc updates, and each team records what happens to a shipped spec
+
+- **What:**
+  - Every Medium and Large spec gets `overview.md`, made from a new template. It is written before the
+    plan-critic step of the first gate, refreshed before that step at every later gate and shown first
+    at each STOP, with what is new since the last gate. It indexes the spec's decisions, main risks and
+    open questions as one-line rows with links, records each approval as a dated event, and holds the
+    change log.
+  - A change found after approval is logged in the overview as a `detail` (logged only), a `design`
+    change (the approved text is edited under a marker, and the reviewer agrees before the tasks that
+    depend on it go on) or a `scope` change (the work stops until the reviewer answers). The tasks
+    template's Deviations Log becomes a pointer to it; a spec started before this release finishes
+    under the old rule.
+  - The design template, and a Medium `spec.md`, gain a Documentation Impact table that plans every
+    update to a doc people read; each row becomes a task in the same PR as the code, and
+    `post-task-review` Step 7a ticks the rows before its matrix sweep. `references/human-docs.md` in
+    `spec-driven-dev` says when each update happens and how diagrams and status tables stay true. The
+    risk table gains an Id column.
+  - A project records what happens to a spec once its work ships as one line in its `AGENTS.md`,
+    `Shipped specs: <label>`, with the label `delete`, `commit with the code`,
+    `separate specs repository` or `keep untracked`; with no line, today's rule applies.
+    `initiative-cleanup` deletes a shipped spec only under `delete` or when no line is recorded, asks
+    when the line is unclear, and its kinds gate now knows `overview.md`, `test-plan.md`,
+    `test-cases.md` and `checklist.md`.
+  - `plan-critic` checks at every gate that each id the documents cite is defined once (Major), and,
+    report-only on trial from 2026-12-01, that the overview is current and within about 60 lines and
+    that each Documentation Impact row has a task.
+  - A project set up before this release has no overview template until kit-setup's scaffold runs
+    again: a missing managed file is written without a flag (a dry run on such a project printed
+    `written: 1`), while the older design and tasks templates are skipped as locally modified. To
+    replace those two as well, run it with `--force` after reading its `--dry-run` list (the same
+    project printed `overwritten: 2`), because `--force` overwrites every managed file that differs
+    from the kit's. Until then the agent starts from the kit's own copy of the template and says so.
+- **Why:** A team using the pipeline asked for one file to read before a spec, a way to see what
+  changed after approval, and a rule for when human docs are updated. Measured before the change: all
+  11 spec folders measured opened with a hand-written status line, and stale ones were found; in a
+  consumer project 23 of 193 Deviations Log rows carried a date and 24 named who agreed; and a consumer
+  project's mapped human docs changed in the same commit as their code in 29% of commits.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/ai/templates/overview.md` (new), `tasks.md` and
+  `design.md` beside it, and their `.ai/templates/` copies;
+  `plugins/core/skills/spec-driven-dev/SKILL.md`, its `references/overview-and-changes.md` and
+  `references/human-docs.md` (new), and `spec-folder.md`, `design-guide.md`, `phased-execution.md`,
+  `execution-lanes.md`, `scenario-probe.md`, `multi-service.md`; `plugins/core/skills/plan-critic/`
+  (`SKILL.md`, `references/dor-tables.md`, `references/review-dimensions.md`);
+  `plugins/core/skills/post-task-review/` (`SKILL.md`, `references/review-checklist.md`);
+  `plugins/orchestration/skills/initiative-cleanup/` (`SKILL.md`, `references/retirement-sweep.md`,
+  `scripts/audit_cleanup_targets.py`); the `AGENTS.md` template; `README.md`,
+  `docs/adoption-guide.md`, `docs/upstream-sync.toml`; tests `test_overview_templates.py` (new),
+  `test_scaffold.py`, `test_test_style_wording.py`, `test_audit_cleanup_targets.py`
+- **Affected workflows:** `spec-driven-dev` at every Medium and Large gate, during implementation and
+  at the close; `plan-critic`; `post-task-review` Step 7; `initiative-cleanup`'s kinds gate and
+  shipped-spec disposition; `kit-setup`, which seeds one more template
+
+### INFRA-MODIFIED: `service-index` lists AsyncAPI operations and sibling-package dependencies as evidence, never written
+
+- **What:**
+  - Under each service's event interfaces, `service-index` lists what its AsyncAPI documents
+    declare (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x operation
+    as `<path:line>: sends <channel> (AsyncAPI <version>)`, or `receives`, and each 2.x channel that
+    holds a `publish` or `subscribe` operation as `channel <name> (AsyncAPI 2.x: direction not
+    stated)`. Its bounded reader reads only the `asyncapi`, `info`, `operations` and `channels`
+    keys, and one level more for an operation's `action` and its channel's `$ref`; a document
+    outside that shape is named as not read.
+  - Under its shared-library interfaces it lists each dependency on a package another repository
+    of the workspace declares as its own name: `package.json` (`dependencies`, `devDependencies`,
+    `peerDependencies`), PEP 621 `[project] dependencies` (names compared after PEP 503
+    normalisation), `go.mod` `require`, and a `.csproj`'s `PackageReference` and
+    `ProjectReference`. A third-party package is not listed, a `ProjectReference` that leads out
+    of the workspace is listed as `path-outside-workspace` and never opened, and a `.csproj`
+    holding a `<!DOCTYPE` is never parsed.
+  - Both are listed and never written: the team-map and overview blocks are byte-identical with and
+    without these files, and reading them changes no exit code, since a file they cannot read is
+    named as not read (a `package.json` the Language or Test command read cannot parse still exits
+    2, as before). The scan-surface line counts the manifests they open, so a repository's
+    `read N files` can rise with no new file in it, and the evidence lines count in the
+    `listed for the team` total.
+- **Why:** Event and shared-library contracts had no declared source, so the team filled them
+  from memory, and a contract nobody remembered was missing from the team map and from the drift
+  check, a risk the multi-service requirements record. How many teams declare these files is not
+  measured: no adopter's workspace has been indexed yet.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `tests/test_service_index.py`,
+  `tests/fixtures/four-language/` (an AsyncAPI 3.0.0 document in `orders`, a 2.6.0 one in
+  `shipping`, and a client package in `orders` that `portal` depends on),
+  `plugins/core/skills/kit-setup/references/workspace-mode.md`, `CHANGELOG.md`
+- **Affected workflows:** `kit-setup`'s workspace mode, whose proposal now shows the evidence
+  lines; every `service-index` run
+
+### SKILL-MODIFIED: The scaffold names a kept `AGENTS.md` or `CLAUDE.md` that lacks what the kit adds, and `kit-setup` offers it
+
+- **What:**
+  - `scaffold` now reads each `AGENTS.md` and `CLAUDE.md` it keeps because it differs from the
+    kit's template. An `AGENTS.md` with none of the kit's three anchors (the `### Project rules`
+    heading, the begin marker of a block kit-setup fills, a `TODO(project)` stub), a `CLAUDE.md`
+    that does not import it (no `@AGENTS.md` or `@./AGENTS.md` outside code and comments, as
+    Claude Code reads imports, and not a link to `AGENTS.md`), and either file when it is not
+    UTF-8 are listed in a block of their own, each with what it lacks, apart from the kept-seeds
+    line, whose `--reseed` hint would overwrite them. Nothing is written to them, and exit codes,
+    file actions and the report of a project with no such file are as before.
+  - `kit-setup` gains the step "Instruction files without the kit's sections". For such an
+    `AGENTS.md` it offers to append the kit's template below the existing content, read from the
+    installed plugin, showing the diff and the result's size against Codex's 32 KiB limit, and
+    appends only on a yes; Step 3 then fills the appended stubs. For a `CLAUDE.md` without the
+    import it offers the `@AGENTS.md` line, saying first when a section held by both files would
+    then load twice.
+  - The workspace-mode reference says to set the kit up before such a tool writes, and to keep the
+    tool's section out of a tracked location's parent files, whose 32 KiB the kit's rules, the
+    team map and the overview share.
+- **Why:** A tool that writes a section of its own into `AGENTS.md` and `CLAUDE.md`, run before
+  `kit-setup`, left files the scaffold kept and listed under `--reseed`, which would overwrite
+  them; `kit-setup` found no stub to fill, and at its default setting Claude Code does not read
+  `AGENTS.md` beside a `CLAUDE.md` that lacks the import. No adopter on record runs such a tool:
+  the change answers a risk the multi-service requirements record, not a measured failure.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`,
+  `tests/test_scaffold_foreign_seeds.py` (new), `plugins/core/skills/kit-setup/SKILL.md`,
+  `plugins/core/skills/kit-setup/references/workspace-mode.md`, `docs/adoption-guide.md`,
+  `CHANGELOG.md`
+- **Affected workflows:** `kit-setup` (first-time seed, and workspace mode at the parent); a
+  `scaffold` run on a project with an `AGENTS.md` of its own now lists that file in the new block
+
 ### SKILL-ADDED: Add requirements-review, a review of requirements others wrote, before design and test design
 - **What:** A new Core skill, `plugins/core/skills/requirements-review/`: SKILL.md (281 lines), six references (criteria, collection, probe, report-format, checker, gate), a standard-library checker script with 186 tests beside it, a vocabulary file and 11 evals. It reviews a ticket, an epic with its children, documentation-portal pages, a specification or a concept that others wrote. It records each source by reference and version and keeps no copy; applies named quality criteria, each through a procedure (a sweep, a table, two readings), with severity set by the consequence for the next activity; turns a criterion only a stakeholder can settle into a question to that role and never resolves a contradiction; launches one blinded scenario probe (spec-driven-dev's brief) before any finding is written and merges its gaps only after a freeze record; writes a report the checker parses; stops so the person decides every finding; and renders copy-ready text, which the person posts, only after the checker's gate exits 0. The skill posts nothing. Registered in the manifest, the README, the CLAUDE.md catalog and `docs/upstream-sync.toml` (kit-origin, with its pinned set); test-planner's Step 1 names its report and its open state, and test-planner's description excludes reviewing the requirements themselves; the critical-journeys template names it as a reader; the AGENTS.md template and this repository's AGENTS.md gain a pre-planning section and pipeline lines.
 - **Why:** The initiative's analysis found nothing in the kit that reviews requirements others wrote before test design: product-brief shapes the team's own idea, plan-critic reviews the kit's own documents, spec-driven-dev writes requirements. Built through the nine-phase creation workflow: a research brief of 39 sources; a structural review (1 Major, 17 Minor); a content review (THOROUGH: 3 Major, 19 Minor, 2 enrichments) and a cross-file coherence review (4 Major, 17 Minor); a re-review (0 Major, 14 Minor); one real run on a frozen consumer concept document (27 findings frozen before the probe's 25 gaps were read, 35 after the merge plus the person's own, 32 approved, the export held until the gate passed, nothing posted; 38 friction items, the cheap ones fixed and five deferred until a second run shows them).
@@ -89,6 +208,192 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** requirements-review launches one fresh sub-agent with Core alone, as spec-driven-dev's scenario probe does since 2026-11-30, and the content review found the always-loaded rule contradicting that launch.
 - **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `CHANGELOG.md`
 - **Affected workflows:** every Core-only project set up from the template; existing projects only when someone copies the rule in (kit releases do not rewrite a seeded AGENTS.md outside its marked blocks).
+
+### SKILL-MODIFIED: A spec can span several service repositories
+
+- **What:**
+  - `spec-driven-dev` gains `references/multi-service.md`, which pointer lines in its `SKILL.md`
+    reach. Whenever a team map (the `team-map` block in the `AGENTS.md` of the workspace folder,
+    the parent folder of the service repositories, or of a specs repository directly inside it)
+    is found, the classification gains a `Services touched` line that adds no score and says
+    whether the multi-service sections apply. They apply when the task's files lie in two or more
+    services, or in one service whose changed contract another service consumes; then the design
+    gains three sections (`## Service dependency graph`,
+    `## Contract table` and `## Cross-service flows`), each task gains four fields (Repository,
+    Write scope, Contracts and Stream), and `tasks.md` gains two tables (`## Streams` and
+    `## Merge and deploy order`). With no team map and files in two or more git repositories, the
+    skill stops before the design and says the team map is missing. A project that is one
+    repository with no team map sees none of it.
+  - Such a spec lives once, in the tracked location (the git repository that holds the team map),
+    never in a service repository, and is committed once, when all its documents are approved and
+    you ask for the commit, before development starts. The skill's usual timing, the spec
+    committed with the code, cannot hold when the code lands in other repositories.
+  - `plan-critic` gains Step 2.8: on a spec that holds one of the three sections it runs
+    `spec-check` and shows each finding as a Major that does not stop approval, lists a run that
+    exits 2 as unresolved, never as clean, and states the check's limit beside the result: it sees
+    declared ids only. Its Step 2.7 also covers the order of work across repositories.
+  - The Orchestration pack reads the same tables. `orchestrate` gains
+    `references/multi-service-streams.md` (streams read off the graph, the contract-first stream
+    before every stream that uses the contract, `spec-check` and `brief-check` before each wave, a
+    changed input making a new brief) and an optional `## Service` section in its brief template.
+    `initiative-planner` counts a changed cross-repository contract as a chokepoint,
+    `stacked-pr-planner` plans per contract edge and keeps a multi-service `topology.md` at the
+    tracked location with one layer table per repository, and `parallel-session-safety` says that
+    the bytes of separate repositories are disjoint and their meaning is coupled through the
+    contracts between them, so a contract's consumers are enumerated and warned.
+  - Both checks are report-only: a finding is shown and stops nothing until the kit's maintainers
+    rule on blocking.
+- **Why:** A consumer team whose changes span several service repositories asked for it. The
+  pipeline could not say which services and which interfaces between them a change touches, in
+  what order the services must be built, merged and deployed, or which sessions can run at the
+  same time. How often that happens was not measured, and the request is one team's. The kit's own
+  ledger holds a hypothesis for two counts per multi-service initiative, contract mismatches found
+  after merge and streams stopped because an input changed under them. Only the team can count
+  them, and they are checked against its next retrospective report.
+- **Files:** `plugins/core/skills/spec-driven-dev/references/multi-service.md` (new),
+  `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/plan-critic/SKILL.md`,
+  `plugins/orchestration/skills/orchestrate/references/multi-service-streams.md` (new),
+  `plugins/orchestration/skills/orchestrate/SKILL.md`,
+  `plugins/orchestration/skills/orchestrate/references/brief-template.md`,
+  `plugins/orchestration/skills/initiative-planner/SKILL.md`,
+  `plugins/orchestration/skills/stacked-pr-planner/SKILL.md`,
+  `plugins/orchestration/skills/parallel-session-safety/SKILL.md`, and `docs/upstream-sync.toml`.
+- **Affected workflows:** spec-driven-dev and plan-critic for a spec whose task spans several
+  service repositories, and the planning, branching and dispatch of such work in the Orchestration
+  pack. A project that is one repository with no team map sees no change.
+
+### INFRA-ADDED: Three subcommands read a team's workspace: `spec-check`, `brief-check` and `service-index`
+
+- **What:**
+  - `spec-check --workspace DIR` compares the team map with the workspace's child repositories, in
+    both directions. With `--spec DIR` it also compares the spec's declared ids with each other:
+    the graph, the contract table and the flows in `design.md`, `tasks.md` and each brief under
+    `briefs/` that has a `## Service` section. Each `--flows FILE` (repeatable, with `--spec`)
+    adds a flow document's `contract:` hops. It compares declared ids only, so a call that no
+    table, diagram or flow document declares is invisible to it.
+  - `brief-check FILE --workspace DIR` checks one brief's `## Service` section (its pinned
+    contracts, its write scope and the paths it cites) against the team map. A brief with no
+    Service section gets no verdict.
+  - `service-index --workspace DIR [--tracked-location DIR] [--write]` proposes the team map and a
+    workspace overview from what each service repository declares: its build files, `AGENTS.md`
+    and `README.md`, OpenAPI, `.proto` and GraphQL files, and route tables. Nothing in a
+    repository is run or imported. Without `--write` it prints the proposal, the fields the team
+    must fill and every source it could not read. With `--write` it writes the two blocks into
+    the tracked location's `AGENTS.md` and nothing else, and a value your team wrote is kept: the
+    team map keeps its header as your team ordered it, with any column your team added.
+  - A child of the workspace that is a symlink or a junction is never entered, wherever it leads,
+    and stops no run: `spec-check`, `brief-check` and `service-index` name it, and a team-map
+    service behind one is a row without a folder, which `spec-check` reports. A brief whose
+    contract no test is possible for writes `<id>: none: <reason>` under Contract tests, as the
+    spec's contract table writes `none: <reason>`.
+  - `spec-check` and `brief-check` write nothing. They exit 0 when clean, 1 with findings and 2
+    when they could not measure or give no verdict, which is never a pass; `service-index` exits 0
+    when it read every declared source and 2 when it could not measure or refused. Every path
+    they take is absolute, because a skill runs them from the plugin's `src/` folder, where a
+    relative path resolves inside the plugin.
+- **Why:** The multi-service method needs a spec's tables held to each other and to the team map,
+  each stream's brief checked before it is dispatched, and a team map proposed from what the
+  services declare instead of typed from scratch. Each is a deterministic check or read that a
+  skill can run and that anyone can run by hand; nothing in a service repository is executed.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_check.py`, `brief_check.py`, `service_index.py`,
+  `spec_tables.py`, `workspace.py` and `mermaid.py` (all new), `cli.py` and `checks.py` in the
+  same folder, `docs/working-on-the-kit.md`, `tests/test_spec_check.py`,
+  `tests/test_brief_check.py` and `tests/test_service_index.py`, and the sample workspaces under
+  `tests/fixtures/`.
+- **Affected workflows:** plan-critic's Step 2.8, orchestrate's checks before a wave, kit-setup's
+  workspace mode, and anyone running them by hand.
+
+### SKILL-MODIFIED: `kit-setup` gains a workspace mode, and proposes a `Test command:` line on every project's next run
+
+- **What:**
+  - `/lemmi-ai-kit-core:kit-setup workspace`, run in a parent folder that holds several service
+    repositories, asks where the team map and the specs live (the tracked location: the parent
+    folder made a git repository that ignores the service folders, or a specs repository directly
+    inside it), runs `service-index` and shows you its proposal; on your yes to it, it writes the
+    team map and the workspace overview first in the tracked location's `AGENTS.md`, and on a second
+    yes it sets that location up as the one parent project, with a `CLAUDE.md`, or a marked block in
+    one you wrote, that imports the team map. What it cannot find stays empty and is listed for your
+    team, never guessed. Nothing is written into a service repository unless you approve setting
+    that service up; for the others it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps the
+    service's own `AGENTS.md` loading under the parent's `CLAUDE.md`.
+  - Three new block ids, `team-map`, `workspace-overview` and `workspace-import`, belong to that
+    mode. `kit-setup refresh` leaves them unchanged and prints the `service-index` command that
+    regenerates the team map and the overview from what your services declare now.
+  - On every project's next run, first-time or `refresh`, the `commands` block it proposes gains a
+    line of its own, `Test command: <command>`, wherever it detected a test command: a
+    `package.json` test script counts, written `npm test` or the lockfile's manager, and so does a
+    Makefile `test` target, written `make test`. It writes no line where it found none. On
+    `refresh` the line shows as a per-block diff that you keep, replace or merge, and the file
+    changes only where you approve. `service-index` reads that line to fill a service's test
+    command in a team map.
+- **Why:** A team whose services live in several repositories under one parent folder had no way
+  to set them up together. The `Test command:` line gives `service-index` a declared source for
+  each service's test command, so that cell of the team map is read, never guessed.
+- **Files:** `plugins/core/skills/kit-setup/SKILL.md`,
+  `plugins/core/skills/kit-setup/references/workspace-mode.md` (new), `README.md`,
+  `docs/adoption-guide.md` and `docs/faq.md`.
+- **Affected workflows:** kit-setup in a workspace, and kit-setup's first-time run and `refresh` in
+  every project, through the `commands` block.
+
+### SKILL-MODIFIED: `flow-mapping` reads C#, Go and TypeScript, and the first check over them downloads four packages
+
+- **What:**
+  - The flow validator, the projection generator and the register check read code through one
+    index. Python is read with the standard library as before. C#, Go and TypeScript are read by
+    tree-sitter parsers in a helper script, `ts_symbols.py`, that `uv` runs. A symbol is cited in
+    the form its language's parser emits, a table in `SKILL.md` lists the forms, and the pitfalls
+    reference lists what each parser leaves out.
+  - Code the index cannot read is never skipped silently. Where a finding rests on it (a language
+    with no parser, such as JavaScript or Java, a parser that did not load, a file its parser
+    rejected), the validator prints `NOT CHECKED <subject> (<what was unread>)` in the finding's
+    place and exits 2, which is neither a pass nor a missing symbol. Unread code that no finding
+    depends on is named in a `note: not checked` line and the exit code stays. While any code is
+    unread, a PascalCase word in a diagram that resolves nowhere is NOT CHECKED too, since it may
+    name a symbol in that code: a map that passed before can exit 2 once a file of another language
+    sits under the code root, and `--languages python` is the way back. A file of any language but
+    Python under `venv/`, `site-packages/`, `htmlcov/` or a folder holding a `pyvenv.cfg` is no part
+    of the project's code: no parser reads it and it makes no language unread. The files of every
+    other folder count, build and report output included (`bin/`, `docs/_build/`, `coverage/`),
+    except those a language's own discovery passes over (JavaScript's `build/` and `dist/`
+    among them), so where those are no code a map cites, `--languages python` is the way back. The
+    no-code-change check reads Python only, and a file that is not Python is NOT CHECKED, exit 2.
+  - **What the first run downloads.** The first check over C#, Go or TypeScript code needs the
+    network: `uv` fetches four pinned packages from PyPI (`tree-sitter` and the C#, Go and
+    TypeScript grammars), each checked against the SHA-256 digests of the lock file beside the
+    script, about 9 MB in uv's cache (about 8.8 MB of distinct files in an empty cache, measured
+    2026-12-01 with uv 0.10.12 on Windows x86_64 and a CPython already installed; the script's
+    environment links to those files, so a tool that counts each link adds them twice, about
+    17.5 MB, and the exact byte count moves with the cache's path). When no CPython 3.11 to 3.14
+    is installed, `uv` also downloads one. Later runs reuse the cache, offline too. A repository
+    with no C#, Go or TypeScript file fetches nothing. A helper run that cannot start or finish
+    leaves the C#, Go and TypeScript code unread and NOT CHECKED: no network on the first run, no
+    `uv`, a lock that no longer matches its script, or a run past 120 seconds. `uv` is looked for
+    in the absolute folders on the PATH only, never in the current folder or a relative PATH
+    entry, so a `uv` that the analysed repository holds is not found through either.
+  - **The way back.** `--languages python`, on `validate_flow_map.py`, `validate_register.py`
+    and `generate_flow_projections.py`, indexes the code as the Python-only scripts did: it reads
+    Python only and looks for no other language, so it downloads nothing and reports no other
+    language as unread. Any other `--languages` selection still reports the code of a language it
+    leaves out NOT CHECKED.
+  - A flow that leaves the repository names the hop as `contract: <id> <version> -> <service>`,
+    with the id and version from the spec's contract table. The validators resolve nothing in it,
+    and `spec-check --flows` reports an id that no row of the contract table defines.
+- **Why:** A consumer team's request for multi-service specs asked whether flow-mapping could go
+  beyond Python, and the maintainer ruled that it reads C#, Go and TypeScript through a parser per
+  language. Until now its symbol checks read Python only, and the skill told its readers not to
+  claim automated symbol coverage for another language. A check that cannot see its subject says
+  so and exits 2, so a language the kit cannot read is never reported as passing.
+- **Files:** `plugins/core/skills/flow-mapping/SKILL.md`,
+  `plugins/core/skills/flow-mapping/scripts/code_index.py`, `ts_symbols.py` and
+  `ts_symbols.py.lock` (new), `validate_flow_map.py`, `generate_flow_projections.py`,
+  `validate_register.py` and `verify_no_code_change.py` in the same folder,
+  `plugins/core/skills/flow-mapping/references/evidence-and-close.md`,
+  `plugins/core/skills/flow-mapping/references/register-and-validator-pitfalls.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` (the skill's one-line summary), `README.md`,
+  `SECURITY.md`, `plugins/core/README.md`, `tests/test_flow_symbols.py`, the sample projects under
+  `tests/fixtures/`, and `docs/upstream-sync.toml`.
+- **Affected workflows:** every flow-mapping run that cites C#, Go or TypeScript code, or whose
+  code root holds files in a language no parser reads; a Python-only repository fetches nothing.
 
 ## 2026-11-30
 

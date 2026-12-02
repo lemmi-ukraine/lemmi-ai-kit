@@ -1,0 +1,9 @@
+[sections] scripts/fixtures/flow_map/nonconformant.md:1: required section '## Cross-flow scenarios' occurs 0 times; expected exactly once
+[verdicts] scripts/fixtures/flow_map/nonconformant.md:25: CF-02 has invalid class 'ordinary'
+[verdicts] scripts/fixtures/flow_map/nonconformant.md:25: CF-02 has invalid verdict 'handled'
+[evidence] scripts/fixtures/flow_map/nonconformant.md:25: CF-02 evidence needs token and non-empty detail
+[tone] scripts/fixtures/flow_map/nonconformant.md:25: banned tone phrase 'obviously'
+[symbols] scripts/fixtures/flow_map/nonconformant.md:31: runtime profile 'fixture' omits scenarios: CF-02
+[index] scripts/fixtures/flow_map/nonconformant.md:39: symbol 'IdlePolicy._reset' called-by ['external: wrong caller'] does not match incoming edges ['IdlePolicy.evaluate']
+[distribution] scripts/fixtures/flow_map/nonconformant.md:67: verdict distribution {'PASS': 2, 'UNKNOWN': 0, 'FAIL': 0} does not match scenario rows {'UNKNOWN': 0, 'PASS': 1, 'FAIL': 0}
+[diagram] scripts/fixtures/flow_map/nonconformant.md:71: diagram code symbol 'IdlePolicy.clear' is absent from scenarios and symbol index

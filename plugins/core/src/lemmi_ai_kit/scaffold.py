@@ -27,6 +27,13 @@ the plugin cache. This module places only the files a project owns and edits:
   registers a project fills in (`_SEED_REGISTER_FILES`). Never touched on
   re-scaffold unless `reseed` is passed explicitly.
 
+A kept `AGENTS.md` or `CLAUDE.md` is also READ, never written, to say what it lacks of
+what kit-setup works on: the kit's sections, or the import of `AGENTS.md`
+(`SeedDiagnosis`). Another tool may have written the file first, and `reseed`, the
+flag the report offers for a kept seed, would overwrite it. A `CLAUDE.md` that is the
+same file as `AGENTS.md`, a symlink or a hard link, is that one file read once, so it
+is not diagnosed.
+
 No counts here on purpose. `plan()` is the authority: a number in this docstring
 goes stale the moment a template ships, which is how a downstream document came to
 promise nine files when eleven were planned.
@@ -34,6 +41,8 @@ promise nine files when eleven were planned.
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
 from importlib import metadata as _pkg_metadata
 from pathlib import Path
@@ -55,6 +64,75 @@ Action = Literal[
 ]
 
 Kind = Literal["managed", "adaptable", "seed"]
+
+# What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
+# named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
+# diagnosis (nor has a CLAUDE.md that is a link to AGENTS.md), and a seed that is neither
+# file is not read at all.
+SeedDiagnosis = Literal[
+    "agents-md-no-kit-sections",
+    "claude-md-no-agents-import",
+    "agents-md-not-read",
+    "claude-md-not-read",
+]
+
+AGENTS_MD = "AGENTS.md"
+CLAUDE_MD = "CLAUDE.md"
+
+# AGENTS.md holds the kit's sections when any one of these appears: the heading the
+# template carries (a whole line, trailing whitespace ignored), the begin marker of a block
+# kit-setup's Step 3 fills in (a substring of a line), or a stub it has not filled yet (a
+# substring).
+_PROJECT_RULES_HEADING = "### Project rules"
+_PROJECT_STUB = "TODO(project)"
+
+# Step 3's own block ids. Workspace mode writes marker blocks of its own (`team-map`,
+# `workspace-overview`) into the AGENTS.md of a parent folder that holds none of the kit's
+# rules, so a bare `<!-- lemmi-ai-kit:begin` is no anchor: one of these ids is, followed by
+# a space, `-->` or the end of its line.
+_KIT_BLOCK_IDS: tuple[str, ...] = (
+    "commands",
+    "conventions",
+    "restart",
+    "project-rules",
+)
+_KIT_BLOCK_BEGIN_RE = re.compile(
+    rf"<!-- lemmi-ai-kit:begin (?:{'|'.join(map(re.escape, _KIT_BLOCK_IDS))})(?: |-->|$)"
+)
+
+# CLAUDE.md imports AGENTS.md when `@AGENTS.md` or `@./AGENTS.md` appears as a token whose
+# `@` starts the line or follows whitespace and which ends at whitespace or the end of the
+# line: Claude Code ends an import path at the first space, so `@AGENTS.md.bak` names
+# another file, and an `@` inside a word, as in an address, imports nothing. The search
+# runs on the lines `_visible_lines` returns, with what Claude Code reads no import from
+# masked.
+_AGENTS_IMPORT_RE = re.compile(r"(?<!\S)@(?:\./)?AGENTS\.md(?!\S)")
+
+# What Claude Code reads no import from: a fenced code block, an HTML comment and a code
+# span. A fence opens at a line whose text, after at most three spaces, starts with three
+# or more backticks or tildes, and closes at a line that starts the same way with the same
+# character and at least as many of them. A comment runs from `<!--` to the next `-->`,
+# across lines. A code span runs from a backtick run to the next run of the same length on
+# the line, and a run with no partner is text.
+_FENCE_RE = re.compile(r" {0,3}(?P<run>`{3,}|~{3,})")
+_COMMENT_CLOSE = "-->"
+_CODE_SPAN = r"(?P<span>(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))"
+_HIDDEN_ON_ITS_LINE = _CODE_SPAN + r"|<!--.*?-->"
+_HIDDEN_ON_ITS_LINE_RE = re.compile(_HIDDEN_ON_ITS_LINE)
+# The same, plus a comment that opens on the line and does not close on it.
+_HIDDEN_OR_OPENING_RE = re.compile(_HIDDEN_ON_ITS_LINE + r"|(?P<opening><!--.*)")
+# The two above without the closed comment, for a line that holds no `-->`, where no comment
+# can close: tried there, the closed comment rescans the line to its end from each opener
+# (40,000 unclosed openers on one line took 50 s). A line that also holds a `-->` keeps it,
+# so thousands of openers after that line's last `-->` would still cost that much.
+_SPAN_ONLY_RE = re.compile(_CODE_SPAN)
+_SPAN_OR_OPENING_RE = re.compile(_CODE_SPAN + r"|(?P<opening><!--.*)")
+# Stands in for each character that is hidden. It is not whitespace, so a token cannot start
+# or end beside it, and it is no part of a token, so none can be put together across it.
+_MASKED = "\x00"
+
+# A UTF-8 byte-order mark is no reason to say a file could not be read.
+_SEED_ENCODING = "utf-8-sig"
 
 _SEED_STATE_FILES: tuple[str, ...] = (
     "learnings.md",
@@ -111,6 +189,9 @@ class FileResult:
     relative: str
     action: Action
     kind: Kind
+    # Set only on a kept AGENTS.md or CLAUDE.md that lacks what kit-setup works on. None
+    # for every other file, and for a kept one that has it.
+    diagnosis: SeedDiagnosis | None = None
 
 
 @dataclass
@@ -125,6 +206,20 @@ class Report:
             r.relative
             for r in self.results
             if r.action == action and (kind is None or r.kind == kind)
+        ]
+
+    def kept_seeds(self) -> list[str]:
+        """The seeds kept because they differ from the kit's bytes, minus the diagnosed."""
+        return [
+            r.relative
+            for r in self.results
+            if r.action == "skipped-seed" and r.diagnosis is None
+        ]
+
+    def diagnosed_seeds(self) -> list[tuple[str, SeedDiagnosis]]:
+        """The kept seeds that lack what kit-setup works on, each with what it lacks."""
+        return [
+            (r.relative, r.diagnosis) for r in self.results if r.diagnosis is not None
         ]
 
 
@@ -217,10 +312,10 @@ def plan(manifest: Manifest) -> list[PlannedFile]:
         )
 
     agents = _with_attribution((root / "templates" / "AGENTS.md").read_bytes())
-    planned.append(PlannedFile("AGENTS.md", agents, "seed"))
+    planned.append(PlannedFile(AGENTS_MD, agents, "seed"))
 
     claude = render_claude_md(manifest).encode("utf-8")
-    planned.append(PlannedFile("CLAUDE.md", claude, "seed"))
+    planned.append(PlannedFile(CLAUDE_MD, claude, "seed"))
 
     return planned
 
@@ -266,6 +361,153 @@ def _write(target: Path, item: PlannedFile, action: Action) -> None:
     dest.write_bytes(item.content)
 
 
+def _read_as_text(content: bytes) -> str | None:
+    """The file's text, or None when its bytes are not UTF-8."""
+    try:
+        return content.decode(_SEED_ENCODING)
+    except UnicodeDecodeError:
+        return None
+
+
+def diagnose_agents_md(content: bytes) -> SeedDiagnosis | None:
+    """What a kept AGENTS.md lacks, or None when it holds one of the kit's sections.
+
+    A file that is not UTF-8 gets its own answer and never "none": whether the sections
+    are there is then not known, and "none" would send the reader to append what may
+    already be there. A begin marker counts only for a block of kit-setup's Step 3, never
+    for one of workspace mode's.
+    """
+    text = _read_as_text(content)
+    if text is None:
+        return "agents-md-not-read"
+    lines = text.splitlines()
+    heading = any(line.rstrip() == _PROJECT_RULES_HEADING for line in lines)
+    marker = any(_KIT_BLOCK_BEGIN_RE.search(line) for line in lines)
+    if heading or marker or _PROJECT_STUB in text:
+        return None
+    return "agents-md-no-kit-sections"
+
+
+def _closes_fence(line: str, fence: str) -> bool:
+    """Whether `line` closes the fenced code block that the run `fence` opened."""
+    match = _FENCE_RE.match(line)
+    if match is None:
+        return False
+    run = match.group("run")
+    return run[0] == fence[0] and len(run) >= len(fence)
+
+
+def _mask_inline(line: str, *, may_open_comment: bool) -> tuple[str, bool]:
+    """`line` with its code spans and HTML comments masked, and whether a comment stays open.
+
+    Whichever of the two begins first wins, so a comment opener inside a code span is text
+    and a code span inside a comment is part of the comment. A comment with no `-->` on its
+    line stays open when `may_open_comment` says a later line closes it; an opener that
+    nothing closes is text and hides nothing. A line with no `-->` is read without the closed
+    comment, which cannot match there, so its cost stays linear.
+    """
+    closes = _COMMENT_CLOSE in line
+    if may_open_comment:
+        pattern = _HIDDEN_OR_OPENING_RE if closes else _SPAN_OR_OPENING_RE
+    else:
+        pattern = _HIDDEN_ON_ITS_LINE_RE if closes else _SPAN_ONLY_RE
+    pieces: list[str] = []
+    end = 0
+    opens_comment = False
+    for match in pattern.finditer(line):
+        pieces.append(line[end : match.start()])
+        pieces.append(_MASKED * len(match.group()))
+        end = match.end()
+        opens_comment = match.groupdict().get("opening") is not None
+    pieces.append(line[end:])
+    return "".join(pieces), opens_comment
+
+
+def _visible_lines(text: str) -> list[str]:
+    """The lines of `text` with what Claude Code reads no import from masked.
+
+    One pass keeps apart what state a line starts in: inside a fenced block, where every
+    line up to the closing fence is hidden and a comment marker is text; inside a comment,
+    where every line up to the one that holds `-->` is hidden and a fence line is text; or
+    neither, where a fence line opens a block and the code spans and comments of the line
+    are masked. A fence that never closes hides every line after it.
+    """
+    lines = text.splitlines()
+    last_closer = max(
+        (number for number, line in enumerate(lines) if _COMMENT_CLOSE in line),
+        default=-1,
+    )
+    visible: list[str] = []
+    fence = ""
+    in_comment = False
+    for number, line in enumerate(lines):
+        if fence:
+            if _closes_fence(line, fence):
+                fence = ""
+            visible.append(_MASKED * len(line))
+            continue
+        masked_head = ""
+        rest = line
+        if in_comment:
+            close = line.find(_COMMENT_CLOSE)
+            if close < 0:
+                visible.append(_MASKED * len(line))
+                continue
+            masked_head = _MASKED * (close + len(_COMMENT_CLOSE))
+            rest = line[close + len(_COMMENT_CLOSE) :]
+        else:
+            opening = _FENCE_RE.match(line)
+            if opening is not None:
+                fence = opening.group("run")
+                visible.append(_MASKED * len(line))
+                continue
+        masked, in_comment = _mask_inline(rest, may_open_comment=number < last_closer)
+        visible.append(masked_head + masked)
+    return visible
+
+
+def diagnose_claude_md(content: bytes) -> SeedDiagnosis | None:
+    """What a kept CLAUDE.md lacks, or None when it imports AGENTS.md.
+
+    Without the import, Claude Code at its default setting reads the CLAUDE.md and not
+    AGENTS.md. The import is a token (`_AGENTS_IMPORT_RE`) outside fenced code blocks, HTML
+    comments and code spans. A file that is not UTF-8 gets its own answer, as for AGENTS.md.
+    """
+    text = _read_as_text(content)
+    if text is None:
+        return "claude-md-not-read"
+    if any(_AGENTS_IMPORT_RE.search(line) for line in _visible_lines(text)):
+        return None
+    return "claude-md-no-agents-import"
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Whether both paths name one file, by symlink or hard link. False when that cannot be told."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis | None:
+    """Read a kept AGENTS.md or CLAUDE.md to say what it lacks. Reads only, also on a dry run.
+
+    A seed the run writes, and one equal to the kit's bytes, is the kit's own file and has
+    nothing to say. Nor has a CLAUDE.md that is the same file as AGENTS.md: Claude Code
+    reads that content once, and it holds no import to lack.
+    """
+    if action != "skipped-seed" or item.relative not in (AGENTS_MD, CLAUDE_MD):
+        return None
+    if item.relative == CLAUDE_MD and _is_same_file(
+        target / CLAUDE_MD, target / AGENTS_MD
+    ):
+        return None
+    content = (target / item.relative).read_bytes()
+    if item.relative == AGENTS_MD:
+        return diagnose_agents_md(content)
+    return diagnose_claude_md(content)
+
+
 def scaffold(
     target: Path,
     manifest: Manifest,
@@ -278,7 +520,8 @@ def scaffold(
     report = Report()
     for item in plan(manifest):
         action = _decide(target, item, force=force, reseed=reseed)
+        diagnosis = _diagnose(target, item, action)
         if not dry_run:
             _write(target, item, action)
-        report.results.append(FileResult(item.relative, action, item.kind))
+        report.results.append(FileResult(item.relative, action, item.kind, diagnosis))
     return report

@@ -1,0 +1,2 @@
+[symbols] scripts/fixtures/flow_map/probe-coverage-citation.md:1: cited file 'src/state.py' is missing from Coverage (scenarios: PF-01)
+[provenance] scripts/fixtures/flow_map/probe-coverage-citation.md:5: Provenance is missing its '**Owned files:**' bullet

@@ -64,12 +64,14 @@ invisible to anyone working from it.
 ## Step 7: Documentation Impact
 
 - [ ] All modified files listed
+- [ ] When the work implements a spec: each row of the spec's Documentation Impact table is ticked in its Done column or reported as a finding, before the doc impact matrix is consulted; an unticked row is never skipped, because its update was approved with the spec (`references/human-docs.md` in the spec-driven-dev skill, "When: the five moments")
 - [ ] Doc impact matrix consulted for each modified path
 - [ ] Each potentially affected doc read and evaluated
 - [ ] Stale information corrected
 - [ ] Missing information added
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable
+- [ ] When the work closes a spec that has an overview: the overview's Changes after approval is complete, so every CH row has its Kind, its Agreed cell (`none needed` for a `detail`) and what was Updated, and the closing report lists the CH rows; a spec that was already under way has no overview and keeps its Deviations Log in `tasks.md` (`references/overview-and-changes.md` in the spec-driven-dev skill, "The close")
 - [ ] Results reported (updated / no change needed)
 
 ### 7c-extra: checks 4 and 5

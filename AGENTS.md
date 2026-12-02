@@ -191,7 +191,11 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
+- Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
+- Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement; a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id or a "Files NOT to modify" entry is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
+- The spec's Documentation Impact table (in `design.md`, or in a Medium `spec.md`) plans each update to a doc people read, or reads `None: searched <where> for <what>`. Each row becomes a task in the same PR as the code, so the doc changes with it, and `post-task-review` Step 7a checks the rows before its code-to-docs matrix. See `references/human-docs.md` in the `spec-driven-dev` skill.
 - All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
+- What happens to a spec once its work ships is the team's choice, recorded as a line `Shipped specs: <label>` below this file's `### Project rules` heading, with any reason on the next line. The labels are `delete`, `commit with the code`, `separate specs repository` and `keep untracked`. With no such line, today's rule applies: commit the spec with the implementing code, never ahead of it, unless the project keeps `.specs/` untracked, and `initiative-cleanup` deletes it once the work ships. See the Spec Storage Convention in the `spec-driven-dev` skill.
 - Large tasks with natural phase boundaries: use phased execution with intermediate quality gates to reduce context load and catch drift early.
 - Templates live in `.ai/templates/`. See the `spec-driven-dev` skill for the full pipeline.
 
@@ -469,6 +473,11 @@ paths and nothing else" above is about sessions that write here.
 - **A rule that has never been executed has not been tested.** The commit-pathspec rule
   above was wrong twice, and both defects were found by the first session that followed it
   literally rather than by anyone reading it.
+
+#### Specs
+
+- Shipped specs: keep untracked
+  `.specs/` is permanently untracked here by operator ruling (see Layout), so a shipped spec exists only in this checkout: `initiative-cleanup` keeps it and never deletes one, because a deleted spec would leave no copy in git history.
 
 #### Testing model
 

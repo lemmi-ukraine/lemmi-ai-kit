@@ -24,7 +24,7 @@ support CLI is for, and what a version bump has to touch.
 | `.agents/plugins/marketplace.json` | Codex marketplace catalog for the same packs |
 | `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/` | the five native packs — per-host manifests plus each pack's `skills/` tree |
 | `plugins/_template/` | the skeleton `new-pack` copies; its placeholders are filled from `pyproject.toml` at scaffold time |
-| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, and the publish guard |
+| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, and the multi-service checks and indexer |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `profile`, `invocation` and `summary` |
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
@@ -67,6 +67,14 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `audit-skills` | audit a project's skills directory against the review checklist |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
+| `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`; exit 0 clean, 1 findings, 2 could not measure or no verdict |
+| `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other. Takes `--workspace DIR` (required), `--spec DIR` and `--flows FILE` (repeatable, needs `--spec`); exit 0 clean, 1 findings, 2 could not measure or no verdict |
+| `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it) and `--write`, the only write: the two blocks in the tracked location's `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
+
+The last three read a team's workspace for multi-service specs. Every path they take
+is absolute, because a skill runs them under `uv run --directory` from the plugin's
+`src/` folder, where a relative path resolves inside the plugin. Of the three, only
+`service-index` writes, and only with `--write`.
 
 `--help` on the command or any subcommand is the authority; the table above is a
 map, not a contract. Python 3.11 or newer is required, since the manifest is read

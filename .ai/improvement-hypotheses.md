@@ -59,6 +59,30 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-01 — Add test-case-review, a review of test cases others wrote, against the requirements they were designed from
 
+### [WORKFLOW-MODIFIED] The first team specs after the release show the overview at the first gate and log every change after approval in it
+- **Category:** Quality
+- **Hypothesis:** By giving every Medium and Large spec an overview written before the first gate's plan-critic step, and by moving the change log into it with three kinds, we expect the first three team specs built after the release to show the overview at their first gate and a CH row with a kind for every change found after approval, because the overview exists from the first gate and the tasks template no longer offers a log table.
+- **Signal:** The first three team spec folders created after the release, read from their files while the work is open, or from the report-backs that cite them: confirm when `overview.md` exists at the first gate in 3 of 3, every change found after approval has a CH row with a kind, and no new row is added to a `tasks.md` Deviations Log table; refute when any of the three fails.
+- **Risk:** A team's spec folders may be untracked or deleted once shipped, so the evidence has to be read while the work is open; a spec started before the release finishes under the old rule and does not count; fewer than three team specs in the window leaves it INCONCLUSIVE.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — The spec overview, changes after approval in three kinds, planned human-doc updates and the shipped-spec record
+
+### [INFRA-MODIFIED] A team's first workspace-mode run over AsyncAPI documents or sibling packages fills a contract from the evidence lines
+- **Category:** Quality
+- **Hypothesis:** By listing AsyncAPI operations and sibling-package dependencies as evidence under each service's event and shared-library contracts, we expect the first consumer team that runs workspace mode on a workspace holding either to fill at least one such contract cell from those lines, where before it started from memory.
+- **Signal:** That team's report-back after its first workspace-mode run (the kit report `session-retrospective` writes), counting the event and shared-library contract cells it filled that cite an evidence line: confirm at one or more, refute at zero when evidence lines were printed.
+- **Risk:** No adopter's workspace has been indexed yet, so the window may stay empty (DORMANT); a workspace that declares neither source gives no signal; a team may fill a cell from memory and credit the line.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — service-index lists AsyncAPI operations and sibling-package dependencies as evidence, never written
+
+### [SKILL-MODIFIED] A project set up after another tool wrote its instruction files ends with the kit's rules loaded and no --reseed
+- **Category:** Quality
+- **Hypothesis:** By listing a kept `AGENTS.md` without the kit's sections and a `CLAUDE.md` that does not import it in a block of their own, and by offering the append and the import in kit-setup, we expect every adopter report-back that mentions another tool writing instruction files to show the kit's rules in `AGENTS.md` and a `CLAUDE.md` that imports it after kit-setup, with no `--reseed` run.
+- **Signal:** Adopter report-backs that mention such a tool: confirm when the first three show the rules present and no `--reseed`; refute when one shows the kit's rules missing after kit-setup, or a `--reseed` that overwrote the other tool's file.
+- **Risk:** No adopter on record runs such a tool (the case is a recorded risk, not a measured failure), so the window may stay empty (DORMANT); a report-back may not say which tool wrote a file.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — kit-setup offers what a kept AGENTS.md or CLAUDE.md lacks, after the scaffold names it
+
 ### [SKILL-ADDED] Most findings of requirements-review are kept by the person, and no criterion is mostly declined
 - **Category:** Quality
 - **Hypothesis:** By applying named criteria each through a procedure, setting severity by the consequence for the next activity and making the person decide every finding, we expect the person to approve at least two thirds of the findings in the next five real requirements reviews, with no criterion declined more often than approved across them, against 32 approved of 36 decided (declined: testability 2, consistency 1, completeness 1) in the skill's one real run on 2026-12-01, because the criteria and their procedures are the ones the research found people act on and a decline costs one word.
@@ -66,6 +90,14 @@
 - **Risk:** The baseline's decisions were made by the building session playing the person, not by a QA engineer; a person who approves everything inflates the rate, and the gate makes each decision explicit but cannot prove attention; the counts reach this ledger only when a session writes them, and a spec folder deleted at its close leaves nothing to count; the run's 35 findings on one concept document suggest that decision load may push people to decline in bulk, which this count would read as noise.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-01 — Add requirements-review, a review of requirements others wrote, before design and test design
+
+### [SKILL-MODIFIED] An initiative planned through the multi-service sections ends with at most one contract mismatch after merge and at most one stopped stream
+- **Category:** Quality
+- **Hypothesis:** By giving a change that spans several service repositories a service dependency graph, a contract table, cross-service flows, a contract-first stream before every stream that uses the contract, and two report-only checks (`spec-check` on the spec and `brief-check` on each stream's brief), we expect each multi-service initiative whose spec carries the three design sections to end with at most 1 contract mismatch found after merge and at most 1 stream stopped because an input changed under it, because the producer's new contract version and its test are agreed before any consumer starts, each brief pins the contract versions and the spec revision it was cut from, and a changed input makes a new brief instead of an edit to a running one. The secondary angle is Observability: the kit cannot see a team's merges (`multi-service-specs#O10`), so neither count exists unless the team records it (`multi-service-specs#NFR-12`, ruled in `multi-service-specs#Q10`).
+- **Signal:** The consumer team records both counts for each multi-service initiative it reports back, in the retrospective report it sends the kit (the kit report that `session-retrospective` writes, in the format of `plugins/core/skills/session-retrospective/references/kit-report.md`, which has no field of its own for them): contract mismatches found after merge, and streams stopped because an input changed under them. Take the first 3 initiatives whose spec carries the three design sections that the team reports back after it installs a build carrying this change, or every such initiative reported by 2027-03-31 if fewer. Confirm if the reports state both counts for each of them and neither count is above 1 in any; refute if either count is 2 or more in one; a report that leaves a count out, or no such initiative reported by 2027-03-31, is INCONCLUSIVE, never a confirm.
+- **Risk:** No baseline exists, because the corpus the request came from records no occurrence (`multi-service-specs#R5`), so a low count may mean the problem is rare rather than prevented, and the threshold of 1 is a choice, not a measurement. The recording relies on the team electing to put two numbers in a report with no field for them, and on someone noticing a mismatch after merge; a kit report is written only when a finding is owned by a kit plugin, so a retrospective with none carries no report to put them in. The checks are report-only, `spec-check` sees declared ids only (a call that no table, diagram or flow document declares is invisible to it), and the method is prose that a session follows once a team map exists. Three initiatives is a small sample.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-01 — Multi-service specs: a team map, three subcommands, parsers for C#, Go and TypeScript, and changes in eight skills
 
 ## 2026-11-30
 

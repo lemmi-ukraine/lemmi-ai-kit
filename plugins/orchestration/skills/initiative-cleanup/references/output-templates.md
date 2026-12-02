@@ -23,6 +23,9 @@ Present this, then wait. Nothing is removed before it returns.
 **Single-copy artifacts:** <untracked targets whose removal is permanent — name each>
 
 **Retained deliberately:** <parked specs + revival triggers, decision records, corpora>
+**Shipped specs line:** <the quoted line | none recorded>
+**D and CH rows copied to:** <PR or commit | no overview>
+**Spec-only diagrams:** <each one: moved to <doc> | dropped on purpose | none>
 **Sequencing:** <before / after / with the open PRs — as answered by the operator in Step 0>
 **Comment pass:** <n> files in scope · KEEP <n> · CUT <n> · SHORTEN <n> · RELOCATE <n>
 **Not touched (other sessions' uncommitted work):** <list>
@@ -45,6 +48,9 @@ Proceed?
 **Single-copy warnings:** <artifacts now existing in exactly one untracked place, named>
 **Left untouched:** <another session's uncommitted work, listed not swept>
 **Retired with pointers:** <spec → changelog entry / parked spec → revival trigger>
+**Shipped specs line:** <the quoted line | none recorded>
+**D and CH rows copied to:** <PR or commit | no overview>
+**Spec-only diagrams:** <each one: moved to <doc> | dropped on purpose | none>
 **Comments:** −<n> lines cut, <n> shortened, <n> relocated to <spec>; <n> kept and why
 **Preserved:** <corpora, decision records, and where they now live>
 **Next initiative inherits:** .specs/<initiative>/forward-plan.md

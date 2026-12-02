@@ -1,7 +1,9 @@
 """Validate a flow risk register and its scenario/citation links.
 
 Required finding fields and vocabularies are defined by the bundled schema.
-Symbol notes remain informational because AST indexing cannot resolve dynamic references.
+Symbol notes remain informational because the code index cannot resolve dynamic references.
+A Symbol the index answered no for while it could not read some of the code is printed
+NOT CHECKED, naming what it could not read, and the run exits 2: the note would be a guess.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from flow_support import probe_project
 
@@ -79,7 +82,8 @@ QUOTED_AS_WRONG_RE = re.compile(r"\bcited\b.{0,200}?\bas\s+`[^`]+`")
 SYMBOL_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?:\(\))?$")
 
 TASKS_PATH_RE = re.compile(r"`(tasks/[A-Za-z0-9_./-]+\.md)`")
-LINE_CITE_A_RE = re.compile(r"\.(?:py|md|yaml):\d+")
+# A `path:NN` citation: of a document, or of a source file in a language the code index reads.
+LINE_CITE_A_RE = re.compile(r"\.(?:py|md|yaml|cs|go|ts|tsx|mts|cts):\d+")
 LINE_CITE_B_RE = re.compile(r"`[^`]*`.{0,60}?\blines?\s+\d+\b")
 
 
@@ -99,6 +103,10 @@ class Finding:
     check: str
     line: int
     message: str
+    # Set only for a Symbol the code index answered no for while it could not read some of the
+    # code: the finding prints as NOT CHECKED `subject` instead of its message.
+    needs_index: bool = False
+    subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -242,7 +250,11 @@ def check_line_cite(lines: Sequence[str], findings: list[Finding]) -> None:
             )
 
 
-def validate(path: Path, flows_root: Path, code_root: Path) -> list[Finding]:
+def validate(
+    path: Path, flows_root: Path, code_root: Path, *, index: Any = None
+) -> list[Finding]:
+    """The register's findings. `index` is the validator's code index to ask, built from
+    `code_root` when none is given."""
     lines = path.read_text(encoding="utf-8").splitlines()
     findings: list[Finding] = []
 
@@ -259,7 +271,11 @@ def validate(path: Path, flows_root: Path, code_root: Path) -> list[Finding]:
     flow_scenarios = (
         resolve_flow_scenarios(flows_root, slug) if slug is not None else set()
     )
-    code = vfm.CodeIndex.build(code_root)
+    code = (
+        index
+        if index is not None
+        else vfm.CodeIndex.build(code_root, display_root=REPO_ROOT)
+    )
 
     seen_ids: set[str] = set()
     for entry_id, start, end in entry_blocks(lines):
@@ -379,6 +395,8 @@ def validate(path: Path, flows_root: Path, code_root: Path) -> list[Finding]:
                             span_start + 1,
                             f"{entry_id} Symbol '{candidate}' does not resolve (may be an "
                             "instance attribute or closure the index cannot see; not a failure)",
+                            needs_index=bool(code.not_checked),
+                            subject=candidate,
                         )
                     )
 
@@ -467,13 +485,20 @@ def run_join(flows_root: Path, registers_root: Path) -> int:
     return 1 if unrouted else 0
 
 
-def render_findings(path: Path, findings: Sequence[Finding]) -> None:
+def render_findings(
+    path: Path, findings: Sequence[Finding], not_checked: Sequence[Any] = ()
+) -> None:
+    """Print each finding; while the code index could not read some of the code, a flagged
+    finding prints as `NOT CHECKED <subject> (<each unread entry>)` instead of its message."""
     for finding in findings:
         try:
             display = path.resolve().relative_to(REPO_ROOT).as_posix()
         except ValueError:
             display = str(path)
-        print(f"[{finding.check}] {display}:{finding.line}: {finding.message}")
+        message = finding.message
+        if finding.needs_index and not_checked:
+            message = f"NOT CHECKED {finding.subject} ({vfm.causes(not_checked)})"
+        print(f"[{finding.check}] {display}:{finding.line}: {message}")
 
 
 def _run_probes(project: Path) -> int:
@@ -564,6 +589,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="corpus-level join: every FAIL/UNKNOWN scenario in FLOWS_ROOT must be named "
         "by some entry in REGISTERS_ROOT",
     )
+    parser.add_argument(
+        "--languages",
+        type=vfm.parsers_named,
+        metavar="LANGUAGE[,LANGUAGE...]",
+        help=vfm.LANGUAGES_HELP,
+    )
     args = parser.parse_args(argv)
 
     modes = sum((args.probe_stamps, args.join is not None, args.document is not None))
@@ -625,9 +656,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.code_root.is_dir():
         print(f"code root not found: {args.code_root}", file=sys.stderr)
         return 2
-    findings = validate(args.document, args.flows_root, args.code_root)
+    code = vfm.index_for(args.code_root, args.languages, display_root=REPO_ROOT)
+    findings = validate(args.document, args.flows_root, args.code_root, index=code)
     visible = [f for f in findings if args.check is None or f.check == args.check]
-    render_findings(args.document, visible)
+    render_findings(args.document, visible, code.not_checked)
+    flagged = bool(code.not_checked) and any(f.needs_index for f in visible)
+    # With no flagged Symbol, the run keeps its exit code and names what the index could not
+    # read; a run limited to a check that reads no symbol has nothing to name.
+    if code.not_checked and not flagged and args.check in (None, "symbols"):
+        for entry in code.not_checked:
+            print(entry.note())
+    if flagged:
+        return 2
     blocking = [f for f in visible if f.check not in NON_BLOCKING_CHECKS]
     return 1 if blocking else 0
 

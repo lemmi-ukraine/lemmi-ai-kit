@@ -15,6 +15,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   set. Maintainer-facing, not adopter-facing.
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
+- `brief-check` — the multi-service brief lint: one brief's Service section against
+  the workspace's team map. Read-only; see `brief_check.py`.
+- `spec-check` — the multi-service drift check: a workspace's team map against its
+  child repositories and, with a spec, the spec's declared ids against each other.
+  Read-only; see `spec_check.py`.
+- `service-index` — propose a workspace's team map and overview from what each service
+  repository declares; with `--write`, put them into the tracked location's AGENTS.md and
+  write nothing else. See `service_index.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -31,7 +39,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit import __version__, checks, publish, scaffold
+from lemmi_ai_kit import (
+    __version__,
+    brief_check,
+    checks,
+    publish,
+    scaffold,
+    service_index,
+    spec_check,
+)
 from lemmi_ai_kit.manifest import (
     PACKS,
     ManifestError,
@@ -262,6 +278,90 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="report what would be written without writing",
+    )
+
+    brief_check_p = sub.add_parser(
+        "brief-check",
+        help="the multi-service brief lint: one brief's Service section against the team map",
+        description=(
+            "Reads one brief and the workspace's team map: the brief's Service section, "
+            "its pinned contracts, its write scope and the paths it cites. A brief with no "
+            "Service section gets no verdict. Read-only. Exit 0 clean, 1 findings, 2 could "
+            "not measure or no verdict. Every path is absolute."
+        ),
+    )
+    brief_check_p.add_argument(
+        "brief",
+        metavar="FILE",
+        help="the brief file, absolute",
+    )
+    brief_check_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its team map names the services",
+    )
+
+    spec_check_p = sub.add_parser(
+        "spec-check",
+        help="the multi-service drift check: a spec's declared ids against each other and the workspace",
+        description=(
+            "Reads the workspace's team map and child repositories and, with --spec, the "
+            "spec's design.md, tasks.md and briefs; each --flows document adds its "
+            "contract: hops. Only declared ids are compared. Read-only. Exit 0 clean, "
+            "1 findings, 2 could not measure or no verdict. Every path is absolute."
+        ),
+    )
+    spec_check_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its child repositories are the services",
+    )
+    spec_check_p.add_argument(
+        "--spec",
+        metavar="DIR",
+        help="the spec folder, absolute; without it only the workspace scan runs",
+    )
+    spec_check_p.add_argument(
+        "--flows",
+        metavar="FILE",
+        action="append",
+        default=[],
+        help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
+    )
+
+    service_index_p = sub.add_parser(
+        "service-index",
+        help="propose the workspace's team map and overview from what each service declares",
+        description=(
+            "Walks each child git repository of the workspace and reads only declared "
+            "sources: build files, AGENTS.md and README.md, OpenAPI, .proto and GraphQL "
+            "files and route tables. Without --write it prints the merged team map, the "
+            "overview, the fields the team must fill and every source it could not read; "
+            "with --write it writes the two blocks into the tracked location's AGENTS.md "
+            "and nothing else. Exit 0 every declared source read, 2 could not measure or "
+            "refused. Every path is absolute."
+        ),
+    )
+    service_index_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: its child repositories are the services",
+    )
+    service_index_p.add_argument(
+        "--tracked-location",
+        metavar="DIR",
+        help=(
+            "the folder whose AGENTS.md holds the team map, absolute: the workspace folder "
+            "or a repository directly inside it; required until the team map records it"
+        ),
+    )
+    service_index_p.add_argument(
+        "--write",
+        action="store_true",
+        help="write the team map and the overview into the tracked location's AGENTS.md",
     )
 
     return parser
@@ -674,6 +774,33 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     return 0
 
 
+# The scaffold report's block for a kept AGENTS.md or CLAUDE.md that lacks what kit-setup
+# works on (`scaffold.SeedDiagnosis`). ASCII only, like every line of this report. The
+# lines name what is missing and never who wrote the file: a hand-written file lands here
+# too, and the scaffold writes nothing to it.
+DIAGNOSED_SEEDS_HEADING = (
+    "kept {count} instruction file(s) that lack the kit's sections or import, or could "
+    "not be read; --reseed would overwrite them, so follow kit-setup's "
+    '"Instruction files without the kit\'s sections" instead:'
+)
+DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
+    "agents-md-no-kit-sections": (
+        'holds none of the kit\'s sections (no "### Project rules" heading, '
+        "no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)"
+    ),
+    "claude-md-no-agents-import": (
+        'does not import AGENTS.md (no "@AGENTS.md" import outside code), so Claude '
+        "Code, at its default setting, does not read AGENTS.md while it lacks the import"
+    ),
+    "agents-md-not-read": (
+        "could not be read as UTF-8, so whether it holds the kit's sections is not known"
+    ),
+    "claude-md-not-read": (
+        "could not be read as UTF-8, so whether it imports AGENTS.md is not known"
+    ),
+}
+
+
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
     """The hand-off template, the one managed file `--force` keeps instead of overwriting.
 
@@ -707,6 +834,30 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
         )
 
 
+def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
+    """The seeds kept because they differ from the kit's bytes, in up to two blocks.
+
+    The first block's `--reseed` hint overwrites the file: right for a seed the project
+    wrote, wrong for an AGENTS.md or CLAUDE.md another tool wrote. So a kept instruction
+    file that lacks what kit-setup works on (`scaffold.SeedDiagnosis`) is listed in a
+    block of its own after the first, with what it lacks, and the first block keeps its
+    wording for the rest. A block with nothing to list is not printed, so a project with
+    no diagnosed file gets the report it always got.
+    """
+    kept = report.kept_seeds()
+    if kept:
+        print(
+            f"\n{prefix}kept {len(kept)} project-owned seed file(s) (use --reseed to overwrite):"
+        )
+        for rel in kept:
+            print(f"  - {rel}")
+    diagnosed = report.diagnosed_seeds()
+    if diagnosed:
+        print(f"\n{prefix}{DIAGNOSED_SEEDS_HEADING.format(count=len(diagnosed))}")
+        for rel, diagnosis in diagnosed:
+            print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
+
+
 def _cmd_scaffold(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     if not target.is_dir():
@@ -736,13 +887,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         for rel in skipped_managed:
             print(f"  - {rel}")
     _print_hand_off_template_report(report, prefix)
-    skipped_seeds = report.by_action("skipped-seed")
-    if skipped_seeds:
-        print(
-            f"\n{prefix}kept {len(skipped_seeds)} project-owned seed file(s) (use --reseed to overwrite):"
-        )
-        for rel in skipped_seeds:
-            print(f"  - {rel}")
+    _print_kept_seeds_report(report, prefix)
     return 0
 
 
@@ -1160,6 +1305,42 @@ def _unrecognized_arguments(command: str, extras: list[str]) -> str:
     return message
 
 
+def _cmd_brief_check(args: argparse.Namespace) -> int:
+    """Print brief-check's report; both path arguments are checked absolute by the check."""
+    report = brief_check.check(
+        Path(cast(str, args.brief)), Path(cast(str, args.workspace))
+    )
+    for line in brief_check.render(report):
+        print(line)
+    return report.exit_code
+
+
+def _cmd_spec_check(args: argparse.Namespace) -> int:
+    """Print spec-check's report; every path argument is checked absolute by the check."""
+    spec = cast("str | None", args.spec)
+    report = spec_check.check(
+        Path(cast(str, args.workspace)),
+        None if spec is None else Path(spec),
+        [Path(value) for value in cast("list[str]", args.flows)],
+    )
+    for line in spec_check.render(report):
+        print(line)
+    return report.exit_code
+
+
+def _cmd_service_index(args: argparse.Namespace) -> int:
+    """Print service-index's report; every path argument is checked absolute by the run."""
+    tracked = cast("str | None", args.tracked_location)
+    report = service_index.run(
+        Path(cast(str, args.workspace)),
+        None if tracked is None else Path(tracked),
+        write=cast(bool, args.write),
+    )
+    for line in report.lines:
+        print(line)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1180,6 +1361,12 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_publish_check(args)
         if args.command == "new-pack":
             return _cmd_new_pack(args)
+        if args.command == "brief-check":
+            return _cmd_brief_check(args)
+        if args.command == "spec-check":
+            return _cmd_spec_check(args)
+        if args.command == "service-index":
+            return _cmd_service_index(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2

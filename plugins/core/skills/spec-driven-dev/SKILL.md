@@ -65,6 +65,7 @@ Evaluate each dimension and score:
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)
 
 See [references/size-detection.md](references/size-detection.md) for detailed examples.
+When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
 
 ### Present Classification
 
@@ -74,6 +75,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {1-2 sentences explaining the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
+{only when a team map is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
 If the user disagrees, accept their override without argument.
@@ -120,6 +122,9 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 > **File requirement**: All spec documents, with their diagrams, tables, reviews and scratch files, must be written to disk in `.specs/{task-name}/`, laid out as [references/spec-folder.md](references/spec-folder.md) says.
 > IDE-specific plan tools (if available) do not substitute for file creation.
+>
+> **The overview** (Medium and Large only; a Small task gets none, and a spec that passed a gate before its project got this rule finishes without one): `.specs/{task-name}/overview.md` is the first read of the reviewer (who approves each gate and agrees to changes after approval) and holds the spec's change log. Write it from `.ai/templates/overview.md` before the plan-critic step of the first gate and refresh it before that step of every later gate.
+> At each STOP show it first, updated for anything the review changed, and name what is new since the last gate; then present the document. A project with no such template starts from `${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/overview.md`: say so when you show it. Sections, ids and the rules for changes after approval: [references/overview-and-changes.md](references/overview-and-changes.md).
 
 ### Small Tasks — Direct Implementation
 
@@ -135,17 +140,19 @@ Create three documents (spec, tasks, test plan); a design document is added only
    - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)
    - Technical Approach (from `.ai/templates/design.md`)
    - Files to Create/Modify (from `.ai/templates/design.md`)
+   - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; [references/human-docs.md](references/human-docs.md) says how to fill it)
    - Risk Assessment (from `.ai/templates/design.md`)
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
-4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task. Identify parallel groups where possible.
+   - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
+4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`.
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
    task, and every task's `Test requirements` field cites `TC-` ids instead of prose. Skip this step
    only when the change touches no executable code, and say so explicitly.
 6. Self-review using the Spec Quality Checklist at the bottom of this file.
-7. **Run the plan-critic self-review** (the `plan-critic` skill) — full review over spec.md + tasks.md + test-plan.md (+ design.md if split out), within its own run cap. If any Blockers or Questions remain, surface them in the presentation.
-8. **STOP.** Present to the user for approval. Wait for explicit approval before continuing.
+7. Write `overview.md` as set out above, then **run the plan-critic self-review** (the `plan-critic` skill) — full review over spec.md + tasks.md + test-plan.md (+ design.md if split out) and the overview, within its own run cap. If any Blockers or Questions remain, surface them in the presentation.
+8. **STOP.** Show `overview.md` first, updated for anything the review changed, then present to the user for approval. Wait for explicit approval before continuing.
 9. Only proceed to implementation after approval.
 
 ### Large Tasks — Full Spec
@@ -158,20 +165,21 @@ same approved design, and neither is an input to the other until they are reconc
    - Use `.ai/templates/requirements.md` as the starting template
    - Fill in all sections based on task analysis and codebase exploration
    - See [references/requirements-guide.md](references/requirements-guide.md) for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns
-   - **Run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
-   - **STOP.** Present to user. Wait for explicit approval before continuing.
+   - Write `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
 2. **Design**: Create `.specs/{task-name}/design.md` (only after requirements approved)
    - Use `.ai/templates/design.md` as the starting template
    - Reference the requirements document for acceptance criteria
-   - See [references/design-guide.md](references/design-guide.md) for writing guidance
-   - **Run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
-   - **STOP.** Present to user. Wait for explicit approval before continuing.
+   - See [references/design-guide.md](references/design-guide.md) for writing guidance, and [references/human-docs.md](references/human-docs.md) for the spec's Documentation Impact section, which plans every project doc update
+   - **Multi-service spec** (the classification says the sections apply): add the service dependency graph, the contract table and the cross-service flows as [references/multi-service.md](references/multi-service.md) defines them, and at this gate list the decisions the graph exposes, if any, each with its options, before you ask for approval
+   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
 3. **Tasks**: Create `.specs/{task-name}/tasks.md` (only after design approved)
    - Use `.ai/templates/tasks.md` as the starting template
    - Derive tasks from the design document
-   - Ensure every acceptance criterion maps to at least one task
+   - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code
    - Identify parallel groups and dependencies
    - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM.**
      Task-to-cause mapping is assumed at planning time and rarely re-checked, so a plan can be
@@ -191,8 +199,9 @@ same approved design, and neither is an input to the other until they are reconc
      immediately tick it against `tasks.md` — a new task, or an explicit "no task because…" — and
      re-check every instrument the spec promises against a building task. Cheap form: end every
      spec-amending turn with "does each new noun have a task?"
-   - **Run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
-   - **STOP.** Present to user. Wait for explicit approval before implementation.
+   - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
+   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 4. **Verification plan**: run the `test-planner` skill (only after design approved — **in parallel
    with step 3**, not after it)
@@ -205,13 +214,13 @@ same approved design, and neither is an input to the other until they are reconc
      from. An uncited expected value is a document defect, not a formatting nit — a model asked to
      fill an expected-result column produces something plausible, specific, and wrong, and
      plausibility is exactly what survives review
-   - **Run the plan-critic self-review** (the `plan-critic` skill) — verification pass, within its
+   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — verification pass, within its
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
      completion gate: every `TC-` has an implementing task or a named out-of-scope owner, and every
      task's `Test requirements` field cites `TC-` ids instead of prose. Parallel authoring means
      the two documents are written blind to each other — without this pass they never meet
-   - **STOP.** Present to user. Wait for explicit approval before implementation.
+   - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 5. Proceed to implementation only after all four documents are approved.
 
@@ -224,7 +233,7 @@ Every STOP gate in the pipeline above expects one of three responses from the us
 
 | Response | Action |
 |----------|--------|
-| Explicit approval ("approved", "looks good", "proceed") | Advance to the next stage |
+| Explicit approval ("approved", "looks good", "proceed") | Record it in `overview.md` as a dated event naming who approved, give the decisions of this gate the same event, then advance to the next stage |
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
 | Silence or ambiguous response | Ask explicitly: "Do you approve this document, or would you like changes?" |
 
@@ -233,7 +242,7 @@ Every STOP gate in the pipeline above expects one of three responses from the us
 When the user requests a change:
 
 1. **Evaluate the change before applying it.** See the Challenge Protocol below if the change raises a concern.
-2. **Apply valid changes**: update the spec file on disk, then re-present the updated document with a brief summary of what changed (e.g., "Updated: removed the Redis caching option from Alternatives; tightened AC-3 to include the 401 error case").
+2. **Apply valid changes**: update the spec file on disk and the overview with it, then re-present the updated document with a brief summary of what changed (e.g., "Updated: removed the Redis caching option from Alternatives; tightened AC-3 to include the 401 error case").
 3. **Wait for approval again.** The cycle repeats until the user explicitly approves the document.
 
 ### Challenge Protocol
@@ -245,7 +254,7 @@ When a requested change is technically questionable — it conflicts with existi
 3. **Wait for the user to respond.** They may have context the AI lacks.
 4. **After the user responds**:
    - If they provide justification: accept the change, apply it, re-present.
-   - If they simply insist without new information: apply the change, note it in the spec's Deviations Log as a "user override", re-present.
+   - If they simply insist without new information: apply the change, add a D row to the overview whose Approval reads `user override <date>`, re-present.
 5. **Never challenge the same point twice.** Once the user has responded, the discussion is closed.
 
 ### What the AI challenges
@@ -267,7 +276,7 @@ When a requested change is technically questionable — it conflicts with existi
   decisions at higher fidelity than tactic sketches — an "accepted risk" row reveals which
   over-constraint the author consciously chose. Derive each edit from the scenarios first, use
   tactic prose as implementation hints, resolve any divergence in the scenario's favor, and record
-  the interpretation in the spec's working notes at execution time.
+  the interpretation in the overview's Changes after approval at execution time.
 - **A parenthetical "reuse X's exact type" loses to the spec's own NAMED PRECEDENT.** When a spec
   gives both an implementation detail to copy *and* a named precedent function for the same
   behavior, verify the parenthetical actually produces the required outcome before trusting it —
@@ -279,12 +288,12 @@ When a requested change is technically questionable — it conflicts with existi
   have fallen through as an unhandled 500 instead of the required 403 — and the named precedent
   (`CoachTaskService.get_subtask_detail`) raises `TaskAccessDeniedError`, which IS wired to 403.
   Grep the decorator/middleware exception map before copying an exception type, and record the
-  resolution in the Deviations Log with **both** readings, not only the one taken.
+  resolution as a `CH-` row in the overview with **both** readings, not only the one taken.
 - **Resuming mid-pipeline: every "Done" status line in `tasks.md` is a prior session's CLAIM, and
   one entry can mix true and fabricated claims** — so neither blanket-trust nor blanket-redo is
   right. Before building on a load-bearing "Done", grep for each claim's concrete artifact (test
   symbol, fixture field, doc marker): claims whose artifacts exist stand; absent artifacts get
-  re-done. Record corrections in the tracking file (supersede, don't silently overwrite history).
+  re-done. Record corrections in the overview (supersede, don't silently overwrite history).
 
 ## Phased Execution for Large Tasks
 
@@ -325,10 +334,10 @@ When phasing is beneficial, organize tasks into phases in the `tasks.md` documen
 
 Each phase is executed as a semi-independent unit:
 
-1. **Load context**: Re-read requirements.md, design.md, and tasks.md. Do NOT rely on conversation memory from previous phases.
+1. **Load context**: Re-read overview.md, requirements.md, design.md, and tasks.md. Do NOT rely on conversation memory from previous phases.
 2. **Check entry criteria**: Verify the previous phase's exit criteria are met.
 3. **Implement**: Work through the phase's tasks in dependency order.
-4. **Update tasks.md**: Mark completed tasks, log deviations.
+4. **Update tasks.md**: Mark completed tasks. Log any change in the overview's Changes after approval (a phase worker reports it in its hand-back; only the session that holds the spec writes the overview).
 5. **Run quality gate**: Execute the gate level assigned to this phase.
 6. **Handoff**: The updated tasks.md serves as the persistent anchor for the next phase.
 
@@ -347,18 +356,18 @@ after the workflow ends, and that run is the one that counts for any step a gate
 
 ### Context Handoff Rules
 
-- The spec documents (requirements.md, design.md, tasks.md) are the **persistent memory** across phases
+- The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases
 - Never depend on the AI remembering details from a previous phase's conversation
-- After each phase, update tasks.md with: task completion status, deviations, and any discoveries
-- If a phase reveals that the design needs changes, update the design document before proceeding
+- After each phase, update tasks.md with task completion status and discoveries, and the overview's Changes after approval with any change
+- If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding
 
 ## During Implementation
 
 When implementing from a spec (phased or non-phased):
 
 - Work through tasks in dependency order
-- Mark each task as complete in the tasks document when done
-- If implementation reveals that the spec needs changes, update the spec first and note the deviation in the Deviations Log
+- Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
+- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement, a scope change stops the work. A change that touches an AC-, UC- or NFR- id, or a Files NOT to modify entry, is never a detail. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
 
@@ -368,16 +377,16 @@ A spec is not finished when its last task is ticked. Two steps close it, in orde
 
 1. **Self-review — `post-task-review`** (mandatory at every completion event, a Small task closed
    by direct implementation included; a spec gets the full pass). Its
-   step 4 self-challenge, step 7 documentation-impact sweep and step 9 CLOSE self-challenge (a
+   step 4 self-challenge, step 7 documentation-impact sweep (its 7a ticks the spec's Documentation Impact rows before the matrix sweep, and an unticked row is a finding) and step 9 CLOSE self-challenge (a
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
    against every doc that cites the changed files. Phased specs run the gate levels in
-   § Quality Gate Levels; the final phase always gets the Full pass.
+   § Quality Gate Levels; the final phase always gets the Full pass. The close also checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
 
 2. **Retire — `initiative-cleanup`** (approval-gated, destructive). Settles the board rows against
    `git grep`, writes the forward plan **before** anything is deleted, partitions every deletion
    target per file into tracked vs untracked, and runs the comment pass. **`initiative-cleanup` owns
-   the disposition rules — do not decide a spec's fate here.** Its gates:
+   the disposition rules — do not decide a spec's fate here.** Before it deletes a spec (the `delete` choice, or none recorded), copy the overview's D and CH rows into the PR description (or the commit body when there is no PR). `initiative-cleanup`'s gates:
    - **What KIND of artifact is it?** The implemented/not-implemented question below reaches a
      **spec** and nothing else — a dispatch brief describes no code, so it can never satisfy it.
      Scaffolding, rollback anchors, instruments and results are each dispositioned by their own
@@ -396,19 +405,20 @@ will land across more than one PR names its layer there rather than discovering 
 ## State Contract
 
 - **State location:** `.specs/{task-name}/`
-- **State files:** `requirements.md`, `design.md`, `tasks.md`, `spec.md`, `test-cases.md`, `test-plan.md`
+- **State files:** `overview.md`, `requirements.md`, `design.md`, `tasks.md`, `spec.md`, `test-cases.md`, `test-plan.md`
 - **State transitions:** draft → reviewed (plan-critic) → approved (user) → implementing → completed
 - **Cleanup:** owned by `initiative-cleanup`, not by this skill. Note its rules are the **inverse** of
-  the intuitive ones this line used to state: a spec whose work **shipped** is *deleted* (the code and
+  the intuitive ones this line used to state: a spec whose work **shipped** is *deleted* when the project records `Shipped specs: delete` or no choice at all (the code and
   its tests are the truth; relocate anything durable to the code-adjacent home and leave a changelog
-  pointer, or it becomes a second source that drifts), while a spec that was **parked or abandoned**
+  pointer, or it becomes a second source that drifts) and **not** deleted under any other recorded choice, while a spec that was **parked or abandoned**
   is *kept*, because it carries the decision **not** to build — which is what stops the next
-  initiative re-deriving it. Both dispositions are gated on § Closing a Spec's two checks.
+  initiative re-deriving it. Both dispositions are gated on § Closing a Spec's two checks; § Spec Storage Convention names the choices.
 
 ## Spec Storage Convention
 
 - All specs live in `.specs/{task-name}/` at the project root
 - `{task-name}` is the task's slug, as the Task documents section of AGENTS.md defines it (e.g., `voice-recording-upload`)
+- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written. [references/spec-folder.md](references/spec-folder.md#shipped-specs-the-teams-choice) has the table of what each label means and the warning about `delete`.
 - **Track the spec — but commit it WITH the implementing code, never ahead of it.** Writing under
   `.specs/` does not track it: the directory is not gitignored, but a new file there stays untracked
   until `git add`, and an untracked spec is a single copy with no history. So it must reach a commit.
@@ -421,9 +431,10 @@ will land across more than one PR names its layer there rather than discovering 
   > `.git/info/exclude` for a local-only ruling). Check the project's own rules before planning a
   > spec commit — where such a ruling exists it wins, and this bullet is the thing to stop
   > following. Say which you are under.
+- **A multi-service spec is the exception to that timing.** It lives once, in the workspace's tracked location, never in a service repository, and is committed once, when all its documents are approved and the user asks for it, before development starts. [references/multi-service.md](references/multi-service.md) has the rule and its reason, and says when to stop because git does not track that location
 - **Disposition at the end is `initiative-cleanup`'s call, and it inverts the intuition:** a spec
-  whose work SHIPPED gets deleted (relocate anything durable to the code-adjacent home, leave a
-  changelog pointer); a spec that was ABANDONED or parked is KEPT, with its revival trigger. See
+  whose work SHIPPED gets deleted under the `delete` choice or when none is recorded (relocate anything durable to the code-adjacent home, leave a
+  changelog pointer), and is not deleted under any other recorded choice; a spec that was ABANDONED or parked is KEPT, with its revival trigger. See
   § Closing a Spec. Never delete a spec whose work was not implemented, and never delete one without
   first repointing every inbound reference
 
@@ -432,7 +443,7 @@ will land across more than one PR names its layer there rather than discovering 
 Before presenting a spec for approval, verify:
 
 **Structure & Architecture**
-- [ ] Files-to-modify and files-NOT-to-modify are explicit
+- [ ] Files-to-modify and files-NOT-to-modify are explicit; the spec's Documentation Impact table is filled, or reads `None: searched <where> for <what>.`
 - [ ] Risk assessment identifies at least one risk
 - [ ] Alternatives section is filled in (at least one alternative considered)
 - [ ] Design follows the project's architecture conventions
@@ -482,9 +493,6 @@ Before presenting a spec for approval, verify:
 - **Strategy-boundary safety nets**: when two implementations of one protocol have intentionally
   different fault-tolerance, document the deviation in BOTH module docstrings AND the spec section
   (cross-ref the spec ID) so reviewers don't "fix" the asymmetry as drift.
-- **Deviations Log captures downgrades**: record implementation-time model/version/default downgrades
-  from the design spec; mark any resulting unused config with a `# TODO(...)` pointing at the log
-  entry so it doesn't read as a bug.
 - **Multi-file mechanical edits**: prefer numbered-plan + parallel executor agents (exact insert
   texts, file allowlists, machine-checkable self-checks) + an orchestrator diff pass over one long
   sequential pass.

@@ -47,6 +47,20 @@ that names none means the project has none.
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, and the
   free-disk floor to check before a wave; section 2 of the worker preamble gives the other lines>
 
+## Service (only in a brief for one stream of a multi-service plan)
+Paths are workspace-relative with the repository first: a worker started inside the repository drops
+that first segment. The team-map row travels whole, because a worker started inside a repository
+reads no file of the parent folder.
+- Repository: <the service's folder name, as the team map names it>
+- Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
+- Rules file: <the repository's AGENTS.md, from the workspace folder>
+- Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
+- Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
+- Write scope: <path>, <path>, <path> (scratch) <every path starts with the repository folder; one is the scratch folder>
+- Predecessor streams: <stream ids, or `none`>
+- Predecessor pull requests: <repository#number (what it adds), or `none`>
+- Spec revision: <repository>@<7 to 40 hex digits> <the tracked location's commit this brief was cut from>
+
 ## Definition of done (self-checkable)
 - <command that must pass / observable behavior / artifact that must exist>
 
@@ -184,6 +198,11 @@ the brief: apply each one to the brief you are about to send.
   session reads its brief and the files the brief names once, so a change that is only written to
   a file reaches only the sessions that happen to read it again. The revision line under the
   blocker line says which version each one read.
+- **A brief for one stream of a multi-service plan is linted before it is dispatched.** Run
+  `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit brief-check "<absolute brief file>" --workspace "<absolute workspace folder>"`
+  and show what it prints. Exit 0 is clean and exit 1 lists findings. Exit 2 is never a pass: a run
+  that says `could not measure` is shown as unresolved, and one that says `no verdict` found no
+  Service section, so the brief is not one for a stream of a multi-service plan.
 - **Walk every work item and every DoD item against every limit the brief sets.** The limits are
   the allowed commands and tools, the write set (with the tests, manifests and version bump the
   work needs), network access, call or token caps, the final-message format and any document the

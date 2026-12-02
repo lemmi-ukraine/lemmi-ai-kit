@@ -262,7 +262,7 @@ told to establish every fact from a real file and to leave an honest
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | Empty intake and log files the learnings loop appends to | **yours** — never overwritten |
 | `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
-| `.ai/templates/design.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
+| `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 
@@ -288,6 +288,42 @@ filling in your real commands and conventions is the agent's half of the job.
 > **Needs Python 3.11 or newer** (it reads TOML with `tomllib`). The `uv run`
 > command above selects a Python interpreter. You do not need to run the helper
 > yourself when using `kit-setup`; the skill selects a working interpreter.
+
+### Several service repositories: workspace mode
+
+A team whose services live in separate repositories under one parent folder (the
+*workspace*) sets them up together. Run this in that folder:
+
+```
+/lemmi-ai-kit-core:kit-setup workspace
+```
+
+(In Codex, invoke the `kit-setup` skill and ask for its workspace mode.)
+
+The skill asks before it writes, in this order:
+
+1. **Where the team map and the specs live.** Unless a team map already says, you choose one
+   git repository, the *tracked location*: the parent folder itself, made a repository with a
+   `.gitignore` that ignores every service folder (a service added later needs no edit), or a
+   specs repository you name inside it. Specs live there once, never as a copy in each service.
+2. **A proposal.** It reads what each service declares and shows the team map, the workspace
+   overview, every command a row would carry, the fields left for your team (each service's
+   owner and consumed interfaces, always, because no file declares them) and each source it
+   could not read.
+3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
+   stops reading each service's own `AGENTS.md` by default. The skill lists the services that
+   affects, then asks one yes before it sets up the tracked location and gives the parent
+   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the team map.
+4. **The blocks.** On a yes, the team map and the overview go first in the tracked location's
+   `AGENTS.md`, ahead of the kit's rules. Later runs keep every value your team wrote.
+5. **The services.** Nothing is written into a service you do not approve. For each one whose
+   `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
+   loading. A service already set up gets its refresh command, and one never set up gets an
+   offer of its own setup, which you can decline.
+
+[The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
+the detail and quotes each host's own documentation for what it loads; hosts change, so read
+those pages again before you rely on a quote.
 
 ---
 
@@ -340,8 +376,11 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-Five block ids are used: `commands`, `conventions`, `restart`, `project-rules`,
-and `skills-index`.
+Eight block ids are used: `commands`, `conventions`, `restart`, `project-rules`
+and `skills-index`, and the three that
+[workspace mode](#several-service-repositories-workspace-mode) adds: `team-map` and
+`workspace-overview`, which the kit's `service-index` command writes, and
+`workspace-import`, which imports the team map into a parent `CLAUDE.md`.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
@@ -357,7 +396,9 @@ test command:
 
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
-keep, replace, or merge.
+keep, replace, or merge. The three workspace blocks are the exception: refresh
+leaves them unchanged and prints the command that regenerates the team map and
+the overview.
 
 ### An honest note on how the seam is enforced
 
@@ -418,18 +459,20 @@ Verify that on your own repository before letting anything write, with `--dry-ru
 PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold /path/to/your/project --dry-run
 ```
 
-Against a project that already has an `AGENTS.md`, that prints:
+Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 11  seeded: 6  overwritten: 0  unchanged: 0
+[dry-run] written: 12  seeded: 6  overwritten: 0  unchanged: 0
 
-[dry-run] kept 1 project-owned seed file(s) (use --reseed to overwrite):
-  - AGENTS.md
+[dry-run] kept 1 instruction file(s) that lack the kit's sections or import, or could not be read; --reseed would overwrite them, so follow kit-setup's "Instruction files without the kit's sections" instead:
+  - AGENTS.md: holds none of the kit's sections (no "### Project rules" heading, no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)
 ```
 
-`overwritten: 0`, and your file named explicitly under "kept". Nothing was
-written — `--dry-run` only reports.
+`overwritten: 0`, and your file named explicitly as kept, with what it lacks of
+the kit's sections. Nothing was written — `--dry-run` only reports. A kept seed
+that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is listed
+under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
 > `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
@@ -449,11 +492,14 @@ helper. It is instructed to:
 
 1. Read what you already have — `README.md`, `CONTRIBUTING.md`, your existing
    `AGENTS.md` / `CLAUDE.md` / `.cursorrules` — and treat it as source material.
-2. Mine your existing conventions into the `project-rules` block rather than
+2. Where your `AGENTS.md` holds none of the kit's sections, offer to append the
+   kit's template below your content, showing the diff and the file's size
+   against Codex's 32 KiB limit first, and append only on your yes.
+3. Mine your existing conventions into the `project-rules` block rather than
    discarding them.
-3. Show you which blocks it would add or change **as a diff**, and apply only
+4. Show you which blocks it would add or change **as a diff**, and apply only
    what you approve.
-4. Fold in, never delete. Your content is not dropped to make room.
+5. Fold in, never delete. Your content is not dropped to make room.
 
 For an existing `CLAUDE.md`, it offers to insert the kit's skill index as a
 marked `skills-index` block rather than replacing your file.

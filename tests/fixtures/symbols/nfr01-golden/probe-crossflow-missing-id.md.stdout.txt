@@ -1,0 +1,10 @@
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Call graph' occurs 0 times; expected exactly once
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Coverage' occurs 0 times; expected exactly once
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Invariants' occurs 0 times; expected exactly once
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Provenance' occurs 0 times; expected exactly once
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Runtime applicability' occurs 0 times; expected exactly once
+[sections] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: required section '## Symbol index' occurs 0 times; expected exactly once
+[distribution] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: missing canonical 'Verdict distribution: PASS N · UNKNOWN N · FAIL N' line
+[symbols] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:1: cited file 'src/policy.py' is missing from Coverage (scenarios: PM-01)
+[index] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:11: PM-01 path symbol 'IdlePolicy.evaluate' is missing from the symbol index
+[crossflow] scripts/fixtures/flow_map/probe-crossflow-missing-id.md:17: cross-flow row cites 'ZZ-99' as owned by 'scripts/fixtures/flow_map/crossflow_sibling.md', but that document has no such scenario row (not found in any other flow map this document cites either)

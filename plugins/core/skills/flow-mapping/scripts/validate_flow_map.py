@@ -1,14 +1,16 @@
 """Validate flow-map Markdown against the repository's canonical schema.
 
 The validator is deliberately structural. It verifies the document's internal
-contract and that cited Python symbols/files exist; it does not attempt to prove
-runtime call edges or the truth of prose evidence.
+contract and that cited symbols/files exist, reading each language's code through
+the code index; it does not attempt to prove runtime call edges or the truth of
+prose evidence. A cited symbol the index answered no for while it could not read
+some of the code is printed NOT CHECKED, naming what it could not read, and the run
+exits 2: it is neither confirmed nor reported missing.
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
 import io
 import re
 import subprocess
@@ -17,6 +19,17 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from code_index import (
+    INLINE_CODE_RE,
+    LANGUAGES_HELP,
+    CodeIndex,
+    Unread,
+    causes,
+    index_for,
+    normalize_symbol,
+    parsers_named,
+    printable,
+)
 from flow_support import probe_project
 
 REPO_ROOT = Path.cwd().resolve()
@@ -39,6 +52,11 @@ CHECKS = (
     "crossflow",
     "quantifiers",
 )
+
+# The checks whose findings depend on the code index's answers: `quantifiers` through the files
+# the Symbol index rows resolve to. A run that `--check` limits to any other check reads no
+# symbol, so code the index could not read changes nothing it prints or its exit code.
+SYMBOL_CHECKS = frozenset({"symbols", "index", "diagram", "legends", "quantifiers"})
 
 # A check named here is printed by the default run but fails it only when `--check` selects it.
 # `quantifiers` weighs the words of a row against the words of a Coverage note, and a map whose
@@ -113,6 +131,11 @@ INVARIANT_ID_RE = re.compile(r"^INV-\d{2,3}$")
 INVARIANT_ID_SEARCH_RE = re.compile(r"\bINV-\d{2,3}\b")
 SYMBOL_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?:\(\))?$")
 EXTERNAL_RE = re.compile(r"^external[:]\s*\S.+$", re.IGNORECASE)
+# A hop into another repository, `contract: C1 v2 -> billing`: the contract's id and version and
+# the service the flow continues in. Only the id's form is read; nothing in the hop is resolved,
+# because the other repository's code is not under this project root. The colon is a class, as in
+# EXTERNAL_RE, so the source holds no letter-colon-backslash run a path scan would flag.
+CONTRACT_RE = re.compile(r"^contract[:]\s*[A-Za-z][A-Za-z0-9-]*(?:\s.*)?$")
 EVIDENCE_RE = re.compile(
     r"^(code|test|log|provider-doc|event-capture):\s*(\S.*)$",
     re.IGNORECASE,
@@ -120,14 +143,41 @@ EVIDENCE_RE = re.compile(
 TABLE_SEPARATOR_RE = re.compile(r"^:?-{3,}:?$")
 H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 H3_SCENARIO_RE = re.compile(r"^###\s+([A-Z]{2,4}-\d{2,3})\b")
-INLINE_CODE_RE = re.compile(r"`([^`]*)`")
-FILE_REF_RE = re.compile(
-    r"(?<![\w.-])("
-    r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
-    r"[A-Za-z0-9_./-]+\.(?:py|md|yaml|yml|json|toml)"
-    r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
-    r")(?![\w.-])"
-)
+# The suffixes a cited file has in every repository: the documents and configuration a flow
+# cites, and Python. A suffix of another language's code joins them only while a parser read
+# files of that language under the code root (`CodeIndex.code_suffixes`): in a repository whose
+# source is all Python, a mention of another repository's `.cs` file stays prose, as it was
+# before the other parsers arrived.
+CITED_SUFFIXES = ("py", "md", "yaml", "yml", "json", "toml")
+ANY_FOLDER_PREFIX = r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
+# The folders a cited path may start with; `configure()` narrows it to the declared source tree.
+FILE_REF_PREFIX = ANY_FOLDER_PREFIX
+
+
+def file_ref_re(prefix: str, code_suffixes: Iterable[str] = ()) -> re.Pattern[str]:
+    """A cited file: a path under `prefix` ending in one of CITED_SUFFIXES or `code_suffixes`,
+    or a cloudbuild or docker-compose file."""
+    extra = sorted(set(code_suffixes) - set(CITED_SUFFIXES))
+    return re.compile(
+        r"(?<![\w.-])("
+        + prefix
+        + r"[A-Za-z0-9_./-]+\.(?:"
+        + "|".join([*CITED_SUFFIXES, *extra])
+        + r")"
+        + r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
+        + r")(?![\w.-])"
+    )
+
+
+FILE_REF_RE = file_ref_re(FILE_REF_PREFIX)
+
+
+def cite_code_of(index: CodeIndex) -> None:
+    """Let the cited-file pattern take the suffixes of the code `index` read. `validate()` calls
+    it; a script that reads cited files without calling `validate()`, such as the projection
+    generator, calls it once it has built its index, so both read the same files as cited."""
+    global FILE_REF_RE
+    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX, index.code_suffixes())
 BANNED_TONE_PATTERNS = (
     ("please", re.compile(r"\bplease\b", re.IGNORECASE)),
     ("note that", re.compile(r"\bnote\s+that\b", re.IGNORECASE)),
@@ -182,6 +232,14 @@ class Finding:
     check: str
     line: int
     message: str
+    # Set only where the code index answered no while it could not read some of the code: the
+    # finding may be wrong, so it prints as NOT CHECKED `subject` instead of its message. Never
+    # set for a malformed symbol or a positive answer, which are certain whatever is unread.
+    needs_index: bool = False
+    subject: str = ""
+    # The other checks a flagged finding answers for: a `--check` of one of them selects it, so
+    # a run limited to a check the unread code leaves unsettled cannot pass.
+    also: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -296,114 +354,14 @@ PROBE_CASES: tuple[ProbeCase, ...] = (
 )
 
 
-class CodeIndex:
-    """AST-derived existence index for local Python symbols."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root.resolve()
-        self._symbols: dict[str, set[str]] = {}
-        self._callables: set[str] = set()
-
-    @classmethod
-    def build(cls, root: Path) -> CodeIndex:
-        index = cls(root)
-        for path in sorted(root.rglob("*.py")):
-            if any(
-                p.startswith(".") or p in {"node_modules", "__pycache__"}
-                for p in path.relative_to(root).parts
-            ):
-                continue
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (OSError, SyntaxError, UnicodeDecodeError):
-                continue
-            index._add_tree(path, tree)
-        return index
-
-    def _display_path(self, path: Path) -> str:
-        resolved = path.resolve()
-        try:
-            return resolved.relative_to(REPO_ROOT).as_posix()
-        except ValueError:
-            return resolved.relative_to(self.root).as_posix()
-
-    def _add(self, symbol: str, path: str, *, callable_: bool = False) -> None:
-        self._symbols.setdefault(symbol, set()).add(path)
-        if callable_:
-            self._callables.add(symbol)
-
-    def _add_tree(self, path: Path, tree: ast.Module) -> None:
-        file_name = self._display_path(path)
-        module = path.stem
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                self._add(node.name, file_name, callable_=True)
-                self._add(f"{module}.{node.name}", file_name, callable_=True)
-            elif isinstance(node, ast.ClassDef):
-                self._add(node.name, file_name, callable_=True)
-                self._add(f"{module}.{node.name}", file_name, callable_=True)
-                for child in node.body:
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        for symbol in (
-                            f"{node.name}.{child.name}",
-                            f"{module}.{node.name}.{child.name}",
-                        ):
-                            self._add(symbol, file_name, callable_=True)
-                    elif isinstance(child, (ast.Assign, ast.AnnAssign)):
-                        for name in assigned_names(child):
-                            self._add(f"{node.name}.{name}", file_name)
-                            self._add(f"{module}.{node.name}.{name}", file_name)
-            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-                for name in assigned_names(node):
-                    self._add(name, file_name)
-                    self._add(f"{module}.{name}", file_name)
-
-    def files_for(self, raw_symbol: str) -> set[str]:
-        symbol = normalize_symbol(raw_symbol)
-        direct = self._symbols.get(symbol)
-        if direct:
-            return set(direct)
-
-        parts = symbol.split(".")
-        candidates: set[str] = set()
-        for key, files in self._symbols.items():
-            if (
-                key == symbol
-                or key.endswith(f".{symbol}")
-                or (len(parts) >= 2 and key.endswith(f".{parts[-2]}.{parts[-1]}"))
-            ):
-                candidates.update(files)
-        return candidates
-
-    def resolves(self, raw_symbol: str) -> bool:
-        return bool(self.files_for(raw_symbol))
-
-    def is_callable(self, raw_symbol: str) -> bool:
-        symbol = normalize_symbol(raw_symbol)
-        if symbol in self._callables:
-            return True
-        return any(
-            key.endswith(f".{symbol}") or key.endswith(symbol)
-            for key in self._callables
-        )
-
-
-def assigned_names(node: ast.Assign | ast.AnnAssign) -> Iterable[str]:
-    targets = list(node.targets) if isinstance(node, ast.Assign) else [node.target]
-    for target in targets:
-        if isinstance(target, ast.Name):
-            yield target.id
+def names_outside_code(value: str) -> bool:
+    """An `external:` caller or a `contract:` hop: a cell naming something outside this
+    repository's code, in which nothing is resolved."""
+    return bool(EXTERNAL_RE.fullmatch(value) or CONTRACT_RE.fullmatch(value))
 
 
 def normalize_header(value: str) -> str:
     return INLINE_CODE_RE.sub(r"\1", value).strip().casefold()
-
-
-def normalize_symbol(value: str) -> str:
-    symbol = INLINE_CODE_RE.sub(r"\1", value).strip()
-    if symbol.endswith("()"):
-        symbol = symbol[:-2]
-    return symbol
 
 
 def split_cells(line: str) -> tuple[str, ...]:
@@ -641,6 +599,14 @@ def diagram_code_tokens(body: Sequence[str], index: CodeIndex) -> set[str]:
     return tokens
 
 
+def unresolved_diagram_words(body: Sequence[str], index: CodeIndex) -> list[str]:
+    """The PascalCase words of a diagram the index does not resolve. Such a word is no code
+    token while the index read all the code; while it could not, the word may name a symbol in
+    the code it did not read."""
+    words = set(MERMAID_PASCAL_RE.findall("\n".join(body))) - MERMAID_KEYWORDS
+    return sorted(word for word in words if not index.resolves(word))
+
+
 def first_nonblank(lines: Sequence[str], start: int, end: int) -> int | None:
     for index in range(start, end):
         if lines[index].strip():
@@ -653,16 +619,52 @@ def add(
     check: str,
     line: int,
     message: str,
+    *,
+    needs_index: bool = False,
+    subject: str = "",
+    also: frozenset[str] = frozenset(),
 ) -> None:
-    findings.append(Finding(check=check, line=line, message=message))
+    findings.append(
+        Finding(
+            check=check,
+            line=line,
+            message=message,
+            needs_index=needs_index,
+            subject=subject,
+            also=also,
+        )
+    )
 
 
 def validate(
-    path: Path, code_root: Path, *, report_crossflow: bool = False
+    path: Path,
+    code_root: Path,
+    *,
+    report_crossflow: bool = False,
+    index: CodeIndex | None = None,
+    cited: set[str] | None = None,
 ) -> list[Finding]:
+    """The document's findings. `index` is the code index to ask, built from `code_root` when
+    none is given; `cited`, when given, receives every well-formed symbol the checks looked up."""
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
-    code = CodeIndex.build(code_root)
+    code = (
+        index
+        if index is not None
+        else CodeIndex.build(code_root, display_root=REPO_ROOT)
+    )
+    asked: set[str] = set() if cited is None else cited
+    # The index answered no while it could not read all the code: the answer may be wrong.
+    unread = bool(code.not_checked)
+    cite_code_of(code)
+
+    def resolves(symbol: str) -> bool:
+        asked.add(normalize_symbol(symbol))
+        return code.resolves(symbol)
+
+    def unread_file(file_name: str) -> bool:
+        return code.is_unread(file_name)
+
     findings: list[Finding] = []
 
     sections, sections_by_name = parse_sections(lines)
@@ -804,6 +806,7 @@ def validate(
 
     scenario_rows: dict[str, tuple[TableRow, dict[str, str]]] = {}
     scenario_symbols: dict[str, set[str]] = {}
+    scenario_hops: dict[str, str] = {}  # a scenario path's last step when it is a hop
     scenario_evidence_files: dict[str, set[str]] = {}
     scenario_table = tables.get("Scenarios")
     for row, values in row_dicts(scenario_table):
@@ -833,9 +836,15 @@ def validate(
                 f"{sid} has invalid verdict '{values.get('verdict', '')}'",
             )
 
-        symbols = set(parse_path_symbols(values.get("path", "")))
+        steps = parse_path_symbols(values.get("path", ""))
+        symbols = set(steps)
         scenario_symbols[sid] = symbols
+        # A path may end in a hop into another repository; a hop anywhere else is a token.
+        if steps and CONTRACT_RE.fullmatch(steps[-1]) and steps[-1] not in steps[:-1]:
+            scenario_hops[sid] = steps[-1]
         for symbol in sorted(symbols):
+            if symbol == scenario_hops.get(sid):
+                continue
             if not SYMBOL_RE.fullmatch(symbol):
                 add(
                     findings,
@@ -843,12 +852,14 @@ def validate(
                     row.line,
                     f"{sid} path token '{symbol}' is not a qualified symbol",
                 )
-            elif not code.resolves(symbol):
+            elif not resolves(symbol):
                 add(
                     findings,
                     "symbols",
                     row.line,
                     f"{sid} path symbol '{symbol}' does not resolve",
+                    needs_index=unread,
+                    subject=symbol,
                 )
 
         evidence = normalize_symbol(values.get("evidence", ""))
@@ -937,14 +948,17 @@ def validate(
             expansion_claims.append((sid, expansion_row, values))
             symbols = parse_symbol_list(values.get("symbol", ""))
             for symbol in symbols:
-                if EXTERNAL_RE.fullmatch(symbol):
+                if names_outside_code(symbol):
                     continue
-                if not SYMBOL_RE.fullmatch(symbol) or not code.resolves(symbol):
+                well_formed = bool(SYMBOL_RE.fullmatch(symbol))
+                if not well_formed or not resolves(symbol):
                     add(
                         findings,
                         "symbols",
                         expansion_row.line,
                         f"expansion {sid} symbol '{symbol}' does not resolve",
+                        needs_index=well_formed and unread,
+                        subject=symbol,
                     )
                 elif sid in scenario_symbols and not any(
                     symbol_related(symbol, path_symbol)
@@ -1193,12 +1207,15 @@ def validate(
                 "reposition the row -- never renumber, ids are cross-referenced",
             )
         invariant_order.append(int(iid.split("-")[1]))
-        if not SYMBOL_RE.fullmatch(symbol) or not code.resolves(symbol):
+        well_formed = bool(SYMBOL_RE.fullmatch(symbol))
+        if not well_formed or not resolves(symbol):
             add(
                 findings,
                 "symbols",
                 row.line,
                 f"invariant {iid} symbol '{symbol}' does not resolve",
+                needs_index=well_formed and unread,
+                subject=symbol,
             )
 
     call_rows: list[tuple[TableRow, dict[str, str]]] = row_dicts(
@@ -1214,22 +1231,29 @@ def validate(
         refs_raw = values.get("scenarios", "")
         refs = parse_scenario_ids(refs_raw)
 
-        caller_external = bool(EXTERNAL_RE.fullmatch(caller))
-        if not caller_external and (
-            not SYMBOL_RE.fullmatch(caller) or not code.resolves(caller)
-        ):
+        caller_external = names_outside_code(caller)
+        caller_well_formed = bool(SYMBOL_RE.fullmatch(caller))
+        if not caller_external and (not caller_well_formed or not resolves(caller)):
             add(
                 findings,
                 "symbols",
                 row.line,
                 f"call-graph caller '{caller}' does not resolve",
+                needs_index=caller_well_formed and unread,
+                subject=caller,
             )
-        if not SYMBOL_RE.fullmatch(callee) or not code.resolves(callee):
+        # The callee may be a hop: the edge leaves this repository there.
+        callee_well_formed = bool(SYMBOL_RE.fullmatch(callee))
+        if not CONTRACT_RE.fullmatch(callee) and (
+            not callee_well_formed or not resolves(callee)
+        ):
             add(
                 findings,
                 "symbols",
                 row.line,
                 f"call-graph callee '{callee}' does not resolve",
+                needs_index=callee_well_formed and unread,
+                subject=callee,
             )
         if site is None or not repo_file_exists(site):
             add(
@@ -1244,6 +1268,8 @@ def validate(
                 "symbols",
                 row.line,
                 f"call-graph site '{site}' does not contain caller '{caller}'",
+                needs_index=unread_file(site),
+                subject=caller,
             )
 
         if not refs and not is_none_cell(refs_raw):
@@ -1303,12 +1329,20 @@ def validate(
             continue
         index_rows[symbol] = (row, values)
 
-        if not SYMBOL_RE.fullmatch(symbol) or not code.resolves(symbol):
+        called_by_raw = values.get("called by", "")
+        declared_callers = set(parse_symbol_list(called_by_raw))
+        well_formed = bool(SYMBOL_RE.fullmatch(symbol))
+        if not well_formed or not resolves(symbol):
+            # With no caller declared, the index check's callable rule asks this symbol too, and
+            # cannot be settled while the symbol may be in unread code.
             add(
                 findings,
                 "symbols",
                 row.line,
                 f"indexed symbol '{symbol}' does not resolve",
+                needs_index=well_formed and unread,
+                subject=symbol,
+                also=frozenset() if declared_callers else frozenset({"index"}),
             )
         if file_name is None or not repo_file_exists(file_name):
             add(
@@ -1323,6 +1357,8 @@ def validate(
                 "symbols",
                 row.line,
                 f"indexed file '{file_name}' does not contain '{symbol}'",
+                needs_index=unread_file(file_name),
+                subject=symbol,
             )
         else:
             if file_name is not None:
@@ -1360,17 +1396,18 @@ def validate(
                 f"symbol '{symbol}' cites unknown invariants: {', '.join(sorted(unknown_invariants))}",
             )
 
-        called_by_raw = values.get("called by", "")
-        declared_callers = set(parse_symbol_list(called_by_raw))
         for caller in sorted(declared_callers):
-            if not EXTERNAL_RE.fullmatch(caller) and (
-                not SYMBOL_RE.fullmatch(caller) or not code.resolves(caller)
-            ):
+            if names_outside_code(caller):
+                continue
+            well_formed = bool(SYMBOL_RE.fullmatch(caller))
+            if not well_formed or not resolves(caller):
                 add(
                     findings,
                     "index",
                     row.line,
                     f"called-by symbol '{caller}' does not resolve",
+                    needs_index=well_formed and unread,
+                    subject=caller,
                 )
         expected_callers = {
             caller
@@ -1395,6 +1432,8 @@ def validate(
 
     for sid, symbols in scenario_symbols.items():
         for symbol in sorted(symbols):
+            if symbol == scenario_hops.get(sid):
+                continue  # a hop names no symbol of this repository, so no index row
             if not any(symbol_related(symbol, indexed) for indexed in index_rows):
                 line = scenario_rows[sid][0].line
                 add(
@@ -1469,6 +1508,23 @@ def validate(
                     block.start + 1,
                     f"diagram code symbol '{token}' is absent from scenarios and symbol index",
                 )
+        # A PascalCase word that resolves nowhere is no code token while the index read all
+        # the code. While it could not, the word may name a symbol in the unread code, and
+        # neither this check nor the legend check can be settled: one finding for the diagram,
+        # which a run limited to either check selects.
+        words = unresolved_diagram_words(block.body, code) if unread else []
+        if words:
+            add(
+                findings,
+                "diagram",
+                block.start + 1,
+                "diagram words "
+                + ", ".join(f"'{word}'" for word in words)
+                + " resolve in none of the code the index read",
+                needs_index=True,
+                subject=", ".join(words),
+                also=frozenset({"legends"}),
+            )
 
     legend_file_scenarios: dict[str, set[str]] = {}
     for block in diagram_blocks:
@@ -1534,7 +1590,7 @@ def validate(
             file_raw = values.get("file", "")
             for symbol in symbols:
                 legend_symbols.add(symbol)
-                if EXTERNAL_RE.fullmatch(symbol):
+                if names_outside_code(symbol):
                     if not is_none_cell(file_raw):
                         add(
                             findings,
@@ -1543,12 +1599,15 @@ def validate(
                             "external legend symbols use '—' for file",
                         )
                     continue
-                if not SYMBOL_RE.fullmatch(symbol) or not code.resolves(symbol):
+                well_formed = bool(SYMBOL_RE.fullmatch(symbol))
+                if not well_formed or not resolves(symbol):
                     add(
                         findings,
                         "symbols",
                         legend_row.line,
                         f"legend symbol '{symbol}' does not resolve",
+                        needs_index=well_formed and unread,
+                        subject=symbol,
                     )
                     continue
                 file_name = normalize_repo_path(file_raw)
@@ -1565,6 +1624,8 @@ def validate(
                         "symbols",
                         legend_row.line,
                         f"legend file '{file_name}' does not contain '{symbol}'",
+                        needs_index=unread_file(file_name),
+                        subject=symbol,
                     )
                 else:
                     legend_file_scenarios.setdefault(file_name, set()).update(refs)
@@ -1789,25 +1850,58 @@ def validate(
     )
 
 
+def selected_findings(
+    findings: Sequence[Finding], selected: str | None
+) -> list[Finding]:
+    return [
+        finding
+        for finding in findings
+        if selected is None
+        or finding.check == selected
+        or (finding.needs_index and selected in finding.also)
+    ]
+
+
 def render_findings(
-    path: Path, findings: Sequence[Finding], selected: str | None
+    path: Path,
+    findings: Sequence[Finding],
+    selected: str | None,
+    not_checked: Sequence[Unread] = (),
 ) -> int:
     """Print the findings of the selected check (of every check when none is selected) and
-    return how many of them fail the run: a report-only check fails it only when selected."""
-    visible = [
-        finding for finding in findings if selected is None or finding.check == selected
-    ]
+    return how many of them fail the run: a report-only check fails it only when selected.
+
+    While the code index could not read some of the code, a finding it flagged prints as
+    `NOT CHECKED <subject> (<each unread entry>)` in place of its message: it is neither a
+    pass nor a missing symbol. Every other finding prints as it always has."""
+    visible = selected_findings(findings, selected)
     for finding in visible:
         try:
             display = path.resolve().relative_to(REPO_ROOT).as_posix()
         except ValueError:
             display = str(path)
-        print(f"[{finding.check}] {display}:{finding.line}: {finding.message}")
+        message = finding.message
+        if finding.needs_index and not_checked:
+            message = f"NOT CHECKED {finding.subject} ({causes(not_checked)})"
+        # A finding selected for another check it answers for prints under that check's name.
+        label = selected if selected in finding.also else finding.check
+        print(f"[{label}] {display}:{finding.line}: {message}")
     return sum(
         1
         for finding in visible
         if finding.check not in REPORT_ONLY_CHECKS or finding.check == selected
     )
+
+
+def symbol_report(code: CodeIndex, cited: Iterable[str]) -> list[str]:
+    """`<symbol>: <kind> at <file>:<line>` for each cited symbol the code index located, one
+    line per declaration it found, in symbol order. A symbol it did not find has no line: its
+    finding says so."""
+    return [
+        f"{symbol}: {place.kind} at {printable(place.file)}:{place.line}"
+        for symbol in sorted(cited)
+        for place in code.locate(symbol)
+    ]
 
 
 def _run_probes(project: Path) -> int:
@@ -1894,6 +1988,20 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "(strict/doc-level/none); findings are unchanged, this only adds diagnostic lines"
         ),
     )
+    parser.add_argument(
+        "--report-symbols",
+        action="store_true",
+        help=(
+            "print each cited symbol the code index found as '<symbol>: <kind> at "
+            "<file>:<line>'; findings are unchanged, this only adds report lines"
+        ),
+    )
+    parser.add_argument(
+        "--languages",
+        type=parsers_named,
+        metavar="LANGUAGE[,LANGUAGE...]",
+        help=LANGUAGES_HELP,
+    )
     args = parser.parse_args(argv)
     if not args.probe_stamps and args.document is None:
         parser.error("document is required unless --probe-stamps is used")
@@ -1907,23 +2015,20 @@ def configure(project_root: Path, code_root: Path | None = None) -> None:
     global REPO_ROOT, DEFAULT_CODE_ROOT
     REPO_ROOT = project_root.resolve()
     DEFAULT_CODE_ROOT = (code_root or REPO_ROOT).resolve()
-    global FILE_REF_RE
+    global FILE_REF_RE, FILE_REF_PREFIX
     relative = DEFAULT_CODE_ROOT.relative_to(REPO_ROOT)
     # Limit references to the declared source tree and documentation surfaces.
     # An unrelated package-cache path in prose is not a project Coverage claim.
     prefixes = {"tests", "scripts", "docs", ".ai", ".specs"}
     if relative.parts:
         prefixes.add(relative.parts[0])
-        prefix = "(?:" + "|".join(re.escape(p) for p in sorted(prefixes)) + ")/"
+        FILE_REF_PREFIX = (
+            "(?:" + "|".join(re.escape(p) for p in sorted(prefixes)) + ")/"
+        )
     else:
-        prefix = r"(?:[A-Za-z_.][A-Za-z0-9_.-]*/)+"
-    FILE_REF_RE = re.compile(
-        r"(?<![\w.-])("
-        + prefix
-        + r"[A-Za-z0-9_./-]+\.(?:py|md|yaml|yml|json|toml)"
-        + r"|(?:cloudbuild|docker-compose)[A-Za-z0-9_.-]*\.(?:yaml|yml)"
-        + r")(?![\w.-])"
-    )
+        FILE_REF_PREFIX = ANY_FOLDER_PREFIX
+    # `validate()` adds the suffixes of the languages its code index read.
+    FILE_REF_RE = file_ref_re(FILE_REF_PREFIX)
 
 
 CODE_ROOT_HINT = (
@@ -1968,13 +2073,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.code_root.is_dir():
         print(f"code root not found: {args.code_root}", file=sys.stderr)
         return 2
+    code = index_for(args.code_root, args.languages, display_root=REPO_ROOT)
+    cited: set[str] = set()
     findings = validate(
-        args.document, args.code_root, report_crossflow=args.report_crossflow
+        args.document,
+        args.code_root,
+        report_crossflow=args.report_crossflow,
+        index=code,
+        cited=cited,
     )
-    failed = render_findings(args.document, findings, args.check)
+    if args.report_symbols:
+        for line in symbol_report(code, cited):
+            print(line)
+    failed = render_findings(args.document, findings, args.check, code.not_checked)
+    flagged = bool(code.not_checked) and any(
+        finding.needs_index for finding in selected_findings(findings, args.check)
+    )
+    # With no flagged finding, the run keeps its exit code and names what the index could
+    # not read; a run limited to a check that reads no symbol has nothing to name.
+    if (
+        code.not_checked
+        and not flagged
+        and (args.check is None or args.check in SYMBOL_CHECKS)
+    ):
+        for entry in code.not_checked:
+            print(entry.note())
     # A clean run, or a selection that printed nothing, has no finding to explain: no hint.
     if failed and not code_root_given:
         print(CODE_ROOT_HINT, file=sys.stderr)
+    if flagged:
+        return 2
     return 1 if failed else 0
 
 

@@ -32,6 +32,14 @@
 |-----------|-------------------|
 | `backend/app/...` | {Why this file must not change} |
 
+## Documentation Impact
+
+<!-- Each row becomes a task, or an acceptance criterion of the code task, in the same PR as the code. When no doc changes, write one line instead of the table: "None: searched <where> for <what>." -->
+
+| Doc | What changes | Task | Done |
+|-----|--------------|------|------|
+| {Doc path} | {The diagram, table or section that changes} | {Task N} | [ ] |
+
 ## Data Model Changes
 
 <!-- New entities, enums, migrations. Skip if no DB changes. -->
@@ -56,9 +64,9 @@
 
 ## Risk Assessment
 
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} |
+| Id | Risk | Likelihood | Impact | Mitigation |
+|----|------|-----------|--------|------------|
+| R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} |
 
 ## Alternatives Considered
 

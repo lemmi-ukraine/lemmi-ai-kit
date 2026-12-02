@@ -1,0 +1,2 @@
+[provenance] scripts/fixtures/flow_map/probe-unknown-expansion.md:5: Provenance is missing its '**Owned files:**' bullet
+[verdicts] scripts/fixtures/flow_map/probe-unknown-expansion.md:15: UNKNOWN scenario PF-01 needs a '### PF-01 — …' expansion

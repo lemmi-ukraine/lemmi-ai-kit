@@ -33,8 +33,9 @@ Run this skill **before presenting any plan document to the user**:
 
 - After writing `spec.md` for a medium task — full review
 - After writing `design.md` for a large task — full review
-- After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5)
+- After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5), plus Steps 2.7 and 2.8 when the spec carries the multi-service sections
 - After writing any implementation plan — full review
+- At every gate of a medium or large spec — the Overview DoR table in [references/dor-tables.md](references/dor-tables.md) applies as well, and reads `overview.md` beside the document under review
 
 Do NOT run this skill after implementation. The post-task-review skill covers that.
 
@@ -121,16 +122,38 @@ citation is exactly what survives a reading pass.
 
 Skip this step for every other document type.
 
-### Step 2.7 — Sequencing Check (plans that order work across initiatives, branches or pull requests)
+### Step 2.7 — Sequencing Check (plans that order work across initiatives, branches, pull requests or repositories)
 
-When reviewing a plan that orders work across initiatives, branches or pull requests, read the
-documents its steps depend on, not only the plan: each initiative's plans and prompts, the topology,
-the project's rules. List the preconditions they state: a clean tree, a pin or settle check against
-the trunk, a file deleted only after its work ships, a file with one editor, a trigger that expires.
-Test each step, in plan order, against them at the point where it runs. A step that runs before its
-precondition can hold is Major; one that loses work or breaks another initiative's gate is a Blocker.
+When reviewing a plan that orders work across initiatives, branches, pull requests or repositories,
+read the documents its steps depend on, not only the plan: each initiative's plans and prompts, the
+topology, the project's rules. List the preconditions they state: a clean tree, a pin or settle check
+against the trunk, a file deleted only after its work ships, a file with one editor, a trigger that
+expires, a producer's contract addition merged before its consumers move. Test each step, in plan
+order, against them at the point where it runs. A step that runs before its precondition can hold is
+Major; one that loses work or breaks another initiative's gate is a Blocker.
 
 Skip this step for a single-slice spec.
+
+### Step 2.8 — Multi-Service Check (specs that carry a multi-service section)
+
+Run this step only when a document of the spec under review holds at least one of the headings
+`## Service dependency graph`, `## Contract table` and `## Cross-service flows`, which
+`references/multi-service.md` in the `spec-driven-dev` skill defines. It runs the drift check on the
+workspace folder, the parent folder of the service repositories, and on the spec's folder:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
+```
+
+Record each finding it prints as a Major marked `spec-check`, naming its kind, whatever severity the
+line carries. Until the kit's maintainers rule on blocking, it does not stop approval and is shown
+at the gate, never resolved silently; unlike Step 4's report-only criteria it may be fixed: say so
+beside it and run the check again. A run that exits 2 could not measure: list it as `[UNRESOLVED]`
+with its first line, never as clean. Beside the result, clean or not, state the check's limit: it
+sees declared ids only, so a call between services that no table, diagram or flow document declares
+is invisible.
+
+Skip this step for a spec with none of those headings.
 
 ### Step 3 — Apply the Universal Challenge Questions
 
@@ -187,7 +210,7 @@ Each question must produce either a confident answer or a finding:
    - Flag as **Major Completeness** when a scoping claim carries no provenance. This is the plan-time
      twin of question 6 below: 6 asks who chose the sample, this asks who chose the frame.
    - **A review pass cannot audit its own framing.** Apart from the cross-document checks (Steps 2.5
-     to 2.7), this skill reads the plan against itself, so a premise the plan and its source document
+     to 2.8), this skill reads the plan against itself, so a premise the plan and its source document
      share is invisible to every question above except this one — which is why the checks here are
      phrased as "produce the provenance list", not "does it look consistent". Where a plan overrode
      an inherited claim, make it record what it overrode.

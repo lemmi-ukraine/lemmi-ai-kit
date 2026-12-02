@@ -1,0 +1,183 @@
+# The Overview and Changes After Approval
+
+Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`. The reviewer, the
+person who approves each gate and agrees to changes after approval, reads it before any other
+document of the spec, and it holds the spec's one log of changes after approval. A Small task gets
+none, and neither does test-planner's ticket-entry checklist: neither has spec documents to index.
+
+These terms have one meaning here and in every skill that points to this file:
+
+| Term | Meaning |
+| --- | --- |
+| the change log | the overview's Changes after approval. "The Deviations Log" names only the old table at the end of `tasks.md` |
+| the spec's Documentation Impact table | the table in `design.md`, or in a Medium `spec.md`. It is not the matrix of post-task-review's Step 7, which is the project's code-to-docs matrix |
+| the closing report | post-task-review's report when the spec closes |
+| touches an id | the change alters that scenario's text or what satisfies it |
+
+## The overview
+
+### When it is written, refreshed and shown
+
+| Moment | What to do |
+| --- | --- |
+| The first gate | Write the overview from the template before the plan-critic step, so plan-critic reads it with the document, with a D row for each decision and a Q row for each open question the document raises |
+| Every later gate | Refresh it before the plan-critic step: a D row for each decision and a Q row for each open question the document under review raises, and the approval events since the last gate |
+| After the plan-critic step | Update it for anything that review changed |
+| Each STOP | Show the overview first and name what is new since the last gate, then show the document under review |
+
+**New since the last gate** means the rows whose Gate is the current gate, plus the CH rows dated
+since the last gate, plus any Answer or Approval cell filled since. Naming them spares the reviewer
+a comparison of two versions. When the reviewer asks for a revision at a gate, update the overview
+together with the document before you show them again, because the reviewer reads the overview
+first and takes it as current.
+
+### The seven sections
+
+The file opens with the title `# Overview: {task-name}` and one lead line,
+`> Read this first. It indexes the spec: one-line gists and links, never the content itself.`
+Seven sections follow, with these headings, in this order, and no eighth:
+
+| # | Heading | Holds |
+| --- | --- | --- |
+| 1 | `## What and why` | at most five plain lines |
+| 2 | `## Documents` | `\| Document \| What it holds \| Approval \|`, one row per spec document other than the overview itself, in reading order |
+| 3 | `## Key decisions` | `\| Id \| Decision \| Detail \| Gate \| Approval \|` |
+| 4 | `## Main risks` | `\| Id \| Risk \| Detail \|`, up to five R- ids from the risk table |
+| 5 | `## Open questions` | `\| Id \| Question \| Who answers \| Blocks \| Gate \| Answer \|` |
+| 6 | `## Changes after approval` | `\| Id \| Date \| Was → now \| Why \| Kind \| Agreed \| Updated \|` |
+| 7 | `## Human docs to update` | one line linking the spec's Documentation Impact table |
+
+- **Rows are one line each.** The Detail column links the section that holds the detail. The
+  overview never restates a section: a second copy drifts on the first edit.
+- **Gate** is the gate that proposed the decision or raised the question, named by the document
+  under review: `requirements`, `design`, `tasks`, `test-cases` or `test-plan`; `spec` for the
+  single Medium gate; `implementation` for one taken after approval.
+- **Open questions** keeps a question after it is answered: the Answer cell stays empty while the
+  question is open, and then holds the answer, who gave it and when.
+- **Human docs to update** is one line: a link to the spec's Documentation Impact table.
+  [human-docs.md](human-docs.md) says how that table is filled, built and closed.
+- **Before a design exists** (the requirements gate of a Large spec), Main risks and Human docs to
+  update each read `Set at the design gate.`
+
+### Approvals are events
+
+An Approval cell records events, never a state: a state has to be kept true by hand and goes stale,
+while a dated event stays true.
+
+- The form is `approved <YYYY-MM-DD> by <who>`. A later event is appended to the same cell, as in
+  `; re-approved <date> by <who> (CH-03)`.
+- The cell stays empty until its event: a decision's Approval cell is empty while the decision is
+  proposed.
+- Approving a document approves the decisions that carry its gate, so their Approval cells get the
+  same event.
+
+### Ids and the one writer
+
+- **Where an id is defined.** D- (decisions), Q- (questions) and CH- (changes) only in the
+  overview; R- (risks) only in the risk table, which is in `design.md`, or in `spec.md` for a Medium
+  spec. A cited id with no definition, or with two, is a plan-critic finding.
+- **How an id is written.** Two digits: `D-01`, `Q-01`, `CH-01`, `R-01`. Bare inside the spec's
+  documents and `<slug>#D-01` anywhere else, because every spec numbers its own.
+- **Never renumbered, never reused.** Hand-offs, commits and reviews cite these ids, and a number
+  given to a second thing would point every older citation at it.
+- **One writer.** Only the session that holds the spec writes `overview.md` and gives out D-, Q-
+  and CH- ids. A lane, a phase worker or a sub-agent reports its change in its hand-back instead,
+  because two writers would give out the same number.
+
+### Size
+
+The part above `## Changes after approval` stays within about 60 lines, so that it stays an index
+and does not become one more document to review. When a refresh would pass 60, shorten the gists of
+approved rows first, and never drop a row: a dropped row hides a decision, a risk or a question.
+The change log is not counted, because it grows with the work.
+
+### A project with no overview template
+
+The template is `.ai/templates/overview.md`. A project set up before the kit shipped it has none:
+start from the kit's own copy,
+`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/overview.md`, never from an earlier
+spec, and say so when you show the overview, so the user can run kit-setup again, which adds the
+missing template and leaves the project's other templates as they are. The seven sections above are
+the whole structure, so a missing or older template still yields the same file.
+
+## Changes after approval
+
+Once a document is approved, every difference between the work and the approved text is a change
+after approval, and each one gets a CH row in the change log: its id, the date, what was and what
+is now in one line, why, the kind, who agreed and when, and what was updated (documents and
+sections, tasks, tests). The log lives in the overview because the overview exists from the first
+gate and is the file the reviewer already reads; `tasks.md` keeps only a pointer to it. Ticking a
+task's Status, or a Done cell of the spec's Documentation Impact table, is progress, never a change
+after approval.
+
+### The three kinds
+
+Sort every change into one kind before the work goes on:
+
+| Kind | Meaning | Example | What happens |
+| --- | --- | --- | --- |
+| `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited; Agreed reads `none needed` |
+| `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on; re-reconcile the test plan if the change reaches it |
+| `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-run test-planner's Step 1 (harvest) for the affected ids, then its Step 7 (reconcile); log a row |
+
+**Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
+"Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
+logged too low goes on without the agreement it needed, while one logged too high costs only a
+question.
+
+### The marker line and the Agreed cell
+
+A `design` change edits the approved section in place, under the line
+`> Changed after approval: CH-nn` with the row's own number. The line tells a reader of that
+document that the text under it is not what was approved, and the CH row keeps what it was. The
+Agreed cell records the reviewer's answer as an event:
+
+| Agreed cell | When |
+| --- | --- |
+| `none needed` | a `detail` |
+| `agreed <date> by <who>` | the reviewer agreed to a `design` or `scope` change |
+| `refused <date> by <who>` | the reviewer refused the change: the row stays as the record, and the work follows the approved text or stops |
+| empty | the reviewer has not answered yet: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
+
+### Retiring an id
+
+The requirements template's rule holds after approval too: never renumber, and retire an id rather
+than reusing it. To retire one, remove the scenario and its tag (or the use case, or the NFR row)
+from `requirements.md`, or from `spec.md` in a Medium spec, and name the retired id in the CH row.
+The same change removes its rows from the test plan and its citations from the tasks, and the
+number is never used again.
+
+### A user override at a gate
+
+At a gate, the Challenge Protocol can end with the reviewer insisting without new information. That
+is a decision, not a change after approval: add a D row whose Approval cell reads
+`user override <date>`. The decision list exists from the first gate, so the override has a home
+even before `tasks.md` is written.
+
+### A downgrade is a design change
+
+A model, a version or a default downgraded from the design at implementation time is a `design`
+change, however small it looks: the design named the value and the reviewer approved it. Log the CH
+row, and mark any config the downgrade leaves unused with a `# TODO(<slug>#CH-nn)` comment, so it
+does not read as a bug.
+
+### A spec that was already under way
+
+A spec that had passed a gate before its project got this rule (its folder holds an approved
+document and no `overview.md`) finishes under the old rule. Its changes keep going to the Deviations
+Log at the end of its `tasks.md`, and no overview is added mid-way, so that one spec's changes stay
+in one log. If its `tasks.md` is written from the new template, put the old table back under its
+Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer.
+
+### The close
+
+Before the spec closes, check the change log: every CH row has its Kind, its Agreed cell
+(`none needed` for a `detail`) and what was Updated. The closing report lists the CH rows, so the
+reviewer sees every change once more.
+
+Under the `delete` choice the spec leaves the tree when its work ships: its record stays in git
+history if it was ever committed, and nowhere if it was kept untracked, unless its decisions and
+changes were first copied into the PR description. So under that choice, and when the project
+records none (cleanup then deletes the spec too), copy the D and CH rows into the description of the
+PR that ships the work (or its commit body when there is no PR) before the spec is retired.
+[spec-folder.md](spec-folder.md) names the choices a team has and where a project records its own.

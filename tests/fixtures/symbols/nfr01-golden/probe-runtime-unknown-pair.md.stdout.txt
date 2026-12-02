@@ -1,0 +1,2 @@
+[provenance] scripts/fixtures/flow_map/probe-runtime-unknown-pair.md:5: Provenance is missing its '**Owned files:**' bullet
+[symbols] scripts/fixtures/flow_map/probe-runtime-unknown-pair.md:25: runtime profile 'production without live configuration' must put UNKNOWN in both scenario cells

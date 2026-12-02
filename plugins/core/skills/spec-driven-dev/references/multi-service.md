@@ -1,0 +1,435 @@
+# Multi-service specs
+
+A change that reaches more than one service repository gets three extra sections in its design and
+four extra fields in each task, and `spec-check` (the drift check) compares them with each other
+and with the team map. This page says when they apply and what they hold. A project that is one
+repository with no team map sees none of it.
+
+The examples use one invented workspace: the repositories `orders`, `billing`, `shipping` and
+`payments`. The change moves contract `C1`, an event that orders produces and that billing and
+shipping consume, from v1 to v2. `C2`, an HTTP API that billing produces and shipping consumes,
+does not change, and payments is not touched.
+
+| Word | Meaning here |
+|---|---|
+| workspace | the parent folder that holds a team's service repositories; never a worker's sandbox |
+| tracked location | the one git repository that holds the team map and the specs: the workspace folder itself, or a specs repository directly inside it |
+| service | one repository directly inside the workspace, named by its folder; the specs repository is not a service |
+| contract | an interface between services as one spec uses it, with an id and a version |
+| stream | a group of tasks that one session runs |
+
+## When the sections apply
+
+The team map is the `team-map` block in the `AGENTS.md` of the workspace folder, or of a specs
+repository directly inside it (next section). Decide from it and from where the task's files to
+modify lie:
+
+| Team map | The task's files lie in | Result |
+|---|---|---|
+| found | two or more services | the sections apply |
+| found | one service, and the change changes a contract that another service consumes | the sections apply |
+| found | one service, in every other case: no contract changes, or the changed contract has no consumer in another service | the sections do not apply, and no spec document carries them |
+| none | one repository | nothing on this page applies |
+| none | two or more git repositories | stop before the design and report the missing team map |
+
+**With a team map**, the presented classification gains one line, shown here in general and for
+the example change. It adds no score: the size still comes from the six dimensions.
+
+```text
+Services touched: N (<names>); parties to changed contracts: <names or none>; multi-service sections apply
+Services touched: 3 (orders, billing, shipping); parties to changed contracts: billing, shipping; multi-service sections apply
+```
+
+- **Services touched:** the repositories that hold the task's files to modify.
+- **Parties to changed contracts:** the other services that produce or consume a contract this
+  change changes, which is every party except the service that changes it. Read them from the
+  team map's Produces and Consumes cells.
+- When the sections do not apply, the line ends `multi-service sections do not apply`.
+
+**Without a team map**, a change whose files lie in one repository gets nothing from this page:
+the classification keeps its three lines, no document gains a section, and plan-critic skips its
+multi-service step. A change whose files lie in two or more git repositories needs a team map.
+Look in the `AGENTS.md` of their parent folder and of each repository in it. If one of them holds
+a team map, the rules above apply. If none does, stop before the design, report that the team map
+is missing (kit-setup's workspace mode writes it), and draw no graph from guesses.
+
+## The workspace, the team map and the hosts
+
+The team map is one marked block in the tracked location's `AGENTS.md`. kit-setup's workspace mode
+writes it and keeps every value the team wrote. The languages and commands below are only examples.
+
+```markdown
+<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
+## Team map
+
+Spec location: the workspace folder, `.specs/`
+
+| Service | Owner | Language | Rules file | Test command | Produces | Consumes |
+|---|---|---|---|---|---|---|
+| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - |
+| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 |
+| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 |
+| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - |
+<!-- lemmi-ai-kit:end team-map -->
+```
+
+- **One row per service, seven fields:** Service (the repository's folder name, spelled exactly),
+  Owner, Language, Rules file (a path that starts with the repository folder), Test command,
+  Produces and Consumes (interface names, each with `@<version>`). Several values in one cell are
+  separated by a comma and a space (the checks ignore spaces around the comma), and an empty cell
+  is `-`.
+- **One block.** The checks look for exactly one `team-map` block, between its two marker lines:
+  first in the workspace folder's `AGENTS.md`, then in the `AGENTS.md` of each repository directly
+  inside it. None, two, or a marker without its pair is "could not measure".
+- **Two layouts.** Either the workspace folder is itself a git repository, one that ignores the
+  service folders: the team map sits in its `AGENTS.md`, its `CLAUDE.md` imports `@AGENTS.md`, and
+  specs live in `.specs/`. Or the team keeps a specs repository directly inside the workspace (say
+  `specs`): the team map sits in `specs/AGENTS.md`, the workspace folder's `CLAUDE.md` imports
+  `@specs/AGENTS.md`, the block's Spec location line names that repository, and specs live in
+  `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
+- **Kept true by the check.** Every `spec-check` run compares the team map with the git
+  repositories directly inside the workspace, in both directions: a repository with no row is
+  `repo-unmapped`, and a row whose folder is no git repository directly inside the workspace is
+  `row-without-folder`. Each is a Blocker when the change touches that service (it is on the
+  spec's service dependency graph) and a Major otherwise. A run that names no spec has no change
+  to read, so there each is a Major.
+
+How each host loads these files, quoted from its documentation as read on 2026-11-30. Hosts
+change, so read the page again before you rely on a quote.
+
+- **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
+  "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
+  loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
+  syntax." So a session started in the workspace folder, or in a service below it, gets the team
+  map through the workspace `CLAUDE.md` and its import. The import costs context in every such
+  session ("imported files load together with the CLAUDE.md that imports them"), so keep that
+  `AGENTS.md` short.
+- **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
+  `CLAUDE.md` in your working directory or above it." Under a workspace `CLAUDE.md`, a service's
+  own `AGENTS.md` is therefore not read by default. The page's remedy: "you can still keep it as
+  the one file every tool shares by putting an `@AGENTS.md` import in a `CLAUDE.md` next to it."
+  So each service keeps a one-line `CLAUDE.md` that holds `@AGENTS.md`.
+- **Codex** ("Custom instructions with AGENTS.md",
+  <https://developers.openai.com/codex/guides/agents-md>, which redirected to
+  `learn.chatgpt.com/docs/agent-configuration/agents-md` that day): "Starting at the project root
+  (typically the Git root), Codex walks down to your current working directory." A service
+  repository is its own Git root, so the walk starts inside the service, and the page says nothing
+  about folders above the project root. So a Codex spec author starts in the tracked location, and
+  a brief for a Codex worker inside a service carries that service's team-map row whole.
+
+## Where the spec lives and when it is committed
+
+- **Once, in the tracked location:** `<tracked location>/.specs/<slug>/`, the spec location the
+  team map names, written from the templates in that location's `.ai/templates/`. No service
+  repository holds a copy.
+- **Tracked by git, checked before the first document.**
+  `git -C "<absolute tracked location>" rev-parse --show-toplevel` must print that folder, and
+  `git -C "<absolute tracked location>" check-ignore -q .specs/probe` must exit 1: exit 0 means
+  the repository ignores `.specs/`. If either check fails, stop, write no document, and report
+  that the spec would be a single untracked copy, naming the location.
+- **Committed once, before development starts.** The spec stays uncommitted while its documents
+  are written and approved. When all of them are approved (requirements, design, tasks and the
+  verification plan) and the user asks for the commit, the whole folder goes into one commit in
+  the tracked location, and development starts only after it. The skill's usual timing, the spec
+  committed together with the implementing code, cannot hold here: the code lands in other
+  repositories, and a worker's brief names a committed spec revision. The risk that timing guards
+  against cannot arise either: no service code lives in the tracked location, and the overview's
+  Documents table, whose Approval column carries the approval events, says what the spec is. The
+  cost: until that commit the spec is a single uncommitted copy.
+- **Afterwards** a change to the spec is a new commit. Anything else kept under the same
+  `.specs/`, such as an initiative's `topology.md`, follows the same timing.
+
+## The three sections of `design.md`
+
+A multi-service spec always has a `design.md`: a Medium spec splits it out of `spec.md` at any
+length. It carries three level-2 sections under exactly these headings:
+`## Service dependency graph`, `## Contract table` and `## Cross-service flows`. The tables are the
+master. Each diagram is a view, and the check holds it to the tables. In these tables an empty
+cell is `-`, and no two rows share their key (`duplicate-id`).
+
+### Service dependency graph
+
+A Services table and one Mermaid `flowchart` block:
+
+| Service | Role | Wave |
+|---|---|---|
+| orders | touched | 1 |
+| billing | touched | 2 |
+| shipping | touched | 2 |
+
+```mermaid
+flowchart LR
+  orders -->|C1 v2| billing
+  orders -->|C1 v2| shipping
+  billing -.->|C2 v1| shipping
+```
+
+- **Nodes:** the touched services and the parties to changed contracts, and no others (payments
+  has no row). One node per repository. The table and the flowchart list the same services
+  (`graph-table-mismatch`), and every node has a team-map row (`node-unmapped`).
+- **Role** is your declaration: `touched` when a task modifies files in the service, `party` when
+  its only task is a verification task. The check reads Role in one place: a node declared `party`
+  must produce or consume a changed contract (`node-not-party`). It compares Role with nothing
+  else. Whatever its Role, every node needs a task (`node-without-task`), and every task's
+  repository is a node (`task-repo-not-node`).
+- **Wave** is a positive integer, the build-and-deploy wave, one per node. No node consumes a
+  changed contract whose producer sits in a later wave (`wave-order`). Removing an old contract
+  version is a migration step in the contract table, not a wave.
+- **Edges:** one per producer-consumer pair of each contract row whose two ends are nodes. An edge
+  points from the producer to the consumer. Drawn the other way it joins no pair
+  (`edge-not-contract`), and the pair it meant stays `contract-not-drawn`. A changed contract
+  needs both ends of every pair as nodes: a producer or consumer that is no node is
+  `contract-not-drawn` at the contract's row, such as `C1 (consumer ledger is no node of the
+  graph)`, so add it as a `party` node with its verification task.
+- **Line and label:** solid (`-->`) when this change changes the contract, dotted (`-.->`) when it
+  does not (`edge-style`). The label is the contract id, then at most one version, and nothing
+  else: `C1` or `C1 v2`. Any other label is `edge-not-contract`.
+
+### Contract table
+
+One row for each contract this change changes, and for each unchanged contract that joins two
+nodes (C2 here):
+
+| Id | Kind | Producer | Consumers | Version from | Version to | Backward compatible | Migration steps | Contract test |
+|---|---|---|---|---|---|---|---|---|
+| C1 | event | orders | billing, shipping | v1 | v2 | no | expand: orders; migrate: billing, shipping; contract: orders | consumer-driven test at orders/tests/contracts/c1/ (published by S1); written by billing, shipping; run by orders |
+| C2 | HTTP API | billing | shipping | v1 | v1 | yes | - | provider test at billing/tests/contracts/c2/; written by shipping; run by billing |
+
+- **Id:** a letter, then letters, digits or hyphens, and no dot. Keep it short or lower-case
+  (`C1`, `orders-events`), and reuse the team map's interface name where you can: a dotted or
+  PascalCase id can be read as a code symbol in a flow document. Ids belong to this spec, and no
+  check compares them with the team map's names.
+- **Kind:** free text that says what the interface is, such as `event` or `HTTP API`; never empty.
+- **Producer and Consumers:** service names. Consumers are separated by commas, and one this
+  change adds is written `payments (new)`, which marks a new edge.
+- **Versions:** `v<digits>` with optional `.<digits>` parts, such as `v2` or `v2.1`. Version from
+  is `none` for a contract this change adds, and Version to is `removed` for one it removes. A
+  contract is **changed** when its two versions differ.
+- **Backward compatible:** `yes` or `no`. With `no`, Migration steps reads
+  `expand: <services>; migrate: <services>; contract: <services>`, in that order, each step naming
+  the services it deploys (`no-migration-steps`): expand adds the new version beside the old one,
+  migrate moves the consumers, and contract removes the old version. Otherwise it is `-`.
+- **Contract test,** filled on every row:
+  `<what> at <path>; written by <services>; run by <service>`. Put `(published by <stream>)` after
+  the path when the contract-first stream will create the test or mock, naming a row of
+  `tasks.md`'s Streams table: once `tasks.md` exists, a stream that is no row there makes the run
+  "could not measure", naming the contract's row and the stream. Write `none: <reason>` when no
+  test is possible. A changed contract with no test, no mock and no reason is
+  `no-contract-test`.
+
+### Cross-service flows
+
+One `### Flow: <name>` heading for each flow the change touches. Under it come a `**Before**` line
+and a Mermaid `sequenceDiagram` block, then an `**After**` line and a second block. A flow the
+change creates has the line `**Before:** none (new flow)` in place of its Before block, and a flow
+it removes has `**After:** none (removed flow)` in place of its After block. This is the After
+block of the flow `order placed`; its Before block differs only in `C1 v1`.
+
+```mermaid
+sequenceDiagram
+  participant customer
+  participant orders
+  participant billing
+  participant shipping
+  customer->>orders: place order
+  orders->>billing: C1 v2 OrderPlaced
+  orders->>shipping: C1 v2 OrderPlaced
+  shipping->>billing: C2 v1 GetInvoice
+```
+
+- **A message between two services** starts its label with the contract id, then an optional
+  version, then free text. With no contract id, or an unknown one, it is
+  `message-without-contract`. A message from a service to itself is not between two services.
+- **Every changed contract** labels a message in at least one After block, except a contract
+  this change removes (Version to `removed`): no After block can carry it, so it labels a message
+  in at least one Before block (`contract-not-in-flows`). An unchanged contract need not appear in
+  any flow.
+- **A participant is a service** when its id or its alias text equals a team-map Service:
+  `participant billing as Billing Service` and `participant B as billing` are both billing. Any
+  other participant, such as customer, carries no contract rule, and the check's output names it.
+- **In a flow document** (the flow-mapping skill) a hop into another repository is written by
+  contract id, never as a code symbol of that repository: `contract: C1 v2 -> billing`. In that
+  document's own diagram the hop's label is the id and version only (`C1 v2`).
+
+### The Mermaid the check reads
+
+Under the three headings `spec-check` reads three kinds of Mermaid block: the graph's one
+flowchart and each flow's Before and After blocks, and only the lines below. Any other Mermaid
+block under those headings, and any other line, makes the run "could not measure" and names the
+file and line, because a diagram the check does not read could hold an edge or a message it
+would miss. Whitespace around an arrow and its label is ignored. In this table a pipe is
+written `\|`, as a table cell needs; in a diagram write a plain `|`, as the examples above do.
+
+| Block | Accepted lines | Not accepted |
+|---|---|---|
+| `flowchart` or `graph`, any direction | node lines `id` and `id[text]`, where the text is the service name when the id cannot spell it; edges `A -->\|label\| B` (solid) and `A -.->\|label\| B` (dotted); `subgraph ...` and `end` (grouping is ignored, so waves may be drawn as subgraphs); `classDef`, `class`, `style` and `linkStyle` (ignored); `%%` comments | an edge with no label; a chain such as `A -->\|C1\| B -->\|C2\| C`; `&` lists; other arrows (`==>`, `---`, `-- text -->`); `click` and `href`; `id@{ ... }` metadata |
+| `sequenceDiagram` | `participant X`, `participant X as Y`, `actor X`, `actor X as Y`; messages `A<arrow>B: label` with the arrows `->>`, `-->>`, `->`, `-->`, `-x`, `--x`, `-)` and `--)`, each optionally followed by `+` or `-`; `Note ... : text`; `activate`, `deactivate`, `autonumber`; `loop`, `alt`, `else`, `opt`, `par`, `and`, `critical`, `option`, `break`, `rect` and `end` (grouping is ignored); `%%` comments | `box`, `create`, `destroy`, and every line not listed here |
+
+## Task fields and plan tables in `tasks.md`
+
+The task template does not change. In a multi-service `tasks.md` every task block gains four
+bullets below the template's own fields. Several values in one field are separated by a comma and
+a space, as in the design's tables, but the empty token here is `none` (in Contracts, Predecessors
+and Waits for).
+
+```markdown
+- **Repository:** billing
+- **Write scope:** billing/src/invoices/, billing/tests/invoices/, billing/.scratch/S3/ (scratch)
+- **Contracts:** produces C2@v1; consumes C1@v2; changes none
+- **Stream:** S3
+```
+
+- **Repository:** exactly one service. Every node has a task; a consumer that needs no code
+  change gets a verification task.
+- **Write scope:** the paths the task's session may write, each starting with the repository's
+  folder, one of them a scratch folder marked `(scratch)`.
+- **Contracts:** what the task produces and consumes, each as `<id>@<version>`, and after
+  `changes` the ids of the contracts whose definition it changes. A consumer that only moves to a
+  new version changes none.
+- **Stream:** the one stream the task belongs to.
+
+`tasks.md` also gains two sections, shown here as a plan in flight: S1 is done and the pull
+requests are open. `## Streams`, one row per stream:
+
+| Stream | Owner session | State | Predecessors |
+|---|---|---|---|
+| S1 | session-contract | done | none |
+| S2 | session-orders | not started | S1 |
+| S3 | session-billing | not started | S1 |
+| S4 | session-shipping | not started | S1 |
+
+`## Merge and deploy order`, one row per step:
+
+| Step | Pull request | Repository | Stream | Contract action | Waits for |
+|---|---|---|---|---|---|
+| 1 | orders#40 | orders | S1 | none | none |
+| 2 | orders#41 | orders | S2 | add C1@v2 | orders#40 |
+| 3 | billing#17 | billing | S3 | move C1@v2 | orders#41 |
+| 4 | shipping#23 | shipping | S4 | move C1@v2 | orders#41 |
+| 5 | orders#42 | orders | S2 | remove C1@v1 | billing#17, shipping#23 |
+
+- **A stream** is the tasks whose Stream field names it. Its repositories, write paths and
+  contracts are computed from those tasks and never restated. It has one owner session and a
+  State of `not started`, `running` or `done`.
+- **The contract-first stream** (S1) is a stream of its own with no predecessor. It agrees the new
+  version of a changed contract and publishes its contract test or mock; a consumer-driven test is
+  written by the consumers and run by the producer. For a contract whose Contract test says
+  `(published by S1)`, every other stream that produces or consumes it has S1 as a predecessor,
+  directly or through others (`contract-first-order`).
+- **Side by side:** two streams run side by side when neither is a predecessor of the other,
+  directly or through others (S2, S3 and S4 here). Such streams share no write path, a path inside
+  another one included (`shared-write-path`), and never both change one contract
+  (`shared-contract-change`). Tasks that would do either go into one stream, or into streams
+  ordered by Predecessors, and the plan says which.
+- **Predecessors and Waits for are separate.** Predecessors gate when a stream's session starts.
+  Waits for gates when a step's pull request merges, and names pull requests by their Pull request
+  value (`<repository>#<n>`), or `none`. Before a pull request exists, write a planned id
+  `<repository>#<token>`, unique in the table, and correct it in a new spec commit when the real
+  number exists. S3 starts once S1 is done; its pull request merges only after `orders#41`.
+- **Step** is a positive integer and the table's key: no two rows share one (`duplicate-id`).
+  **Contract action** is `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or
+  `none`. A `move` waits, directly or through other steps, for the `add` of that version, and a
+  `remove` waits for every `move` (`merge-before-producer`).
+- **One pull request may take several rows,** one Contract action each. It merges once: it waits
+  for every pull request any of its rows names, and its own rows count as waited for. So a pull
+  request that carries the `add` and a `move` of one contract, or a `move` and the `remove`, is
+  in order, where the same two steps on two pull requests must be joined by Waits for.
+- **A cycle has no safe order.** When changed contracts form a producer-to-consumer cycle that
+  holds an incompatible change, the run on the design reports it as a Blocker naming its
+  contracts (`contract-cycle`). Stop at the design gate and write no `tasks.md` until the design
+  breaks the cycle: no stream order exists, and a `tasks.md` without its Streams and Merge and
+  deploy order sections makes the run "could not measure", which hides the cycle.
+- **Size:** the plan stays inside the template's 15 tasks and 4 phases. One that cannot is split
+  at the tasks gate.
+
+## The graph's decisions at the design gate
+
+For a multi-service spec only. Before you ask for approval of the design (at the Medium STOP too),
+read the contract table and list every decision it exposes, each with two or more options. Only a
+contract this change changes can be one:
+
+- **Many consumers:** its Consumers cell names two or more services. Two is a starting threshold,
+  not a calibrated one.
+- **Not backward compatible:** its Backward compatible cell says `no`.
+- **A new edge:** one of its consumers is written `<service> (new)`.
+
+In the example, C1 exposes two decisions: it has two consumers, and its v2 is not backward
+compatible. C2 exposes none, because it does not change. When none of the three holds for any
+changed contract, add no list.
+
+The list is the overview's Key decisions: each decision becomes a D row, one line that names the
+contract and its options, whose Detail cell links the contract table, whose Gate is `design` (`spec`
+at the Medium STOP) and whose Approval cell stays empty until the design is approved
+([overview-and-changes.md](overview-and-changes.md#the-seven-sections)). In the example, each of
+C1's decisions is a row of its own.
+
+## Running `spec-check`
+
+plan-critic runs it on the design and again on the tasks (its Step 2.8). Run it yourself after any
+change to a table or a diagram. Every path is absolute, because the command runs from the plugin's
+folder. The last two lines are the kit's other checks, which in a workspace need `--project`.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>" --flows "<absolute flow document>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint --project "<absolute project root>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>"
+```
+
+- **With `--spec`** it compares the team map, `design.md`, `tasks.md` and every brief under
+  `<spec>/briefs/` that has a `## Service` section. Before `tasks.md` exists it says so and leaves
+  out the task, stream and merge-order checks. A brief whose Repository is no graph node or has no
+  team-map row is `brief-service-unknown`, and a brief that resolves outside the workspace is
+  `path-outside-workspace` and is never opened.
+- **With `--flows`**, which needs `--spec`, it also reads the `contract:` ids of the named flow
+  documents and reports one the contract table does not define (`unknown-contract`).
+- **Without `--spec`** it runs the workspace scan only: the team map against the repositories
+  directly inside the workspace.
+- **Output:** one line per finding, `<file>:<line>: <SEVERITY> <kind>: <subject>`, where the
+  severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Then comes
+  the scan-surface line, which starts `--- spec-check:` and counts the findings and what the run
+  read. Under it, a run that read a spec names the participants that matched no service
+  (`non-service participants: customer`), and a run without `--spec` whose scan completed says
+  `spec: not given, workspace scan only`. A run that could not measure, or that gave no verdict,
+  prints neither line below the scan surface.
+- **Exit codes:** 0 is clean and 1 means findings. Exit 2 means it could not measure: the first
+  line says so and names what it could not read, or the path argument that is not absolute or
+  lies outside `--workspace`. Among what it cannot read:
+  - a file that is not UTF-8 text;
+  - a table row after a blank line: a blank line ends a table, so a later line of the same
+    section, or of the team-map block, that starts with a pipe is a row the table would lose
+    (below a table written without its outer pipes, any later line that holds a pipe);
+  - a level-3 heading under Task List or Cross-service flows that does not read
+    `### Task <id>: <title>` or `### Flow: <name>`;
+  - a list item nested under one of a task's four bullets (Repository, Write scope, Contracts,
+    Stream), or under one of the brief template's bullets in a brief's `## Service` section;
+  - a code block that is never closed, in any document the run reads. A block that holds the
+    opening fence of another block, written with its own fence character and no shorter than
+    its own, is refused the same way, because a missing closing fence looks like that: around
+    an example that shows a block, write a longer fence (four backticks around three) or the
+    other character (tildes around backticks);
+  - a path the run reads through a link that loops or leads out of the workspace (a child of
+    the workspace that is a link is not read: it is named on the scan line);
+  - a folder directly inside the workspace that the run may not look into, a repository or not.
+
+  For a design with none of the three sections the first line is
+  `no verdict: not a multi-service spec`, also exit 2. The scan-surface line still follows either
+  line and counts no finding, so go by the exit code: exit 2 is never a pass.
+- **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
+  the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
+  does not stop approval, and may be fixed. A run that could not measure is recorded as
+  unresolved.
+- **What it cannot see.** It compares declared ids only. A call between services that no table,
+  diagram or flow document declares is invisible to it.
+- **`lint` and `audit-skills`** read the kit project, which in a workspace is the tracked location:
+  it holds `.ai/`. Name it with `--project`. In the specs layout the workspace folder itself holds
+  neither `.ai/` nor `.git/`.
+
+## With Core alone
+
+Everything on this page works with the Core pack alone: the sections, the task fields, the plan
+tables and `spec-check`. Handing the streams to sessions (service-scoped briefs, dispatch, a
+branch plan per repository) is the Orchestration pack's work. With Core alone, work in one agent.
+If the user asks for an Orchestration workflow, report `lemmi-ai-kit-orchestration@lemmi` as a
+prerequisite before that workflow starts.

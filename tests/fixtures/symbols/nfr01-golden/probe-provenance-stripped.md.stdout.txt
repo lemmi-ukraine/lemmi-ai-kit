@@ -1,0 +1,4 @@
+[provenance] scripts/fixtures/flow_map/probe-provenance-stripped.md:8: Provenance is missing its '**Authority:**' bullet
+[provenance] scripts/fixtures/flow_map/probe-provenance-stripped.md:8: Provenance is missing its '**Flow / session:**' bullet
+[provenance] scripts/fixtures/flow_map/probe-provenance-stripped.md:8: Provenance is missing its '**Mapped at:**' bullet
+[provenance] scripts/fixtures/flow_map/probe-provenance-stripped.md:8: Provenance is missing its '**Owned files:**' bullet

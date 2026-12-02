@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package shipping.v2;
+
+service ShippingApi {
+  rpc CreateShipment (CreateShipmentRequest) returns (Shipment);
+}
+
+message CreateShipmentRequest {
+  string order_id = 1;
+}
+
+message Shipment {
+  string id = 1;
+}

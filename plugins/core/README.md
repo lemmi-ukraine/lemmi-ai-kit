@@ -30,9 +30,27 @@ through the host's MCP manager opts into the bundled version.
 
 Invoke `lemmi-ai-kit-core:flow-mapping` to document scenarios, callers, invariants
 and cross-flow dependencies. The [skill](skills/flow-mapping/SKILL.md) includes
-its schema, Python validation tools and synthetic self-check fixtures. Pass the
-consumer project root and code directory; project documents and overrides stay
-in the project. Existing installations need a Core update and a new agent session.
+its schema, validation tools for Python, C#, Go and TypeScript code and synthetic
+self-check fixtures. Pass the consumer project root and code directory; project
+documents and overrides stay in the project. Existing installations need a Core
+update and a new agent session.
+
+Python is read with the standard library and downloads nothing. C#, Go and TypeScript
+are read by tree-sitter parsers in a helper script that `uv` runs, so the first flow
+check over code in one of them needs the network, unlike the FFF launcher above: `uv`
+fetches four packages from PyPI, pinned in a lock file beside the script and checked
+against its SHA-256 digests (about 9 MB in uv's cache), and downloads a CPython 3.11
+to 3.14 when none is installed. Later runs reuse uv's cache, offline too. `uv` keeps
+one script environment per installed copy of the plugin, and `uv cache prune` removes
+the old ones. A first run without the network, a missing `uv` or a lock that no
+longer matches its script leaves C#, Go and TypeScript unread, as does a language no
+parser reads: a symbol that depends on unread code is reported NOT CHECKED with
+exit 2, never as a pass, and so is a diagram word that resolves nowhere while any
+code is unread. `--languages python` makes the flow validator, the register
+validator and the projection generator read Python only, as they did before the other
+parsers. `uv` is looked for in the absolute folders on the PATH only, never in the
+current folder or a relative PATH entry, so a `uv` in the analysed repository is not
+found through either.
 
 ## Hooks
 

@@ -258,4 +258,4 @@ summary = "Test whether a metric, score or judge tracks a user-visible outcome b
 name = "flow-mapping"
 profile = "core"
 invocation = "user"
-summary = "Map runtime scenarios, callers and invariants; validate Python flow documents and reconcile cross-flow findings"
+summary = "Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings"

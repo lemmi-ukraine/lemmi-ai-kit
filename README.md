@@ -108,9 +108,13 @@ Additional claim verification is opt-in; source ownership alone does not prove
 correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
 
 **Flow mapping:** documents and project overrides stay in your repository; validators
-stay in the plugin. Automated symbol and comment checks currently support Python.
-A structural pass does not prove runtime claims. Optional comment cleanup and
-parallel work require Orchestration.
+stay in the plugin. Python gets symbol and comment-token checks. C#, Go and TypeScript
+get symbol checks, read by parsers that uv fetches on the first run
+([details](plugins/core/README.md#flow-mapping)). A symbol that depends on code no
+parser reads, another language included, is reported NOT CHECKED with exit 2, never
+passed, and so, while any code is unread, is a diagram word that resolves nowhere. A
+structural pass does not prove runtime claims. Optional comment cleanup and parallel
+work require Orchestration.
 
 ### Improve the process and create skills
 
@@ -285,7 +289,7 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | empty intake and log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
+| `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
 
@@ -301,6 +305,27 @@ holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder
 `.git` file of a worktree or a submodule). With no such folder they stop with exit 2. If
 one is found but it is not your project, such as a home folder kept in Git, they check that
 folder instead, so pass `--project <path>` whenever you run them from outside the project.
+
+### A team with several service repositories
+
+When your services live in separate repositories under one parent folder, run this in that
+folder instead:
+
+```
+/lemmi-ai-kit-core:kit-setup workspace
+```
+
+It reads what each service repository declares — its build file, its `AGENTS.md` or
+`README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
+with a row per service and a short workspace overview, written into the first blocks of one
+`AGENTS.md` that the parent folder's `CLAUDE.md` imports. Whatever it cannot find stays empty
+and is listed for your team to fill, never guessed. It asks before it writes, and nothing goes
+into a service repository unless you approve setting that service up; for the others it
+prints the one-line `CLAUDE.md` that keeps a service's own `AGENTS.md` loading, for you to add.
+A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the team map and the overview unchanged
+and prints the command that regenerates them. The
+[adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
+through it.
 
 ## How this differs from a prompt library
 

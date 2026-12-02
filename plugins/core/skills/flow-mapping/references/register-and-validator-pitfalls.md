@@ -30,3 +30,61 @@ argument reads clean before and after one more is added. When a change adds, rem
 method on a class a flow document describes, grep the document for the class name and for a number
 or number word near it, re-run each derivation the claim quotes (the same walk or count that
 produced it), and correct the claim in the same change.
+
+## What each parser leaves out
+
+The code index lists declarations, and each language's parser skips some kinds, so a
+cited name of a skipped kind is reported missing although the code has it. Before you
+call a symbol missing, look its kind up here, and cite what is emitted in the forms
+that section B of SKILL.md gives.
+
+| Language | Declarations not emitted | Limits of a name |
+|---|---|---|
+| Python | names bound inside `if`, `try`, `with` or loops, nested classes, functions inside functions, unpacked, attribute and augmented targets, imports, `type` aliases (under Python 3.11, which cannot parse one, the file holding it is rejected whole, NOT CHECKED) | the module is the file stem, so no key holds a package path and two files with one stem share every `module.X` key |
+| C# | constructors, destructors, operators, conversions, indexers, enum members, a record's positional parameters, local functions, top-level statements, declarations inside `#if` | a type in two namespaces shares `Type.Member`, so only `Namespace.Type.Member` tells the files apart; a partial class's type key names every file with a part; a suffix of a namespace matches loosely; an explicit interface implementation is `Type.Member`, with no interface part; overloads share one key with a location each, so `--report-symbols` prints a line per overload |
+| Go | package-level `var`, struct fields, interface methods, embedded fields, functions held in variables, declarations inside functions | packages of one name in different folders share `pkg.X` keys, because a package name is not an import path |
+| TypeScript | constructors, interface and enum members, namespace and module bodies (`namespace N {}`, `declare module`, `declare global`), anonymous default exports, destructured, computed and `#private` names, overload signatures (the implementation is emitted), object-literal members, re-exports, CommonJS exports | the module is the file name without its last extension (`foo.test.ts` is `foo.test`), so two `cart.ts` files in different folders share `cart.X`; a `declare` declaration counts as an ordinary one |
+
+Three limits hold for every language. A name declared in several files resolves at the
+existence checks with no count, so a duplicate is never reported. The file checks (a
+Symbol index row's file, a call-graph site, a legend row's file) reject a wrong file
+only when the cited name is an exact index key: a two-part or partly qualified citation
+that is no exact key falls back to a suffix match and accepts any file that declares
+its last two parts. Even an exact key names every file that declares it, so only a full
+spelling whose module, namespace or package differs between the files tells them apart.
+The callable test falls back to any callable whose name ends with the cited name (a Go
+or C# struct and a record count as callable, as a Python class does), which can add a
+`callable ... needs an incoming call edge or explicit external caller` finding to a row
+whose name only ends that way: noise to disposition, never a false pass.
+
+## What the index does not open
+
+Every language's discovery passes over dot-folders, dot-files, `node_modules/` and
+`__pycache__/` at any depth, and each language also skips its own build output, generated
+code and declaration files, at any depth too: C# `bin/`, `obj/`, `*.g.cs` and
+`*.designer.cs`; Go `vendor/`; TypeScript `build/`, `dist/` and the `.d.ts`, `.d.mts` and
+`.d.cts` files, while it reads `.ts`, `.tsx`, `.mts` and `.cts`; JavaScript, which no parser
+reads, `build/` and `dist/` in the search for unread code. A TypeScript source kept
+under a folder named `build` (`src/features/build/runner.ts`) is therefore reported
+missing: confirm with `--report-symbols` before calling such a symbol missing. Python is
+read from every `*.py` file outside the folders every language passes over.
+
+While any code is unread, a PascalCase word in a diagram that resolves nowhere may name a
+symbol in that code, so the diagram gets one NOT CHECKED line and the run exits 2, even for a
+participant the legend maps to `external:`. Where the unread files are no code the map cites,
+`--languages python` reads Python only and looks for no other language.
+
+A file of any language but Python under `venv/`, `site-packages/`, `htmlcov/` or a folder
+holding a `pyvenv.cfg` is no part of the project's code: no parser reads it, and the search
+for a language no parser reads, which turns a symbol NOT CHECKED rather than missing, does not
+count it. Python still reads every `*.py` file there, as it always did. Outside those folders
+and the skips at the top of this section, every file counts, build and report output included
+(`bin/`, `docs/_build/`, `site/`, `coverage/`): JavaScript under `bin/` leaves a cited symbol
+NOT CHECKED, and JavaScript under `dist/` does not. Where such files are no code the
+map cites, `--languages python` reads Python only and looks for no other language.
+
+`uv` is looked for in the absolute folders on the PATH only, never in the current folder or
+a relative PATH entry, so a `uv` the analysed repository holds is not found through either;
+put the repository's own folder on the PATH by its absolute path and its `uv` is the one
+found. A `uv` that only a relative entry reaches leaves C#, Go and TypeScript NOT CHECKED
+with `uv not found`.

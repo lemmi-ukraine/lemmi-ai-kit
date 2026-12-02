@@ -318,7 +318,7 @@ EMBEDDED_HEADING_RE = re.compile(
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 
 
-def _fence_mask(lines: Sequence[str]) -> list[bool]:
+def fence_mask(lines: Sequence[str]) -> list[bool]:
     """True for every line inside a fenced code block, the fence markers included.
 
     These files document their own format, so a fenced example is a date heading, an
@@ -330,7 +330,10 @@ def _fence_mask(lines: Sequence[str]) -> list[bool]:
     to ignore a lint.
 
     One definition, used by every reader of these files -- the audit's link check grew its
-    own inline fence toggle first, and a second notion of "fenced" is how they drift.
+    own inline fence toggle first, and a second notion of "fenced" is how they drift. The
+    spec readers (`spec_tables.py`) read other documents and keep their own reading, on
+    purpose: a design or a brief may show a block inside a longer fence, which this toggle
+    would cut in two, so there a fence closes as CommonMark closes it.
     """
     mask: list[bool] = []
     inside = False
@@ -341,6 +344,12 @@ def _fence_mask(lines: Sequence[str]) -> list[bool]:
             continue
         mask.append(inside)
     return mask
+
+
+# The private name stays beside the public one: `tests/test_buffer_table.py` calls it, and
+# learning-consolidator's `buffer_table.py` names it in its docstring as the definition it
+# copies, so a rename would reach a test and a shipped skill script.
+_fence_mask = fence_mask
 
 
 def _parse_date(year: str, month: str, day: str) -> date | None:

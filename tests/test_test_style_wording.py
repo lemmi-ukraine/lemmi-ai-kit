@@ -20,6 +20,8 @@ _OWN = _REPO / ".ai" / "templates"
 
 _CASES = "test-cases.md"
 _PLAN = "test-plan.md"
+_OVERVIEW = "overview.md"
+_DESIGN = "design.md"
 
 
 def _twin_problem(seeded: bytes, own: bytes) -> str | None:
@@ -37,7 +39,7 @@ def _twin_problem(seeded: bytes, own: bytes) -> str | None:
 # --- the change ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", (_CASES, _PLAN))
+@pytest.mark.parametrize("name", (_CASES, _PLAN, _OVERVIEW, _DESIGN))
 def test_both_copies_of_a_template_are_the_same_text(name: str) -> None:
     problem = _twin_problem((_SEEDED / name).read_bytes(), (_OWN / name).read_bytes())
     assert problem is None, f"{name}: {problem}"

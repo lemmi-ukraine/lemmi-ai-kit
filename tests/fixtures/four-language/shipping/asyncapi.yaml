@@ -1,0 +1,10 @@
+asyncapi: 2.6.0
+info:
+  title: Shipping events
+  version: 1.0.0
+channels:
+  shipments/dispatched:
+    description: A shipment left the depot.
+    publish:
+      message:
+        payload: {type: object, properties: {shipmentId: {type: string}}}

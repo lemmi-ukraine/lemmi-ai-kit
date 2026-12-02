@@ -34,7 +34,10 @@ git archive --format=tar --prefix=pre-feature/ --output=<scratch>/pre-feature.ta
    T lane.
 2. Run the same tests on the D lane's tree. Every one must pass.
 3. A failure at step 2 is settled against the requirements, never by editing the test to fit the
-   code. Record it in the Deviations Log.
+   code. Record it: the lane reports the change in its hand-back, and the session that holds the
+   spec logs it as a CH row in the overview's Changes after approval, because only that session
+   writes the overview and gives out its ids
+   ([overview-and-changes.md](overview-and-changes.md#ids-and-the-one-writer)).
 
 ## What the split does not do
 

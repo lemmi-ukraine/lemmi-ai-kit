@@ -7,10 +7,13 @@ description: >
   instead of TODO stubs. Generated blocks are wrapped in markers so they stay
   editable and can be selectively refreshed later. Also works out which language
   packs the project needs and recommends them with the exact command for the
-  detected host — it installs nothing itself. Use right after installing the
-  lemmi-ai-kit plugin, when the user says "set up the kit", "kit setup",
-  "initialize AI config", "which lemmi packs do I need", or asks to refresh or
-  re-detect the generated sections ("kit-setup refresh").
+  detected host — it installs nothing itself. Its workspace mode takes a parent
+  folder that holds several service repositories, writes the team map and the
+  workspace overview for them, and sets up the one parent project. Use right
+  after installing the lemmi-ai-kit plugin, when the user says "set up the kit",
+  "kit setup", "initialize AI config", "which lemmi packs do I need", "set up the
+  workspace" or "write the team map", or asks to refresh or re-detect the
+  generated sections ("kit-setup refresh").
 metadata:
   type: workflow
 ---
@@ -21,11 +24,14 @@ Seeds the project-owned files the kit's skills rely on. The plugin is the only
 way the kit is installed: skills load from the plugin cache and are never copied
 into the project; this skill places only the files the project owns and edits.
 
-Two modes:
+Three modes:
 
 - `/lemmi-ai-kit-core:kit-setup` — first-time seed (or complete missing files).
 - `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked
   generated blocks in existing files, leaving everything else untouched.
+- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
+  service repositories: index them, write the team map and the workspace overview,
+  and set up the one parent project ([Workspace mode](#workspace-mode)).
 
 ## Step 0 — Establish the host, then scaffold the files
 
@@ -100,6 +106,40 @@ because plugin skills are namespaced as `/plugin-name:skill-name`"*
 So recommend deleting the project copies and relying on the plugin — but say plainly that
 installing the plugin does **not** on its own retire them, and that until they are deleted
 the older copy is what the bare name runs.
+
+### Instruction files without the kit's sections
+
+Another tool may have written `AGENTS.md` or `CLAUDE.md` before the kit did. The scaffold
+keeps such a file and lists it in a block of its own, with what it lacks, never under the
+`kept N project-owned seed file(s)` line: do not suggest `--reseed` for it, which would
+overwrite the other tool's file. Show each offer below with its diff, write only on a yes
+and nothing on a no, and keep the file's own line endings.
+
+- **`AGENTS.md` holds none of the kit's sections** (no `### Project rules` heading, no
+  `<!-- lemmi-ai-kit:begin` marker of a block Step 3 fills, no `TODO(project)` stub; workspace
+  mode's `team-map` and `workspace-overview` blocks are not the kit's sections). Offer to
+  append the kit's template below the existing content, read from the installed plugin,
+  `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md`, never typed from memory,
+  without its first line, the `# AGENTS.md` heading. Show the result's size in bytes against
+  32,768: Codex reads instruction files only up to `project_doc_max_bytes`, 32 KiB by default
+  ([references/workspace-mode.md](references/workspace-mode.md) quotes the page), so past it
+  Codex loses the end of the file; say so. Say too that a later `kit-setup refresh` changes
+  only the blocks the kit marks when it fills the stubs, never the appended rules or the
+  other tool's section, and that the appended `### Project rules` text says everything above
+  its heading came from the kit, which the other tool's section did not. After a yes, Step 3
+  fills the appended stubs as in a seeded file.
+- **`CLAUDE.md` does not import `AGENTS.md`** (no `@AGENTS.md` or `@./AGENTS.md` outside code
+  and comments; a `CLAUDE.md` that is a link to `AGENTS.md` counts as reading it), so Claude
+  Code, at its default setting, reads this `CLAUDE.md` and not `AGENTS.md`, the kit's rules
+  included. Offer `@AGENTS.md` as its second line, with no marker, as the kit's own `CLAUDE.md`
+  has it; at a workspace's tracked location, workspace mode's step 4 puts it in its
+  `workspace-import` block instead. First compare the two files: a section is a heading and
+  its lines up to the next heading of the same or a higher level, blank lines aside. When both
+  hold the same section, say that the import would load it twice, once from each file, that
+  without the import Claude Code does not read `AGENTS.md` at all, and that the user may
+  instead remove the section from one of the two files; then leave the choice to the user.
+- **Not readable as UTF-8:** say so, and that whether it holds the kit's sections or the
+  import is not known. Offer nothing for that file.
 
 ## Step 1 — Detect the project (read, never guess)
 
@@ -182,7 +222,9 @@ later:
 ```
 
 In **AGENTS.md**, replace each `> TODO(project)` stub with a marked block,
-keeping all other content verbatim:
+keeping all other content verbatim. After Step 0's append
+([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
+the appended stubs are filled the same way, as in a seeded file:
 
 | Block id | Replaces | Content |
 |---|---|---|
@@ -190,6 +232,13 @@ keeping all other content verbatim:
 | `conventions` | Conventions TODO | Detected structure + conventions specific to THIS project |
 | `restart` | checklist item 4 TODO | Rebuild/restart command, or "not needed — no long-lived services" |
 | `project-rules` | nothing — it APPENDS under the existing `### Project rules` heading | Rules mined from existing docs (`CONTRIBUTING.md`, a house style, review decisions), each with its reason. That section is no longer a stub: it explains itself and states its own empty state, so leaving it untouched is a legitimate outcome. Replace the italic empty-state line only when you have a real rule to put there |
+
+In the `commands` block, give the test command a line of its own,
+`Test command: <command>`, with the command exactly as Step 1 found it. A
+`package.json` test script counts as found, written `npm test` (or the lockfile's
+manager), and so does a Makefile `test` target, written `make test`.
+`service-index` reads that line to fill a workspace's team map. Where Step 1
+found no test command, write no line.
 
 **CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
 them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer to merge
@@ -209,8 +258,38 @@ a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
 user pick keep/replace/merge per block. Never touch anything outside markers.
 
+The `team-map`, `workspace-overview` and `workspace-import` blocks belong to
+workspace mode, so refresh leaves them unchanged. Print this command instead,
+with the folder that holds the services as the workspace; it shows the proposal
+and writes nothing (`--write` writes it):
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>"
+```
+
 ## Step 6 — Report
 
 List each file as created / updated (which blocks) / skipped, each fact that
 could not be detected (left as TODO), and close with: these files are owned by
 the project — edit them directly anytime; markers only matter for `refresh`.
+
+## Workspace mode
+
+For a team whose services live in several git repositories under one parent folder
+(the workspace). Read [references/workspace-mode.md](references/workspace-mode.md)
+before its step 1: it holds the six steps, what the indexer reads, the commands to
+print and what each host loads. In short:
+
+- Ask where the team map and the specs live, the tracked location, before writing
+  anything: the workspace folder made a git repository, or a specs repository
+  directly inside it.
+- Run `service-index` without `--write` and show the team lead the proposed team
+  map and overview, every command a row would carry, the fields left to fill and
+  the sources it could not read.
+- List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
+  one yes to set the tracked location up with Steps 0 to 6 above, run inline with
+  it as the root of every step.
+- On a yes, run `service-index` again with `--write`: it puts the two blocks
+  first in the tracked location's `AGENTS.md`. Never write into a service
+  repository: print its one-line `CLAUDE.md` or its refresh command instead. The
+  one exception is a service never set up, on its own yes.

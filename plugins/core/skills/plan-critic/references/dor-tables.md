@@ -16,7 +16,7 @@ Apply when reviewing `requirements.md` or `spec.md`:
 | Can a test be written for each scenario or use case step independently? | Criteria are not independently verifiable | Major |
 | Do NFRs have quantifiable targets (no adjectives: "fast", "properly", "good")? | Vague non-functional requirements | Minor |
 | For every business object the change creates, or whose lifecycle or states it changes, are create, read, update, delete or deactivate, and list (filters, sorting, paging) each specified or declared out of scope? An operation neither specified nor excluded is a proposal for the user, never added scope. | Completeness — an operation neither specified nor excluded, most often delete, deactivate or list | Minor, report-only |
-| Do the acceptance criteria reflect the latest decisions (the spec's question log, the ticket's later comments, the cited sources' current versions), with no decision since reversed still standing? Where the ticket or a source cannot be read here, answer `not checked: {source} not available`, not "Unknown". | Currency — a requirement overtaken by a later decision | Minor, report-only |
+| Do the acceptance criteria reflect the latest decisions (the overview's Open questions, the ticket's later comments, the cited sources' current versions), with no decision since reversed still standing? Where the ticket or a source cannot be read here, answer `not checked: {source} not available`, not "Unknown". | Currency — a requirement overtaken by a later decision | Minor, report-only |
 | Outside the NFR targets (the row above covers those), does every quality have a measure and a reference point, every requirement statement and When step an actor and a trigger (a Then step names its observable and its value instead), every quantity and reference a specific value (not "some fields"; "as now" only when it names the test or document that pins the current behaviour), and every term two readers could read differently a definition? | Ambiguity — two readers would implement it differently | Minor, report-only |
 | Are scope boundaries explicit — both in-scope deliverables and out-of-scope exclusions? | Scope ambiguity | Minor |
 | Are dependencies and constraints identified? | Implicit assumptions | Minor |
@@ -33,6 +33,7 @@ Apply when reviewing `design.md`, `spec.md` (combined), or any implementation pl
 | Does the testing strategy cover scenario-level or use-case-step verification? | Untestable plan | Major |
 | Are the files to create and files to modify explicitly listed? | Implicit scope | Minor |
 | Are external AI service integration points documented with their failure modes? | Missing failure contract at AI boundary | Major |
+| For a spec's `design.md` or a Medium `spec.md` (never a bug-fix plan): is the spec's Documentation Impact table filled, or does it read `None: searched <where> for <what>.`? A bare "none" is a No. | Completeness — a doc update nobody plans, left to the review after the code or never made | Minor, report-only (trial from 2026-12-01) |
 
 ## Verification DoR Table
 
@@ -53,3 +54,13 @@ ticket-entry `checklist.md`: Dimension 6 covers it at its level.
 | Are risk bands taken from `design.md`'s existing Likelihood/Impact scores? | Two competing risk models in one spec | Major |
 | Is any Given/When/Then text copied from `requirements.md` rather than cited? | Second source of truth; drifts on first edit | Major |
 | Are upward level moves justified and excluded levels named? | Level drift toward slow, brittle high-level tests | Minor |
+
+## Overview DoR Table
+
+Apply at every gate of a Medium or Large spec, beside whichever table above applies; at a Large spec's tasks gate it is the only DoR table. The rules it checks are in `references/overview-and-changes.md` in the `spec-driven-dev` skill: "Ids and the one writer", "Approvals are events" and "Size". A spec that was under way before its project got the overview rule has no `overview.md` and is not asked ("A spec that was already under way" in the same reference).
+
+| Verification question | If "No" or "Unknown" | Severity |
+| --- | --- | --- |
+| Is every D-, Q- and CH- id cited in the spec's documents defined exactly once in `overview.md`, and every R- id exactly once in the risk table (`design.md`; `spec.md` for a Medium spec)? Check by grep, as SKILL.md's Step 2.6 checks citations: extract each cited id in its bare form, leaving out the `**Ticket:**` line (a tracker key there is not an id), then count the table rows whose first cell is that id, in `overview.md` for a D-, Q- or CH- id and in the risk table for an R- id. | Id that does not resolve — a decision, question, change or risk nobody can look up, or two things under one number | Major |
+| Is the overview current: does every spec document in the folder other than the overview have a Documents row, does every approval given have a dated event (`approved <date> by <who>`, never a status), does every decision the reviewed document proposes have a D row, and does every question it leaves open have a Q row? | Currency — the reviewer reads the overview first and takes it as current, and it is not | Minor, report-only (trial from 2026-12-01) |
+| Is the part of `overview.md` above `## Changes after approval` at most about 60 lines? Count it; report a count over 60. | Size — the index has grown into one more document to review | Minor, report-only (trial from 2026-12-01) |
