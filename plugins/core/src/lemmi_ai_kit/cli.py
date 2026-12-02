@@ -188,6 +188,26 @@ def _build_parser() -> argparse.ArgumentParser:
             "NAME may hold single spaces: quote the pair, as in 'project root=DIR'"
         ),
     )
+    lint_p.add_argument(
+        "--check-digests",
+        action="store_true",
+        help=(
+            "with 'handoffs' and a FILE, also recompute the sha256 of each document the "
+            "hand-off's '## Durable anchors' records in a 'Digest:' line (CRLF read as "
+            "LF), after the usual lint of the note: exit 1 for a document that changed or "
+            "a finding of the note's own lint, 2 for a document missing or unreadable, or "
+            "a note with no Digest line and no finding"
+        ),
+    )
+    lint_p.add_argument(
+        "--print-digest",
+        metavar="PATH",
+        help=(
+            "with 'handoffs', print the 'Digest:' line that records PATH's sha256 (CRLF "
+            "read as LF) for a hand-off's '## Durable anchors', instead of linting; PATH "
+            "is relative to the project root"
+        ),
+    )
 
     audit_p = sub.add_parser(
         "audit-skills",
@@ -680,6 +700,103 @@ def _list_handoff_commands(
     return 0
 
 
+def _digest_name_problem(relative: str) -> str | None:
+    """Why a `Digest:` line cannot carry the name `relative`, or `None` when it can.
+
+    The line is ASCII, like everything this command prints, so another character would come
+    back as `?` and the line could never match its file; and it holds the path in backticks,
+    so a backtick in the name would end the span early.
+    """
+    if not relative.isascii():
+        return "the name cannot be recorded in an ASCII line: it holds a non-ASCII character"
+    if "`" in relative:
+        return "the name cannot be recorded in a Digest line: it holds a backtick"
+    return None
+
+
+def _print_digest(root: Path, raw: str) -> int:
+    """`lint handoffs --print-digest PATH`: the `Digest:` line that records PATH, or why not.
+
+    A listing like `--list-commands`, so it prints no `LINT` line. A PATH the check would
+    refuse (absolute, climbing through `..`, holding an empty segment or a `:`) is a usage
+    error before anything is printed. A name that no line can carry, because it is not
+    ASCII or holds a backtick, is could not measure, and no line is printed for it.
+    """
+    if checks.digest_path_problem(raw) is not None:
+        raise _UsageError(
+            checks.ascii_safe(
+                "--print-digest takes a path relative to the project root that stays "
+                f"inside it: `{raw}`"
+            )
+        )
+    relative = raw.replace("\\", "/")
+    unrecordable = _digest_name_problem(relative)
+    if unrecordable is not None:
+        print(checks.ascii_safe(f"could not measure: {relative}: {unrecordable}"))
+        return 2
+    digest, why = checks.read_document_digest(root, relative)
+    if digest is None:
+        print(checks.ascii_safe(f"could not measure: {relative}: {why}"))
+        return 2
+    print(checks.ascii_safe(checks.format_digest_line(relative, digest)))
+    return 0
+
+
+_NO_DIGEST_LINE = (
+    "no 'Digest:' line under '## Durable anchors', so no document was compared"
+)
+
+
+def _digest_verdict(findings: int, unmeasured: int, recorded: int) -> tuple[str, int]:
+    """The final line and exit of a `--check-digests` run, in their order of precedence.
+
+    Could not measure outranks a finding, as in `spec-check`: both stop the receiver, and a
+    run with an unmeasured line has no answer to give. A note that records no digest is
+    could not measure too, unless it fails on a finding of its own.
+    """
+    if unmeasured:
+        return (
+            f"COULD NOT MEASURE ({findings} finding(s), {unmeasured} digest line(s) "
+            "not measured)",
+            2,
+        )
+    if findings:
+        return f"FAILED ({findings} finding(s))", 1
+    if not recorded:
+        return "COULD NOT MEASURE (0 finding(s), no digest line)", 2
+    return "PASSED (0 finding(s))", 0
+
+
+def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
+    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests."""
+    failing = _lint_handoffs(root, named, resolve_anchors)
+    path = _handoff_file(named, root)
+    where = checks.display_path(path, root)
+    results = checks.check_handoff_digests(checks.read_text(path), where, root)
+    for result in results:
+        if result.state == "changed":
+            line = f"{result.where}:{result.line}: ERROR {result.message}"
+        elif result.state == "unmeasured":
+            line = f"{result.where}:{result.line}: could not measure: {result.message}"
+        else:
+            continue
+        print(checks.ascii_safe(line))
+    if not results:
+        print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
+    changed = sum(1 for result in results if result.state == "changed")
+    unmeasured = sum(1 for result in results if result.state == "unmeasured")
+    print(
+        checks.ascii_safe(
+            f"--- digests: {len(results)} line(s): "
+            f"{len(results) - changed - unmeasured} unchanged, {changed} changed, "
+            f"{unmeasured} could not measure; a digest binds bytes, not meaning ---"
+        )
+    )
+    verdict, code = _digest_verdict(failing + changed, unmeasured, len(results))
+    print(checks.ascii_safe(f"LINT {verdict}"))
+    return code
+
+
 def _cmd_lint(args: argparse.Namespace) -> int:
     root = _project_root(args.project)
     since = _parse_since(args.since)
@@ -688,6 +805,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     named_file: str | None = args.file
     list_commands: bool = args.list_commands
     stand_ins = _parse_stand_ins(args.stand_in)
+    check_digests: bool = args.check_digests
+    print_digest: str | None = args.print_digest
 
     if inventory_only and target == "handoffs":
         raise _UsageError("--list-entries needs a data file target, not 'handoffs'")
@@ -699,6 +818,23 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         raise _UsageError("--list-commands needs the 'handoffs' target")
     if stand_ins and not list_commands:
         raise _UsageError("--stand-in needs --list-commands")
+    if print_digest is not None:
+        if target != "handoffs" or named_file is not None:
+            raise _UsageError("--print-digest needs the 'handoffs' target and no FILE")
+        if check_digests or list_commands:
+            raise _UsageError(
+                "--print-digest cannot be combined with --check-digests or "
+                "--list-commands"
+            )
+        return _print_digest(root, print_digest)
+    if check_digests:
+        if target != "handoffs" or named_file is None:
+            raise _UsageError(
+                "--check-digests needs the 'handoffs' target and a hand-off FILE"
+            )
+        if list_commands:
+            raise _UsageError("--check-digests cannot be combined with --list-commands")
+        return _check_handoff_digests(root, named_file, args.resolve_anchors)
     if list_commands:
         return _list_handoff_commands(root, named_file, stand_ins)
 
