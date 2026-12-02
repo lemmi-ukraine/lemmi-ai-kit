@@ -212,7 +212,7 @@ were another feature's in-flight work and the direct cause of a confusing 36-err
 
 - **Picking one up:** re-derive with `git status --porcelain --untracked-files=no`, plus
   `git diff HEAD --stat` (and `git diff --cached --stat` for the staged/unstaged split)
-  before acting on a single state claim.
+  before acting on a single state claim; run its digest check and record its own digest in your note (§9).
 - **Writing one:** generate the file list from `--porcelain` output, never from a truncated
   status render, and re-verify every state claim against disk at write time.
 - **Claiming nobody owns it:** grep `.ai/handoffs/` and `.specs/*/plan.md` BEFORE writing that work
@@ -279,7 +279,7 @@ of the task that day), named so the return leg is a known location instead of a 
 | Section | Contains |
 |---|---|
 | `## Scope` | The one slice this hand-off covers, and what it explicitly does not |
-| `## Durable anchors` | Branch names, commit SHAs, spec/task paths — every fact that must outlive the file |
+| `## Durable anchors` | Branch names, commit SHAs, spec/task paths — every fact that must outlive the file — and a `Digest:` line for each document the receiver must read and not change, which `lint handoffs --print-digest <path>` prints. `lint handoffs <file> --check-digests` recomputes them: exit 1 names a document that changed or a finding of the note's own lint, exit 2 one missing or unreadable, or a note with no `Digest:` line and no finding. Run it on reading a note, at each milestone and before any branch, apply or commit step; a session that picks up a note records that note's own digest in its own note at its first write |
 | `## Preconditions` | Command + expected result pairs the receiver runs before starting |
 | `## Verification` | Command + expected result pairs that prove the work is done |
 | `## Status` | `in-progress` / `blocked` / `ready-for-review`, plus what is NOT done |

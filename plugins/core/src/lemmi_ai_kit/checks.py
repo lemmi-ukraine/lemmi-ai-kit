@@ -27,6 +27,7 @@ Windows, macOS and Linux where the originals only ever ran on one:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -35,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum, auto
 from pathlib import Path
+from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, load_manifest
 
@@ -2721,6 +2723,224 @@ def lint_handoff_dir(
     for path in paths:
         findings += lint_handoff_file(path, root, resolve_anchors, resolver=resolver)
     return findings, len(paths)
+
+
+# --- hand-off document digests (`lint handoffs FILE --check-digests`) ----------------------
+#
+# A note records, under `## Durable anchors`, the sha256 of each document its receiver must
+# read and must not change, one `- Digest: `<path>` `sha256:<hex>`` bullet each, so the
+# receiver learns by one command that an input moved under it. The digest is taken over the
+# bytes with every CRLF read as LF, a lone CR and a byte-order mark kept: the rule the
+# scaffold applies to the hand-off template (`scaffold._same_once_lf`), because a checkout
+# that converts line endings has edited nothing and one text must give one digest on every
+# platform. A digest binds bytes, not meaning: an unchanged one says the document is the one
+# the note was written against, never that the note is still right about it.
+#
+# Only a run that names one note and passes the flag reads these lines, so no note turns red
+# in a run that existed before them; a directory run would report every closed note whose
+# documents have since moved on. Nothing here starts a process or writes: the note and the
+# regular files its lines name are read. A path that is absolute, climbs through `..` or
+# holds an empty segment or a `:` is never followed, and `/` and `\` both separate segments
+# on every platform, so one text names one file whichever system reads it.
+
+DIGEST_KEY = "digest:"
+DIGEST_FORM = "- Digest: `<path>` `sha256:<64 hex digits>`"
+_DIGEST_VALUE_RE = re.compile(r"sha256:([0-9A-Fa-f]{64})")
+_DRIVE_RE = re.compile(r"[A-Za-z]:")
+_PATH_SEPARATOR_RE = re.compile(r"[/\\]")
+_SHOWN_DIGEST_DIGITS = 12
+
+DigestState = Literal["unchanged", "changed", "unmeasured"]
+
+
+@dataclass(frozen=True)
+class DigestLine:
+    """One `Digest:` bullet of a note's Durable anchors, as written.
+
+    Well formed when `problem` is empty: `path` is then the path as written and `value` the
+    recorded digest, lowercased. Otherwise `problem` says what is wrong and `value` is empty.
+    """
+
+    line: int
+    path: str
+    value: str
+    problem: str
+
+
+@dataclass(frozen=True)
+class DigestResult:
+    """What the check found for one `Digest:` line. `path` is `None` when the line is not in
+    the form, so no document was named."""
+
+    where: str
+    line: int
+    path: str | None
+    state: DigestState
+    message: str
+
+
+def document_digest(data: bytes) -> str:
+    """The lowercase sha256 hex of `data` with every CRLF read as LF."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def format_digest_line(path: str, digest: str) -> str:
+    """The `Digest:` bullet that records `digest` for `path`, in the form the check reads."""
+    return f"- Digest: `{path}` `sha256:{digest.lower()}`"
+
+
+def digest_path_segments(path: str) -> tuple[str, ...]:
+    """The segments `path` names, with `/` and `\\` both a separator.
+
+    Windows reads either as a separator and POSIX only `/`, so a path split on `/` alone
+    names two files. The rule and the read both split here, so one text names one file on
+    every platform.
+    """
+    return tuple(_PATH_SEPARATOR_RE.split(path))
+
+
+def digest_path_problem(path: str) -> str | None:
+    """Why `path` cannot name a document inside the project root, or `None` when it can.
+
+    Judged on the text alone, over the segments `digest_path_segments` gives, so the answer
+    is the same on every platform: no absolute path in POSIX, drive or UNC form, and no
+    segment that is empty, is `..` or holds `:`, wherever in the path it sits. A `:` is
+    what makes a drive, and on NTFS a stream name.
+    """
+    if not path:
+        return "is empty"
+    if path.startswith(("/", "\\")) or _DRIVE_RE.match(path) is not None:
+        return "is absolute"
+    segments = digest_path_segments(path)
+    if "" in segments:
+        return "holds an empty segment"
+    if ".." in segments:
+        return "holds a '..' segment"
+    if any(":" in segment for segment in segments):
+        return "holds a ':' (a drive or a stream name)"
+    return None
+
+
+def read_document_digest(root: Path, path: str) -> tuple[str | None, str]:
+    """`(digest, "")` for the regular file `path` names under `root`, else `(None, why)`.
+
+    A path that `digest_path_problem` refuses is never joined to `root`, whoever calls, so
+    no spelling of it reaches a file outside the root. Only a regular file is opened, so a
+    folder, a pipe or a device is "not a regular file" and a read never blocks; a read that
+    fails is named by its error class.
+    """
+    problem = digest_path_problem(path)
+    if problem is not None:
+        return None, f"the path {problem}"
+    target = root.joinpath(*digest_path_segments(path))
+    try:
+        if not target.exists():
+            return None, "no such file"
+        if not target.is_file():
+            return None, "not a regular file"
+        return document_digest(target.read_bytes()), ""
+    except OSError as error:
+        return None, type(error).__name__
+
+
+def _digest_bullet(lineno: int, rest: str) -> DigestLine:
+    """Read what follows a bullet's `Digest:` key: exactly two backtick spans, the path and
+    the value.
+
+    Any other count is a line not in the form, so a line that names a second document is
+    never read as if it named one.
+    """
+    spans = [span.strip() for span in BACKTICK_RE.findall(rest)]
+    if len(spans) != 2:
+        return DigestLine(
+            lineno,
+            "",
+            "",
+            "a 'Digest:' line needs one path and one value, each in backticks, and nothing "
+            f"else in backticks: {DIGEST_FORM}",
+        )
+    path, value = spans[0], spans[1]
+    match = _DIGEST_VALUE_RE.fullmatch(value)
+    if match is None:
+        return DigestLine(
+            lineno,
+            path,
+            "",
+            "the 'Digest:' value is not 'sha256:' and 64 hexadecimal digits: "
+            f"{DIGEST_FORM}",
+        )
+    problem = digest_path_problem(path)
+    if problem is not None:
+        return DigestLine(
+            lineno,
+            path,
+            "",
+            f"the 'Digest:' path `{path}` {problem}; it must be relative to the project "
+            "root and stay inside it",
+        )
+    return DigestLine(lineno, path, match.group(1).lower(), "")
+
+
+def read_digest_lines(text: str) -> tuple[DigestLine, ...]:
+    """Every `Digest:` bullet of one note's `## Durable anchors`, in file order.
+
+    A line in a code fence or an HTML comment is an example, never a recorded digest. The
+    key is read in any letter case, and a bullet may wrap as a command bullet does.
+    """
+    sections, _ = _handoff_sections(text)
+    fenced = _fence_mask(_blank_comments(text).splitlines())
+    body = [
+        (lineno, line)
+        for lineno, line in sections.get("Durable anchors", [])
+        if not fenced[lineno - 1]
+    ]
+    found: list[DigestLine] = []
+    for lineno, bullet in _join_wrapped_bullets(body):
+        rest = bullet.lstrip()[2:].lstrip()
+        if rest[: len(DIGEST_KEY)].lower() == DIGEST_KEY:
+            found.append(_digest_bullet(lineno, rest[len(DIGEST_KEY) :]))
+    return tuple(found)
+
+
+def check_handoff_digests(
+    text: str, where: str, root: Path
+) -> tuple[DigestResult, ...]:
+    """Recompute each `Digest:` line of one note against the files under `root`.
+
+    One result per line, in file order. An empty tuple means the note records no digest, so
+    no document was compared: the caller must not read it as a pass.
+    """
+    results: list[DigestResult] = []
+    for entry in read_digest_lines(text):
+        if entry.problem:
+            results.append(
+                DigestResult(where, entry.line, None, "unmeasured", entry.problem)
+            )
+            continue
+        now, why = read_document_digest(root, entry.path)
+        if now is None:
+            results.append(
+                DigestResult(
+                    where, entry.line, entry.path, "unmeasured", f"{entry.path}: {why}"
+                )
+            )
+        elif now == entry.value:
+            results.append(
+                DigestResult(where, entry.line, entry.path, "unchanged", entry.path)
+            )
+        else:
+            results.append(
+                DigestResult(
+                    where,
+                    entry.line,
+                    entry.path,
+                    "changed",
+                    "document changed since this note recorded its digest: "
+                    f"{entry.path} (recorded {entry.value[:_SHOWN_DIGEST_DIGITS]}, "
+                    f"now {now[:_SHOWN_DIGEST_DIGITS]})",
+                )
+            )
+    return tuple(results)
 
 
 # --- hand-off command listing (`lint handoffs --list-commands`) ---------------------------
