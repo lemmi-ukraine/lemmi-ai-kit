@@ -315,7 +315,8 @@ not-reviewed sections is a finished review, not a failed one.
    operator asked for the handoff in their very next message. Counting the directory is a measurement
    that feels like evidence while being irrelevant to whether THIS work has a consumer. If written,
    lint that one hand-off, with its file straight after the target, and read the anchor notes that
-   only `--resolve-anchors` prints (`<file>` is the hand-off you wrote, relative to the project
+   only `--resolve-anchors` prints. A NOT CHECKED line with exit 2 means git could not answer, not that
+   the anchors are sound (`<file>` is the hand-off you wrote, relative to the project
    root; set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says):
    `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <file> --resolve-anchors --project "${KIT_PROJECT_ROOT}"`
    Leave `<file>` out and the target lints every hand-off in the directory, so attribute those

@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import re
 import tomllib
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast
@@ -147,7 +148,13 @@ def _build_parser() -> argparse.ArgumentParser:
     lint_p.add_argument(
         "--resolve-anchors",
         action="store_true",
-        help="also check that hand-off 'Durable anchors' resolve in git (shells out per anchor; reported as notes)",
+        help=(
+            "also check that hand-off 'Durable anchors' resolve in git, and that a commit "
+            "is held by a branch, remote-tracking branch, tag or HEAD and not only by a "
+            "backup ref or by no ref (shells out per anchor; reported as notes). Prints the "
+            "refs it judged against; when git cannot answer it prints NOT CHECKED and exits "
+            "2, or 1 when a finding already fails the run"
+        ),
     )
     lint_p.add_argument(
         "--list-commands",
@@ -448,17 +455,55 @@ def _handoff_file(named: str, root: Path) -> Path:
     return path
 
 
-def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> int:
+@dataclass(frozen=True)
+class _LintRun:
+    """What one lint target hands the command: how many findings fail it, and whether a
+    check it was asked to make could not run. The two are never summed into one number, so a
+    run that checked nothing cannot be read as a count of findings."""
+
+    failing: int
+    not_checked: bool = False
+
+
+def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _LintRun:
     """One hand-off when `named`, else the whole directory; both go through one checker."""
+    # One resolver for the whole run: what a run asks git once it asks once, and the run
+    # reads from it afterwards whether git could answer at all.
+    resolver = checks.AnchorResolver(root) if resolve_anchors else None
     if named is None:
         findings, scanned = checks.lint_handoff_dir(
-            root, resolve_anchors=resolve_anchors
+            root, resolve_anchors=resolve_anchors, resolver=resolver
         )
     else:
         path = _handoff_file(named, root)
-        findings = checks.lint_handoff_file(path, root, resolve_anchors)
+        findings = checks.lint_handoff_file(
+            path, root, resolve_anchors, resolver=resolver
+        )
         scanned = 1
-    return _report_lint("handoffs", findings, note=f"{scanned} file(s)")
+    failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
+    return _LintRun(failing, resolver is not None and _report_anchor_run(resolver))
+
+
+def _report_anchor_run(resolver: checks.AnchorResolver) -> bool:
+    """Print the one line a `--resolve-anchors` run owes: the refs it judged the anchors
+    against, or that it could not judge them. Returns whether it could not.
+
+    Cannot-measure is never a pass, so a run in which git did not answer says NOT CHECKED
+    with the reason, whatever the hand-offs hold: an anchor skipped for want of git must not
+    read as one that resolved. The reason is fixed text (see `AnchorResolver`), so no path
+    of this machine is printed.
+    """
+    refs = resolver.census()
+    reason = resolver.not_checked
+    if reason is None and refs is not None:
+        print(checks.ascii_safe(refs.describe()))
+        return False
+    print(
+        checks.ascii_safe(
+            f"NOT CHECKED: anchor resolution did not run -- {reason or 'git gave no answer'}"
+        )
+    )
+    return True
 
 
 def _list_handoff_commands(
@@ -515,11 +560,14 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
     total = 0
+    not_checked = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
                 continue
-            total += _lint_handoffs(root, named_file, args.resolve_anchors)
+            run = _lint_handoffs(root, named_file, args.resolve_anchors)
+            total += run.failing
+            not_checked = not_checked or run.not_checked
             continue
 
         path = checks.target_path(name, root)
@@ -544,6 +592,15 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     if inventory_only:
         return 0
+    # Failing 1, then not checked 2, then clean 0: a finding that fails the run is a fact, a
+    # check that could not run is an unknown, and neither is allowed to read as the other.
+    if total == 0 and not_checked:
+        print(
+            checks.ascii_safe(
+                "LINT NOT CHECKED (0 finding(s)): anchor resolution did not run"
+            )
+        )
+        return 2
     print(
         checks.ascii_safe(
             f"LINT {'PASSED' if total == 0 else 'FAILED'} ({total} finding(s))"

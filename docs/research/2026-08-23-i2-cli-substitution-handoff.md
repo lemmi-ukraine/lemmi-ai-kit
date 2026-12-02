@@ -175,7 +175,9 @@ Merge damage predates no policy — a grandfathered entry corrupts as easily as 
    hand-offs and retrospectives — an absolute path there is portable to one machine, and
    would seed exactly the contamination `tests/test_assets.py` exists to reject.
 5. **Anchor resolution is opt-in** (`--resolve-anchors`) and note-only. It shells out to git
-   per anchor; the default path is hermetic and identical on every platform.
+   per anchor; the default path is hermetic and identical on every platform. (Corrected
+   2026-12-02: its findings are still notes, but a run in which git cannot answer now says NOT
+   CHECKED and exits 2.)
 
 **Two behavioural calls that differ from upstream and are debatable — flagging, not hiding.**
 

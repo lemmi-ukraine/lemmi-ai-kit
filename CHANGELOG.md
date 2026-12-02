@@ -34,6 +34,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-02
 
+### INFRA-MODIFIED: The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
+- **What:**
+  - Under the opt-in `lint handoffs --resolve-anchors`, each anchor that git resolves to a commit is now classed by
+    what holds it: a branch, remote-tracking branch, tag or any other ref, with no finding; only a backup ref under
+    `refs/backups/` or `refs/scrub-backup/`, a note; or no ref at all, a note.
+  - Each run prints one line naming the ref namespaces it saw, because backup refs are local and a fresh clone reads
+    the same ids as unknown.
+  - A run in which git cannot answer now prints `NOT CHECKED` with its reason and exits 2, or 1 when a blocking finding
+    is also present, and its last line reads `LINT NOT CHECKED`. Before, it read as clean.
+  - Without the flag nothing changes. Git 2.7 or newer is needed.
+- **Why:**
+  - History rebuilds that keep consumer details out of this public repository leave cited commits held only by a
+    backup ref. On 2026-12-02 that was 56 of 133 commit ids cited in `.ai/handoffs`, 18 of 65 in `tasks` and 147 of
+    653 in `.specs`. A note lets a rebuild re-point its citations before the backup is pruned.
+  - A run that could not ask git looked identical to a clean one.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_anchor_classes.py` (new), `tests/test_checks.py`, `plugins/orchestration/skills/agent-delegate/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `docs/research/2026-08-23-i2-cli-substitution-handoff.md` (corrected in place), Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** every run of `lint handoffs --resolve-anchors`, among them agent-delegate's verify step and branch-diff-review's hand-off check.
+
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous
 - **What:** One bullet in the "This repository is public" project rules of this repository's AGENTS.md, below the generated part and so not in the consumer template: no one who gave feedback, a review or source material is named or described in a tracked file, a commit message or a pull request, by name, role, company or relationship; the added lines are scanned for role and relationship words, not only for names. Three ledger lines that credited a source by role read "the initiative's analysis" throughout the rebuilt history (two in `.ai/ai-changelog.md`, one in `CHANGELOG.md`).
 - **Why:** The operator ruled on 2026-12-02 that everyone who gives feedback stays anonymous: they work at other companies, and the exchange is private, not public. The repository is public, and the leak scan matches names, not roles. The two unpushed branches that carried the old wording in two shared commits were rebuilt before the first push, so no commit carries it.

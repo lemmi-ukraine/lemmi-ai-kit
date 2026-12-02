@@ -33,6 +33,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from enum import Enum, auto
 from pathlib import Path
 
 from lemmi_ai_kit.manifest import ManifestError, load_manifest
@@ -1048,47 +1049,271 @@ def _anchor_probe_token(token: str) -> str:
     return PATH_LINE_SUFFIX_RE.sub("", token)
 
 
-def _git_anchor_resolves(token: str, root: Path) -> bool | None:
-    """Does `token` name something git can find? `None` when undecidable.
+# Resolving an anchor is one question and WHERE git holds what it names is another. A commit
+# that only a backup ref holds resolves today and is pruned with the backup, so under
+# `--resolve-anchors` every anchor that git reads as a commit is also sorted by who holds it.
 
-    `None` covers "git is unavailable, or this is not a checkout" -- the lint has to stay
-    runnable outside a clone. A token is accepted if it resolves as a commit (SHA, branch,
-    tag), if git has it as ANY object (a tree or blob id, an annotated tag, `<rev>:<path>`),
-    if HEAD holds it as a path -- a committed file deleted from the work tree is still a
-    good anchor -- or if it exists on disk; hand-offs anchor on all of those. Both
-    `cat-file` probes put the token after `--`, so a token that starts with a dash is an
-    object name and never an option, and `MSYS_NO_PATHCONV` stops a Git-for-Windows shell
-    rewriting slashes. This is at most four git calls per anchor, and only under
-    `--resolve-anchors`.
+# The refs a backup leaves behind. They live in the clone that made them and go when the
+# backup is pruned, and a fresh clone has none of them: it reads the same ids as unknown.
+BACKUP_REF_PREFIXES: tuple[str, ...] = ("refs/backups/", "refs/scrub-backup/")
+_HEADS_PREFIX = "refs/heads/"
+_REMOTES_PREFIX = "refs/remotes/"
+_TAGS_PREFIX = "refs/tags/"
+# A commit that older backups contain is held by every later backup as well, so the refs a
+# note could name grow with each one: name this many and count the rest.
+_MAX_BACKUP_REFS_NAMED = 3
+_GIT_TIMEOUT_SECONDS = 10
+# A full object id: 40 hex digits, or 64 in a repository that hashes with SHA-256.
+_OBJECT_ID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+class AnchorState(Enum):
+    """What git says about one anchor.
+
+    `UNRESOLVED`: git cannot find it, so it is a dead pointer or an id that only looks like one.
+    `FOUND`: an object that is not a commit, a path HEAD holds, or a path on disk.
+    `HELD`: a commit that HEAD, a branch, a remote-tracking branch or a tag holds.
+    `BACKUP_ONLY`: a commit that only refs under a backup namespace hold.
+    `UNREFERENCED`: a commit that no ref holds.
+    `NOT_CHECKED`: git could not answer; `AnchorResolver.not_checked` says why.
     """
-    if not token:
-        return None
-    env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
 
-    def ok(args: list[str]) -> bool | None:
+    UNRESOLVED = auto()
+    FOUND = auto()
+    HELD = auto()
+    BACKUP_ONLY = auto()
+    UNREFERENCED = auto()
+    NOT_CHECKED = auto()
+
+
+@dataclass(frozen=True)
+class AnchorVerdict:
+    """One anchor's state and, for `BACKUP_ONLY`, the backup refs that hold the commit."""
+
+    state: AnchorState
+    backup_refs: tuple[str, ...] = ()
+
+
+_FOUND = AnchorVerdict(AnchorState.FOUND)
+_UNRESOLVED = AnchorVerdict(AnchorState.UNRESOLVED)
+_HELD = AnchorVerdict(AnchorState.HELD)
+_UNREFERENCED = AnchorVerdict(AnchorState.UNREFERENCED)
+_NOT_CHECKED = AnchorVerdict(AnchorState.NOT_CHECKED)
+
+
+@dataclass(frozen=True)
+class RefCensus:
+    """How many refs each namespace held when the run asked git, as `describe` prints them."""
+
+    heads: int
+    remotes: int
+    tags: int
+    backups: int
+    other: int
+
+    @classmethod
+    def of(cls, refs: Sequence[str]) -> RefCensus:
+        """Count full ref names by the namespace each sits under. A ref sits under one."""
+        heads = sum(ref.startswith(_HEADS_PREFIX) for ref in refs)
+        remotes = sum(ref.startswith(_REMOTES_PREFIX) for ref in refs)
+        tags = sum(ref.startswith(_TAGS_PREFIX) for ref in refs)
+        backups = sum(ref.startswith(BACKUP_REF_PREFIXES) for ref in refs)
+        other = len(refs) - heads - remotes - tags - backups
+        return cls(heads, remotes, tags, backups, other)
+
+    def describe(self) -> str:
+        """The one line a run prints, so a reader can tell what the classes were judged against."""
+        return (
+            f"anchor refs seen: heads {self.heads}, remotes {self.remotes}, "
+            f"tags {self.tags}, backups {self.backups}, other {self.other} "
+            f"(backups: {', '.join(BACKUP_REF_PREFIXES)})"
+        )
+
+
+class _GitUnavailable(Exception):
+    """Git could not answer: it did not start, it timed out, or it refused where it had to say yes."""
+
+
+@dataclass(frozen=True)
+class _GitAnswer:
+    code: int
+    out: str
+
+
+class AnchorResolver:
+    """Asks git where each anchor of ONE `--resolve-anchors` run is held.
+
+    One resolver per run, so what a run asks once it asks once: whether git can answer here at
+    all, and the ref listing `census` reads. When git cannot -- it is missing or does not
+    answer in time, or the project is not a checkout -- `not_checked` says why and every anchor
+    reads `NOT_CHECKED`: the lint stays runnable outside a clone, and says so instead of
+    reading clean. The caller that made the resolver reads `not_checked` after the run.
+
+    A token is found if it resolves as a commit (SHA, branch, tag), if git has it as ANY object
+    (a tree or blob id, an annotated tag, `<rev>:<path>`), if HEAD holds it as a path -- a
+    committed file deleted from the work tree is still a good anchor -- or if it exists on
+    disk; hand-offs anchor on all of those. A commit is then sorted by who holds it: HEAD or a
+    ref that is not a backup ref (`HELD`), only backup refs (`BACKUP_ONLY`), or no ref at all
+    (`UNREFERENCED`). Every `cat-file` probe puts the token after `--`, so a token that starts
+    with a dash is an object name and never an option, and `MSYS_NO_PATHCONV` stops a
+    Git-for-Windows shell rewriting slashes. That is three git calls for an anchor at most
+    (four when HEAD names no commit yet): a commit costs one to read it, one to list the refs
+    that contain it and, only when no ref but a backup holds it, one to ask HEAD. A run adds
+    the one `rev-parse --git-dir`, and none of it happens without `--resolve-anchors`.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.not_checked: str | None = None
+        self._checkout = False
+        self._census: RefCensus | None = None
+
+    def classify(self, token: str) -> AnchorVerdict:
+        """Where git holds `token`. A token with nothing to probe is the caller's to skip."""
+        if self.not_checked is not None:
+            return _NOT_CHECKED
         try:
-            completed = subprocess.run(
-                args, cwd=root, capture_output=True, env=env, timeout=10, check=False
-            )
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return completed.returncode == 0
+            return self._classify(token)
+        except _GitUnavailable as exc:
+            self.not_checked = str(exc)
+            return _NOT_CHECKED
 
-    if ok(["git", "rev-parse", "--git-dir"]) is not True:
-        return None
-    if ok(["git", "rev-parse", "--verify", "--quiet", f"{token}^{{commit}}"]):
-        return True
-    # The commit test cannot see a tree id, a blob id or `<rev>:<path>`: none of them
-    # peels to a commit. `cat-file -e` asks the only question that matters -- is it there.
-    if ok(["git", "cat-file", "-e", "--", token]):
-        return True
-    # HEAD is tested for real. `ls-tree` exits 0 for any path, present or not, so the old
-    # probe decided nothing and only the disk did -- which is how a committed file that
-    # was deleted from the work tree drew a "does not resolve" note.
-    if ok(["git", "cat-file", "-e", "--", f"HEAD:{token}"]):
-        return True
-    # A path that exists but is untracked still anchors a hand-off usefully.
-    return (root / token).exists()
+    def census(self) -> RefCensus | None:
+        """The refs the repository holds, counted by namespace; listed once per run.
+
+        `None` when git cannot answer, and then `not_checked` says why. Asking here is what
+        makes a run with no anchor at all say NOT CHECKED in a folder that is not a checkout.
+        """
+        if self._census is None and self.not_checked is None:
+            try:
+                self._require_checkout()
+                refs = self._lines("for-each-ref", "--format=%(refname)")
+            except _GitUnavailable as exc:
+                self.not_checked = str(exc)
+            else:
+                self._census = RefCensus.of(refs)
+        return self._census
+
+    def _classify(self, token: str) -> AnchorVerdict:
+        self._require_checkout()
+        commit = self._commit_of(token)
+        if commit is not None:
+            return self._holding(commit)
+        # The commit test cannot see a tree id, a blob id or `<rev>:<path>`: none of them
+        # peels to a commit. `cat-file -e` asks the only question that matters -- is it there.
+        if self._ask("cat-file", "-e", "--", token).code == 0:
+            return _FOUND
+        # HEAD is tested for real. `ls-tree` exits 0 for any path, present or not, so the old
+        # probe decided nothing and only the disk did -- which is how a committed file that
+        # was deleted from the work tree drew a "does not resolve" note.
+        if self._ask("cat-file", "-e", "--", f"HEAD:{token}").code == 0:
+            return _FOUND
+        # A path that exists but is untracked still anchors a hand-off usefully.
+        return _FOUND if (self.root / token).exists() else _UNRESOLVED
+
+    def _commit_of(self, token: str) -> str | None:
+        """The commit `token` names as a full object id, or `None` when it names no commit."""
+        answer = self._ask("rev-parse", "--verify", "--quiet", f"{token}^{{commit}}")
+        if answer.code != 0:
+            return None
+        commit = answer.out.strip()
+        if _OBJECT_ID_RE.fullmatch(commit) is None:
+            raise _GitUnavailable("git rev-parse printed no commit id")
+        return commit
+
+    def _holding(self, commit: str) -> AnchorVerdict:
+        """Who holds `commit`. HEAD is no ref, so it is asked after them, and only when no ref
+        but a backup holds the commit: a detached HEAD is the one holder no ref listing shows."""
+        refs = self._lines(
+            "for-each-ref", f"--contains={commit}", "--format=%(refname)"
+        )
+        backups = tuple(ref for ref in refs if ref.startswith(BACKUP_REF_PREFIXES))
+        if len(backups) < len(refs) or self._head_holds(commit):
+            return _HELD
+        if backups:
+            return AnchorVerdict(AnchorState.BACKUP_ONLY, backups)
+        return _UNREFERENCED
+
+    def _head_holds(self, commit: str) -> bool:
+        code = self._ask("merge-base", "--is-ancestor", commit, "HEAD").code
+        if code in (0, 1):
+            return code == 0
+        # Any other exit is an error. A HEAD that names no commit yet holds nothing; git
+        # failing in any other way is not an answer, and a failure never reads as "no".
+        if self._ask("rev-parse", "--verify", "--quiet", "HEAD").code != 0:
+            return False
+        raise _GitUnavailable(f"git merge-base exited {code}")
+
+    def _require_checkout(self) -> None:
+        if self._checkout:
+            return
+        code = self._ask("rev-parse", "--git-dir").code
+        if code != 0:
+            raise _GitUnavailable(
+                f"this is not a git checkout (git rev-parse --git-dir exited {code})"
+            )
+        self._checkout = True
+
+    def _lines(self, *args: str) -> list[str]:
+        answer = self._ask(*args)
+        if answer.code != 0:
+            raise _GitUnavailable(f"git {args[0]} exited {answer.code}")
+        return [line for line in answer.out.splitlines() if line]
+
+    def _ask(self, *args: str) -> _GitAnswer:
+        """One git call in the project. What it says about a failure is fixed text: git's own
+        message can carry an absolute path, and this output is pasted into hand-offs."""
+        try:
+            done = subprocess.run(
+                ["git", *args],
+                cwd=self.root,
+                capture_output=True,
+                env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+                timeout=_GIT_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise _GitUnavailable(
+                f"git did not answer within {_GIT_TIMEOUT_SECONDS} seconds"
+            ) from None
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise _GitUnavailable(
+                f"git could not be started ({type(exc).__name__})"
+            ) from None
+        return _GitAnswer(
+            done.returncode, (done.stdout or b"").decode("utf-8", "replace")
+        )
+
+
+def _anchor_note(token: str, verdict: AnchorVerdict) -> str | None:
+    """The note an anchor earns, or `None` when git holds it where a pointer is safe."""
+    match verdict.state:
+        case AnchorState.UNRESOLVED:
+            return (
+                f"anchor {token!r} does not resolve in git -- a dead pointer, or "
+                "an identifier that only looks like a SHA; confirm it"
+            )
+        case AnchorState.BACKUP_ONLY:
+            refs = verdict.backup_refs
+            named = ", ".join(refs[:_MAX_BACKUP_REFS_NAMED])
+            if len(refs) > _MAX_BACKUP_REFS_NAMED:
+                named += f" and {len(refs) - _MAX_BACKUP_REFS_NAMED} more"
+            held_by, pruned = (
+                ("a backup ref", "the backup is")
+                if len(refs) == 1
+                else ("backup refs", "the backups are")
+            )
+            return (
+                f"anchor {token!r} is held only by {held_by} ({named}) -- "
+                f"re-point it before {pruned} pruned"
+            )
+        case AnchorState.UNREFERENCED:
+            return (
+                f"anchor {token!r} is held by no ref -- the evidence survives only "
+                "until git prunes it"
+            )
+        case AnchorState.FOUND | AnchorState.HELD | AnchorState.NOT_CHECKED:
+            return None
 
 
 def _join_wrapped_bullets(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -1759,6 +1984,7 @@ def lint_handoff(
     root: Path | None = None,
     *,
     ledgers: LessonsLedgers | None = None,
+    resolver: AnchorResolver | None = None,
 ) -> list[LintFinding]:
     """Lint ONE hand-off file. Pass `root` to resolve its anchors against git.
 
@@ -1774,6 +2000,10 @@ def lint_handoff(
 
     A line that states a count and holds no backtick span draws a note, whatever the version
     and with no `root` needed (see "a count with no derivation" above).
+
+    A run over several hand-offs passes one `resolver`, so git is asked once what the run asks
+    once, and reads `resolver.not_checked` afterwards: a call that makes its own resolver has
+    no way to tell its caller that git could not answer, and returns no note for it.
     """
     findings: list[LintFinding] = []
     sections, duplicates = _handoff_sections(text)
@@ -1858,21 +2088,18 @@ def lint_handoff(
         # this is a NOTE, deliberately -- any 7-40 char hex string is shape-identical to a
         # short SHA, so an identifier that merely looks like one would hard-fail forever,
         # and a validator whose own corpus fails trains authors to ignore it. Off by
-        # default too: it shells out per anchor, so the caller opts in.
-        for lineno, token in anchors if root is not None else []:
-            if (
-                _git_anchor_resolves(_anchor_probe_token(token), root or Path.cwd())
-                is False
-            ):
-                findings.append(
-                    LintFinding(
-                        where,
-                        lineno,
-                        f"anchor {token!r} does not resolve in git -- a dead pointer, or "
-                        "an identifier that only looks like a SHA; confirm it",
-                        note=True,
-                    )
-                )
+        # default too: it shells out per anchor, so the caller opts in. Where git holds a
+        # commit is judged the same way and for the same reason: a commit that only a backup
+        # ref holds still resolves, so it is a note and never an error.
+        if root is not None:
+            asking = resolver if resolver is not None else AnchorResolver(root)
+            for lineno, token in anchors:
+                probe = _anchor_probe_token(token)
+                if not probe:
+                    continue
+                message = _anchor_note(token, asking.classify(probe))
+                if message is not None:
+                    findings.append(LintFinding(where, lineno, message, note=True))
 
     if "Status" in sections:
         body = " ".join(line for _, line in sections["Status"])
@@ -2050,7 +2277,11 @@ def _handoff_name_findings(text: str, name: str, where: str) -> list[LintFinding
 
 
 def lint_handoff_file(
-    path: Path, root: Path, resolve_anchors: bool = False
+    path: Path,
+    root: Path,
+    resolve_anchors: bool = False,
+    *,
+    resolver: AnchorResolver | None = None,
 ) -> list[LintFinding]:
     """Lint ONE hand-off file, labelled by its path relative to `root`.
 
@@ -2061,6 +2292,9 @@ def lint_handoff_file(
     learnings buffer and the changelog under `root` here too, so both runs judge a lesson
     title by the same two files. A note whose version asks for a `Task:` line is judged by
     its file name here as well, since only a file has one.
+
+    `resolver` is the run's `AnchorResolver`, read only under `resolve_anchors`; see
+    `lint_handoff` for why a caller that wants to know whether git answered passes one.
     """
     text = read_text(path)
     where = display_path(path, root)
@@ -2069,12 +2303,16 @@ def lint_handoff_file(
         where,
         root if resolve_anchors else None,
         ledgers=read_lessons_ledgers(root),
+        resolver=resolver,
     )
     return findings + _handoff_name_findings(text, path.name, where)
 
 
 def lint_handoff_dir(
-    root: Path, resolve_anchors: bool = False
+    root: Path,
+    resolve_anchors: bool = False,
+    *,
+    resolver: AnchorResolver | None = None,
 ) -> tuple[list[LintFinding], int]:
     """Lint every hand-off in `.ai/handoffs/`. Returns `(findings, files scanned)`.
 
@@ -2085,12 +2323,15 @@ def lint_handoff_dir(
     a directory note is not a hand-off.
 
     A version label on line 1 chooses which sections a note needs; it never makes this walk
-    skip one.
+    skip one. The files of one directory run share one `AnchorResolver`, the caller's when
+    it passes one.
     """
     findings: list[LintFinding] = []
     paths = handoff_files(root)
+    if resolve_anchors and resolver is None:
+        resolver = AnchorResolver(root)
     for path in paths:
-        findings += lint_handoff_file(path, root, resolve_anchors)
+        findings += lint_handoff_file(path, root, resolve_anchors, resolver=resolver)
     return findings, len(paths)
 
 

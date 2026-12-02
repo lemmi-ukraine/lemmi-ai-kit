@@ -5,8 +5,8 @@ them, so this file pins three things deliberately, not incidentally:
 
 **The flag and exit-code surface.** Removing or renaming any of it later is a breaking
 change with no telemetry to size the impact, so the tests name the contract explicitly:
-`lint` exits 0 clean / 1 on findings / 2 on misuse, `audit-skills` exits 0 unless
-`--fail-on` says otherwise.
+`lint` exits 0 clean / 1 on findings / 2 on misuse or, under `--resolve-anchors`, when git
+cannot answer; `audit-skills` exits 0 unless `--fail-on` says otherwise.
 
 **Cross-platform behaviour.** The originals only ever ran on one platform. A BOM, CRLF
 line endings, a case-insensitive filesystem and a legacy code-page console are all
@@ -1462,8 +1462,8 @@ def _handoff_project(tmp_path: Path) -> Path:
     """A git-backed project holding a README, a conforming hand-off and a broken one.
 
     Git-backed so `--resolve-anchors` has a repository to ask: outside one, anchors are
-    undecidable and the lint reports no note at all, which would leave the notes half of
-    these comparisons empty.
+    undecidable and the lint reports no note (the CLI says NOT CHECKED and exits 2), which
+    would leave the notes half of these comparisons empty.
     """
     root = _project(_git_repo(tmp_path / "project"))
     handoffs = root / ".ai" / "handoffs"

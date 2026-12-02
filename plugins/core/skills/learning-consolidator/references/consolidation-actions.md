@@ -555,7 +555,7 @@ bulk removal, and re-run the structural lint.
 
 ## The handoff lint's dead-anchor check is an ON-DISK existence test, so it certifies UNTRACKED paths as durable
 
-`_git_anchor_resolves` returns `True` for any path-shaped token that merely **exists on disk** (by
+`AnchorResolver.classify` (which replaced `_git_anchor_resolves`) accepts any path-shaped token that merely **exists on disk** (by
 design — an untracked path still anchors a hand-off usefully). It therefore cannot distinguish a
 durable, committed anchor from a gitignored scratch file — which is the one distinction a durability
 claim needs.
