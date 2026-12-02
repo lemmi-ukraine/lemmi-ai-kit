@@ -119,6 +119,41 @@ directory cannot seed project files into the plugin cache. Resolve the installed
 plugin root through the host's skill location; in a source checkout, the project
 environment also exposes the package to `uv run python -m lemmi_ai_kit`.
 
+## Running a skill's eval prompts
+
+Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
+`expected_output`, and nothing in CI runs them. Claude Code's plugin eval runner, `claude plugin
+eval` (2.1.327 or newer), runs prompts with and without a plugin loaded and grades both, but it
+reads one folder per case, not that file. `tests/eval_suite.py` builds those folders from it. It is
+maintainer tooling, outside every payload, and it writes nothing when the eval file is malformed.
+
+Measure an export, never this checkout: make a `git archive` export of the commit, write the suite
+below its plugin, and give the runner that plugin folder. The suite holds files git does not track,
+so in your checkout `publish-check` would refuse them, and an install would ship them.
+
+```sh
+python -I -B tests/eval_suite.py <export>/plugins/core/skills/flow-mapping <export>/plugins/core/evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
+```
+
+- **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
+  runs by default (three with the plugin, three without) plus three judge calls per `llm` grader in
+  each run; run one case with `--runs 1 --ablation none` first and scale its cost. `--max-cost-usd`
+  stops the suite with exit 2.
+- **Results.** `--output-dir` gets `aggregate-result.json` and `--report` the HTML report; without
+  them the runner writes below the plugin, inside the payload. `--no-publish` keeps the report on
+  your machine.
+- **Reading a run.** The suite exits 1 when any case scores below 1.0, and a usage limit ends a run
+  with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
+  failed run's sandbox is kept in your temporary folder, and the log prints the command that
+  removes it.
+- **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
+  case, so name each case whole.
+- **Before any score.** Add a case the skill must fail, and check that it fails first.
+
+[flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
+its cost, and the cases that need a project to measure more.
+
 ## Versioning and releasing
 
 There is no publish pipeline. The marketplaces serve this repository directly, so
