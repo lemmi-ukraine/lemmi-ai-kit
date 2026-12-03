@@ -100,6 +100,12 @@ removals, so confirm it holds the plan approved at the Phase 3 gate and report a
 
 For every promoted passage, extract each cited symbol, file path, config key, count, and quoted
 message, and grep it. Do not trust the source entry: it may have been written on another branch.
+Where a promoted line is a whole bullet, read its change as the words it adds and removes, because a
+line diff prints each changed bullet whole, twice:
+`git diff -U0 --word-diff=porcelain HEAD -- <file> | sed -n '/^@@/,$p' | grep -E '^[+-]'`, one file
+per call (the `sed` drops the file header by position, since a removed word run can itself begin
+with `--`). Fall back to the line diff for a claim whose surrounding sentence matters; C3 counts
+characters from the line diff.
 
 Watch for these specifically:
 - **Quantity claims** — "(and siblings)", "5 places", "every runner". Count them.

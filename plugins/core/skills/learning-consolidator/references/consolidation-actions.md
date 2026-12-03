@@ -769,7 +769,8 @@ removes on a later day first writes a fresh gate record, after the operator appr
 When editing agents write the promotions in batches, a batch is accepted only after fresh readers,
 none of them its editor, have read each promoted paragraph beside its source entry: the critic's
 C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2), one reader
-per four paragraphs and a planted false claim in each brief. The acceptance line names each
+per four paragraphs and a planted false claim in each brief; a long-line file's change reaches the
+reader as its changed words, in the form the critic's C2 prints. The acceptance line names each
 reader's report and its finding count, and a batch with findings goes back to its editor before the
 next batch builds on it. The coordinator's own edits to landed text are paragraphs like any other
 and go to a reader too.
