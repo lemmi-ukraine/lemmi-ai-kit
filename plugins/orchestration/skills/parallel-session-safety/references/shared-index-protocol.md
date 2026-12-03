@@ -178,6 +178,13 @@ skipped every old line instead of re-reading 340, but finding that snapshot took
 writer's scratch area, and a later search of the tree for one timed out twice; your own copy gives
 the same diff with no search (observed, 2026-11-02 and 11-03).
 
+A hash list relayed as another session's signal may have been compiled from the live tree after the
+hand-over, so equal hashes against it show only that nothing changed since the list was made, not
+since the owner's work: a list is as reliable as the command its author ran (§7). Compare with the
+owner's own note and the copy it saved; where neither exists, the honest result is "unchanged since
+the list", stated as such. Write beside the result which source the comparison used: the owner's
+note, its saved copy, or the list alone.
+
 ### 12h. A merge into a tree others are writing: dry-run it first
 
 `git merge-tree --write-tree HEAD <target>` (git 2.38+) merges in the object database and touches
