@@ -15,10 +15,12 @@ stage returned.
   id works only in the session that ran the workflow, so a stage handed to another session by id has
   nothing to resume (observed once). Write the stage as a script that takes what it needs (the
   commit, the paths, the report folder) as arguments.
-- **A sub-agent stays in its turn while its background run finishes.** A sub-agent that ended its
-  turn to wait for a background run was not woken when the run finished (observed once). It waits
-  inside its turn, with a command that exits when the run does or at a time limit (its brief's, else
-  its own), and returns either way, saying which.
+- **A sub-agent stays in its turn while its background run, or a worker it resumed, finishes.** A
+  sub-agent that ended its turn to wait for a background run was not woken when the run finished
+  (observed once), and one that ended it to wait for a worker it had resumed with a message handed
+  back an in-progress result early, three times. It waits inside its turn, with a command that exits
+  when the run or the worker does or at a time limit (its brief's, else its own), and returns either
+  way, saying which.
 - **Inside a sub-agent, an `Agent` call can return only when its helper hands back.** Only calls
   issued together in one message overlapped (observed once; re-check after a harness upgrade), so a
   coordinator that runs as a sub-agent issues the helpers that may overlap as several `Agent` calls

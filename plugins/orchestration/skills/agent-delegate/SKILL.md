@@ -123,6 +123,13 @@ then present both takes and your synthesis — agreements, conflicts, and your r
 A scripted run (a workflow) has hazards of its own that a stopped worker does not: read
 [runtime hazards](references/runtime-hazards.md) before you message, resume or trust one.
 
+- **Writing the resume message.** Write it from the worker's files, not from your memory, a task
+  board or the predecessor's status line: each is a claim. Before you write it, read by command the
+  last lines and the modification time of every output the brief declares (the checkpoint, the
+  report, the write set) and list the files newer than the notes' last write
+  (`find <folder> -type f -newer <notes file>`). Name where the notes stop by a command the worker
+  can run (`tail -n 5 <notes file>`), never by a step number copied from a status line, and say that
+  where its files and this message disagree about what is done, its files win.
 - **After a usage limit.** A sub-agent that a usage limit stopped can be resumed with `SendMessage`
   once requests are accepted again. Say what you measured and what is left, and re-read the state by
   command first: its last words can predate its last write. Small sub-agents resumed more than an

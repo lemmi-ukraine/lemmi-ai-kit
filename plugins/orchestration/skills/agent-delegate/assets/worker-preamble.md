@@ -202,6 +202,10 @@ successor can pick it up if you are stopped before the report or the continuatio
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
   acting, and only the work since that checkpoint is lost.
+- **Where your files and a message disagree about what is done, your files win.** The message can
+  still say what to do next. Read your checkpoint and declared outputs by command before you act;
+  if they already hold the work and the brief's check passes on them, verify and close out instead
+  of redoing it, report it as verified, not authored, and say that the message disagreed.
 
 **Publish before extras.** Write the result (or create the branch or ref your brief names) before
 any optional verification, and keep the evidence on disk: a session limit stops every agent at
@@ -215,8 +219,9 @@ once, and a resume starts from that state.
   orchestrator, not a status report. If your tools include a hand-back tool (SubagentHandback, or
   StructuredOutput when your caller gave a schema), your return is one call of it: a plain-text final
   message is not delivered. Without one, your final message *is* the return value. Under a hand-back
-  tool, do not end your turn to wait for agents or jobs you started (run what you wait for in the
-  foreground): a turn end can read as a missing return, and an interim hand-back as your result.
+  tool, do not end your turn to wait for agents or jobs you started, or for a worker you resumed
+  (run what you wait for in the foreground): a turn end can read as a missing return, and an
+  interim hand-back as your result.
 - **If the harness refused your report file, your return is the report:** give the findings in the
   report format your brief gave, and say the write was refused (section 3).
   Without that, the refusal reads as a worker that found nothing.
