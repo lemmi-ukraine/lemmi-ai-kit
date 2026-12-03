@@ -344,3 +344,26 @@ files (observed 2026-11-23: two of five declared paths differed). Start each dec
 holds from the base's blob, byte for byte (`.ai/git-stacked-pr-workflow.md` § *Edit a committed
 file by its blob bytes, not in an export*), apply only the layer's edit, and after the commit check
 that `git diff --stat <base> <layer> -- <paths>` shows only the layer's hunks.
+
+### 12o. An edit that vanished, and a "nothing contains X" sweep with no silent gap
+
+**An unscoped add takes the other sessions' unstaged edits too.** `git add -A`, or `git add .` from
+the root, stages every dirty path of the shared tree, so a peer's commit, under its own message, can
+carry an edit you never staged; a peer's `git stash` takes it as well. The sign is an edit of yours
+that `git diff` no longer shows. Before you call it lost, search for it:
+`git log --all -m -S'<a unique substring of the edit>' --oneline` finds the commit, or the newest
+stash, that holds it.
+
+**A "nothing contains X" claim needs a sweep that cannot fail silently.** Four gaps print no error.
+(1) A command that failed reads as zero when its exit code goes unread or its stderr is discarded: a
+silent 0 is unread, not zero. `git stash show -p <stash> -- <path>` is one: git answers
+`Too many revisions specified` and exits 1. (2) `git log --all -S'<x>'` does not read a stash's
+tracked changes, because a stash is a merge commit and `-S` skips a merge unless given `-m`; and
+`--all` reaches only the newest stash (`refs/stash`), so `git log -g -m -S'<x>' refs/stash` reads
+the older ones. (3) To read one path in one stash, use `git diff "<stash>^1" "<stash>" -- <path>`,
+with the stash named by its id (`git stash list --format=%H`, §8); a file stashed with `-u` is in
+the stash's third parent, so that diff prints nothing for it, and `git show "<stash>^3:<path>"`
+reads it. (4) `--all` reads the remote-tracking refs the last fetch wrote, and
+`git pull origin <branch>` updates only that branch's: compare `git ls-remote --heads origin`, its
+exit code read first (it does not update them, §10), with `git for-each-ref refs/remotes/origin`,
+and run `git fetch origin` if any id differs.

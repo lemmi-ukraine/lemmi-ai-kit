@@ -114,8 +114,8 @@ was correct and still missed it — the fix was one commit away on an unmerged b
 guaranteeing a merge conflict, and the duplicate half had to be reverted.
 
 - **Before editing any shared skill, rule, or always-loaded doc, ask whether the fix already exists
-  elsewhere:** `git log --all -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
-  the commit on any branch, merged or not.
+  elsewhere:** `git log --all -m -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
+  the commit on any branch, merged or not; an empty answer can still be a blind spot ([12o](references/shared-index-protocol.md)).
 - `git branch -a --contains <sha>` then tells you whether it is reachable from where you stand.
 - If a peer branch already covers a site, **hand that file back** — revert your own lines, not the
   file ([12j](references/shared-index-protocol.md)), rather than competing. Keep only the sites the
@@ -453,7 +453,7 @@ Five rules follow.
   `git diff --cached --stat` and the recorded hashes (12a); a pre-`add` `git status` is a claim about a
   moment that has passed. A later window produced the same shape at larger scale: *"74 files: 2,289
   insertions, 31,366 deletions. I intended 6 files"* — the index was checked and committed in two
-  separate calls while a peer staged in between. Never `git add -A` in a contended tree.
+  separate calls while a peer staged in between. Never `git add -A` in a contended tree: it also stages the other sessions' unstaged edits ([12o](references/shared-index-protocol.md)).
 - **A shared append-only data file can be DESTROYED by a peer's merge, and no gate will say so.**
   This is a different loss mode from a mis-scoped commit: the file is not over-staged, it is
   emptied. A peer running `git merge` took a shared intake buffer from **236 entries to 15** in one
@@ -485,7 +485,7 @@ it with the blob that lands (12a); re-derive anything else at write time (§7, �
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
 > per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date", amend, rebase and reset (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
+> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
 
 ---
 
