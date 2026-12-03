@@ -185,7 +185,9 @@ place it changes the claim: a narrative inverted, two techniques fused into one,
 addressed to the promoter left in committed text, a dropped qualifier such as "not run" or "only".
 A reader's brief carries at most four real claims, plus the planted one, so spawn one fresh reader
 per four promoted paragraphs. A promotion passes only when the read lists none. The read does not
-replace C1 to C8.
+replace C1 to C8. A paragraph read beside its source entry when its batch was accepted (the
+consolidator's delegated promotion) and unchanged since counts as read here, and the Fidelity read
+line counts it.
 
 > **Caught:** an undocumented provider default sourced from a single forum post whose author's
 > affiliation was explicitly unverifiable, promoted as fact into an auto-loaded skill — in a project

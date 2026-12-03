@@ -277,7 +277,7 @@ Only after the operator approves, write the approved plan to the gate record the
 
 ### Phase 4: Execute Promotions
 
-For each approved promotion, execute the action:
+For each approved promotion, execute the action (a delegated batch is accepted only as [§ Delegated Promotion](references/consolidation-actions.md#delegated-promotion-phase-4) says):
 
 #### PROMOTE_TO_RULE
 1. Identify the correct target section in `AGENTS.md` (Conventions, "Do not", or specific subsection).

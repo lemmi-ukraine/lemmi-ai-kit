@@ -764,6 +764,25 @@ and Resolve session types of `initiative-planner`). A drain spread over days mee
 [§ Gate Record](#gate-record): every removal falls on the day of the approval, or the session that
 removes on a later day first writes a fresh gate record, after the operator approves the plan again.
 
+## Delegated Promotion (Phase 4)
+
+When editing agents write the promotions in batches, a batch is accepted only after fresh readers,
+none of them its editor, have read each promoted paragraph beside its source entry: the critic's
+C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2), one reader
+per four paragraphs and a planted false claim in each brief. The acceptance line names each
+reader's report and its finding count, and a batch with findings goes back to its editor before the
+next batch builds on it. The coordinator's own edits to landed text are paragraphs like any other
+and go to a reader too.
+
+The editor's brief carries two rules:
+
+- **Before extending an existing document, copy it** into the run's scratch folder the brief names,
+  so that a diff of the copy against the file shows what changed, which `git diff` cannot show for
+  an untracked file; or name the document in the return and stop.
+- **Before returning a lesson as not landed, search the whole tree** for its key terms
+  (`git grep -n --untracked "<term>"`) and quote every file outside the buffer and its copies that
+  carries it.
+
 ## Hypothesis Lifecycle in the Plan
 
 The validator splits around the Phase 3 approval gate (its Steps 1 to 4 and its Step 7 ledger-state
