@@ -888,6 +888,30 @@ def test_runs_without_the_flags_print_what_they_printed_before(
     assert _check(capsys, n1)[0] == 2  # control: the check does read N1's lines
 
 
+def test_a_shortened_project_option_is_ambiguous_on_every_lint_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """handoff-document-digests#TC-55 (handoff-document-digests#AC-13 and
+    handoff-document-digests#CH-07): with `--print-digest` beside `--project`, argparse
+    refuses `--p` and `--pr` as ambiguous on every `lint` target, the one change to a run
+    without the new flags that the operator accepted. The control: `--pro` still stands
+    for `--project` and gives the same run."""
+    root = _project(tmp_path, _note(), {})
+
+    for target in ("handoffs", "all"):
+        for short in ("--p", "--pr"):
+            with pytest.raises(SystemExit) as stop:
+                main(["lint", target, short, str(root)])
+            assert stop.value.code == 2, (target, short)
+            err = capsys.readouterr().err
+            assert "ambiguous option" in err, (target, short, err)
+            assert "--project" in err and "--print-digest" in err, (target, short, err)
+
+        full = _run(capsys, "lint", target, "--project", str(root))
+        assert full[0] == 0, full
+        assert _run(capsys, "lint", target, "--pro", str(root)) == full, target
+
+
 def test_the_check_starts_no_process_and_writes_nothing(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
