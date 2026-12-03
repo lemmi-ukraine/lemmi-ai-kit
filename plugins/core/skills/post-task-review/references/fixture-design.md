@@ -209,7 +209,10 @@ finds nothing. `--count-mode lines` forces the line reading back.
 **The trap is that the FAIL is a true statement about the wrong quantity, and it points at the
 innocent party**: it accuses the *pattern* of over-matching when the defect is the *counting unit*.
 Read literally, it sends you to rewrite a correct pattern. Before believing an OVER-MATCHING verdict,
-run the checker by hand on the negative fixture and look at what it actually printed.
+run the checker by hand on the negative fixture and look at what it actually printed. The same hand
+run on the planted fixture, every finding it prints read first, is where an `--expect-positive-exact`
+count comes from: one plant can trip several findings, so a count written by hand fails a checker
+that works, and a count adopted unread pins a blind spot as the expected count.
 
 ## 9. A fixture must model the real confounder, not a stub of it
 
@@ -371,6 +374,8 @@ survivor names the plant that is missing.
   under test cannot read it.** A re-wrap helper replaced by an identity function left every re-wrap
   case green, because nothing asserted that the plant differed from the text, and a citation plant
   was read by the bare pattern's own `\s*`, so removing the fold under test changed no verdict.
+  The plant must still differ after the code's own normalisation: one that moved a cut's end onto
+  the space a final strip removes changed nothing, so plant on a character the code keeps.
   Read a plant's bytes back after writing it: escapes typed into a tool argument have arrived changed
   (a typed `\u00a0` as the bytes C2 A0, recorded twice and not reproduced by a later probe; a typed
   double backslash as one, inside a quoted shell heredoc, 2026-11-28).
