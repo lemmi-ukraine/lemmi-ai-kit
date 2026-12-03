@@ -226,3 +226,11 @@ the brief: apply each one to the brief you are about to send.
   against your own as well: a brief never grants a path its author may not change, so a session
   limited to some paths puts those paths into the write set, never the folder that holds them
   (what the worker reads and searches is still a starting set).
+- **A change to CLAUDE.md or a harness settings file is in no worker's write set.** A harness may
+  refuse a sub-agent's edit of either, whatever the brief says, because no agent message authorizes
+  it (observed once in a consumer project: a delegated apply left two plan rows unapplied, and the
+  operator-started successor working from the hand-off note did not apply them either). The brief
+  tells the worker to return each such change as a paste-ready edit and to list it as not done, with
+  the operator named as the writer, under `## Status` of its hand-off; the session that receives the
+  return puts it on the operator's by-hand list, or makes the edit after the operator asks for it in
+  their own words. Rule text that is true only after the change lands is held back until it does.
