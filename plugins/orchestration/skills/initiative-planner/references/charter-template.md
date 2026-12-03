@@ -44,7 +44,7 @@ If unknown, write UNKNOWN and name what would retrieve it — do not estimate.}
 
 | Falsifier | How it gets measured | Verdict if it holds |
 |---|---|---|
-| {claim that would kill or redirect this} | {the deliverable that measures it} | {close · narrow to lane X · re-file against BACKLOG-Y} |
+| {claim that would kill or redirect this} | {the deliverable that measures it, the bar as a number, and the cases its window needs} | {close · narrow to lane X · re-file against BACKLOG-Y} |
 
 ## Definition of done
 
@@ -159,6 +159,19 @@ that measures it and the verdict it forces — including "re-file this against a
 is a success for the process even though it reads like a failure.
 
 A falsifier nobody has scheduled a measurement for is a disclaimer, not a falsifier.
+
+**A bar is a number with a decision rule.** A bar worded "rare" or "near zero" lets a zero on a thin
+window read as a pass while the interval around it still holds the rate the work was meant to
+change. Write the bar as a rate or a count and read the measurement's 95% interval against it: the
+falsifier holds only when the whole interval lies on the side of the bar its claim names, fails when
+the whole interval lies on the other side, and is otherwise undecided, which extends the window or
+goes to the operator and is never read as a pass. For a proportion the Wilson interval takes one
+line: zero events in n cases still allow up to 3.84/(n + 3.84), so 0 of 30 still allows 11.35%, and
+a zero shows a rate below the bar only once n exceeds 3.84 × (1 − bar)/bar (73 cases for a 5% bar).
+Size the window from traffic to that count when the measurement is scheduled. The
+`metric-validity-check` skill calls the same state UNDERPOWERED: an underpowered null is not a null.
+Evidence level: one project's plan, whose four falsifiers said "rare" and "near zero"; an
+uncalibrated default.
 
 A falsifier built on past volume needs the exposure check from Expected value first.
 
