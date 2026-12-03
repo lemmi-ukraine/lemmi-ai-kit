@@ -100,7 +100,7 @@ spelling of it.
 | Timestamp | Timeline reconstruction, gap measurement | `timestamp` | leading `YYYY-MM-DD HH:MM:SS.mmm` | |
 | Severity | Triage and priority ordering | `severity` | inferred from an `ERROR:` / `WARNING:` prefix | |
 | Message | Error text, signature matching | `jsonPayload.message` or `textPayload` | everything after the service prefix | |
-| Service identity | Grouping issues by emitter | `resource.labels.service_name` | the container-name prefix | |
+| Service identity | Grouping issues by emitter; confirming the file is the service under investigation | `resource.labels.service_name` | the container-name prefix | |
 | Correlation id | Tying one request or session together | `trace`, `spanId` | `request_id=` inside the message text | |
 | Latency | Slow-path detection | `httpRequest.latency` | access-log duration, when present | |
 | Event name | Lifecycle and event-stream analysis | `jsonPayload.event_type` | an app-defined key in the message | |
@@ -109,6 +109,13 @@ Fill the **Yours** column from the first 100 lines of the actual file, and **sta
 absent** rather than assuming a default. A missing correlation id changes the grouping strategy in
 Step 2; a missing severity field means severity has to be inferred from message text; a missing
 event name rules out Step 1c entirely.
+
+Then count the file's entries per **Service identity** value across the whole file, and per
+environment (project, account or cluster) where the platform records one, and confirm that the
+service under investigation is among them. A file from another emitter is the wrong evidence, not a
+clean result: ask for the right export before reading any absence from it, and name the emitter and
+the environment beside every absence you report. With no Service identity role in the file, say the
+emitter is unconfirmed.
 
 The files under `references/` are **worked examples of two platforms, not the supported set.**
 CloudWatch, Loki, ELK, Datadog, journald, or a plain text file all work the same way: fill in the
@@ -338,7 +345,7 @@ After presenting the report, if any issues were marked `[HYPOTHESIS]` or had ins
 ## Handling Edge Cases
 
 - **Massive log files (>5000 lines):** Read in chunks. Start with ERROR/CRITICAL entries, then pull surrounding context by trace ID or timestamp. Don't try to read the entire file at once.
-- **No errors found:** Report this clearly. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
+- **No errors found:** Report this clearly, once Step 1a has confirmed the file comes from the service under investigation: a clean file from another emitter is the wrong evidence, not a clean result. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
 - **Logs from multiple services:** Group issues by the service-identity role from Step 1a (`resource.labels.service_name` in a GCP export, the container-name prefix in container output). Note cross-service issues when correlation ids span services.
 - **Truncated stack traces:** Search for the exception class in the codebase and trace likely code paths manually.
 - **Repeated known issues:** If an issue matches a known pattern from `.ai/learnings.md`, reference the existing learning and check if the previous fix was applied.
