@@ -28,7 +28,7 @@ needs orchestrator-tier tokens. Spend yours on the plan, the briefs, and the mer
 | Worker | How to run | Route here |
 |---|---|---|
 | **deep-reasoner** | `Agent` tool, `model: "opus"` | Reasoning-heavy phases: architecture, complex debugging, algorithm design. Ask for a concise, actionable conclusion — not a transcript. |
-| **fast-worker** | `Agent` tool, `model: "sonnet"` (or `"haiku"` for trivial) | Mechanical work: boilerplate, tests, formatting, renames, simple scoped edits. |
+| **fast-worker** | `Agent` tool, `model: "sonnet"` (or `"haiku"` for trivial) | Mechanical work: boilerplate, tests, formatting, renames, simple scoped edits. Not for text that must be identical in several files, or a known list of commits: one asserting script applies that ([dispatch-gates § 9](references/dispatch-gates.md)). |
 | **explorer** | `Explore` agent type | Read-only fan-out search when you only need the conclusion. |
 | **codex** | `/codex:rescue --background` when the Codex plugin is installed; else `codex exec` (see [references/external-agents.md](references/external-agents.md)) | A peer senior engineer from a different model family. Independent takes, second implementations, root-cause passes. **A peer, not a reviewer, and that is a trust level: have externally authored code reviewed adversarially before it merges.** Its diff is a claim like any worker's — read the actual files, do not merge the summary. |
 | **cursor-agent** | `cursor-agent -p …` via Bash | Cheap, fast scoped implementation subtasks (Composer-class); parallel grunt work when native fast-workers are busy or you want a different toolchain. |

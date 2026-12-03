@@ -127,3 +127,18 @@ re-measure, not calibrated rules.
   same question again unless the operator gives a clear yes.
 - **When a default was offered and no answer arrives, take exactly the default and say so.** A
   tighter option you would have preferred goes into the report as a suggestion, not into the work.
+
+## 9. A change that must be verbatim is one asserting script, not several writers
+
+Evidence level: observed in three hand-off notes of one project, the append case in one more;
+defaults to adopt and re-measure, not calibrated rules.
+
+When a change is verbatim and repeatable (the same text in several files, a known list of commits),
+apply it with one script that runs after the last agent that edits those files. A sentence that had
+to be identical in six briefs diverged when agents edited it one by one, and one script made it
+identical. The script is all-or-nothing, asserts exactly one hit per file before it writes
+anything, keeps a backup diff, and is run once on a planted case to show that it refuses a miss and
+a double hit. After each edit, count the new text with tokens the old text cannot produce (item 3
+of the brief contract in `SKILL.md`), never the old text's absence: an edit that appends a sentence
+keeps its old text, so the old text still counts 1 after it. Agents edit only where judgement is
+needed; for a one-off edit a script is overkill.
