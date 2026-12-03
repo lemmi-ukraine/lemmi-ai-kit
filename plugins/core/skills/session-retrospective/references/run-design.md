@@ -23,8 +23,9 @@ after about 10.2M tokens.
   any of them could finish.
 - **With no usage reading, the pilot is the measurement and the wave grows only as agents return.**
   Start a few agents after the pilot and add one as each returns, never the whole wave at once,
-  and keep the total under the starting value in `orchestrate`'s `references/limit-recovery.md`
-  (one window is shared with every live session on the account). In a project whose rules say the
+  and keep the total under the starting value in `orchestrate`'s `references/limit-recovery.md`,
+  which is a starting value and not a safe cap (a 6-agent wave of about 1.27 M tokens also died
+  that window; one window is shared with every live session on the account). In a project whose rules say the
   usage window is not a gate, the width comes from the project's own wave rule. Either way the
   report states which rule sized each wave, with the usage reading and its age, or that there was
   none. On 2026-12-03 a 39-agent wave planned at about 4.7 M tokens, launched at once with no

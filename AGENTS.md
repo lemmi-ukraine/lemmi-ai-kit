@@ -423,12 +423,14 @@ paths and nothing else" above is about sessions that write here.
   test that pins its wording: see Testing model); the gates need a clone with its own `uv sync --dev`
   venv, because an export has no git and fails tests on both sides (7 of 103 and 23 of 869 existing
   tests did).
-- **Size a wave before you launch it, and keep the checkpoint rule of Orchestration and delegation
-  above.** A worker that dies returns exactly what one that found nothing returns, and usage limits
-  stopped 311 of 978 sub-agents (2026-12-03 window). With no usage reading, start one pilot and grow
-  the wave as agents return (`references/limit-recovery.md` in the `orchestrate` skill).
+- **Read the usage window before a wave, and have every worker and session save a checkpoint to a
+  file at each milestone and at the latest every hour, a worker from its first three tool calls on.**
+  Two of three workers died to usage-limit and access errors mid-wave, a worker that dies returns
+  exactly what one that found nothing returns, and usage limits stopped 311 of 978 sub-agents
+  (2026-12-03 window). With no usage reading, start one pilot and grow the wave as agents return
+  (`references/limit-recovery.md` in the `orchestrate` skill).
 - **Wait for a background job or a sub-agent on its completion notice or on one Monitor, never by
-  polling it by hand.** About 140 hand polls ran in three sessions (2026-11-08 retrospective), and
+  polling it by hand.** About 140 hand polls ran in three sessions and a sub-agent (2026-11-08), and
   three units the 2026-12-03 one read still polled more than five times. Snapshot the state at each
   re-arm; see "Waiting on background work" in the same `limit-recovery.md`.
 - **Sub-agent rules live here: a Workflow agent gets this file and rarely the worker preamble** (39

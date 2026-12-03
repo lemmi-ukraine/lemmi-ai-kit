@@ -5,7 +5,7 @@ description: >
   and content review: skill-researcher, skill-creator, skill-reviewer (structural compliance)
   and skill-content-reviewer (substance verification). Use when the user says "create a
   research-backed skill", "new skill with research", or "build a well-researched skill", and
-  yourself before you create any new skill folder, by hand or by a workflow, so the research
+  yourself, outside another workflow skill, before you create any new skill folder, so the research
   and both reviews run as this pipeline defines them.
 argument-hint: "[skill topic or description]"
 metadata:
