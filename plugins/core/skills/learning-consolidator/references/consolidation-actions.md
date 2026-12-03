@@ -746,6 +746,24 @@ best-effort and with known gaps.
   `consolidation-critic`, and the project lists its folder (`.ai/consolidation-gates/`) in its ignore
   file so it cannot be staged by mistake.
 
+## Sizing a Large Drain
+
+A plan that changes more than about five skills or removes more than about forty entries (starting
+values, uncalibrated) is sized before its first promotion, so that no closing session reaches its
+context line with planned steps left. After the Phase 3 approval, run one pilot of each kind of
+work the plan holds (a promotion, a chunk of removals, a skill review with its fix), read each
+one's cost from the session's own meter or usage reading and say which, and write the arithmetic
+beside the planned session count: a pilot's cost times the units of its kind, divided by what one
+session can spend, is that kind's sessions. A removal by Edit carries the removed text in its
+`old_string`, so its cost grows with the bytes it removes: size the removals from their own pilot,
+never from the rate of a session that only appends.
+
+The closing phases get sessions of their own: the skill reviews and their fixes, then the critic and
+its fixes, each before the completion review and the commit (with Orchestration enabled, the Review
+and Resolve session types of `initiative-planner`). A drain spread over days meets the Day rule of
+[§ Gate Record](#gate-record): every removal falls on the day of the approval, or the session that
+removes on a later day first writes a fresh gate record, after the operator approves the plan again.
+
 ## Hypothesis Lifecycle in the Plan
 
 The validator splits around the Phase 3 approval gate (its Steps 1 to 4 and its Step 7 ledger-state

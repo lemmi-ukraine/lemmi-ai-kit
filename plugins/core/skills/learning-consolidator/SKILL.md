@@ -272,8 +272,8 @@ Before making any changes, present a consolidation plan to the user, built on th
 **STOP and wait for user approval before proceeding.** If `--dry-run` was specified, stop here.
 Present the report and exit.
 
-Only after the operator approves, write the approved plan to the gate record the learnings guard
-checks before any removal (path, same-day and length rules: [references/consolidation-actions.md](references/consolidation-actions.md#gate-record)).
+Only after the operator approves, write the approved plan to the gate record the learnings guard checks before any removal
+(path, same-day and length rules: [§ Gate Record](references/consolidation-actions.md#gate-record)); then size a large drain: [§ Sizing a Large Drain](references/consolidation-actions.md#sizing-a-large-drain).
 
 ### Phase 4: Execute Promotions
 
