@@ -945,8 +945,9 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     operator_tail = []  # operator turns the byte cap cut off: kept outside it, in a section
     left_out = []  # uuids of the repeated events iter_jsonl dropped, here and in the helpers
 
-    def emit(line):
-        """Add a line to the capped transcript; False when the cap kept it out."""
+    def emit(line, operator=False):
+        """Add a line to the capped transcript; False when the cap kept it out. An operator turn
+        the cap keeps out goes to the section, so it is not counted as left out."""
         nonlocal transcript_bytes, truncated
         line = _lf(line)
         b = len(line.encode("utf-8", "replace")) + 1
@@ -955,8 +956,9 @@ def process_session(jsonl_path, sessions_dir, replays=None):
             transcript.append("\n[...transcript truncated at 120 KB...]")
             truncated = True
         if truncated:
-            omitted[0] += 1
-            omitted[1] += b
+            if not operator:
+                omitted[0] += line.count("\n") + 1
+                omitted[1] += b
             return False
         transcript.append(line)
         transcript_bytes += b
@@ -966,7 +968,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
         """An operator turn goes where it happened; one the cap has already cut off is kept in
         `operator_tail` instead, so the byte cap never costs the operator's own words."""
         line = f"USER: {text[:PER_MESSAGE_TEXT_CAP]}"
-        if not emit(line):
+        if not emit(line, operator=True):
             operator_tail.append(_lf(line))
 
     for obj in iter_jsonl(jsonl_path, left_out):

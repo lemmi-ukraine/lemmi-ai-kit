@@ -157,12 +157,14 @@ rule stays quiet, and a buffer over the entry count prints `no drain recorded` i
 It reads no stash, branch or backup copy of the buffer, and a project cannot change these numbers.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
-writes `{date}-retrospective.md`. A name that starts with `YYYY-MM-DD` and a real day dates a report,
-and the newest date wins; the modification time is never read, because a copy or a checkout gives
-every file one. A name with no date is ignored, and a date in the future counts as today. The arm
+writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a
+real day, dates a report, and the newest date wins; the modification time is never read, because a
+copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
+consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
+as today. The arm
 speaks when the newest report is 14 days old or more, the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
-without a dated name counts as no report. A folder it cannot list (the path is a file, for
+without such a name counts as no report. A folder it cannot list (the path is a file, for
 example) silences this arm alone: the drain line is still printed and the exit code is still 0.
 
 Every session start pays one `uv` and Python start whether or not the switch is on, and the hooks

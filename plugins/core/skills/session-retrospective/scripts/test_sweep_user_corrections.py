@@ -391,6 +391,9 @@ _NEAR_MISSES = [
     "we will undertake the refactor tomorrow",
     "the standard layout applies here",
     "expand the table with two rows",
+    "we exploit the cache here",  # the cold read of 2026-12-03 fired these three
+    "they exclaim at the result",
+    "they understate the risk",
 ]
 
 

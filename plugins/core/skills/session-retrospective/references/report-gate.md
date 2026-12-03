@@ -35,7 +35,10 @@ through the Workflow tool writes no dispatch logs: pass each run's journal with 
 finding, and so is a report whose `dispatched N == returned M + dropped K` line disagrees with the
 journals' started and returned counts. When every worker returned inside the session before the
 report was written, say so with `--no-background-workers`. A report that records a fan-out with no
-logs, no journal and no such statement makes the check exit 2: it could not measure.
+logs of the date, no journal and no such statement makes the check exit 2: it could not measure.
+The report records a fan-out when it says "dispatched" in any form (`**dispatched** 39` and
+`dispatched: 39` included), and every `dispatched N == returned M + dropped K` line it holds is
+summed against the journals, one line per wave.
 
 *Why the exit 2:* on 2026-12-03 a retrospective fanned out 39 Workflow agents, its report recorded
 `dispatched 39 == returned 16 + dropped 23`, and `--check workers` printed "0 finding(s) -- report is
@@ -56,7 +59,8 @@ Otherwise the moment the writing starts silently decides the corpus.
 
 Asserts the date's `.ai/ai-changelog.md` entry is reachable from `HEAD` — not merely present on
 disk — and that it is this run's: a `### ` title under the date's `## ` heading names the
-retrospective, because any same-day heading used to pass, so another session's entry of the same
+session retrospective ("Record the session retrospective of <window>"; an entry about the
+`session-retrospective` skill does not count), because any same-day heading used to pass, so another session's entry of the same
 day stood in for this run's record. Unless `--proposals-only` says the run applied nothing, it also
 asserts that a companion hypothesis
 exists for the same date. A project that keeps P1/P2 as proposals registers them in the entry and

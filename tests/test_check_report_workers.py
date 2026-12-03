@@ -9,7 +9,7 @@ journal, a write after the report, or counts that disagree with the report's
 `dispatched N == returned M + dropped K` line, is a finding.
 
 The durability check accepted any `## {date}` heading, so another session's same-day entry passed
-it; it now wants an entry under that heading whose title names the retrospective.
+it; it now wants an entry under that heading whose title names the session retrospective.
 
 Every repository is built under `tmp_path` with a local identity and signing off, so the tests touch
 no configuration of the machine they run on.
@@ -177,10 +177,91 @@ def test_a_same_day_entry_that_is_not_the_retrospectives_does_not_pass(
     )
     done = _run(root, "--check", "durability")
     assert done.returncode == 1, (done.stdout, done.stderr)
-    assert "names the retrospective" in done.stdout
+    assert "names the session retrospective" in done.stdout
 
 
 def test_a_same_day_entry_that_names_the_retrospective_passes(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     done = _run(root, "--check", "durability")
     assert (done.returncode, done.stdout) == (0, ""), (done.stdout, done.stderr)
+
+
+# --- the cold read of 2026-12-03 -----------------------------------------------------------------
+# It found the worker check passing an empty logs folder and a reworded fan-out line, the journal
+# check reading only the first reconciliation line, and the durability title a bare word match.
+
+
+def test_an_empty_dispatch_logs_folder_is_not_a_worker_record(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    (root / ".ai" / "dispatch" / "logs").mkdir(parents=True)
+    done = _run(root, "--check", "workers")
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert "could not measure" in done.stderr
+
+
+def _reword(root: Path, line: str) -> None:
+    report = _report(root)
+    text = report.read_text(encoding="utf-8").replace(_FANOUT.strip(), line)
+    report.write_text(text, encoding="utf-8", newline="\n")
+
+
+def test_a_fanout_line_in_bold_still_records_a_fanout_and_reconciles(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    _reword(root, "Run record: **dispatched** 3 == **returned** 2 + **dropped** 1.")
+    assert _run(root, "--check", "workers").returncode == 2
+    journal = _journal(root, started=3, results=2)
+    done = _run(root, "--check", "workers", "--journal", str(journal))
+    assert (done.returncode, done.stdout) == (0, ""), (done.stdout, done.stderr)
+
+
+def test_two_reconciliation_lines_are_summed_against_two_journals(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    _reword(
+        root,
+        "Wave 1: dispatched 3 == returned 2 + dropped 1. Wave 2: dispatched 2 == returned 2 + dropped 0.",
+    )
+    first = _journal(root, started=3, results=2)
+    second = root / "journal-2.jsonl"
+    first_text = first.read_text(encoding="utf-8")
+    second.write_text(
+        first_text.replace('"a2"', '"b2"'), encoding="utf-8", newline="\n"
+    )
+    written = _report(root).stat().st_mtime - 120
+    os.utime(second, (written, written))
+    done = _run(
+        root, "--check", "workers", "--journal", str(first), "--journal", str(second)
+    )
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "dispatched 5 == returned 4 + dropped 1" in done.stdout
+
+
+def test_a_same_day_entry_about_the_skill_does_not_pass_durability(
+    tmp_path: Path,
+) -> None:
+    root = _repo(
+        tmp_path,
+        title="### [SKILL-MODIFIED] session-retrospective: a change to the skill",
+    )
+    done = _run(root, "--check", "durability")
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "names the session retrospective" in done.stdout
+
+
+def test_the_record_written_only_on_disk_is_not_reachable_from_head(
+    tmp_path: Path,
+) -> None:
+    """Pins the HEAD half of durability, which a revert to any same-day heading left green."""
+    root = _repo(
+        tmp_path, title="### [SKILL-MODIFIED] An unrelated change by another session"
+    )
+    with (root / ".ai" / "ai-changelog.md").open(
+        "a", encoding="utf-8", newline="\n"
+    ) as handle:
+        handle.write(f"\n{_RETRO_TITLE}\n")
+    done = _run(root, "--check", "durability")
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "NOT reachable from HEAD" in done.stdout

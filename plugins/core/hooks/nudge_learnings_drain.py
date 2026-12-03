@@ -273,8 +273,8 @@ def _report_day(name: str) -> date | None:
 def newest_report(project_dir: str) -> date | None:
     """The date of the newest report in `.ai/retrospectives/`, or None when there is none.
 
-    The date is the one the file name starts with, never the modification time. A folder that is not
-    there, or that holds no dated name, is no report. A folder that cannot be listed raises: that is
+    The date is the one a `YYYY-MM-DD-retrospective.md` name holds, never the modification time. A
+    folder that is not there, or that holds no such name, is no report. A folder that cannot be listed raises: that is
     a failure of the arm, which its caller turns into silence, and is not the same as no report.
     """
     try:

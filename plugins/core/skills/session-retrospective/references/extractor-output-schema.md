@@ -8,7 +8,8 @@ constant and the SKILL.md.
 
 `schemaVersion`: **7**. v7 renames and removes no key and moves no count. It adds
 `sessions[].transcriptOmittedBytes`, the bytes of transcript lines the 120 KB cap left out of the
-session digest (0 under the cap), and the cut's marker now says how many lines and KB it left out:
+session digest (0 under the cap; the operator's turns, kept in the section after the marker,
+are not counted), and the cut's marker now says how many lines and KB it left out:
 the operator's turns are kept in the section after it, but the agent's side of a long session's
 end is not, so a deep-dive that read a cut digest says it read part of the session.
 

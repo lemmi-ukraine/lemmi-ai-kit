@@ -58,8 +58,12 @@ is complete" with nothing read.
 
 THE DURABILITY TITLE
 --------------------
-The date's changelog section must hold an entry whose `### ` title names the retrospective. Any
-same-day heading used to pass, so another session's entry of the same day stood in for this run.
+The date's changelog section must hold an entry whose `### ` title names the session
+retrospective (two words, as in "Record the session retrospective of <window>"). Any same-day
+heading used to pass, so another session's entry of the same day stood in for this run, and the
+skill's hyphenated name in an entry about the skill does not count. A report records a fan-out
+by saying "dispatched" in any form; every reconciliation line is summed against the journals;
+and a logs folder with no log of the date is no worker record.
 
 EXIT CODES
     0  no findings
@@ -118,11 +122,19 @@ REQUIRED_SECTIONS: list[tuple[str, list[str]]] = [
 
 HEADING_RE = re.compile(r"^#{1,4}\s+(.*\S)\s*$")
 WORKER_LABEL_RE = re.compile(r"^\d{8}-\d{6}-(?P<label>.+?)\.(out|err)$")
-# A report records a fan-out with this line (Phase 5 asks every run to write it).
-FANOUT_RE = re.compile(r"\bdispatched\s+\d+", re.IGNORECASE)
+# A report records a fan-out by saying "dispatched" anywhere (Phase 5 asks every run for the line
+# below). Both are matched on the text with markdown emphasis removed: "**dispatched** 39" and
+# "dispatched: 39" are the same statement (the cold read of 2026-12-03 fired both).
+FANOUT_RE = re.compile(r"\bdispatched\b", re.IGNORECASE)
 RECONCILED_RE = re.compile(
-    r"\bdispatched\s+(\d+)\s*==\s*returned\s+(\d+)\s*\+\s*dropped\s+(\d+)", re.IGNORECASE
+    r"\bdispatched\W{0,3}(\d+)\s*==\s*returned\W{0,3}(\d+)\s*\+\s*dropped\W{0,3}(\d+)", re.IGNORECASE
 )
+EMPHASIS_RE = re.compile(r"[*_`]")
+
+
+def plain(text: str) -> str:
+    """The text with markdown emphasis and code marks removed, for the two patterns above."""
+    return EMPHASIS_RE.sub("", text)
 
 
 def repo_root(start: Path) -> Path:
@@ -201,14 +213,15 @@ def check_journals(report: Path, journals: list[Path]) -> tuple[list[str], str |
                 f"{report.name}: journal {journal.name} was written {delta} min after the report "
                 f"-- a result that landed after the report cannot be in it"
             )
-    stated = RECONCILED_RE.search(read_text(report))
-    if stated is None:
+    stated = RECONCILED_RE.findall(plain(read_text(report)))
+    if not stated:
         out.append(
             f"{report.name}: no `dispatched N == returned M + dropped K` line to reconcile "
             f"with the journal(s) ({started} started, {returned} returned)"
         )
         return out, None
-    n, m, k = (int(x) for x in stated.groups())
+    # One line per wave, one journal per wave: the lines' sums meet the journals' sums.
+    n, m, k = (sum(int(row[i]) for row in stated) for i in range(3))
     if (n, m) != (started, returned) or n != m + k:
         out.append(
             f"{report.name}: the report states dispatched {n} == returned {m} + dropped {k}; "
@@ -235,15 +248,16 @@ def check_workers(
     if journals:
         return check_journals(report, journals)
     logs = root / ".ai" / "dispatch" / "logs"
-    if not logs.is_dir():
-        if no_background_workers or not FANOUT_RE.search(read_text(report)):
+    stamp = date.replace("-", "")
+    # A logs folder with no log of the date is no record either: it read as one and passed.
+    if not logs.is_dir() or not any(logs.glob(f"{stamp}-*.out")):
+        if no_background_workers or not FANOUT_RE.search(plain(read_text(report))):
             return [], None
         return [], (
             "could not measure: the report records a fan-out and no worker record was given "
             "(pass --journal PATH for each Workflow journal, or --no-background-workers when "
             "every worker returned inside the session before the report was written)"
         )
-    stamp = date.replace("-", "")
     report_mtime = report.stat().st_mtime
     body = read_text(report).lower()
     out: list[str] = []
@@ -279,15 +293,18 @@ def _git(root: Path, args: list[str]) -> tuple[int, str]:
 
 
 def _names_retrospective(text: str, heading: str) -> bool:
-    """Whether a `### ` title under any `## {date}` section of `text` names the retrospective.
+    """Whether a `### ` title under any `## {date}` section of `text` names the session retrospective.
 
     Any same-day heading used to pass, so another session's entry dated the same day stood
-    in for this run's record."""
+    in for this run's record; the two words, not the skill's hyphenated name, keep an entry
+    about the `session-retrospective` skill itself from passing as the run's record."""
     inside = False
     for line in text.splitlines():
         if line.startswith("## "):
             inside = line.strip() == heading
-        elif inside and line.startswith("### ") and "retrospective" in line.lower():
+        elif inside and line.startswith("### ") and "session retrospective" in " ".join(
+            line.lower().split()
+        ):
             return True
     return False
 
@@ -318,7 +335,7 @@ def check_durability(root: Path, date: str, proposals_only: bool = False) -> lis
         out.append(f"ai-changelog.md: NO entry dated {date} -- Phase 7 never wrote one")
     elif not _names_retrospective(disk_text, heading):
         out.append(
-            f"ai-changelog.md: no entry under '{heading}' names the retrospective in its title "
+            f"ai-changelog.md: no entry under '{heading}' names the session retrospective in its title "
             f"-- another session's entry of the same day does not record this run"
         )
     elif not in_head:

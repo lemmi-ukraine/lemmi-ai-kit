@@ -144,3 +144,58 @@ def test_without_task_paths_it_cannot_measure(tmp_path: Path) -> None:
     assert done.returncode == 2, (done.stdout, done.stderr)
     assert done.stdout == ""
     assert "--paths" in done.stderr and "required" in done.stderr, done.stderr
+
+
+# The cold read of 2026-12-03: `git status` answers nothing for a path that matches nothing, so a
+# mistyped task path printed "yes" and looked computed. These are the cases it found.
+
+
+def test_a_task_path_that_matches_nothing_cannot_be_measured(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    done = _run(root, "--paths", "task.py", "no/such/tsak.py", "--no-fetch")
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert done.stdout == ""
+    assert "matches nothing: no/such/tsak.py" in done.stderr, done.stderr
+
+
+def test_a_new_untracked_task_file_is_not_safe_even_when_git_hides_untracked_files(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    _git(root, "config", "status.showUntrackedFiles", "no")
+    (root / "new").mkdir()
+    (root / "new" / "module.py").write_text("y = 1\n", encoding="utf-8", newline="\n")
+    done = _run(root, "--paths", "task.py", "new/module.py", "--no-fetch")
+    assert done.stdout.startswith(
+        "Safe to close: no - 1 uncommitted task path(s): new/module.py"
+    ), done.stdout
+
+
+def test_the_lessons_note_counts_a_slug_in_backticks_or_followed_by_a_label(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    with (root / ".ai" / "learnings.md").open(
+        "a", encoding="utf-8", newline="\n"
+    ) as handle:
+        handle.write(
+            f"### [2031-01-02] b\n- **Context**: `{_SLUG}`: a second finding\n"
+        )
+        handle.write(
+            f"### [2031-01-03] c\n- **Context**: {_SLUG} (T3): a third finding\n"
+        )
+        handle.write(
+            f"### [2031-01-04] d\n- **Context**: {_SLUG}-extra: another task\n"
+        )
+    done = _run(root, "--paths", "task.py", "--no-fetch")
+    assert f"3 lesson(s) for {_SLUG}" in done.stdout, done.stdout
+
+
+def test_without_a_fetch_the_push_note_says_it_is_cached(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(root, "remote", "add", "origin", str(remote))
+    _git(root, "push", "-q", "-u", "origin", "HEAD")
+    done = _run(root, "--paths", "task.py", "--no-fetch")
+    assert "pushed (cached, not fetched)" in done.stdout, done.stdout

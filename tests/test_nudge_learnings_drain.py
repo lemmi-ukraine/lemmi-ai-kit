@@ -6,7 +6,7 @@ holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has 
 arm counts the entries of `.ai/learnings.md`, dates the last drain from `.ai/ai-changelog.md`, and
 prints one line when the buffer holds more than 25 entries, or holds any and the last drain is 7 or
 more days old. The retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
-file name starts with, and prints one line when that is 14 days or more ago, or there is none.
+`YYYY-MM-DD-retrospective.md` name holds, and prints one line when that is 14 days or more ago, or there is none.
 
 The hook is registered for every adopter of Core, so what these tests pin is mostly silence: no
 switch file, a switch that says false, input it cannot read, files it cannot read, a changelog that

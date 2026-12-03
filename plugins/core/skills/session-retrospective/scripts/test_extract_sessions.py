@@ -6079,3 +6079,15 @@ def test_a_session_under_the_cap_records_nothing_left_out(tmp_path):
     sess, lines = _digest_lines_of(tmp_path, rows)
     assert sess["transcriptOmittedBytes"] == 0
     assert not any("truncated at 120 KB" in ln for ln in lines)
+
+
+def test_an_operator_turn_after_the_cut_is_kept_and_not_counted_as_left_out(tmp_path):
+    """The cold read of 2026-12-03: operator turns after the cut go to the section, so counting
+    them as left out overstated transcriptOmittedBytes. One more such turn must not move it."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    base, _ = _digest_lines_of(tmp_path / "a", _cap_crossing_rows())
+    more = [*_cap_crossing_rows(), _human("one more typed message after the cap", source="typed")]
+    extra, lines = _digest_lines_of(tmp_path / "b", more)
+    assert "USER: one more typed message after the cap" in lines
+    assert extra["transcriptOmittedBytes"] == base["transcriptOmittedBytes"] > 0

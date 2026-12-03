@@ -37,9 +37,11 @@ MARKERS = re.compile(
 # Misspelling-tolerant markers. The operator types fast: on the 2026-12-03 run MARKERS missed 5 of 8
 # lines saying a question or problem was not understood, on doubled spaces ("do  not") and spelling
 # ("udnertand", "undertand"). Whitespace runs are collapsed before MARKERS is tried, and a word
-# within FUZZY_EDITS of a target (a swap of two neighbouring letters is one edit) is a marker too.
-FUZZY_TARGETS = ("understand", "explain")
-FUZZY_EDITS = 2
+# within its target's edit limit (a swap of two neighbouring letters is one edit) is a marker too.
+# Each target with its edit limit and the letters a misspelling of it ends with: "explain" takes
+# one edit, so "exploit" and "exclaim" stay out (the cold read of 2026-12-03 fired both), and a
+# misspelled "understand" ends in d or n ("undertadn"), so "understate" stays out.
+FUZZY_TARGETS = (("understand", 2, "dn"), ("explain", 1, "n"))
 WORD = re.compile(r"[a-z]{5,12}")
 
 
@@ -64,9 +66,9 @@ def is_candidate(text: str) -> bool:
     if MARKERS.search(flat):
         return True
     return any(
-        abs(len(word) - len(target)) <= FUZZY_EDITS and edits(word, target) <= FUZZY_EDITS
+        word[-1] in endings and abs(len(word) - len(target)) <= limit and edits(word, target) <= limit
         for word in WORD.findall(flat.lower())
-        for target in FUZZY_TARGETS
+        for target, limit, endings in FUZZY_TARGETS
     )
 
 

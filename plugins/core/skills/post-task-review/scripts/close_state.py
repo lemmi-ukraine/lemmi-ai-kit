@@ -29,7 +29,8 @@ another session's work in a shared checkout, is not the task's and does not coun
 
 EXIT CODES
     0  the line was printed
-    2  could not measure: not a git repository, git failed, or no --paths (nothing is printed)
+    2  could not measure: not a git repository, no --paths, a task path that matches nothing or
+       that git ignores, git missing, failing or slower than its limit (nothing is printed)
 """
 
 from __future__ import annotations
@@ -45,28 +46,50 @@ FETCH_SECONDS = 30
 LEARNINGS = (".ai", "learnings.md")
 
 
+class Unmeasured(Exception):
+    """Raised when git cannot answer: the line would be a guess, so nothing is printed."""
+
+
 def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting."""
-    return subprocess.run(
-        ["git", *args],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise Unmeasured("git is not installed") from exc
+
+
+def unmatched_paths(root: Path, paths: list[str]) -> list[str]:
+    """Task paths git cannot answer for: absent from disk and index, or ignored.
+
+    `git status -- <path>` prints nothing for a path that matches nothing, so a mistyped path
+    read as clean and the line said yes (the cold read of 2026-12-03 fired it)."""
+    out: list[str] = []
+    for path in paths:
+        if not (root / path).exists():
+            if git(root, "ls-files", "--error-unmatch", "--", path).returncode != 0:
+                out.append(path)
+        elif git(root, "check-ignore", "-q", "--", path).returncode == 0:
+            out.append(f"{path} (ignored by git)")
+    return out
 
 
 def lessons_for(root: Path, slug: str) -> int:
-    """The `.ai/learnings.md` entries whose Context line starts with the slug."""
+    """The `.ai/learnings.md` entries whose Context line opens with the slug, quoted or not."""
     path = root.joinpath(*LEARNINGS)
     if not path.is_file():
         return 0
     text = path.read_bytes().decode("utf-8", errors="replace")
-    pattern = rf"^- \*\*Context\*\*: {re.escape(slug)}:"
+    pattern = rf"^- \*\*Context\*\*:\s*[`'\"(\[]?{re.escape(slug)}(?![\w-])"
     return len(re.findall(pattern, text, flags=re.MULTILINE))
 
 
@@ -83,8 +106,12 @@ def push_note(root: Path, fetch: bool) -> str:
     if upstream.returncode != 0:
         branch = git(root, "branch", "--show-current").stdout.strip() or "HEAD"
         return f"{branch} has no upstream, not pushed"
-    ahead = git(root, "rev-list", "--count", "@{upstream}..HEAD").stdout.strip()
-    return "pushed" if ahead in ("", "0") else f"{ahead} commit(s) not pushed"
+    counted = git(root, "rev-list", "--count", "@{upstream}..HEAD")
+    ahead = counted.stdout.strip()
+    if counted.returncode != 0 or not ahead.isdigit():
+        return "push state unknown (rev-list failed)"
+    note = "pushed" if ahead == "0" else f"{ahead} commit(s) not pushed"
+    return note if fetch else f"{note} (cached, not fetched)"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -104,16 +131,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-fetch", action="store_true", help="skip the fetch before the push note")
     args = parser.parse_args(argv)
 
+    try:
+        return report(args)
+    except (Unmeasured, subprocess.TimeoutExpired) as exc:
+        print(f"close_state: could not measure: {exc}", file=sys.stderr)
+        return 2
+
+
+def report(args: argparse.Namespace) -> int:
+    """Measure and print the line; every refusal is exit 2 with nothing on stdout."""
     top = git(Path.cwd(), "rev-parse", "--show-toplevel")
     if top.returncode != 0:
-        print("close_state: could not measure: not a git repository", file=sys.stderr)
-        return 2
+        raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    status = git(root, "status", "--porcelain", "--", *args.paths)
+    missing = unmatched_paths(root, args.paths)
+    if missing:
+        raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
+    status = git(root, "status", "--porcelain", "--untracked-files=all", "--", *args.paths)
     if status.returncode != 0:
-        print(f"close_state: could not measure: git status failed: {status.stderr.strip()}",
-              file=sys.stderr)
-        return 2
+        raise Unmeasured(f"git status failed: {status.stderr.strip()}")
 
     dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
     reasons: list[str] = []
