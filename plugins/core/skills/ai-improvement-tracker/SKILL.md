@@ -116,7 +116,9 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
        checking brief reworded between rounds is a changed instrument too: keep one, or report
        both readings.
   2. Prefer ≤2 decidable clauses. A ≥3-clause conjunction resolves INCONCLUSIVE on partial
-     hits — split into two hypotheses (different categories) or drop the weakest clause.
+     hits — split into two hypotheses (different categories) or drop the weakest clause. A
+     Signal of more than one clause says how they combine: which must all hold to confirm, and
+     which alone refutes, at what count.
   3. Give event-keyed windows a calendar backstop ("the next 2 runs or 8 weeks, whichever
      first") — rare events strand PENDINGs; the validator parks them DORMANT at 8 weeks.
      Count only runs or sessions that loaded the build carrying the change: where a change

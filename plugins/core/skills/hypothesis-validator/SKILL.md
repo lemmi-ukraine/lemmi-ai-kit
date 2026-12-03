@@ -97,14 +97,20 @@ yourself searching only for supporting instances, stop and search for counter-in
 
 | Verdict | When |
 |---------|------|
-| `CONFIRMED` | The Signal's predicted observation occurred; no material counter-evidence |
-| `REFUTED` | The predicted observation did not occur, or the named refutation condition did |
+| `CONFIRMED` | The Signal's predicted observation occurred; no material counter-evidence; for a Signal of several clauses, as its combination rule says (below) |
+| `REFUTED` | The predicted observation did not occur, or the named refutation condition did; for a Signal of several clauses, as its combination rule says (below) |
 | `INCONCLUSIVE` | Window elapsed but evidence is ambiguous/absent (say what WOULD settle it) |
 | `SUPERSEDED` | The changed artifact was since replaced/removed — the prediction is moot |
 
 Partial-but-promising evidence on an elapsed window is `INCONCLUSIVE` with a
 `Validation notes:` line — not a soft "supported" status; those out-of-vocabulary statuses
 are exactly the drift this skill exists to prevent.
+
+A Signal of several clauses is scored by the combination rule it states (the tracker's
+signal-design rules ask for one). Where it states none, `CONFIRMED` needs every clause
+confirmed; `REFUTED` needs the named refuter at the volume the Signal states, against its
+baseline, and a single instance refutes only where the Signal says so; anything else is
+`INCONCLUSIVE` with a `Validation notes:` line.
 
 On an elapsed window, evidence that exists but this pass has no access to (CI or pull-request
 data behind a token it lacks) is `INCONCLUSIVE` too: name the credential and the read that
