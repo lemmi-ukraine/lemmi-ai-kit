@@ -147,7 +147,7 @@ derived by counting, never recalled:
 ```
 grep -c '^- \*\*Status:\*\* PENDING' .ai/improvement-hypotheses.md     # live backlog
 grep -cE '^- \*\*Status:\*\* (CONFIRMED|REFUTED|INCONCLUSIVE|SUPERSEDED)' .ai/improvement-hypotheses.md
-grep -m1 'Resolution (' .ai/improvement-hypotheses.md                  # most recent verdict date
+sed -n 's/^- \*\*Resolution (\([0-9-]*\)).*/\1/p' .ai/improvement-hypotheses.md | sort | tail -1  # most recent verdict date
 ```
 
 Report them as `N PENDING · M terminal · last verdict <date>`. A pass that proposes
