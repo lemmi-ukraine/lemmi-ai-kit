@@ -1583,3 +1583,32 @@ def test_no_printed_command_of_a_shipped_skill_writes_the_file() -> None:
         if WRITE_BASELINE in command
     ]
     assert writing == []
+
+
+def test_a_shortened_option_is_refused_and_never_writes_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-54: spec-check and brief-check take every option spelled
+    out in full. argparse would otherwise read a prefix as the option it starts: `--write`,
+    service-index's own write flag, as `--write-baseline`, which writes the file. The
+    control: the full spelling writes it."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / "AGENTS.md")
+    brief = str(brief_path(ws, "S3-billing.md"))
+    for argv in (
+        ("spec-check", "--workspace", str(ws), "--write"),
+        ("spec-check", "--workspace", str(ws), "--write-b"),
+        ("spec-check", "--workspace", str(ws), "--base"),
+        ("brief-check", brief, "--workspace", str(ws), "--write"),
+        ("brief-check", brief, "--workspace", str(ws), "--base"),
+    ):
+        refused = run_cli(capsys, *argv)
+        assert refused.code == 2, (argv, refused.out)
+        assert "unrecognized arguments" in refused.err, (argv, refused.err)
+        assert not (ws / FILE).exists(), argv
+    shortened = run_cli(capsys, "spec-check", "--wo", str(ws))
+    assert shortened.code == 2, shortened.out
+    assert not (ws / FILE).exists()
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert (ws / FILE).is_file()

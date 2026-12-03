@@ -304,8 +304,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="report what would be written without writing",
     )
 
+    # Neither check takes a shortened option: argparse would otherwise read `--write`,
+    # service-index's own write flag, as `--write-baseline`, which writes the accepted-
+    # findings file that only a person writes on purpose.
     brief_check_p = sub.add_parser(
         "brief-check",
+        allow_abbrev=False,
         help="the multi-service brief lint: one brief's Service section against the team map",
         description=(
             "Reads one brief and the workspace's team map: the brief's Service section, "
@@ -329,6 +333,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     spec_check_p = sub.add_parser(
         "spec-check",
+        allow_abbrev=False,
         help="the multi-service drift check: a spec's declared ids against each other and the workspace",
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
