@@ -3,7 +3,7 @@
 This is a meter, not a usage guard: this script never stops or advises. It reads the one file
 it is given, writes nothing and starts no process; what a reading means is the reader's call.
 
-    python context_meter.py TRANSCRIPT [--window TOKENS]
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT [--window TOKENS]
 
 After a first line saying what this is, it prints:
   context_tokens     input + cache creation + cache read tokens of the last main-thread

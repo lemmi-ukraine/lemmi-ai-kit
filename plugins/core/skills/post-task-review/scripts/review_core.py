@@ -14,9 +14,9 @@ prints a denominator beside every zero, and ends each section with what it did n
 facts for the review to read. It judges nothing and edits nothing.
 
 USAGE (from anywhere inside the repository)
-    python -B review_core.py [--base REF] [--plan FILE] [--symbol NAME ...] [--roots PATH ...]
-                             [--matrix FILE] [--max-symbols N] [--tests PATH ...]
-                             [--assertion TOKEN ...] [--max-rows N]
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_core.py" [--base REF] [--plan FILE]
+        [--symbol NAME ...] [--roots PATH ...] [--matrix FILE] [--max-symbols N] [--tests PATH ...]
+        [--assertion TOKEN ...] [--max-rows N]
 
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
     --plan FILE      the plan's file list, one path per line: a trailing `/` covers a directory, a
