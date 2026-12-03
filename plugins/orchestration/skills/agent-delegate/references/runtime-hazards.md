@@ -1,9 +1,10 @@
-# Runtime hazards of a scripted run
+# Runtime hazards of scripted runs and sub-agents
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
-to another session, let a worker wait on a background run, set a run's width, read its result, stop
-or resume a run, or trust a run's final summary. A workflow here is the harness feature that runs
-scripted sub-agents and keeps a journal of what each stage returned.
+to another session, let a worker wait on a background run, launch helpers from inside a sub-agent,
+set a run's width, read its result, stop or resume a run, or trust a run's final summary. A
+workflow here is the harness feature that runs scripted sub-agents and keeps a journal of what each
+stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
@@ -18,6 +19,10 @@ scripted sub-agents and keeps a journal of what each stage returned.
   turn to wait for a background run was not woken when the run finished (observed once). It waits
   inside its turn, with a command that exits when the run does or at a time limit (its brief's, else
   its own), and returns either way, saying which.
+- **Inside a sub-agent, an `Agent` call can return only when its helper hands back.** Only calls
+  issued together in one message overlapped (observed once; re-check after a harness upgrade), so a
+  coordinator that runs as a sub-agent issues the helpers that may overlap as several `Agent` calls
+  in one message and plans none of its own work beside them.
 - **A pipeline has no width, so limit the agents yourself.** `pipeline()` starts every item's first
   stage at once, up to the harness's own cap on concurrent agents. A width rule in a brief ("at most
   two agents") needs a limiter that you write in front of each agent call, and a count of the
