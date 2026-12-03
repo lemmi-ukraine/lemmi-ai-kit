@@ -70,7 +70,9 @@ weeks", "next 2 runs"); date it from the **Changelog ref date**. Then:
   after it: `git rev-list --count --first-parent <base>..<ref>` (add `--merges` for merge
   commits only). `<base>` is the commit on `<ref>`'s first-parent line that landed the change,
   its merge or squash commit, never a commit of the change's own branch; from any commit of
-  the change this prints it, and prints nothing when the change is not on `<ref>`:
+  a merged change this prints it, and it prints nothing when the change is not on `<ref>`.
+  For a squash merge, pass the squash commit itself: a commit of the squashed branch prints
+  nothing, or prints a later merge that brought the branch in again, which undercounts:
 
   ```bash
   git rev-list --first-parent <ref> | grep -Fx -f <(git rev-list --ancestry-path <commit>..<ref>; git rev-parse <commit>) | tail -1
