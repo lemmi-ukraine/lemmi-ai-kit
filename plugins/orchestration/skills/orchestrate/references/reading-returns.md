@@ -39,8 +39,9 @@ run has finished, count the agents its journal shows launched against those that
 missing: a flat map over dead reviewers' findings is an empty list, which reads as a clean review.
 Take each agent's result from the journal, not from the last text of its transcript, which can be
 an API refusal that a collector then records as an invalid answer (each failure seen once). Before
-a wave, run the collector once with one agent made to fail (a refusal or a limit) and check that
-it names the missing one, as you would fire any guard at a known positive.
+a wave, run the collector once on a copy of a journal in which one agent's result is removed or
+replaced by the text of a refusal or a limit, and check that it names the missing one, as you would
+fire any guard at a known positive.
 
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.
