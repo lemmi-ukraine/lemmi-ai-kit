@@ -2376,7 +2376,9 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
 
     A match the marker window allows is not counted, but it is named in one NOTE: a skill
     that redacts or encodes paths carries a marker word throughout, so without the NOTE
-    its zero would hide every path near one.
+    its zero would hide every path near one. A file reports one MAJOR, its first match the
+    window does not allow, and is still read to its end, so the NOTE counts every allowed
+    match and not only those above the MAJOR.
     """
     findings: list[AuditFinding] = []
     allowed: list[str] = []
@@ -2385,6 +2387,7 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
             continue
         relative = path.relative_to(skill_dir).as_posix()
         lines = read_text(path).splitlines()
+        reported = False
         for lineno, raw in enumerate(lines, start=1):
             if not any(pattern.search(raw) for pattern in PATH_PATTERNS):
                 continue
@@ -2396,6 +2399,9 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
             if any(marker in window for marker in PATH_ALLOW_MARKERS):
                 allowed.append(f"{relative}:{lineno}")
                 continue
+            if reported:
+                continue  # one MAJOR per file is enough signal
+            reported = True
             findings.append(
                 AuditFinding(
                     "MAJOR",
@@ -2404,7 +2410,6 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
                     "(machine-specific; derive it at runtime)",
                 )
             )
-            break  # one finding per file is enough signal
     if allowed:
         findings.append(_allowed_paths_note(name, allowed))
     return findings

@@ -2103,6 +2103,25 @@ def test_the_allowed_path_note_names_a_few_and_counts_the_rest(tmp_path: Path) -
     assert "(and 2 more)" in note.message
 
 
+def test_an_allowed_path_below_a_files_first_major_is_still_counted(
+    tmp_path: Path,
+) -> None:
+    """A file reports one MAJOR, its first unmarked path, and the scan reads on for allowed
+    lines, so the NOTE counts every allowed line, not only those above the MAJOR. The second
+    unmarked path is the control that one MAJOR per file still holds."""
+    gap = [""] * (checks.PATH_ALLOW_WINDOW + 1)
+    fixture = f"FIXTURE = {_DRIVE_PATH!r}  # a redact fixture"
+    lines = [f"HOME = {_DRIVE_PATH!r}", *gap, fixture, *gap, f"OTHER = {_DRIVE_PATH!r}"]
+    _skill(tmp_path, "mixed")
+    _write(tmp_path / "mixed" / "scripts" / "tool.py", "\n".join(lines) + "\n")
+    found = [f for f in checks.audit_skills(tmp_path) if f.skill == "mixed"]
+
+    assert [f.severity for f in found] == ["MAJOR", "NOTE"]
+    assert "scripts/tool.py:1 " in found[0].message
+    assert found[1].message.startswith("1 ")
+    assert f"scripts/tool.py:{lines.index(fixture) + 1}" in found[1].message
+
+
 def test_the_allowed_path_note_moves_no_count_and_no_gate(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
