@@ -85,7 +85,7 @@ get the key rules without needing to open the full skill. The skill is always au
 After completing all cross-reference updates:
 
 - [ ] Every new rule in AGENTS.md has been checked against cursor rules for consistency
-- [ ] Every new skill is listed in CLAUDE.md
+- [ ] Every new skill is listed in CLAUDE.md, or its paste-ready line is on the operator's by-hand list
 - [ ] Every new skill with a cursor rule has a matching `.cursor/rules/{name}.md`
 - [ ] `.cursor/rules.md` Documentation Index reflects any new skills or cursor rules
 - [ ] `.kiro/steering/development-conventions.md` reflects any new reference skills

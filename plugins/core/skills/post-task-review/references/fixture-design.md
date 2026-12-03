@@ -209,7 +209,10 @@ finds nothing. `--count-mode lines` forces the line reading back.
 **The trap is that the FAIL is a true statement about the wrong quantity, and it points at the
 innocent party**: it accuses the *pattern* of over-matching when the defect is the *counting unit*.
 Read literally, it sends you to rewrite a correct pattern. Before believing an OVER-MATCHING verdict,
-run the checker by hand on the negative fixture and look at what it actually printed.
+run the checker by hand on the negative fixture and look at what it actually printed. The same hand
+run on the planted fixture, every finding it prints read first, is where an `--expect-positive-exact`
+count comes from: one plant can trip several findings, so a count written by hand fails a checker
+that works, and a count adopted unread pins a blind spot as the expected count.
 
 ## 9. A fixture must model the real confounder, not a stub of it
 
@@ -359,7 +362,12 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   run the controls first.** A bare `bash` started from a Python subprocess on Windows resolved to a
   WSL launcher stub, so no test ran and the stub still exited 1, which an exit-code classifier
   counts as a kill; the control that an unmutated copy must pass exposed it before any verdict was
-  used. Start a shell from a subprocess by its full path.
+  used. Start a shell from a subprocess by its full path. The last line of stdout and stderr merged
+  is no verdict either: the order of the two follows buffering, so a library warning printed after
+  the marker read as a failure. Judge a child interpreter by its exit code plus a marker it prints
+  to stdout, read the two streams apart, and keep a control that must fail (a child that exits 1,
+  or never prints the marker). A shell tool whose zero reads as clean is the other case: section 10
+  still asserts an empty stderr there.
 
 ## 17. Every behaviour a guard relies on needs a plant that only that behaviour catches
 
@@ -371,6 +379,8 @@ survivor names the plant that is missing.
   under test cannot read it.** A re-wrap helper replaced by an identity function left every re-wrap
   case green, because nothing asserted that the plant differed from the text, and a citation plant
   was read by the bare pattern's own `\s*`, so removing the fold under test changed no verdict.
+  The plant must still differ after the code's own normalisation: one that moved a cut's end onto
+  the space a final strip removes changed nothing, so plant on a character the code keeps.
   Read a plant's bytes back after writing it: escapes typed into a tool argument have arrived changed
   (a typed `\u00a0` as the bytes C2 A0, recorded twice and not reproduced by a later probe; a typed
   double backslash as one, inside a quoted shell heredoc, 2026-11-28).
@@ -383,6 +393,23 @@ survivor names the plant that is missing.
   emptied table as one skip and the suite stays green, while a count inside the parametrized test
   runs once per row and cannot see a dropped one. Read an unexpected skip as a possibly empty
   table, and assert unique keys where rows are keyed.
+
+## 18. Two more shapes that read clean while blind, each needing a plant of its own
+
+A probe certifies a checker against the fixtures it is given, so a checker blind to a shape its
+positive fixture lacks still reads CAN-SEE. A third such shape, a phrase the markdown wrap splits,
+is in section 15.
+
+- **A manifest whose rows are patterns matches whole folders.** A row such as
+  `tasks/<prefix>-<name>.md`, once it serves as a matcher in a set difference against the live
+  tree, covers every file it fits, so a file nobody listed passes as listed. Compare names, not
+  patterns: pin each row to a real name, and plant one unlisted file in each folder the manifest
+  covers.
+- **A signature check that reads only the lines that start a definition cannot see a parameter
+  added on a continuation line.** Compare the parsed argument lists of both versions by qualified
+  name, and plant a parameter added on a continuation line in the positive fixture: one such
+  checker passed its probe because its positive planted only definition-line changes, and then
+  missed 2 of 3 real signature changes.
 
 ---
 

@@ -76,6 +76,14 @@ Sibling of the stale-Docker-image trap, with the difference that matters: there,
 a test the change ADDED works, because a present test emits a line. Here the clean case is silent, so
 the equivalent grep fails in both directions.
 
+A gate's saved result is the same trap held in a file: a claim about the tree at its capture, and
+nothing in it says the tree has moved on since. Capture each gate for the record once, after the
+last write to what it measures (cheap checks may still run mid-stream). Before a report quotes or
+republishes the number, `find <measured paths> -type f -newer <result file>` must print nothing; a
+git operation that rewrites a file makes the result read stale, which costs only a re-run. For
+committed work, write `git rev-parse 'HEAD^{tree}'` beside the result and compare it with the tree
+now. On a mismatch re-run the gate, never re-read the saved result: it only confirms the old tree.
+
 ## 4. An `||`-chained redirect can skip its fallback and produce a false data-loss alarm
 
 ```bash
@@ -170,6 +178,9 @@ Measured instances. Every row below produced a confident wrong answer that drove
 | `git grep -n "<symbol>"` or `git diff --name-only HEAD` as the sweep of a task's files | every reader, every changed file | **tracked** files only: a file the task created and has not added is invisible to both, so the sweep is silent about the files you wrote. `git grep -n --untracked` adds them and still skips ignored files; `git ls-files --others --exclude-standard` lists them. Git refuses `--untracked` with a revision, so a ref-based "did it land?" grep stays as it is. Every sweep for readers of a symbol, a claim or an old name counts untracked files (the Untracked-dependency check reads the tracked tree on purpose). Say which form ran next to the count |
 | `grep -r -- "$p" DIR --include='*.md'` | restricts to the glob | the `--include` after the path is ignored; it searches **everything**. The giveaway is on **stderr** |
 | `git diff --stat` (one number) | insertions | that number is **added + removed**. Use `--numstat` for any count you write down |
+| `git diff \| grep -c '^@@'` | the number of edits | the number of **hunks**: two edits a few lines apart share one under the default three lines of context. Count changed lines with `--numstat`, or diff with `-U0` and count hunks, and name which |
+| `grep -c '^[-+][^-+]'` over a diff | the changed lines, file headers left out | it also drops every changed line whose own text starts with `-` or `+`: a removed Markdown bullet `- x` prints as `-- x` and an added one as `+- x`, and both count 0. Test the first character against `+` and `-` as a tuple (a substring test counts the empty string after the last newline: `"" in "+-"` is True in Python), drop the two file-header lines by position, before the first `@@`, not by pattern (a removed `-- x` prints as `--- x`), and prove the filter on a known removed bullet |
+| the added and removed counts of two diff tools | one pair of numbers | each tool aligns lines its own way, so the counts can differ while the net (added minus removed) is the same: the lines `a b a` changed to `b c a` count +1 -1 in git and +2 -2 in Python's difflib. Re-check with the same tool or by the net; writing the command beside the count is the rule in [claim-boundaries.md](claim-boundaries.md) |
 | `git diff --stat` (paths) | full paths | long paths are **abbreviated** with `...`, so grepping its output for a directory reports "only READMEs changed" for exactly the deep files you were looking for |
 | `git log -- <path> --invert-grep --grep=X` | excludes X | flags after `--` are **pathspecs**, so it counts instead of excluding |
 | `echo "$(cmd) rc=$?"` | the command's status | `$?` is the **command substitution's** status — seven failing gates read as `rc=0` |

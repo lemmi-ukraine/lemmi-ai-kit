@@ -48,7 +48,11 @@ You have two modes:
 > copy — is invisible to it, and a clean fleet audit says **nothing** about that skill. Point
 > it at the right tree with `--skills-dir`, or walk the checklist by hand: the portability
 > greps in Step 6, plus a domain-marker sweep to catch calibration-example leakage into a
-> shareable artifact.
+> shareable artifact. To audit a copy, copy the folder that holds `skills/` whole, so the plugin
+> manifest and the files a SKILL.md links outside its own folder (the pack `README.md`) come with
+> it, or the copy's location shows up as ghost listings and missing links; audit a set of fixes to
+> one SKILL.md together on such a copy before writing any of them, because each can fit the line
+> cap alone and cross it together.
 
 ### Step 1: Read the Skill
 
@@ -158,7 +162,7 @@ Check current setting against recommended setting. Mismatch = Major finding.
 
 | Check | Rule |
 |-------|------|
-| SKILL.md length | Should be under 500 lines |
+| SKILL.md length | 500 lines or fewer by `wc -l` (the kit's skill audit fails 501) |
 | Reference files | Detailed tables/docs >50 lines should be in references/ |
 | Supporting files | Templates, scripts referenced from SKILL.md |
 | Three-level structure | L1: frontmatter (always loaded), L2: SKILL.md (on invocation), L3: references (on demand) |
@@ -175,8 +179,8 @@ Check current setting against recommended setting. Mismatch = Major finding.
 | Structure | Uses headings, numbered steps, tables (not prose walls) |
 | Critical instructions | Important rules at the TOP, not buried |
 | Composability | Doesn't assume it's the only active skill |
-| Portability | No IDE-specific references (Cursor, VSCode, Kiro) unless justified; **no hardcoded absolute local paths** — drive-letter (`C:\Users\…`), `/Users/…`, `/home/…`, or dash-encoded `~/.claude/projects/<encoded>` session dirs are machine-specific (portable to one engineer). Grep with `grep -P '(?<![A-Za-z])[A-Za-z]:[\\/]'` (the naive `[A-Za-z]:[\\/]` false-positives on the `s:/` in every `https://` URL), plus `/Users/`, `/home/`, `projects/[a-z]--`; canonical implementation: the kit's `audit-skills` subcommand. Require runtime derivation (`${CLAUDE_SKILL_DIR}`, `${CLAUDE_PROJECT_DIR}`, `Path(__file__)`, `Path.home()`). Redaction-test fixtures are the only allowed matches. See AGENTS.md "Do not". **The canonical gate covers exactly one tree** — `audit-skills` walks the skills directories it is pointed at (a project's `.claude/skills/`, or the packs' `skills/` roots) and never opens `tasks/`, `.specs/` or `docs/`, so a machine-specific path can reach a tracked task document with no gate seeing it. A clean audit certifies the skills tree and nothing else; say so when reporting it, and grep the other trees by hand when the deliverable lands outside. |
-| Sub-agent spawn prompts | If the skill instructs Agent-tool spawning: every spawn template must restate host-environment rules (sub-agents do NOT inherit AGENTS.md — 50/263 re-hit those traps), read-only/git discipline for reviewer-type agents (`git show HEAD:<path>`, never stash/checkout/restore), and "your returned summary is a claim the orchestrator will verify — cite exact files/lines/URLs" |
+| Portability | No IDE-specific references (Cursor, VSCode, Kiro) unless justified; **no hardcoded absolute local paths** — drive-letter (`C:\Users\…`), `/Users/…`, `/home/…`, or dash-encoded `~/.claude/projects/<encoded>` session dirs are machine-specific (portable to one engineer). Grep with `grep -P '(?<![A-Za-z])[A-Za-z]:[\\/]'` (the naive `[A-Za-z]:[\\/]` false-positives on the `s:/` in every `https://` URL), plus `/Users/`, `/home/`, `projects/[a-z]--`; canonical implementation: the kit's `audit-skills` subcommand. Require runtime derivation (`${CLAUDE_SKILL_DIR}`, `${CLAUDE_PROJECT_DIR}`, `Path(__file__)`, `Path.home()`). Redaction-test fixtures are the only allowed matches. The audit does not count a path-shaped line within three lines of a marker word (`redact`, `encode`, `session_dir`, `drive-letter`, `machine-specific`, `hardcoded`), so its zero does not cover a skill that redacts or encodes paths: it lists those lines in a NOTE, and you read each one. See AGENTS.md "Do not". **The canonical gate covers exactly one tree** — `audit-skills` walks the skills directories it is pointed at (a project's `.claude/skills/`, or the packs' `skills/` roots) and never opens `tasks/`, `.specs/` or `docs/`, so a machine-specific path can reach a tracked task document with no gate seeing it. A clean audit certifies the skills tree and nothing else; say so when reporting it, and grep the other trees by hand when the deliverable lands outside. |
+| Sub-agent spawn prompts | If the skill instructs Agent-tool spawning: every spawn template must restate host-environment rules (sub-agents cannot be relied on to inherit AGENTS.md, and a copy a host attaches can be the one the parent loaded at start — 50/263 re-hit those traps), read-only/git discipline for reviewer-type agents (`git show HEAD:<path>`, never stash/checkout/restore), and "your returned summary is a claim the orchestrator will verify — cite exact files/lines/URLs" |
 
 ### Step 6b: Claude Code Feature Usage
 
@@ -263,6 +267,12 @@ Check against existing project skills:
 8. **Workflows orchestrate; they don't absorb** — a workflow should drive task/review skills
    (read-and-follow + Agent-spawn), not fold their steps into itself. Absorbing a task skill breaks
    its standalone usability and the separation-by-type convention (workflow / task / review).
+   When a skill routes a write to an owner skill, the delegating step cites the owner's step numbers
+   per phase (before the gate, at the gate, after it), mirrors any split the owner documents, claims
+   the owner's approval only where the owner grants it to this caller, and quotes the owner's scope
+   and exclusions (for example "AI development infrastructure only; product prompts excluded"), so
+   the run-time agent is not left to adjudicate. Check each such claim against the owner's own text,
+   as item 10 asks.
 9. **Bundled vs built-in shadowing** — a project/personal/enterprise skill with the same name
    OVERRIDES a bundled skill (a project `code-review` replaces the bundled `/code-review`); verify
    any same-name shadowing is intentional. Built-in COMMANDS (fixed logic like `/compact`) cannot be

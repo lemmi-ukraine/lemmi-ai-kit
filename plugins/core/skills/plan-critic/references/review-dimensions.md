@@ -237,6 +237,9 @@ real runs show how often it fires on sound plans)*
 **Non-coverage**
 - Is what was deliberately not tested stated with a risk band and a rationale a reader could
   disagree with? Silence is indistinguishable from an oversight.
+- Does each Non-Coverage row's reason hold on every path that carries the value or error onward,
+  not only for the case it names? A deferral is a claim to check, not a verdict. Minor,
+  report-only (trial from 2026-12-03), until real runs show how often it fires on sound plans.
 - Are risk bands taken from `design.md`'s existing Likelihood/Impact scores rather than a second,
   freshly-invented scoring scheme? Two risk models in one spec is a Major.
 

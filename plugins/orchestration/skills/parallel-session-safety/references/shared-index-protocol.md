@@ -106,7 +106,11 @@ branch **four separate times** in one orchestration session, from two silent cau
 **aborted** on a file another session had modified — printing its reason and then **exiting 0 inside
 a compound command**, so the `&&` chain proceeded as though the switch had happened.
 
-Re-read `git rev-parse --abbrev-ref HEAD` *after* every switch and immediately before every commit.
+Re-read `git rev-parse --abbrev-ref HEAD` *after* every switch and immediately before every commit,
+and record `git rev-parse HEAD` when you commit: an amend, a rebase and a reset act on whatever
+commit `HEAD` names when they run, so a peer that committed in the gap is the one rewritten. Compare
+it immediately before any of the three and stop on a difference. A follow-up commit repairs content;
+a wrong message is amended only after the check passes.
 Never infer the branch from the switch command having succeeded.
 
 Recovery is cheap while the commits still exist — apply them onto the right branch **by path**, which
@@ -167,9 +171,13 @@ removed code reads as competent and is simply about nothing.
 Status rows and `--stat` counts show which paths are dirty, not what they hold. Before launching
 workers, a suite run or a review, record HEAD, `git diff --cached --raw` and a SHA-256 of each path
 `git ls-files -m -o --exclude-standard` lists; re-run it at each boundary and at the return; report
-new, gone and changed paths, inside or outside the declared set. Prove "unchanged" by equal hashes,
-never by equal counts. A hash flags a neighbour's edit too, so classify each changed path by owner
-(`SKILL.md` §2) before calling it a violation.
+new, gone and changed paths, inside or outside the declared set. The brief's scratch folder counts
+as part of the declared set, and when it or a declared path lies in a git-ignored folder (such as
+`.ai/tmp/`), list the files of that ignored folder directly as well: the `git ls-files` listing
+leaves ignored paths out, and listing every ignored path would hash virtual environments and caches
+at each boundary. Prove "unchanged" by equal hashes, never by equal counts. A hash flags a
+neighbour's edit too, so classify each changed path by owner (`SKILL.md` §2) before calling it a
+violation.
 
 A hash says only that a file changed. When you pin a file another lane keeps writing, also copy
 its bytes into your own scratch at pin time. A line-sequence diff against the writer's own pre-edit
@@ -177,6 +185,24 @@ snapshot once showed an insert-only edit (32 lines added, 0 replaced or deleted)
 skipped every old line instead of re-reading 340, but finding that snapshot took a search of the
 writer's scratch area, and a later search of the tree for one timed out twice; your own copy gives
 the same diff with no search (observed, 2026-11-02 and 11-03).
+
+A hash list relayed as another session's signal may have been compiled from the live tree after the
+hand-over, so equal hashes against it show only that nothing changed since the list was made, not
+since the owner's work: a list is as reliable as the command its author ran (§7). Compare with the
+owner's own note and the copy it saved; where neither exists, the honest result is "unchanged since
+the list", stated as such.
+
+A manifest of repo-relative paths measures the tree it is run in: its paths resolve against the
+directory the check runs in, so `sha256sum -c <manifest>` run from the repository root reads the
+live files, not the snapshot's copies. Once the live files move on it reports intact copies as
+FAILED, and it passes a corrupt copy while the live files still match. Check a snapshot from inside
+its folder, with the copies at the manifest's paths under it: `( cd <folder> && sha256sum -c <manifest> )`.
+Rewriting the manifest's paths instead is fragile: the `sha256sum` of Git for Windows writes ` *`
+before each path, not two spaces, so a rewrite that expects two spaces changes nothing and the
+check reads the live tree again (measured with GNU coreutils 8.32).
+
+For a relayed list and a manifest alike, write beside the result what was measured: the live tree,
+a snapshot's copies, the owner's note or saved copy, or the list alone.
 
 ### 12h. A merge into a tree others are writing: dry-run it first
 
@@ -247,6 +273,15 @@ last written, how large it is, how many tool calls it holds, or a count of one l
 transcript: it is where an operator's paste lands, so printing it copies whatever was pasted (a
 token, a credential) into your own transcript, where it stays on disk.
 
+Being live is no evidence that a peer made a dirty path. Attribute a path to a session only from
+that session's own dated start record, never from yours: a path already dirty in that record was
+not made dirty by it, and a path dirty now but absent from it is only a candidate, because the
+operator or any later session may have made it. Compare that record with the dirty set now as
+sorted path lists: a `git status --porcelain` line starts with a two-letter status that staging
+changes, so cut it first. This names who made a path; it is not §2's diff against the previous
+snapshot, which finds a violation at a wave boundary. Where no record settles who made a path,
+write "owner unknown" and leave the decision on those paths to the operator.
+
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy
 
 **Who creates, who stages.** When two sessions build one change side by side in one checkout (one
@@ -284,6 +319,16 @@ export has no repository, so a test that calls git fails on both sides: run thos
 Never revert a file in the live tree for a before-and-after comparison while another session runs
 against it.
 
+**A copy does not hold a script that finds the repository from its own file.** Such a script, for
+example one rooted at `Path(__file__).parents[N]`, ignores the working directory, so run from a copy
+it still writes the real tree. Before you run someone else's write script on a copy, read how it
+finds its root; if from its own file, copy the script into the copy at its repository-relative path
+and run it there. Hash the real target before and after the run (12g): if it moved, the run is void;
+classify the moved path by owner first, since a peer's edit moves it too, and hand a write of the
+script's back by reverting only its lines, never the whole file (12j). Section 5 of orchestrate's
+[return-note-verification.md](../../orchestrate/references/return-note-verification.md) gives the
+same rule for a checking script you write, and its section 6 voids a run whose snapshots differ.
+
 **Stamp a proof of staged work with the tree.** `git write-tree` prints the id of the tree the
 index would commit: export that tree, run on the export, and write the id beside the result. Before
 the commit run it again and `git diff --name-only <tested-tree> <tree-now>`: a path of yours means
@@ -299,3 +344,43 @@ a session that does not own the index builds the tree in a private copy of the i
 for each of the next three commands only (left set, it redirects every later git command), and run
 `git read-tree HEAD`, `git add -- <your paths>` and `git write-tree`. The id the last one prints is
 HEAD plus your paths, `.git/index` stays byte-equal, and a peer's `index.lock` does not stop it.
+That recipe's base is HEAD; for a layer on another base, see 12n.
+
+### 12n. A commit checked after it is made, and a layer on a base that is not HEAD
+
+After a commit, list what it holds, `git diff-tree --no-commit-id --name-only -r <commit>`, and
+compare the list with the declared set: 12m's checks compare trees and the content of your paths,
+and neither lists the paths the commit holds.
+
+12m's private-index recipe builds HEAD plus your paths. A layer whose base is another commit, built
+from the working tree's files, undoes the base's own edits in every declared file that differs
+between HEAD and the base, in a well-formed commit that nothing flags unless a gate reads those
+files (observed 2026-11-23: two of five declared paths differed). Start each declared file the base
+holds from the base's blob, byte for byte (`.ai/git-stacked-pr-workflow.md` § *Edit a committed
+file by its blob bytes, not in an export*; where an older copy lacks that section, read Core's
+packaged copy, `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`),
+apply only the layer's edit, and after the commit check that
+`git diff --stat <base> <layer> -- <paths>` shows only the layer's hunks.
+
+### 12o. An edit that vanished, and a "nothing contains X" sweep with no silent gap
+
+**An unscoped add takes the other sessions' unstaged edits too.** `git add -A`, or `git add .` from
+the root, stages every dirty path of the shared tree, so a peer's commit, under its own message, can
+carry an edit you never staged; a peer's `git stash` takes it as well. The sign is an edit of yours
+that `git diff` no longer shows. Before you call it lost, search for it:
+`git log --all -m -S'<a unique substring of the edit>' --oneline` finds the commit, or the newest
+stash, that holds it.
+
+**A "nothing contains X" claim needs a sweep that cannot fail silently.** Four gaps print no error.
+(1) A command that failed reads as zero when its exit code goes unread or its stderr is discarded: a
+silent 0 is unread, not zero. `git stash show -p <stash> -- <path>` is one: git answers
+`Too many revisions specified` and exits 1. (2) `git log --all -S'<x>'` does not read a stash's
+tracked changes, because a stash is a merge commit and `-S` skips a merge unless given `-m`; and
+`--all` reaches only the newest stash (`refs/stash`), so `git log -g -m -S'<x>' refs/stash` reads
+the older ones. (3) To read one path in one stash, use `git diff "<stash>^1" "<stash>" -- <path>`,
+with the stash named by its id (`git stash list --format=%H`, §8); a file stashed with `-u` is in
+the stash's third parent, so that diff prints nothing for it, and `git show "<stash>^3:<path>"`
+reads it. (4) `--all` reads the remote-tracking refs the last fetch wrote, and
+`git pull origin <branch>` updates only that branch's: compare `git ls-remote --heads origin`, its
+exit code read first (it does not update them, §10), with `git for-each-ref refs/remotes/origin`,
+and run `git fetch origin` if any id differs.

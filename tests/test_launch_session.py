@@ -41,6 +41,8 @@ from typing import Any, NamedTuple, cast
 
 import pytest
 
+from lemmi_ai_kit import checks
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SKILLS = _REPO_ROOT / "plugins" / "orchestration" / "skills"
 _ORCHESTRATE = _SKILLS / "orchestrate"
@@ -807,7 +809,7 @@ _OLD: dict[str, str] = {
         "  mid-initiative, write it into that skill **before** the orchestrator handoff or it dies there.\n"
     ),
 }
-_LINE_CAP = 499
+_LINE_CAP = checks.MAX_SKILL_LINES  # the skill audit's cap, as `wc -l` counts lines
 
 
 def _read(path: Path) -> str:
@@ -955,7 +957,8 @@ def _lines_over_the_cap(text: str) -> int:
 
 
 def test_skill_md_stays_within_its_line_cap() -> None:
-    """`wc -l` of a SKILL.md is at most 499. Fired at planted texts of 499 and 500 lines."""
+    """`wc -l` of a SKILL.md is at most the audit's cap. Fired at planted texts at the cap and one
+    line over it."""
     assert _lines_over_the_cap(_read(_SKILL)) == 0, "SKILL.md is over the cap"
     assert _lines_over_the_cap("x\n" * _LINE_CAP) == 0
     assert _lines_over_the_cap("x\n" * (_LINE_CAP + 1)) == 1

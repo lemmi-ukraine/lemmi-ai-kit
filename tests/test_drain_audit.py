@@ -38,6 +38,12 @@ now does: the buffer as committed at the restore point, read through a scratch f
 operator's byte copy kept until the audit is clean. The files named `learnings-pre-drain-*.md`
 are those byte copies, and the script's own texts call them that and not snapshots.
 
+Two more gaps: the report cut each title at 105 characters, so two entries that share an opening
+printed as the same row; and the sound scan reads `git diff`, which lists no untracked file, so a
+home that was untracked or ignored read as a loss with nothing naming it. Titles now print whole,
+and the report names such files on its `untracked` and `ignored` lines while counting none of them
+as a landing, because the commit will not carry them.
+
 The script finds its project from its OWN file (`repo_root` walks up looking for `.ai/`
 beside `.git`), so every test copies it into a throwaway repository: run in place it would
 audit the kit checkout, run as a copy it audits the temporary one. It runs as a subprocess
@@ -1246,3 +1252,142 @@ def test_the_stale_snapshot_name_check_sees_its_planted_positives() -> None:
         assert not _BYTE_COPY_NAMES.search(unshaped), (
             f"the shape check took {unshaped!r}"
         )
+
+
+# --- titles print whole, and a home the diff cannot see is named -----------------------------
+
+# Two titles agree on an opening longer than the 105 characters the report once cut each row to,
+# and differ only after it.
+_LONG_OPENING = "[2026-01-01] " + "a shared opening that runs on past the old cut " * 3
+
+
+def _weak_titles(output: str) -> set[str]:
+    """The titles the report lists under its no-probe-tokens heading."""
+    return {
+        match.group(1).strip()
+        for match in re.finditer(r"^   - (.*)$", output, re.MULTILINE)
+    }
+
+
+def _leave_untracked(repo: _Repo, relative: str, text: str) -> None:
+    """Write `text` to a path and leave it out of the index, as an untracked home is."""
+    target = repo.root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def _outside(output: str, label: str) -> list[str] | None:
+    """The files a report names on its `untracked` or `ignored` line, or None with no such line.
+
+    The line reads `<label>, counted nowhere: N`, and each of the N lines after it is indented and
+    names one file."""
+    lines = output.splitlines()
+    for index, line in enumerate(lines):
+        match = re.fullmatch(rf"{label}, counted nowhere: (\d+)", line.strip())
+        if match is None:
+            continue
+        named = lines[index + 1 : index + 1 + int(match.group(1))]
+        assert len(named) == int(match.group(1)), output
+        assert all(name.startswith("    ") for name in named), output
+        return [name.strip() for name in named]
+    return None
+
+
+def test_two_titles_that_share_their_first_105_characters_print_whole(
+    repo: _Repo,
+) -> None:
+    """Red before the fix: both kinds of row printed a title's first 105 characters, so two entries
+    that share that opening printed the same row, and a reader joining the rows to the buffer had
+    to match on a prefix. Each row now prints its whole title."""
+    lost = (
+        _LONG_OPENING + "and lands one way",
+        _LONG_OPENING + "and lands another way",
+    )
+    bare = (_LONG_OPENING + "and names one thing", _LONG_OPENING + "and names another")
+    assert all(
+        len(title) > 105 and title[:105] == lost[0][:105] for title in (*lost, *bare)
+    )
+    entries = [
+        f"### {title}\n- Finding: about `long_lost_{index}`\n"
+        for index, title in enumerate(lost)
+    ]
+    entries += [f"### {title}\n- Finding: names no identifier.\n" for title in bare]
+    done = _run(repo, str(_snapshot(repo, *entries)), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _lost_titles(done.stdout) == set(lost), done.stdout
+    assert _weak_titles(done.stdout) == set(bare), done.stdout
+
+
+def test_an_untracked_home_is_listed_and_counted_nowhere(repo: _Repo) -> None:
+    """Red before the fix: the sound scan reads `git diff`, which lists no untracked file, so a
+    promotion whose only home was untracked read as a loss and no line of the report named the
+    file. The home is now named on the `untracked` line and still counted nowhere, because the
+    commit will not carry it. The control: staged, the same file lands the entry and the line
+    reads 0."""
+    _leave_untracked(
+        repo, "docs/new-home.md", "The new rule names `kappa_widget_token` once.\n"
+    )
+    snapshot = _snapshot(
+        repo, _entry("kappa", "the lesson is about `kappa_widget_token`")
+    )
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert (counts["landed (>=1 tok)"], counts["CANDIDATE LOSS"]) == (0, 1), done.stdout
+    assert _outside(done.stdout, "untracked") == ["docs/new-home.md"], done.stdout
+
+    _git(repo.root, "add", "docs/new-home.md")
+    staged = _run(repo, str(snapshot), repo.base)
+    assert staged.returncode == 0, staged.stdout + staged.stderr
+    assert _counts(staged.stdout)["landed (>=1 tok)"] == 1, staged.stdout
+    assert _outside(staged.stdout, "untracked") == [], staged.stdout
+
+
+def test_an_ignored_home_is_named_on_its_own_line_and_counted_nowhere(
+    repo: _Repo,
+) -> None:
+    """Red before the fix, the ignored half: the untracked listing leaves ignored files out, so a
+    home in a folder the repository ignores (`tasks/`, in its own exclude file) gets a line of its
+    own and is counted nowhere either."""
+    exclude = repo.root / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_text("tasks/\n", encoding="utf-8")
+    _leave_untracked(repo, "tasks/t.md", "The new rule names `mu_widget_token` once.\n")
+    snapshot = _snapshot(repo, _entry("mu", "the lesson is about `mu_widget_token`"))
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout)["CANDIDATE LOSS"] == 1, done.stdout
+    assert _outside(done.stdout, "ignored") == ["tasks/t.md"], done.stdout
+    assert _outside(done.stdout, "untracked") == [], done.stdout
+
+
+def test_the_listing_never_names_a_file_that_holds_the_entries(repo: _Repo) -> None:
+    """The listing applies the landing-site rule, fired both ways: with a surface over `.ai/`, the
+    untracked snapshot under audit and an untracked buffer are never named, while an untracked
+    home beside them is (the planted positive)."""
+    entry = _entry("nu", "the lesson is about `nu_widget_token`")
+    snapshot = _snapshot(repo, entry)
+    _leave_untracked(repo, ".ai/learnings.md", "# Buffer\n\n" + entry)
+    _leave_untracked(
+        repo, ".ai/notes.md", "The new rule names `nu_widget_token` once.\n"
+    )
+    done = _run(repo, "--surface", ".ai/*.md", str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _outside(done.stdout, "untracked") == [".ai/notes.md"], done.stdout
+
+
+def test_the_listing_says_when_git_could_not_answer(
+    repo: _Repo, tmp_path: Path
+) -> None:
+    """Cannot-measure is never a pass: in a folder git cannot open, `git ls-files` exits 128 and the
+    listing returns None, which the report prints as a line of its own and never as a count of 0.
+    The control is the repository itself, where the same call returns an empty list."""
+    module = _load(repo.script)
+    snapshot = _snapshot(repo, _entry("xi", "about `xi_widget_token`"))
+    missing = tmp_path / "no-such-folder"
+    assert cast("list[str] | None", module.untracked_matches(missing, snapshot)) is None
+    assert cast("list[str] | None", module.untracked_matches(repo.root, snapshot)) == []
+    cannot = cast("list[str]", module.outside_lines("untracked", None))
+    empty = cast("list[str]", module.outside_lines("untracked", []))
+    assert cannot != empty, cannot
+    assert not any(line.rstrip().endswith(": 0") for line in cannot), cannot
