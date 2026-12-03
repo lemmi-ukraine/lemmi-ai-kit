@@ -6,7 +6,8 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
 - Copy to `.ai/handoffs/{YYYY-MM-DD}-{slug}.md`: the date is the day you write it, `{slug}` the slug on the `Task:` line. A second
   note of the task that day goes to `{YYYY-MM-DD}-{slug}--{part}.md`, `{part}` 1 to 12 lowercase letters or digits. Keep line 1,
   the version label, as it is.
-- The six lines under this comment are the ledger: keep each once, above `## Scope` and outside any comment or fence.
+- The six lines under this comment are the ledger: keep each once, above the first `## ` heading (in this template, `## Scope`) and
+  outside any comment or fence.
   - `Task:` the task's slug, the same slug as its task file, its spec folder and this note's file name: 2 to 5 words of
     lowercase letters and digits joined by `-` (`^[a-z0-9]+(-[a-z0-9]+){1,4}$`), at most 40 characters, never renamed.
   - `Sessions:` every session of the task, separated by commas, this one last. A session's id is the name of the folder that

@@ -283,7 +283,7 @@ of the task that day), named so the return leg is a known location instead of a 
 | `## Preconditions` | Command + expected result pairs the receiver runs before starting |
 | `## Verification` | Command + expected result pairs that prove the work is done |
 | `## Status` | `in-progress` / `blocked` / `ready-for-review`, plus what is NOT done |
-| `## Continue`, `## Orchestrator summary` | Only in a file whose line 1 is the label `<!-- handoff-contract: v3 -->`, or its `v2` form (no label, or `v1`, means the five above): the one line a person pastes into a new session, and at most 10 plain lines for a reader who will not open the rest. A v3 file also holds six ledger lines above `## Scope`, each once: `Task:`, `Sessions:`, `Written:`, `Lessons:`, `Delegation:` and `Safe to close:`; `.ai/templates/handoff.md` says what each holds |
+| `## Continue`, `## Orchestrator summary` | Only in a file whose line 1 is the label `<!-- handoff-contract: v3 -->`, or its `v2` form (no label, or `v1`, means the five above): the one line a person pastes into a new session, and at most 10 plain lines for a reader who will not open the rest. A v3 file also holds six ledger lines above the first `## ` heading (in the template, `## Scope`), each once: `Task:`, `Sessions:`, `Written:`, `Lessons:`, `Delegation:` and `Safe to close:`; `.ai/templates/handoff.md` says what each holds |
 
 **Preconditions and verification are commands, never prose.** Write what the receiver *runs*:
 
