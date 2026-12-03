@@ -474,6 +474,26 @@ def test_a_name_that_starts_with_no_real_date_is_ignored(
     assert _line(_decide(project)) == _expected_retro(20)
 
 
+# Dated names that are not this project's retrospective. A kit report a consumer project sent, filed
+# here under its own name, silenced this arm in every session after the 2026-12-02 install; the skill
+# itself writes `{date}-kit-report.md` beside a consumer's retrospective.
+_DATED_OTHER_NAMES = [
+    f"{_ago(0)}-from-a-consumer-project.md",
+    f"{_ago(0)}-kit-report.md",
+    f"{_ago(0)}-retrospective-notes.md",
+]
+
+
+@pytest.mark.parametrize("name", _DATED_OTHER_NAMES)
+def test_a_dated_name_that_is_not_a_retrospective_is_ignored(
+    name: str, tmp_path: Path
+) -> None:
+    project = _project(tmp_path, entries=3, ledger=_drained(1), report_age=20)
+    _report(project, name)
+
+    assert _line(_decide(project)) == _expected_retro(20)
+
+
 def test_the_newest_dated_name_decides_whatever_the_modification_times_say(
     tmp_path: Path,
 ) -> None:
