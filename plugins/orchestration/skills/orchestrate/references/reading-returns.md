@@ -33,5 +33,14 @@ Read a workflow's failures before its findings. A run whose verifier stage did n
 findings without verdicts: treat every finding as unverified, and verify the load-bearing ones
 before you act on them.
 
+Count before you read. A collector that merges what came back cannot see what did not, so once the
+run has finished, count the agents its journal shows launched against those that returned
+([runtime hazards](../../agent-delegate/references/runtime-hazards.md)), and stop when one is
+missing: a flat map over dead reviewers' findings is an empty list, which reads as a clean review.
+Take each agent's result from the journal, not from the last text of its transcript, which can be
+an API refusal that a collector then records as an invalid answer (each failure seen once). Before
+a wave, run the collector once with one agent made to fail (a refusal or a limit) and check that
+it names the missing one, as you would fire any guard at a known positive.
+
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.
