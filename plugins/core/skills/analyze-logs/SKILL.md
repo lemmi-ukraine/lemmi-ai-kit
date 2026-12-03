@@ -231,6 +231,11 @@ streaming connection — perform the timing analysis described in
    concurrency rather than sequence: a race, a duplicate handler, or a threshold that never fired
 5. **Cross-check magnitudes that ought to agree** — a payload far smaller than the duration that
    produced it means something was truncated or fragmented upstream
+6. **Split a duration with two modes into two questions** — when the durations of one step fall
+   into two separated clusters, ask how often the slow cluster occurs in each bucket of the
+   suspected driver (payload size, load, position in the session), with n beside each share, and
+   how long it lasts when it does. Bucket the whole population: a few exemplars across the range
+   show a flat duration and hide the gate.
 
 Present timing evidence as a table:
 ```
