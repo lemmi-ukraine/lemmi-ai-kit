@@ -267,6 +267,12 @@ Check against existing project skills:
 8. **Workflows orchestrate; they don't absorb** — a workflow should drive task/review skills
    (read-and-follow + Agent-spawn), not fold their steps into itself. Absorbing a task skill breaks
    its standalone usability and the separation-by-type convention (workflow / task / review).
+   When a skill routes a write to an owner skill, the delegating step cites the owner's step numbers
+   per phase (before the gate, at the gate, after it), mirrors any split the owner documents, claims
+   the owner's approval only where the owner grants it to this caller, and quotes the owner's scope
+   and exclusions (for example "AI development infrastructure only; product prompts excluded"), so
+   the run-time agent is not left to adjudicate. Check each such claim against the owner's own text,
+   as item 10 asks.
 9. **Bundled vs built-in shadowing** — a project/personal/enterprise skill with the same name
    OVERRIDES a bundled skill (a project `code-review` replaces the bundled `/code-review`); verify
    any same-name shadowing is intentional. Built-in COMMANDS (fixed logic like `/compact`) cannot be
