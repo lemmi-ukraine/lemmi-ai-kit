@@ -186,8 +186,19 @@ A hash list relayed as another session's signal may have been compiled from the 
 hand-over, so equal hashes against it show only that nothing changed since the list was made, not
 since the owner's work: a list is as reliable as the command its author ran (§7). Compare with the
 owner's own note and the copy it saved; where neither exists, the honest result is "unchanged since
-the list", stated as such. Write beside the result which source the comparison used: the owner's
-note, its saved copy, or the list alone.
+the list", stated as such.
+
+A manifest of repo-relative paths measures the tree it is run in: its paths resolve against the
+directory the check runs in, so `sha256sum -c <manifest>` run from the repository root reads the
+live files, not the snapshot's copies. Once the live files move on it reports intact copies as
+FAILED, and it passes a corrupt copy while the live files still match. Check a snapshot from inside
+its folder, with the copies at the manifest's paths under it: `( cd <folder> && sha256sum -c <manifest> )`.
+Rewriting the manifest's paths instead is fragile: the `sha256sum` of Git for Windows writes ` *`
+before each path, not two spaces, so a rewrite that expects two spaces changes nothing and the
+check reads the live tree again (measured with GNU coreutils 8.32).
+
+For a relayed list and a manifest alike, write beside the result what was measured: the live tree,
+a snapshot's copies, the owner's note or saved copy, or the list alone.
 
 ### 12h. A merge into a tree others are writing: dry-run it first
 
