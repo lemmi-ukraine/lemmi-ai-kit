@@ -143,7 +143,10 @@ the brief: apply each one to the brief you are about to send.
 - **A paste line is printed by a command, never typed.** A commit id, branch or date typed into the
   line can be left unfilled. The session that writes the brief runs a command that prints the line
   and gives the operator that output. The line carries no substitution of its own: a `$(...)` in a
-  pasted line has arrived unexpanded.
+  pasted line has arrived unexpanded. Give the printed line to the operator inside a fenced code
+  block, never as running text. A reply is rendered as Markdown, which drops the backslash before a
+  dot, so `work\project\.ai\dispatch` arrives as `work\project.ai\dispatch` (observed once, on
+  Windows).
 - **Stop on ANY `<...>` placeholder.** A delegate told to stop on two named spellings walks past the
   third. A `<...>` in a command template means "fill it from the command that names it", and one the
   delegate cannot fill is a stop: nothing more is written, and its one-sentence report names the
