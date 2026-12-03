@@ -495,4 +495,4 @@ Before presenting a spec for approval, verify:
   (cross-ref the spec ID) so reviewers don't "fix" the asymmetry as drift.
 - **Multi-file mechanical edits**: prefer numbered-plan + parallel executor agents (exact insert
   texts, file allowlists, machine-checkable self-checks) + an orchestrator diff pass over one long
-  sequential pass.
+  sequential pass (identical text in many files: one script asserting one hit per file instead).
