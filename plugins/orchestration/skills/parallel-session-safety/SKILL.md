@@ -85,7 +85,7 @@ in the checking session's row. The output is a wall of false positives whose sta
 
 So: **"you are the SINGLE WRITER" is a claim about the tree, not a property the check can establish.**
 Re-snapshot at every wave boundary by content hash, not by status rows (12g), and diff against the *previous*
-snapshot rather than the session's first, and classify each hit by owner (the initiative's ownership register)
+snapshot rather than the session's first, and classify each hit by owner (the initiative's ownership register; being live does not make a peer the author of a dirty path, [12l](references/shared-index-protocol.md))
 before calling anything a violation. A check that cannot distinguish a violation from a neighbour is not a gate.
 
 ## 3. "Modified since read" is a collision alarm, not an annoyance
@@ -485,7 +485,7 @@ it with the blob that lands (12a); re-derive anything else at write time (ยง7, ย
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
 > per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date" (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer (12l), writers side by side (12m). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
+> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
 
 ---
 

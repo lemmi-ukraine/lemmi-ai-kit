@@ -247,6 +247,15 @@ last written, how large it is, how many tool calls it holds, or a count of one l
 transcript: it is where an operator's paste lands, so printing it copies whatever was pasted (a
 token, a credential) into your own transcript, where it stays on disk.
 
+Being live is no evidence that a peer made a dirty path. Attribute a path to a session only from
+that session's own dated start record, never from yours: a path already dirty in that record was
+not made dirty by it, and a path dirty now but absent from it is only a candidate, because the
+operator or any later session may have made it. Compare the two as sorted path lists: a
+`git status --porcelain` line starts with a two-letter status that staging changes, so cut it
+first. This names who made a path; it is not §2's diff against the previous snapshot, which finds a
+violation at a wave boundary. Where no record settles who made a path, write "owner unknown" and
+leave the decision on those paths to the operator.
+
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy
 
 **Who creates, who stages.** When two sessions build one change side by side in one checkout (one
