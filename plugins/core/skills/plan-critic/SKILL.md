@@ -291,7 +291,7 @@ git instead when git holds that version.
 - If **any Blockers or Questions remain `[UNRESOLVED]`**: the document is **NOT APPROVED**.
   Present the document with all unresolved findings listed prominently at the top.
 - If **all Blockers and Questions are resolved**: the document is **APPROVED**.
-  Present it normally. Mention resolved findings only if they changed the document significantly.
+  Present it normally, ending with the record line of [references/finding-format.md](references/finding-format.md); describe resolved findings only if they changed the document significantly.
 - **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
 - **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
   later, names the record of each mandated gate that covered it, or says "not run" beside that
