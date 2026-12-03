@@ -51,7 +51,9 @@ and last run, because further runs mostly add churn: a later run edits only for 
 a contradiction, a missing item or an unsafe statement — not for wording, order or taste. The
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
-fresh reader.
+fresh reader. This skill's pass runs in full as run 1, whatever review ran before it, and a
+custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
+is part of the gate, never an option to offer.
 
 ---
 
@@ -291,6 +293,10 @@ git instead when git holds that version.
 - If **all Blockers and Questions are resolved**: the document is **APPROVED**.
   Present it normally. Mention resolved findings only if they changed the document significantly.
 - **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
+- **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
+  later, names the record of each mandated gate that covered it, or says "not run" beside that
+  gate: this skill's saved review or its record line after the document, post-task-review's Step
+  Inventory for a completion review, and any gate the project mandates.
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
 
