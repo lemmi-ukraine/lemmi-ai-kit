@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -28,15 +29,19 @@ from pathlib import Path
 
 import pytest
 from test_spec_check import (
+    MAP_FILE,
+    THREE_SERVICE,
     _link_to,  # pyright: ignore[reportPrivateUsage]
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
+    copy_three_service,
     git_init,
     imported_names,
     non_standard_imports,
     refuse_stat,
+    to_old_layout,
 )
 
-from lemmi_ai_kit import service_index, spec_tables, workspace
+from lemmi_ai_kit import cli, service_index, spec_tables, workspace
 from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,9 +145,12 @@ def written(path: Path) -> str:
 
 
 def rows_of(text: str) -> dict[str, spec_tables.TeamMapRow]:
-    """The team-map rows of `text`, a written AGENTS.md or a printed proposal, by service."""
+    """The team-map rows of `text`, a written map file or `AGENTS.md`, or a printed run, by
+    service. It reads the first `team-map` block: a printed run proposes the table first and the
+    pointer after it, a second `team-map` block that holds no table
+    (team-map-on-demand-lookup#R21)."""
     document = spec_tables.parse_document(Path("AGENTS.md"), text)
-    (block,) = workspace.blocks_in(document, workspace.TEAM_MAP)
+    block = workspace.blocks_in(document, workspace.TEAM_MAP)[0]
     rows = spec_tables.read_team_map(document.path, block.body, block.begin_line)
     return {row.service: row for row in rows}
 
@@ -293,19 +301,22 @@ def merged_cells(
 # --- C-403: the tracked location -------------------------------------------------------------
 
 
-def test_the_parent_layout_writes_both_blocks_into_the_workspace_agents_md(
+def test_the_parent_layout_writes_both_blocks_into_the_workspace_map_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-408"""
+    """multi-service-specs#TC-408, the blocks now in the workspace's map file
+    (team-map-on-demand-lookup#D-07)."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
-    # Guard: the layout ignores the children and keeps `.specs/`, as workspace mode sets it up.
+    # Guard: the layout ignores the children and keeps `.specs/` and `.ai/`, as workspace mode
+    # sets it up.
     assert git_exit(ws, "check-ignore", "-q", ".specs/probe") == 1
+    assert git_exit(ws, "check-ignore", "-q", MAP_FILE.as_posix()) == 1
     assert git_exit(ws, "check-ignore", "-q", "orders/AGENTS.md") == 0
     assert not (ws / "AGENTS.md").exists()
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    lines = written(ws / "AGENTS.md").splitlines()
+    lines = written(map_of(ws)).splitlines()
     begin = next(at for at, line in enumerate(lines) if line.startswith(TEAM_MAP_BEGIN))
     end = lines.index(TEAM_MAP_END)
     assert PARENT_LOCATION in lines[begin:end]
@@ -319,12 +330,13 @@ def test_the_parent_layout_writes_both_blocks_into_the_workspace_agents_md(
 def test_the_specs_layout_writes_both_blocks_into_the_specs_repository(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-409"""
+    """multi-service-specs#TC-409, the blocks now in the specs repository's map file
+    (team-map-on-demand-lookup#D-07)."""
     ws = copy_four_language(tmp_path)
     specs = specs_layout(ws)
     run = si(capsys, ws, "--tracked-location", str(specs), "--write")
     assert run.code == 0, run.out
-    text = written(specs / "AGENTS.md")
+    text = written(map_of(specs))
     assert SPECS_LOCATION in text.splitlines()
     assert block_lines(text, OVERVIEW)
     assert not (ws / "AGENTS.md").exists()
@@ -412,18 +424,26 @@ def test_an_unusable_tracked_location_exits_2_and_writes_nothing(
 def test_a_recorded_location_is_used_and_a_different_one_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-411"""
+    """multi-service-specs#TC-411 and team-map-on-demand-lookup#TC-68: a map file records its
+    tracked location two levels up, so the specs layout's second write needs no flag."""
     # (a) the specs layout after its write: no flag needed, the blocks are rewritten there.
     ws = copy_four_language(tmp_path / "a")
     specs = specs_layout(ws)
+    (specs / ".ai").mkdir()
     assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
     stray = "- a line the team added inside the overview"
-    edit(specs / "AGENTS.md", OVERVIEW_END, f"{stray}\n{OVERVIEW_END}")
+    edit(specs / MAP_FILE, OVERVIEW_END, f"{stray}\n{OVERVIEW_END}")
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
-    assert stray not in written(specs / "AGENTS.md")
+    assert stray not in written(specs / MAP_FILE)
+    assert SPECS_LOCATION in written(specs / MAP_FILE).splitlines()
     assert SPECS_LOCATION in written(specs / "AGENTS.md").splitlines()
-    assert not (ws / "AGENTS.md").exists()
+    assert not [
+        line
+        for line in written(specs / "AGENTS.md").splitlines()
+        if line.startswith("|")
+    ]
+    assert not (ws / "AGENTS.md").exists() and not (ws / MAP_FILE).exists()
     # (b) the parent layout's map, then a specs repository named instead: both are named.
     ws = copy_four_language(tmp_path / "b")
     parent_layout(ws)
@@ -449,7 +469,7 @@ def test_one_row_per_service_in_the_seven_columns(
     assert all((ws / service / ".git").is_dir() for service in SERVICES)
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     assert HEADER_ROW in text.splitlines()
     rows = rows_of(text)
     assert sorted(rows) == sorted(SERVICES)
@@ -1243,7 +1263,7 @@ def test_write_writes_the_blocks_names_the_unread_source_and_exits_2(
     _flow_style_billing(ws)
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 2, run.out
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     assert rows_of(text)["billing"].produces == ()
     assert block_lines(text, OVERVIEW)
     _could_not_read(run, "billing/openapi.yaml")
@@ -1311,10 +1331,10 @@ def _consumed_workspace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> P
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
-    set_cell(ws / "AGENTS.md", "billing", "Consumes", "orders-api@v1")
+    set_cell(map_of(ws), "billing", "Consumes", "orders-api@v1")
     # A version billing does not declare: only a match by name makes shipping its consumer.
-    set_cell(ws / "AGENTS.md", "shipping", "Consumes", "BillingApi@v2")
-    assert any(row.consumes for row in rows_of(written(ws / "AGENTS.md")).values())
+    set_cell(map_of(ws), "shipping", "Consumes", "BillingApi@v2")
+    assert any(row.consumes for row in rows_of(written(map_of(ws))).values())
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
     return ws
@@ -1325,7 +1345,7 @@ def test_the_overview_holds_one_traced_line_per_row(
 ) -> None:
     """multi-service-specs#TC-438"""
     ws = _consumed_workspace(tmp_path, capsys)
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     rows = rows_of(text)
     overview = block_lines(text, OVERVIEW)[1:-1]
     assert overview[0] == "## Workspace overview"
@@ -1347,7 +1367,7 @@ def test_the_tracer_reports_a_fact_no_row_holds(
 ) -> None:
     """multi-service-specs#TC-439"""
     ws = _consumed_workspace(tmp_path, capsys)
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     overview = [
         *block_lines(text, OVERVIEW)[1:-1],
         "- **ghost** (Go): produces ghost-api@v1.",
@@ -1358,17 +1378,18 @@ def test_the_tracer_reports_a_fact_no_row_holds(
 def test_a_rewrite_replaces_the_overview_and_keeps_every_byte_outside_the_blocks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-440"""
+    """multi-service-specs#TC-440, on the map file, which holds both blocks
+    (team-map-on-demand-lookup#D-07)."""
     ws = _consumed_workspace(tmp_path, capsys)
-    agents = ws / "AGENTS.md"
+    map_file = map_of(ws)
     added = "- **notes** (team): a line the team added."
-    edit(agents, OVERVIEW_END, f"{added}\n{OVERVIEW_END}")
+    edit(map_file, OVERVIEW_END, f"{added}\n{OVERVIEW_END}")
     paragraph = "\nThe team keeps its own notes here.\n"
-    agents.write_text(written(agents) + paragraph, encoding="utf-8", newline="\n")
-    before = outside_blocks(written(agents))
+    map_file.write_text(written(map_file) + paragraph, encoding="utf-8", newline="\n")
+    before = outside_blocks(written(map_file))
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    after = written(agents)
+    after = written(map_file)
     assert added not in after
     assert outside_blocks(after) == before
 
@@ -1491,7 +1512,7 @@ def test_the_drift_check_reports_a_new_service_until_the_index_runs_again(
     assert "0 blocker(s), 1 major(s)" in out
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     assert "ledger" in rows_of(text)
     assert any(line.startswith("- **ledger**") for line in block_lines(text, OVERVIEW))
     second = main(["spec-check", "--workspace", str(ws)])
@@ -1510,7 +1531,7 @@ def test_a_row_whose_folder_is_gone_is_kept_and_listed_with_exit_0(
     _remove_tree(ws / "portal")
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
-    assert "portal" in rows_of(written(ws / "AGENTS.md"))
+    assert "portal" in rows_of(written(map_of(ws)))
     assert any("row-without-folder" in line and "portal" in line for line in run.lines)
 
 
@@ -1533,10 +1554,11 @@ def test_without_write_nothing_is_written(
 
 
 @pytest.mark.parametrize("layout", ["parent", "specs"])
-def test_write_changes_only_the_tracked_agents_md(
+def test_write_changes_only_the_tracked_map_file_and_agents_md(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
-    """multi-service-specs#TC-446"""
+    """multi-service-specs#TC-446: the two files of the tracked location, the map file and
+    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5)."""
     ws = copy_four_language(tmp_path)
     tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
     before = snapshot(ws, skip=tracked / ".git")
@@ -1544,9 +1566,13 @@ def test_write_changes_only_the_tracked_agents_md(
     assert run.code == 0, run.out
     after = snapshot(ws, skip=tracked / ".git")
     agents = (tracked / "AGENTS.md").relative_to(ws).as_posix()
-    assert set(after) - set(before) == {agents}
-    assert {path: digest for path, digest in after.items() if path != agents} == before
-    assert len(rows_of(written(tracked / "AGENTS.md"))) == len(SERVICES)
+    team_map = map_of(tracked).relative_to(ws).as_posix()
+    assert set(after) - set(before) == {agents, team_map}
+    unchanged = {
+        path: digest for path, digest in after.items() if path not in (agents, team_map)
+    }
+    assert unchanged == before
+    assert len(rows_of(written(map_of(tracked)))) == len(SERVICES)
 
 
 # --- C-418: the walk -------------------------------------------------------------------------
@@ -1708,7 +1734,8 @@ def test_a_value_with_a_control_or_non_ascii_character_is_listed_never_written(
     command: str | None,
     written_as: str | None,
 ) -> None:
-    """multi-service-specs#TC-453"""
+    """multi-service-specs#TC-453 and team-map-on-demand-lookup#TC-77: the map file holds only
+    what the block held, and `AGENTS.md`, the pointer, none of the withheld values."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     if command is not None:
@@ -1734,19 +1761,20 @@ def test_a_value_with_a_control_or_non_ascii_character_is_listed_never_written(
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
     assert run.out.isascii()
-    file = written(ws / "AGENTS.md")
+    file = written(ws / MAP_FILE)
+    pointer = written(ws / "AGENTS.md")
     orders = rows_of(file)["orders"]
     if written_as is not None:
         assert orders.test_command == written_as
         return
     if row in "adf":
         assert f"{where}: unprintable value" in run.lines, run.out
-        assert raw not in run.out and raw not in file
+        assert raw not in run.out and raw not in file and raw not in pointer
     else:
         assert any(line.startswith(f"{where}: Test command ") for line in run.lines), (
             run.out
         )
-        assert raw not in file
+        assert raw not in file and raw not in pointer
     if row == "f":
         assert orders.produces == ()
     else:
@@ -1767,7 +1795,10 @@ def _printed_size(run: Run) -> int:
 def test_the_size_is_printed_and_the_blocks_go_first(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-454"""
+    """multi-service-specs#TC-454 and team-map-on-demand-lookup#TC-02 (R12): in a scaffolded
+    `AGENTS.md` holding neither block, the pointer goes under the title, where the first write
+    put the table before the map file existed; the dry run's size of `AGENTS.md`, read from the
+    line that names it (R14), is the size written."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     assert main(["scaffold", str(ws)]) == 0
@@ -1791,18 +1822,17 @@ def test_the_size_is_printed_and_the_blocks_go_first(
     assert proposed.code == 0, proposed.out
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    size = _printed_size(run)
-    assert _printed_size(proposed) == size == agents.stat().st_size < 32768
-    after = written(agents).splitlines()
+    size = size_in(size_line(run.lines, "AGENTS.md"))
+    would_be = size_in(size_line(proposed.lines, "AGENTS.md"))
+    assert would_be == size == agents.stat().st_size < 32768
+    text = written(agents)
+    after = text.splitlines()
     team = next(at for at, line in enumerate(after) if line.startswith(TEAM_MAP_BEGIN))
     assert team < after.index("## Commands") and team < after.index(begin)
     # At the top, under the file's own title, which stays its first line.
     assert after[0] == planted[0] == "# AGENTS.md"
-    end = after.index(TEAM_MAP_END)
-    overview = next(
-        at for at, line in enumerate(after) if line.startswith(OVERVIEW_BEGIN)
-    )
-    assert all(not line.strip() for line in after[end + 1 : overview])
+    assert after[1:team] == [""], after[: team + 1]
+    assert pointer_lines(text) and OVERVIEW_BEGIN not in text
     kept = iter(after)
     assert all(line in kept for line in planted), "an original line was lost or moved"
 
@@ -1842,35 +1872,41 @@ def test_write_refuses_at_32768_bytes(
 def test_write_creates_the_blocks_or_replaces_them_where_they_stand(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-456"""
-    # (a) no tracked AGENTS.md: the header line, one line, the two blocks, nothing else.
+    """multi-service-specs#TC-456, on the map file, which holds both blocks; a new `AGENTS.md`
+    is its header and the pointer (team-map-on-demand-lookup, Task 5)."""
+    # (a) no map file and no tracked AGENTS.md: each file its header line, one line, then its
+    # blocks, nothing else.
     ws = copy_four_language(tmp_path / "a")
     parent_layout(ws)
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    text = written(ws / "AGENTS.md")
+    text = written(map_of(ws))
     non_blank = [line for line in text.splitlines() if line.strip()]
     team = [line for line in block_lines(text, workspace.TEAM_MAP) if line.strip()]
     overview = [line for line in block_lines(text, OVERVIEW) if line.strip()]
-    assert non_blank[0] == "# AGENTS.md"
+    assert non_blank[0] == service_index.MAP_HEADER[0]
     assert non_blank[2:] == team + overview
     assert len(non_blank) == 2 + len(team) + len(overview)
+    pointer = written(ws / "AGENTS.md")
+    non_blank = [line for line in pointer.splitlines() if line.strip()]
+    assert non_blank[:2] == [line for line in service_index.HEADER if line.strip()]
+    assert non_blank[2:] == [line for line in pointer_lines(pointer) if line.strip()]
     # (b) blocks from an earlier run with team text around them: only the blocks change.
     ws = copy_four_language(tmp_path / "b")
     parent_layout(ws)
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
-    agents = ws / "AGENTS.md"
-    edit(agents, TEAM_MAP_BEGIN, f"Team text before the blocks.\n\n{TEAM_MAP_BEGIN}")
+    map_file = map_of(ws)
+    edit(map_file, TEAM_MAP_BEGIN, f"Team text before the blocks.\n\n{TEAM_MAP_BEGIN}")
     edit(
-        agents,
+        map_file,
         OVERVIEW_END,
         f"- a stale line\n{OVERVIEW_END}\n\nTeam text after the blocks.",
     )
-    before = outside_blocks(written(agents))
+    before = outside_blocks(written(map_file))
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    assert "- a stale line" not in written(agents)
-    assert outside_blocks(written(agents)) == before
+    assert "- a stale line" not in written(map_file)
+    assert outside_blocks(written(map_file)) == before
 
 
 @pytest.mark.parametrize("kept", [workspace.TEAM_MAP, OVERVIEW])
@@ -1879,11 +1915,15 @@ def test_write_creates_the_missing_block_beside_the_one_present(
 ) -> None:
     """multi-service-specs#TC-456: one block present and the other absent, with team text
     right against the present one; the absent block is created beside it, and every team
-    line is kept in order."""
+    line is kept in order. The two blocks live in the map file now
+    (team-map-on-demand-lookup#D-07); a map file whose table is gone takes the pointer with
+    it, which would otherwise stop the run as a pointer with no map."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
-    agents = ws / "AGENTS.md"
+    agents = map_of(ws)
+    if kept == OVERVIEW:
+        (ws / "AGENTS.md").unlink()
     text = written(agents)
     dropped = OVERVIEW if kept == workspace.TEAM_MAP else workspace.TEAM_MAP
     removed = "\n".join(block_lines(text, dropped)) + "\n"
@@ -1964,8 +2004,9 @@ def test_broken_or_repeated_markers_are_refused_and_nothing_is_written(
 
 
 def test_the_indexer_and_the_writer_import_only_the_standard_library() -> None:
-    """multi-service-specs#TC-459"""
-    for module in (service_index, workspace):
+    """multi-service-specs#TC-459 and team-map-on-demand-lookup#TC-75: `cli` and `spec_tables`
+    join the scan, where the lookup's handler and the table reader live (R6)."""
+    for module in (service_index, workspace, cli, spec_tables):
         assert module.__file__ is not None
         source = Path(module.__file__).read_text(encoding="utf-8")
         outsiders, count = non_standard_imports(source)
@@ -2033,11 +2074,11 @@ def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
     a map with no team edit is written in the kit's seven columns."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
-    agents = ws / "AGENTS.md"
+    team_map = map_of(ws)
     first = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert first.code == 0, first.out
-    assert table_header(agents) == HEADER_ROW
-    language = rows_of(written(agents))["billing"].language
+    assert table_header(team_map) == HEADER_ROW
+    language = rows_of(written(team_map))["billing"].language
     assert language not in ("", "-"), (
         "the fixture's billing row has no language to compare"
     )
@@ -2049,12 +2090,12 @@ def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
             cells[2] = "team-billing"  # the Owner column, now third
         return cells
 
-    rewrite_team_table(agents, reorder)
+    rewrite_team_table(team_map, reorder)
     swapped = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert swapped.code == 0, swapped.out
     reordered_header = "| Service | Language | Owner | Rules file | Test command | Produces | Consumes |"
-    assert table_header(agents) == reordered_header
-    billing = rows_of(written(agents))["billing"]
+    assert table_header(team_map) == reordered_header
+    billing = rows_of(written(team_map))["billing"]
     assert (billing.owner, billing.language) == ("team-billing", language)
 
     def widen(cells: list[str]) -> list[str]:
@@ -2069,11 +2110,11 @@ def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
             return [*cells, "note for billing"]
         return [*cells, ""]
 
-    rewrite_team_table(agents, widen)
+    rewrite_team_table(team_map, widen)
     widened = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert widened.code == 0, widened.out
-    assert table_header(agents) == reordered_header.removesuffix(" |") + " | Notes |"
-    rows = rows_of(written(agents))
+    assert table_header(team_map) == reordered_header.removesuffix(" |") + " | Notes |"
+    rows = rows_of(written(team_map))
     billing = rows["billing"]
     assert (billing.owner, billing.language) == ("team-billing", language)
     assert dict(billing.cells)["Notes"] == "note for billing"
@@ -2221,22 +2262,22 @@ def test_a_team_column_whose_name_holds_a_pipe_keeps_its_header_on_write(
     as a cell is, so the map stays readable; the map before the write reads (the control)."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
-    agents = ws / "AGENTS.md"
+    team_map = map_of(ws)
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
-    lines = written(agents).splitlines()
+    lines = written(team_map).splitlines()
     header = next(at for at, line in enumerate(lines) if line.startswith("| Service |"))
     end = lines.index(TEAM_MAP_END)
     lines[header] += " Tier \\| SLA |"
     lines[header + 1] += "---|"
     for at in range(header + 2, end):
         lines[at] += " gold |"
-    agents.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    before = rows_of(written(agents))
+    team_map.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    before = rows_of(written(team_map))
     assert dict(before["billing"].cells)["Tier | SLA"] == "gold"
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
-    assert table_header(agents).endswith("| Tier \\| SLA |"), table_header(agents)
-    after = rows_of(written(agents))
+    assert table_header(team_map).endswith("| Tier \\| SLA |"), table_header(team_map)
+    after = rows_of(written(team_map))
     assert dict(after["billing"].cells)["Tier | SLA"] == "gold"
 
 
@@ -2734,7 +2775,7 @@ def test_an_asyncapi_document_changes_nothing_the_run_writes(
             (ws / "orders" / "asyncapi.yaml").unlink()
         runs[name] = si(capsys, ws, "--tracked-location", str(ws), "--write")
         assert runs[name].code == 0, runs[name].out
-        texts[name] = written(ws / "AGENTS.md")
+        texts[name] = written(map_of(ws))
     # Guard: the first run read the document, the second had none to read.
     assert len(under(runs["with"], "orders", EVENTS)) == 2, runs["with"].out
     assert under(runs["without"], "orders", EVENTS) == []
@@ -3060,7 +3101,7 @@ def test_a_sibling_dependency_changes_nothing_the_run_writes(
         )
         runs[name] = si(capsys, ws, "--tracked-location", str(ws), "--write")
         assert runs[name].code == 0, runs[name].out
-        texts[name] = written(ws / "AGENTS.md")
+        texts[name] = written(map_of(ws))
     # Guard: the first run listed the dependency, the second had none to list.
     assert len(under(runs["with"], "web", LIBRARIES)) == 1, runs["with"].out
     assert under(runs["without"], "web", LIBRARIES) == []
@@ -3662,3 +3703,1415 @@ def test_a_go_require_with_a_parenthesis_on_its_own_line_is_named_as_not_read(
         f"  client/go.mod:{line_in(plain, 'require example.test/core')}: depends on "
         "example.test/core (declared by core at core/go.mod:1)"
     ]
+
+
+# --- team-map-on-demand-lookup: the map file and the pointer ---------------------------------
+#
+# `--write` puts the table and the overview into the tracked location's map file,
+# `.ai/team-map.md`, and a pointer into its `AGENTS.md`: a `team-map` block that holds no table.
+# A case that needs the old layout writes a literal one with `service_index`'s markers, or runs
+# on B0O, the three-service fixture given `to_old_layout` (team-map-on-demand-lookup#R1). Sizes
+# are read by the file their line names (team-map-on-demand-lookup#R14).
+
+DELIMITER_ROW = "|---|---|---|---|---|---|---|"
+# The rows the landing base writes for FL, in its order: a literal old layout's table.
+FL_ROWS = (
+    "| billing | - | C# | billing/AGENTS.md | `dotnet test` | BillingApi@v1 | - |",
+    "| orders | - | Python | orders/AGENTS.md | `uv run pytest` | orders-api@v1 | - |",
+    "| portal | - | TypeScript | portal/AGENTS.md | `npm test` | portal-api@v3 | - |",
+    "| shipping | - | Go | shipping/AGENTS.md | `make test` | ShippingApi@v2 | - |",
+)
+# The bytes over the limit a refusal gives: the bytes to cut (team-map-on-demand-lookup#R8).
+OVER_RE = re.compile(r"(?P<over>[0-9]+) bytes? over")
+# The requirement's case past the room: refused even with only the pointer to add.
+PAST_THE_ROOM = 32700
+TITLE = "# AGENTS.md\n\n"
+
+
+def map_of(tracked: Path) -> Path:
+    """The map file of the tracked location `tracked` (team-map-on-demand-lookup#D-07)."""
+    return tracked / MAP_FILE
+
+
+def padded(path: Path, size: int) -> None:
+    """Write `path` as `TITLE` and a line of `x`, `size` bytes in all."""
+    write(path, f"{TITLE}{'x' * (size - len(TITLE) - 1)}\n")
+    assert path.stat().st_size == size
+
+
+def size_line(lines: Sequence[str], name: str) -> str:
+    """The one printed line that starts `<name>: ` and gives a size in bytes."""
+    found = [
+        line
+        for line in lines
+        if line.startswith(f"{name}: ") and SIZE_RE.search(line) is not None
+    ]
+    assert len(found) == 1, f"{name}: size lines {found} in {list(lines)}"
+    return found[0]
+
+
+def size_in(line: str) -> int:
+    """The size a size line gives, its first `<n> bytes`."""
+    match = SIZE_RE.search(line)
+    assert match is not None, line
+    return int(match["size"])
+
+
+def over_in(line: str) -> int | None:
+    """The bytes over the limit a refusal line gives, or None when it gives none."""
+    match = OVER_RE.search(line)
+    return None if match is None else int(match["over"])
+
+
+def stop_line(run: Run) -> str:
+    """The run's one could-not-measure line."""
+    found = [line for line in run.lines if "could not measure" in line]
+    assert len(found) == 1, run.out
+    return found[0]
+
+
+def pointer_lines(text: str) -> list[str]:
+    """The pointer of a written `AGENTS.md`: its one `team-map` block, which holds no table."""
+    lines = block_lines(text, workspace.TEAM_MAP)
+    assert not [line for line in lines if line.lstrip().startswith("|")], lines
+    return lines
+
+
+def services_named(pointer: Sequence[str]) -> list[str]:
+    """The services a pointer's `Services:` line names, in its order."""
+    (line,) = [line for line in pointer if line.startswith("Services: ")]
+    return line.removeprefix("Services: ").split(", ")
+
+
+def si_caught(
+    capsys: pytest.CaptureFixture[str], ws: Path | str, *flags: str
+) -> tuple[Run, str]:
+    """`si`, and its stderr. A parser that refuses a flag exits through `SystemExit`, whose code
+    is kept, so a case reads what was printed rather than ending at argparse."""
+    try:
+        code = main(["service-index", "--workspace", str(ws), *flags])
+    except SystemExit as stopped:
+        code = stopped.code if isinstance(stopped.code, int) else -1
+    captured = capsys.readouterr()
+    return Run(code, captured.out), captured.err
+
+
+def fl_with_map_folder(tmp_path: Path, layout: str = "parent") -> tuple[Path, Path]:
+    """FL in `layout` with its tracked location's `.ai/` made, as a scaffolded tracked location
+    has one; the workspace and the tracked location."""
+    ws = copy_four_language(tmp_path)
+    tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
+    (tracked / ".ai").mkdir()
+    return ws, tracked
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_write_puts_the_table_in_the_map_file_and_the_pointer_in_agents_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-map-on-demand-lookup#TC-01: the map file holds its title, the table and the
+    overview; `AGENTS.md` the pointer and no overview; the map file's size line comes before
+    `AGENTS.md`'s, the last line; no other file changes."""
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    location = PARENT_LOCATION if layout == "parent" else SPECS_LOCATION
+    before = snapshot(ws, skip=tracked / ".git")
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 0, run.out
+    agents, map_file = tracked / "AGENTS.md", map_of(tracked)
+    text = written(map_file)
+    assert text.splitlines()[0].startswith("# "), text
+    team = [line for line in block_lines(text, workspace.TEAM_MAP) if line.strip()]
+    assert team[1:5] == ["## Team map", location, HEADER_ROW, DELIMITER_ROW], team
+    assert len(team) == 6 + len(SERVICES), team
+    assert sorted(rows_of(text)) == sorted(SERVICES)
+    assert text.index(TEAM_MAP_END) < text.index(block_lines(text, OVERVIEW)[0])
+    pointer = pointer_lines(written(agents))
+    assert [line for line in pointer if line.strip()][1:3] == ["## Team map", location]
+    assert sorted(services_named(pointer)) == sorted(SERVICES)
+    assert OVERVIEW_BEGIN not in written(agents)
+    shown_agents = agents.relative_to(ws).as_posix()
+    shown_map = map_file.relative_to(ws).as_posix()
+    assert (
+        run.lines[-1] == f"{shown_agents}: {agents.stat().st_size} bytes after writing"
+    )
+    map_line = size_line(run.lines, shown_map)
+    assert map_line == f"{shown_map}: {map_file.stat().st_size} bytes after writing"
+    after = snapshot(ws, skip=tracked / ".git")
+    changed = {path for path, digest in after.items() if before.get(path) != digest}
+    assert changed == {shown_agents, shown_map} and set(before) <= set(after)
+    if layout == "specs":
+        assert not (ws / "AGENTS.md").exists() and not (ws / MAP_FILE).exists()
+
+
+def test_a_second_write_merges_from_the_map_file_and_keeps_the_teams_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-03: the merge reads the team's table from the map file, as
+    multi-service-specs#TC-441 pins it on the block: a team value stays, a cleared cell is
+    filled again, a moved declaration is reported, and an unchanged row keeps its bytes."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    map_file = map_of(ws)
+    set_cell(map_file, "orders", "Owner", "team-orders")
+    set_cell(map_file, "portal", "Produces", "-")
+    untouched = {
+        service: row.text
+        for service, row in rows_of(written(map_file)).items()
+        if service in ("billing", "shipping")
+    }
+    openapi = ws / "orders" / "openapi.yaml"
+    edit(openapi, "version: v1", "version: v2")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    rows = rows_of(written(map_file))
+    assert (rows["orders"].owner, rows["orders"].produces) == (
+        "team-orders",
+        ("orders-api@v1",),
+    )
+    assert rows["portal"].produces == ("portal-api@v3",)
+    where = f"orders/openapi.yaml:{line_of(openapi, 'info:')}"
+    assert (
+        f"orders: Produces kept as orders-api@v1; {where} reads orders-api@v2"
+        in run.lines
+    ), run.out
+    assert {service: rows[service].text for service in untouched} == untouched
+
+
+@pytest.mark.parametrize("row", list("abcdefg"))
+def test_write_makes_the_map_files_folder_only_after_every_check_passed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-on-demand-lookup#TC-04 (R2): FL has no `.ai/` at the workspace level. A run that
+    writes the map file makes it and says so in its own line, named as every printed path is;
+    a refused run (c, d), a `.ai` that is no folder or leads outside (e, f) and a dry run (g)
+    make nothing and change nothing."""
+    ws = copy_four_language(tmp_path)
+    tracked = specs_layout(ws) if row == "b" else parent_layout(ws)
+    folder = tracked / ".ai"
+    assert not folder.exists()
+    flags = ["--tracked-location", str(tracked), "--write"]
+    if row == "c":
+        padded(ws / "AGENTS.md", PAST_THE_ROOM)
+    elif row == "d":
+        (ws / ".gitignore").write_text("/*/\n!/.specs/\n", encoding="utf-8")
+    elif row == "e":
+        write(folder, "not a folder\n")
+    elif row == "f":
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        _link_to(folder, outside)
+    elif row == "g":
+        flags.remove("--write")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    if row in "ab":
+        assert run.code == 0, run.out
+        assert f"created {folder.relative_to(ws).as_posix()}" in run.lines, run.out
+        assert map_of(tracked).is_file()
+        assert pointer_lines(written(tracked / "AGENTS.md"))
+        return
+    if row == "g":
+        assert run.code == 0, run.out
+        assert snapshot(ws) == before and not folder.exists()
+        assert not [line for line in run.lines if line.startswith("created ")]
+        return
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before
+    assert not [line for line in run.lines if line.startswith("created ")], run.out
+    if row == "c":
+        assert not folder.exists()
+        assert size_in(size_line(run.lines, "AGENTS.md")) >= service_index.SIZE_LIMIT
+    elif row == "d":
+        assert not folder.exists()
+        stop = stop_line(run)
+        assert MAP_FILE.as_posix() in stop and "ignores" in stop, stop
+    elif row == "e":
+        assert folder.is_file()
+        assert stop_line(run).startswith(".ai: could not measure: "), run.out
+    else:
+        assert workspace.is_link(folder)
+        assert stop_line(run).startswith(".ai: could not measure: "), run.out
+
+
+def test_the_pointer_takes_the_place_of_an_overview_with_no_team_map_beside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-05 (R12): an `AGENTS.md` holding an overview block with two
+    lines of team text right against it and no `team-map` block. The overview leaves for the
+    map file, the pointer stands where it stood, and every team line is kept in order."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    team_text = ["Team text against the block.", "More team text."]
+    overview = [
+        service_index.OVERVIEW_BEGIN,
+        "## Workspace overview",
+        "- a stale line",
+        service_index.OVERVIEW_END,
+    ]
+    original = ["# AGENTS.md", "", "Rules the team wrote.", "", *team_text, *overview]
+    original += ["", "Team text after."]
+    write(agents, "\n".join(original) + "\n")
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    text = written(agents)
+    assert OVERVIEW_BEGIN not in text and "- a stale line" not in text
+    assert block_lines(written(map_of(ws)), OVERVIEW)
+    lines = text.splitlines()
+    pointer = pointer_lines(text)
+    begin = lines.index(pointer[0])
+    assert lines[begin - 2 : begin] == team_text, lines
+    rest = iter(lines)
+    assert all(line in rest for line in original if line not in overview), lines
+
+
+def test_the_dry_run_proposes_the_map_then_the_pointer_and_both_sizes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-06: nothing written; the table first, which `rows_of`
+    reads (R21), then the overview, then the pointer; the map file's would-be size, and
+    `AGENTS.md`'s on the last line (R14)."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert snapshot(ws) == before
+    assert sorted(rows_of(run.out)) == sorted(SERVICES)
+    lines = run.lines
+    assert lines[0] == service_index.TEAM_MAP_BEGIN, lines[0]
+    team_end = lines.index(TEAM_MAP_END)
+    overview = next(
+        at for at, line in enumerate(lines) if line.startswith(OVERVIEW_BEGIN)
+    )
+    overview_end = lines.index(OVERVIEW_END)
+    pointer = next(
+        at
+        for at in range(overview_end, len(lines))
+        if lines[at].startswith(TEAM_MAP_BEGIN)
+    )
+    assert team_end < overview < overview_end < pointer
+    pointer_end = lines.index(TEAM_MAP_END, pointer)
+    assert not [line for line in lines[pointer:pointer_end] if line.startswith("|")]
+    map_line = size_line(lines, MAP_FILE.as_posix())
+    assert "would be" in map_line and lines.index(map_line) < len(lines) - 1
+    assert lines[-1] == size_line(lines, "AGENTS.md") and "would be" in lines[-1]
+
+
+def test_the_dry_run_runs_no_size_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-07: past the limit, the dry run still exits 0 and writes
+    nothing; the size check runs only with `--write`."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    padded(ws / "AGENTS.md", PAST_THE_ROOM)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert snapshot(ws) == before
+    assert size_in(size_line(run.lines, "AGENTS.md")) >= service_index.SIZE_LIMIT
+
+
+def test_an_unread_source_still_writes_both_files_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-09: a declared source it cannot read is listed, and both
+    files are written, each size line saying so."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    _flow_style_billing(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 2, run.out
+    assert rows_of(written(map_of(ws)))["billing"].produces == ()
+    _could_not_read(run, "billing/openapi.yaml")
+    agents = ws / "AGENTS.md"
+    assert run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+    map_line = size_line(run.lines, MAP_FILE.as_posix())
+    assert map_line.endswith(f": {map_of(ws).stat().st_size} bytes after writing")
+
+
+@pytest.mark.parametrize("row", list("abcdef"))
+def test_broken_markers_in_agents_md_stop_the_write_before_the_map_file_is_made(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-on-demand-lookup#TC-10: multi-service-specs#TC-457's rows with `.ai/` made, so
+    a run that wrote the map file first would show it. Rows d and e hold empty `team-map`
+    blocks, pointers by their content: two of them are still two copies."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    if row == "e":
+        block = f"{TEAM_BEGIN_LINE}\n{TEAM_MAP_END}\n"
+        planted = f"# AGENTS.md\n\n{block}"
+        orders = ws / "orders" / "AGENTS.md"
+        write(orders, written(orders) + f"\n{block}")
+    else:
+        planted = BROKEN[row]
+    write(ws / "AGENTS.md", planted)
+    markers = [
+        number
+        for number, line in enumerate(planted.splitlines(), start=1)
+        if line.startswith("<!-- lemmi-ai-kit:")
+    ]
+    at = markers[1] if row == "b" else markers[0]
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before and not map_of(ws).exists()
+    assert stop_line(run).startswith(f"AGENTS.md:{at}: could not measure: "), run.out
+
+
+@pytest.mark.parametrize(
+    "fault", ["no-end", "second-begin", "no-begin", "two-blocks", "two-overviews"]
+)
+def test_broken_markers_in_the_map_file_stop_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fault: str
+) -> None:
+    """team-map-on-demand-lookup#TC-11: one fault per row in the map file a first write made;
+    nothing is written, and the line names the map file and the line `blocks_in` or the search
+    names. Two `team-map` blocks are named with every block the search found, at the first
+    (EVIDENCE-a1, item 7); two overview blocks at the second."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    map_file = map_of(ws)
+    lines = written(map_file).splitlines()
+    begin = lines.index(service_index.TEAM_MAP_BEGIN)
+    end = lines.index(TEAM_MAP_END)
+    overview = lines[lines.index(service_index.OVERVIEW_BEGIN) :]
+    if fault == "no-end":
+        lines = [*lines[:end], *lines[end + 1 :]]
+        at, what = begin + 1, "a begin marker of team-map with no end marker"
+    elif fault == "second-begin":
+        lines = [*lines[: begin + 1], service_index.TEAM_MAP_BEGIN, *lines[begin + 1 :]]
+        at = begin + 2
+        what = f"a second begin marker of team-map before the end of the one at line {begin + 1}"
+    elif fault == "no-begin":
+        lines = [*lines[:begin], *lines[begin + 1 :]]
+        at, what = end, "an end marker of team-map with no begin marker"
+    elif fault == "two-blocks":
+        lines = [*lines, "", *lines[begin : end + 1]]
+        at, what = begin + 1, f"3 team-map blocks, at .ai/team-map.md:{begin + 1}, "
+    else:
+        at, what = len(lines) + 2, "two workspace-overview blocks"
+        lines = [*lines, "", *overview]
+    map_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    before = snapshot(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before
+    assert stop_line(run).startswith(
+        f".ai/team-map.md:{at}: could not measure: {what}"
+    ), run.out
+
+
+@pytest.mark.parametrize(
+    "flags", [("--write",), ("--write", "--in-agents-md")], ids=["write", "way-back"]
+)
+@pytest.mark.parametrize("fault", ["no-table", "second-table", "no-owner", "six-cells"])
+def test_an_unreadable_table_in_the_map_file_stops_the_write(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fault: str,
+    flags: tuple[str, ...],
+) -> None:
+    """team-map-on-demand-lookup#TC-12 (its `service-index --write` row and its
+    `--write --in-agents-md` row, UC-03 E2): B0, one fault per row in the map file's table,
+    each refused with today's words at its line; no file changes, and no argparse refusal."""
+    ws = copy_three_service(tmp_path)
+    map_file = map_of(ws)
+    lines = written(map_file).splitlines()
+    header = next(at for at, line in enumerate(lines) if line.startswith("| Service |"))
+    rows = [
+        at for at, line in enumerate(lines) if line.startswith("| ") and at > header + 1
+    ]
+    if fault == "no-table":
+        lines = [line for line in lines if not line.startswith("|")]
+        at = lines.index(service_index.TEAM_MAP_BEGIN) + 1
+        what = "no table under the team-map block"
+    elif fault == "second-table":
+        lines = [
+            *lines[: rows[-1] + 1],
+            "",
+            *lines[header : header + 2],
+            *lines[rows[-1] + 1 :],
+        ]
+        at, what = rows[-1] + 3, "a second table under the team-map block"
+    elif fault == "no-owner":
+        for number in (header, header + 1, *rows):
+            cells = [
+                cell.strip() for cell in lines[number].strip().strip("|").split("|")
+            ]
+            lines[number] = "| " + " | ".join([cells[0], *cells[2:]]) + " |"
+        at, what = header + 1, "the table under the team-map block has no Owner column"
+    else:
+        cells = [cell.strip() for cell in lines[rows[1]].strip().strip("|").split("|")]
+        lines[rows[1]] = "| " + " | ".join(cells[:6]) + " |"
+        at = rows[1] + 1
+        what = "a row of the table under the team-map block has 6 cells, its header 7"
+    map_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    before = snapshot(tmp_path)
+    run, err = si_caught(capsys, ws, *flags)
+    assert "usage:" not in err and "unrecognized arguments" not in err, err
+    assert run.code == 2, run.out
+    assert snapshot(tmp_path) == before
+    assert stop_line(run) == f".ai/team-map.md:{at}: could not measure: {what}", run.out
+    assert not [line for line in run.lines if line.startswith("|")], run.out
+
+
+def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-16: multi-service-specs#TC-455's three sizes, each read from
+    the line that names `AGENTS.md` (R14). At 32,768 and 32,769 neither file is written and the
+    line gives the bytes to cut, 1 and 2 (R8)."""
+    first = _filled_copy(tmp_path / "f0", 1000)
+    (first / ".ai").mkdir()
+    run = si(capsys, first, "--tracked-location", str(first), "--write")
+    assert run.code == 0, run.out
+    size = (first / "AGENTS.md").stat().st_size
+    assert size_in(size_line(run.lines, "AGENTS.md")) == size
+    filler = 1000 + (service_index.SIZE_LIMIT - 1 - size)
+    for offset in (0, 1, 2):
+        ws = _filled_copy(tmp_path / f"f{offset + 1}", filler + offset)
+        (ws / ".ai").mkdir()
+        before = (ws / "AGENTS.md").read_bytes()
+        run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+        line = size_line(run.lines, "AGENTS.md")
+        assert size_in(line) == service_index.SIZE_LIMIT - 1 + offset, line
+        if offset == 0:
+            assert run.code == 0, run.out
+            assert (ws / "AGENTS.md").stat().st_size == service_index.SIZE_LIMIT - 1
+            continue
+        assert run.code == 2, run.out
+        assert (ws / "AGENTS.md").read_bytes() == before
+        assert not map_of(ws).exists()
+        assert over_in(line) == offset, line
+
+
+@pytest.mark.parametrize("row", list("abc"))
+def test_an_ignored_map_path_stops_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-on-demand-lookup#TC-17 (UC-01 E4): a map file git ignores would never be shared,
+    so the run stops and names the tracked location and the map file. TC-01's two rows are the
+    controls, the map path not ignored."""
+    ws = copy_four_language(tmp_path)
+    if row == "a":  # the parent layout's .gitignore without its re-include of .ai/
+        tracked = parent_layout(ws)
+        (ws / ".gitignore").write_text("/*/\n!/.specs/\n", encoding="utf-8")
+    elif row == "b":  # no .gitignore, .ai/ in .git/info/exclude
+        tracked = ws
+        git_init(ws)
+        exclude = ws / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as handle:
+            handle.write("/.ai/\n")
+    else:  # the specs layout, its own .gitignore holding .ai/
+        tracked = specs_layout(ws)
+        (tracked / ".gitignore").write_text(".ai/\n", encoding="utf-8")
+    (tracked / ".ai").mkdir()
+    # Guard: git itself ignores the map path, so the stop is the probe's answer.
+    assert git_exit(tracked, "check-ignore", "-q", MAP_FILE.as_posix()) == 0
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before
+    stop = stop_line(run)
+    place = "the workspace folder" if row in "ab" else "specs"
+    # The refusal's own clause: "git could not say whether ... ignores" names the same path.
+    ignored = (
+        f"ignores {MAP_FILE.as_posix()}, so the team map written there would never be"
+    )
+    assert place in stop and ignored in stop, stop
+
+
+def test_git_that_cannot_say_whether_the_map_path_is_ignored_stops_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-on-demand-lookup#TC-18: `git check-ignore` of the map path exiting other than 0
+    or 1 is no answer, so the run stops, as it stops for `.specs/`. The same run with git
+    answering writes (the control)."""
+    control, _ = fl_with_map_folder(tmp_path / "control")
+    assert si(capsys, control, "--tracked-location", str(control), "--write").code == 0
+    assert map_of(control).is_file()
+    ws, _ = fl_with_map_folder(tmp_path / "plant")
+    real = service_index._git  # pyright: ignore[reportPrivateUsage]
+
+    def failing(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        if "check-ignore" in args and args[-1].endswith(MAP_FILE.name):
+            return subprocess.CompletedProcess(
+                ["git", *args], 128, "", "fatal: no answer"
+            )
+        return real(folder, *args)
+
+    # Replaces code, to prove the guard bites: git fails here only when its own state is
+    # broken, which a test cannot make on every system.
+    monkeypatch.setattr(service_index, "_git", failing)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before
+    stop = stop_line(run)
+    assert "git could not say whether" in stop and MAP_FILE.as_posix() in stop, stop
+
+
+def test_a_map_file_with_no_agents_md_beside_it_is_read_and_the_write_adds_the_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-21 (UC-01 E5): S3, a first write stopped after the map file
+    and before `AGENTS.md`, built by taking away the `AGENTS.md` a real run wrote. No team value
+    is lost: the lookup reads the map file, and the next write adds the pointer."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    set_cell(map_of(ws), "orders", "Owner", "team-orders")
+    (ws / "AGENTS.md").unlink()
+    looked_up = main(["team-map", "--workspace", str(ws)])
+    out = capsys.readouterr().out
+    assert looked_up == 0, out
+    assert out.splitlines()[-1] == f"read from {MAP_FILE.as_posix()}", out
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert pointer_lines(written(ws / "AGENTS.md"))
+    assert rows_of(written(map_of(ws)))["orders"].owner == "team-orders"
+
+
+def test_a_pointer_with_no_map_file_beside_it_stops_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-24 (its `service-index --write` row): B0 with its map file
+    gone. The pointer holds no table, so a write would start an empty map; the run stops naming
+    `AGENTS.md` and the missing map file, and writes nothing."""
+    ws = copy_three_service(tmp_path)
+    map_of(ws).unlink()
+    before = snapshot(tmp_path)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert snapshot(tmp_path) == before
+    stop = stop_line(run)
+    assert stop.startswith("AGENTS.md:") and MAP_FILE.as_posix() in stop, stop
+
+
+# --- team-map-on-demand-lookup: the move and the interrupted move ----------------------------
+
+# TC-28's old table: the team's column order and an added column, an unchanged row with
+# irregular spacing (a writer that re-renders rows changes it), a row to fill whose list cell
+# has no space after its comma (a writer that keeps bytes would leave it), and a row whose
+# folder is gone.
+TEAM_HEADER = "| Service | Language | Owner | Rules file | Test command | Produces | Consumes | Notes |"
+TEAM_DELIMITER = "|---|---|---|---|---|---|---|---|"
+TEAM_ROWS = (
+    "|orders|Python|  team-orders |orders/AGENTS.md|`uv run pytest`|orders-api@v1|-|first|",
+    "| billing | - | team-billing | billing/AGENTS.md | `dotnet test` | BillingApi@v1 "
+    "| orders-api@v1,ShippingApi@v2 | note |",
+    "| shipping | Go | - | shipping/AGENTS.md | `make test` | ShippingApi@v2 | - | |",
+    "| ledger | Go | - | ledger/AGENTS.md | - | - | - | |",
+)
+# The rows the move then writes for billing, filled, and for portal, added after the old ones.
+TEAM_BILLING = (
+    "| billing | C# | team-billing | billing/AGENTS.md | `dotnet test` | BillingApi@v1 "
+    "| orders-api@v1, ShippingApi@v2 | note |"
+)
+TEAM_PORTAL = (
+    "| portal | TypeScript | - | portal/AGENTS.md | `npm test` | portal-api@v3 | - |  |"
+)
+BYTE_ORDER_MARK = b"\xef\xbb\xbf"
+
+
+def old_layout(
+    rows: Sequence[str] = FL_ROWS,
+    *,
+    header: str = HEADER_ROW,
+    delimiter: str = DELIMITER_ROW,
+    before: Sequence[str] = (),
+    between: Sequence[str] = (),
+    after: Sequence[str] = (),
+) -> str:
+    """A literal old-layout `AGENTS.md`, written with `service_index`'s markers and no code under
+    test: the title, `before`, the `team-map` block holding the table, `between`, a
+    `workspace-overview` block with one stale line, and `after`, a blank line between parts."""
+    team = [
+        service_index.TEAM_MAP_BEGIN,
+        "## Team map",
+        "",
+        PARENT_LOCATION,
+        "",
+        header,
+        delimiter,
+        *rows,
+        service_index.TEAM_MAP_END,
+    ]
+    overview = [
+        service_index.OVERVIEW_BEGIN,
+        "## Workspace overview",
+        "- a stale line",
+        service_index.OVERVIEW_END,
+    ]
+    parts = [["# AGENTS.md"], [*before], team, [*between], overview, [*after]]
+    return "\n\n".join("\n".join(part) for part in parts if part) + "\n"
+
+
+def team_layout() -> str:
+    """TC-28's old layout: its table with team text before, between and after the blocks."""
+    return old_layout(
+        TEAM_ROWS,
+        header=TEAM_HEADER,
+        delimiter=TEAM_DELIMITER,
+        before=["Team text before the blocks."],
+        between=["Team text between the blocks."],
+        after=["Team text after the blocks."],
+    )
+
+
+def names_path(line: str, path: str) -> bool:
+    """Whether `line` names `path` as a whole path, not as the end of a longer one."""
+    return re.search(rf"(?<![\w/.-]){re.escape(path)}", line) is not None
+
+
+def move_lines(run: Run) -> list[str]:
+    """The printed lines that name both `AGENTS.md` and the map file: the move."""
+    return [
+        line
+        for line in run.lines
+        if names_path(line, "AGENTS.md") and names_path(line, MAP_FILE.as_posix())
+    ]
+
+
+def table_row(path: Path, service: str) -> str:
+    """The one table line of `path` whose Service cell is `service`."""
+    found = [
+        line
+        for line in written(path).splitlines()
+        if line.startswith("|") and line.strip("|").split("|")[0].strip() == service
+    ]
+    assert len(found) == 1, f"{service}: rows {found} in {path.name}"
+    return found[0]
+
+
+def set_owner(path: Path, service: str, owner: str) -> None:
+    """Write `owner` into the Owner cell, the kit's second column, of `service`'s row."""
+    row = table_row(path, service)
+    cells = row.strip("|").split("|")
+    cells[1] = f" {owner} "
+    edit(path, row, "|" + "|".join(cells) + "|")
+
+
+def with_column(name: str, value: str) -> Callable[[list[str]], list[str]]:
+    """A `rewrite_team_table` change that adds the column `name`, holding `value` in each row."""
+
+    def change(cells: list[str]) -> list[str]:
+        if cells[0] == "Service":
+            return [*cells, name]
+        if all(cell and set(cell) <= set("-:") for cell in cells):
+            return [*cells, "---"]
+        return [*cells, value]
+
+    return change
+
+
+def b0_s1(tmp_path: Path) -> Path:
+    """TC-20's S1: B0O, the old table in `AGENTS.md`, beside the map file as the fixture stores
+    it, which is what a move writes: two identical tables, one interrupted move."""
+    ws = copy_three_service(tmp_path)
+    to_old_layout(ws)
+    map_of(ws).parent.mkdir()
+    shutil.copyfile(THREE_SERVICE / MAP_FILE, map_of(ws))
+    return ws
+
+
+def test_the_dry_run_shows_the_move_of_an_old_layout_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-08 (UC-02 A2, D-03): an `AGENTS.md` written before the map
+    file. The dry run, with no flag but the workspace, proposes the map file with the old
+    table's rows and the pointer, names the move, and writes nothing."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    write(ws / "AGENTS.md", old_layout())
+    before = snapshot(ws)
+    run = si(capsys, ws)
+    assert run.code == 0, run.out
+    assert snapshot(ws) == before
+    assert [row.text for row in rows_of(run.out).values()] == list(FL_ROWS)
+    overview_end = run.lines.index(OVERVIEW_END)
+    assert any(line.startswith(TEAM_MAP_BEGIN) for line in run.lines[overview_end:])
+    assert move_lines(run), run.out
+
+
+def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-28 (UC-02 steps 2 to 5, NFR-03): the team's header and
+    column order, an unchanged row's bytes, a filled row rewritten in the header's order with
+    its list cell joined by a comma and a space, a new row after the old ones, and a row whose
+    folder is gone kept and listed. In `AGENTS.md` the pointer stands where the old block stood
+    and the overview goes with the blank line before it; every other byte stays."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    text = team_layout()
+    write(agents, text)
+    before = text[: text.index(service_index.TEAM_MAP_BEGIN)]
+    between = text[
+        text.index(TEAM_MAP_END) + len(TEAM_MAP_END) : text.index(OVERVIEW_BEGIN)
+    ]
+    after = text[text.index(OVERVIEW_END) + len(OVERVIEW_END) :]
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    table = [
+        line
+        for line in block_lines(written(map_of(ws)), workspace.TEAM_MAP)
+        if line.startswith("|")
+    ]
+    assert table[0] == TEAM_HEADER
+    orders, _, shipping, ledger = TEAM_ROWS
+    assert table[2:] == [orders, TEAM_BILLING, shipping, ledger, TEAM_PORTAL], table
+    assert "row-without-folder: ledger (its row is kept)" in run.lines, run.out
+    pointer = "\n".join(pointer_lines(written(agents)))
+    # The overview's own line end, and the blank line before it, go with it.
+    expected = before + pointer + between.removesuffix("\n") + after.removeprefix("\n")
+    assert written(agents) == expected
+    assert "- a stale line" not in written(agents)
+    assert move_lines(run), run.out
+
+
+def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_rewrite(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-29 (R-05, NFR-03): `AGENTS.md` keeps its byte order mark and
+    CRLF on every line, the pointer's too; the new map file is LF with no mark; a map file the
+    team gave CRLF and a mark keeps both on the next write; the lookup reads it, with the
+    begin marker on its first line after the mark too, and prints no carriage return."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    agents.write_bytes(BYTE_ORDER_MARK + team_layout().replace("\n", "\r\n").encode())
+    assert si(capsys, ws, "--write").code == 0
+    data = agents.read_bytes()
+    assert data.startswith(BYTE_ORDER_MARK)
+    assert b"\n" not in data.replace(b"\r\n", b""), data
+    assert f"{service_index.POINTER_BEGIN}\r\n".encode() in data
+    made = map_file.read_bytes()
+    assert not made.startswith(BYTE_ORDER_MARK) and b"\r" not in made
+    map_file.write_bytes(BYTE_ORDER_MARK + made.replace(b"\n", b"\r\n"))
+    assert si(capsys, ws, "--write").code == 0
+    data = map_file.read_bytes()
+    assert data.startswith(BYTE_ORDER_MARK)
+    assert b"\n" not in data.replace(b"\r\n", b""), data
+    for first_line in ("as written", "begin marker"):
+        if first_line == "begin marker":
+            lines = data.removeprefix(BYTE_ORDER_MARK).decode("utf-8").split("\r\n")
+            begin = lines.index(service_index.TEAM_MAP_BEGIN)
+            map_file.write_bytes(BYTE_ORDER_MARK + "\r\n".join(lines[begin:]).encode())
+        code = main(["team-map", "--workspace", str(ws)])
+        out = capsys.readouterr().out
+        assert code == 0, (first_line, out)
+        assert (
+            "\r" not in out
+            and out.splitlines()[-1] == f"read from {MAP_FILE.as_posix()}"
+        )
+
+
+def test_a_move_frees_the_room_an_old_table_had_taken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-85 (UC-02 main and A2, UC-01 E3): an old layout whose team
+    text took `AGENTS.md` past the limit with today's two blocks, padded from their measured
+    sizes. The dry run shows the move and a size under the limit; the write moves the table
+    and leaves the pointer, under the limit. The landing base refuses this write."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    team_text = "Team text after the blocks."
+    unpadded = old_layout(after=[team_text, ""])
+    # Each block with its line ends and the blank line before it, as the move takes it out.
+    blocks = sum(
+        len("\n".join(block_lines(unpadded, block))) + 2
+        for block in (workspace.TEAM_MAP, OVERVIEW)
+    )
+    pointer = (
+        600 + 30 * len(SERVICES) + 2
+    )  # NFR-01's budget, its line end, its blank line
+    assert blocks > pointer, f"two blocks of {blocks} bytes free no room"
+    size = service_index.SIZE_LIMIT + (blocks - pointer) // 2
+    padding = "x" * (size - len(unpadded.encode()))
+    write(agents, old_layout(after=[team_text, padding]))
+    assert agents.stat().st_size == size >= service_index.SIZE_LIMIT
+    before = snapshot(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert snapshot(ws) == before
+    assert [row.text for row in rows_of(dry.out).values()] == list(FL_ROWS)
+    assert move_lines(dry), dry.out
+    assert size_in(size_line(dry.lines, "AGENTS.md")) < service_index.SIZE_LIMIT
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert [row.text for row in rows_of(written(map_of(ws))).values()] == list(FL_ROWS)
+    assert pointer_lines(written(agents))
+    written_size = agents.stat().st_size
+    assert size_in(size_line(run.lines, "AGENTS.md")) == written_size
+    assert written_size < service_index.SIZE_LIMIT
+
+
+def test_an_interrupted_move_whose_map_file_is_fuller_is_finished_by_the_next_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-19 (UC-02 A1 and E3, UC-01 E5; R4, R19): S1 built from a
+    real move by putting `AGENTS.md`'s old bytes back. The map file holds every old row and
+    cell, plus portal's row and billing's language; billing's row reads differently, its list
+    cell rewritten, and the same as the merge reads cells. The next write finishes the move
+    from the fuller copy: shipping's owner, which only the map file holds (a team edit after
+    the halted move, which no declared source gives back), is kept."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    billing = (
+        "| billing | - | - | billing/AGENTS.md | `dotnet test` | BillingApi@v1 "
+        "| orders-api@v1,ShippingApi@v2 |"
+    )
+    s0 = old_layout([billing, FL_ROWS[1], FL_ROWS[3]])
+    write(agents, s0)
+    assert si(capsys, ws, "--write").code == 0
+    write(agents, s0)
+    set_owner(map_of(ws), "shipping", "team-shipping")
+    shipping = table_row(map_of(ws), "shipping")
+    rows = rows_of(written(map_of(ws)))
+    assert "portal" in rows and rows["billing"].language == "C#"
+    assert rows["billing"].text != billing
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    text = written(agents)
+    assert pointer_lines(text) and OVERVIEW_BEGIN not in text
+    rows = rows_of(written(map_of(ws)))
+    assert "portal" in rows and rows["billing"].language == "C#"
+    assert rows["billing"].consumes == ("orders-api@v1", "ShippingApi@v2")
+    assert rows["shipping"].owner == "team-shipping"
+    assert [rows["orders"].text, rows["shipping"].text] == [FL_ROWS[1], shipping]
+
+
+@pytest.mark.parametrize(
+    "difference", ["i-cell", "ii-rows", "iii-emptied", "iv-columns"]
+)
+def test_a_map_file_and_an_old_table_that_differ_stop_the_write_until_one_goes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], difference: str
+) -> None:
+    """team-map-on-demand-lookup#TC-22 (its `service-index --write` rows; UC-02 E1, D-05):
+    neither table holds the other, so the write stops naming both and writes nothing; once the
+    team deletes the old block, the write goes through."""
+    ws = b0_s1(tmp_path)
+    map_file, agents = map_of(ws), ws / "AGENTS.md"
+    if difference == "i-cell":
+        set_owner(map_file, "orders", "team-x")
+    elif difference == "ii-rows":
+        edit(map_file, table_row(map_file, "payments") + "\n", "")
+        edit(agents, table_row(agents, "shipping") + "\n", "")
+    elif difference == "iii-emptied":
+        set_owner(map_file, "orders", "-")
+        set_owner(agents, "shipping", "-")
+    else:
+        rewrite_team_table(map_file, with_column("Notes", "note"))
+        rewrite_team_table(agents, with_column("Tier", "gold"))
+    before = snapshot(tmp_path)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert snapshot(tmp_path) == before
+    stop = stop_line(run)
+    assert names_path(stop, MAP_FILE.as_posix()) and names_path(stop, "AGENTS.md"), stop
+    assert not [line for line in run.lines if line.startswith("|")], run.out
+    text = written(agents)
+    edit(agents, "\n".join(block_lines(text, workspace.TEAM_MAP)) + "\n", "")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert pointer_lines(written(agents))
+
+
+def test_a_map_file_and_an_old_table_in_two_folders_stop_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-23 (its `service-index --write` row): the one-copy exception
+    holds in one folder only, so B0 with its table also planted in `billing/AGENTS.md` is two
+    copies; the write names both and writes nothing."""
+    ws = copy_three_service(tmp_path)
+    stored = written(map_of(ws))
+    rules = ws / "billing" / "AGENTS.md"
+    block = "\n".join(block_lines(stored, workspace.TEAM_MAP))
+    write(rules, f"{written(rules)}\n{block}\n")
+    before = snapshot(tmp_path)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert snapshot(tmp_path) == before
+    stop = stop_line(run)
+    assert (
+        names_path(stop, f"{MAP_FILE.as_posix()}:") and "billing/AGENTS.md:" in stop
+    ), stop
+
+
+def test_a_table_where_the_pointer_stood_is_read_as_a_table_and_stops_the_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-25 (its `service-index --write` row; UC-02 E2): B0 with the
+    pointer replaced by a block whose table's one row has 6 cells, beside the map file. A line
+    with a pipe makes the block a table, which the reader refuses at that row, so the block is
+    never taken for a pointer and nothing is written."""
+    ws = copy_three_service(tmp_path)
+    map_file = map_of(ws)
+    agents = ws / "AGENTS.md"
+    header, delimiter, row = (
+        line
+        for line in written(map_file).splitlines()
+        if line.startswith(("| Service |", "|---", "| billing |"))
+    )
+    six = (
+        "| " + " | ".join(cell.strip() for cell in row.strip("|").split("|")[:6]) + " |"
+    )
+    text = written(agents)
+    pointer = "\n".join(block_lines(text, workspace.TEAM_MAP))
+    table = [service_index.TEAM_MAP_BEGIN, "## Team map", "", header, delimiter, six]
+    write(agents, text.replace(pointer, "\n".join([*table, TEAM_MAP_END])))
+    at = line_of(agents, six)
+    before = snapshot(tmp_path)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert snapshot(tmp_path) == before
+    stop = stop_line(run)
+    assert stop.startswith(f"AGENTS.md:{at}: could not measure: "), stop
+    assert stop.endswith("has 6 cells, its header 7"), stop
+
+
+# --- team-map-on-demand-lookup: the way back, `--in-agents-md` -------------------------------
+
+IN_AGENTS_MD = "--in-agents-md"
+# TC-32's table: the kit's header and delimiter form, two columns swapped and a Notes column,
+# each indexed cell holding the value FL declares, and team values in Owner and Consumes, so
+# neither merge of a round trip has a cell to fill or a row to add.
+ROUND_TRIP_ROWS = (
+    "| billing | C# | team-billing | billing/AGENTS.md | `dotnet test` | BillingApi@v1 "
+    "| orders-api@v1 | billing note |",
+    "| orders | Python | team-orders | orders/AGENTS.md | `uv run pytest` | orders-api@v1 "
+    "| - | orders note |",
+    "| portal | TypeScript | team-portal | portal/AGENTS.md | `npm test` | portal-api@v3 "
+    "| orders-api@v1, BillingApi@v1 | portal note |",
+    "| shipping | Go | team-shipping | shipping/AGENTS.md | `make test` | ShippingApi@v2 "
+    "| BillingApi@v1 | shipping note |",
+)
+
+
+def table_lines(text: str) -> list[str]:
+    """The table lines of the one `team-map` block of `text`: header, delimiter and rows."""
+    return [
+        line for line in block_lines(text, workspace.TEAM_MAP) if line.startswith("|")
+    ]
+
+
+def first_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """TC-01's parent-layout result: the map file and the pointer, written once."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    return ws
+
+
+def with_billing_note(cells: list[str]) -> list[str]:
+    """A `rewrite_team_table` change: a Notes column, `note` in billing's row."""
+    if cells[0] == "Service":
+        return [*cells, "Notes"]
+    if all(cell and set(cell) <= set("-:") for cell in cells):
+        return [*cells, "---"]
+    return [*cells, "note" if cells[0] == "billing" else ""]
+
+
+def way_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> tuple[Path, Run, str]:
+    """TC-30: TC-01's result, a team owner and a Notes column put in the map file by hand and a
+    rule after the pointer in `AGENTS.md`, then `--write --in-agents-md`. The workspace, the
+    run, and `AGENTS.md` before it."""
+    ws = first_write(tmp_path, capsys)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    set_cell(map_file, "orders", "Owner", "team-orders")
+    rewrite_team_table(map_file, with_billing_note)
+    write(agents, written(agents) + "\nA rule the team keeps after the pointer.\n")
+    before = written(agents)
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    return ws, run, before
+
+
+def test_the_way_back_returns_the_table_to_agents_md_and_removes_the_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-30 (UC-03 steps 1 to 5; D-04, D-10): the merged table and
+    the overview stand where the pointer stood, with the team's header, owner and note; the map
+    file is gone, so one copy remains; the bytes around the kit's blocks are kept."""
+    ws, run, before = way_back(tmp_path, capsys)
+    assert run.code == 0, run.out
+    agents = ws / "AGENTS.md"
+    assert not map_of(ws).exists()
+    text = written(agents)
+    assert table_lines(text)[0] == HEADER_ROW.removesuffix(" |") + " | Notes |"
+    rows = rows_of(text)
+    assert rows["orders"].owner == "team-orders"
+    assert dict(rows["billing"].cells)["Notes"] == "note"
+    assert block_lines(text, OVERVIEW)
+    head = before[: before.index(service_index.POINTER_BEGIN)]
+    tail = before[before.index(TEAM_MAP_END) + len(TEAM_MAP_END) :]
+    assert text.startswith(head + service_index.TEAM_MAP_BEGIN), text
+    assert text.endswith(OVERVIEW_END + tail), text
+    assert run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+    assert move_lines(run), run.out
+
+
+def test_a_plain_write_after_the_way_back_moves_the_table_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-31 (UC-03 postcondition, D-11): the old layout stays only
+    while each run passes the option; a plain `--write` moves the table again, unchanged."""
+    ws, run, _ = way_back(tmp_path, capsys)
+    assert run.code == 0, run.out
+    agents = ws / "AGENTS.md"
+    table = table_lines(written(agents))
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert pointer_lines(written(agents))
+    assert table_lines(written(map_of(ws))) == table
+
+
+@pytest.mark.parametrize("form", ["kit", "team"])
+def test_a_move_and_the_way_back_give_the_table_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """team-map-on-demand-lookup#TC-32 (NFR-03; R5): with nothing for either merge to fill or
+    add, a move and the way back give back a table in the kit's header form byte for byte. A
+    delimiter written another way comes back as the kit writes it, every row line and team
+    value and the column order kept."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    columns = TEAM_HEADER.count("|") - 1
+    delimiter = TEAM_DELIMITER if form == "kit" else "| :--- " * columns + "|"
+    write(agents, old_layout(ROUND_TRIP_ROWS, header=TEAM_HEADER, delimiter=delimiter))
+    original = table_lines(written(agents))
+    assert si(capsys, ws, "--write").code == 0
+    assert pointer_lines(written(agents))
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists()
+    table = table_lines(written(agents))
+    assert table[2:] == original[2:] == list(ROUND_TRIP_ROWS)
+    assert table[:2] == [TEAM_HEADER, TEAM_DELIMITER]
+    if form == "kit":
+        assert table == original
+
+
+@pytest.mark.parametrize("row", list("abcd"))
+def test_in_agents_md_keeps_or_proposes_the_old_layout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-on-demand-lookup#TC-33 (R3, R2): the option means the old layout. With
+    `--write` and no map file it is today's write, both blocks in `AGENTS.md`, from an old
+    layout (a) or from nothing (b), and no `.ai/` is made; without `--write` it is today's
+    proposal, from the map file (c) or an old layout (d), with no pointer and nothing written."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    agents, folder = ws / "AGENTS.md", ws / ".ai"
+    flags = ["--write", IN_AGENTS_MD] if row in "ab" else [IN_AGENTS_MD]
+    if row in "ad":
+        write(
+            agents, old_layout(before=["Team text before."], after=["Team text after."])
+        )
+    elif row == "b":
+        flags += ["--tracked-location", str(ws)]
+    else:
+        folder.mkdir()
+        assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    old = written(agents) if agents.exists() else ""
+    before = snapshot(ws)
+    run, err = si_caught(capsys, ws, *flags)
+    assert "usage:" not in err and "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    if row in "ab":
+        assert not folder.exists() and not map_of(ws).exists()
+        text = written(agents)
+        assert (
+            run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+        )
+        team = [line for line in block_lines(text, workspace.TEAM_MAP) if line.strip()]
+        overview = [line for line in block_lines(text, OVERVIEW) if line.strip()]
+        assert sorted(rows_of(text)) == sorted(SERVICES)
+        if row == "a":
+            assert outside_blocks(text) == outside_blocks(old)
+        else:
+            header = [line for line in service_index.HEADER if line.strip()]
+            assert [line for line in text.splitlines() if line.strip()] == [
+                *header,
+                *team,
+                *overview,
+            ]
+        return
+    assert snapshot(ws) == before
+    source = map_of(ws) if row == "c" else agents
+    expected = [line.text for line in rows_of(written(source)).values()]
+    assert [line.text for line in rows_of(run.out).values()] == expected
+    overview_end = run.lines.index(OVERVIEW_END)
+    after = run.lines[overview_end + 1 :]
+    assert not [line for line in after if line.startswith("<!--")], run.out
+    assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
+    assert "would be" in run.lines[-1]
+
+
+def halted_way_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fill: bool
+) -> tuple[Path, list[str]]:
+    """W1: a way back whose map file, and the `.ai/` the run removed with it, are put back after
+    the run, as if the run had stopped before removing them; with `fill`, the map file first
+    gives billing's language up, so the way
+    back's merge fills it, and then the team writes billing's owner into `AGENTS.md`: a value
+    only that copy holds, which no declared source gives back. The workspace, and `AGENTS.md`'s
+    table."""
+    ws = first_write(tmp_path, capsys)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    if fill:
+        set_cell(map_file, "billing", "Language", "-")
+    else:
+        set_cell(map_file, "orders", "Owner", "team-orders")
+        rewrite_team_table(map_file, with_billing_note)
+    kept = map_file.read_bytes()
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    map_file.parent.mkdir(exist_ok=True)
+    map_file.write_bytes(kept)
+    if fill:
+        set_cell(agents, "billing", "Owner", "team-billing")
+    return ws, table_lines(written(agents))
+
+
+@pytest.mark.parametrize("fill", [False, True], ids=["TC-34", "TC-35"])
+@pytest.mark.parametrize("then", ["way-back", "write", "lookup"])
+def test_an_interrupted_way_back_is_finished_by_the_next_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], then: str, fill: bool
+) -> None:
+    """team-map-on-demand-lookup#TC-34 (UC-03 E3, UC-02 A1) and #TC-35 (R4): `AGENTS.md`
+    written by a way back and the map file not removed. The tables are the same (TC-34), or
+    `AGENTS.md`'s is the fuller (TC-35: billing's filled language and the owner the team wrote
+    there). A run with the option finishes the way back; one without it finishes the move from
+    the fuller copy; the lookup reads the fuller copy, the map file's when they are the same."""
+    ws, table = halted_way_back(tmp_path, capsys, fill)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    if then == "lookup":
+        code = main(["team-map", "--workspace", str(ws)])
+        out = capsys.readouterr().out.splitlines()
+        assert code == 0, out
+        if fill:
+            assert out == [*table, "read from AGENTS.md"]
+        else:
+            assert out[-1] == f"read from {MAP_FILE.as_posix()}"
+        return
+    flags = ["--write", IN_AGENTS_MD] if then == "way-back" else ["--write"]
+    run, err = si_caught(capsys, ws, *flags)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    if then == "way-back":
+        assert not map_file.exists()
+        assert table_lines(written(agents)) == table
+    else:
+        assert pointer_lines(written(agents))
+        assert table_lines(written(map_file)) == table
+    if fill:
+        billing = rows_of(written(agents if then == "way-back" else map_file))[
+            "billing"
+        ]
+        assert (billing.language, billing.owner) == ("C#", "team-billing")
+
+
+# --- Task 14's fix round: the order of the two writes, the way back from a fuller map file and
+# the team's own text in the map file -----------------------------------------------------------
+
+# Notes a team keeps in its map file below the two blocks, which no run of the kit writes.
+NOTES = "\n## Notes the team keeps here\n\n- billing owner rotates monthly\n"
+
+
+def _made_unwritable(path: Path) -> bool:
+    """Read only, and whether opening `path` to write is now refused: not as root, which writes
+    a read-only file."""
+    path.chmod(stat.S_IRUSR)
+    try:
+        with path.open("r+b"):
+            pass
+    except PermissionError:
+        return True
+    return False
+
+
+def texts_of(text: str) -> dict[str, str]:
+    """The team-map rows of `text` as written, by service."""
+    return {service: row.text for service, row in rows_of(text).items()}
+
+
+def test_a_move_stopped_after_its_first_write_leaves_a_pair_the_next_write_finishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-86 (UC-02 E3, design point 4): `AGENTS.md` cannot be
+    written, so the move stops after its first write, the map file's. The map file holds the
+    table the dry run proposed, `AGENTS.md` keeps every byte and the run ends stopped partway
+    with exit 2: the interrupted pair, which the next write finishes once `AGENTS.md` can be
+    written. Written the other way round, the stop would leave no map file."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, old_layout())
+    old = agents.read_bytes()
+    proposed = texts_of(si(capsys, ws).out)
+    try:
+        if not _made_unwritable(agents):
+            pytest.skip("a read-only file is still written here: counted, never a pass")
+        run = si(capsys, ws, "--write")
+    finally:
+        agents.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED_PARTWAY, run.out
+    assert agents.read_bytes() == old
+    assert texts_of(written(map_of(ws))) == proposed
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert pointer_lines(written(agents))
+    assert texts_of(written(map_of(ws))) == proposed
+
+
+def test_a_way_back_that_cannot_write_agents_md_removes_no_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-87 (UC-03, design point 4): the way back writes `AGENTS.md`
+    and only then removes the map file, so with `AGENTS.md` read only it stops with exit 2
+    having written and removed nothing: the table is still in the map file. In the other order
+    the stop would leave the table in neither file."""
+    ws = first_write(tmp_path, capsys)
+    agents = ws / "AGENTS.md"
+    before = snapshot(ws)
+    try:
+        if not _made_unwritable(agents):
+            pytest.skip("a read-only file is still written here: counted, never a pass")
+        run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    finally:
+        agents.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED, run.out
+    assert snapshot(ws) == before
+
+
+def test_the_way_back_from_a_move_stopped_halfway_takes_the_fuller_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-88 (UC-03 E3, CH-10, R4): TC-19's S1, a move stopped after
+    the map file, whose copy is the fuller one (portal's row, billing's language, and the owner
+    the team then wrote for shipping, which no declared source gives back); and then the way
+    back instead of the move. `AGENTS.md` takes the map file's table and the map file is
+    removed; read from the old table, shipping's owner would be lost."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    billing = (
+        "| billing | - | - | billing/AGENTS.md | `dotnet test` | BillingApi@v1 "
+        "| orders-api@v1,ShippingApi@v2 |"
+    )
+    s0 = old_layout([billing, FL_ROWS[1], FL_ROWS[3]])
+    write(agents, s0)
+    assert si(capsys, ws, "--write").code == 0
+    write(agents, s0)
+    set_owner(map_of(ws), "shipping", "team-shipping")
+    fuller = texts_of(written(map_of(ws)))
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists()
+    assert texts_of(written(agents)) == fuller
+    assert rows_of(written(agents))["shipping"].owner == "team-shipping"
+
+
+def test_the_way_back_stops_on_text_the_team_wrote_in_the_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-89 (UC-03 E4, CH-14): notes the team keeps in the map file
+    below its blocks would go with the file, so the way back stops, in its dry run too, naming
+    the notes' first line and writing nothing. Once the team moves them out, the way back goes
+    through: the map file's own header and blank lines are no reason to stop."""
+    ws = first_write(tmp_path, capsys)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    with map_file.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(NOTES)
+    line = line_of(map_file, "## Notes the team keeps here")
+    before = snapshot(tmp_path)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert f"{MAP_FILE.as_posix()}:{line} holds text outside" in stop_line(run), (
+            run.out
+        )
+        assert snapshot(tmp_path) == before
+    edit(map_file, NOTES, "")
+    run, _ = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert not map_file.exists()
+    assert table_lines(written(agents))
+
+
+def test_the_way_back_with_no_agents_md_writes_one_under_the_header_of_both_layouts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-90 (UC-03; Task 5, `HEADER`): a map file with no `AGENTS.md`
+    beside it, the pointer's file deleted. The way back writes `AGENTS.md` as a file the run
+    creates opens, under the header that holds in either layout, then the table and the
+    overview, and removes the map file."""
+    ws = first_write(tmp_path, capsys)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    table = table_lines(written(map_file))
+    agents.unlink()
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    assert not map_file.exists()
+    text = written(agents)
+    assert text.splitlines()[: len(service_index.HEADER)] == list(service_index.HEADER)
+    assert table_lines(text) == table
+    assert OVERVIEW_BEGIN in text
+
+
+@pytest.mark.parametrize("other", [False, True], ids=["emptied", "kept"])
+def test_the_way_back_removes_the_ai_folder_the_map_file_leaves_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], other: bool
+) -> None:
+    """team-map-on-demand-lookup#TC-91 (UC-03 postconditions, CH-16): the way back removes `.ai/`
+    when the map file was all it held, and says so on the line before `AGENTS.md`'s, the last;
+    a `.ai/` that holds anything else stays, with what it holds, and the run names no removal."""
+    ws = first_write(tmp_path, capsys)
+    folder = map_of(ws).parent
+    if other:
+        write(folder / "learnings.md", "# Learnings\n")
+    run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists()
+    removed = f"removed {MAP_FILE.parent.as_posix()}, which the map file left empty"
+    if other:
+        assert written(folder / "learnings.md") == "# Learnings\n"
+        assert removed not in run.lines, run.out
+    else:
+        assert not folder.exists()
+        assert run.lines[-2] == removed, run.out
+
+
+def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-92 (UC-01, CH-17): a row the team wrote for a service whose
+    name holds an escaped pipe would put a pipe into the pointer's `Services:` line, and a line
+    with a pipe reads as a table, so every later run would stop at the pointer. The run stops
+    first, its dry run too, naming the row's line and writing nothing; the old layout, which
+    writes no pointer, still goes through."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    last = table_row(map_file, "shipping")
+    edit(map_file, last + "\n", last + "\n| a\\|b | - | - | - | - | - | - |\n")
+    line = line_of(map_file, "| a\\|b |")
+    before = snapshot(tmp_path)
+    for flags in ([], ["--write"]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        stop = stop_line(run)
+        assert f"{MAP_FILE.as_posix()}:{line}: the service " in stop, stop
+        assert "holds a pipe" in stop, stop
+        assert snapshot(tmp_path) == before
+    run, _ = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert table_lines(written(ws / "AGENTS.md"))

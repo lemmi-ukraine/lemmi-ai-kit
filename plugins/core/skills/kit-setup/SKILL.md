@@ -117,7 +117,8 @@ and nothing on a no, and keep the file's own line endings.
 
 - **`AGENTS.md` holds none of the kit's sections** (no `### Project rules` heading, no
   `<!-- lemmi-ai-kit:begin` marker of a block Step 3 fills, no `TODO(project)` stub; workspace
-  mode's `team-map` and `workspace-overview` blocks are not the kit's sections). Offer to
+  mode's `team-map` block, the pointer or the table of the old layout, and its
+  `workspace-overview` block are not the kit's sections). Offer to
   append the kit's template below the existing content, read from the installed plugin,
   `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md`, never typed from memory,
   without its first line, the `# AGENTS.md` heading. Show the result's size in bytes against
@@ -259,12 +260,23 @@ have produced *and* shows signs of manual editing, say so explicitly and let the
 user pick keep/replace/merge per block. Never touch anything outside markers.
 
 The `team-map`, `workspace-overview` and `workspace-import` blocks belong to
-workspace mode, so refresh leaves them unchanged. Print this command instead,
-with the folder that holds the services as the workspace; it shows the proposal
-and writes nothing (`--write` writes it):
+workspace mode, and so does the map file, `.ai/team-map.md`, so refresh leaves
+them unchanged. Print this command instead, with the folder that holds the
+services as the workspace; it shows the proposal, and the move of the table into
+the map file when the tracked location's `AGENTS.md` still holds it, and writes
+nothing (`--write` writes it, once every member of the team has updated the kit:
+an older kit stops on a moved map):
 
 ```bash
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>"
+```
+
+When the tracked location's `AGENTS.md` holds the table itself, not a pointer to
+the map file, print the same command with `--in-agents-md` beside it, as the way
+to keep the old layout, which the same option also restores after a move:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --in-agents-md
 ```
 
 ## Step 6 — Report
@@ -284,12 +296,19 @@ print and what each host loads. In short:
   anything: the workspace folder made a git repository, or a specs repository
   directly inside it.
 - Run `service-index` without `--write` and show the team lead the proposed team
-  map and overview, every command a row would carry, the fields left to fill and
-  the sources it could not read.
+  map and overview, the pointer that `AGENTS.md` would hold, every command a row
+  would carry, the fields left to fill and the sources it could not read.
 - List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
   one yes to set the tracked location up with Steps 0 to 6 above, run inline with
   it as the root of every step.
-- On a yes, run `service-index` again with `--write`: it puts the two blocks
-  first in the tracked location's `AGENTS.md`. Never write into a service
-  repository: print its one-line `CLAUDE.md` or its refresh command instead. The
-  one exception is a service never set up, on its own yes.
+- On a yes, first tell the team lead to have every member update the kit, because
+  an older kit stops on a moved map, and, when the tracked location's `AGENTS.md`
+  holds the table, let them choose: a table an earlier run wrote into `AGENTS.md`
+  moves into the map file on the plain `--write`, and `--in-agents-md` keeps or
+  returns to the old layout. Then run `service-index` again with `--write`: it puts
+  the team map and the overview into `.ai/team-map.md` of the tracked location,
+  and a short pointer to that file first in its `AGENTS.md`, so only the pointer
+  loads in every session.
+  Never write into a service repository: print its one-line `CLAUDE.md` or its
+  refresh command instead. The one exception is a service never set up, on its
+  own yes.

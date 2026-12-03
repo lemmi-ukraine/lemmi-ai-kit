@@ -73,7 +73,9 @@ Core-first installation commands.
 
 The only files it ever puts in your repository are the ones listed in
 [section 4](#4-set-up-a-project), which also says which of them you own and which
-the kit manages.
+the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
+`service-index --write` also writes the team map, `.ai/team-map.md`, into the
+tracked location, with a short pointer to it in that location's `AGENTS.md`.
 
 ---
 
@@ -307,19 +309,35 @@ The skill asks before it writes, in this order:
    `.gitignore` that ignores every service folder (a service added later needs no edit), or a
    specs repository you name inside it. Specs live there once, never as a copy in each service.
 2. **A proposal.** It reads what each service declares and shows the team map, the workspace
-   overview, every command a row would carry, the fields left for your team (each service's
-   owner and consumed interfaces, always, because no file declares them) and each source it
-   could not read.
+   overview, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
+   carry, the fields left for your team (each service's owner and consumed interfaces, always,
+   because no file declares them) and each source it could not read.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
    affects, then asks one yes before it sets up the tracked location and gives the parent
-   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the team map.
-4. **The blocks.** On a yes, the team map and the overview go first in the tracked location's
-   `AGENTS.md`, ahead of the kit's rules. Later runs keep every value your team wrote.
+   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the tracked location's
+   `AGENTS.md`, which holds the pointer to the team map.
+4. **The map file and the pointer.** On a yes, the team map and the overview go into
+   `.ai/team-map.md` of the tracked location, and its `AGENTS.md` gets a short pointer to that
+   file, ahead of the kit's rules. Later runs keep every value your team wrote.
 5. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
    offer of its own setup, which you can decline.
+
+Only the pointer loads in every session. The table sits in a file that no instruction file
+loads, so a session reads it when it needs it: the pointer says where it is, and the kit's
+`team-map` command prints the whole table or one service's row and writes nothing. The cost is
+that a session which does not look may plan without facts the table holds, which is why
+spec-driven-dev's multi-service reference tells a session to print the whole table before it
+classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the
+write creates it and says so.
+
+A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
+every value your team wrote, on the next write, and the proposal shows the move first. Adding
+`--in-agents-md` to the `service-index` command keeps that old layout, or returns to it and
+removes the file. Have every teammate update the kit before the first write that moves a map:
+an older kit stops on a moved map and writes nothing.
 
 [The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
 the detail and quotes each host's own documentation for what it loads; hosts change, so read
@@ -430,8 +448,10 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 Eight block ids are used: `commands`, `conventions`, `restart`, `project-rules`
 and `skills-index`, and the three that
 [workspace mode](#several-service-repositories-workspace-mode) adds: `team-map` and
-`workspace-overview`, which the kit's `service-index` command writes, and
-`workspace-import`, which imports the team map into a parent `CLAUDE.md`.
+`workspace-overview`, which the kit's `service-index` command writes into `.ai/team-map.md`,
+with a pointer under the id `team-map` in the tracked location's `AGENTS.md`, and
+`workspace-import`, which imports that `AGENTS.md`, the one that holds the pointer, into a parent
+`CLAUDE.md`.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
@@ -447,9 +467,9 @@ test command:
 
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
-keep, replace, or merge. The three workspace blocks are the exception: refresh
-leaves them unchanged and prints the command that regenerates the team map and
-the overview.
+keep, replace, or merge. The workspace blocks and the map file are the exception:
+refresh leaves them unchanged and prints the command that regenerates the team map
+and the overview.
 
 ### An honest note on how the seam is enforced
 

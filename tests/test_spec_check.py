@@ -8,7 +8,9 @@ the other new test files import rather than copy:
 - `copy_three_service` is B0, the copy of `tests/fixtures/three-service/` every automated
   case starts from: the fixture stores its spec under `specs-src/`, because this checkout
   ignores every folder named `.specs/`, so the copier moves it into place and asserts it
-  arrived before any case plants anything.
+  arrived before any case plants anything. The fixture holds the team map's new layout, the
+  table and the overview in `.ai/team-map.md` and the pointer in `AGENTS.md`;
+  `to_old_layout` gives a copy the old layout (B0O), and `to_specs_layout` the specs layout.
 - `non_standard_imports` holds a module to the standard library (multi-service-specs#NFR-07):
   every imported top-level name outside `sys.stdlib_module_names` and an allowed set, with
   the count of imports read, so a module that reads none cannot pass as clean.
@@ -37,7 +39,14 @@ from typing import Protocol
 
 import pytest
 
-from lemmi_ai_kit import mermaid, scaffold, spec_check, spec_tables, workspace
+from lemmi_ai_kit import (
+    mermaid,
+    scaffold,
+    service_index,
+    spec_check,
+    spec_tables,
+    workspace,
+)
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import load_manifest
 
@@ -110,29 +119,73 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path, onerror=make_writable)
 
 
+# Where the team map's file sits under its tracked location (team-map-on-demand-lookup#D-07),
+# written out here so the cases owe the place to the design, not to the search they check.
+MAP_FILE = Path(".ai", "team-map.md")
+MAP_SHOWN = MAP_FILE.as_posix()  # the map file as every check prints it, root-relative
+
+
 def to_specs_layout(ws: Path) -> Path:
     """F7c: turn a B0 copy into the specs layout and return the spec folder.
 
     `<ws>` stops being a repository and loses its `AGENTS.md`; a new child repository
-    `specs/` holds both blocks, with the Spec location line naming it, and the spec moves to
-    `specs/.specs/<slug>/`.
+    `specs/` takes it, the pointer in it, and the map file `.ai/team-map.md` beside it, each
+    with the Spec location line naming `specs`. Given `to_old_layout` first, there is no map
+    file, and `specs/AGENTS.md` holds both blocks. The spec moves to `specs/.specs/<slug>/`.
     """
     _remove_tree(ws / ".git")
     specs = ws / "specs"
     specs.mkdir()
     git_init(specs)
-    text = (ws / "AGENTS.md").read_text(encoding="utf-8")
     parent_line = "Spec location: the workspace folder, `.specs/`"
-    assert parent_line in text, "the fixture's Spec location line moved"
     specs_line = "Spec location: the specs repository `specs`, `specs/.specs/`"
-    (specs / "AGENTS.md").write_text(
-        text.replace(parent_line, specs_line), encoding="utf-8", newline="\n"
-    )
-    (ws / "AGENTS.md").unlink()
+    moved = [Path("AGENTS.md"), *([MAP_FILE] if (ws / MAP_FILE).is_file() else [])]
+    for part in moved:
+        text = (ws / part).read_text(encoding="utf-8")
+        assert parent_line in text, f"the Spec location line of {part.as_posix()} moved"
+        (specs / part).parent.mkdir(exist_ok=True)
+        (specs / part).write_text(
+            text.replace(parent_line, specs_line), encoding="utf-8", newline="\n"
+        )
+        (ws / part).unlink()
+    if (ws / MAP_FILE.parent).is_dir() and not any((ws / MAP_FILE.parent).iterdir()):
+        (ws / MAP_FILE.parent).rmdir()
     (specs / ".specs").mkdir()
     shutil.move(ws / ".specs" / SLUG, specs / ".specs" / SLUG)
     (ws / ".specs").rmdir()
     return specs / ".specs" / SLUG
+
+
+def to_old_layout(tracked: Path) -> Path:
+    """B0O (team-map-on-demand-lookup#R1, the operator's answer to #Q-04): a copy whose tracked
+    location `tracked` holds the old layout; returns its `AGENTS.md`.
+
+    The stored fixture holds the new layout: the table and the overview in
+    `<tracked>/.ai/team-map.md`, the pointer in `<tracked>/AGENTS.md`. Here the two blocks of
+    the map file go back, markers and all, into `AGENTS.md`: the `team-map` block where the
+    pointer stood and the overview after it, placed by `workspace.placed_blocks`, the call
+    service-index's way back makes, so this helper holds no copy of a block's text. Then the map
+    file is removed, and `.ai/` with it when nothing else is left in it. Only the copy under
+    `tracked` changes, never the stored fixture.
+    """
+    agents, map_file = tracked / "AGENTS.md", tracked / MAP_FILE
+    lines = _lines(map_file)
+    document = spec_tables.parse_document(map_file, "\n".join(lines) + "\n")
+    blocks = [
+        (block, lines[found.begin_line - 1 : found.end_line])
+        for block in (workspace.TEAM_MAP, workspace.OVERVIEW)
+        for found in workspace.blocks_in(document, block)
+    ]
+    assert [block for block, _ in blocks] == [workspace.TEAM_MAP, workspace.OVERVIEW], (
+        f"{map_file} does not hold one team map and one overview"
+    )
+    agents.write_bytes(
+        workspace.placed_blocks(tracked, agents, blocks, service_index.HEADER)
+    )
+    map_file.unlink()
+    if not any(map_file.parent.iterdir()):
+        map_file.parent.rmdir()
+    return agents
 
 
 @dataclass(frozen=True)
@@ -469,9 +522,9 @@ def _write_lines(path: Path, lines: list[str]) -> None:
 
 
 def _searched(ws: Path) -> tuple[Path, ...]:
-    """Every AGENTS.md the finder searches in a B0 copy, in search order
-    (multi-service-specs#CL-35)."""
-    return (ws / "AGENTS.md", *(ws / child / "AGENTS.md" for child in sorted(CHILDREN)))
+    """Every file the finder searches in a B0 copy, in search order: `SEARCHED_IN_B0`
+    (multi-service-specs#CL-35; team-map-on-demand-lookup#TC-40)."""
+    return tuple(ws / part for part in SEARCHED_IN_B0.split(", "))
 
 
 def _assert_in_order(text: str, parts: list[str]) -> None:
@@ -484,17 +537,36 @@ def _assert_in_order(text: str, parts: list[str]) -> None:
 
 
 NO_TEAM_MAP_IN = "no team-map block in "
+# What a B0 copy with no map lists after `no team-map block in `: the workspace folder, then
+# each child repository by name, and in each the map file before `AGENTS.md`
+# (team-map-on-demand-lookup#TC-40). Written out, so the oracle owes nothing to the search.
+SEARCHED_IN_B0 = (
+    ".ai/team-map.md, AGENTS.md, billing/.ai/team-map.md, billing/AGENTS.md, "
+    "orders/.ai/team-map.md, orders/AGENTS.md, payments/.ai/team-map.md, payments/AGENTS.md, "
+    "shipping/.ai/team-map.md, shipping/AGENTS.md"
+)
 
 
 def _assert_searched_list(line: str, ws: Path) -> None:
-    """What follows `no team-map block in ` on `line` is every searched AGENTS.md, workspace
-    first, joined by `, ` and nothing else. The line's own location prefix is `AGENTS.md:`,
-    so a looser search for each path in order would pass with the workspace's own file lost
-    from the list."""
+    """What follows `no team-map block in ` on `line` is every file searched, the workspace's
+    first, joined by `, ` and nothing else. The line's own location prefix names the first of
+    them, so a looser search for each path in order would pass with the workspace's own file
+    lost from the list."""
     _, phrase, listed = line.partition(NO_TEAM_MAP_IN)
     assert phrase, f"{NO_TEAM_MAP_IN!r} is not in {line!r}"
     expected = ", ".join(path.relative_to(ws).as_posix() for path in _searched(ws))
     assert listed == expected, line
+
+
+def drop_team_map(tracked: Path) -> None:
+    """No team map in a copy whose tracked location `tracked` holds the new layout: the
+    `team-map` block of the map file and the pointer in `AGENTS.md` taken out, every other line
+    of each file kept, so the search reads every file it lists and finds no `team-map` block."""
+    for path in (tracked / MAP_FILE, tracked / "AGENTS.md"):
+        lines = _lines(path)
+        document = spec_tables.parse_document(path, "\n".join(lines) + "\n")
+        (block,) = workspace.blocks_in(document, workspace.TEAM_MAP)
+        _write_lines(path, lines[: block.begin_line - 1] + lines[block.end_line :])
 
 
 def test_the_finder_returns_the_workspace_block_in_the_parent_layout(
@@ -503,8 +575,8 @@ def test_the_finder_returns_the_workspace_block_in_the_parent_layout(
     """multi-service-specs#TC-301"""
     ws = copy_three_service(tmp_path)
     block = workspace.find_team_map(ws)
-    assert block.path == ws / "AGENTS.md"
-    lines = _lines(ws / "AGENTS.md")
+    assert block.path == ws / MAP_FILE
+    lines = _lines(ws / MAP_FILE)
     assert lines[block.begin_line - 1] == TEAM_MAP_BEGIN
     assert lines[block.end_line - 1] == TEAM_MAP_END
     assert [line.number for line in block.body] == list(
@@ -523,7 +595,7 @@ def test_the_finder_returns_the_specs_repository_block_in_the_specs_layout(
     to_specs_layout(ws)
     assert not (ws / "AGENTS.md").exists() and not (ws / ".git").exists()
     block = workspace.find_team_map(ws)
-    assert block.path == ws / "specs" / "AGENTS.md"
+    assert block.path == ws / "specs" / MAP_FILE
     assert block.tracked_location == ws / "specs"
     assert _lines(block.path)[block.begin_line - 1] == TEAM_MAP_BEGIN
 
@@ -533,13 +605,15 @@ def test_no_team_map_is_could_not_measure_naming_every_path_searched(
 ) -> None:
     """multi-service-specs#TC-303"""
     ws = copy_three_service(tmp_path)
-    lines = _lines(ws / "AGENTS.md")
+    lines = _lines(ws / MAP_FILE)
     begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
-    # Guard: a found block with nothing between its markers is a result, not "none".
-    _write_lines(ws / "AGENTS.md", lines[: begin + 1] + lines[end:])
+    # Guard: a found block with nothing between its markers is a result, not "none": in the
+    # map file it is the map, whose missing table its reader refuses later.
+    _write_lines(ws / MAP_FILE, lines[: begin + 1] + lines[end:])
     empty = workspace.find_team_map(ws)
-    assert (empty.path, empty.body) == (ws / "AGENTS.md", ())
-    _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+    assert (empty.path, empty.begin_line, empty.body) == (ws / MAP_FILE, begin + 1, ())
+    _write_lines(ws / MAP_FILE, lines)
+    drop_team_map(ws)
     with pytest.raises(spec_tables.CouldNotMeasure) as caught:
         workspace.find_team_map(ws)
     assert caught.value.paths == _searched(ws)
@@ -554,19 +628,20 @@ def test_two_team_maps_are_could_not_measure_naming_both(
 ) -> None:
     """multi-service-specs#TC-304"""
     ws = copy_three_service(tmp_path)
-    lines = _lines(ws / "AGENTS.md")
+    lines = _lines(ws / MAP_FILE)
     block = lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
-    first = f"AGENTS.md:{lines.index(TEAM_MAP_BEGIN) + 1}"
+    first = f"{MAP_FILE.as_posix()}:{lines.index(TEAM_MAP_BEGIN) + 1}"
     if where == "specs-repository":
-        (ws / "specs").mkdir()
+        (ws / "specs" / MAP_FILE).parent.mkdir(parents=True)
         git_init(ws / "specs")
-        _write_lines(ws / "specs" / "AGENTS.md", ["# Specs", "", *block])
-        expected = (ws / "AGENTS.md", ws / "specs" / "AGENTS.md")
-        second = "specs/AGENTS.md:3"
+        _write_lines(ws / "specs" / MAP_FILE, ["# Team map", "", *block])
+        # Every block the search found is named, the pointer beside the first map included.
+        expected = (ws / MAP_FILE, ws / "AGENTS.md", ws / "specs" / MAP_FILE)
+        second = f"specs/{MAP_FILE.as_posix()}:3"
     else:
-        _write_lines(ws / "AGENTS.md", [*lines, "", *block])
-        expected = (ws / "AGENTS.md",)
-        second = f"AGENTS.md:{len(lines) + 2}"
+        _write_lines(ws / MAP_FILE, [*lines, "", *block])
+        expected = (ws / MAP_FILE, ws / "AGENTS.md")
+        second = f"{MAP_FILE.as_posix()}:{len(lines) + 2}"
     with pytest.raises(spec_tables.CouldNotMeasure) as caught:
         workspace.find_team_map(ws)
     assert caught.value.paths == expected
@@ -579,7 +654,7 @@ def test_a_broken_marker_is_could_not_measure_naming_the_file(
 ) -> None:
     """multi-service-specs#TC-305"""
     ws = copy_three_service(tmp_path)
-    clean = _lines(ws / "AGENTS.md")
+    clean = _lines(ws / MAP_FILE)
     planted = list(clean)
     if plant == "end-deleted":
         planted.remove(TEAM_MAP_END)
@@ -592,15 +667,17 @@ def test_a_broken_marker_is_could_not_measure_naming_the_file(
         line for line in difflib.ndiff(clean, planted) if line[:2] in ("- ", "+ ")
     ]
     assert changed in (["- " + TEAM_MAP_END], ["+ " + TEAM_MAP_BEGIN])
-    _write_lines(ws / "AGENTS.md", planted)
+    _write_lines(ws / MAP_FILE, planted)
     with pytest.raises(spec_tables.CouldNotMeasure) as caught:
         workspace.find_team_map(ws)
     assert (caught.value.path, caught.value.line, caught.value.paths) == (
-        ws / "AGENTS.md",
+        ws / MAP_FILE,
         line,
-        (ws / "AGENTS.md",),
+        (ws / MAP_FILE,),
     )
-    assert caught.value.render(ws).startswith(f"AGENTS.md:{line}: could not measure")
+    assert caught.value.render(ws).startswith(
+        f"{MAP_FILE.as_posix()}:{line}: could not measure"
+    )
 
 
 # --- scaffold: the CLAUDE.md the kit seeds imports the AGENTS.md beside it --------------------
@@ -941,14 +1018,12 @@ def test_a_service_heading_with_text_after_service_is_read(
 # --- spec-check: every input it cannot read is exit 2, named --------------------------------
 
 
-def test_no_team_map_is_could_not_measure_naming_every_agents_md_searched(
+def test_no_team_map_is_could_not_measure_naming_every_file_searched(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """multi-service-specs#TC-196"""
     ws = copy_three_service(tmp_path)
-    lines = _lines(ws / "AGENTS.md")
-    begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
-    _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+    drop_team_map(ws)
     unmeasured = assert_unmeasured(run_b0(capsys, ws), "team-map")
     [line] = [line for line in unmeasured if NO_TEAM_MAP_IN in line]
     _assert_searched_list(line, ws)
@@ -959,15 +1034,44 @@ def test_a_second_team_map_in_a_child_is_could_not_measure_naming_both(
 ) -> None:
     """multi-service-specs#TC-197"""
     ws = copy_three_service(tmp_path)
-    lines = _lines(ws / "AGENTS.md")
+    lines = _lines(ws / MAP_FILE)
     block = lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
     rules = ws / "billing" / "AGENTS.md"
     _write_lines(rules, [*_lines(rules), "", *block])
     unmeasured = assert_unmeasured(run_b0(capsys, ws), "billing/AGENTS.md:")
     _assert_in_order(
         "\n".join(unmeasured),
-        [f"AGENTS.md:{lines.index(TEAM_MAP_BEGIN) + 1}", "billing/AGENTS.md:"],
+        [
+            f"{MAP_FILE.as_posix()}:{lines.index(TEAM_MAP_BEGIN) + 1}",
+            "billing/AGENTS.md:",
+        ],
     )
+
+
+def test_with_no_map_both_checks_list_every_file_the_search_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-67: TC-40's plant, no map anywhere, read by spec-check and
+    brief-check; each lists the ten files of the search, in its order."""
+    ws = copy_three_service(tmp_path)
+    (ws / MAP_FILE).unlink()
+    _write_lines(ws / "AGENTS.md", ["# AGENTS.md"])
+    brief = spec_of(ws) / "briefs" / "S3-billing.md"
+    spec_run = run_spec_check(capsys, "--workspace", str(ws))
+    code = main(["brief-check", str(brief), "--workspace", str(ws)])
+    captured = capsys.readouterr()
+    runs = {
+        "spec-check": spec_run,
+        "brief-check": Run(code, captured.out, captured.err),
+    }
+    for name, run in runs.items():
+        assert run.code == 2, f"{name}: exit {run.code}: {run.out}"
+        listed = [
+            line.partition(NO_TEAM_MAP_IN)[2]
+            for line in run.lines
+            if NO_TEAM_MAP_IN in line
+        ]
+        assert listed == [SEARCHED_IN_B0], f"{name}: {run.out}"
 
 
 def test_the_specs_layout_is_clean_and_its_repository_is_not_counted(
@@ -979,6 +1083,28 @@ def test_the_specs_layout_is_clean_and_its_repository_is_not_counted(
     run = run_spec_check(capsys, "--workspace", str(ws), "--spec", str(spec))
     # 5 tasks, 4 briefs and 4 workspace repositories: specs is a fifth child, not counted.
     assert (run.code, run.lines) == (0, [CLEAN_SCAN, PARTICIPANTS])
+
+
+@pytest.mark.parametrize("layout", ["new", "old"])
+def test_a_map_file_records_the_folder_two_levels_up_as_its_tracked_location(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-map-on-demand-lookup#TC-65: B0 in the specs layout. Read as `specs/.ai`, the
+    tracked location would make specs a counted repository and print `repo-unmapped: specs`.
+    The old layout's half runs on B0O in the specs layout, where the table's own folder is the
+    tracked location."""
+    ws = copy_three_service(tmp_path)
+    if layout == "old":
+        to_old_layout(ws)
+    spec = to_specs_layout(ws)
+    holder = ws / "specs" / (MAP_FILE if layout == "new" else Path("AGENTS.md"))
+    assert holder.is_file() and not (ws / "AGENTS.md").exists()
+    assert (ws / "specs" / MAP_FILE).is_file() == (layout == "new")
+    run = run_spec_check(capsys, "--workspace", str(ws), "--spec", str(spec))
+    assert (run.code, run.lines) == (0, [CLEAN_SCAN, PARTICIPANTS])
+    block = workspace.find_team_map(ws)
+    assert block.path == holder
+    assert block.tracked_location == ws / "specs"
 
 
 def test_a_spec_without_design_md_is_could_not_measure(
@@ -1536,7 +1662,7 @@ DUPLICATED_ROWS = {
     "services": ("design.md", "| billing | touched | 2 |", "billing"),
     "contracts": ("design.md", C2_ROW, "C2"),
     "streams": ("tasks.md", "| S2 | session-orders | not started | S1 |", "S2"),
-    "team-map": ("AGENTS.md", TEAM_ROWS["billing"], "billing"),
+    "team-map": (MAP_FILE.as_posix(), TEAM_ROWS["billing"], "billing"),
 }
 
 
@@ -1555,7 +1681,7 @@ def test_a_key_in_two_rows_of_a_master_table_is_a_duplicate_id_blocker(
         shown, (first, second), key = TASKS, (start + 1, end + 1), "Task 3"
     else:
         document, row, key = DUPLICATED_ROWS[table]
-        in_spec = document != "AGENTS.md"
+        in_spec = table != "team-map"
         path = spec_of(ws) / document if in_spec else ws / document
         shown = f"{SPEC}/{document}" if in_spec else document
         first, second = repeat_line(path, row)
@@ -1593,12 +1719,12 @@ def test_a_repeated_team_map_row_is_major_in_a_workspace_run(
 ) -> None:
     """multi-service-specs#TC-131"""
     ws = copy_three_service(tmp_path)
-    first, second = repeat_line(ws / "AGENTS.md", TEAM_ROWS["billing"])
+    first, second = repeat_line(ws / MAP_FILE, TEAM_ROWS["billing"])
     run = run_spec_check(capsys, "--workspace", str(ws))
     assert run.code == 1, run.out
     assert run.findings == [
         Printed(
-            "AGENTS.md",
+            MAP_FILE.as_posix(),
             second,
             "MAJOR",
             "duplicate-id",
@@ -1617,7 +1743,7 @@ def test_a_repository_with_no_team_map_row_is_repo_unmapped(tmp_path: Path) -> N
     assert (
         found(spec_check.check(ws)) == []
     )  # the guard: the clean copy (multi-service-specs#TC-327)
-    remove_team_row(ws / "AGENTS.md", "payments")
+    remove_team_row(ws / MAP_FILE, "payments")
     assert (ws / "payments" / ".git").is_dir()
     assert (ws / "payments" / "AGENTS.md").is_file()
     report = spec_check.check(ws)
@@ -1632,16 +1758,16 @@ def test_a_team_map_row_with_no_folder_is_row_without_folder(
     """multi-service-specs#TC-321"""
     ws = copy_three_service(tmp_path)
     assert found(spec_check.check(ws)) == []
-    agents = ws / "AGENTS.md"
+    map_file = ws / MAP_FILE
     if plant == "ledger-row":
-        add_ledger_row(agents)
+        add_ledger_row(map_file)
         case, expected = (
             "multi-service-specs#TC-321a",
             [("row-without-folder", "ledger", "MAJOR")],
         )
     else:
         renamed = TEAM_ROWS["billing"].replace("| billing |", "| Billing |", 1)
-        plant_line(agents, TEAM_ROWS["billing"], [renamed])
+        plant_line(map_file, TEAM_ROWS["billing"], [renamed])
         # A Service matches its folder name exactly, on every file system
         # (multi-service-specs#CL-36).
         case, expected = (
@@ -1661,7 +1787,7 @@ def test_the_specs_repository_is_never_a_service(tmp_path: Path) -> None:
     ws = copy_three_service(tmp_path)
     to_specs_layout(ws)
     assert found(spec_check.check(ws)) == []
-    remove_team_row(ws / "specs" / "AGENTS.md", "payments")
+    remove_team_row(ws / "specs" / MAP_FILE, "payments")
     report = spec_check.check(ws)
     # payments' finding shows the scan visited the children; none names specs.
     assert found(report) == [("repo-unmapped", "payments", "MAJOR")]
@@ -1678,7 +1804,7 @@ def test_only_repositories_directly_inside_the_workspace_are_services(
     git_init(ws / "tools" / "archive")
     assert found(spec_check.check(ws)) == []
     # Guard: the same copy with payments' row also removed gives exactly multi-service-specs#TC-320's finding.
-    remove_team_row(ws / "AGENTS.md", "payments")
+    remove_team_row(ws / MAP_FILE, "payments")
     report = spec_check.check(ws)
     assert found(report) == [("repo-unmapped", "payments", "MAJOR")]
     assert_kinds("multi-service-specs#TC-323", report.findings)
@@ -1691,13 +1817,13 @@ def test_a_mismatch_the_change_does_not_touch_is_major_in_a_spec_run(
     """multi-service-specs#TC-324"""
     ws = copy_three_service(tmp_path)
     if plant == "payments-row-removed":
-        remove_team_row(ws / "AGENTS.md", "payments")
+        remove_team_row(ws / MAP_FILE, "payments")
         case, expected = (
             "multi-service-specs#TC-324a",
             [("repo-unmapped", "payments", "MAJOR")],
         )
     else:
-        add_ledger_row(ws / "AGENTS.md")
+        add_ledger_row(ws / MAP_FILE)
         case, expected = (
             "multi-service-specs#TC-324b",
             [("row-without-folder", "ledger", "MAJOR")],
@@ -1713,7 +1839,7 @@ def test_repo_unmapped_is_a_blocker_when_the_change_touches_the_repository(
 ) -> None:
     """multi-service-specs#TC-325"""
     ws = copy_three_service(tmp_path)
-    remove_team_row(ws / "AGENTS.md", "billing")
+    remove_team_row(ws / MAP_FILE, "billing")
     if role == "party":
         plant_line(
             spec_of(ws) / "design.md",
@@ -1750,13 +1876,13 @@ def test_row_without_folder_is_printed_at_its_team_map_row(
     through `found`, which drops the file and the line.
     """
     ws = copy_three_service(tmp_path)
-    agents = ws / "AGENTS.md"
+    map_file = ws / MAP_FILE
     if plant == "ledger-row":
-        add_ledger_row(agents)
+        add_ledger_row(map_file)
         run = run_spec_check(capsys, "--workspace", str(ws))
         expected = Printed(
-            "AGENTS.md",
-            line_of(agents, LEDGER_ROW),
+            MAP_FILE.as_posix(),
+            line_of(map_file, LEDGER_ROW),
             "MAJOR",
             "row-without-folder",
             "ledger",
@@ -1765,15 +1891,15 @@ def test_row_without_folder_is_printed_at_its_team_map_row(
         _remove_tree(ws / "billing")
         run = run_b0(capsys, ws)
         expected = Printed(
-            "AGENTS.md",
-            line_of(agents, TEAM_ROWS["billing"]),
+            MAP_FILE.as_posix(),
+            line_of(map_file, TEAM_ROWS["billing"]),
             "BLOCKER",
             "row-without-folder",
             "billing",
         )
     assert run.code == 1, run.out
     assert run.findings == [expected], run.out
-    assert expected.line != line_of(agents, TEAM_MAP_BEGIN)  # the two places differ
+    assert expected.line != line_of(map_file, TEAM_MAP_BEGIN)  # the two places differ
 
 
 def test_a_workspace_run_prints_its_scan_surface_and_says_no_spec_was_given(
@@ -1803,7 +1929,7 @@ def test_a_workspace_run_with_a_finding_exits_1(
 ) -> None:
     """multi-service-specs#TC-328"""
     ws = copy_three_service(tmp_path)
-    remove_team_row(ws / "AGENTS.md", "payments")
+    remove_team_row(ws / MAP_FILE, "payments")
     run = run_spec_check(capsys, "--workspace", str(ws))
     assert run.code == 1, run.out
     printed = [line for line in run.lines if SEVERITY_TOKEN_RE.search(line)]
@@ -1834,9 +1960,7 @@ def test_a_run_that_stopped_before_its_scan_does_not_say_a_workspace_scan_ran(
         flows = str(ws / ORDER_PLACED)
         run = run_spec_check(capsys, "--workspace", str(ws), "--flows", flows)
     else:
-        lines = _lines(ws / "AGENTS.md")
-        begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
-        _write_lines(ws / "AGENTS.md", lines[:begin] + lines[end + 1 :])
+        drop_team_map(ws)
         run = run_spec_check(capsys, "--workspace", str(ws))
     assert run.code == 2, run.out
     assert WORKSPACE_ONLY not in run.lines
@@ -1882,12 +2006,344 @@ def test_the_scan_surface_counts_what_was_read_before_the_run_stopped(
         fence = lines.index("```mermaid")
         _write_lines(design, lines[:fence] + lines[lines.index("```", fence + 1) + 1 :])
     else:
-        agents = _lines(ws / "AGENTS.md")
-        begin, end = agents.index(TEAM_MAP_BEGIN), agents.index(TEAM_MAP_END)
-        _write_lines(ws / "AGENTS.md", agents[:begin] + agents[end + 1 :])
+        drop_team_map(ws)
     run = run_b0(capsys, ws)
     assert run.code == 2, run.out
     assert run.scan == f"{SCAN_PREFIX}0 blocker(s), 0 major(s); read {read} ---"
+
+
+# --- spec-check and brief-check on both layouts of the team map -----------------------------
+# The table and the overview sit in `<tracked location>/.ai/team-map.md`, and `AGENTS.md` keeps a
+# pointer, a `team-map` block with no table (team-map-on-demand-lookup#D-07, #D-08). B0 holds that
+# new layout, as the fixture stores it (team-map-on-demand-lookup#R1, the operator's answer to
+# #Q-04), so every case above runs on it; the cases below run both checks on B0, on each place the
+# one search may find a map, and on B0O, the old layout `to_old_layout` builds on a copy, where a
+# case runs on both layouts.
+
+# The table reader's reasons (`spec_tables.read_table`), which both checks print unchanged.
+TABLE_FAULTS = {
+    "no-table": "no table under the team-map block",
+    "second-table": "a second table under the team-map block",
+    "no-owner": "the table under the team-map block has no Owner column",
+    "six-cells": "a row of the table under the team-map block has 6 cells, its header 7",
+}
+
+
+def copy_s1(tmp_path: Path) -> Path:
+    """team-map-on-demand-lookup#TC-20's S1, a move stopped after the map file: B0O, its table
+    still in `AGENTS.md`, and beside it the map file as the fixture stores it, which is what
+    the move writes, so the two tables are identical."""
+    ws = copy_three_service(tmp_path)
+    to_old_layout(ws)
+    (ws / MAP_FILE).parent.mkdir()
+    shutil.copyfile(THREE_SERVICE / MAP_FILE, ws / MAP_FILE)
+    return ws
+
+
+def run_brief_check_on(
+    capsys: pytest.CaptureFixture[str], ws: Path, brief: Path
+) -> Run:
+    """`brief-check <brief> --workspace <ws>` in process. A parser's refusal is caught and its
+    code kept, so a case reads what was printed rather than ending at argparse."""
+    try:
+        code = main(["brief-check", str(brief), "--workspace", str(ws)])
+    except SystemExit as stopped:
+        code = stopped.code if isinstance(stopped.code, int) else 2
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def run_both_checks(
+    capsys: pytest.CaptureFixture[str], ws: Path, spec: Path | None = None
+) -> dict[str, Run]:
+    """spec-check in the B0 form and brief-check on the billing brief, both on `ws`; `spec` is
+    the spec folder, B0's in the parent layout when None."""
+    folder = spec_of(ws) if spec is None else spec
+    return {
+        "spec-check": run_spec_check(
+            capsys, "--workspace", str(ws), "--spec", str(folder)
+        ),
+        "brief-check": run_brief_check_on(capsys, ws, folder / "briefs" / BRIEFS[2]),
+    }
+
+
+def names_path(line: str, path: str) -> bool:
+    """Whether `line` names `path` as a whole path, not only as the end of a longer one
+    (`AGENTS.md` inside `billing/AGENTS.md`, `.ai/team-map.md` inside `specs/.ai/...`)."""
+    return re.search(rf"(?<![\w/.-]){re.escape(path)}", line) is not None
+
+
+def assert_one_stop(run: Run, *named: str, at: str | None = None) -> str:
+    """Exit 2 and exactly one could-not-measure line, which starts `<at>: could not measure: `
+    when `at` is given and names each of `named` as a whole path; no finding, no table row and
+    no parser text. Returns that line. Each message holds the whole output, whose scan line
+    says which check printed it."""
+    assert run.code == 2, f"exit {run.code}: {run.out!r} {run.err!r}"
+    assert_no_finding(run)
+    stops = [line for line in run.lines if "could not measure: " in line]
+    assert len(stops) == 1, f"not one could-not-measure line: {run.out!r}"
+    line = stops[0]
+    if at is not None:
+        assert line.startswith(f"{at}: could not measure: "), (at, run.out)
+    for name in named:
+        assert names_path(line, name), f"{name!r} is not named in {run.out!r}"
+    assert not [text for text in run.lines if text.lstrip().startswith("|")], run.out
+    assert "invalid choice" not in run.err and "usage:" not in run.err, run.err
+    return line
+
+
+def table_lines(path: Path) -> list[str]:
+    """The lines of the one table of `path`: header, delimiter and rows."""
+    found = [line for line in _lines(path) if line.startswith("|")]
+    assert len(found) >= 2, f"no table in {path.name}"
+    return found
+
+
+def plant_table_fault(path: Path, fault: str) -> str:
+    """Plant `fault`, a key of `TABLE_FAULTS`, in the one table of `path`. Returns what a
+    could-not-measure line about it holds after the file's name, `<line>: could not measure:
+    <reason>`, the line read from the planted file."""
+    header, delimiter, *rows = table_lines(path)
+    if fault == "no-table":
+        _write_lines(path, [line for line in _lines(path) if not line.startswith("|")])
+        at = line_of(path, TEAM_MAP_BEGIN)
+    elif fault == "second-table":
+        plant_line(path, rows[-1], [rows[-1], "", header, delimiter])
+        at = line_of(path, rows[-1]) + 2
+    elif fault == "no-owner":
+        without = [
+            "| " + " | ".join(cells[:1] + cells[2:]) + " |"
+            for cells in (_row_cells(line) for line in (header, delimiter, *rows))
+        ]
+        for line, planted in zip((header, delimiter, *rows), without, strict=True):
+            plant_line(path, line, [planted])
+        at = line_of(path, without[0])
+    else:
+        cells = _row_cells(rows[1])
+        at = plant_line(path, rows[1], ["| " + " | ".join(cells[:6]) + " |"])
+    return f"{at}: could not measure: {TABLE_FAULTS[fault]}"
+
+
+def add_team_column(path: Path, name: str, value: str) -> None:
+    """A column `name` at the end of the one table of `path`, `value` in every row."""
+    header, delimiter, *rows = table_lines(path)
+    plant_line(path, header, [f"{header} {name} |"])
+    plant_line(path, delimiter, [f"{delimiter}---|"])
+    for row in rows:
+        plant_line(path, row, [f"{row} {value} |"])
+
+
+@pytest.mark.parametrize("layout", ["new", "old"])
+def test_each_layout_is_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-map-on-demand-lookup#TC-63: B0 in the B0 form, as multi-service-specs#TC-175 runs it,
+    and its old-layout half on B0O."""
+    ws = copy_three_service(tmp_path)
+    if layout == "old":
+        to_old_layout(ws)
+    assert (ws / MAP_FILE).is_file() == (layout == "new")
+    run = run_b0(capsys, ws)
+    assert (run.code, run.lines, run.err) == (0, [CLEAN_SCAN, PARTICIPANTS], "")
+
+
+@pytest.mark.parametrize(
+    "plant", ["payments-row-removed", "ledger-row-added", "billing-row-repeated"]
+)
+@pytest.mark.parametrize("layout", ["new", "old"])
+def test_a_finding_about_the_map_is_printed_in_the_file_that_holds_the_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, plant: str
+) -> None:
+    """team-map-on-demand-lookup#TC-64: a workspace run on B0 prints each finding about the
+    map at `.ai/team-map.md` and its line, and on B0O, the old layout, at `AGENTS.md` (its
+    rows are the retired TC-66's). Each layout is clean before its plant."""
+    ws = copy_three_service(tmp_path)
+    table = ws / MAP_FILE if layout == "new" else to_old_layout(ws)
+    shown = MAP_SHOWN if layout == "new" else "AGENTS.md"
+    clean = run_spec_check(capsys, "--workspace", str(ws))
+    assert (clean.code, clean.findings, clean.lines[-1]) == (0, [], WORKSPACE_ONLY)
+    if plant == "payments-row-removed":
+        remove_team_row(table, "payments")
+        expected = Printed(
+            shown, line_of(table, TEAM_MAP_BEGIN), "MAJOR", "repo-unmapped", "payments"
+        )
+    elif plant == "ledger-row-added":
+        add_ledger_row(table)
+        expected = Printed(
+            shown, line_of(table, LEDGER_ROW), "MAJOR", "row-without-folder", "ledger"
+        )
+    else:
+        first, second = repeat_line(table, TEAM_ROWS["billing"])
+        expected = Printed(
+            shown, second, "MAJOR", "duplicate-id", f"billing (first at line {first})"
+        )
+    run = run_spec_check(capsys, "--workspace", str(ws))
+    assert run.code == 1, run.out
+    assert run.findings == [expected], run.out
+
+
+@pytest.mark.parametrize("fault", list(TABLE_FAULTS))
+def test_an_unreadable_table_in_the_map_file_stops_both_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fault: str
+) -> None:
+    """team-map-on-demand-lookup#TC-12 (its spec-check and brief-check rows): B0, one fault in
+    the map file's table; each check stops at the map file's line with the reader's reason,
+    and no file changes."""
+    ws = copy_three_service(tmp_path)
+    expected = f"{MAP_SHOWN}:{plant_table_fault(ws / MAP_FILE, fault)}"
+    before = _hashes(tmp_path)
+    runs = (
+        run_spec_check(capsys, "--workspace", str(ws)),
+        run_brief_check_on(capsys, ws, spec_of(ws) / "briefs" / BRIEFS[2]),
+    )
+    for run in runs:
+        assert assert_one_stop(run) == expected, run.out
+    assert _hashes(tmp_path) == before
+
+
+@pytest.mark.parametrize("pair", ["identical", "map-file-fuller", "agents-md-fuller"])
+def test_both_checks_read_the_copy_an_interrupted_move_leaves(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pair: str
+) -> None:
+    """team-map-on-demand-lookup#TC-20 (its spec-check and brief-check rows), and #R4's fuller
+    copy in each direction: a map file and a table in the `AGENTS.md` beside it, one holding
+    every row of the other with every cell unchanged, are one copy, read from the fuller, the
+    map file's when the two hold the same. A `ledger` row, which has no folder, marks the
+    fuller copy: spec-check prints its finding in the file it read, and brief-check counts
+    its five rows."""
+    ws = copy_s1(tmp_path)
+    map_file, agents = ws / MAP_FILE, ws / "AGENTS.md"
+    assert table_lines(map_file) == table_lines(agents)
+    if pair == "identical":
+        spec = run_b0(capsys, ws)
+        assert (spec.code, spec.lines, spec.err) == (0, [CLEAN_SCAN, PARTICIPANTS], "")
+        rows = 4
+    else:
+        fuller = map_file if pair == "map-file-fuller" else agents
+        add_ledger_row(fuller)
+        spec = run_spec_check(capsys, "--workspace", str(ws))
+        assert spec.code == 1, spec.out
+        shown = fuller.relative_to(ws).as_posix()
+        at = line_of(fuller, LEDGER_ROW)
+        assert spec.findings == [
+            Printed(shown, at, "MAJOR", "row-without-folder", "ledger")
+        ], spec.out
+        rows = 5
+    brief = run_brief_check_on(capsys, ws, spec_of(ws) / "briefs" / BRIEFS[2])
+    assert brief.code == 0, brief.out + brief.err
+    assert_no_finding(brief)
+    assert brief.lines[-1].endswith(f" {rows} team-map rows ---"), brief.out
+
+
+@pytest.mark.parametrize(
+    "difference", ["i-cell", "ii-rows", "iii-emptied", "iv-columns"]
+)
+def test_two_tables_that_differ_both_ways_stop_both_checks_naming_both(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], difference: str
+) -> None:
+    """team-map-on-demand-lookup#TC-22 (its spec-check and brief-check rows): neither table
+    holds the other, so no copy is picked and nothing is written."""
+    ws = copy_s1(tmp_path)
+    map_file, agents = ws / MAP_FILE, ws / "AGENTS.md"
+    if difference == "i-cell":
+        edit_row(map_file, "orders", {"Owner": "team-x"})
+    elif difference == "ii-rows":
+        remove_team_row(map_file, "payments")
+        remove_team_row(agents, "shipping")
+    elif difference == "iii-emptied":
+        edit_row(map_file, "orders", {"Owner": "-"})
+        edit_row(agents, "shipping", {"Owner": "-"})
+    else:
+        add_team_column(map_file, "Notes", "note")
+        add_team_column(agents, "Tier", "gold")
+    before = _hashes(tmp_path)
+    for run in run_both_checks(capsys, ws).values():
+        assert_one_stop(run, MAP_SHOWN, "AGENTS.md")
+    assert _hashes(tmp_path) == before
+
+
+def test_a_map_file_and_an_old_table_in_two_folders_stop_both_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-23 (its spec-check and brief-check rows): the one-copy
+    exception holds in one folder only."""
+    ws = copy_three_service(tmp_path)
+    stored = _lines(THREE_SERVICE / MAP_FILE)
+    block = stored[stored.index(TEAM_MAP_BEGIN) : stored.index(TEAM_MAP_END) + 1]
+    rules = ws / "billing" / "AGENTS.md"
+    _write_lines(rules, [*_lines(rules), "", *block])
+    before = _hashes(tmp_path)
+    for run in run_both_checks(capsys, ws).values():
+        assert_one_stop(run, f"{MAP_SHOWN}:", "billing/AGENTS.md:")
+    assert _hashes(tmp_path) == before
+
+
+def test_a_pointer_with_no_map_file_beside_it_stops_both_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-24 (its spec-check and brief-check rows): each stops at the
+    pointer and names the map file it needs."""
+    ws = copy_three_service(tmp_path)
+    (ws / MAP_FILE).unlink()
+    begin = line_of(ws / "AGENTS.md", service_index.POINTER_BEGIN)
+    before = _hashes(tmp_path)
+    for run in run_both_checks(capsys, ws).values():
+        assert_one_stop(run, MAP_SHOWN, at=f"AGENTS.md:{begin}")
+    assert _hashes(tmp_path) == before
+
+
+def test_a_table_where_the_pointer_stood_is_read_as_a_table_by_both_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-25 (its spec-check and brief-check rows), the planted
+    positive of the content rule: a `team-map` block in `AGENTS.md` holding a table whose one
+    row has 6 cells, beside the map file, is refused at that row, never taken as a pointer."""
+    ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    lines = _lines(agents)
+    begin = lines.index(service_index.POINTER_BEGIN)
+    end = lines.index(TEAM_MAP_END)
+    header, delimiter, *_ = table_lines(ws / MAP_FILE)
+    six = "| " + " | ".join(_row_cells(TEAM_ROWS["billing"])[:6]) + " |"
+    block = [TEAM_MAP_BEGIN, "## Team map", "", header, delimiter, six]
+    _write_lines(agents, [*lines[:begin], *block, *lines[end:]])
+    at = line_of(agents, six)
+    for run in run_both_checks(capsys, ws).values():
+        line = assert_one_stop(run, at=f"AGENTS.md:{at}")
+        assert line.endswith(TABLE_FAULTS["six-cells"]), run.out
+
+
+def test_a_pointer_away_from_its_map_file_stops_both_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-26 (its spec-check and brief-check rows): B0 in the specs
+    layout with its map file put back in `<ws>/.ai/`, so the pointer is in `specs/AGENTS.md` and
+    the map file in the workspace folder; a pointer counts only beside a map file in its own
+    folder."""
+    ws = copy_three_service(tmp_path)
+    spec = to_specs_layout(ws)
+    (ws / MAP_FILE).parent.mkdir()
+    shutil.move(ws / "specs" / MAP_FILE, ws / MAP_FILE)
+    assert (ws / MAP_FILE).is_file() and not (ws / "specs" / MAP_FILE).exists()
+    begin = line_of(ws / "specs" / "AGENTS.md", service_index.POINTER_BEGIN)
+    for run in run_both_checks(capsys, ws, spec).values():
+        assert_one_stop(run, f"specs/{MAP_SHOWN}", at=f"specs/AGENTS.md:{begin}")
+
+
+def test_an_empty_block_beside_the_map_file_is_its_pointer_to_spec_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-27 (its spec-check row): a block with nothing between its
+    markers holds no table, so it is a pointer, and beside its map file the map is read. An
+    empty block in the map file itself is multi-service-specs#C-120's case below, and one with
+    no map file beside it is TC-24's pointer with no map."""
+    ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    lines = _lines(agents)
+    begin, end = lines.index(service_index.POINTER_BEGIN), lines.index(TEAM_MAP_END)
+    _write_lines(agents, [*lines[: begin + 1], *lines[end:]])
+    run = run_b0(capsys, ws)
+    assert (run.code, run.lines, run.err) == (0, [CLEAN_SCAN, PARTICIPANTS], "")
 
 
 # --- spec-check with Core alone: a copied payload runs it -----------------------------------
@@ -2503,9 +2959,9 @@ def test_a_node_with_no_team_map_row_is_node_unmapped(
 ) -> None:
     """multi-service-specs#TC-181"""
     ws = copy_three_service(tmp_path)
-    agents = ws / "AGENTS.md"
+    map_file = ws / MAP_FILE
     brief = spec_of(ws) / "briefs" / "S4-shipping.md"
-    remove_team_row(agents, "shipping")
+    remove_team_row(map_file, "shipping")
     node = blocker(
         DESIGN, row_line(design_of(ws), "shipping"), "node-unmapped", "shipping"
     )
@@ -2515,7 +2971,7 @@ def test_a_node_with_no_team_map_row_is_node_unmapped(
         "multi-service-specs#TC-181a",
         node,
         blocker(
-            "AGENTS.md", line_of(agents, TEAM_MAP_BEGIN), "repo-unmapped", "shipping"
+            MAP_SHOWN, line_of(map_file, TEAM_MAP_BEGIN), "repo-unmapped", "shipping"
         ),
         blocker(
             SHIPPING_BRIEF,
@@ -3686,7 +4142,7 @@ def _last_row(ws: Path, table: str) -> tuple[Path, str]:
         "contracts": (design_of(ws), C2_ROW),
         "streams": (tasks_of(ws), STREAM_S4),
         "merge-order": (tasks_of(ws), STEP_5),
-        "team-map": (ws / "AGENTS.md", TEAM_ROWS["payments"]),
+        "team-map": (ws / MAP_FILE, TEAM_ROWS["payments"]),
     }[table]
 
 
@@ -3700,7 +4156,7 @@ def test_a_table_row_after_a_blank_line_is_could_not_measure_naming_it(
     assert_clean(run_b0(capsys, ws))
     blank = insert_lines(path, last, [""])
     run = run_b0(capsys, ws)
-    where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
+    where = MAP_SHOWN if table == "team-map" else f"{SPEC}/{path.name}"
     assert_unmeasured_at(run, f"{where}:{blank + 1}")
 
 
@@ -3719,7 +4175,7 @@ def test_a_table_row_two_lines_below_its_table_is_could_not_measure_naming_it(
     assert_clean(run_b0(capsys, ws))
     first = insert_lines(path, last, ["", "The last row follows below."])
     run = run_b0(capsys, ws)
-    where = "AGENTS.md" if table == "team-map" else f"{SPEC}/{path.name}"
+    where = MAP_SHOWN if table == "team-map" else f"{SPEC}/{path.name}"
     assert_unmeasured_at(run, f"{where}:{first + 2}")
 
 
@@ -3918,7 +4374,7 @@ def _guard_answering_with(
 
 @pytest.mark.parametrize(
     "target",
-    ["design.md", "tasks.md", "S3-billing.md", "order-placed.md", "AGENTS.md"],
+    ["design.md", "tasks.md", "S3-billing.md", "order-placed.md", "team-map.md"],
 )
 def test_every_reader_opens_the_path_the_guard_returned(
     tmp_path: Path,
@@ -3934,7 +4390,7 @@ def test_every_reader_opens_the_path_the_guard_returned(
         "tasks.md": spec / "tasks.md",
         "S3-billing.md": spec / "briefs" / "S3-billing.md",
         "order-placed.md": ws / ORDER_PLACED,
-        "AGENTS.md": ws / "AGENTS.md",
+        "team-map.md": ws / MAP_FILE,
     }[target]
     extra = ["--flows", str(path)] if target == "order-placed.md" else []
     assert run_b0(capsys, ws, *extra).code == 0
@@ -3952,7 +4408,7 @@ def test_every_reader_opens_the_path_the_guard_returned(
             for line in lines
         ],
         "order-placed.md": [*lines, "", "contract: C9 v1 -> billing"],
-        "AGENTS.md": ["# an AGENTS.md with no team map"],
+        "team-map.md": ["# a map file with no team map"],
     }[target]
     answer = tmp_path / "answer" / target
     answer.parent.mkdir()
@@ -3964,7 +4420,7 @@ def test_every_reader_opens_the_path_the_guard_returned(
         "tasks.md": "S9",
         "S3-billing.md": "brief-service-unknown",
         "order-placed.md": "unknown-contract",
-        "AGENTS.md": "no team-map block",
+        "team-map.md": "no team-map block",
     }[target]
     assert run.code != 0 and named in run.out, run.out
     # The file is still named where it sits, never by the path it was read from.
@@ -4146,15 +4602,15 @@ def test_a_byte_order_mark_before_a_first_line_the_readers_need_is_dropped(
     """multi-service-specs#C-120
 
     The mark sits on the first line, so only a file whose first line is read can show that it
-    was dropped: a design that opens with the graph heading, and an `AGENTS.md` that opens
-    with the team map's begin marker. Left in place, the mark makes that line no heading and
+    was dropped: a design that opens with the graph heading, and a map file that opens with
+    the team map's begin marker. Left in place, the mark makes that line no heading and
     no marker. Control: the same file without the mark reads clean.
     """
     ws = copy_three_service(tmp_path)
     if first_line == "graph-heading":
         path, opening = design_of(ws), "## Service dependency graph"
     else:
-        path, opening = ws / "AGENTS.md", TEAM_MAP_BEGIN
+        path, opening = ws / MAP_FILE, TEAM_MAP_BEGIN
     lines = _lines(path)
     _write_lines(path, lines[lines.index(opening) :])
     assert_clean(run_b0(capsys, ws))
@@ -4290,11 +4746,11 @@ def test_an_empty_team_map_block_is_could_not_measure_at_its_begin_marker(
 ) -> None:
     """multi-service-specs#C-120"""
     ws = copy_three_service(tmp_path)
-    lines = _lines(ws / "AGENTS.md")
+    lines = _lines(ws / MAP_FILE)
     begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
-    _write_lines(ws / "AGENTS.md", lines[: begin + 1] + lines[end:])
+    _write_lines(ws / MAP_FILE, lines[: begin + 1] + lines[end:])
     run = run_b0(capsys, ws)
-    assert_unmeasured_at(run, f"AGENTS.md:{begin + 1}", "team-map")
+    assert_unmeasured_at(run, f"{MAP_SHOWN}:{begin + 1}", "team-map")
 
 
 @pytest.mark.parametrize("block", ["graph", "last-diagram"])
@@ -4335,7 +4791,7 @@ def _plan_tables_first(tasks: Path) -> None:
 
 def _second_team_map(ws: Path) -> list[str]:
     """The workspace's team-map block, to plant as a second one in a child's AGENTS.md."""
-    lines = _lines(ws / "AGENTS.md")
+    lines = _lines(ws / MAP_FILE)
     return lines[lines.index(TEAM_MAP_BEGIN) : lines.index(TEAM_MAP_END) + 1]
 
 
@@ -4405,7 +4861,7 @@ def test_a_code_block_that_is_never_closed_is_could_not_measure_in_every_documen
         path, shown_as = ws / "billing" / "AGENTS.md", "billing/AGENTS.md"
         lines, block = _lines(path), _second_team_map(ws)
         _write_lines(path, [*lines, "", *block])
-        refused = "2 team-map blocks"
+        refused = "team-map blocks"  # the map file, the pointer and this copy
         planted, at = [*lines, "", *NEVER_CLOSED, "", *block], len(lines) + 2
     control = run_b0(capsys, ws, *extra)
     if refused:
@@ -4796,7 +5252,7 @@ def test_a_child_link_is_never_entered_and_stops_no_run_and_the_scan_line_names_
         "| payments-api@v1 | - |"
     )
     ledger = "| ledger | - | Python | ledger/AGENTS.md | `uv run pytest` | - | - |"
-    plant_line(ws / "AGENTS.md", payments, [payments, ledger])
+    plant_line(ws / MAP_FILE, payments, [payments, ledger])
     run = run_b0(capsys, ws)
     assert [(f.kind, f.subject) for f in run.findings] == [
         ("row-without-folder", "ledger")

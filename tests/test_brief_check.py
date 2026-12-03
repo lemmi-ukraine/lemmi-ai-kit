@@ -14,16 +14,17 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
+from test_assets import _FORBIDDEN as HYGIENE  # pyright: ignore[reportPrivateUsage]
 from test_spec_check import (
     BRIEFS,
+    MAP_FILE,
     SPEC,
-    TEAM_MAP_BEGIN,
-    TEAM_MAP_END,
     Printed,
     Run,
     _link_to,  # pyright: ignore[reportPrivateUsage]
@@ -31,17 +32,22 @@ from test_spec_check import (
     assert_unmeasured,
     cases_no_test_names,
     copy_three_service,
+    drop_team_map,
     git_init,
     kind_census,
     line_of,
     plant_line,
     refuse_stat,
     spec_of,
+    to_old_layout,
     to_specs_layout,
 )
 
 from lemmi_ai_kit import brief_check, workspace
-from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.cli import (
+    _build_parser,  # pyright: ignore[reportPrivateUsage]
+    main,
+)
 
 S1, S2, S3, S4 = BRIEFS
 S3_SHOWN = (
@@ -80,6 +86,16 @@ S1_TEAM_ROW = (
     "- Team-map row: | orders | team-orders | Python | orders/AGENTS.md "
     "| `uv run pytest` | orders-events@v1 | - |"
 )
+# The lookup bullet each fixture brief carries after its row (team-map-on-demand-lookup#R15): the
+# kit's team-map command in a code span, every path filled in, as the orchestrator fills the brief
+# template's; synthetic absolute POSIX paths, under no home folder and with no drive letter.
+LOOKUP_FIELD = "- Team-map lookup: "
+LOOKUP_COMMAND = (
+    'uv run --no-project --directory "/opt/kit-core/src" python -B -m lemmi_ai_kit '
+    'team-map --workspace "/srv/three-service"'
+)
+S1_LOOKUP = f"{LOOKUP_FIELD}`{LOOKUP_COMMAND} --service orders`"
+S3_LOOKUP = f"{LOOKUP_FIELD}`{LOOKUP_COMMAND} --service billing`"
 
 # multi-service-specs#F10: an ordinary brief, the skeleton of the brief template with no Service
 # section, its Files bullet citing a path.
@@ -143,6 +159,9 @@ PLANTED_KINDS: dict[str, frozenset[str]] = {
     "multi-service-specs#TC-363": frozenset({"path-outside-workspace"}),
     "multi-service-specs#TC-364": frozenset({"path-outside-workspace"}),
     "multi-service-specs#TC-611": frozenset({"write-outside-repository"}),
+    "team-map-on-demand-lookup#TC-57": frozenset({"missing-field"}),
+    "team-map-on-demand-lookup#TC-58": frozenset({"missing-field"}),
+    "team-map-on-demand-lookup#TC-59": frozenset({"lookup-service-unknown"}),
 }
 
 
@@ -236,13 +255,6 @@ def write_single_repo_brief(ws: Path, files: str) -> Path:
         SINGLE_REPO_BRIEF.format(files=files), encoding="utf-8", newline="\n"
     )
     return brief
-
-
-def delete_team_map(ws: Path) -> None:
-    """The team-map block, its markers included, taken out of the workspace's AGENTS.md."""
-    lines = read_lines(ws / "AGENTS.md")
-    begin, end = lines.index(TEAM_MAP_BEGIN), lines.index(TEAM_MAP_END)
-    write_lines(ws / "AGENTS.md", [*lines[:begin], *lines[end + 1 :]])
 
 
 # --- the clean briefs ------------------------------------------------------------------------
@@ -811,7 +823,7 @@ def test_no_team_map_is_could_not_measure_naming_it(
 ) -> None:
     """multi-service-specs#TC-357"""
     ws = copy_three_service(tmp_path)
-    delete_team_map(ws)
+    drop_team_map(ws)
     run = run_brief_check(capsys, brief_path(ws, S3), ws)
     assert_unmeasured_brief(run, "team-map")
 
@@ -822,13 +834,15 @@ def test_two_team_maps_are_could_not_measure_naming_both(
     """multi-service-specs#TC-358"""
     ws = copy_three_service(tmp_path)
     specs = ws / "specs"
-    specs.mkdir()
+    (specs / MAP_FILE).parent.mkdir(parents=True)
     git_init(specs)
-    shutil.copyfile(ws / "AGENTS.md", specs / "AGENTS.md")
+    shutil.copyfile(ws / MAP_FILE, specs / MAP_FILE)
     run = run_brief_check(capsys, brief_path(ws, S3), ws)
-    lines = assert_unmeasured_brief(run, "specs/AGENTS.md")
-    # The workspace's own AGENTS.md is named as a whole path, not only inside specs/AGENTS.md.
-    assert any(re.search(r"(?<![\w/])AGENTS\.md:[0-9]+", line) for line in lines), lines
+    lines = assert_unmeasured_brief(run, f"specs/{MAP_FILE.as_posix()}")
+    # The workspace's own map file is named as a whole path, not only inside the specs one.
+    assert any(
+        re.search(r"(?<![\w/])\.ai/team-map\.md:[0-9]+", line) for line in lines
+    ), lines
 
 
 def test_a_missing_brief_is_could_not_measure_naming_it(
@@ -876,7 +890,7 @@ def test_a_specs_repository_team_map_is_found(
     """multi-service-specs#TC-361
 
     In the specs layout the workspace holds no AGENTS.md; the team map is the specs
-    repository's, and its four rows are read.
+    repository's map file, beside its pointer, and its four rows are read.
     """
     ws = copy_three_service(tmp_path)
     spec = to_specs_layout(ws)
@@ -1198,7 +1212,7 @@ def test_each_run_prints_one_scan_surface_line(
     elif run_of.endswith("TC-353"):
         brief = write_single_repo_brief(ws, "billing/AGENTS.md")
     elif run_of.endswith("TC-357"):
-        delete_team_map(ws)
+        drop_team_map(ws)
     run = run_brief_check(capsys, brief, ws)
     scan = scan_of(run)
     blockers = sum(" BLOCKER " in line for line in run.lines)
@@ -1207,6 +1221,224 @@ def test_each_run_prints_one_scan_surface_line(
         assert scan["rows"] == TEAM_MAP_ROWS, run.out
     if run_of.endswith("TC-342"):
         assert blockers == 1, run.out
+
+
+# --- the optional Team-map lookup bullet -----------------------------------------------------
+# After its row a brief may carry the kit's command that prints the row from the team map
+# (team-map-on-demand-lookup#D-09). It is optional, so a brief written before it still passes;
+# the row stays required; the service its `--service` names must be one of the map's; and its
+# value is a command, never a path the lint judges.
+
+
+def lookup_words(bullet: str) -> list[str]:
+    """The words of a lookup bullet's command as a shell splits them, its code span dropped."""
+    return shlex.split(bullet.removeprefix(LOOKUP_FIELD).strip("`"))
+
+
+def flag_value(words: list[str], flag: str) -> str:
+    """The word after the one `flag` among `words`."""
+    assert words.count(flag) == 1, (flag, words)
+    return words[words.index(flag) + 1]
+
+
+def hygiene_reasons(text: str) -> list[str]:
+    """Why `text` breaks the publication-hygiene contract, by the patterns `tests/test_assets.py`
+    defines and `tests/test_publication_hygiene.py` applies to every tracked file."""
+    return [why for pattern, why in HYGIENE if pattern.search(text)]
+
+
+@pytest.mark.parametrize("name", BRIEFS)
+@pytest.mark.parametrize("layout", ["old", "new"])
+def test_each_fixture_brief_carries_its_lookup_bullet_and_passes_in_both_layouts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, name: str
+) -> None:
+    """team-map-on-demand-lookup#TC-55, the control of the lookup kind's plant: each brief carries
+    one lookup bullet right after its row, naming its own service and a synthetic absolute POSIX
+    workspace (#R15), and passes on B0, the new layout as stored, and on B0O, the old layout,
+    reading the map's four rows. Its B0 half is also multi-service-specs#TC-332 above."""
+    ws = copy_three_service(tmp_path)
+    if layout == "old":
+        to_old_layout(ws)
+    brief = brief_path(ws, name)
+    lines = read_lines(brief)
+    at = [index for index, line in enumerate(lines) if line.startswith(LOOKUP_FIELD)]
+    assert len(at) == 1, f"{name} has {len(at)} lookup bullets"
+    assert lines[at[0] - 1].startswith("- Team-map row: "), lines[at[0] - 1]
+    words = lookup_words(lines[at[0]])
+    assert words[words.index("lemmi_ai_kit") + 1] == "team-map", words
+    repository = [line for line in lines if line.startswith("- Repository: ")]
+    assert repository == [f"- Repository: {flag_value(words, '--service')}"], words
+    folder = flag_value(words, "--workspace")
+    assert PurePosixPath(folder).is_absolute(), folder
+    assert re.match(r"[A-Za-z]:", folder) is None, folder
+    assert hygiene_reasons(lines[at[0]]) == [], lines[at[0]]
+    # Control: the same bullet under a home folder, the path built from parts so that this
+    # file holds none, breaks the hygiene contract.
+    home = "/".join(("", "home", "dev", ""))
+    planted = lines[at[0]].replace("/srv/", home)
+    assert hygiene_reasons(planted) == ["absolute Linux home path"], planted
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+    assert scan_of(run)["rows"] == TEAM_MAP_ROWS
+
+
+def test_a_brief_without_the_lookup_bullet_passes_as_one_written_before_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-56: the bullet is optional, so a brief written before it
+    passes. The scan line counts one field less and the same paths: the bullet's value is no
+    path the lint judges."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    with_bullet = run_brief_check(capsys, brief, ws)
+    assert with_bullet.code == 0, with_bullet.out + with_bullet.err
+    plant_line(brief, S3_LOOKUP, [])
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+    before, after = scan_of(with_bullet), scan_of(run)
+    assert int(after["fields"]) == int(before["fields"]) - 1, (before[0], after[0])
+    assert after["paths"] == before["paths"], (before[0], after[0])
+
+
+def test_the_lookup_bullet_does_not_stand_in_for_the_team_map_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-57: the row stays required beside the bullet, because a
+    worker started inside a repository may not be able to run the kit's command."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S1)
+    assert S1_LOOKUP in read_lines(brief)
+    plant_line(brief, S1_TEAM_ROW, [])
+    run = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        run,
+        "team-map-on-demand-lookup#TC-57",
+        "Team-map row",
+        line_of(brief, SERVICE_HEADING),
+    )
+
+
+def test_a_brief_with_neither_the_row_nor_the_bullet_misses_the_row_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-58: the one finding is the missing row; none is about the
+    lookup bullet."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S1)
+    plant_line(brief, S1_TEAM_ROW, [])
+    plant_line(brief, S1_LOOKUP, [])
+    run = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        run,
+        "team-map-on-demand-lookup#TC-58",
+        "Team-map row",
+        line_of(brief, SERVICE_HEADING),
+    )
+
+
+@pytest.mark.parametrize(
+    ("layout", "written"),
+    [
+        ("new", "--service ledger"),
+        ("old", "--service ledger"),
+        ("old", "--service=ledger"),
+    ],
+)
+def test_a_lookup_bullet_naming_a_service_the_map_lacks_is_lookup_service_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, written: str
+) -> None:
+    """team-map-on-demand-lookup#TC-59, the kind's planted positive (TC-55 is its control): on
+    B0, the new layout as stored, and on B0O, the old layout, a bullet naming `ledger`, which no
+    row names, is one Blocker on the bullet's line. The third row writes the value after `=`,
+    which the command's parser reads too."""
+    ws = copy_three_service(tmp_path)
+    if layout == "old":
+        to_old_layout(ws)
+    brief = brief_path(ws, S3)
+    planted = S3_LOOKUP.replace("--service billing", written)
+    line = plant_line(brief, S3_LOOKUP, [planted])
+    run = run_brief_check(capsys, brief, ws)
+    finding = assert_one_finding(run, "team-map-on-demand-lookup#TC-59", "ledger", line)
+    assert finding.file == S3_SHOWN, finding
+
+
+def test_the_flag_brief_check_reads_is_the_one_the_lookup_command_takes() -> None:
+    """team-map-on-demand-lookup#TC-59's reading of the bullet, two copies of one fact held equal:
+    the flag whose value brief-check judges is the one the kit's parser gives the `team-map`
+    subcommand, written either way that parser reads it. Control: a flag the subcommand does
+    not define is left unread, so a renamed flag cannot pass here."""
+    parser = _build_parser()
+    flag = brief_check.SERVICE_FLAG
+    command = ["team-map", "--workspace", "/srv/three-service"]
+    for written in ([flag, "billing"], [f"{flag}=billing"]):
+        args, unread = parser.parse_known_args([*command, *written])
+        assert (args.service, unread) == ("billing", []), written
+    args, unread = parser.parse_known_args([*command, f"{flag}s", "billing"])
+    assert (args.service, unread) == (None, [f"{flag}s", "billing"])
+
+
+@pytest.mark.parametrize(
+    "written",
+    ['--service "billing"', "--service orders"],
+    ids=["quoted", "another-service"],
+)
+def test_a_lookup_bullet_reads_the_service_as_the_shell_passes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str
+) -> None:
+    """team-map-on-demand-lookup#TC-60 (#R11): a quoted name is the name the shell passes, and
+    the service need not be the brief's own Repository, so billing's brief may print orders'
+    row."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    plant_line(brief, S3_LOOKUP, [S3_LOOKUP.replace("--service billing", written)])
+    run = run_brief_check(capsys, brief, ws)
+    assert run.code == 0, run.out + run.err
+    assert_no_finding(run)
+
+
+@pytest.mark.parametrize(
+    ("written", "stops"),
+    [("", False), (' --service "billing', True), (" --service", True)],
+    ids=["no-service", "unclosed-quote", "service-with-no-name"],
+)
+def test_a_lookup_bullet_without_a_service_passes_and_an_unreadable_one_stops(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str, stops: bool
+) -> None:
+    """team-map-on-demand-lookup#TC-61 (#R11): with no `--service` the command asks for the whole
+    table, which raises nothing; a command that cannot be split into words is could not measure
+    at the bullet's line. The third row, a `--service` with no name after it, is a command the
+    lint cannot read either, which the cases do not list."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    planted = S3_LOOKUP.replace(" --service billing", written)
+    line = plant_line(brief, S3_LOOKUP, [planted])
+    run = run_brief_check(capsys, brief, ws)
+    if not stops:
+        assert run.code == 0, run.out + run.err
+        assert_no_finding(run)
+        return
+    lines = assert_unmeasured_brief(run, "Team-map lookup")
+    assert any(
+        item.startswith(f"{S3_SHOWN}:{line}: {COULD_NOT_MEASURE}") for item in lines
+    ), lines
+
+
+def test_a_list_nested_under_the_lookup_bullet_is_could_not_measure_at_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-62: the bullet is one of the Service section's own fields,
+    each one line, so a value written as a list under it would be dropped unread; the run names
+    the nested item. The bullet with no list under it is TC-55's control."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    line = plant_line(brief, S3_LOOKUP, [S3_LOOKUP, "  - --service ledger"])
+    run = run_brief_check(capsys, brief, ws)
+    lines = assert_unmeasured_brief(run, "Team-map lookup")
+    assert any(
+        item.startswith(f"{S3_SHOWN}:{line + 1}: {COULD_NOT_MEASURE}") for item in lines
+    ), lines
 
 
 # --- the kind census -------------------------------------------------------------------------

@@ -69,12 +69,13 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`; exit 0 clean, 1 findings, 2 could not measure or no verdict |
 | `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other. Takes `--workspace DIR` (required), `--spec DIR` and `--flows FILE` (repeatable, needs `--spec`); exit 0 clean, 1 findings, 2 could not measure or no verdict |
-| `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it) and `--write`, the only write: the two blocks in the tracked location's `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
+| `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it), `--write`, the only write: the team map and the overview into the tracked location's `.ai/team-map.md` and a pointer to that file into its `AGENTS.md`, and `--in-agents-md`, which keeps or returns to the old layout, both blocks in `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
+| `team-map` | print a workspace's team map, or one service's row, and the file it was read from, found as the multi-service checks find it. Writes nothing. Takes `--workspace DIR` (required) and `--service NAME`; exit 0 printed, 1 no such service, 2 could not measure |
 
-The last three read a team's workspace for multi-service specs. Every path they take
-is absolute, because a skill runs them under `uv run --directory` from the plugin's
-`src/` folder, where a relative path resolves inside the plugin. Of the three, only
-`service-index` writes, and only with `--write`.
+`brief-check`, `spec-check`, `service-index` and `team-map` read a team's workspace for
+multi-service specs. Every path they take is absolute, because a skill runs them under
+`uv run --directory` from the plugin's `src/` folder, where a relative path resolves inside
+the plugin. Only `service-index` writes, and only with `--write`.
 
 `--help` on the command or any subcommand is the authority; the table above is a
 map, not a contract. Python 3.11 or newer is required, since the manifest is read
