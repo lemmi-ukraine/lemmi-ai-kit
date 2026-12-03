@@ -67,6 +67,10 @@ Each rule below is a measured failure mode, not a style preference. The unifying
 - **A count from a formatted-literal grep is unproven.** An exact-match pattern like
   `'"anchored":true'` returns 0 against pretty-printed `"anchored": true`. Probe one bare token
   first to learn the formatting, or parse the file.
+- **Search for a secret-shaped value with `grep -c` or `grep -l`.** A plain `grep`, `-o` or a
+  context flag prints a live key, token, password or connection string into a transcript that is
+  kept. If one printed anyway, name the file, never the value, in your return so its owner can
+  rotate it.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
