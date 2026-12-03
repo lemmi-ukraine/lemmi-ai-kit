@@ -297,6 +297,12 @@ git instead when git holds that version.
   later, names the record of each mandated gate that covered it, or says "not run" beside that
   gate: this skill's saved review or its record line after the document, post-task-review's Step
   Inventory for a completion review, and any gate the project mandates.
+- **Several reviews of one document.** When a gate reconciles several independent reviews, treat
+  the reviewers' questions as a class of their own, apart from the findings, and end on the list
+  the operator reads (the Open Questions of [references/finding-format.md](references/finding-format.md),
+  and at a spec gate the overview's Open questions), naming for each reviewer question, in whatever
+  format it was written, the ask that carries it. Before quoting a coverage figure from a checker
+  keyed on one label format, compare its count with each reviewer's own stated totals.
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
 
