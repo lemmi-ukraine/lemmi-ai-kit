@@ -423,31 +423,36 @@ paths and nothing else" above is about sessions that write here.
   test that pins its wording: see Testing model); the gates need a clone with its own `uv sync --dev`
   venv, because an export has no git and fails tests on both sides (7 of 103 and 23 of 869 existing
   tests did).
-- **Read the usage window before a wave, and have every worker and session save a checkpoint to a
-  file at each milestone and at the latest every hour, a worker from its first three tool calls on.**
-  A checkpoint says what is done, what is
-  left and where the results are (commit ids, report files), so a worker or session stopped by a
-  usage limit is resumed from its latest checkpoint and loses only the work since. Two of three
-  workers died to usage-limit and access errors mid-wave, and a worker that dies returns exactly
-  what one that found nothing returns. A wave has no fixed width: it is sized in tokens against
-  the usage window first, then held to what the disk and the machine allow (see
-  `references/limit-recovery.md` in the `orchestrate` skill).
+- **Size a wave before you launch it, and keep the checkpoint rule of Orchestration and delegation
+  above.** A worker that dies returns exactly what one that found nothing returns, and usage limits
+  stopped 311 of 978 sub-agents (2026-12-03 window). With no usage reading, start one pilot and grow
+  the wave as agents return (`references/limit-recovery.md` in the `orchestrate` skill).
 - **Wait for a background job or a sub-agent on its completion notice or on one Monitor, never by
-  polling it by hand.** About 140 hand polls (`date; ls` or `tail` loops) ran in three sessions and
-  a sub-agent here that had a notice coming, three of the four with a Monitor armed as well, and one
-  session that armed a Monitor 14 times, 7 of them after an expiry, missed a verdict that arrived
-  in a gap (2026-11-08 retrospective). Snapshot the state you wait on at each re-arm, and read
-  "Waiting on background work" in the same `limit-recovery.md` before you start a long job.
+  polling it by hand.** About 140 hand polls ran in three sessions (2026-11-08 retrospective), and
+  three units the 2026-12-03 one read still polled more than five times. Snapshot the state at each
+  re-arm; see "Waiting on background work" in the same `limit-recovery.md`.
+- **Sub-agent rules live here: a Workflow agent gets this file and rarely the worker preamble** (39
+  of 39 against 17 of 186 digests, 2026-12-03). Read a file with the Read tool right before its
+  first Edit and after any other writer (a script, a resume, a peer); never `sleep N`; write
+  multi-line scripts and briefs with the Write tool, not a heredoc or `bash -c`. Misses: 94
+  edit-before-read errors, 27 sleep denials.
 
 #### Answering the operator
 
 - **When the operator asks what is left or how long, answer first, in text: the items left, the
   sessions they need and the time, labelled an estimate and taken from measured earlier durations,
-  never from a guess.** In at least 5 of the 41 sessions of the 2026-11-08 retrospective the
-  operator said they did not understand what was left or asked how long the work would take, and
-  in one of them two duration questions got no text answer before the operator's next message and
-  a third got only status lines. A roadmap written from the `initiative-planner` template logs each
-  forecast beside what was observed in its Forecast log.
+  never from a guess; and post that line unasked at each milestone and after each wave.** In at
+  least 5 of 41 sessions of the 2026-11-08 retrospective the operator did not understand what was
+  left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one.
+- **Never call a task finished, or a session safe to close, before the close is computed:** run the
+  completion checklist, then paste the line post-task-review's `close_state.py` prints. In 8 of 8
+  sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the
+  close, and one typed "ready to close" was false.
+- **Ask only what you cannot settle, in words that need none of your context.** Settle routine
+  choices and log them; post the build list in text before the dialog; at most three questions a
+  dialog, each standalone, leading with what goes wrong and defining every id in one plain
+  sentence. 7 answers in 5 sessions said a question was not understood (2026-12-03), 6 after this
+  lived only in one machine's memory.
 
 #### This repository is public
 
