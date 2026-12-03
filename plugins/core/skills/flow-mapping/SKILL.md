@@ -95,6 +95,13 @@ docstring of `$FLOW_SKILL/scripts/ts_symbols.py` says how to see uv's whole mess
    and include host rules, read-only review rules and evidence requirements in every
    delegation brief. Otherwise work within the current session.
 
+   When the writers split flow documents, no writer holds both sides of a cross-flow
+   row, so name one seam owner: an assembly step that runs after the writers return,
+   with the registers of every document the work changes in its write set. It runs
+   the seam detector over the whole change, before against after as section D says,
+   writes each new pair's rows on both sides in one edit, and writes a section D
+   marker bullet for each remaining candidate before the work closes.
+
 ## B. Author judgments
 
 Use local scenario IDs, stable dotted symbols and repository-relative file paths.
@@ -206,6 +213,13 @@ blind spot as disposed only when one register bullet with either marker names it
 symbol and both documents by file name, and exits 1 listing the rest. Ownership stated
 only in a row is not counted: write the bullet too. Suppressed-link candidates stay a
 reading obligation.
+
+A bullet disposes every candidate whose full symbol and both documents it names, so a
+bullet written for one candidate that names a second in passing disposes that one too,
+and the run says nothing. Write one bullet per candidate, and compare the `UNDISPOSED`
+lines of a run before and after each edit, the earlier run over an export of the
+corpus and registers at the base (scratch copies only): the candidates that left the
+list must be exactly the ones you meant to dispose.
 
 The detector's disagreement predicate is deliberately narrow (FAIL versus UNKNOWN);
 it separately reports FAIL-versus-PASS blind spots. Its candidates do not establish
