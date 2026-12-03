@@ -2488,7 +2488,13 @@ def test_a_three_part_name_cited_with_a_decoys_file_gets_the_file_finding_per_la
 
 # --- multi-service-specs#C-605: what the new modules import -----------------------------------
 
-KIT_MODULES = ("spec_check.py", "brief_check.py", "spec_tables.py", "mermaid.py")
+KIT_MODULES = (
+    "spec_check.py",
+    "brief_check.py",
+    "spec_tables.py",
+    "mermaid.py",
+    "accepted_findings.py",
+)
 
 
 @pytest.mark.parametrize("module", [*KIT_MODULES, "code_index.py", "ts_symbols.py"])
