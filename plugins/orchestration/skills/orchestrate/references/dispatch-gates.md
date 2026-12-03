@@ -140,5 +140,5 @@ identical. The script is all-or-nothing, asserts exactly one hit per file before
 anything, keeps a backup diff, and is run once on a planted case to show that it refuses a miss and
 a double hit. After each edit, count the new text with tokens the old text cannot produce (item 3
 of the brief contract in `SKILL.md`), never the old text's absence: an edit that appends a sentence
-keeps its old text, so the old text still counts 1 after it. Agents edit only where judgement is
+keeps its old text, so the old text still counts 1 after it. Agents edit only where judgment is
 needed; for a one-off edit a script is overkill.
