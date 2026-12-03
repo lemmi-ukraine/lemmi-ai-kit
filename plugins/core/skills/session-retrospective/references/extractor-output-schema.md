@@ -337,12 +337,20 @@ either thread, does not move it.
   README or a skill in another home's plugin cache. It is never a home read.
 - `shellReads`: a `Bash` or `PowerShell` read of a home, by the same kinds and places as a `Read`,
   a skill file in the plugin cache included; a read outside the root and the cache is not counted.
-  A read is a read verb (`cat`, `head`, `tail`, `sed` with `-n`, `less`, `more`, `Get-Content` or
-  `type`) as the first word of a simple command, naming each word after it that is no option.
-  `grep` and the like are no read.
+  A read is a read verb of the command's shell (`cat`, `head`, `tail`, `sed` with `-n`, `less` and
+  `more`, and in PowerShell alone `Get-Content`, `gc` and `type`) as the first word of a simple
+  command, naming each word after it that is no option and holds no `$`, `%` or backtick. In Bash
+  `type` says what a name is and reads no file. In PowerShell a `Get-Content` (`gc`, `cat`, `type`)
+  that a pipe feeds with text, a number, a file or folder, a location or nothing reads none of the
+  paths it names, and a `more` that a pipe feeds still counts; a `Get-Content` fed the lines of
+  another `Get-Content` does read the paths it names, and the count misses it. `grep` and the like
+  are no read.
 
 **Where a path is.** Every path is placed from its own text, by one rule for the root, a record's
-`cwd`, a path read and a move's target: separators are normalised and `.` and `..` resolved. A
+`cwd`, a path read and a move's target: separators are normalised and `.` and `..` resolved, and
+every other character stays as written, `$`, `%` and a backtick included, which a folder's name may
+hold. (A word of a shell command that holds one is another matter: the shell may put something else
+in its place, so the word is not placed, as below.) A
 drive-letter path (`C:\…` or `c:/…`), the form Git Bash writes (`/c/…`, which a POSIX path whose
 first folder is one letter also takes) or a UNC share (`\\server\share\…`) is a Windows path and
 compares without case; any other path compares with case. A relative `Read` path is placed against its
@@ -356,18 +364,24 @@ character, Bash's `$'…'`), a `#` comment, and the body of a heredoc or of a Po
 are data: a verb or a separator inside them starts no command and moves nothing. A command
 substitution (`$(…)`, Bash's backticks) runs even inside double quotes, so a read in it counts. A
 relative path names a file where the shell stands when the read runs: the record's `cwd`, then each
-move before the read in the same command. `cd`, `chdir`, `pushd`, `Set-Location` and
-`Push-Location` move to their target, placed as text against where they are reached from; `popd`
-and `Pop-Location` go back to where the last `pushd` or `Push-Location` started; a move inside a
-Bash subshell or substitution ends with it, while a PowerShell group runs where it is written.
-`git -C` moves no shell. After a move whose target is not plain text (a variable, a substitution,
-`cd -`, a bare `cd`) the place is unknown: a relative path read from there is not counted, an
-absolute one still is. Each tool call starts at its own record's `cwd`.
+move before the read in the same command that still holds there. `cd`, `chdir` and `pushd` (in
+PowerShell also `Set-Location`, `sl` and `Push-Location`) move to their target, placed as text
+against where they are reached from, also behind a variable assignment that prefixes the move on the same command, and behind Bash's
+`builtin` and `command`; `popd` and `Pop-Location` go back to where the last `pushd` or
+`Push-Location` started. In Bash a move ends with the subshell or substitution it is in, with the
+command of a pipeline of two or more commands it is (a compound command, `{ … }`, `if` or a loop,
+is one command of its pipeline; the `|` between the patterns of a `case` is no pipe), and with the
+list that `&` sends to the background; PowerShell runs a group and each command of a pipeline where
+it is written. A heredoc's body ends at the line that is its mark exactly, after `<<-` has stripped
+the line's leading tabs. `git -C` moves no shell. After a move whose target is not plain text (a
+variable, a substitution, `cd -`, a bare `cd`) the place is unknown: a relative path read from
+there is not counted, an absolute one still is. Each tool call starts at its own record's `cwd`.
 
 Each count is a **floor** of the reads the commands' text shows: a read through another verb, a
-wrapper (`sudo`, `xargs`, an assignment before the verb), a script, a variable in the path
-(`$ROOT/…`), a redirect (`cat < file`), or a substitution inside arithmetic or `${…}` is not seen,
-and a skill outside the root and the plugin cache (`~/.claude/skills/`) counts as `outsideRoot`.
+wrapper (`sudo`, `xargs`, `command`, an assignment before the verb), a script, a variable in the
+path (`$ROOT/…`, `%ROOT%\…`), a redirect (`cat < file`), or a substitution inside arithmetic or
+`${…}` is not seen, and a skill outside the root and the plugin cache (`~/.claude/skills/`) counts
+as `outsideRoot`.
 The text cannot tell what a run did, so a read that an `&&` skipped, or one after a move that
 failed, is counted where the text places it.
 

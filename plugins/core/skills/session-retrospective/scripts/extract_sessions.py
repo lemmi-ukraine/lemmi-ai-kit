@@ -1454,16 +1454,21 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
 #     skill's references/ inside the root or under the plugin cache (~/.claude/plugins), or a file
 #     under .claude/rules/ inside the root. A file of those shapes anywhere else counts apart, as
 #     outsideRoot.
-#   * A shell read verb (SHELL_READ_VERBS) that names a home counts apart again, in shellReads. The
-#     verb counts only as the first word of a simple command, which quoted text never is
-#     (_shell_commands), and a relative path is placed where the command stands when the read
-#     runs: the record's cwd, then each move before it in the same command (SHELL_MOVE_VERBS).
+#   * A shell read verb (SHELL_READ_VERBS, by shell in _SHELL_VERBS) that names a home counts
+#     apart again, in shellReads. The verb counts only as the first word of a simple command,
+#     which quoted text never is (_shell_commands), and a relative path is placed where the
+#     command stands when the read runs: the record's cwd, then each move before it in the same
+#     command (SHELL_MOVE_VERBS) that still holds there, because a move in a Bash subshell, in a
+#     command of a pipeline or in a list sent to the background ends with it (_shell_read_paths).
 #     After a move whose target is not plain text the place is not known, and a relative path
 #     read from there is not counted.
 #   * Every path is placed from its own text (_path_key): the root, a record's cwd, a path read
-#     and a move's target alike. The one thing asked of the machine that runs the extractor is
-#     its home directory (_host_home), which `~` and the plugin cache are read from, so the same
-#     transcript counts the same on Linux, macOS and Windows under the same home.
+#     and a move's target alike. `$`, `%` and a backtick are legal in a folder's name, so text a
+#     transcript records is placed as written; a word of a shell command that holds one is not
+#     placed (_SHELL_UNKNOWN_RE), because the shell may put something else in its place. The one
+#     thing asked of the machine that runs the extractor is its home directory (_host_home),
+#     which `~` and the plugin cache are read from, so the same transcript counts the same on
+#     Linux, macOS and Windows under the same home.
 KNOWLEDGE_COUNTED = "counted"
 KNOWLEDGE_NOT_COUNTED = "not-counted"
 HOME_KINDS = ("readme", "skill", "rule")
@@ -1483,16 +1488,58 @@ SED_QUIET_RE = re.compile(r"-[A-Za-z]*n[A-Za-z]*|--quiet|--silent")
 SHELL_MOVE_VERBS = frozenset(("cd", "chdir", "pushd", "set-location", "push-location"))
 SHELL_PUSH_VERBS = frozenset(("pushd", "push-location"))
 SHELL_RETURN_VERBS = frozenset(("popd", "pop-location"))
+# What each shell runs of them, as (read verbs, move verbs, return verbs). The cmdlets are
+# PowerShell's alone, with their short names `gc` (Get-Content) and `sl` (Set-Location), and so
+# is `type` as a read: in Bash `type` says what a name is and reads no file.
+POWERSHELL_ONLY_VERBS = frozenset(
+    ("get-content", "type", "set-location", "push-location", "pop-location")
+)
+_SHELL_VERBS = {
+    "Bash": (
+        SHELL_READ_VERBS - POWERSHELL_ONLY_VERBS,
+        SHELL_MOVE_VERBS - POWERSHELL_ONLY_VERBS,
+        SHELL_RETURN_VERBS - POWERSHELL_ONLY_VERBS,
+    ),
+    "PowerShell": (
+        SHELL_READ_VERBS | {"gc"},
+        SHELL_MOVE_VERBS | {"sl"},
+        SHELL_RETURN_VERBS,
+    ),
+}
+# Get-Content under each of its names in PowerShell. One that a pipe feeds reads none of the paths
+# it names: with nothing piped in it never runs, and what is piped in (text, a number, a file or
+# folder, a location) fails to bind. The lines of another Get-Content carry properties that do
+# bind, so a read after one is missed: a floor.
+POWERSHELL_GET_CONTENT = frozenset(("get-content", "gc", "cat", "type"))
 # Bash's reserved words that stand before a command: the word after one is that command's verb.
 SHELL_LEAD_WORDS = frozenset(
     ("if", "then", "else", "elif", "while", "until", "do", "{", "!", "time")
 )
-# A command that holds no read verb as a word holds no shell read, and is not split at all.
-_SHELL_READ_HINT_RE = re.compile(
-    r"(?i)\b(?:"
-    + "|".join(sorted(re.escape(verb) for verb in SHELL_READ_VERBS))
-    + r")\b"
-)
+# Bash's reserved words that open a compound command, each with the word that closes it, and the
+# ones inside it after which a new list of commands starts. A compound command is one command of
+# a pipeline, so the walk has to know it from its first word to its last.
+SHELL_COMPOUND_WORDS = {
+    "if": "fi",
+    "while": "done",
+    "until": "done",
+    "for": "done",
+    "select": "done",
+    "case": "esac",
+    "{": "}",
+}
+SHELL_BRANCH_WORDS = frozenset(("then", "else", "elif", "do"))
+# Bash's two words that run the command named after them, a move included (`command -v` and
+# `command -V` only say what the name is), and an assignment, which Bash steps over the same way.
+SHELL_RUN_WORDS = frozenset(("builtin", "command"))
+_SHELL_ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
+# A command that holds no read verb of its shell as a word holds no shell read, and is not split
+# at all.
+_SHELL_READ_HINT_RE = {
+    shell: re.compile(
+        r"(?i)\b(?:" + "|".join(sorted(re.escape(verb) for verb in verbs[0])) + r")\b"
+    )
+    for shell, verbs in _SHELL_VERBS.items()
+}
 # What _shell_commands reads of each shell. A run of plain text ends at white space, a quote, the
 # shell's escape character (a backslash in Bash, a backtick in PowerShell), `$`, a separator, a
 # redirect or `#`; in Bash also at a backtick (a command substitution), in PowerShell also at `@`
@@ -1511,9 +1558,10 @@ _SHELL_PAREN_RE = re.compile(r"[()]")
 _SHELL_BRACE_RE = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[{}]""", re.S)
 # $'...': a backslash escapes the next character, a quote included.
 _ANSI_QUOTED_RE = re.compile(r"(?:[^'\\]|\\.)*", re.S)
-# The word after `<<` or `<<-` that names where a heredoc's body ends, quoted or not.
+# After `<<`: the `-` of `<<-`, which strips the leading tabs of each line of the body, and the
+# word that names where the body ends, quoted or not.
 _HEREDOC_MARK_RE = re.compile(
-    r"""-?[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s'"\\;&|()<>])+)"""
+    r"""(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s'"\\;&|()<>])+)"""
 )
 _HEREDOC_QUOTING_RE = re.compile(r"""['"\\]""")
 # A PowerShell here-string opens with @' or @" at the end of a line and closes with the same
@@ -1524,10 +1572,19 @@ _HERE_STRING_CLOSE_RE = {
     '"': re.compile(r'^[ \t]*"@', re.M),
 }
 # In a word: text that cannot be known from the command (a substitution, a group, a here-string).
-# _path_key places no word that holds it.
+# No word that holds it is placed (_SHELL_UNKNOWN_RE).
 _SHELL_OPAQUE = "$"
-# In the list _shell_commands returns: the start and the end of a Bash subshell or substitution.
+# A word of a shell command that holds one of these is not placed: each stands for a variable or
+# a substitution in one shell or another, so the shell may put something else in its place when
+# it runs the command. Text a transcript records (a root, a cwd, a Read's path) is never tested.
+_SHELL_UNKNOWN_RE = re.compile(r"[$%`]")
+# In the list _shell_commands returns, between the simple commands: the start and the end of a
+# Bash subshell or substitution; a pipe (`|`, and Bash's `|&`); the end of a pipeline that its
+# list goes on after (`&&`, `||`); the end of a list (`;`, the end of a line, and PowerShell's
+# `&`); the end of a list that Bash sends to the background (`&`); and a `)` that closes nothing,
+# which in Bash ends the patterns of a `case` branch.
 _SCOPE_IN, _SCOPE_OUT = "(", ")"
+_PIPE, _AND_OR, _LIST_END, _BACKGROUND, _PATTERN_END = "|", "&&", ";", "&", "in)"
 # On the scan's stack: a double-quoted string, above the list of commands that owns its word.
 _SHELL_QUOTED = "quoted"
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:(?=/|$)")
@@ -1548,18 +1605,19 @@ def _host_home():
 
 def _path_key(text, base=None, home=None):
     """A path placed for comparison, as (windows, parts), or None when it cannot be placed as
-    text: not a string, empty, holding `$`, `%` or a backtick (a variable or a substitution of a
-    shell), `~` with no `home`, relative with no `base`, or deeper than PATH_PARTS_CAP. One rule
-    places the root, a record's cwd, a path read and a move's target. Separators are normalised,
-    `~` is `home` (_host_home), and `.` and `..` are resolved; `base`, a placed path, resolves a
-    relative path. A path with a drive is a Windows path and compares without case: a
-    drive-letter path (C:\\… or c:/…), the form Git Bash writes (/c/…, one letter as the first
-    folder) or a UNC share (\\\\server\\share\\…). Any other path compares with case. Nothing
-    here asks the machine that runs the extractor."""
+    text: not a string, empty, `~` with no `home`, relative with no `base`, or deeper than
+    PATH_PARTS_CAP. One rule places the root, a record's cwd, a path read and a move's target,
+    and it keeps every character of a name: `$`, `%` and a backtick are legal in a folder's name,
+    and only the shell scan knows a word that may stand for something else (_shell_word_key).
+    Separators are normalised, `~` is `home` (_host_home), and `.` and `..` are resolved; `base`,
+    a placed path, resolves a relative path. A path with a drive is a Windows path and compares
+    without case: a drive-letter path (C:\\… or c:/…), the form Git Bash writes (/c/…, one
+    letter as the first folder) or a UNC share (\\\\server\\share\\…). Any other path compares
+    with case. Nothing here asks the machine that runs the extractor."""
     if not isinstance(text, str):
         return None
     path = text.strip().replace("\\", "/")
-    if not path or any(c in path for c in "$%`"):
+    if not path:
         return None
     if path == "~" or path.startswith("~/"):
         if home is None:
@@ -1720,17 +1778,19 @@ def _ansi_quoted(text, start):
 
 
 def _past_heredoc_bodies(text, start, marks):
-    """The index after the bodies of the heredocs that `marks` name, in the order opened. The
-    first body starts with the line at `start`, and each ends with the line that holds its mark
-    alone, or with `text`."""
+    """The index after the bodies of the heredocs that `marks` name, in the order opened, each
+    as (the mark, whether `<<-` opened it). The first body starts with the line at `start`, and
+    each ends with the line that is its mark exactly, after `<<-` strips the line's leading tabs,
+    or with `text`: a mark that is indented any other way, or that a blank follows, is one more
+    line of the body. A carriage return at a line's end is part of the line's end."""
     size = len(text)
-    for mark in marks:
+    for mark, dashed in marks:
         while start < size:
             end = text.find("\n", start)
             end = size if end < 0 else end
-            line = text[start:end]
+            line = text[start:end].removesuffix("\r")
             start = min(end + 1, size)
-            if line.strip() == mark:
+            if (line.lstrip("\t") if dashed else line) == mark:
                 break
     return start
 
@@ -1756,7 +1816,8 @@ def _shell_commands(tool, command):
     """The simple commands of one shell command, in the order written: a list whose items are the
     words of a simple command (strings, quotes removed, the verb first) and, for Bash, _SCOPE_IN
     and _SCOPE_OUT around the commands of a subshell or a substitution, whose moves end with it
-    (PowerShell runs a group in the session it is written in).
+    (PowerShell runs a group in the session it is written in). Between the commands stands the
+    mark of what parts them: _PIPE, _AND_OR, _LIST_END, _BACKGROUND or _PATTERN_END.
 
     A simple command starts at the start of a line, after `;`, `&`, `|` and `(`, after one of
     Bash's SHELL_LEAD_WORDS (which is listed as a command of its own) and at a brace of a
@@ -1898,6 +1959,7 @@ def _shell_commands(tool, command):
         c = command[at]
         if c in "\r\n":
             end_command(owner)
+            out.append(_LIST_END)
             if not heredocs:
                 return at + 1
             after = _past_heredoc_bodies(command, at + 1, heredocs)
@@ -1938,10 +2000,11 @@ def _shell_commands(tool, command):
                 close_list()
             else:
                 end_command(owner)
+                out.append(_PATTERN_END)
             return at + 1
         if c in ";|{}" or (c == "&" and not command.startswith("&>", at)):
             end_command(owner)
-            return at + 1
+            return separator(at)
         if c in "<>&":
             return redirect(owner, at)
         if c == "#" and owner["word"] is None:
@@ -1953,6 +2016,24 @@ def _shell_commands(tool, command):
                 add(owner, _SHELL_OPAQUE)
                 return after
         add(owner, c)
+        return at + 1
+
+    def separator(at):
+        """The separator at `at`, whose command has ended: its mark is listed, and the answer
+        is the index after it. A brace of a PowerShell script block parts two commands and
+        leaves no mark."""
+        two = command[at : at + 2]
+        if two in ("&&", "||"):
+            out.append(_AND_OR)
+            return at + 2
+        c = command[at]
+        if c == "|":
+            out.append(_PIPE)
+            return at + 2 if two == "|&" and not powershell else at + 1
+        if c == ";":
+            out.append(_LIST_END)
+        elif c == "&":
+            out.append(_LIST_END if powershell else _BACKGROUND)
         return at + 1
 
     def redirect(owner, at):
@@ -1967,7 +2048,8 @@ def _shell_commands(tool, command):
         ):
             mark = _HEREDOC_MARK_RE.match(command, at + 2)
             if mark:
-                heredocs.append(_HEREDOC_QUOTING_RE.sub("", mark.group(1)))
+                word = _HEREDOC_QUOTING_RE.sub("", mark.group(2))
+                heredocs.append((word, bool(mark.group(1))))
                 return mark.end()
         after = at + 1
         while command[after : after + 1] in ("<", ">"):
@@ -1991,39 +2073,155 @@ def _shell_commands(tool, command):
     return out
 
 
+def _shell_word_key(word, place, home):
+    """A word of a shell command placed as a path (_path_key), or None when it holds text the
+    shell may replace when it runs the command (_SHELL_UNKNOWN_RE)."""
+    return None if _SHELL_UNKNOWN_RE.search(word) else _path_key(word, place, home)
+
+
+def _bash_runs(words):
+    """The words of a Bash simple command from the verb it runs on: after the assignments
+    before it, and after `builtin` and `command` (SHELL_RUN_WORDS) with their options, which
+    run the command they name. Empty when nothing is run: `command -v` and `command -V` only say
+    what a name is."""
+    at, size = 0, len(words)
+    while at < size and _SHELL_ASSIGNMENT_RE.match(words[at]):
+        at += 1
+    while at < size and words[at] in SHELL_RUN_WORDS:
+        names_only = words[at] == "command"
+        at += 1
+        while at < size and words[at].startswith("-"):
+            if names_only and words[at] != "--" and "v" in words[at].casefold():
+                return []
+            at += 1
+    return words[at:]
+
+
+def _shell_frame(state):
+    """Where the walk of one list of commands is (_shell_read_paths), each state being (the
+    place, the chain of places to go back to). `scope` is the state the list started with,
+    which a Bash subshell or substitution leaves with. `start` is the state its pipeline
+    started with: once a pipe shows the pipeline has two commands, each of them starts there
+    and the shell is back there after the last. `listed` is the state its list started with,
+    which the shell is back in when Bash sends the list to the background. `piped` says the
+    pipeline has a pipe, and `opened` holds the compound commands open in the list, each as the
+    word that closes it and the `start`, `listed` and `piped` to take up again."""
+    return {
+        "scope": state,
+        "start": state,
+        "listed": state,
+        "piped": False,
+        "opened": [],
+    }
+
+
 def _shell_read_paths(tool, command, place, home):
     """(path, place) for each path the read verbs of one shell command name: every word after a
-    verb that is the first word of a simple command and is no option (`sed` names them only with
-    -n), with the placed directory the command stands in when the read runs, or None when that
-    is not known. It starts at `place` (the record's cwd, placed) and follows each move before
-    the read: a target is resolved as text against the place it is reached from, a target that
-    cannot be placed (or none) leaves the place unknown, `popd` and `Pop-Location` go back to
-    where the last `pushd` or `Push-Location` started, and a move inside a Bash subshell or
-    substitution ends with it."""
-    if not _SHELL_READ_HINT_RE.search(command):
+    verb of the command's shell (_SHELL_VERBS) that is the first word of a simple command and is
+    no option (`sed` names them only with -n), left out when it holds text the shell may replace
+    (_SHELL_UNKNOWN_RE), with the placed directory the command stands in when the read runs, or
+    None when that is not known. It starts at `place` (the record's cwd, placed) and follows each
+    move before the read that still holds there: a target is resolved as text against the place
+    it is reached from, a target that cannot be placed (or none) leaves the place unknown, and
+    `popd` and `Pop-Location` go back to where the last `pushd` or `Push-Location` started. A
+    move counts behind an assignment and behind Bash's `builtin` and `command` (_bash_runs).
+    Bash runs a subshell, a substitution, each command of a pipeline of two or more (a compound
+    command is one command) and a list it sends to the background apart from the shell that
+    reads the command, so a move inside one ends with it. PowerShell runs them all where they are
+    written, and there a Get-Content that a pipe feeds reads none of the paths it names."""
+    shell = "PowerShell" if tool == "PowerShell" else "Bash"
+    if not _SHELL_READ_HINT_RE[shell].search(command):
         return []
-    # `returns` is the chain of places to go back to, newest first: (place, the chain before it),
-    # or None. A scope keeps the chain it started with, so restoring it copies nothing.
-    found, scopes, returns = [], [], None
-    for item in _shell_commands(tool, command):
+    bash = shell == "Bash"
+    reads, moves, goes_back = _SHELL_VERBS[shell]
+    # `state` is (the place, the chain of places to go back to, newest first: (place, the chain
+    # before it), or None). A frame keeps states as they were, so going back to one copies
+    # nothing. `waiting` says a pipe, `&&` or `||` has no command after it yet, so the end of a
+    # line does not end its pipeline; `fed` says a PowerShell pipe feeds the next command.
+    found, state = [], (place, None)
+    frames = [_shell_frame(state)]
+    waiting = fed = False
+
+    def mark(item):
+        """What parts two commands. After a pipe each command of a Bash pipeline starts where
+        the pipeline started, and the shell is back there when the pipeline ends; it is back
+        where the list started when the list goes to the background. The `|` before a
+        _PATTERN_END stood between the patterns of a `case` and piped nothing, so nothing goes
+        back there."""
+        nonlocal state, waiting, fed
+        frame = frames[-1]
         if item == _SCOPE_IN:
-            scopes.append((place, returns))
+            frames.append(_shell_frame(state))
+            waiting = False
         elif item == _SCOPE_OUT:
-            if scopes:
-                place, returns = scopes.pop()
+            if len(frames) > 1:
+                state = frames.pop()["scope"]
+        elif item == _PIPE:
+            fed = not bash
+            if bash:
+                state, frame["piped"], waiting = frame["start"], True, True
+        elif not (waiting and item == _LIST_END):
+            if item == _BACKGROUND:
+                state = frame["listed"]
+            elif frame["piped"] and item != _PATTERN_END:
+                state = frame["start"]
+            frame["start"], frame["piped"], waiting = state, False, item == _AND_OR
+            if not waiting:
+                frame["listed"] = state
+
+    def reserved(lead):
+        """True when `lead` is a reserved word of Bash that opens a compound command, starts a
+        list inside one or closes it. The word that closes it takes up the pipeline the
+        compound command is a command of, so a pipe after it sends the shell back to where
+        that pipeline started, before the compound command."""
+        nonlocal state
+        frame = frames[-1]
+        closes = frame["opened"] and lead == frame["opened"][-1][0]
+        if lead in SHELL_COMPOUND_WORDS:
+            marks = (frame["start"], frame["listed"], frame["piped"])
+            frame["opened"].append((SHELL_COMPOUND_WORDS[lead], *marks))
+            frame["start"], frame["listed"], frame["piped"] = state, state, False
+        elif closes or lead in SHELL_BRANCH_WORDS:
+            if frame["piped"]:
+                state = frame["start"]
+            marks = frame["opened"].pop()[1:] if closes else (state, state, False)
+            frame["start"], frame["listed"], frame["piped"] = marks
         else:
-            verb = item[0].casefold()
-            named = [word for word in item[1:] if word and not word.startswith("-")]
-            if verb in SHELL_MOVE_VERBS:
-                if verb in SHELL_PUSH_VERBS:
-                    returns = (place, returns)
-                place = _path_key(named[0], place, home) if named else None
-            elif verb in SHELL_RETURN_VERBS:
-                place, returns = returns or (None, None)
-            elif verb in SHELL_READ_VERBS:
-                quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
-                if verb != "sed" or quiet:
-                    found.extend((word, place) for word in named)
+            return False
+        return True
+
+    def run(item):
+        """One simple command: a move, a return, or a read of each path it names."""
+        nonlocal state
+        runs = _bash_runs(item) if bash else item
+        verb = runs[0].casefold() if runs else ""
+        first = item[0].casefold()
+        if verb in moves:
+            here, back = state
+            named = [word for word in runs[1:] if word and not word.startswith("-")]
+            if verb in SHELL_PUSH_VERBS:
+                back = (here, back)
+            state = (_shell_word_key(named[0], here, home) if named else None, back)
+        elif verb in goes_back:
+            state = state[1] or (None, None)
+        elif first in reads and not (fed and first in POWERSHELL_GET_CONTENT):
+            quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
+            if first != "sed" or quiet:
+                found.extend(
+                    (word, state[0])
+                    for word in item[1:]
+                    if word
+                    and not word.startswith("-")
+                    and not _SHELL_UNKNOWN_RE.search(word)
+                )
+
+    for item in _shell_commands(tool, command):
+        if isinstance(item, str):
+            mark(item)
+            continue
+        if not (bash and reserved(item[0])):
+            run(item)
+        waiting = fed = False
     return found
 
 
