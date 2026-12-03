@@ -118,10 +118,13 @@ Watch for these specifically:
 
 ### C3 — Altitude and cost
 
-For each promotion, ask **where it fires**, then measure what it costs.
+For each promotion, ask **where it fires**, then measure what it costs. Measure every changed file
+that loads into each session (`AGENTS.md`, `CLAUDE.md`) or that every delegated worker is pointed at
+first (the host-rules file every brief names, or the worker preamble itself where it is kept in the
+repository's own tree); an auto-loaded skill counts by its `description` only.
 
 ```bash
-git diff HEAD -- AGENTS.md   # then sum added minus removed characters; /4 ≈ tokens
+git diff HEAD -- AGENTS.md CLAUDE.md <file every worker reads first>   # per file: added minus removed characters; /4 ≈ tokens
 ```
 
 | Signal | Right home |
@@ -244,7 +247,7 @@ found it* — not a different one. A fix asserted without re-running its own che
 
 **Landing audit:** N entries scanned · M candidate losses · K adjudicated as real → recovered
 **Claim verification:** N claims checked · M false → corrected
-**Always-loaded delta:** +N chars (~T tokens), was +N₀ before this review
+**Always-loaded delta:** one `<file> +N chars` per measured file · total +N chars (~T tokens), was +N₀ before this review
 **Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no
 
 ### Blockers (N)
