@@ -302,7 +302,7 @@ Present findings in this format:
 {Conceptual solution — what to change and why}
 
 ### Task File
-Created: `tasks/{PREFIX}-{slug}.md`
+Created: `tasks/{PREFIX}-{slug}.md`, or Extended: `{path}`, or Already triaged: `{path}` (Step 5)
 
 ---
 
@@ -332,21 +332,33 @@ For each reported issue, challenge:
 3. **Issue grouping**: Are any "separate" issues actually symptoms of the same root cause? Would fixing
    one resolve another?
 4. **Completeness**: Are there log patterns (zombie sessions, resource leaks, timing anomalies) that
-   were noted but not tracked as issues? If they have MEDIUM+ severity, they need a task file.
+   were noted but not tracked as issues? If they have MEDIUM+ severity, they need a task file, or
+   an existing document that covers them (Step 5).
 5. **Hypothesis labeling**: Is every unverified claim marked `[HYPOTHESIS]`? Are there claims presented
    as facts that lack code-level evidence?
 6. **Base rate**: Is every "N of N events had X nearby" paired with X's base rate, the share of all
    comparable windows that contain X? Until it is, the correlation is a `[HYPOTHESIS]`.
 
 **Actions:**
-- Fix any issues found (update report text, correct proposed fixes, add missing task files).
+- Fix any issues found (update report text, correct proposed fixes, and add a missing issue to the
+  report; Step 5 reconciles and files it).
 - Note significant changes made during the challenge pass in the report footer.
 - If the challenge reveals a contradiction in project conventions (e.g., AGENTS.md vs learnings.md),
   flag it as a separate finding for the user.
 
 ### Step 5: Create Task Files
 
-For each issue with severity MEDIUM or above, create a task file in `tasks/`.
+Before creating any, reconcile each issue of severity MEDIUM or above with the project's task
+documents (`tasks/`, and wherever its task conventions keep closed ones). Search them for the
+issue's distinguishing strings (error text, symbol name, configuration key) and read every hit
+with its status and rating: a hit is not a match, and a document that records a fix in progress
+is not reported as unbuilt. Then classify the issue:
+- **New**: create a task file for it in `tasks/`.
+- **Extends** a document: add the new evidence to that document (date, log file, time range,
+  count).
+- **Already triaged** (a document records a decision on it): do not file it again or re-rate it;
+  where the log holds evidence the decision lacked, such as a recurrence after a closure, put that
+  in the report and ask (Step 6).
 
 **Prefix rules** (the project's own task conventions define them; its AGENTS.md names them):
 - `BUG-` — confirmed bugs with clear reproduction path
