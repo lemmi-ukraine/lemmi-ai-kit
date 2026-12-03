@@ -2060,6 +2060,61 @@ def test_a_path_shape_near_a_rule_marker_is_allowed(tmp_path: Path) -> None:
     assert not any("hardcoded absolute path" in f.message for f in findings)
 
 
+def _plant_path_script(skills: Path, name: str, function: str) -> None:
+    """A skill whose script holds a drive-letter path on line 4, three lines under the
+    definition of `function`."""
+    _skill(skills, name)
+    _write(
+        skills / name / "scripts" / "tool.py",
+        f"def {function}(text):\n    return text\n\nHOME = {_DRIVE_PATH!r}\n",
+    )
+
+
+def test_a_path_the_marker_window_allows_is_named_in_a_note(tmp_path: Path) -> None:
+    """A skill that redacts paths carries the marker word throughout, so a path the window
+    allows is listed where a reader sees it. The same line with no marker near it is still
+    a MAJOR, and a skill with no path shape gets no NOTE."""
+    _plant_path_script(tmp_path, "redacts", "redact")
+    _plant_path_script(tmp_path, "tidies", "tidy")
+    _skill(tmp_path, "clean")
+    findings = checks.audit_skills(tmp_path)
+
+    def of(name: str) -> list[checks.AuditFinding]:
+        return [f for f in findings if f.skill == name]
+
+    assert [f.severity for f in of("redacts")] == ["NOTE"]
+    assert "scripts/tool.py:4" in of("redacts")[0].message
+    assert "hardcoded absolute path" not in of("redacts")[0].message
+    assert [f.severity for f in of("tidies")] == ["MAJOR"]
+    assert of("clean") == []
+
+
+def test_the_allowed_path_note_names_a_few_and_counts_the_rest(tmp_path: Path) -> None:
+    total = checks.PATH_ALLOWED_LISTED + 2
+    _skill(tmp_path, "redacts")
+    _write(
+        tmp_path / "redacts" / "scripts" / "tool.py",
+        f"HOME = {_DRIVE_PATH!r}  # a redact fixture\n" * total,
+    )
+    [note] = [f for f in checks.audit_skills(tmp_path) if f.severity == "NOTE"]
+
+    assert note.message.startswith(f"{total} ")
+    assert note.message.count("scripts/tool.py:") == checks.PATH_ALLOWED_LISTED
+    assert "(and 2 more)" in note.message
+
+
+def test_the_allowed_path_note_moves_no_count_and_no_gate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    skills = tmp_path / ".claude" / "skills"
+    _plant_path_script(skills, "redacts", "redact")
+
+    assert main(["audit-skills", "--project", str(tmp_path), "--fail-on", "minor"]) == 0
+    out = capsys.readouterr().out
+    assert "scripts/tool.py:4" in out
+    assert "\n0 finding(s)." in out
+
+
 def test_a_broken_relative_link_is_a_major(tmp_path: Path) -> None:
     _skill(tmp_path, "bad-link", body="See [the detail](references/gone.md).\n")
     findings = checks.audit_skills(tmp_path)

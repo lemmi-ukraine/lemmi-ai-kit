@@ -2274,6 +2274,8 @@ PATH_ALLOW_MARKERS: tuple[str, ...] = (
     "hardcoded",
 )
 PATH_ALLOW_WINDOW = 3
+# How many allowed locations one NOTE names. The rest are counted, never dropped silently.
+PATH_ALLOWED_LISTED = 5
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 AUDITED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".sh", ".txt", ".json"})
@@ -2370,8 +2372,14 @@ def has_skill_md(skill_dir: Path) -> bool:
 
 
 def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
-    """Machine-specific path shapes anywhere in a skill's shipped files."""
+    """Machine-specific path shapes anywhere in a skill's shipped files.
+
+    A match the marker window allows is not counted, but it is named in one NOTE: a skill
+    that redacts or encodes paths carries a marker word throughout, so without the NOTE
+    its zero would hide every path near one.
+    """
     findings: list[AuditFinding] = []
+    allowed: list[str] = []
     for path in sorted(skill_dir.rglob("*")):
         if not path.is_file() or path.suffix not in AUDITED_SUFFIXES:
             continue
@@ -2386,6 +2394,7 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
                 ]
             ).lower()
             if any(marker in window for marker in PATH_ALLOW_MARKERS):
+                allowed.append(f"{relative}:{lineno}")
                 continue
             findings.append(
                 AuditFinding(
@@ -2396,7 +2405,24 @@ def _path_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
                 )
             )
             break  # one finding per file is enough signal
+    if allowed:
+        findings.append(_allowed_paths_note(name, allowed))
     return findings
+
+
+def _allowed_paths_note(name: str, allowed: list[str]) -> AuditFinding:
+    """The NOTE naming the path-shaped lines the marker window allowed."""
+    shown = ", ".join(allowed[:PATH_ALLOWED_LISTED])
+    more = len(allowed) - PATH_ALLOWED_LISTED
+    if more > 0:
+        shown += f" (and {more} more)"
+    return AuditFinding(
+        "NOTE",
+        name,
+        f"{len(allowed)} path-shaped line(s) not counted, because a marker word such as "
+        f"redact or encode is within {PATH_ALLOW_WINDOW} lines: {shown}; read each one, "
+        "since a skill that redacts or encodes paths carries a marker word throughout",
+    )
 
 
 def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
