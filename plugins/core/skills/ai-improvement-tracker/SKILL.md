@@ -96,17 +96,37 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   clause is what makes it useful; without a causal mechanism, the hypothesis is a wish.
 - **Signal** — mandatory. The falsifiability test: if you cannot describe what you would
   observe, the hypothesis is not worth recording. Signal-design rules (1 to 4 from the
-  2026-08-02 meta-synthesis, n=22 — these patterns decided whether an entry could ever
-  resolve):
+  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65 — these patterns
+  decided whether an entry could ever resolve):
   1. Name only measuring instruments that EXIST at write time — Glob/`git log` the file,
      report, or script before citing it (4 of 6 INCONCLUSIVE verdicts named instruments
      that did not exist, e.g. retrospectives that were never committed).
+     - The validating pass must still be able to read the instrument when the window ends.
+       Copy data behind a credential the pass may lack, or kept for less time than the
+       window, to a durable file inside the window, the Signal naming that file and the step
+       that writes it; otherwise name the read a person supplies at `hypothesis-validator`'s
+       Step 5 gate.
+     - Pin a script written for the run by the commit that holds it (uncommitted, by a digest
+       of its bytes with line endings normalized), keep it with the deliverable rather than in
+       a session's scratch folder, re-pin it after an edit, and write which version the next
+       run uses. Before reuse, check the pin, for a commit pin with
+       `git diff --quiet <pin> <ref> -- <path>` (leave out `<ref>` to check the working copy):
+       a mismatch is a changed instrument, and a check that cannot run is "could not check".
+       Say whether a second implementation reproduces the baseline or only this one can. A
+       checking brief reworded between rounds is a changed instrument too: keep one, or report
+       both readings.
   2. Prefer ≤2 decidable clauses. A ≥3-clause conjunction resolves INCONCLUSIVE on partial
      hits — split into two hypotheses (different categories) or drop the weakest clause.
   3. Give event-keyed windows a calendar backstop ("the next 2 runs or 8 weeks, whichever
      first") — rare events strand PENDINGs; the validator parks them DORMANT at 8 weeks.
-  4. Never write a signal the system's own operation satisfies (a skill's hypothesis
-     confirmed by the skill merely running is a cheap CONFIRMED that measures nothing).
+     Count only runs or sessions that loaded the build carrying the change: where a change
+     reaches sessions through an install, a run on the earlier build is not one of them.
+  4. Never write a signal the system's own operation satisfies, or that the change's own
+     output measures (a skill's hypothesis confirmed by the skill merely running, or by its
+     own self-check, is a cheap CONFIRMED that measures nothing). Two more cases of it: a
+     sample of the first N outputs after the change must leave out those of the session that
+     made it, and a gate's denials show that the gate fired, not that sessions behave
+     differently.
   5. Never choose a signal that rewards producing more artifacts (test cases, review
      findings, documents): producing more is cheap, so the count rises with padding, and a
      change made to cut volume reads as a regression (Campbell's law, in
@@ -116,6 +136,10 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      areas in the 8 weeks after release than in the 8 weeks before (name the query)"; for a
      review change, not "findings per review" but "the share of findings the author acts on,
      and the misses a human raised".
+  6. When the window spans a release that touches the measured behavior, split the cases and
+     the baseline at that release, read the baseline from the epoch after it, and state
+     whether the release day counts in or out. A change that removes output the metric counts
+     is a relevant release too.
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
   remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.
@@ -166,7 +190,10 @@ corrupts every window-based validation that reads it.
 1. Identify the **category** — which of the 7 does this change primarily improve?
 2. Write the **hypothesis** using "By X, we expect Y because Z"
 3. Write the **signal** — what would you observe in the next 2-4 weeks if the
-   hypothesis is true? What would you observe if it's false?
+   hypothesis is true? What would you observe if it's false, that is, if the change did
+   nothing? The two must differ: count the variable over the whole population first, write
+   its base rate beside every threshold, and set the threshold where the hypothesis and its
+   absence predict different counts. A baseline that already equals the prediction cannot fail.
 4. Consider the **risk** — could this change have a negative side-effect?
 
 ### Step 4: Quality check

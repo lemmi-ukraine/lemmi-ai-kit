@@ -304,6 +304,8 @@ For each reported issue, challenge:
    were noted but not tracked as issues? If they have MEDIUM+ severity, they need a task file.
 5. **Hypothesis labeling**: Is every unverified claim marked `[HYPOTHESIS]`? Are there claims presented
    as facts that lack code-level evidence?
+6. **Base rate**: Is every "N of N events had X nearby" paired with X's base rate, the share of all
+   comparable windows that contain X? Until it is, the correlation is a `[HYPOTHESIS]`.
 
 **Actions:**
 - Fix any issues found (update report text, correct proposed fixes, add missing task files).
