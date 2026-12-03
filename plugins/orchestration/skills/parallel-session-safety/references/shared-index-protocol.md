@@ -171,9 +171,12 @@ removed code reads as competent and is simply about nothing.
 Status rows and `--stat` counts show which paths are dirty, not what they hold. Before launching
 workers, a suite run or a review, record HEAD, `git diff --cached --raw` and a SHA-256 of each path
 `git ls-files -m -o --exclude-standard` lists; re-run it at each boundary and at the return; report
-new, gone and changed paths, inside or outside the declared set. Prove "unchanged" by equal hashes,
-never by equal counts. A hash flags a neighbour's edit too, so classify each changed path by owner
-(`SKILL.md` §2) before calling it a violation.
+new, gone and changed paths, inside or outside the declared set. The brief's scratch folder counts
+as part of the declared set; when a declared path or that folder lies in a git-ignored folder (such
+as `.ai/tmp/`), also list that folder's files directly, because that listing leaves ignored paths
+out (and listing every ignored path would hash virtual environments and caches at each boundary).
+Prove "unchanged" by equal hashes, never by equal counts. A hash flags a neighbour's edit too, so
+classify each changed path by owner (`SKILL.md` §2) before calling it a violation.
 
 A hash says only that a file changed. When you pin a file another lane keeps writing, also copy
 its bytes into your own scratch at pin time. A line-sequence diff against the writer's own pre-edit
