@@ -70,7 +70,7 @@ Create a new skill or major skill component based on a cluster of related entrie
 1. Present the skill concept for user approval
 2. Create using `/lemmi-ai-kit-skill-authoring:skill-creator` methodology (5-phase pipeline)
 3. Validate using `/lemmi-ai-kit-skill-authoring:skill-reviewer` checklist
-4. Register in CLAUDE.md
+4. Register in CLAUDE.md, or hand the operator the line paste-ready when a sub-agent runs the apply (a harness may refuse its edit)
 5. Create thin cursor rule reference
 
 **When NOT to create a skill:**
@@ -105,7 +105,7 @@ resources relative to that skill, not the current core plugin.
    - Phase 2 (Classification): use the skill taxonomy from `lemmi-ai-kit-skill-authoring:skill-reviewer (references/skill-taxonomy.md)`
    - Phase 3 (Build): create SKILL.md, references/ files as needed
    - Phase 4 (Validation): run the structural compliance checklist
-   - Phase 5 (Registration): add to CLAUDE.md
+   - Phase 5 (Registration): add to CLAUDE.md, or hand the operator the paste-ready line
 4. **Validate quality using the `skill-reviewer` checklist**
    (see `lemmi-ai-kit-skill-authoring:skill-reviewer (references/review-checklist.md)`):
    - Run through all structural, description, invocation, and instruction checks
@@ -115,6 +115,12 @@ resources relative to that skill, not the current core plugin.
    - `.cursor/rules/{skill-name}.md` (thin reference pointing to the skill)
    - Update `.kiro/steering/development-conventions.md` if the skill affects conventions
    - Update `AGENTS.md` workflow documentation if the skill changes the pipeline
+
+A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level
+session makes it after they ask for it in their own words; a delegated apply never does, because a
+harness may refuse a sub-agent's edit of either. Its row ends the apply as a paste-ready edit on the
+operator's by-hand list. Rule text that is true only after that change lands is not committed
+before it does: the critic's C2 finds it false on the branch.
 
 
 ### UPDATE_SKILL
@@ -811,6 +817,9 @@ The editor's brief carries two rules:
 - **Before returning a lesson as not landed, search the whole tree** for its key terms
   (`git grep -n --untracked "<term>"`) and quote every file outside the buffer and its copies that
   carries it.
+
+No editor's file set holds CLAUDE.md or a harness settings file: such a change is the operator's,
+as PROMOTE_TO_SKILL says.
 
 ## Hypothesis Lifecycle in the Plan
 

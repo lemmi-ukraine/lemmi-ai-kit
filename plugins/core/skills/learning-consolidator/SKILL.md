@@ -377,7 +377,7 @@ After all changes are made, verify consistency across the project's AI infrastru
    - Verify the rule doesn't duplicate an existing rule (different wording, same meaning)
 
 2. **Skill consistency** — For each new or updated skill:
-   - Verify it's listed in CLAUDE.md
+   - Verify it's listed in CLAUDE.md, or that its paste-ready line is on the operator's by-hand list
    - Verify no content overlap with other skills
    - Verify references are linked and accessible
 
