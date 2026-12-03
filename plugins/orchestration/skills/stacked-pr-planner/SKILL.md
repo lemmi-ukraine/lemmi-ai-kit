@@ -319,6 +319,11 @@ echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\
 > production-code trigger on a docs-only layer. `A...B` diffs against the merge-base and returns only
 > the layer's own work. `git log A..B` is already merge-base-relative, so it stays two-dot.
 
+> **`<base>` is the layer's own fork base, never trunk by default:** the tip of the layer below, or of
+> the unmerged chain the initiative forks from, named in the topology as a commit id (Step 7 pins by
+> OID); trunk only for a layer forked from trunk. A diff against trunk reads the whole chain below as
+> this layer's work and fires the mixed-risk and production-code triggers on a healthy layer.
+
 > **Author date, never committer date.** `%cr`/`%cd` are rewritten by every rebase, and this skill
 > mandates cascades — a branch that has been `gh stack sync`'d reads as "0 seconds ago" no matter how
 > old it is, so a `%cr` age trigger can never fire. `%at`/`%ar` survive the replay. Compare a number,

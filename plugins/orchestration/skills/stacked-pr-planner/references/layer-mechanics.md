@@ -22,8 +22,10 @@ reverts those the trunk changed since the chain forked and removes those only th
 
 With no standing fork rule, put the fork base to the operator as a decision, with each option's
 side effect. With a standing "fork from the current branch" rule, apply it and write its side
-effect and merge path into the topology instead of asking; the rule stays the operator's to waive,
-so do not waive it for them. Ask only when the chain below has already landed on the trunk as new
+effect and merge path into the topology instead of asking: the layer merges only after the chain
+below lands, never into that chain's open branch, which would put its commits into the other
+initiative's pull request. The rule stays the operator's to waive, so do not waive it for them.
+Ask only when the chain below has already landed on the trunk as new
 commits: `git cherry origin/<trunk> HEAD` marks a commit landed by rebase or cherry-pick with `-`,
 but a squash merge of several commits leaves every row `+`, so on a squash-merging trunk check
 whether the chain's pull requests are merged.
