@@ -198,6 +198,12 @@ replace C1 to C8. A paragraph read beside its source entry when its batch was ac
 consolidator's delegated promotion) and unchanged since counts as read here, and the Fidelity read
 line counts it.
 
+A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
+source entry of each of its paragraphs in its brief in place of the snapshot's path: the whole
+entry, heading to next heading, copied unedited from a Read of the snapshot, never summarised. A
+paragraph not read beside its source text does not pass and is listed as a Major `[UNRESOLVED]`; a
+bar on the entry text itself, not only on the file, leaves the read `not run`.
+
 > **Caught:** an undocumented provider default sourced from a single forum post whose author's
 > affiliation was explicitly unverifiable, promoted as fact into an auto-loaded skill — in a project
 > whose own rules forbid trusting unofficial sources for model internals.
@@ -267,7 +273,8 @@ found it* — not a different one. A fix asserted without re-running its own che
 **Landing audit:** N entries scanned · M candidate losses · K adjudicated as real → recovered
 **Claim verification:** N claims checked · M false → corrected
 **Always-loaded delta:** one `<file> +N chars` per measured file · total +N chars (~T tokens), was +N₀ before this review
-**Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no
+**Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no,
+or `partial: N of M paragraphs read beside their source text`, or `not run: <reason>` (planted claim: not run)
 
 ### Blockers (N)
 | # | Finding | Where | Resolution |
