@@ -79,12 +79,18 @@ session; substitute the event names your own system emits — the method does no
 **Actions:**
 1. Read the file using the Read tool. For large files (>2000 lines), read the first 100 lines to detect format, then proceed with chunked reading.
 2. Identify the time range covered by the logs (earliest → latest timestamp).
-3. Count total entries and break down by severity level.
+3. Count total entries and break down by severity level, and by day (by hour for a short window)
+   across the window the file is meant to cover, empty days listed too, since a grouped count
+   shows only the days that have entries; the daily counts must add up to the total. Name every
+   empty or thin interval, and any edge of that window the file does not reach: it is a hole until
+   something explains it (a quiet weekend, an outage, a cut export), so ask when you cannot tell,
+   and never count it as "nothing happened".
 4. Report the overview to the user before diving in:
    ```
    Log file: {filename}
    Format: {structured JSON | container logs | plain application logs | event stream | mixed}
    Time range: {start} — {end} ({duration})
+   Empty or thin intervals: {none | list}
    Total entries: {count}
    Breakdown: {N} ERROR, {N} WARNING, {N} INFO, ...
    ```
@@ -357,7 +363,7 @@ After presenting the report, if any issues were marked `[HYPOTHESIS]` or had ins
 ## Handling Edge Cases
 
 - **Massive log files (>5000 lines):** Read in chunks. Start with ERROR/CRITICAL entries, then pull surrounding context by trace ID or timestamp. Don't try to read the entire file at once.
-- **No errors found:** Report this clearly, once Step 1a has confirmed the file comes from the service under investigation: a clean file from another emitter is the wrong evidence, not a clean result. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
+- **No errors found:** Report this clearly, once Step 1a has confirmed the file comes from the service under investigation and Step 1 has found no unexplained hole in its window: a clean file from another emitter, or one with a hole in it, is not a clean result. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
 - **Logs from multiple services:** Group issues by the service-identity role from Step 1a (`resource.labels.service_name` in a GCP export, the container-name prefix in container output). Note cross-service issues when correlation ids span services.
 - **Truncated stack traces:** Search for the exception class in the codebase and trace likely code paths manually.
 - **Repeated known issues:** If an issue matches a known pattern from `.ai/learnings.md`, reference the existing learning and check if the previous fix was applied.
