@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-Safe to close: {yes | no - <what is still running or not committed>}
+{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed}
 ```
 
 ## Important Notes

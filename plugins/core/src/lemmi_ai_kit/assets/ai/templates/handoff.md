@@ -17,7 +17,7 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
     `[YYYY-MM-DD] title; [YYYY-MM-DD] title`, each copied from its learnings buffer heading without the `### `. If your
     brief bars the buffer and names another writer: `not run - drafted for <writer>`, each draft kept in Status, under Not done.
   - `Delegation:` `none, because <reason>`, or the pieces you handed to sub-agents, `<piece>; <piece>`.
-  - `Safe to close:` `yes`, `yes - <note>`, or `no - <what is still running or not committed>`.
+  - `Safe to close:` `yes`, `yes - <note>`, or `no - <what is still running or not committed>`, as post-task-review's `close_state.py` prints it.
 - This folder is gitignored and never committed: a hand-off is a POINTER. A fact that must outlive it goes to git (a task file,
   a doc, a code comment), the learnings buffer or a memory note, and is only NAMED here. Never paste a credential or token.
 - Write a figure with the time you measured it; the receiver re-derives it. Preconditions and Verification are commands with
