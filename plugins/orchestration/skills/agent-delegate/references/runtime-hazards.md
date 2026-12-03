@@ -1,9 +1,9 @@
 # Runtime hazards of a scripted run
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
-to another session, let a worker wait on a background run, stop or resume a run, or trust a run's
-final summary. A workflow here is the harness feature that runs scripted sub-agents and keeps a
-journal of what each stage returned.
+to another session, let a worker wait on a background run, set a run's width, stop or resume a run,
+or trust a run's final summary. A workflow here is the harness feature that runs scripted
+sub-agents and keeps a journal of what each stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
@@ -18,6 +18,11 @@ journal of what each stage returned.
   turn to wait for a background run was not woken when the run finished (observed once). It waits
   inside its turn, with a command that exits when the run does or at a time limit (its brief's, else
   its own), and returns either way, saying which.
+- **A pipeline has no width, so limit the agents yourself.** `pipeline()` starts every item's first
+  stage at once, up to the harness's own cap on concurrent agents. A width rule in a brief ("at most
+  two agents") needs a limiter that you write in front of each agent call, and a count of the
+  agents running in the first minute (observed twice in a consumer project: two ran at once only
+  behind a limiter; re-check after a harness upgrade).
 - **Check the journal for a stage with no result.** A verifier stage that returned no commit id
   was skipped without an error, so nothing flagged it (observed once). A restart of the Claude
   Code process ends a background run even when the session goes on, and the journal then keeps
