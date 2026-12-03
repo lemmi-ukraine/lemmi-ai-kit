@@ -101,6 +101,7 @@ spelling of it.
 | Severity | Triage and priority ordering | `severity` | inferred from an `ERROR:` / `WARNING:` prefix | |
 | Message | Error text, signature matching | `jsonPayload.message` or `textPayload` | everything after the service prefix | |
 | Service identity | Grouping issues by emitter; confirming the file is the service under investigation | `resource.labels.service_name` | the container-name prefix | |
+| Deployment revision | Finding the first revision that emits a field (Step 3e) | `resource.labels.revision_name` | a version the app logs, when present | |
 | Correlation id | Tying one request or session together | `trace`, `spanId` | `request_id=` inside the message text | |
 | Latency | Slow-path detection | `httpRequest.latency` | access-log duration, when present | |
 | Event name | Lifecycle and event-stream analysis | `jsonPayload.event_type` | an app-defined key in the message | |
@@ -231,7 +232,13 @@ Present timing evidence as a table:
 ```
 
 #### 3e. Assess Impact
-- **Frequency**: one-off vs. recurring (check occurrence count)
+- **Frequency**: one-off vs. recurring (check occurrence count). Before trending a field or quoting a
+  rate from it, group the records by **Deployment revision** (Step 1a) and find the first revision
+  that emits the field; with no revision field, find the first timestamp at which it appears. A
+  field missing from older deployments reads as zero, so the step where it first appears looks like
+  a change in behavior. Scope every rate to the instrumented window and state that window beside
+  the number. `git log -S"<constant>"` dates when a string entered the code; it cannot date an edit
+  that kept the string.
 - **User-facing**: does this break the user experience or is it internal?
 - **Data impact**: could this cause data loss or corruption?
 - **Blast radius**: one user, one feature, or system-wide?
