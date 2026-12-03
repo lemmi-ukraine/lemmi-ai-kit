@@ -627,7 +627,11 @@ reads broad, so it is doubly exposed to catch-all drift.** Audit its entries aga
 `interaction` vs `pitfall` test in `learnings-format.md` (does the finding turn on the CODE, or on
 how the work was conducted?), not on the assumption that placement was deliberate. For any mass archive/re-file in later phases, use a
 **dry-run script** that asserts each kill/move pattern matches **exactly once** and reports
-the before/after entry-count delta; back up the file first. Botched edits to an append-log are silent
+the before/after entry-count delta. Run the dry run on the pre-drain snapshot's scratch file, never
+on the live buffer (an append is never blocked, so a run against the live file cannot be checked
+exactly), and check its before/after table against the plan. Just before the live write, Read the
+buffer afresh, and when entries arrived since the snapshot, re-run the dry run on a copy of the
+buffer as it now stands, made by the operator as the snapshot is. Botched edits to an append-log are silent
 (entries vanish or malform with nothing failing).
 
 ## Buffer Copies and Parked Lessons
