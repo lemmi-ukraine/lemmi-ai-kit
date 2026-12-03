@@ -436,7 +436,8 @@ def _raw_paths(command: str) -> list[tuple[str, str]]:
 
 
 # A path a subcommand takes by position instead of by flag, named as a finding names it: the
-# brief file of `brief-check`. Every option of those subcommands takes a value.
+# brief file of `brief-check`. An option takes the word after it as its value unless the parser
+# declares that it takes none (`--baseline`), so a path printed after such an option is read too.
 _PATH_POSITIONALS = {"brief-check": "the brief argument"}
 
 
@@ -453,12 +454,13 @@ def _raw_positionals(command: str) -> list[tuple[str, str]]:
     name = _PATH_POSITIONALS.get(words[0]) if words else None
     if name is None:
         return []
+    without_value = _options_without_value(words[0])
     skip = False
     for word in words[1:]:
         if skip:
             skip = False
         elif word.startswith("-"):
-            skip = "=" not in word
+            skip = "=" not in word and word not in without_value
         else:
             return [(name, word)]
     return []
@@ -591,23 +593,40 @@ def _module_problems(
     return problems
 
 
-@functools.cache
-def _valued_options() -> frozenset[str]:
-    """The options of `lint` that take a value, read off the parser that declares them."""
+def _subcommand_parser(name: str) -> argparse.ArgumentParser:
+    """The kit parser's parser for the subcommand `name`."""
     for action in _build_parser()._actions:  # pyright: ignore[reportPrivateUsage]
         choices = cast(
             "dict[str, argparse.ArgumentParser] | None",
             getattr(action, "choices", None),
         )
-        if choices and "lint" in choices:
-            return frozenset(
-                option
-                for declared in choices["lint"]._actions  # pyright: ignore[reportPrivateUsage]
-                if declared.nargs != 0
-                for option in declared.option_strings
-            )
+        if choices and name in choices:
+            return choices[name]
     raise AssertionError(
-        "the CLI parser declares no `lint` subcommand -- the probe is broken"
+        f"the CLI parser declares no `{name}` subcommand -- the probe is broken"
+    )
+
+
+@functools.cache
+def _valued_options() -> frozenset[str]:
+    """The options of `lint` that take a value, read off the parser that declares them."""
+    return frozenset(
+        option
+        for declared in _subcommand_parser("lint")._actions  # pyright: ignore[reportPrivateUsage]
+        if declared.nargs != 0
+        for option in declared.option_strings
+    )
+
+
+@functools.cache
+def _options_without_value(name: str) -> frozenset[str]:
+    """The options of the subcommand `name` that take no value, read off the parser that
+    declares them, as `_valued_options` reads those of `lint`."""
+    return frozenset(
+        option
+        for declared in _subcommand_parser(name)._actions  # pyright: ignore[reportPrivateUsage]
+        if declared.nargs == 0
+        for option in declared.option_strings
     )
 
 
@@ -1237,6 +1256,29 @@ def test_the_canonical_brief_check_lines_raise_no_finding() -> None:
     for relative, text in _BRIEF_CHECK_CLEAN:
         found = [_render(relative, finding) for finding in _findings(relative, text)]
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
+
+
+# `--baseline` takes no value, so the word printed after it is the brief, and the absolute-placeholder
+# rule must still read it. The plant prints that brief without the word absolute; the control prints
+# it with the word and the flag last.
+_NO_VALUE_PLANTED = _fence(
+    f'{_UV} brief-check --baseline "<brief file>" '
+    '--workspace "<absolute workspace folder>"'
+)
+_NO_VALUE_CLEAN = _fence(
+    f'{_UV} brief-check "<absolute brief file>" '
+    '--workspace "<absolute workspace folder>" --baseline'
+)
+
+
+def test_an_option_that_takes_no_value_leaves_the_brief_argument_checked() -> None:
+    """accepted-findings-baseline#TC-35 (a) the brief printed after `--baseline` fires the
+    absolute-placeholder rule, (b) the control fires nothing"""
+    found = _findings(_CORE, _NO_VALUE_PLANTED)
+    assert [finding.rule for finding in found] == ["relative-project"], found
+    assert "the brief argument" in found[0].message, found[0].message
+    clean = [_render(_CORE, finding) for finding in _findings(_CORE, _NO_VALUE_CLEAN)]
+    assert not clean, "\n".join(clean)
 
 
 # `spec-check`'s printed forms. Its path flags take the absolute-placeholder

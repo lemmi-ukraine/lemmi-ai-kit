@@ -16,10 +16,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
 - `brief-check` — the multi-service brief lint: one brief's Service section against
-  the workspace's team map. Read-only; see `brief_check.py`.
+  the workspace's team map. Read-only unless `--write-baseline`; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
   child repositories and, with a spec, the spec's declared ids against each other.
-  Read-only; see `spec_check.py`.
+  Read-only unless `--write-baseline`; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares; with `--write`, put them into the tracked location's `.ai/team-map.md`
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
@@ -51,6 +51,7 @@ from typing import cast
 
 from lemmi_ai_kit import (
     __version__,
+    accepted_findings,
     brief_check,
     checks,
     cite_check,
@@ -309,8 +310,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads one brief and the workspace's team map: the brief's Service section, "
             "its pinned contracts, its write scope and the paths it cites. A brief with no "
-            "Service section gets no verdict. Read-only. Exit 0 clean, 1 findings, 2 could "
-            "not measure or no verdict. Every path is absolute."
+            "Service section gets no verdict. Read-only unless --write-baseline. Exit 0 "
+            "clean, 1 findings, 2 could not measure or no verdict. Every path is absolute."
         ),
     )
     brief_check_p.add_argument(
@@ -324,6 +325,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="the workspace folder, absolute: its team map names the services",
     )
+    _baseline_options(brief_check_p)
 
     spec_check_p = sub.add_parser(
         "spec-check",
@@ -331,8 +333,9 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
-            "contract: hops. Only declared ids are compared. Read-only. Exit 0 clean, "
-            "1 findings, 2 could not measure or no verdict. Every path is absolute."
+            "contract: hops. Only declared ids are compared. Read-only unless "
+            "--write-baseline. Exit 0 clean, 1 findings, 2 could not measure or no verdict. "
+            "Every path is absolute."
         ),
     )
     spec_check_p.add_argument(
@@ -353,6 +356,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
     )
+    _baseline_options(spec_check_p)
 
     service_index_p = sub.add_parser(
         "service-index",
@@ -1497,10 +1501,44 @@ def _unrecognized_arguments(command: str, extras: list[str]) -> str:
     return message
 
 
+def _baseline_options(parser: argparse.ArgumentParser) -> None:
+    """`--baseline` and `--write-baseline` on a multi-service check, exclusive of each other.
+    Neither takes a value: the file's place follows from the team map."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--baseline",
+        action="store_true",
+        help=(
+            "judge the run by the accepted-findings file beside the team map: a finding it "
+            "accepts prints as pre-existing, and only one it does not accept sets exit 1"
+        ),
+    )
+    group.add_argument(
+        "--write-baseline",
+        action="store_true",
+        help=(
+            "write this run's findings into the accepted-findings file beside the team map, "
+            "replacing the entries of the files this run reads; exit 0 when written. A "
+            "person's command, never an agent's: the file is reviewed in the tracked "
+            "location's pull request"
+        ),
+    )
+
+
+def _baseline_mode(args: argparse.Namespace) -> accepted_findings.Mode | None:
+    if cast(bool, args.baseline):
+        return accepted_findings.Mode.JUDGE
+    if cast(bool, args.write_baseline):
+        return accepted_findings.Mode.WRITE
+    return None
+
+
 def _cmd_brief_check(args: argparse.Namespace) -> int:
     """Print brief-check's report; both path arguments are checked absolute by the check."""
     report = brief_check.check(
-        Path(cast(str, args.brief)), Path(cast(str, args.workspace))
+        Path(cast(str, args.brief)),
+        Path(cast(str, args.workspace)),
+        _baseline_mode(args),
     )
     for line in brief_check.render(report):
         print(line)
@@ -1514,6 +1552,7 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
         Path(cast(str, args.workspace)),
         None if spec is None else Path(spec),
         [Path(value) for value in cast("list[str]", args.flows)],
+        _baseline_mode(args),
     )
     for line in spec_check.render(report):
         print(line)
