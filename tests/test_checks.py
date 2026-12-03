@@ -1990,11 +1990,40 @@ def test_a_missing_or_off_vocabulary_type_is_a_major(tmp_path: Path) -> None:
     assert any("off-vocabulary" in m for m in messages)
 
 
-def test_an_oversized_skill_md_is_a_major(tmp_path: Path) -> None:
-    _skill(tmp_path, "verbose", body="filler\n" * (checks.MAX_SKILL_LINES + 5))
-    findings = checks.audit_skills(tmp_path)
+def _skill_of_length(
+    skills_dir: Path, name: str, wc_l: int, *, terminated: bool = True
+) -> None:
+    """A valid SKILL.md whose bytes hold exactly `wc_l` newlines, which is what `wc -l`
+    prints. `terminated=False` adds a last line with no newline, which `wc -l` skips."""
+    head = (
+        f"---\nname: {name}\ndescription: Does a thing.\nmetadata:\n  type: task\n---\n"
+    )
+    text = head + "filler\n" * (wc_l - head.count("\n")) + ("" if terminated else "end")
+    path = skills_dir / name / "SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    assert path.read_bytes().count(b"\n") == wc_l
 
-    assert any(f"> {checks.MAX_SKILL_LINES}" in f.message for f in findings)
+
+@pytest.mark.parametrize(
+    ("over_the_cap", "terminated"),
+    [(0, True), (1, True), (0, False), (1, False)],
+)
+def test_the_skill_md_cap_counts_lines_as_wc_l_does(
+    tmp_path: Path, over_the_cap: int, terminated: bool
+) -> None:
+    """The cap itself passes and one line more fails, both as `wc -l` counts them, and
+    the finding prints the `wc -l` figure rather than one more."""
+    wc_l = checks.MAX_SKILL_LINES + over_the_cap
+    _skill_of_length(tmp_path, "sized", wc_l, terminated=terminated)
+    majors = [f for f in checks.audit_skills(tmp_path) if f.severity == "MAJOR"]
+
+    if not over_the_cap:
+        assert majors == []
+        return
+    assert len(majors) == 1, majors
+    assert f" {wc_l} lines" in majors[0].message
+    assert str(checks.MAX_SKILL_LINES) in majors[0].message
 
 
 def test_a_readme_in_a_skill_directory_is_a_minor(tmp_path: Path) -> None:

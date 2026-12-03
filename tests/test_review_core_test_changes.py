@@ -1412,7 +1412,7 @@ def test_the_skill_pointer_names_the_seventh_section() -> None:
     paragraph = _opening_paragraph(text)
     assert _POINTER_NEW in paragraph
     assert _POINTER_OLD not in paragraph, "the old pointer is still there"
-    assert len(text.splitlines()) <= 499, "the edit must be line-neutral"
+    assert len(text.splitlines()) <= 500, "over the skill audit's cap of 500 lines"
 
 
 def test_the_pointer_markers_survive_a_re_wrapped_paragraph() -> None:

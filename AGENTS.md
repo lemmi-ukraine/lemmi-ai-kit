@@ -349,9 +349,9 @@ cost attached is the first one dropped.
   path still reads it and rewrites lines nobody changed: 11 in the session extractor's test file.
   Check only the hunks you added, or pass `--force-exclude`; pytest still runs those scripts' own
   tests.
-- **Size a SKILL.md edit against 499 lines with every pending patch applied.** `audit-skills` counts
-  newlines plus one and fails above 500, so `wc -l` 499 is the last passing size, and two patches
-  that each fit `post-task-review/SKILL.md` reached 500 together. State each touched skill's spare
+- **Size a SKILL.md edit against 500 lines with every pending patch applied.** `audit-skills` counts
+  lines as `wc -l` does and fails above 500, so `wc -l` 500 is the last passing size, and two patches
+  that each fit `post-task-review/SKILL.md` crossed the cap together. State each touched skill's spare
   lines in the plan (`git show HEAD:<path> | wc -l`), apply the pending patches to one copy in
   landing order and read the combined count before the later one lands, and keep the detail in a
   reference behind one pointer line. Search the tests for a bound on the file's length too: one set

@@ -53,7 +53,7 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 
 ## Progressive Disclosure
 
-- [ ] SKILL.md is under 500 lines (<5000 tokens recommended by spec)
+- [ ] SKILL.md is 500 lines or fewer by `wc -l` (<5000 tokens recommended by spec)
 - [ ] Detailed tables >50 lines are in `references/`
 - [ ] Templates and examples are in supporting files
 - [ ] References are explicitly linked from SKILL.md

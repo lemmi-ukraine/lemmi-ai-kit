@@ -2591,14 +2591,16 @@ def audit_skills(
                 )
             )
 
-        line_count = text.count("\n") + 1
+        # Counted as `wc -l` counts, newline characters only, so the figure a finding
+        # prints is the one an author measures, and a SKILL.md of exactly the cap passes.
+        line_count = text.count("\n")
         if line_count > MAX_SKILL_LINES:
             findings.append(
                 AuditFinding(
                     "MAJOR",
                     name,
-                    f"SKILL.md {line_count} lines > {MAX_SKILL_LINES} -- move detail "
-                    "into references/",
+                    f"SKILL.md has {line_count} lines by wc -l, over the "
+                    f"{MAX_SKILL_LINES}-line cap -- move detail into references/",
                 )
             )
 

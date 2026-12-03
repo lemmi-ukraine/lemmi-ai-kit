@@ -158,7 +158,7 @@ Check current setting against recommended setting. Mismatch = Major finding.
 
 | Check | Rule |
 |-------|------|
-| SKILL.md length | Should be under 500 lines |
+| SKILL.md length | 500 lines or fewer by `wc -l` (the kit's skill audit fails 501) |
 | Reference files | Detailed tables/docs >50 lines should be in references/ |
 | Supporting files | Templates, scripts referenced from SKILL.md |
 | Three-level structure | L1: frontmatter (always loaded), L2: SKILL.md (on invocation), L3: references (on demand) |

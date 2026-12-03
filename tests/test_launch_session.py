@@ -807,7 +807,7 @@ _OLD: dict[str, str] = {
         "  mid-initiative, write it into that skill **before** the orchestrator handoff or it dies there.\n"
     ),
 }
-_LINE_CAP = 499
+_LINE_CAP = 500  # the skill audit's cap, as `wc -l` counts lines
 
 
 def _read(path: Path) -> str:
@@ -955,7 +955,7 @@ def _lines_over_the_cap(text: str) -> int:
 
 
 def test_skill_md_stays_within_its_line_cap() -> None:
-    """`wc -l` of a SKILL.md is at most 499. Fired at planted texts of 499 and 500 lines."""
+    """`wc -l` of a SKILL.md is at most 500. Fired at planted texts of 500 and 501 lines."""
     assert _lines_over_the_cap(_read(_SKILL)) == 0, "SKILL.md is over the cap"
     assert _lines_over_the_cap("x\n" * _LINE_CAP) == 0
     assert _lines_over_the_cap("x\n" * (_LINE_CAP + 1)) == 1
