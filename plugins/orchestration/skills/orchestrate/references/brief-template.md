@@ -46,6 +46,8 @@ that names none means the project has none.
   lists each as not done, with the writer's name, under `## Status` in a hand-off.>
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, and the
   free-disk floor to check before a wave; section 2 of the worker preamble gives the other lines>
+- Scratch folder: <the one folder the worker puts scripts, fixtures, captures and logs in:
+  git-excluded, and not under the OS temp folder>
 
 ## Service (only in a brief for one stream of a multi-service plan)
 Paths are workspace-relative with the repository first: a worker started inside the repository drops
