@@ -439,6 +439,12 @@ entries of earlier drains) and the two ledgers that quote what a drain removed (
 `ai-changelog.md`, any `improvement-hypotheses.md`), so a surface that reaches `.ai/` cannot land
 an entry in its own copy or in the record of its removal. Zero hits ⇒ `[LOSS?]`.
 
+The sound scan reads `git diff`, which lists tracked and staged files only, so an untracked or
+ignored home adds no line and its entries read `[LOSS?]`. The report names each such file the globs
+match on its `untracked` and `ignored` lines and counts none of them as a landing; stage a home to
+count it, and [§ Homes outside the commit](#homes-outside-the-commit) is what stops its entries
+leaving the buffer.
+
 **Adjudicate every flagged row by hand and record the verdict.** Two row classes are expected-clean:
 
 | Row class | Why it is fine |
@@ -464,6 +470,28 @@ at all, so the script cannot speak to them and a human must confirm each one lan
 > `**`, or a bare folder name; `notes/**/*` names its files). Three differences still pass, so write
 > a plain glob in the tree's own case: letter case on a case-insensitive file system, a `[^...]`
 > class, and a `**` inside a name on Python 3.11.
+
+### Homes outside the commit
+
+A home that is untracked, ignored or holds a change the commit leaves out is not in the repository
+after the commit, so an entry whose only home it is leaves with its buffer entry. Before the commit,
+list the distinct home files the removed entries name (the plan's Target column and the decisions
+file's `target`, the file an ARCHIVE row says already covers the entry, and the home of every row
+adjudicated as landed by hand), and judge each against the paths the commit will take:
+
+```
+git ls-files --error-unmatch -- <home>   # exit 0 = tracked or staged; exit 1 = untracked or ignored
+git status --porcelain -- <home>         # ?? = untracked; a letter in the second column = an unstaged change
+```
+
+A home passes when it is one of the paths the commit takes, or is tracked and the second command
+prints nothing for it. A staged home the commit's paths leave out fails like an unstaged one, and an
+ignored home prints nothing to the second command, which is why the first is the pair's other half.
+A home that fails is not a landing: the operator stages it, the lesson moves to a tracked home, or
+the entry is recovered from the pre-drain snapshot and kept. Only where the project keeps that
+folder untracked by its own rule may the plan name the home local-only, and the changelog entry then
+says the lesson lives only in that checkout. Print each home with its verdict beside the entry
+count.
 
 ## Calibration Examples
 

@@ -365,7 +365,7 @@ After all promotions are executed:
    `drain_audit.py <snapshot> <base-ref>` — **the ref is not optional** (no ref exits 2), and which
    one is correct depends on whether the promotions are committed; reconcile `entries scanned`
    against `grep -c '^### ' <snapshot>`, then adjudicate every flagged row (exit 1 means rows to
-   adjudicate): [§ Drain Landing Audit](references/consolidation-actions.md#drain-landing-audit).
+   adjudicate) and, before the commit, check that every home goes into it: [§ Drain Landing Audit](references/consolidation-actions.md#drain-landing-audit).
 
 ### Phase 6: Cross-Reference Verification
 
