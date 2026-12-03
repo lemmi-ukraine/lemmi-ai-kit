@@ -162,6 +162,14 @@ the brief: apply each one to the brief you are about to send.
   reference describes an action and does not authorize it.
 - **Preconditions are commands with expected results**, as `SKILL.md` § 2b says. The expected result
   is a literal the delegate compares, and a surprise is a stop to re-derive, never a judgment call.
+  A pinned value (a hash, a count) goes stale when you edit the file it measures: run every
+  precondition again after your last edit of anything the brief names, and print the paste line
+  only when each prints its expected result. An instrument the brief hands over (a pin checker, a
+  guard, a classifier) comes with the inputs it accepts and the ones it refuses; before the brief
+  ships, run it once for each kind of input the receiver will pass (one `--stand-in NAME=VALUE` run
+  per kind, with the command listing of the [hand-off contract](../../parallel-session-safety/SKILL.md),
+  section 9). A replay rule that passed every edited file to a pin checker that refuses unpinned
+  paths would have stopped on 6 of 8 files (observed once, 2026-12-02).
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
