@@ -145,6 +145,14 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   compacts almost at once, and past the prompt-cache lifetime it first re-reads the whole context
   uncached (reasoned, not tried). Resume only a session well under its window and within that
   lifetime; otherwise start a fresh session whose brief points at the return note of the first.
+- **A small follow-up after a long, finished lane.** A resume carries the worker's whole history
+  into its context, and a finished sub-agent once re-sent its old report when messaged (the "After
+  a usage limit" bullet). For a small follow-up fix after a long lane, a fresh worker briefed with
+  the lane's report (a claim to re-check, as the "After a stop you made" bullet says) and the fix
+  can cost less, when the lane's history is much larger than a fresh worker's start cost (about 54K
+  tokens: [limit recovery](../orchestrate/references/limit-recovery.md)). Reasoned from recorded
+  costs of 650,000 to 960,000 tokens over 20 to 35 calls for resumed long lanes, not compared with a
+  fresh worker. Resuming stays the default for a worker stopped in the middle of its task.
 - **After a refusal by the platform.** A sub-agent can be refused mid-run by an organization-policy
   error (an HTTP 403 whose text says the organization has disabled the access it used) while its
   parent session keeps working. Read it as a permission decision, not a tool failure, and do not
