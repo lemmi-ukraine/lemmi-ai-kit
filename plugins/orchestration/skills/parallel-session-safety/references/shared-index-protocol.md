@@ -284,6 +284,16 @@ export has no repository, so a test that calls git fails on both sides: run thos
 Never revert a file in the live tree for a before-and-after comparison while another session runs
 against it.
 
+**A copy does not hold a script that finds the repository from its own file.** Such a script, for
+example one rooted at `Path(__file__).parents[N]`, ignores the working directory, so run from a copy
+it still writes the real tree. Before you run someone else's write script on a copy, read how it
+finds its root; if from its own file, copy the script into the copy at its repository-relative path
+and run it there. Hash the real target before and after the run (12g): if it moved, the run is void;
+classify the moved path by owner first, since a peer's edit moves it too, and hand a write of the
+script's back by reverting only its lines, never the whole file (12j). Section 5 of orchestrate's
+[return-note-verification.md](../../orchestrate/references/return-note-verification.md) gives the
+same rule for a checking script you write, and its section 6 voids a run whose snapshots differ.
+
 **Stamp a proof of staged work with the tree.** `git write-tree` prints the id of the tree the
 index would commit: export that tree, run on the export, and write the id beside the result. Before
 the commit run it again and `git diff --name-only <tested-tree> <tree-now>`: a path of yours means
