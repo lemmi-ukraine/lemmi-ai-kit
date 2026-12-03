@@ -28,6 +28,8 @@ USAGE
     python check_report.py --report <path> --check sections
     python check_report.py --report <path> --check workers --date 2026-08-29
     python check_report.py --report <path> --check durability --proposals-only
+    python check_report.py --report <path> --journal <path to a Workflow journal.jsonl>
+    python check_report.py --report <path> --no-background-workers
 
 Findings go to STDOUT, one per line (so `probe_checker.py` can count them).
 The summary goes to STDERR, so stdout line count == finding count.
@@ -43,10 +45,26 @@ consolidation reads. The flag changes `--check durability` and the durability pa
 `--check all`; without it nothing changes, and the summary says when the requirement was
 dropped so the skip is never silent.
 
+WORKER RECORDS
+--------------
+A report that records a fan-out (a `dispatched N` line; Phase 5 asks for
+`dispatched N == returned M + dropped K`) is measured against a worker record: the dispatch
+logs under `.ai/dispatch/logs/`, or each Workflow journal given with `--journal PATH`. A journal
+written after the report is a finding, and so are journal counts that disagree with the
+report's line. `--no-background-workers` states that every worker returned inside the session
+before the report was written. With none of the three the worker check could not measure and
+the script exits 2: on 2026-12-03 a Workflow fan-out with no dispatch logs was answered "report
+is complete" with nothing read.
+
+THE DURABILITY TITLE
+--------------------
+The date's changelog section must hold an entry whose `### ` title names the retrospective. Any
+same-day heading used to pass, so another session's entry of the same day stood in for this run.
+
 EXIT CODES
     0  no findings
     1  findings -- the report is not finished
-    2  bad invocation
+    2  bad invocation, or the worker check could not measure (never a pass)
 
 PROBE THIS CHECKER BEFORE QUOTING ITS ZERO (AGENTS.md, gate-verdict clause 5):
     uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
@@ -58,6 +76,7 @@ PROBE THIS CHECKER BEFORE QUOTING ITS ZERO (AGENTS.md, gate-verdict clause 5):
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -99,6 +118,11 @@ REQUIRED_SECTIONS: list[tuple[str, list[str]]] = [
 
 HEADING_RE = re.compile(r"^#{1,4}\s+(.*\S)\s*$")
 WORKER_LABEL_RE = re.compile(r"^\d{8}-\d{6}-(?P<label>.+?)\.(out|err)$")
+# A report records a fan-out with this line (Phase 5 asks every run to write it).
+FANOUT_RE = re.compile(r"\bdispatched\s+\d+", re.IGNORECASE)
+RECONCILED_RE = re.compile(
+    r"\bdispatched\s+(\d+)\s*==\s*returned\s+(\d+)\s*\+\s*dropped\s+(\d+)", re.IGNORECASE
+)
 
 
 def repo_root(start: Path) -> Path:
@@ -136,15 +160,89 @@ def check_sections(report: Path) -> list[str]:
     return out
 
 
-def check_workers(report: Path, root: Path, date: str) -> list[str]:
+def _read_journal(path: Path) -> tuple[int, int] | str:
+    """The started and returned agent counts of one Workflow journal, or why it cannot be read."""
+    try:
+        lines = read_text(path).splitlines()
+    except OSError as exc:
+        return f"could not measure: journal {path} cannot be read ({exc.strerror or exc})"
+    started: set[str] = set()
+    returned: set[str] = set()
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            return f"could not measure: journal {path} line {number} is not JSON"
+        if not isinstance(event, dict):
+            return f"could not measure: journal {path} line {number} is not an object"
+        kind = event.get("type")
+        if kind in ("started", "result"):
+            agent = str(event.get("agentId", ""))
+            (started if kind == "started" else returned).add(agent)
+    return len(started), len(returned)
+
+
+def check_journals(report: Path, journals: list[Path]) -> tuple[list[str], str | None]:
+    """A Workflow fan-out: no result written after the report, and counts the report states."""
+    report_mtime = report.stat().st_mtime
+    out: list[str] = []
+    started = returned = 0
+    for journal in journals:
+        counts = _read_journal(journal)
+        if isinstance(counts, str):
+            return out, counts
+        started += counts[0]
+        returned += counts[1]
+        if journal.stat().st_mtime > report_mtime:
+            delta = int((journal.stat().st_mtime - report_mtime) // 60)
+            out.append(
+                f"{report.name}: journal {journal.name} was written {delta} min after the report "
+                f"-- a result that landed after the report cannot be in it"
+            )
+    stated = RECONCILED_RE.search(read_text(report))
+    if stated is None:
+        out.append(
+            f"{report.name}: no `dispatched N == returned M + dropped K` line to reconcile "
+            f"with the journal(s) ({started} started, {returned} returned)"
+        )
+        return out, None
+    n, m, k = (int(x) for x in stated.groups())
+    if (n, m) != (started, returned) or n != m + k:
+        out.append(
+            f"{report.name}: the report states dispatched {n} == returned {m} + dropped {k}; "
+            f"the journal(s) hold {started} started and {returned} returned"
+        )
+    return out, None
+
+
+def check_workers(
+    report: Path,
+    root: Path,
+    date: str,
+    journals: list[Path] | None = None,
+    no_background_workers: bool = False,
+) -> tuple[list[str], str | None]:
     """The W2 defect: a worker that returned after the report was written.
 
     A fan-out result that lands after the report is invisible -- there is no error, the
     report simply never mentions it. Compare mtimes, and check the label was referenced.
+    Returns the findings and, when the check could not measure, the reason (exit 2): a
+    report that records a fan-out with no dispatch logs, no journal and no statement that
+    no worker ran in the background was answered "complete" on 2026-12-03 with nothing read.
     """
+    if journals:
+        return check_journals(report, journals)
     logs = root / ".ai" / "dispatch" / "logs"
     if not logs.is_dir():
-        return []
+        if no_background_workers or not FANOUT_RE.search(read_text(report)):
+            return [], None
+        return [], (
+            "could not measure: the report records a fan-out and no worker record was given "
+            "(pass --journal PATH for each Workflow journal, or --no-background-workers when "
+            "every worker returned inside the session before the report was written)"
+        )
     stamp = date.replace("-", "")
     report_mtime = report.stat().st_mtime
     body = read_text(report).lower()
@@ -165,7 +263,7 @@ def check_workers(report: Path, root: Path, date: str) -> list[str]:
             out.append(
                 f"{report.name}: worker '{label}' returned but is never referenced in the report"
             )
-    return out
+    return out, None
 
 
 def _git(root: Path, args: list[str]) -> tuple[int, str]:
@@ -178,6 +276,20 @@ def _git(root: Path, args: list[str]) -> tuple[int, str]:
         errors="replace",
     )
     return proc.returncode, proc.stdout
+
+
+def _names_retrospective(text: str, heading: str) -> bool:
+    """Whether a `### ` title under any `## {date}` section of `text` names the retrospective.
+
+    Any same-day heading used to pass, so another session's entry dated the same day stood
+    in for this run's record."""
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == heading
+        elif inside and line.startswith("### ") and "retrospective" in line.lower():
+            return True
+    return False
 
 
 def check_durability(root: Path, date: str, proposals_only: bool = False) -> list[str]:
@@ -197,12 +309,18 @@ def check_durability(root: Path, date: str, proposals_only: bool = False) -> lis
     if not changelog.is_file():
         return [f"ai-changelog.md: not found at {changelog}"]
 
-    on_disk = heading in read_text(changelog)
+    disk_text = read_text(changelog)
+    on_disk = heading in disk_text
     code, committed = _git(root, ["show", "HEAD:.ai/ai-changelog.md"])
-    in_head = code == 0 and heading in committed
+    in_head = code == 0 and _names_retrospective(committed, heading)
 
     if not on_disk:
         out.append(f"ai-changelog.md: NO entry dated {date} -- Phase 7 never wrote one")
+    elif not _names_retrospective(disk_text, heading):
+        out.append(
+            f"ai-changelog.md: no entry under '{heading}' names the retrospective in its title "
+            f"-- another session's entry of the same day does not record this run"
+        )
     elif not in_head:
         out.append(
             f"ai-changelog.md: the {date} entry exists on disk but is NOT reachable from HEAD "
@@ -235,6 +353,19 @@ def main(argv: list[str] | None = None) -> int:
         help="the run registered P1/P2 and applied none: do not require a companion "
         "hypothesis (the changelog entry is still required and must be reachable from HEAD)",
     )
+    ap.add_argument(
+        "--journal",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="PATH",
+        help="a Workflow journal (journal.jsonl) of the run's fan-out; repeat for each run",
+    )
+    ap.add_argument(
+        "--no-background-workers",
+        action="store_true",
+        help="state that every worker returned inside the session before the report was written",
+    )
     args = ap.parse_args(argv)
 
     report: Path = args.report
@@ -266,19 +397,26 @@ def main(argv: list[str] | None = None) -> int:
 
     root = repo_root(report.resolve().parent)
     findings: list[str] = []
+    unmeasured: str | None = None
     if args.check in ("all", "sections"):
         findings += check_sections(report)
     if args.check in ("all", "workers"):
-        findings += check_workers(report, root, date)
+        worker_findings, unmeasured = check_workers(
+            report, root, date, args.journal, args.no_background_workers
+        )
+        findings += worker_findings
     skipped_hypothesis = args.proposals_only and args.check in ("all", "durability")
     if args.check in ("all", "durability"):
         findings += check_durability(root, date, proposals_only=args.proposals_only)
 
     for f in findings:
         print(f)
+    if unmeasured:
+        print(f"check_report[workers]: {unmeasured}", file=sys.stderr)
     print(
         f"check_report[{args.check}]: {len(findings)} finding(s)"
-        + ("" if findings else " -- report is complete")
+        + ("" if findings or unmeasured else " -- report is complete")
+        + (" -- the worker check could not measure, so this is not a pass" if unmeasured else "")
         + (
             " (proposals only: no companion hypothesis required)"
             if skipped_hypothesis
@@ -286,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
         ),
         file=sys.stderr,
     )
+    if unmeasured:
+        return 2
     return 1 if findings else 0
 
 
