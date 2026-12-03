@@ -137,7 +137,7 @@ retrospective proves is *still being violated* is the strongest promote-to-rule 
 ```
 Retrospective cross-links (from .ai/retrospectives/{date}-retrospective.md):
 - "[date] re-read hot prompt files before editing" ↔ recurring "edit-stale-read" in 4 sessions
-  → HIGH-PRIORITY PROMOTE_TO_RULE (rule predates the recurrences → existing guidance is too weak)
+  → HIGH-PRIORITY (rule predates the recurrences → the rule did not hold: propose a seam, not prose)
 ```
 
 **Recommendation lifecycle** — also read the latest retro report's **Recommendations** section
@@ -223,7 +223,7 @@ current branch).
 **Retrospective priority boost:** any entry that Phase 1.5 cross-linked to a recurring real-session
 mistake jumps to the top of the `PROMOTE_TO_RULE` queue — the retrospective is evidence the current
 guidance is insufficient. If a rule already exists but the mistake still recurs *after* the rule's
-date, the action is "strengthen the rule / add a worked example", not "already covered → archive".
+date, propose a seam at the failure point, not more prose; never "already covered → archive".
 
 **Hypothesis verdicts (via `hypothesis-validator`)** — run its Steps 1 to 4 and its Step 7
 ledger-state line now, writing nothing, so the verdicts reach the Phase 3 gate as a table; Phase 6.5
@@ -284,10 +284,10 @@ For each approved promotion, execute the action (a delegated batch is accepted o
 2. Draft the rule text — concise, imperative, consistent with surrounding style. If the rule
    governs how work is *performed* (evidence standards, citation discipline, verification
    thresholds), ask whether a **sub-agent** will ever do that work — if yes, route the operative
-   text into the AGENTS.md spawn-preamble clause (the restate-in-every-spawn-prompt list), not only
-   a main-thread bullet: rules outside the spawn prompt do not reach sub-agents (5 of 6 audited
-   sub-agents violated a 2-week-old main-thread rule), while the preamble mechanism measured 0
-   re-hits in 300 agents.
+   text to a rules file the spawn prompt points at by path, with its check as a script or hook
+   where one can exist, not only a main-thread bullet: a rule outside the spawn prompt does not
+   reach sub-agents (5 of 6 audited ones broke a 2-week-old main-thread rule), and a rule restated
+   in every prompt held no better (Orchestration's orchestrate step 8: 32/32 violated against 25/27).
 3. Add the rule to `AGENTS.md` at the identified location.
 4. If the rule also needs a code example, check whether the installed language-conventions or architecture-patterns skill covers it. Add an example there only if the pattern is non-obvious.
 5. **Cross-reference update** — Check [references/cross-reference-targets.md](references/cross-reference-targets.md) for files that must be updated when a rule is added to the target section. Update each one.

@@ -42,8 +42,11 @@ the always-loaded surface is bloat — route it to the README/comment homes inst
 If the latest `.ai/retrospectives/` report shows this learning maps to a recurring-mistake
 taxonomy row with ≥2 sessions, it is top-priority for PROMOTE_TO_RULE — real sessions prove the
 current guidance is insufficient. Date-check first (per the retrospective's causation rule):
-- Rule/learning **predates** the recurrences → existing guidance is too weak: strengthen the rule
-  or add a worked example (do NOT archive as "already covered").
+- Rule/learning **predates** the recurrences → the rule did not hold, and more prose will not make
+  it hold: propose a hook, lint, script or template default at the failure point, as a
+  `Home: tasks:` item of Step 3 (the work lane); where no seam exists (the wording of a reply, a
+  judgement call), say "no seam yet: measure again" and KEEP within its dwell limit. Do NOT
+  archive as "already covered", and do not reword the rule or add a worked example.
 - Rule/learning **postdates** (or there is none) → straightforward PROMOTE_TO_RULE.
 Cite the retrospective (date + category + session count) in the consolidation plan's rationale.
 
