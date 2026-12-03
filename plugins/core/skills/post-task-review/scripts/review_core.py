@@ -95,6 +95,11 @@ _DEFINITION = re.compile(
     r"(?:\([^)]*\)\s*)?([A-Za-z_]\w*)"
 )
 _SKIP_RULE = "dunder, test_/Test, under 3 characters"
+# Both "nothing differs" hints name this way out, since every diff here reads the working tree.
+_ELSEWHERE = (
+    "(built with a private index, or on a branch not checked out), run this in a checkout "
+    "of that commit with --base <its parent>"
+)
 
 # Tool -> the extensions it checks by default. A tool the commands name but this table lacks reads as
 # "no tool", which sends the reviewer to look, not to assume.
@@ -918,7 +923,8 @@ def main(argv: list[str] | None = None) -> int:
     if not changed:
         scope = "nothing differs" if outside is None else "nothing the plan covers differs"
         print(
-            f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>"
+            f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>; "
+            f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
 
     report.open(2, "Diff stat (raw counts; untracked files counted by lines)")
@@ -994,7 +1000,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"plan {plan_name} covers none of the changed paths ({len(outside)} "
                         "changed path(s) outside it), so none of the plan's work was "
                         "reviewed; check the plan's paths, or pass --base <ref> if the work "
-                        "is already committed"
+                        "is already committed, or if it is in a commit this working tree does "
+                        f"not hold {_ELSEWHERE}"
                     )
 
     report.open(3, "Dependents of changed and given names")
