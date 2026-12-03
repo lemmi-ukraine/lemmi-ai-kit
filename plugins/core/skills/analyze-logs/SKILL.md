@@ -211,10 +211,15 @@ If the issue involves an event stream — a request lifecycle, a session, a stat
 streaming connection — perform the timing analysis described in
 [references/session-event-streams.md](references/session-event-streams.md):
 
-1. **Measure the gap between each adjacent event pair**, not just the total duration
+1. **Measure the gap between each adjacent event pair**, not just the total duration. The unit
+   of analysis is the event, not the actor: state the window a gap, latency or rate statistic was
+   computed over and check that it holds only that event. A window from an actor's first record to
+   its last absorbs the idle time between that actor's sessions and scores it as degradation.
 2. **Build an event sequence table** showing timestamps in milliseconds with per-step deltas
 3. **Compare each gap against its normal range** — derive the range from healthy instances in the
-   same file when no documented baseline exists
+   same file, or from a period without the anomaly, when no documented baseline exists. Never
+   normalize against a median taken over a window that contains the anomaly (the anomaly is then
+   in the denominator); use a statistic the anomaly cannot move.
 4. **Flag near-zero gaps** (sub-10ms between events that should be causally ordered) as evidence of
    concurrency rather than sequence: a race, a duplicate handler, or a threshold that never fired
 5. **Cross-check magnitudes that ought to agree** — a payload far smaller than the duration that

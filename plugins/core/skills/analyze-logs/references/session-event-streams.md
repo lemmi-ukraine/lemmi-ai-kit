@@ -127,6 +127,8 @@ pair, or a repeated element each point somewhere different.
 Build a table of event pairs, the observed gap, and the range you expect. **If no documented
 baseline exists, derive one from the healthy lifecycles in the same file** and say that is what you
 did — a threshold invented at analysis time and reported as a standard is a fabricated finding.
+Take that baseline from lifecycles or a period without the anomaly: a median over a window that
+contains the anomaly has it in the denominator, so use a statistic the anomaly cannot move.
 
 | Gap | Where the expectation comes from |
 |-----|----------------------------------|
