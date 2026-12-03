@@ -128,9 +128,13 @@ Use `WebFetch` with the URL from the table above, and a prompt that asks for the
 ```
 WebFetch(
   url="https://developers.openai.com/api/docs/guides/realtime",
-  prompt="Quote verbatim every sentence that states <the fact>. If there is none, answer NOT ON THE PAGE.",
+  prompt="Quote verbatim, as numbered lines of under 120 characters each, every sentence that states <the fact>. If there is none, answer NOT ON THE PAGE.",
 )
 ```
+
+The fetch tool may cap each verbatim quote at about 125 characters and summarise the rest (observed
+2026-11-12 and 2026-12-03), which is why the prompt asks for numbered lines of under 120 characters;
+a quote that stops near that length before its sentence ends is cut, not the page's words.
 
 If the fetched content is a navigation page (table of contents, no direct content),
 follow one specific link from it that targets the actual answer.
