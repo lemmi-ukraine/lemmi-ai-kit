@@ -168,10 +168,12 @@ the brief: apply each one to the brief you are about to send.
   precondition again after your last edit of anything the brief names, and print the paste line
   only when each prints its expected result. An instrument the brief hands over (a pin checker, a
   guard, a classifier) comes with the inputs it accepts and the ones it refuses; before the brief
-  ships, run it once for each kind of input the receiver will pass (one `--stand-in NAME=VALUE` run
-  per kind, with the command listing of the [hand-off contract](../../parallel-session-safety/SKILL.md),
-  section 9). A replay rule that passed every edited file to a pin checker that refuses unpinned
-  paths would have stopped on 6 of 8 files (observed once, 2026-12-02).
+  ships, run it once for each kind of input the receiver will pass, by the instrument's own command.
+  A brief kept as a hand-off note can list its filled commands with `--list-commands` and one
+  `--stand-in NAME=VALUE` per kind ([hand-off contract](../../parallel-session-safety/SKILL.md),
+  section 9); a listing of 0 means the note has no Preconditions or Verification section, not that
+  it has nothing to run. A replay rule that passed every edited file to a pin checker that refuses
+  unpinned paths would have stopped on 6 of 8 files (observed once, 2026-12-02).
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
