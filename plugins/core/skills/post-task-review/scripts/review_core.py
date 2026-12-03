@@ -46,7 +46,9 @@ USAGE (from anywhere inside the repository)
 
 OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents, line endings, lint
 and format scope, documentation matrix, test changes), then one summary line. Each section ends
-with the limit of its own instrument.
+with the limit of its own instrument. Section 3 reads a signature from the line that opens its
+parentheses, so a parameter changed on a continuation line still labels its definition
+"signature changed".
 
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
@@ -289,11 +291,68 @@ def _definition(text: str, path: str) -> str | None:
     return found.group(1) if found else None
 
 
+def _closing_line(lines: list[str], number: int, column: int) -> int | None:
+    """The line on which the parentheses counted from `column` of line `number` balance, or None
+    when another definition line or the end of the file comes first. A parenthesis in a string or
+    a comment is counted like any other."""
+    depth = 0
+    for at in range(number, len(lines) + 1):
+        text = lines[at - 1]
+        if at > number and _DEFINITION.match(text):
+            return None
+        for char in text[column if at == number else 0 :]:
+            if char in "()":
+                depth += 1 if char == "(" else -1
+                if not depth:
+                    return at
+    return None
+
+
+def _signature_spans(text: str) -> list[tuple[int, int, str]]:
+    """(first line, last line, name) of each definition whose parentheses open on its own line,
+    after the name, and close on a later line."""
+    lines = text.split("\n")
+    spans: list[tuple[int, int, str]] = []
+    for number, line in enumerate(lines, start=1):
+        found = _DEFINITION.match(line)
+        if found is None or "(" not in line[found.end(1) :]:
+            continue
+        last = _closing_line(lines, number, found.end(1))
+        if last is not None and last > number:
+            spans.append((number, last, found.group(1)))
+    return spans
+
+
+def _continued_signatures(root: Path, base: str, diff: str, keep: set[str]) -> set[str]:
+    """Names whose signature a changed continuation line changes: a removed or added line inside
+    the parentheses that an unchanged definition line opens, read in the version the line belongs
+    to (the base's blob for a removed line, the working tree's file for an added one)."""
+    changed: dict[tuple[str, str], set[int]] = defaultdict(set)
+    for hunk in _read_hunks(diff):
+        if hunk.path in keep and Path(hunk.path).suffix.lower() in _CODE_EXTENSIONS:
+            old, new = hunk.old_line, hunk.new_line
+            changed[(hunk.path, "removed")].update(range(old, old + len(hunk.removed)))
+            changed[(hunk.path, "added")].update(range(new, new + len(hunk.added)))
+    names: set[str] = set()
+    for (path, side), numbers in changed.items():
+        if not numbers:
+            continue
+        if side == "removed":
+            data = _git(root, "cat-file", "blob", f"{base}:{path}", ok=(0, 128))
+        else:
+            data = (root / path).read_bytes() if (root / path).is_file() else b""
+        for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
+            if first not in numbers and any(first < n <= last for n in numbers):
+                names.add(name)
+    return names
+
+
 def _derive_symbols(
     root: Path, base: str, untracked: list[str], keep: set[str]
 ) -> tuple[dict[str, set[str]], set[str]]:
-    """Names a definition line adds or removes in a path of `keep` (the changed set), and the names
-    the skip rule dropped."""
+    """Names a definition line adds or removes in a path of `keep` (the changed set), names whose
+    signature a changed continuation line changes (both sides, so "signature changed"), and the
+    names the skip rule dropped."""
     seen: dict[str, set[str]] = {}
     skipped: set[str] = set()
 
@@ -334,6 +393,11 @@ def _derive_symbols(
             name = _definition(line[1:], current)
             if name:
                 note(name, "added" if line[0] == "+" else "removed")
+    # A formatter splits a long signature one parameter per line, so a parameter added there
+    # changes no definition line; its function still has a changed signature.
+    for name in _continued_signatures(root, base, diff, keep):
+        note(name, "added")
+        note(name, "removed")
     for path in untracked:
         file = root / path
         if Path(path).suffix.lower() in _CODE_EXTENSIONS and file.is_file():
@@ -1068,7 +1132,9 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "LIMIT: a caller list from grep is a floor (dynamic dispatch, reflection, string-keyed lookup and "
         "config-driven wiring are invisible to it) and a common name over-counts. Derived names come only from "
-        "definition lines and are searched only in code files; a name given with --symbol is searched in every "
+        "definition lines and from changed lines inside the parentheses a definition line opens after its name "
+        "(a parenthesis in a string or a comment is counted; a decorator and a parameter list that opens on a "
+        "later line are not seen), and are searched only in code files; a name given with --symbol is searched in every "
         "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
