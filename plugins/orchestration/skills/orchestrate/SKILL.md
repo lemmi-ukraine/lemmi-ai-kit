@@ -354,7 +354,7 @@ serialization rationale was then **proven false by the worker**. Re-derive the c
 inherit a previous wave's serialization.
 A changed cross-repository contract is a named contended input too: the streams of a multi-service plan, their order and the checks before each wave are in [references/multi-service-streams.md](references/multi-service-streams.md).
 
-- Native subagents: send independent `Agent` calls in a single message so they run concurrently.
+- Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
   re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel
   writers must be isolated by **declared disjoint file sets** (never new git worktrees — standing
