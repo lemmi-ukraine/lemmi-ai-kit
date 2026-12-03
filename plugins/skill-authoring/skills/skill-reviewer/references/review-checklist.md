@@ -67,6 +67,11 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] Critical instructions at the top, not buried
 - [ ] Uses headings, numbered steps, tables (not prose)
 - [ ] No IDE-specific references unless justified
+- [ ] Each script call the skill documents is run as written: read-only, or on a scratch copy when
+      it writes, and read rather than run when the skill is not one you trust. A call not run is
+      reported as not run. A warning the documented form itself triggers (degraded, unsound, an upper
+      bound, "unless an argument is passed") is a documentation defect: the documented line carries
+      the argument, and the text says what the degraded mode costs
 
 ## Claude Code Features (informational)
 
