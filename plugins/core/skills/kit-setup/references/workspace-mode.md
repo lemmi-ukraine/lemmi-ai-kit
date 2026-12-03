@@ -46,7 +46,8 @@ A new service folder is then ignored with no edit, while the specs and the kit's
 map file among them, stay tracked. Another top-level folder the team keeps there, such as `.claude/`,
 needs its own `!/<folder>/` line. A workspace folder that is already a git repository is the tracked
 location unless the team lead names a specs repository. Either way it must be the top folder of a git
-repository that ignores neither `.specs/` nor `.ai/team-map.md`; step 2 checks each.
+repository that does not ignore `.specs/`, nor `.ai/team-map.md` unless the team keeps the table in
+`AGENTS.md` with `--in-agents-md` (step 5); step 2 checks each.
 
 ### 2. Index, and show the proposal
 
@@ -154,16 +155,18 @@ session, and a session reads the map on demand.
 The run refuses a block with broken markers in either file, a table it cannot read, a tracked
 location whose repository ignores the map file's path, a row the team wrote for a service whose name
 holds a pipe (the pointer's line naming it would read as a table), and an `AGENTS.md` of 32,768
-bytes or more, and then writes neither file; its dry run stops the same way. The size check is on `AGENTS.md`, the file every session loads, and
-not on the map file; its refusal prints the size and how many bytes to cut. Otherwise the run
-prints each file's size after writing, the map file's first and `AGENTS.md`'s last. Read the last
-line: `bytes after writing` says it wrote, even when exit 2 reports a source it could not read;
-`not written` or `nothing written` says it did not; `only what the lines above name was written`
-says it stopped between the two files, and running the same command again finishes the pair: a way
-back needs `--in-agents-md` again, because a run without it moves the table out once more. Then give
-the team lead
-the fields still to fill. They write them into the table's cells in the map file by hand, and a
-later run keeps them.
+bytes or more, and then writes neither file. Its dry run stops the same way on each of these but the
+size check, which runs only with `--write`: the dry run prints the would-be size instead. The size
+check is on `AGENTS.md`, the file every session loads, and not on the map file; its refusal prints
+the size and how many bytes to cut. Otherwise the run prints each file's size after writing, the map
+file's first and `AGENTS.md`'s last. Read the last line: `bytes after writing` says it wrote, even
+when exit 2 reports a source it could not read; `not written` or `nothing written` says it did not;
+`only what the lines above name was written` says it stopped partway and names what it did. Stopped
+between the two files, running the same command again finishes the pair: a way back needs
+`--in-agents-md` again, because a run without it moves the table out once more. A way back stopped
+only at an emptied `.ai/` it could not remove has done both files: delete that folder by hand. Then
+give the team lead the fields still to fill. They write them into the table's cells in the map file
+by hand, and a later run keeps them.
 
 **A created `.ai/`.** A tracked location with no `.ai/` folder, as when step 4 was declined, gets
 one: once every check has passed, and only when the run writes the map file, the run makes it and

@@ -85,7 +85,8 @@ cell of which changed keeps its line byte for byte.
 **The run.** `--tracked-location` is required until the team map records the spec location (the
 folder holding the map file, or the `AGENTS.md` that holds the table in the old layout); it must
 be the workspace folder or a folder directly inside it, the top folder of a git repository, and
-a repository that ignores neither `.specs/` nor the map file's path, and a location that differs
+a repository that ignores neither `.specs/` nor, for a run that writes the map file (any run
+without `--in-agents-md`), the map file's path, and a location that differs
 from the recorded one is refused, naming both. The team's table is read where
 `workspace.search_team_map` finds it. Without `--write` the run prints the merged team map, the
 overview and the pointer, the values read with their sources, the fields the team must fill or
@@ -2711,9 +2712,11 @@ def _written(
     prepared: _Prepared, composed: _Composed
 ) -> tuple[list[str], CouldNotMeasure | None]:
     """Write the map file, after making its folder when it is missing, then `AGENTS.md`; on the
-    way back, `AGENTS.md`, then remove the map file. Either way a run stopped between the two
-    steps leaves a pair the next run finishes. The lines of what was done, the move when there
-    was one, `AGENTS.md`'s last; and what stopped it, if anything did."""
+    way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
+    it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
+    back stopped at the folder has done both files, and its lines say so before the reason. The
+    lines of what was done, the move when there was one, `AGENTS.md`'s last; and what stopped
+    it, if anything did."""
     root = prepared.workspace
     done: list[str] = []
     try:
@@ -2729,16 +2732,21 @@ def _written(
     agents = f"{shown(prepared.agents, root)}: {size} bytes after writing"
     emptied: list[str] = []
     if composed.map_file is None and prepared.found.map_file is not None:
-        folder = prepared.map_file.parent
         try:
             workspace.remove_file(root, prepared.map_file)
+        except CouldNotMeasure as problem:
+            return [*done, agents], problem
+    moved = _moving(prepared, composed, finished=True)
+    if composed.map_file is None and prepared.found.map_file is not None:
+        # Both files are done: a folder the system will not remove is said after them.
+        folder = prepared.map_file.parent
+        try:
             if workspace.remove_empty_folder(root, folder):
                 emptied.append(
                     f"removed {shown(folder, root)}, which the map file left empty"
                 )
         except CouldNotMeasure as problem:
-            return [*done, agents], problem
-    moved = _moving(prepared, composed, finished=True)
+            return [*done, *moved, agents], problem
     return [*done, *moved, *emptied, agents], None
 
 

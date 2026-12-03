@@ -305,10 +305,11 @@ print and what each host loads. In short:
   an older kit stops on a moved map, and, when the tracked location's `AGENTS.md`
   holds the table, let them choose: a table an earlier run wrote into `AGENTS.md`
   moves into the map file on the plain `--write`, and `--in-agents-md` keeps or
-  returns to the old layout. Then run `service-index` again with `--write`: it puts
-  the team map and the overview into `.ai/team-map.md` of the tracked location,
-  and a short pointer to that file first in its `AGENTS.md`, so only the pointer
-  loads in every session.
+  returns to the old layout. Then run the chosen command: `service-index` again with
+  `--write`, and `--in-agents-md` too for the old layout. The plain one puts the
+  team map and the overview into `.ai/team-map.md` of the tracked location, and a
+  short pointer to that file first in its `AGENTS.md`, so only the pointer loads in
+  every session.
   Never write into a service repository: print its one-line `CLAUDE.md` or its
   refresh command instead. The one exception is a service never set up, on its
   own yes.

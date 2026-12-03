@@ -22,8 +22,10 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -5087,6 +5089,63 @@ def test_the_way_back_removes_the_ai_folder_the_map_file_leaves_empty(
     else:
         assert not folder.exists()
         assert run.lines[-2] == removed, run.out
+
+
+@contextmanager
+def _folder_held(folder: Path) -> Generator[bool]:
+    """Make the system refuse to remove `folder`, and say whether it does. Real state, no code
+    replaced: on Windows a child process whose working directory it is; elsewhere its parent
+    made read only, which root ignores."""
+    if os.name == "nt":
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"], cwd=folder
+        )
+        try:
+            yield True
+        finally:
+            holder.kill()
+            holder.wait()
+        return
+    parent = folder.parent
+    mode = stat.S_IMODE(parent.stat().st_mode)
+    parent.chmod(0o555)
+    try:
+        yield not os.access(parent, os.W_OK)
+    finally:
+        parent.chmod(mode)
+
+
+def test_a_way_back_stopped_at_the_emptied_ai_folder_says_both_files_are_done(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-on-demand-lookup#TC-93 (UC-03, CH-16, CH-19): the emptied `.ai/` held, so the
+    system refuses to remove it. The way back has still written `AGENTS.md` and removed the map
+    file, and says so: the move-back line and `AGENTS.md`'s size line come before the stop line
+    naming `.ai`, the last line says only what the lines above name was written, and it exits 2.
+    Skipped where the hold does not hold (root): counted, never a pass."""
+    ws = first_write(tmp_path, capsys)
+    agents, map_file = ws / "AGENTS.md", map_of(ws)
+    folder = map_file.parent
+    with _folder_held(folder) as held:
+        if not held:
+            pytest.skip(
+                "a read-only folder's child is still removed here: counted, never a pass"
+            )
+        run, err = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
+    assert "unrecognized arguments" not in err, err
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED_PARTWAY, run.out
+    assert not map_file.exists() and folder.is_dir()
+    assert table_lines(written(agents))
+    size = f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+    moved = [i for i, line in enumerate(run.lines) if "moved back to AGENTS.md" in line]
+    stop = [
+        i
+        for i, line in enumerate(run.lines)
+        if line.startswith(".ai: could not measure")
+    ]
+    assert moved and size in run.lines and stop, run.out
+    assert moved[0] < run.lines.index(size) < stop[0], run.out
 
 
 def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
