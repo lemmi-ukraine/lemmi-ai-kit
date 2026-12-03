@@ -106,7 +106,11 @@ branch **four separate times** in one orchestration session, from two silent cau
 **aborted** on a file another session had modified — printing its reason and then **exiting 0 inside
 a compound command**, so the `&&` chain proceeded as though the switch had happened.
 
-Re-read `git rev-parse --abbrev-ref HEAD` *after* every switch and immediately before every commit.
+Re-read `git rev-parse --abbrev-ref HEAD` *after* every switch and immediately before every commit,
+and record `git rev-parse HEAD` when you commit: an amend, a rebase and a reset act on whatever
+commit `HEAD` names when they run, so a peer that committed in the gap is the one rewritten. Compare
+it immediately before any of the three and stop on a difference. A follow-up commit repairs content;
+a wrong message is amended only after the check passes.
 Never infer the branch from the switch command having succeeded.
 
 Recovery is cheap while the commits still exist — apply them onto the right branch **by path**, which
