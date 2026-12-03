@@ -152,7 +152,8 @@ If the logs contain lifecycle or event streams (see [references/session-event-st
 1. **Identify distinct sessions** by grouping on `trace` ID or `session_id` / feature-scoped ID fields
 2. **Build a timeline** for each session: setup → active conversation → teardown → post-session processing → cleanup
 3. **Flag anomalies**: missing phases, >60s gaps between expected events, premature termination
-4. **Present session summary table** before diving into issues:
+4. **When a diagnostic field's coverage caps the sample**, rebuild the event from the records' structure as the reference's section 1 says, and report both populations with their n
+5. **Present session summary table** before diving into issues:
    ```
    | # | Session ID | User | Duration | Turns | Status | Anomalies |
    ```

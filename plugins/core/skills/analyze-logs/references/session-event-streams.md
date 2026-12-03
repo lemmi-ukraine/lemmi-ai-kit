@@ -42,6 +42,14 @@ Two rules that come out of real misreadings:
   more than one field name in the same corpus, so a join on a single field silently drops or
   double-counts. This is SKILL.md Ground Rule 8, and event streams are where it bites hardest.
 
+**When a diagnostic field's coverage caps the sample**, that coverage is the sample size, and a
+real minority can stay invisible at it. Ask what the records imply without the field: a later
+record for the same entity under the identity key SKILL.md Ground Rule 8 resolved, an adjacency, a
+repetition. Rebuild the event from that inside a stated time window, since without one a successor
+days later counts too, and report both populations with their n, so a reader sees which claim
+rests on which n. The rebuilt count is an inference and can over-count (a user who reconnects on
+purpose), so label it as one (SKILL.md Ground Rule 5).
+
 ### Worked example — a realtime voice session's vocabulary
 
 Session and connection lifecycle:
