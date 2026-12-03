@@ -19,6 +19,8 @@ from typing import NamedTuple
 
 import pytest
 
+from lemmi_ai_kit import checks
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SKILL = _ROOT / "plugins" / "core" / "skills" / "post-task-review"
 _SCRIPT = _SKILL / "scripts" / "review_core.py"
@@ -606,7 +608,9 @@ def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
     ]
     assert pointer, "SKILL.md must name the script by its skill-relative path"
     assert _SCRIPT.is_file()
-    assert len(lines) <= 500, "500 lines by `wc -l` is the most the skill audit allows"
+    assert len(lines) <= checks.MAX_SKILL_LINES, (
+        f"{checks.MAX_SKILL_LINES} lines by `wc -l` is the most the skill audit allows"
+    )
 
 
 def _listed(run: _Run) -> set[str]:
