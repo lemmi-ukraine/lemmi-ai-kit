@@ -76,6 +76,14 @@ Sibling of the stale-Docker-image trap, with the difference that matters: there,
 a test the change ADDED works, because a present test emits a line. Here the clean case is silent, so
 the equivalent grep fails in both directions.
 
+A gate's saved result is the same trap held in a file: a claim about the tree at its capture, and
+nothing in it says the tree has moved on since. Capture each gate for the record once, after the
+last write to what it measures (cheap checks may still run mid-stream). Before a report quotes or
+republishes the number, `find <measured paths> -type f -newer <result file>` must print nothing; a
+git operation that rewrites a file makes the result read stale, which costs only a re-run. For
+committed work, write `git rev-parse 'HEAD^{tree}'` beside the result and compare it with the tree
+now. On a mismatch re-run the gate, never re-read the saved result: it only confirms the old tree.
+
 ## 4. An `||`-chained redirect can skip its fallback and produce a false data-loss alarm
 
 ```bash
