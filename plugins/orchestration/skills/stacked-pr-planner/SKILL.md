@@ -351,8 +351,9 @@ end of the initiative, when the repair costs a closed PR.
 
 More triggers and the mechanics of a layer, as commands: [layer triggers](references/layer-triggers.md)
 (the declared-file guard, the counters' accepted mixed reading, a task conditional on the base, the
-target's delta) and [layer mechanics](references/layer-mechanics.md) (the fork base, where tests
-ride, committing a layer).
+target's delta) and [layer mechanics](references/layer-mechanics.md) (the fork base and its re-check
+at each dispatch round that builds a branch from another initiative's chain, where tests ride,
+committing a layer).
 
 ## Step 7 — Re-verify the table against git/gh at every dispatch round
 
