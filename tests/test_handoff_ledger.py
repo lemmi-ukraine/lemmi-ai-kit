@@ -331,6 +331,9 @@ _PLACEMENTS: dict[str, Callable[[str], str]] = {
         {key: None},
         sections=_SECTIONS.replace(_SCOPE_BODY, f"{_SCOPE_BODY}{key}: {_GOOD[key]}\n"),
     ),
+    "below a first heading that is not Scope": lambda key: _note(
+        {key: None}, sections=f"## Context\n{key}: {_GOOD[key]}\n\n{_SECTIONS}"
+    ),
     "inside a comment": lambda key: _note(
         {key: None}, extra=f"<!--\n{key}: {_GOOD[key]}\n-->\n"
     ),

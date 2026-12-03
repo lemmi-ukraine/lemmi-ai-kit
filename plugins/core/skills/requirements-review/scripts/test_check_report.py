@@ -15,7 +15,7 @@ before it reads the real files.
 
 Run with:
 
-    PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -p no:cacheprovider -q scripts/test_check_report.py
+    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_report.py"
 """
 
 import importlib.util

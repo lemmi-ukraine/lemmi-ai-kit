@@ -51,7 +51,9 @@ and last run, because further runs mostly add churn: a later run edits only for 
 a contradiction, a missing item or an unsafe statement — not for wording, order or taste. The
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
-fresh reader.
+fresh reader. This skill's pass runs in full as run 1, whatever review ran before it, and a
+custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
+is part of the gate, never an option to offer.
 
 ---
 
@@ -246,7 +248,10 @@ row enumerating N items became N−1 claims and **two self-review passes missed 
 asks
 which claims were inherited rather than measured, and never which items never became claims at all.
 Take each enumerating source, count its items, count the claims derived from it, and reconcile the
-two numbers explicitly.
+two numbers explicitly. When a numbered list governs the plan (an operator decision file, a
+charter's definition-of-done ids), reconcile by id: list each approved id with the line that
+carries it or the recorded waiver that drops it. An id with neither is Major, and a reduced scope
+that replaces the plan's list names each id it drops, with its waiver.
 
 **Does a supporting FIGURE survive re-derivation, even where the conclusion is right?** A number
 attached to a correct decision is the least-challenged claim in the chain — the decision's
@@ -286,8 +291,18 @@ git instead when git holds that version.
 - If **any Blockers or Questions remain `[UNRESOLVED]`**: the document is **NOT APPROVED**.
   Present the document with all unresolved findings listed prominently at the top.
 - If **all Blockers and Questions are resolved**: the document is **APPROVED**.
-  Present it normally. Mention resolved findings only if they changed the document significantly.
+  Present it normally, ending with the record line of [references/finding-format.md](references/finding-format.md); describe resolved findings only if they changed the document significantly.
 - **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
+- **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
+  later, names the record of each mandated gate that covered it, or says "not run" beside that
+  gate: this skill's saved review or its record line after the document, post-task-review's Step
+  Inventory for a completion review, and any gate the project mandates.
+- **Several reviews of one document.** When a gate reconciles several independent reviews, treat
+  the reviewers' questions as a class of their own, apart from the findings, and end on the list
+  the operator reads (the Open Questions of [references/finding-format.md](references/finding-format.md),
+  and at a spec gate the overview's Open questions), naming for each reviewer question, in whatever
+  format it was written, the ask that carries it. Before quoting a coverage figure from a checker
+  keyed on one label format, compare its count with each reviewer's own stated totals.
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
 

@@ -48,7 +48,13 @@ Mark the cheapest unblocked session START HERE and the highest-value one.}
 path outside its set is a collision, not initiative. When the plan bars workers from the ledgers
 (`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, `.ai/learnings.md`), `Owns` also names the
 writer of each of the session's entries: the worker in its own branch, the session that receives the
-return, or the next consolidation.
+return, or the next consolidation. The plan names the keeper of each board kept by hand (a dispatch
+or status board that sessions edit): a session of this register, whose `Owns` then lists the board,
+or the session that receives the return. A keeper that closes while the work goes on names the next
+keeper in its hand-off, and the next keeper becomes the board's only writer (when it is a session of
+this register, the register moves the board's path into its `Owns`) and updates it in the same step
+as each milestone it reports. A generated board needs no keeper. Evidence level: observed once, a board that went 6.5
+hours stale after its keeper closed; an uncalibrated default.
 
 ### {Type} — {count}
 

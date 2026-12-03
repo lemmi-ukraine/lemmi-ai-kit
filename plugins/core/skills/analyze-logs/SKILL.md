@@ -79,12 +79,18 @@ session; substitute the event names your own system emits — the method does no
 **Actions:**
 1. Read the file using the Read tool. For large files (>2000 lines), read the first 100 lines to detect format, then proceed with chunked reading.
 2. Identify the time range covered by the logs (earliest → latest timestamp).
-3. Count total entries and break down by severity level.
+3. Count total entries and break down by severity level, and by day (by hour for a short window)
+   across the window the file is meant to cover, empty days listed too, since a grouped count
+   shows only the days that have entries; the daily counts must add up to the total. Name every
+   empty or thin interval, and any edge of that window the file does not reach: it is a hole until
+   something explains it (a quiet weekend, an outage, a cut export), so ask when you cannot tell,
+   and never count it as "nothing happened".
 4. Report the overview to the user before diving in:
    ```
    Log file: {filename}
    Format: {structured JSON | container logs | plain application logs | event stream | mixed}
    Time range: {start} — {end} ({duration})
+   Empty or thin intervals: {none | list}
    Total entries: {count}
    Breakdown: {N} ERROR, {N} WARNING, {N} INFO, ...
    ```
@@ -100,7 +106,8 @@ spelling of it.
 | Timestamp | Timeline reconstruction, gap measurement | `timestamp` | leading `YYYY-MM-DD HH:MM:SS.mmm` | |
 | Severity | Triage and priority ordering | `severity` | inferred from an `ERROR:` / `WARNING:` prefix | |
 | Message | Error text, signature matching | `jsonPayload.message` or `textPayload` | everything after the service prefix | |
-| Service identity | Grouping issues by emitter | `resource.labels.service_name` | the container-name prefix | |
+| Service identity | Grouping issues by emitter; confirming the file is the service under investigation | `resource.labels.service_name` | the container-name prefix | |
+| Deployment revision | Finding the first revision that emits a field (Step 3e) | `resource.labels.revision_name` | a version the app logs, when present | |
 | Correlation id | Tying one request or session together | `trace`, `spanId` | `request_id=` inside the message text | |
 | Latency | Slow-path detection | `httpRequest.latency` | access-log duration, when present | |
 | Event name | Lifecycle and event-stream analysis | `jsonPayload.event_type` | an app-defined key in the message | |
@@ -109,6 +116,13 @@ Fill the **Yours** column from the first 100 lines of the actual file, and **sta
 absent** rather than assuming a default. A missing correlation id changes the grouping strategy in
 Step 2; a missing severity field means severity has to be inferred from message text; a missing
 event name rules out Step 1c entirely.
+
+Then count the file's entries per **Service identity** value across the whole file, and per
+environment (project, account or cluster) where the platform records one, and confirm that the
+service under investigation is among them. A file from another emitter is the wrong evidence, not a
+clean result: ask for the right export before reading any absence from it, and name the emitter and
+the environment beside every absence you report. With no Service identity role in the file, say the
+emitter is unconfirmed.
 
 The files under `references/` are **worked examples of two platforms, not the supported set.**
 CloudWatch, Loki, ELK, Datadog, journald, or a plain text file all work the same way: fill in the
@@ -138,7 +152,8 @@ If the logs contain lifecycle or event streams (see [references/session-event-st
 1. **Identify distinct sessions** by grouping on `trace` ID or `session_id` / feature-scoped ID fields
 2. **Build a timeline** for each session: setup → active conversation → teardown → post-session processing → cleanup
 3. **Flag anomalies**: missing phases, >60s gaps between expected events, premature termination
-4. **Present session summary table** before diving into issues:
+4. **When a diagnostic field's coverage caps the sample**, rebuild the event from the records' structure as the reference's section 1 says, and report both populations with their n
+5. **Present session summary table** before diving into issues:
    ```
    | # | Session ID | User | Duration | Turns | Status | Anomalies |
    ```
@@ -204,14 +219,24 @@ If the issue involves an event stream — a request lifecycle, a session, a stat
 streaming connection — perform the timing analysis described in
 [references/session-event-streams.md](references/session-event-streams.md):
 
-1. **Measure the gap between each adjacent event pair**, not just the total duration
+1. **Measure the gap between each adjacent event pair**, not just the total duration. The unit
+   of analysis is the event, not the actor: state the window a gap, latency or rate statistic was
+   computed over and check that it holds only that event. A window from an actor's first record to
+   its last absorbs the idle time between that actor's sessions and scores it as degradation.
 2. **Build an event sequence table** showing timestamps in milliseconds with per-step deltas
 3. **Compare each gap against its normal range** — derive the range from healthy instances in the
-   same file when no documented baseline exists
+   same file, or from a period without the anomaly, when no documented baseline exists. Never
+   normalize against a median taken over a window that contains the anomaly (the anomaly is then
+   in the denominator); use a statistic the anomaly cannot move.
 4. **Flag near-zero gaps** (sub-10ms between events that should be causally ordered) as evidence of
    concurrency rather than sequence: a race, a duplicate handler, or a threshold that never fired
 5. **Cross-check magnitudes that ought to agree** — a payload far smaller than the duration that
    produced it means something was truncated or fragmented upstream
+6. **Split a duration with two modes into two questions** — when the durations of one step fall
+   into two separated clusters, ask how often the slow cluster occurs in each bucket of the
+   suspected driver (payload size, load, position in the session), with n beside each share, and
+   how long it lasts when it does. Bucket the whole population: a few exemplars across the range
+   show a flat duration and hide the gate.
 
 Present timing evidence as a table:
 ```
@@ -219,7 +244,13 @@ Present timing evidence as a table:
 ```
 
 #### 3e. Assess Impact
-- **Frequency**: one-off vs. recurring (check occurrence count)
+- **Frequency**: one-off vs. recurring (check occurrence count). Before trending a field or quoting a
+  rate from it, group the records by **Deployment revision** (Step 1a) and find the first revision
+  that emits the field; with no revision field, find the first timestamp at which it appears. A
+  field missing from older deployments reads as zero, so the step where it first appears looks like
+  a change in behavior. Scope every rate to the instrumented window and state that window beside
+  the number. `git log -S"<constant>"` dates when a string entered the code; it cannot date an edit
+  that kept the string.
 - **User-facing**: does this break the user experience or is it internal?
 - **Data impact**: could this cause data loss or corruption?
 - **Blast radius**: one user, one feature, or system-wide?
@@ -271,7 +302,7 @@ Present findings in this format:
 {Conceptual solution — what to change and why}
 
 ### Task File
-Created: `tasks/{PREFIX}-{slug}.md`
+Created: `tasks/{PREFIX}-{slug}.md`, or Extended: `{path}`, or Already triaged: `{path}` (Step 5)
 
 ---
 
@@ -301,19 +332,33 @@ For each reported issue, challenge:
 3. **Issue grouping**: Are any "separate" issues actually symptoms of the same root cause? Would fixing
    one resolve another?
 4. **Completeness**: Are there log patterns (zombie sessions, resource leaks, timing anomalies) that
-   were noted but not tracked as issues? If they have MEDIUM+ severity, they need a task file.
+   were noted but not tracked as issues? If they have MEDIUM+ severity, they need a task file, or
+   an existing document that covers them (Step 5).
 5. **Hypothesis labeling**: Is every unverified claim marked `[HYPOTHESIS]`? Are there claims presented
    as facts that lack code-level evidence?
+6. **Base rate**: Is every "N of N events had X nearby" paired with X's base rate, the share of all
+   comparable windows that contain X? Until it is, the correlation is a `[HYPOTHESIS]`.
 
 **Actions:**
-- Fix any issues found (update report text, correct proposed fixes, add missing task files).
+- Fix any issues found (update report text, correct proposed fixes, and add a missing issue to the
+  report; Step 5 reconciles and files it).
 - Note significant changes made during the challenge pass in the report footer.
 - If the challenge reveals a contradiction in project conventions (e.g., AGENTS.md vs learnings.md),
   flag it as a separate finding for the user.
 
 ### Step 5: Create Task Files
 
-For each issue with severity MEDIUM or above, create a task file in `tasks/`.
+Before creating any, reconcile each issue of severity MEDIUM or above with the project's task
+documents (`tasks/`, and wherever its task conventions keep closed ones). Search them for the
+issue's distinguishing strings (error text, symbol name, configuration key) and read every hit
+with its status and rating: a hit is not a match, and a document that records a fix in progress
+is not reported as unbuilt. Then classify the issue:
+- **New**: create a task file for it in `tasks/`.
+- **Extends** a document: add the new evidence to that document (date, log file, time range,
+  count).
+- **Already triaged** (a document records a decision on it): do not file it again or re-rate it;
+  where the log holds evidence the decision lacked, such as a recurrence after a closure, put that
+  in the report and ask (Step 6).
 
 **Prefix rules** (the project's own task conventions define them; its AGENTS.md names them):
 - `BUG-` — confirmed bugs with clear reproduction path
@@ -336,7 +381,7 @@ After presenting the report, if any issues were marked `[HYPOTHESIS]` or had ins
 ## Handling Edge Cases
 
 - **Massive log files (>5000 lines):** Read in chunks. Start with ERROR/CRITICAL entries, then pull surrounding context by trace ID or timestamp. Don't try to read the entire file at once.
-- **No errors found:** Report this clearly. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
+- **No errors found:** Report this clearly, once Step 1a has confirmed the file comes from the service under investigation and Step 1 has found no unexplained hole in its window: a clean file from another emitter, or one with a hole in it, is not a clean result. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
 - **Logs from multiple services:** Group issues by the service-identity role from Step 1a (`resource.labels.service_name` in a GCP export, the container-name prefix in container output). Note cross-service issues when correlation ids span services.
 - **Truncated stack traces:** Search for the exception class in the codebase and trace likely code paths manually.
 - **Repeated known issues:** If an issue matches a known pattern from `.ai/learnings.md`, reference the existing learning and check if the previous fix was applied.

@@ -28,7 +28,7 @@ needs orchestrator-tier tokens. Spend yours on the plan, the briefs, and the mer
 | Worker | How to run | Route here |
 |---|---|---|
 | **deep-reasoner** | `Agent` tool, `model: "opus"` | Reasoning-heavy phases: architecture, complex debugging, algorithm design. Ask for a concise, actionable conclusion — not a transcript. |
-| **fast-worker** | `Agent` tool, `model: "sonnet"` (or `"haiku"` for trivial) | Mechanical work: boilerplate, tests, formatting, renames, simple scoped edits. |
+| **fast-worker** | `Agent` tool, `model: "sonnet"` (or `"haiku"` for trivial) | Mechanical work: boilerplate, tests, formatting, renames, simple scoped edits. Not for text that must be identical in several files, or a known list of commits: one asserting script applies that ([dispatch-gates § 9](references/dispatch-gates.md)). |
 | **explorer** | `Explore` agent type | Read-only fan-out search when you only need the conclusion. |
 | **codex** | `/codex:rescue --background` when the Codex plugin is installed; else `codex exec` (see [references/external-agents.md](references/external-agents.md)) | A peer senior engineer from a different model family. Independent takes, second implementations, root-cause passes. **A peer, not a reviewer, and that is a trust level: have externally authored code reviewed adversarially before it merges.** Its diff is a claim like any worker's — read the actual files, do not merge the summary. |
 | **cursor-agent** | `cursor-agent -p …` via Bash | Cheap, fast scoped implementation subtasks (Composer-class); parallel grunt work when native fast-workers are busy or you want a different toolchain. |
@@ -280,7 +280,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   still states its own cap on simultaneous agents and counts every live session on the account
   toward it; the kit sets no number and no default cap. A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
-  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
+  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh, in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Epic implementation slices leave the session by default** — the plan-time rule, now owned by
   `initiative-planner` (step 3 assigns each slice a session; step 4 derives what may run at once).
   What still binds you at run time: the orchestrator thread keeps plan, briefs, verification and
@@ -290,7 +290,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   the first wave boundary and keep it current; move to a fresh orchestration session when the next
   wave would not fit comfortably in the remaining context/window. "This one is very long and
   expensive per turn now" is the lagging signal; the user saying "overloaded" means the handoff is
-  already late.
+  already late. Read your context off the meter at each wave boundary, not off a guess ([limit-recovery](references/limit-recovery.md)).
   **This rule was written down, cited twice in-session, and still did not fire — the operator
   initiated the handoff.** A trigger phrased as a judgement ("would not fit comfortably") has no
   moment at which it obviously fires, so make it a wave-boundary *checklist item*: at the end of
@@ -354,7 +354,7 @@ serialization rationale was then **proven false by the worker**. Re-derive the c
 inherit a previous wave's serialization.
 A changed cross-repository contract is a named contended input too: the streams of a multi-service plan, their order and the checks before each wave are in [references/multi-service-streams.md](references/multi-service-streams.md).
 
-- Native subagents: send independent `Agent` calls in a single message so they run concurrently.
+- Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
   re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel
   writers must be isolated by **declared disjoint file sets** (never new git worktrees — standing

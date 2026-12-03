@@ -41,6 +41,8 @@ from typing import NamedTuple
 
 import pytest
 
+from lemmi_ai_kit import checks
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SKILL = _ROOT / "plugins" / "core" / "skills" / "post-task-review"
 _SCRIPT = _SKILL / "scripts" / "review_core.py"
@@ -1412,7 +1414,9 @@ def test_the_skill_pointer_names_the_seventh_section() -> None:
     paragraph = _opening_paragraph(text)
     assert _POINTER_NEW in paragraph
     assert _POINTER_OLD not in paragraph, "the old pointer is still there"
-    assert len(text.splitlines()) <= 499, "the edit must be line-neutral"
+    assert len(text.splitlines()) <= checks.MAX_SKILL_LINES, (
+        f"over the skill audit's cap of {checks.MAX_SKILL_LINES} lines"
+    )
 
 
 def test_the_pointer_markers_survive_a_re_wrapped_paragraph() -> None:

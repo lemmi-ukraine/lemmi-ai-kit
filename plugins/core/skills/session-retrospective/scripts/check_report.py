@@ -24,10 +24,10 @@ This script FAILS (exit 1) on each, so a clean run is evidence instead of an ass
 
 USAGE
 -----
-    python check_report.py --report .ai/retrospectives/{date}-retrospective.md
-    python check_report.py --report <path> --check sections
-    python check_report.py --report <path> --check workers --date 2026-08-29
-    python check_report.py --report <path> --check durability --proposals-only
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check sections
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check workers --date 2026-08-29
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check durability --proposals-only
 
 Findings go to STDOUT, one per line (so `probe_checker.py` can count them).
 The summary goes to STDERR, so stdout line count == finding count.

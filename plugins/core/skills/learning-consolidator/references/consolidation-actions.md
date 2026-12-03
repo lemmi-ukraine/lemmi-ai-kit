@@ -42,8 +42,11 @@ the always-loaded surface is bloat — route it to the README/comment homes inst
 If the latest `.ai/retrospectives/` report shows this learning maps to a recurring-mistake
 taxonomy row with ≥2 sessions, it is top-priority for PROMOTE_TO_RULE — real sessions prove the
 current guidance is insufficient. Date-check first (per the retrospective's causation rule):
-- Rule/learning **predates** the recurrences → existing guidance is too weak: strengthen the rule
-  or add a worked example (do NOT archive as "already covered").
+- Rule/learning **predates** the recurrences → the rule did not hold, and more prose will not make
+  it hold: propose a hook, lint, script or template default at the failure point, as a
+  `Home: tasks:` item of Step 3 (the work lane); where no seam exists (the wording of a reply, a
+  judgement call), say "no seam yet: measure again" and KEEP within its dwell limit. Do NOT
+  archive as "already covered", and do not reword the rule or add a worked example.
 - Rule/learning **postdates** (or there is none) → straightforward PROMOTE_TO_RULE.
 Cite the retrospective (date + category + session count) in the consolidation plan's rationale.
 
@@ -70,7 +73,7 @@ Create a new skill or major skill component based on a cluster of related entrie
 1. Present the skill concept for user approval
 2. Create using `/lemmi-ai-kit-skill-authoring:skill-creator` methodology (5-phase pipeline)
 3. Validate using `/lemmi-ai-kit-skill-authoring:skill-reviewer` checklist
-4. Register in CLAUDE.md
+4. Register in CLAUDE.md, or hand the operator the line paste-ready when a sub-agent runs the apply (a harness may refuse its edit)
 5. Create thin cursor rule reference
 
 **When NOT to create a skill:**
@@ -105,7 +108,7 @@ resources relative to that skill, not the current core plugin.
    - Phase 2 (Classification): use the skill taxonomy from `lemmi-ai-kit-skill-authoring:skill-reviewer (references/skill-taxonomy.md)`
    - Phase 3 (Build): create SKILL.md, references/ files as needed
    - Phase 4 (Validation): run the structural compliance checklist
-   - Phase 5 (Registration): add to CLAUDE.md
+   - Phase 5 (Registration): add to CLAUDE.md, or hand the operator the paste-ready line
 4. **Validate quality using the `skill-reviewer` checklist**
    (see `lemmi-ai-kit-skill-authoring:skill-reviewer (references/review-checklist.md)`):
    - Run through all structural, description, invocation, and instruction checks
@@ -115,6 +118,13 @@ resources relative to that skill, not the current core plugin.
    - `.cursor/rules/{skill-name}.md` (thin reference pointing to the skill)
    - Update `.kiro/steering/development-conventions.md` if the skill affects conventions
    - Update `AGENTS.md` workflow documentation if the skill changes the pipeline
+
+A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level
+session makes it after they ask for it in their own words; a delegated apply never does, because a
+harness may refuse a sub-agent's edit of either. Its row ends the apply as a paste-ready edit under
+the summary's `By hand` heading (the operator's by-hand list). Rule text that is true only after
+that change lands is not committed
+before it does: the critic's C2 finds it false on the branch.
 
 
 ### UPDATE_SKILL
@@ -236,7 +246,7 @@ Each learnings category requires different verification approaches during the Ac
 
 ### Architecture Decisions
 **Verify by:** checking that the module, pattern, or structural convention still exists.
-- Glob for the files/directories mentioned in the entry
+- Glob for the files the entry mentions, and list a folder it mentions with `ls` (Glob returns files only)
 - Grep for the class or pattern name in current code
 - If the entry mentions a migration or restructuring, verify it was completed
 
@@ -439,6 +449,12 @@ entries of earlier drains) and the two ledgers that quote what a drain removed (
 `ai-changelog.md`, any `improvement-hypotheses.md`), so a surface that reaches `.ai/` cannot land
 an entry in its own copy or in the record of its removal. Zero hits ⇒ `[LOSS?]`.
 
+The sound scan reads `git diff`, which lists tracked and staged files only, so an untracked or
+ignored home adds no line and its entries read `[LOSS?]`. The report names each such file the globs
+match on its `untracked` and `ignored` lines and counts none of them as a landing; stage a home to
+count it, and [§ Homes outside the commit](#homes-outside-the-commit) is what stops its entries
+leaving the buffer.
+
 **Adjudicate every flagged row by hand and record the verdict.** Two row classes are expected-clean:
 
 | Row class | Why it is fine |
@@ -464,6 +480,28 @@ at all, so the script cannot speak to them and a human must confirm each one lan
 > `**`, or a bare folder name; `notes/**/*` names its files). Three differences still pass, so write
 > a plain glob in the tree's own case: letter case on a case-insensitive file system, a `[^...]`
 > class, and a `**` inside a name on Python 3.11.
+
+### Homes outside the commit
+
+A home that is untracked, ignored or holds a change the commit leaves out is not in the repository
+after the commit, so an entry whose only home it is leaves with its buffer entry. Before the commit,
+list the distinct home files the removed entries name (the plan's Target column and the decisions
+file's `target`, the file an ARCHIVE row says already covers the entry, and the home of every row
+adjudicated as landed by hand), and judge each against the paths the commit will take:
+
+```
+git ls-files --error-unmatch -- <home>   # exit 0 = tracked or staged; exit 1 = untracked or ignored
+git status --porcelain -- <home>         # ?? = untracked; a letter in the second column = an unstaged change
+```
+
+A home passes when it is one of the paths the commit takes, or is tracked and the second command
+prints nothing for it. A staged home the commit's paths leave out fails like an unstaged one, and an
+ignored home prints nothing to the second command, which is why the first is the pair's other half.
+A home that fails is not a landing: the operator stages it, the lesson moves to a tracked home, or
+the entry is recovered from the pre-drain snapshot and kept. Only where the project keeps that
+folder untracked by its own rule may the plan name the home local-only, and the changelog entry then
+says the lesson lives only in that checkout. Print each home with its verdict beside the entry
+count.
 
 ## Calibration Examples
 
@@ -593,7 +631,11 @@ reads broad, so it is doubly exposed to catch-all drift.** Audit its entries aga
 `interaction` vs `pitfall` test in `learnings-format.md` (does the finding turn on the CODE, or on
 how the work was conducted?), not on the assumption that placement was deliberate. For any mass archive/re-file in later phases, use a
 **dry-run script** that asserts each kill/move pattern matches **exactly once** and reports
-the before/after entry-count delta; back up the file first. Botched edits to an append-log are silent
+the before/after entry-count delta. Run the dry run on the pre-drain snapshot's scratch file, never
+on the live buffer (an append is never blocked, so a run against the live file cannot be checked
+exactly), and check its before/after table against the plan. Just before the live write, Read the
+buffer afresh, and when entries arrived since the snapshot, re-run the dry run on a copy of the
+buffer as it now stands, made by the operator as the snapshot is. Botched edits to an append-log are silent
 (entries vanish or malform with nothing failing).
 
 ## Buffer Copies and Parked Lessons
@@ -635,8 +677,13 @@ next session finds the buffer overdue again.
 **Parked lessons.** If the project's hand-off format has a section for lessons not yet recorded as
 intake, read that section of the project's hand-off notes in Phase 1 and list each lesson in the
 inventory as an intake candidate. The kit's hand-off contract requires no such section, so this
-applies only where the project's format has one. A candidate is analysed like an entry, and none is
-copied into the buffer before the operator approves the plan.
+applies only where the project's format has one. A note whose session is still running holds only
+what its first write left in that section, so leave it out while the project's list of live
+sessions names it or its own ledger says so (in the kit's hand-off template, a `Safe to close:` line
+whose `no - ...` names running work); name each such note in the inventory as skipped, and read it
+after that session closes. A `blocked` status marks a finished stop, never a running one. A
+candidate is analysed like an entry, and none is copied into the buffer before the operator
+approves the plan.
 
 ## Verifying Parked Patterns
 
@@ -689,6 +736,27 @@ run lists each one it skipped, so the table's entry count can be reconciled with
 
 The command names the project root and never the buffer. Like `lint learnings`, the run only reads:
 it makes no commit and no copy, so it does none of the steps of [§ Operator Steps](#operator-steps).
+
+## Verdict Check Before the Gate (Phase 3)
+
+An archive verdict is the one no later step re-reads: the landing audit and the critic's C1 list an
+archived row as expected-clean ([§ Drain Landing Audit](#drain-landing-audit)), and the critic's
+fidelity read compares promoted paragraphs only. So before the plan goes to the operator, one fresh
+agent that did not write the table re-checks up to four Archives rows whose reason is a judgement
+(fully covered, stale or superseded; an expired `Scope:` boundary is confirmed mechanically and
+stays out), plus one planted wrong verdict it must reverse: a row whose home holds the principle but
+not the entry's specific. When more rows qualify, the plan says how the four were picked, and the
+rest are listed as unchecked, never as passed.
+
+Its brief holds each row's whole entry, copied unedited from a Read of the buffer, and the evidence
+its reason names (the home's passage, the newer entry that supersedes it, or the commit or search
+that shows what it describes is gone), never the author's notes. The reader contract is the
+critic's C6 (`post-task-review`, fix-rounds reference, section 2): the planted row's key stays out
+of every file the reader can open, and its confirmations count only if it reversed the planted row.
+It applies Step 2's coverage test: a home covers an entry only when it holds the entry's number,
+command or named case, so a home that states the principle alone makes the row `PARTIALLY_COVERED`,
+and the entry is promoted to fill the gap. Its reversals are folded into the table and the decisions
+file and listed for the operator in the plan; a read that could not run is `not run: <reason>`.
 
 ## Operator Steps
 
@@ -745,6 +813,47 @@ best-effort and with known gaps.
 - **Local.** The record is never committed: it is read here by the learnings guard and by
   `consolidation-critic`, and the project lists its folder (`.ai/consolidation-gates/`) in its ignore
   file so it cannot be staged by mistake.
+
+## Sizing a Large Drain
+
+A plan that changes more than about five skills or removes more than about forty entries (starting
+values, uncalibrated) is sized before its first promotion, so that no closing session reaches its
+context line with planned steps left. After the Phase 3 approval, run one pilot of each kind of
+work the plan holds (a promotion, a chunk of removals, a skill review with its fix), read each
+one's cost from the session's own meter or usage reading and say which, and write the arithmetic
+beside the planned session count: a pilot's cost times the units of its kind, divided by what one
+session can spend, is that kind's sessions. A removal by Edit carries the removed text in its
+`old_string`, so its cost grows with the bytes it removes: size the removals from their own pilot,
+never from the rate of a session that only appends.
+
+The closing phases get sessions of their own: the skill reviews and their fixes, then the critic and
+its fixes, each before the completion review and the commit (with Orchestration enabled, the Review
+and Resolve session types of `initiative-planner`). A drain spread over days meets the Day rule of
+[§ Gate Record](#gate-record): every removal falls on the day of the approval, or the session that
+removes on a later day first writes a fresh gate record, after the operator approves the plan again.
+
+## Delegated Promotion (Phase 4)
+
+When editing agents write the promotions in batches, a batch is accepted only after fresh readers,
+none of them its editor, have read each promoted paragraph beside its source entry: the critic's
+C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2), one reader
+per four paragraphs and a planted false claim in each brief; a long-line file's change reaches the
+reader as its changed words, in the form the critic's C2 prints. The acceptance line names each
+reader's report and its finding count, and a batch with findings goes back to its editor before the
+next batch builds on it. The coordinator's own edits to landed text are paragraphs like any other
+and go to a reader too.
+
+The editor's brief carries two rules:
+
+- **Before extending an existing document, copy it** into the run's scratch folder the brief names,
+  so that a diff of the copy against the file shows what changed, which `git diff` cannot show for
+  an untracked file; or name the document in the return and stop.
+- **Before returning a lesson as not landed, search the whole tree** for its key terms
+  (`git grep -n --untracked "<term>"`) and quote every file outside the buffer and its copies that
+  carries it.
+
+No editor's file set holds CLAUDE.md or a harness settings file: such a change is the operator's,
+as PROMOTE_TO_SKILL says.
 
 ## Hypothesis Lifecycle in the Plan
 

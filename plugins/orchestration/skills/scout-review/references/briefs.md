@@ -108,6 +108,14 @@ change interacts with code that did not change:
   (`git grep --untracked -n -F -f <termfile>`). A duplicate is
   a candidate finding only when you can name the analogue's path and symbol, at
   severity low unless the two copies already behave differently.
+- for a lead whose harm needs a magnitude (a cap, a truncation, a size or count
+  limit), size it before you argue it: find the largest real value it meets in a
+  fixture or data export of real size that you can read, and put the measured
+  maximum against the limit in `evidence`. A lead that no real record reaches is
+  latent: say so in `failure_scenario`, at severity low. With no real-size data to
+  read, write `unsized` in `evidence`. Real data does not bound a size an outside
+  party chooses (a request body, an upload, user-supplied text): argue that lead
+  from the code.
 
 Then either CONFIRM the lead as a candidate finding or DISCARD it with a reason.
 Discard anything that: CI/typecheck/linters would catch; is style or preference;

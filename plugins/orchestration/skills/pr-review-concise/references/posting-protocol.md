@@ -23,6 +23,10 @@ For each inline comment, against the patch frozen with the input
   left out of the header means 1;
 - `side` is set explicitly, because it defaults to `RIGHT`, and `LEFT` is only for a finding about a
   deleted line;
+- the first line of the finding's quoted code (its anchor, SKILL.md step 5) equals the frozen patch's
+  line at that `path`, `line` and `side`, with the leading `+`, `-` or space dropped: the host accepts
+  any line inside a hunk, so a wrong number is posted without complaint. On a mismatch, find the
+  quoted code in the frozen patch and correct the number;
 - an added line is preferred to an unchanged context line.
 
 A finding about an untouched line that the change affects (SKILL.md step 3) is written from the
@@ -100,9 +104,11 @@ The first lists the review's own comments; in the one run recorded below it carr
 but no `line` or `side`, although the host's schema lists them. The second lists the pull request's
 comments with `line`, `side` and `pull_request_review_id`, so take line and side from it, keeping the
 comments that carry the new review's id. Compare them with the approved table: the same number of
-comments, each with its approved path, line and side, no body twice, and no `line` that is null (the
-host stores a comment it no longer places on the diff with `line` null and its old line in
-`original_line`). Print every mismatch; a bare "posted" is not a result. For a pending review, if
+comments, each with its approved path, line and side and its body byte for byte as sent in
+`review.json`, no body twice, and no `line` that is null (the host stores a comment it no longer
+places on the diff with `line` null and its old line in `original_line`). Compare the review's own
+body, in § 4's listing of reviews, with the one sent the same way. Print every mismatch; a bare
+"posted" is not a result. For a pending review, if
 the second list does not show its comments (unverified, see the last section), compare the number,
 paths and bodies from the first list, and say that line and side are left to the human's read
 before they submit.
@@ -147,3 +153,7 @@ Run this later, read-only, when the operator asks to close the loop on a review 
   request's list, whether a user may hold only one pending review per pull request, and what a create
   call with one rejected anchor leaves behind. They are unverified: tell the operator so before they
   choose a pending review.
+- Reported by a consumer's run of 2026-11-11 and not run by this kit: the anchor text check and the
+  byte compare of bodies found nothing wrong in 14 inline comments, and the files listing left out
+  `patch` for one large file on three pull requests. Whether `patch.diff` holds such a file's hunks,
+  and whether the host accepts an inline comment on them, has not been run.

@@ -477,7 +477,7 @@ Before presenting a spec for approval, verify:
 2. Every Gherkin Scenario has exactly one `When` step (single trigger, not compound); every Use Case has a single Trigger
 3. No Gherkin Scenario exceeds 7 steps; no Use Case Main Success Scenario exceeds 10 steps
 4. All actors referenced in scenarios or use cases appear in the Actors section
-5. NFRs have numeric or boolean targets — no adjectives without a threshold
+5. NFRs have numeric or boolean targets — no adjectives without a threshold; a threshold over several items says whether it is in total or per item, with its unit beside the number
 
 ## Spec Authoring Lessons
 
@@ -495,4 +495,4 @@ Before presenting a spec for approval, verify:
   (cross-ref the spec ID) so reviewers don't "fix" the asymmetry as drift.
 - **Multi-file mechanical edits**: prefer numbered-plan + parallel executor agents (exact insert
   texts, file allowlists, machine-checkable self-checks) + an orchestrator diff pass over one long
-  sequential pass.
+  sequential pass (identical text in many files: one script asserting one hit per file instead).

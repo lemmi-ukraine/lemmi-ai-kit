@@ -53,7 +53,7 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 
 ## Progressive Disclosure
 
-- [ ] SKILL.md is under 500 lines (<5000 tokens recommended by spec)
+- [ ] SKILL.md is 500 lines or fewer by `wc -l` (<5000 tokens recommended by spec)
 - [ ] Detailed tables >50 lines are in `references/`
 - [ ] Templates and examples are in supporting files
 - [ ] References are explicitly linked from SKILL.md
@@ -67,6 +67,11 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] Critical instructions at the top, not buried
 - [ ] Uses headings, numbered steps, tables (not prose)
 - [ ] No IDE-specific references unless justified
+- [ ] Each script call the skill documents is run as written: read-only, or on a scratch copy when
+      it writes, and read rather than run when the skill is not one you trust. A call not run is
+      reported as not run. A warning the documented form itself triggers (degraded, unsound, an upper
+      bound, "unless an argument is passed") is a documentation defect: the documented line carries
+      the argument, and the text says what the degraded mode costs
 
 ## Claude Code Features (informational)
 
@@ -91,7 +96,7 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] Accounts for nested directory discovery in monorepos
 - [ ] Doesn't duplicate CLAUDE.md or AGENTS.md content
 - [ ] If pipeline skill: connections to other skills are documented
-- [ ] Agent-spawn templates restate host-env + read-only/git rules (sub-agents don't inherit AGENTS.md)
+- [ ] Agent-spawn templates restate host-env + read-only/git rules (sub-agents cannot be relied on to inherit AGENTS.md)
 - [ ] Cross-references CONTAIN the cited rule (open the target; a resolving header is not verification)
 
 ## Common Issues (from past reviews)

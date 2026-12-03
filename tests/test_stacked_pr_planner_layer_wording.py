@@ -27,7 +27,7 @@ _MECHANICS = "layer-mechanics.md"
 
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 _ASSIGNMENT_LED = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*=")
-_COMMAND_LINES = 6
+_COMMAND_LINES = 7
 
 
 # --- reading ------------------------------------------------------------------------------
@@ -343,6 +343,53 @@ def _fork_problems(tmp: Path, log_command: str, diff_command: str) -> list[str]:
     return problems
 
 
+def _conflicted(out: str) -> list[str]:
+    """The names after the tree id on the first line, up to the first blank line."""
+    names: list[str] = []
+    for line in out.splitlines()[1:]:
+        if not line:
+            break
+        names.append(line)
+    return sorted(names)
+
+
+def _preview_problems(tmp: Path, command: str) -> list[str]:
+    repo = _repo(tmp / "preview")
+    _commit(repo, "the trunk", {"shared.txt": "one\n", "keep.txt": "one\n"})
+    _git(repo, "branch", "clean")
+    _git(repo, "checkout", "-q", "-b", "chain")
+    _commit(
+        repo,
+        "the chain edits a shared file and adds one the trunk adds too",
+        {"shared.txt": "chain\n", "both.txt": "chain side\n"},
+    )
+    _git(repo, "checkout", "-q", "main")
+    moved = _commit(
+        repo,
+        "the trunk moves over the same two files",
+        {"shared.txt": "trunk\n", "both.txt": "trunk side\n"},
+    )
+    _git(repo, "update-ref", "refs/remotes/origin/main", moved)
+    values = {"trunk": "main"}
+    problems: list[str] = []
+    _git(repo, "checkout", "-q", "chain")
+    code, out = _run(repo, _fill(command, values))
+    if code != 1 or _conflicted(out) != ["both.txt", "shared.txt"]:
+        problems.append(
+            f"a chain in conflict prints {_conflicted(out)} (exit {code}), "
+            "expected both.txt and shared.txt (exit 1)"
+        )
+    _git(repo, "checkout", "-q", "clean")
+    _commit(repo, "a chain with no overlap", {"other.txt": "other\n"})
+    code, out = _run(repo, _fill(command, values))
+    if code != 0 or _conflicted(out) != []:
+        problems.append(
+            f"a chain with no overlap prints {_conflicted(out)} (exit {code}), "
+            "expected no names (exit 0)"
+        )
+    return problems
+
+
 def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> None:
     triggers = _read(_reference(_TRIGGERS))
     mechanics = _read(_reference(_MECHANICS))
@@ -367,6 +414,7 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
             _the_line(lines, "git log --oneline origin/<trunk>"),
             _the_line(lines, "git diff --name-status origin/<trunk>"),
         ),
+        *_preview_problems(tmp_path, _the_line(lines, "git merge-tree")),
     ]
     assert not problems, "\n".join(problems)
 
