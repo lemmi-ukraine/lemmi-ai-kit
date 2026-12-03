@@ -71,6 +71,12 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   context flag prints a live key, token, password or connection string into a transcript that is
   kept. If one printed anyway, name the file, never the value, in your return so its owner can
   rotate it.
+- **Five outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
+  place of the line and `grep -c ''` overcount: add `-a`. Merged `2>&1` output counts error lines
+  as results: count stdout only. Under a C locale `.` matches one byte, never a multibyte
+  character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts the count
+  in the last field, after the tree and the path: read the last field. A hash of a whole-tree
+  `git diff` moves when a peer edits another file: hash `git diff -- <your paths>` instead.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
