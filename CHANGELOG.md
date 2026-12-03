@@ -32,6 +32,32 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-03
+
+### INFRA-ADDED: Compute the close-state line from git (`close_state.py`)
+- **What:** `plugins/core/skills/post-task-review/scripts/close_state.py --slug S --paths P...` prints `Safe to close: yes - <notes>` or `Safe to close: no - <reasons>; <notes>` in the form the hand-off lint reads: `no` for an uncommitted task path or for work the session declares still running (`--running`), and notes, never a `no`, for commits not yet pushed (after a fetch with prompts off and a 30-second limit; a failed fetch says the push state is unknown) and for the slug's entries in `.ai/learnings.md`. No repository or no `--paths` exits 2 with nothing printed. Step 9's output template names the command in place of the hand form (SKILL.md stays at 499 lines), and both hand-off template copies say the line is the one the script prints.
+- **Why:** In 8 of 8 sessions the 2026-12-03 retrospective read in full (12 of 33 by a grep of operator turns), the operator had to ask whether the work was committed, the lessons saved or the session safe to close, and one hand-typed "ready to close" was false: its hand-off would have had the next session redo finished work.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py` (new), `plugins/core/skills/post-task-review/SKILL.md`, `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `tests/test_close_state.py` (new, 8 tests)
+- **Affected workflows:** post-task-review Step 9 and every hand-off.
+
+### SKILL-MODIFIED: The retrospective sees what it missed: a gate that measures Workflow fan-outs, a typo-tolerant sweep, a cut that says what it left out, a nudge that counts only its own reports
+- **What:** `check_report.py` takes `--journal PATH` (each Workflow journal: a journal written after the report, or counts that disagree with the report's `dispatched N == returned M + dropped K` line, is a finding) and `--no-background-workers`, exits 2 when a report records a fan-out with no worker record, and wants a same-day changelog title that names the retrospective. `sweep_user_corrections.py` collapses whitespace before its markers and counts a word within two edits of "understand" or "explain". The extractor's cut marker says how many lines and KB it left out, and each session records `transcriptOmittedBytes` (schema 7, additive). The drain-nudge hook dates only `YYYY-MM-DD-retrospective.md` names.
+- **Why:** On 2026-12-03 the gate answered "report is complete" for a 39-agent Workflow fan-out having read no worker record; the sweep missed 5 of 8 operator lines saying a question was not understood, on doubled spaces and misspellings; 8 of 33 digests were cut with no statement of how much (one showed 444 of 1,249 tool calls; the operator's own turns were kept); and a consumer project's report filed in `.ai/retrospectives/` silenced the retrospective nudge while the last own retrospective was 25 days old.
+- **Files:** `plugins/core/skills/session-retrospective/` (`SKILL.md` Phase 5 step 4 in place, `scripts/check_report.py`, `scripts/extract_sessions.py`, `scripts/sweep_user_corrections.py`, their tests, `references/report-gate.md`, `references/extractor-output-schema.md`), `plugins/core/hooks/nudge_learnings_drain.py`, `tests/test_check_report_workers.py` (new), `tests/test_nudge_learnings_drain.py`
+- **Affected workflows:** every session-retrospective run. A consumer's gate run that passed with no worker record now asks for `--journal` or `--no-background-workers`.
+
+### RULE-ADDED: Close, decision-style and sub-agent rules in this repository's AGENTS.md
+- **What:** Under Answering the operator: never call work finished or a session safe to close before the close is computed; ask only what the session cannot settle, at most three questions a dialog, each standalone, consequence first, every id defined; and post the status line unasked at each milestone and wave. Under Sub-agents with their own context: Read a file right before its first Edit and after any other writer, no `sleep N`, multi-line scripts and briefs by the Write tool. Project rules, not the consumer template; the file grows by 439 bytes because two bullets became pointers to text the orchestration section and the roadmap template already carry.
+- **Why:** The 2026-12-03 retrospective: the operator asked for the close in 8 of 8 sessions read in full; 7 answers in 5 sessions said a question was not understood, 6 of them after the guidance lived only in one machine's memory; a Workflow agent gets AGENTS.md (39 of 39) and rarely the worker preamble (17 of 186 digests named it), while sub-agents logged 94 edit-before-read errors and 27 sleep denials.
+- **Files:** `AGENTS.md`
+- **Affected workflows:** every session and sub-agent in this repository.
+
+### SKILL-MODIFIED: Grow a wave as agents return when no usage reading exists, schedule resumes from the printed reset, and trigger five skills at the agent's own moment
+- **What:** `run-design.md` and `limit-recovery.md`: with no usage reading the pilot is the measurement and the wave grows one agent per return, under the per-window starting value; a scheduled continuation is set from the printed reset time plus a margin, one per stop. The descriptions of `orchestrate`, `agent-delegate`, `parallel-deep-research`, `skill-creation-workflow` and `stacked-pr-planner` also name the agent's own moment of choice (before launching a Workflow or several sub-agents, before handing a piece to a sub-agent, before a research wave, before a new skill folder, before asking the operator where work lands); line counts are unchanged and the listing totals move by +12, +13 and -9 characters.
+- **Why:** Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to 2026-12-03, and the retrospective's own 39-agent wave, started at once with no reading, lost 23; two scheduled runs started inside the limit and did nothing; and the five skills fired 0 times while their jobs were done by hand (156 Workflow calls), so the guidance they carry reached none of those runs.
+- **Files:** `plugins/core/skills/session-retrospective/references/run-design.md`, `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, the five `SKILL.md` files
+- **Affected workflows:** every Workflow or multi-agent fan-out, and skill selection under the harness's workflow guidance.
+
 ## 2026-12-02
 
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous

@@ -15,6 +15,32 @@
 
 ---
 
+## 2026-12-03
+
+### [INFRA-ADDED] The operator stops having to ask whether a session can be closed
+- **Category:** Cognitive Load
+- **Hypothesis:** By printing the close-state line from git (`close_state.py`) and letting no session call work finished before it (AGENTS.md), we expect fewer sessions in which the operator asks whether the work is committed, the lessons saved or the session safe to close.
+- **Signal:** In the first session-retrospective run whose deep-dived sessions all started after a build carrying `close_state.py` was installed, or by 2027-01-31, whichever comes first: count the deep-dived sessions in which the operator asked one of those questions. Confirm at 2 or fewer of 8; refute at 6 or more of 8 (baseline 8 of 8 on 2026-12-03, and 12 of 33 by a grep of operator turns).
+- **Risk:** Install lag: 26 of the 33 sessions of the baseline window ran a build four weeks old, and a session that never runs post-task-review never prints the line.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Compute the close-state line from git (`close_state.py`)
+
+### [RULE-ADDED] Decision questions come back understood
+- **Category:** Cognitive Load
+- **Hypothesis:** By asking only what the session cannot settle, at most three questions a dialog, consequence first and every id defined (AGENTS.md), we expect fewer operator answers saying a question or problem was not understood.
+- **Signal:** In the next session-retrospective run over at least 10 sessions that started after the rule reached `main`, or by 2027-01-31, whichever comes first: count the operator answers saying a question or problem was not understood, with the typo-tolerant sweep, beside the number of dialog questions. Confirm at 2 or fewer; refute at 5 or more (baseline 7 in 5 sessions, 255 questions).
+- **Risk:** The count moves with how many decisions a window holds: a window with few dialogs confirms cheaply, which is why the question count is reported beside it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Close, decision-style and sub-agent rules in this repository's AGENTS.md
+
+### [SKILL-MODIFIED] A smaller share of sub-agents dies to usage limits once waves grow as agents return
+- **Category:** Quality
+- **Hypothesis:** By growing a wave one agent per return when no usage reading exists, and triggering `orchestrate` at the moment a Workflow is launched, we expect a smaller share of sub-agents stopped by usage limits.
+- **Signal:** In the next session-retrospective run on a build carrying this change, or by 2027-01-31, whichever comes first: the share of sub-agents with a usage-limit environment shape in `aggregate.json`, beside the number of sessions that ran in parallel. Confirm at 15% or lower; refute at 30% or higher (baseline 311 of 978, 32%).
+- **Risk:** The share also moves with how hard every session on the account pushes the same window, which no skill controls; a quiet window would confirm for the wrong reason.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Grow a wave as agents return when no usage reading exists, schedule resumes from the printed reset, and trigger five skills at the agent's own moment
+
 ## 2026-12-02
 
 ### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
