@@ -1,9 +1,9 @@
 # Runtime hazards of a scripted run
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
-to another session, let a worker wait on a background run, set a run's width, stop or resume a run,
-or trust a run's final summary. A workflow here is the harness feature that runs scripted
-sub-agents and keeps a journal of what each stage returned.
+to another session, let a worker wait on a background run, set a run's width, read its result, stop
+or resume a run, or trust a run's final summary. A workflow here is the harness feature that runs
+scripted sub-agents and keeps a journal of what each stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
@@ -23,6 +23,13 @@ sub-agents and keeps a journal of what each stage returned.
   two agents") needs a limiter that you write in front of each agent call, and a count of the
   agents running in the first minute (observed twice in a consumer project: two ran at once only
   behind a limiter; re-check after a harness upgrade).
+- **A run's completion notice shows only the start of a large result, so read the rest from the
+  task's output file or the journal.** The notice was cut with a truncation marker on results of
+  80 to 180 KB, and at about 5 KB where it was measured against results up to 300 KB (observed
+  twice in a consumer project). The whole return is the `result` key of the task's output JSON,
+  and each agent's own return is in the run's `journal.jsonl`: read the journal when the file is
+  empty or has no `result`. Write a small digest script before the first read that prints one line
+  per item of the result (for a review, agent, verdict and fix) and not the payload.
 - **Check the journal for a stage with no result.** A verifier stage that returned no commit id
   was skipped without an error, so nothing flagged it (observed once). A restart of the Claude
   Code process ends a background run even when the session goes on, and the journal then keeps
