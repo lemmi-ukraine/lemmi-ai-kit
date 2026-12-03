@@ -38,10 +38,11 @@ file in its scratch folder, and a verifier read another reader's notes in a shar
 
 Before the reader starts, search every path it was given, its brief included, for the word
 "planted", for any other word you used for the plant, and for the planted claim's id: the words
-must have no hit, and the id only its own line among the brief's claims. Print the number of files
-searched beside the hits, and fix any other hit first. The search cannot see a key worded some other
-way, so it checks the rule above and does not replace it: keep the launching script outside those
-paths.
+must have no hit outside text the brief must carry unedited (a source entry copied whole, a claim
+whose subject is a plant), and the id may appear only on its own line among the brief's claims.
+Print the number of files searched beside the hits, list each hit in unedited text with its file and
+line, and fix any other hit first. The search cannot see a key worded some other way, so it checks
+the rule above and does not replace it: keep the launching script outside those paths.
 
 ### 2a. The reader's brief reaches past the diff
 
