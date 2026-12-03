@@ -48,7 +48,11 @@ You have two modes:
 > copy — is invisible to it, and a clean fleet audit says **nothing** about that skill. Point
 > it at the right tree with `--skills-dir`, or walk the checklist by hand: the portability
 > greps in Step 6, plus a domain-marker sweep to catch calibration-example leakage into a
-> shareable artifact.
+> shareable artifact. To audit a copy, copy the folder that holds `skills/` whole, so the plugin
+> manifest and the files a SKILL.md links outside its own folder (the pack `README.md`) come with
+> it, or the copy's location shows up as ghost listings and missing links; audit a set of fixes to
+> one SKILL.md together on such a copy before writing any of them, because each can fit the line
+> cap alone and cross it together.
 
 ### Step 1: Read the Skill
 
