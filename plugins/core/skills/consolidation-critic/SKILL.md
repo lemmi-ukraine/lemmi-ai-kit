@@ -247,8 +247,9 @@ taken with `git show <base>:<path>` into a scratch project folder, never by a st
 the shared tree (for `lint learnings` the base is the pre-drain snapshot C1 already takes). Report
 `pre-existing: N, new: M`, where M counts the findings whose text, line number removed, occurs more
 often after the batch than before, and confirm it with a second instrument, because a finding the
-batch fixed and one it added with the same text cancel out: no finding may sit on a line the batch
-added (`git diff -U0` lists them). `new: 0` says the batch added nothing, never that the gate is
+batch fixed and one it added with the same text cancel out: a finding on a line the batch added
+(`git diff -U0` lists those lines) is new whatever its text, so M is never below their number.
+`new: 0` says the batch added nothing, never that the gate is
 green, and the exit code stays what it is; a before-run that cannot be made is `could not measure`,
 never `new: 0`. For `lint changelog`, `lint hypotheses` and `lint learnings`, `--since YYYY-MM-DD`
 cuts the per-entry format checks of older entries and never the structural ones: that cut-off is the

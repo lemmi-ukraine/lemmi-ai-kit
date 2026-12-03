@@ -288,7 +288,7 @@ For each approved promotion, execute the action (a delegated batch is accepted o
    text to a rules file the spawn prompt points at by path, with its check as a script or hook
    where one can exist, not only a main-thread bullet: a rule outside the spawn prompt does not
    reach sub-agents (5 of 6 audited ones broke a 2-week-old main-thread rule), and a rule restated
-   in every prompt held no better (Orchestration's orchestrate step 8: 32/32 violated against 25/27).
+   in every prompt held no better (Orchestration pack, `orchestrate` step 8: 32/32 violated against 25/27).
 3. Add the rule to `AGENTS.md` at the identified location.
 4. If the rule also needs a code example, check whether the installed language-conventions or architecture-patterns skill covers it. Add an example there only if the pattern is non-obvious.
 5. **Cross-reference update** — Check [references/cross-reference-targets.md](references/cross-reference-targets.md) for files that must be updated when a rule is added to the target section. Update each one.
