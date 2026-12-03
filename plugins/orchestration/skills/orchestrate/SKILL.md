@@ -290,7 +290,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   the first wave boundary and keep it current; move to a fresh orchestration session when the next
   wave would not fit comfortably in the remaining context/window. "This one is very long and
   expensive per turn now" is the lagging signal; the user saying "overloaded" means the handoff is
-  already late.
+  already late. Read your context off the meter at each wave boundary, not off a guess ([limit-recovery](references/limit-recovery.md)).
   **This rule was written down, cited twice in-session, and still did not fire — the operator
   initiated the handoff.** A trigger phrased as a judgement ("would not fit comfortably") has no
   moment at which it obviously fires, so make it a wave-boundary *checklist item*: at the end of

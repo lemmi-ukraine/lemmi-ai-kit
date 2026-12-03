@@ -26,6 +26,22 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   the call names none, so a wave started from a session on a large model runs every mechanical row
   on that model and drains its bucket.
 
+## Plan the next wave from your own measured context
+
+- **Read your own context at your first call and after every wave, and write each reading into
+  your checkpoint.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
+  where TRANSCRIPT is `<session id>.jsonl` in this project's folder under `~/.claude/projects/` and
+  the session id is the name of the folder that holds your scratchpad. The meter reads a main
+  session's Claude Code transcript only: a sub-agent's own file prints NOT MEASURED, and a host
+  that writes no such transcript records no reading.
+- **Plan the next wave from the last wave's measured cost per returned item, not from an
+  estimate:** the growth between two readings divided by the items the wave returned. In a
+  consumer project a plan of 10K tokens a batch met 41K to 67K, and the session closed after 3 of
+  its 11 batches (observed, 2026-11-30). Log each forecast beside its outcome, as the Forecast log
+  of the [roadmap template](../../initiative-planner/references/roadmap-template.md) does.
+- **Parallel workers cut wall-clock time, not your cost per item.** Two editing agents at once
+  halved the wall-clock time and not the coordinator's context (observed once, 2026-11-30).
+
 ## Probe before you start or resume
 
 - **Probe each model bucket with a one-word agent before you start or resume a wave.** Limits are
