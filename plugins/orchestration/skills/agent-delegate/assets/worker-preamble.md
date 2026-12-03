@@ -108,6 +108,9 @@ trusting a silent no-op, and make the script idempotent — an edit whose assert
 Assume this checkout is shared and that other sessions are writing to it right now.
 
 - **Touch only the file set your brief declares.** A path outside it is a collision, not initiative.
+  The exception is one scratch folder, which your brief names (else the one your host gives you:
+  section 3): scripts, fixtures, captures and logs go there and nowhere beside your declared files.
+  Your return names it.
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
 - **Never create a git worktree** unless explicitly asked.
