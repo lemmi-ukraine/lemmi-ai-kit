@@ -2,9 +2,9 @@
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
 to another session, let a worker wait on a background run, launch helpers from inside a sub-agent,
-set a run's width, read its result, stop or resume a run, or trust a run's final summary. A
-workflow here is the harness feature that runs scripted sub-agents and keeps a journal of what each
-stage returned.
+set a run's width, read its result, stop or resume a run, write a loop in which one stage fixes and
+another verifies, or trust a run's final summary. A workflow here is the harness feature that runs
+scripted sub-agents and keeps a journal of what each stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
@@ -62,3 +62,10 @@ stage returned.
   an item a live run holds; a cut run's items are finished from their files, as the journal bullet
   says. Stop a run only when nothing unique is in flight, that is, no agent holds work that is not
   yet in a file, and say first what the stop would lose.
+- **In a fix-and-verify loop, pin each stage to the revision it reads, and escalate a verifier's
+  stop.** A verifier can read a revision other than the one the writer produced, and a verifier
+  that stops because it cannot read what it was pointed at looks, to a loop that counts what comes
+  back, like one more finding (observed once). Put the id of the revision to read in each stage's
+  prompt (a commit id, or a content hash such as `git hash-object <path>` when nothing is
+  committed), have the writer return the id of what it wrote, and point the verifier at that id. A
+  verifier's stop goes to the orchestrator as an escalation and is never counted as a finding.
