@@ -202,6 +202,9 @@ Feature: {Feature title — one capability area}
 
 <!-- Performance targets, security constraints, reliability expectations.
      All values must be quantifiable — no adjectives like "fast" or "reliable".
+     A threshold over several files, calls or records names its unit: "at most +1,000 B in total
+     across both files, not per file". Left unstated, the unit is read per item, so each item can
+     pass a ceiling that their sum breaks.
      Mark "N/A" for categories that do not apply; do not delete sections.
 
      Each NFR carries an `NFR-{nn}` id. The test plan assigns each one a verification METHOD

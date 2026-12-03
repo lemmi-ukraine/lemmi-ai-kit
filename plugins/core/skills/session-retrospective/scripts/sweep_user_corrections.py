@@ -14,7 +14,7 @@ unread in the unscanned sessions until the user asked.
 Pure stdlib, Python 3.9+. No hardcoded paths.
 
 Usage:
-    python sweep_user_corrections.py [retro-dir]    # default: .ai/tmp/retro
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" [retro-dir]    # default: .ai/tmp/retro
 Exit codes: 0 ok (count printed), 2 sessions dir missing.
 """
 

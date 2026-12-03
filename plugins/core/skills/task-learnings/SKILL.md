@@ -385,6 +385,7 @@ If a finding reveals a gap in existing project rules:
 - Always explain the rationale in the learnings entry first
 - Only add to rules — never modify or remove existing rules without human approval
 - When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
+- When the brief or the routine that runs this skill names another writer for rule changes, edit no rule file: draft each convention gap in your return, name that writer and list it as not done (Step 5's `not run - drafted for <writer>` is the same rule for entries)
 - Keep additions concise and consistent with the surrounding style
 - If unsure whether something belongs in rules, record it in learnings only
 

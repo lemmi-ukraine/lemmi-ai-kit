@@ -11,14 +11,14 @@ this script. The checker reads the report and never writes to it.
 
 USAGE
 -----
-    python -B check_case_review.py --mode structure <report>
-    python -B check_case_review.py --mode gate --export <export.json> <report>
-    python -B check_case_review.py --mode structure --vocabulary <vocabulary.json> <report>
-    python -B check_case_review.py --hash <file>
-    python -B check_case_review.py --hash -
-    python -B check_case_review.py --leak-check
-    python -B check_case_review.py --leak-check --input <file>
-    python -B check_case_review.py --leak-check --input-dir <folder>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure <report>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export <export.json> <report>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure --vocabulary <vocabulary.json> <report>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash <file>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input <file>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir <folder>
 
 Structure mode checks the grammar and prints the derived counts and a provisional
 verdict; empty decisions are allowed. Gate mode adds the gate checks (every finding

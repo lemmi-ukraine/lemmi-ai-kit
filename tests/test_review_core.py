@@ -19,6 +19,8 @@ from typing import NamedTuple
 
 import pytest
 
+from lemmi_ai_kit import checks
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SKILL = _ROOT / "plugins" / "core" / "skills" / "post-task-review"
 _SCRIPT = _SKILL / "scripts" / "review_core.py"
@@ -606,8 +608,8 @@ def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
     ]
     assert pointer, "SKILL.md must name the script by its skill-relative path"
     assert _SCRIPT.is_file()
-    assert len(lines) <= 499, (
-        "499 lines is the most the audit allows: it counts one more"
+    assert len(lines) <= checks.MAX_SKILL_LINES, (
+        f"{checks.MAX_SKILL_LINES} lines by `wc -l` is the most the skill audit allows"
     )
 
 
@@ -773,3 +775,91 @@ def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
     assert any(line.startswith("sigma (added): ") for line in _section(run, 3)), (
         _section(run, 3)
     )
+
+
+# Signatures split one parameter per line, as a formatter writes them once they grow long, so a
+# parameter added or removed there changes no definition line.
+_WIDE = (
+    "def wide(\n    first,\n    second,\n):\n    return first + second\n\n\n"
+    "class Holder:\n    def method(\n        self,\n        value,\n    ):\n        return value\n"
+)
+_SERVICE = "export function handle(\n  req: string,\n): string {\n  return req;\n}\n"
+_SERVER = "package srv\n\nfunc (s *Server) Handle(\n\tctx string,\n) error {\n\treturn nil\n}\n"
+# A body under a multi-line signature, holding a call that spans lines, and a function the change
+# removes whole, while it adds another whole: every line of those two signatures changes.
+_CALLS = (
+    "def outer(\n    first,\n):\n    return build(\n        first,\n        1,\n    )\n\n\n"
+    "def gone(\n    first,\n):\n    return first\n"
+)
+_FRESH = "def fresh(\n    left,\n    right,\n) -> int:\n    return left + right\n"
+
+
+def test_a_parameter_changed_on_a_continuation_line_changes_that_signature(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "wide.py", _WIDE)
+    _write(repo / "src" / "svc.ts", _SERVICE)
+    _write(repo / "src" / "srv.go", _SERVER)
+    _write(
+        repo / "lib" / "use_wide.py", "from wide import wide\n\nVALUE = wide(1, 2)\n"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "multi-line signatures")
+    # The control beside the plants: alpha's parameter is added on its definition line.
+    _write(
+        repo / "src" / "app.py",
+        "def alpha(x, y):\n    return x\n\n\ndef beta():\n    return 1\n",
+    )
+    wide = _WIDE.replace("    second,\n", "    second,\n    third=None,\n")
+    _write(
+        repo / "src" / "wide.py",
+        wide.replace("        value,\n", "        value,\n        extra=None,\n"),
+    )
+    _write(
+        repo / "src" / "svc.ts",
+        _SERVICE.replace("  req: string,\n", "  req: string,\n  opts?: object,\n"),
+    )
+    _write(
+        repo / "src" / "srv.go",
+        _SERVER.replace("\tctx string,\n", "\tctx string,\n\treq string,\n"),
+    )
+    diff = _git(
+        repo, "diff", "-U0", "HEAD", "--", "src/wide.py", "src/svc.ts", "src/srv.go"
+    )
+    assert not any(
+        line[1:].lstrip().startswith(("def ", "export function ", "func "))
+        for line in diff.splitlines()
+        if line[:1] in ("+", "-") and not line.startswith(("+++", "---"))
+    ), "control: no definition line changed in the three plants, or this proves nothing"
+    lines = _section(_run(repo), 3)
+    for name in ("alpha", "wide", "method", "handle", "Handle"):
+        assert any(
+            line.startswith(f"{name} (signature changed): ") for line in lines
+        ), (
+            name,
+            lines,
+        )
+    assert any(
+        re.fullmatch(r"\s+UNKNOWN\s+lib/use_wide\.py\s+2 hit\(s\)", x) for x in lines
+    ), "a signature changed on a continuation line lists its readers"
+
+
+def test_a_body_call_and_a_whole_new_or_removed_function_change_no_signature(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "calls.py", _CALLS)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a call that spans lines")
+    kept = _CALLS.replace("        1,\n", "        1,\n        2,\n")
+    _write(
+        repo / "src" / "calls.py", kept.split("\n\n\ndef gone(")[0] + "\n\n\n" + _FRESH
+    )
+    lines = _section(_run(repo), 3)
+    assert any(
+        line.startswith("symbols: 2 derived from definition lines") for line in lines
+    ), lines
+    assert any(line.startswith("fresh (added): ") for line in lines), lines
+    assert any(line.startswith("gone (removed): ") for line in lines), lines
+    assert not any(line.startswith("outer ") for line in lines), lines

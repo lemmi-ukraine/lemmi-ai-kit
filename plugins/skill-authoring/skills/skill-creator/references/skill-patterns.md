@@ -408,7 +408,7 @@ Key techniques:
 1. **Duplicate conventions** — Don't repeat AGENTS.md content in skills.
 2. **Both invocation flags set** — Never set `disable-model-invocation: true` AND `user-invocable: false` on the same skill; this makes it unreachable by anyone.
 3. **Unnecessary explicit defaults** — Only set `disable-model-invocation` or `user-invocable` when deviating from defaults. General-purpose skills work fine with defaults.
-4. **Monolithic SKILL.md** — Keep under 500 lines (spec: <5000 tokens); use references/.
+4. **Monolithic SKILL.md** — Keep it at 500 lines or fewer by `wc -l` (spec: <5000 tokens); use references/.
 5. **IDE-specific references** — Use environment-agnostic alternatives.
 6. **No examples** — Always include good/bad calibration examples.
 7. **Vague descriptions** — Must include WHAT + WHEN + keywords (spec) and trigger phrases (project).

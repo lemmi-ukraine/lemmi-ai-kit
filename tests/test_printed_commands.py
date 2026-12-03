@@ -49,12 +49,20 @@ file against the count the extractor found, so a mention outside any code span f
 instead of being unseen. Each rule is fired at a planted positive before its silence on the real
 files is believed.
 
+THE USAGE TEXT. A skill script's module docstring is what `--help` prints for some scripts and
+what a session copies from all of them, so every python run of a script in it is held to the
+script form as well, no line of it opens a command with a `NAME=value`, and a pytest run in it
+carries `-B` before `-m pytest` and `-p no:cacheprovider` after it, which keep `__pycache__` and
+`.pytest_cache` out of the plugin. Its surface is every `.py` file under a skill's `scripts/`
+folder, git's list cross-checked by a walk.
+
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
 from a clone of this repository (some behind an environment prefix), not from an installed
 plugin, so the one-form rule was not extended to them.
 """
 
 import argparse
+import ast
 import contextlib
 import functools
 import importlib.util
@@ -1623,3 +1631,147 @@ def test_the_lint_learnings_check_fails_on_each_use_it_guards() -> None:
     )
     both = ask + _fence(_LEARNINGS) + "\n" + "\n" * 8 + count_with
     assert _learnings_problems(_VERDICT_FILE, both) == []
+
+
+# --- the usage text of the skills' own scripts ------------------------------------------------
+
+_SCRIPT_SOURCE = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/.+\.py$")
+# Scripts whose usage text prints a run of the script itself today. The scan must keep reading a
+# run out of each, or it has gone blind on the file it is named for.
+_USAGE_PRINTS_A_RUN: tuple[str, ...] = (
+    "plugins/core/skills/post-task-review/scripts/review_core.py",
+    "plugins/core/skills/test-case-review/scripts/check_case_review.py",
+    "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
+)
+_LEADS_A_COMMAND = re.compile(r"(?:uv|python3?)(?:\s|$)")
+# A pytest run: `python` or `python3`, its short flags, then `-m pytest`. `-B` among the flags keeps
+# `__pycache__` out of the plugin and `-p no:cacheprovider` keeps `.pytest_cache` out, so a run
+# printed without either writes into an installed plugin when a session copies it.
+_PYTEST_RUN = re.compile(
+    r"(?<![\w./-])python3?(?P<flags>(?:\s+-[A-Za-z]+)*)\s+-m\s+pytest\b(?P<args>.*)"
+)
+_NO_CACHE_PROVIDER = re.compile(r"(?<!\S)-p\s*no:cacheprovider\b")
+
+
+def _script_sources() -> list[str]:
+    return [p for p in _published() if _SCRIPT_SOURCE.match(p)]
+
+
+def _usage_text(source: str) -> tuple[int, str]:
+    """The module docstring's source lines and the file line they open on, or (0, "") when there
+    is none. The source lines, not the string's value: a backslash at a line's end joins two lines
+    of the value, which would shift every file line after it."""
+    body = ast.parse(source).body
+    first = body[0] if body else None
+    if (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        end = first.end_lineno or first.lineno
+        return first.lineno, "\n".join(source.splitlines()[first.lineno - 1 : end])
+    return 0, ""
+
+
+def _usage_problems(source: str) -> list[tuple[int, str]]:
+    """Each line of a script's usage text that runs a script outside THE SCRIPT FORM, opens a
+    command with a `NAME=value`, or runs pytest without `-B` or `-p no:cacheprovider`, as (file
+    line, rule)."""
+    start, text = _usage_text(source)
+    problems: list[tuple[int, str]] = []
+    for offset, line in enumerate(text.splitlines()):
+        words = line.strip()
+        lead = _ENV_PREFIX.match(words)
+        if lead and _LEADS_A_COMMAND.match(words[lead.end() :]):
+            problems.append((start + offset, "assignment-led"))
+        problems += [(start + offset, rule) for rule, _ in _script_problems(words)]
+        for run in _PYTEST_RUN.finditer(words):
+            if "-B" not in run["flags"].split():
+                problems.append((start + offset, "pytest-bytecode"))
+            if not _NO_CACHE_PROVIDER.search(run["args"]):
+                problems.append((start + offset, "pytest-cache"))
+    return problems
+
+
+def test_the_usage_text_scan_reads_every_skill_script() -> None:
+    """The surface in numbers, git's list cross-checked by a walk of the tree."""
+    scripts = _script_sources()
+    walked = {
+        path.relative_to(_REPO_ROOT).as_posix()
+        for path in (_REPO_ROOT / "plugins").glob("*/skills/*/scripts/**/*.py")
+        if "__pycache__" not in path.parts
+    }
+    assert set(scripts) == walked, (
+        f"git lists {len(scripts)} skill scripts and a walk finds {len(walked)}; "
+        f"only one sees {sorted(set(scripts) ^ walked)}"
+    )
+    assert len(scripts) > 20, f"only {len(scripts)} skill scripts in the scan"
+    texts = [_usage_text(_read(relative))[1] for relative in scripts]
+    documented = sum(1 for text in texts if text)
+    assert documented > 20, f"only {documented} skill scripts carry usage text"
+    runs = sum(len(_PYTHON_RUN.findall(text)) for text in texts)
+    assert runs > 20, (
+        f"only {runs} python runs of a script in the usage text, so the script form "
+        "would be checked on close to nothing"
+    )
+    pytest_runs = sum(len(_PYTEST_RUN.findall(text)) for text in texts)
+    raw = sum(text.count("-m pytest") for text in texts)
+    assert pytest_runs == raw and pytest_runs > 0, (
+        f"the pytest rule reads {pytest_runs} runs where a raw count finds {raw} "
+        "`-m pytest` in the usage text"
+    )
+    for name in _USAGE_PRINTS_A_RUN:
+        assert _PYTHON_RUN.search(_usage_text(_read(name))[1]), (
+            f"the scan reads no run of a script out of {name}'s usage text"
+        )
+
+
+_PLANTED_USAGE = (
+    '"""A demo script.\n'
+    "\n"
+    "USAGE\n"
+    "    python demo.py --flag\n"
+    '    python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    "    uv run --no-project python -B ${CLAUDE_SKILL_DIR}/scripts/demo.py --flag\n"
+    "    PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -p no:cacheprovider -q scripts/test_demo.py\n"
+    '    MODE=fast uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    '    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    '    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
+    '    python -c "import demo"\n'
+    "    LIMIT=30 is the default cap.\n"
+    '    uv run python -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
+    '    uv run python -B -m pytest -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
+    '"""\n'
+)
+
+
+def test_each_usage_text_rule_fires_on_its_planted_line() -> None:
+    """Planted: two bare runs, an unquoted path, two assignment-led lines; then five clean; then a
+    pytest run without `-B` and one without `-p no:cacheprovider`."""
+    assert _usage_problems(_PLANTED_USAGE) == [
+        (4, "bare-script"),
+        (4, "unquoted-path"),
+        (5, "bare-script"),
+        (6, "unquoted-path"),
+        (7, "assignment-led"),
+        (8, "assignment-led"),
+        (13, "pytest-bytecode"),
+        (14, "pytest-cache"),
+    ]
+    assert _usage_problems("VALUE = 1\n") == [], (
+        "a script with no docstring reads clean"
+    )
+
+
+def test_every_skill_script_prints_its_usage_in_the_script_form() -> None:
+    problems = [
+        f"{relative}:{line}: {rule}"
+        for relative in _script_sources()
+        for line, rule in _usage_problems(_read(relative))
+    ]
+    lines = len({problem.rsplit(": ", 1)[0] for problem in problems})
+    assert not problems, (
+        f"{lines} usage-text line(s) of the skill scripts break the script form, open "
+        f"with a NAME=value or run pytest without -B or -p no:cacheprovider "
+        f"({len(problems)} problems):\n" + "\n".join(problems)
+    )

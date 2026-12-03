@@ -9,7 +9,8 @@ contract in `SKILL.md` and does not repeat them.
 - **Start every background job that does not depend on the answer first, and ask last.** A question
   holds your turn until it is answered: one question dialog held a session's turn for about an hour
   while its three background jobs, which took about half an hour, had long finished, and the three
-  questions after it took seconds (observed, 2026-11-04).
+  questions after it took seconds (observed, 2026-11-04). With several questions waiting, ask first
+  the one whose answer frees the most blocked work; one question per turn still holds.
 - **While a helper you supervise is running, ask in a plain message, not the question dialog, and
   save your checkpoint first.** The dialog holds your turn, so neither the helper's completion
   notice nor a stop rule you must act on reaches you until it is answered; a plain message ends
@@ -22,7 +23,10 @@ contract in `SKILL.md` and does not repeat them.
 ## How to ask
 
 - **Ask one question per turn, in one call, and make it stand alone.** The operator may see only the
-  dialog, so name the items and say what you found instead of pointing at earlier text.
+  dialog, so name the items and say what you found instead of pointing at earlier text. Before a
+  step that needs more than a yes, name every input it needs in that one question, each path and
+  choice and where a credential will be entered, never the credential itself, so that one reply
+  can start it.
 - **Mark the recommended option, which item 9 already puts first.** Offer two to four options, each
   with its consequence, so the operator chooses between outcomes, not between labels.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the
@@ -41,4 +45,6 @@ contract in `SKILL.md` and does not repeat them.
 ## After the answer
 
 - **An answer that says it did something ("done", "merged", "rotated") is a claim.** Re-read the
-  state by command before you rely on it.
+  state by command before you rely on it. An approval covers only the facts the operator was shown:
+  before an irreversible step, re-read them, and if one has changed, ask a new question that shows
+  the changed facts.

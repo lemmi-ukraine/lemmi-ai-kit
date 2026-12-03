@@ -385,7 +385,7 @@ def _probes(
             "NOT SUFFICIENT ON ITS OWN HERE. This command imports the package from",
             "inside the payload, so a plain re-run recreates every .pyc it just asked",
             "you to delete. Measure without writing any:",
-            "  python -B -m lemmi_ai_kit publish-check",
+            "  uv run python -B -m lemmi_ai_kit publish-check",
             "  (or set PYTHONDONTWRITEBYTECODE=1)",
         )
         if self_written

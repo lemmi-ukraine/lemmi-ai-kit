@@ -26,6 +26,22 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   the call names none, so a wave started from a session on a large model runs every mechanical row
   on that model and drains its bucket.
 
+## Plan the next wave from your own measured context
+
+- **Read your own context at your first call and after every wave, and write each reading into
+  your checkpoint.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
+  where TRANSCRIPT is `<session id>.jsonl` in this project's folder under `~/.claude/projects/` and
+  the session id is the name of the folder that holds your scratchpad. The meter reads a main
+  session's Claude Code transcript only: a sub-agent's own file prints NOT MEASURED, and a host
+  that writes no such transcript records no reading.
+- **Plan the next wave from the last wave's measured cost per returned item, not from an
+  estimate:** the growth between two readings divided by the items the wave returned. In a
+  consumer project a plan of 10K tokens a batch met 41K to 67K, and the session closed after 3 of
+  its 11 batches (observed, 2026-11-30). Log each forecast beside its outcome, as the Forecast log
+  of the [roadmap template](../../initiative-planner/references/roadmap-template.md) does.
+- **Parallel workers cut wall-clock time, not your cost per item.** Two editing agents at once
+  halved the wall-clock time and not the coordinator's context (observed once, 2026-11-30).
+
 ## Probe before you start or resume
 
 - **Probe each model bucket with a one-word agent before you start or resume a wave.** Limits are
@@ -36,6 +52,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 ## When a limit stops the wave
 
+- **Read each failure's own message, not only the first.** A second and longer limit can follow the
+  first within minutes, so a resume timed from the first can stop again: probe as the section above
+  says before you resume (observed in two hand-off notes of a consumer project and in one of the
+  kit's own runs, 2026-11-16 to 2026-11-30).
 - **Write the checkpoint's next wake condition before you wait.** A session stopped during the wait
   leaves its successor the one fact it needs, what it was waiting for
   ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3).

@@ -97,7 +97,7 @@ Use the entry format above. Rules:
 - **Include motivation** — the "Why" field is mandatory; it's what makes the changelog useful for learning
 - **List all files** — every file created, modified, or deleted in this change
 - **Link affected workflows** — if this change affects how other skills or workflows behave, name them
-- **One entry per logical change** — if a single task creates a skill AND updates CLAUDE.md, that's one entry with both files listed. If a consolidation promotes 3 different learnings to 3 different rules, that's 3 entries.
+- **One entry per logical change** — if a single task creates a skill AND updates CLAUDE.md, that's one entry with both files listed. A consolidation run is one change too: if it promotes 3 different learnings to 3 different rules, that's one `CONSOLIDATION` entry with a sub-item per promotion (see Grouping Under Consolidation).
 
 ### Step 3: Verify (structural, not eyeballed)
 
@@ -117,13 +117,29 @@ field is missing (on a `CONSOLIDATION` entry, `Drained` too), and no duplicate e
 **The lint checks the entry's SHAPE. It cannot check whether the entry is TRUE — and that is the
 failure this file is most exposed to.**
 
-### Step 3b: Join the claim to its artifact (required for every `*-MODIFIED` / `*-ADDED` entry)
+### Step 3b: Join the claim to its artifact (required for every entry that names files, `CONSOLIDATION` included)
 
-If the entry names a file, **verify the described change is in that file before you commit**:
+**Verify that each file the entry names changed and holds the described change**, read where the
+change is when the check runs. `<base>` is the commit the change started from (when the entry and
+its change ride one commit, the `HEAD` before it), and for a consolidation the restore-point commit
+of `learning-consolidator` Phase 5, whose id the entry cites.
 
 ```bash
-git show HEAD:<path> | grep -c "<the thing the entry says you added>"
+# Paths: before the commit (the second line lists new files), then after it
+git diff --name-status <base>
+git status --porcelain --untracked-files=all
+git diff --name-status <base> <commit>
+# Content, for each addition the entry claims: the working file, the staged copy, the commit
+grep -c "<the thing the entry says you added>" <path>
+git show :<path> | grep -c "<the thing the entry says you added>"
+git show <commit>:<path> | grep -c "<the thing the entry says you added>"
 ```
+
+A Files token matches any listed path that contains it, since the line also names bare file names
+and skills; a token that matches none names a file the change never touched. The listings take no
+path, so the learnings buffer on a consolidation's Files line never goes on a shell line. Never read
+`HEAD:<path>` before the commit: it is the file before the change, where new text counts 0 and old
+text passes. After the commit, name the commit id, not `HEAD`, which a peer may have moved.
 
 A `0` means the entry is describing a change that does not exist. Fix the code or fix the entry —
 do not commit the pair.

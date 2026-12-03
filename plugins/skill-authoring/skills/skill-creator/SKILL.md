@@ -291,7 +291,7 @@ Follow this structure (adapt based on category):
 **Instruction quality rules:**
 - Be specific and actionable (commands, not vague guidance)
 - Include error handling for common failure modes
-- Use progressive disclosure — keep SKILL.md under 500 lines
+- Use progressive disclosure — keep SKILL.md at 500 lines or fewer by `wc -l`
 - Move detailed reference material to `references/`
 - Reference supporting files explicitly so Claude knows when to load them
 - Include good/bad examples as calibration anchors — **critical** for any skill that defines a
@@ -344,7 +344,7 @@ Run this checklist before presenting the skill to the user:
 - [ ] Clear, actionable steps
 - [ ] Error handling included
 - [ ] Examples provided (good/bad)
-- [ ] SKILL.md under 500 lines
+- [ ] SKILL.md at 500 lines or fewer (`wc -l`)
 - [ ] References clearly linked
 
 **Invocation:**
