@@ -245,7 +245,7 @@ Each learnings category requires different verification approaches during the Ac
 
 ### Architecture Decisions
 **Verify by:** checking that the module, pattern, or structural convention still exists.
-- Glob for the files/directories mentioned in the entry
+- Glob for the files the entry mentions, and list a folder it mentions with `ls` (Glob returns files only)
 - Grep for the class or pattern name in current code
 - If the entry mentions a migration or restructuring, verify it was completed
 

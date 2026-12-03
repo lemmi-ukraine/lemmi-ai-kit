@@ -299,7 +299,7 @@ For each approved promotion, execute the action (a delegated batch is accepted o
 3. Add the new guidance — keep it concise and consistent with existing style.
 4. If the SKILL.md is approaching 500 lines, move detailed content to a reference file.
 5. **Post-update validation** — After updating a skill, run a quick structural check:
-   - SKILL.md still under 500 lines
+   - SKILL.md still at 500 lines or fewer by `wc -l`
    - No content duplicated from AGENTS.md
    - References still linked correctly
 
@@ -407,8 +407,8 @@ here (one owner, multiple callers); Phase 6.5 keeps its Steps 6 and 8:
 
 1. **Step 6** — write only the approved rows: each verdict with its `- **Resolution ({date}):** …`
    line, and the interim `Validation notes:` and DORMANT marks Phase 2 held back.
-2. `REFUTED` verdicts carry its mandatory follow-up action (adjust/revert the change, or
-   record why it stays) — a refuted-with-no-action row is an incomplete plan item.
+2. `REFUTED` verdicts carry its Step 6 follow-up (adjust/revert the change, any escalation with
+   its owner and date, or why it stays) — a refuted-with-no-action row is an incomplete plan item.
 3. **Step 8** — run the data-file lint it names (zero findings required; a NOTE is not a finding).
 4. **Nothing is written here that the plan did not name.** There is no archive and no rotation, and
    the Meta-Synthesis is a plan item, never a post-approval side effect; what to do with a NOTE that
