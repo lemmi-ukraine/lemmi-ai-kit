@@ -168,6 +168,12 @@ to the corresponding tables. It has no write mode. Then run `--certify`.
 | Call graph `scenarios` | Authored subset of the applicable scenario closure; narrower subsets are legal |
 | Symbol index `invariants`, legend `scenarios` | Authored; never overwrite with a guessed derivation |
 
+A call-graph `scenarios` cell is credited by hand: `--section all` prints it back as
+authored, and `--certify` prints the closure beside a narrower credit. The closure
+holds every scenario whose path names both ends of the edge, including one that only
+spans it, and certify accepts any subset, so a credit it passes can still be wrong.
+Credit an edge with a scenario only after reading the caller's code on that path.
+
 Preserve authored invariant associations even when they exceed the invariant's
 single anchor symbol. Keep same-named symbols in different files distinct. A
 generator refusal requires fixing missing inputs, never fabricating read status.
