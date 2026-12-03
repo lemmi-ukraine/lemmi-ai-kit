@@ -10,6 +10,7 @@ import importlib.util
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -6059,3 +6060,22 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert ledger["Task"] == "x"
     assert ex.ledger_session_ids(ledger["Sessions"]) == (_TASK_A1,)
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
+
+
+# The cut keeps the operator's turns in a section, but the agent's side after 120 KB is left out,
+# so the marker says how much and the session records it (schema 7): a deep-dive must know it saw
+# only part of a session (2026-12-03: 8 of 33 sessions cut, one showing 444 of 1,249 tool calls).
+def test_the_cut_says_how_much_it_left_out_and_the_session_records_it(tmp_path):
+    sess, lines = _digest_lines_of(tmp_path, _cap_crossing_rows())
+    markers = [ln for ln in lines if "truncated at 120 KB" in ln]
+    assert len(markers) == 1, markers
+    assert re.search(r"(\d+) lines after it \((\d+) KB\) are left out", markers[0]), markers[0]
+    assert "the operator's turns among them follow at the end" in markers[0]
+    assert sess["transcriptOmittedBytes"] > 0
+
+
+def test_a_session_under_the_cap_records_nothing_left_out(tmp_path):
+    rows = [_human("one typed message", source="typed"), _filler(0)]
+    sess, lines = _digest_lines_of(tmp_path, rows)
+    assert sess["transcriptOmittedBytes"] == 0
+    assert not any("truncated at 120 KB" in ln for ln in lines)

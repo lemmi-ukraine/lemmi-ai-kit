@@ -53,7 +53,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -67,6 +67,9 @@ SCHEMA_VERSION = 6
 # `environment` (cd-denial), no longer `runtime-exit`. It also adds the Skill tool's loads inside
 # sub-agent transcripts (sessions[].subAgents.skillInvocations, stats.subAgentSkillInvocations);
 # skillsUsed, skillInvocationModes and skillsBlocked stay main-thread.
+# v7 renames and removes no key. It adds sessions[].transcriptOmittedBytes, the bytes of transcript
+# lines the 120 KB cap left out of the session digest (0 under the cap), and the cut's marker says
+# how many lines and KB it left out: a deep-dive must know it read part of a session.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -100,6 +103,7 @@ SCHEMA_KEYS = {
         "userRejected",  # v4 (additive): TRUE count of user-rejected results (samples are capped)
         "hookDenials",  # v4 (additive): TRUE count of results a PreToolUse hook blocked, main thread
         "environmentShapes",  # v5: environment shape -> count, main thread
+        "transcriptOmittedBytes",  # v7: bytes the 120 KB cap left out of the digest
     ],
 }
 
@@ -888,6 +892,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
             "thinking": 0,
         },
         "transcriptBytes": 0,
+        "transcriptOmittedBytes": 0,
         "toolsUsed": defaultdict(int),
         "errorsByCategory": defaultdict(int),
         "behavior": {
@@ -935,19 +940,23 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     transcript = []
     transcript_bytes = 0
     truncated = False
+    omitted = [0, 0]  # lines and bytes the cap left out, for the marker and transcriptOmittedBytes
+    marker_at = []  # where the cut's marker sits, rewritten with the counts once they are known
     operator_tail = []  # operator turns the byte cap cut off: kept outside it, in a section
     left_out = []  # uuids of the repeated events iter_jsonl dropped, here and in the helpers
 
     def emit(line):
         """Add a line to the capped transcript; False when the cap kept it out."""
         nonlocal transcript_bytes, truncated
-        if truncated:
-            return False
         line = _lf(line)
         b = len(line.encode("utf-8", "replace")) + 1
-        if transcript_bytes + b > TRANSCRIPT_BYTE_CAP:
+        if not truncated and transcript_bytes + b > TRANSCRIPT_BYTE_CAP:
+            marker_at.append(len(transcript))
             transcript.append("\n[...transcript truncated at 120 KB...]")
             truncated = True
+        if truncated:
+            omitted[0] += 1
+            omitted[1] += b
             return False
         transcript.append(line)
         transcript_bytes += b
@@ -1157,6 +1166,13 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     sess["environmentShapes"] = _shapes_in_order(sess["environmentShapes"])
 
     # write per-session transcript
+    sess["transcriptOmittedBytes"] = omitted[1]
+    if marker_at:
+        note = "; the operator's turns among them follow at the end" if operator_tail else ""
+        transcript[marker_at[0]] = (
+            f"\n[...transcript truncated at 120 KB: {omitted[0]} lines after it "
+            f"({omitted[1] // 1024} KB) are left out{note}...]"
+        )
     if sess["counts"]["userMsgs"] > 0:
         header = f"# Session {sid}\nTitle: {redact(sess['title'] or '(none)')}\nBranch: {sess['gitBranch']}\n{sess['startTime']} -> {sess['endTime']}\n\n"
         body = header + "\n".join(transcript)

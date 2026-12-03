@@ -365,3 +365,35 @@ def test_the_sweep_reads_the_operator_section_after_the_cap(tmp_path, monkeypatc
     ):
         true_line = next(i for i, ln in enumerate(lines, 1) if ln.startswith(marker))
         assert _cited_line(hit) == true_line
+
+
+# Misspelled or double-spaced complaints. On the 2026-12-03 run the markers missed 5 of 8 operator
+# lines saying a question or problem was not understood: "do  not" carried two spaces and the word
+# itself was misspelled. These turns are synthetic, shaped like those misses.
+_MISSED_SHAPES = [
+    "we can build it later | Recommend it now | do  not udnertnd the question",
+    "do  not  udnertand ,  provied more details | Approve (Recommended)",
+    "do nto undertand tthe prolem | Accept as built (Recommended)",
+    "also i asked for a document to review and   udnertand",
+    "please expain it in plain words",
+]
+
+
+@pytest.mark.parametrize("turn", _MISSED_SHAPES)
+def test_a_misspelled_or_double_spaced_complaint_is_flagged(turn, tmp_path):
+    hits = _sweep(tmp_path, [turn])
+    assert len(hits) == 1, hits
+    assert hits[0].endswith(turn), "the hit quotes the turn as written, spacing kept"
+
+
+# The control: ordinary words near the misspelling-tolerant targets stay unflagged.
+_NEAR_MISSES = [
+    "we will undertake the refactor tomorrow",
+    "the standard layout applies here",
+    "expand the table with two rows",
+]
+
+
+@pytest.mark.parametrize("turn", _NEAR_MISSES)
+def test_a_word_near_the_tolerant_markers_is_not_flagged(turn, tmp_path):
+    assert _sweep(tmp_path, [turn]) == []

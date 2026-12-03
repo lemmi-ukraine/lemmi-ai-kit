@@ -34,6 +34,42 @@ MARKERS = re.compile(
     re.I,
 )
 
+# Misspelling-tolerant markers. The operator types fast: on the 2026-12-03 run MARKERS missed 5 of 8
+# lines saying a question or problem was not understood, on doubled spaces ("do  not") and spelling
+# ("udnertand", "undertand"). Whitespace runs are collapsed before MARKERS is tried, and a word
+# within FUZZY_EDITS of a target (a swap of two neighbouring letters is one edit) is a marker too.
+FUZZY_TARGETS = ("understand", "explain")
+FUZZY_EDITS = 2
+WORD = re.compile(r"[a-z]{5,12}")
+
+
+def edits(a: str, b: str) -> int:
+    """Optimal string alignment distance: insertions, deletions, substitutions and swaps."""
+    before: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], before[j - 2] + 1)
+        before, prev = prev, cur
+    return prev[len(b)]
+
+
+def is_candidate(text: str) -> bool:
+    """A marker in the whitespace-collapsed text, or a word close to a fuzzy target."""
+    flat = " ".join(text.split())
+    if MARKERS.search(flat):
+        return True
+    return any(
+        abs(len(word) - len(target)) <= FUZZY_EDITS and edits(word, target) <= FUZZY_EDITS
+        for word in WORD.findall(flat.lower())
+        for target in FUZZY_TARGETS
+    )
+
+
 # USER blocks that are injected machinery, not the human speaking. Mirrors HARNESS_USER_PREFIXES
 # in extract_sessions.py: the two lists must move together, and test_sweep_user_corrections.py
 # imports both by path and fails when they differ as sets.
@@ -93,7 +129,7 @@ def sweep(retro_dir: Path) -> list[str]:
             t = text.replace("\r", " ").strip()
             if not t or t.startswith(SKIP_PREFIX):
                 continue
-            if MARKERS.search(t):
+            if is_candidate(t):
                 results.append(f"[{sid}:{start}] {t[:260]}")
     return results
 
