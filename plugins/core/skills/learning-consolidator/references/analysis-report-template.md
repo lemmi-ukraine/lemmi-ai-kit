@@ -69,6 +69,12 @@ Use this template for the Phase 7 summary report after all changes are executed.
 | `{name}` skill | {description of change} |
 | ... | ... |
 
+### By hand
+
+| File | Paste-ready edit | Why the operator makes it |
+|------|------------------|---------------------------|
+| `CLAUDE.md` | {the exact line to add, change or remove} | {a change to CLAUDE.md or a harness settings file is the operator's} |
+
 ### Recommendations
 
 {Optional section — observations about patterns in the learnings that suggest

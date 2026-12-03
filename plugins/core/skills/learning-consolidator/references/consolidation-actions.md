@@ -121,8 +121,9 @@ resources relative to that skill, not the current core plugin.
 
 A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level
 session makes it after they ask for it in their own words; a delegated apply never does, because a
-harness may refuse a sub-agent's edit of either. Its row ends the apply as a paste-ready edit on the
-operator's by-hand list. Rule text that is true only after that change lands is not committed
+harness may refuse a sub-agent's edit of either. Its row ends the apply as a paste-ready edit under
+the summary's `By hand` heading (the operator's by-hand list). Rule text that is true only after
+that change lands is not committed
 before it does: the critic's C2 finds it false on the branch.
 
 
