@@ -146,8 +146,9 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   your machine.
 - **Reading a run.** The suite exits 1 when any case scores below 1.0, and a usage limit ends a run
   with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
-  failed run's sandbox is kept in your temporary folder, and the log prints the command that
-  removes it.
+  run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
+  usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
+  folder, and the log prints the command that removes it.
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
 - **Before any score.** Add a case the skill must fail, and check that it fails first.
