@@ -32,6 +32,32 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-03
+
+### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
+- **What:**
+  - session-retrospective's extractor writes a new per-session key, `knowledgeUse`, at schema version 7. Its
+    `homeReads` counts, on the main thread and in sub-agents apart, the `Read` calls of a README inside the project
+    (not the root's own), of a skill file (a `SKILL.md` or a file under a skill's `references/`, in the project or in
+    the plugin cache) and of a file under `.claude/rules/`.
+  - Files of those shapes read outside the project are counted apart, and so are shell reads of them (`cat`,
+    `sed -n`, `Get-Content` and the like). A shell read is placed after the `cd` or `Set-Location` that comes before it
+    in the same command, and quoted text, heredoc bodies and here-string bodies are never read as commands.
+  - Paths are placed from their text, so one transcript counts the same on Linux, macOS and Windows; the only input
+    taken from the machine is its home directory.
+  - A count that cannot be taken reads `not counted` with its reason, never 0. Both digests show a "Knowledge use"
+    section, the report template has one more Pipeline Health row, and task-learnings' Step 0 has one more line.
+  - No v6 key is renamed or removed, and no exit code or error category moves.
+- **Why:**
+  - Nothing said whether a session reads the knowledge the kit records. Over the two sessions of one task, the main
+    threads read no README inside the project in 951 tool calls, and the 36 READMEs the sub-agents read were all
+    outside it.
+  - A planned per-prompt README reminder is kept only if these counts show more reads after it.
+  - Counts of commands that a project's rules forbid were built too, but read quoted text as commands. They wait for a
+    quote-aware command parser and are not in this release.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/core/skills/session-retrospective/references/report-template.md`, `plugins/core/skills/task-learnings/SKILL.md`, Core's `plugin.json` files.
+- **Affected workflows:** session-retrospective's extraction, digests and report; the digest task-learnings reads at Step 0.
+
 ## 2026-12-02
 
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous

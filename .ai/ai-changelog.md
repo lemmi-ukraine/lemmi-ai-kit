@@ -10,6 +10,30 @@
 
 ---
 
+## 2026-12-03
+
+### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
+- **What:**
+  - `extract_sessions.py` adds `sessions[].knowledgeUse.homeReads` at schema version 7: `Read` calls of a README inside
+    the project (not the root's), of a skill file (in the project or the plugin cache) or of a `.claude/rules/` file, on
+    the main thread and in sub-agents apart; files of those shapes read outside the project in `outsideRoot`; shell
+    reads in `shellReads`, placed after the command's own moves, with quoted text and heredoc and here-string bodies
+    never read as commands.
+  - Both digests gain a "Knowledge use" section. `references/extractor-output-schema.md` documents the key and where
+    each count stops, `references/report-template.md` gains a Pipeline Health row, and task-learnings' Step 0 gains one
+    line. session-retrospective's `SKILL.md` is unchanged (`knowledge-use-counts#D-06`).
+- **Why:** work item W5 of `learnings-storage-and-sharing`, follow-up F-4 of the agent-memory analysis.
+  - Without a count nobody can tell whether a promoted README or skill is read, and the README reminder
+    (`learnings-storage-and-sharing#T15`) is kept only if this count rises.
+  - A cold read of the first build, five lenses with refuting verifiers, found its rule-action counts mostly wrong:
+    quoted text was read as commands. The operator split the work (`knowledge-use-counts#CH-01`). This change carries
+    the home reads; the rule actions wait for a quote-aware parser (W5b).
+  - Built test-first: the 140 new tests fail on the old extractor (140 failed, 486 passed) and pass on the new (626
+    passed). 39 planted defects were caught, the command scanner was fuzzed and checked against Bash and PowerShell
+    themselves, and every gate passed on a fresh clone of `1b06286` with the patch.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/core/skills/session-retrospective/references/report-template.md`, `plugins/core/skills/task-learnings/SKILL.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, Core's `plugin.json` files.
+- **Affected workflows:** session-retrospective's extraction and digests; task-learnings' Step 0.
+
 ## 2026-12-02
 
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous
