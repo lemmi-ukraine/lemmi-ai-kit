@@ -166,10 +166,19 @@ A rule against a practice makes the practice's own instructions the old claim: g
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
 
+Turn each rule the batch promotes on the batch's own output, because promoting a rule primes its
+author to see the pattern in the corpus under review and not in the text just written. A rule that
+names a countable list ("three traps", "five members") is re-counted in every file the batch
+touched, the count word against the members now listed; a rule that names a verifying command is
+run on the files the batch created or cited; and a rule about citing a path is checked with the
+durable-path checks the kit already has: the consolidator's section on the handoff lint's
+dead-anchor check, and the untracked-dependency check of `post-task-review` (its step 7).
+
 The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and
 README that cites a promoted rule, because a contradiction sits where the diff does not look. The
 fresh reader of C6 carries the same sweep and checks that each pointer in the batch names a section
-number or a stable heading name, never only a line number or a commit id. Its return ends with what
+number or a stable heading name, never only a line number, a commit id, or a row or decision number
+of the plan (the plan stays local, so no later reader can resolve one). Its return ends with what
 it did not check (`post-task-review`, fix-rounds reference, section 2a).
 
 > **Caught:** a skill whose prose was updated to "renders fine via WebFetch" while a table seven
