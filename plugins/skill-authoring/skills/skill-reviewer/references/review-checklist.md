@@ -96,7 +96,7 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] Accounts for nested directory discovery in monorepos
 - [ ] Doesn't duplicate CLAUDE.md or AGENTS.md content
 - [ ] If pipeline skill: connections to other skills are documented
-- [ ] Agent-spawn templates restate host-env + read-only/git rules (sub-agents don't inherit AGENTS.md)
+- [ ] Agent-spawn templates restate host-env + read-only/git rules (sub-agents cannot be relied on to inherit AGENTS.md)
 - [ ] Cross-references CONTAIN the cited rule (open the target; a resolving header is not verification)
 
 ## Common Issues (from past reviews)
