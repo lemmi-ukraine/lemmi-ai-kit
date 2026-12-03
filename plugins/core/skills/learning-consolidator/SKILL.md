@@ -188,8 +188,8 @@ Determine if the entry's knowledge is already captured elsewhere:
 
 **Decision:** `NOT_COVERED` | `PARTIALLY_COVERED` | `FULLY_COVERED`
 
-If `FULLY_COVERED`: mark for archival — "Already in {file}".
-If `PARTIALLY_COVERED`: mark for promotion to fill the gap.
+If `FULLY_COVERED` (the home holds the entry's number, command or named case, not only its principle):
+mark for archival — "Already in {file}". If `PARTIALLY_COVERED`: mark for promotion to fill the gap.
 
 #### Step 3: Promotion Classification
 
@@ -269,6 +269,7 @@ Before making any changes, present a consolidation plan to the user, built on th
 |------------|--------|--------------------------|------------------|
 ```
 
+Before the plan goes to the operator, one fresh reader re-checks up to four of its archive verdicts and a planted wrong one ([§ Verdict Check Before the Gate](references/consolidation-actions.md#verdict-check-before-the-gate-phase-3)).
 **STOP and wait for user approval before proceeding.** If `--dry-run` was specified, stop here.
 Present the report and exit.
 

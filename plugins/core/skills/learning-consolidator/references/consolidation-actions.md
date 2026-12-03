@@ -731,6 +731,27 @@ run lists each one it skipped, so the table's entry count can be reconciled with
 The command names the project root and never the buffer. Like `lint learnings`, the run only reads:
 it makes no commit and no copy, so it does none of the steps of [§ Operator Steps](#operator-steps).
 
+## Verdict Check Before the Gate (Phase 3)
+
+An archive verdict is the one no later step re-reads: the landing audit and the critic's C1 list an
+archived row as expected-clean ([§ Drain Landing Audit](#drain-landing-audit)), and the critic's
+fidelity read compares promoted paragraphs only. So before the plan goes to the operator, one fresh
+agent that did not write the table re-checks up to four Archives rows whose reason is a judgement
+(fully covered, stale or superseded; an expired `Scope:` boundary is confirmed mechanically and
+stays out), plus one planted wrong verdict it must reverse: a row whose home holds the principle but
+not the entry's specific. When more rows qualify, the plan says how the four were picked, and the
+rest are listed as unchecked, never as passed.
+
+Its brief holds each row's whole entry, copied unedited from a Read of the buffer, and the evidence
+its reason names (the home's passage, the newer entry that supersedes it, or the commit or search
+that shows what it describes is gone), never the author's notes. The reader contract is the
+critic's C6 (`post-task-review`, fix-rounds reference, section 2): the planted row's key stays out
+of every file the reader can open, and its confirmations count only if it reversed the planted row.
+It applies Step 2's coverage test: a home covers an entry only when it holds the entry's number,
+command or named case, so a home that states the principle alone makes the row `PARTIALLY_COVERED`,
+and the entry is promoted to fill the gap. Its reversals are folded into the table and the decisions
+file and listed for the operator in the plan; a read that could not run is `not run: <reason>`.
+
 ## Operator Steps
 
 Four steps need bytes of the buffer that no Grep, Read or Edit call delivers: the previous drain's
