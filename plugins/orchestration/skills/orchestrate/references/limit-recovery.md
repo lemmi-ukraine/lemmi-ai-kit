@@ -52,6 +52,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 ## When a limit stops the wave
 
+- **Read each failure's own message, not only the first.** A second and longer limit can follow the
+  first within minutes, so a resume timed from the first can stop again: probe as the section above
+  says before you resume (observed in two hand-off notes of a consumer project and in one of the
+  kit's own runs, 2026-11-16 to 2026-11-30).
 - **Write the checkpoint's next wake condition before you wait.** A session stopped during the wait
   leaves its successor the one fact it needs, what it was waiting for
   ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3).
