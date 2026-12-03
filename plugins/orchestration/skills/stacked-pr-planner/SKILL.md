@@ -130,9 +130,9 @@ PRs); the local argument stands on its own without it.
 and binding vetoes exist; this repo has no CODEOWNERS and no announcement channel, so nobody would
 see a merged journal PR in time to veto it. Call it what it is: **review skipped, risk accepted,
 because a board row cannot be meaningfully rejected.** Merging is an outward action — the operator
-does it, not a session (`parallel-session-safety` §10). Lane J is also not free: with no `paths:`
-filter on the CI workflow, a docs-only PR still runs the full CI job, which is
-a second reason to batch.
+does it, not a session (`parallel-session-safety` §10). Lane J is also not free where the project's
+CI workflow has no `paths:` filter: a docs-only PR then runs the full CI job, which is a second
+reason to batch.
 
 **The load-bearing rule that follows:**
 
@@ -179,13 +179,12 @@ The highest-risk deliverable gets **its own layer and its own named reviewer**, 
 lower can block it — which in practice means the **bottom**. A migration is always alone. Lane J
 siblings hang off trunk.
 
-> **In this repo, CI runs only on PRs whose BASE is `main` or `dev`.** `.github/workflows/
-> test-and-deploy.yml` triggers on `pull_request`/`push` with `branches: [main, dev]`, and that
-> filter matches the PR's **base**, not its head — verified 2026-08-04. So the bottom layer **and
-> every sibling** get the full run; **every non-bottom stacked layer gets none.** Put the
-> tested-critical work at the bottom or in a sibling, or name the covering run in the PR body
-> (`gh pr checks <n>`). This is a planning input, not a detail — and it is also why a Lane J docs PR
-> is not free: with no `paths:` filter, it runs the full CI job.
+> **Which layers get a CI run is a planning input, read from the project's workflow, never assumed**
+> (`.ai/git-stacked-pr-workflow.md` § *Pushing a stack can start one CI build per branch*): its
+> `on:` events, any `branches` or `paths` filter and which side of a pull request it matches, and any
+> script that picks the jobs. A hypothetical: a workflow that filters `pull_request` by base branch
+> gives a non-bottom layer no run, so tested-critical work goes at the bottom or in a sibling. When
+> the prediction decides where a layer goes, write it and its source in a line under the layer table.
 
 Standalone-*reviewable* is the bar, not standalone-*shippable*. Google's guidance explicitly counts
 "a CL they've already reviewed" as available context, so a layer may depend on a reviewed layer below
