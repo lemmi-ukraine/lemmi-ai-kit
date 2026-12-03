@@ -220,4 +220,7 @@ the brief: apply each one to the brief you are about to send.
   brief tells the worker to obey. Resolve each conflict or name the exception in the brief: a
   worker that meets one stops, asks or returns UNKNOWN, a round trip each. In a consumer project
   (11 sessions, 2026-10-28 to 2026-11-24), 40 of one worker's 79 shell calls broke a read-only
-  allowlist that left out commands the brief's own evidence rule needed.
+  allowlist that left out commands the brief's own evidence rule needed. Walk the write set itself
+  against your own as well: a brief never grants a path its author may not change, so a session
+  limited to some paths puts those paths into the write set, never the folder that holds them
+  (what the worker reads and searches is still a starting set).
