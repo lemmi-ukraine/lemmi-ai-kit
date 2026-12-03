@@ -246,7 +246,10 @@ row enumerating N items became N−1 claims and **two self-review passes missed 
 asks
 which claims were inherited rather than measured, and never which items never became claims at all.
 Take each enumerating source, count its items, count the claims derived from it, and reconcile the
-two numbers explicitly.
+two numbers explicitly. When a numbered list governs the plan (an operator decision file, a
+charter's definition-of-done ids), reconcile by id: list each approved id with the line that
+carries it or the recorded waiver that drops it. An id with neither is Major, and a reduced scope
+that replaces the plan's list names each id it drops, with its waiver.
 
 **Does a supporting FIGURE survive re-derivation, even where the conclusion is right?** A number
 attached to a correct decision is the least-challenged claim in the chain — the decision's
