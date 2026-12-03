@@ -28,7 +28,8 @@ USAGE (from anywhere inside the repository)
     --symbol NAME    add a name to the dependents search (a flag, a key, a message: anything the
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
                      file, and the way to list the readers of a name the diff adds
-    --roots PATH     limit the dependents search to these paths (default: the whole repository)
+    --roots PATH     limit the dependents search to these paths (default: the whole repository);
+                     it narrows where names are searched, not which are derived (a plan limits those)
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
     --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
                      printed as NOT CHECKED
