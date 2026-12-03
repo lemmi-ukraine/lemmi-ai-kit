@@ -220,6 +220,19 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 …plus the project's canonical lint gate for any code touched — use the exact invocation
 AGENTS.md § Commands prescribes, and read its verdict unfiltered.
 
+A gate that exits non-zero is attributed before it is read. Run the same command, unfiltered, on
+C1's base ref (`HEAD` for uncommitted promotions, `<promo-commit>~1` for committed ones), its files
+taken with `git show <base>:<path>` into a scratch project folder, never by a stash or a checkout of
+the shared tree (for `lint learnings` the base is the pre-drain snapshot C1 already takes). Report
+`pre-existing: N, new: M`, where M counts the findings whose text, line number removed, occurs more
+often after the batch than before, and confirm it with a second instrument, because a finding the
+batch fixed and one it added with the same text cancel out: no finding may sit on a line the batch
+added (`git diff -U0` lists them). `new: 0` says the batch added nothing, never that the gate is
+green, and the exit code stays what it is; a before-run that cannot be made is `could not measure`,
+never `new: 0`. For `lint changelog`, `lint hypotheses` and `lint learnings`, `--since YYYY-MM-DD`
+cuts the per-entry format checks of older entries and never the structural ones: that cut-off is the
+project's own, set in its gate in AGENTS.md § Commands, never the critic's.
+
 If you changed a script, run its tests. If you added a check to a script, add a regression test
 reproducing the real defect it was built for — and a false-positive probe, because a noisy check
 trains readers to ignore it.
@@ -257,7 +270,7 @@ found it* — not a different one. A fix asserted without re-running its own che
 | # | Finding | Where | Resolution |
 
 ### Gates
-| Gate | Result |
+| Gate | Result (exit code · pre-existing N, new M) |
 ```
 
 Report corrections **plainly and specifically** — a review that reports "looks good" after editing
