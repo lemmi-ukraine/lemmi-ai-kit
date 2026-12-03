@@ -172,11 +172,12 @@ Status rows and `--stat` counts show which paths are dirty, not what they hold. 
 workers, a suite run or a review, record HEAD, `git diff --cached --raw` and a SHA-256 of each path
 `git ls-files -m -o --exclude-standard` lists; re-run it at each boundary and at the return; report
 new, gone and changed paths, inside or outside the declared set. The brief's scratch folder counts
-as part of the declared set; when a declared path or that folder lies in a git-ignored folder (such
-as `.ai/tmp/`), also list that folder's files directly, because that listing leaves ignored paths
-out (and listing every ignored path would hash virtual environments and caches at each boundary).
-Prove "unchanged" by equal hashes, never by equal counts. A hash flags a neighbour's edit too, so
-classify each changed path by owner (`SKILL.md` §2) before calling it a violation.
+as part of the declared set, and when it or a declared path lies in a git-ignored folder (such as
+`.ai/tmp/`), list the files of that ignored folder directly as well: the `git ls-files` listing
+leaves ignored paths out, and listing every ignored path would hash virtual environments and caches
+at each boundary. Prove "unchanged" by equal hashes, never by equal counts. A hash flags a
+neighbour's edit too, so classify each changed path by owner (`SKILL.md` §2) before calling it a
+violation.
 
 A hash says only that a file changed. When you pin a file another lane keeps writing, also copy
 its bytes into your own scratch at pin time. A line-sequence diff against the writer's own pre-edit
@@ -275,11 +276,11 @@ token, a credential) into your own transcript, where it stays on disk.
 Being live is no evidence that a peer made a dirty path. Attribute a path to a session only from
 that session's own dated start record, never from yours: a path already dirty in that record was
 not made dirty by it, and a path dirty now but absent from it is only a candidate, because the
-operator or any later session may have made it. Compare the two as sorted path lists: a
-`git status --porcelain` line starts with a two-letter status that staging changes, so cut it
-first. This names who made a path; it is not §2's diff against the previous snapshot, which finds a
-violation at a wave boundary. Where no record settles who made a path, write "owner unknown" and
-leave the decision on those paths to the operator.
+operator or any later session may have made it. Compare that record with the dirty set now as
+sorted path lists: a `git status --porcelain` line starts with a two-letter status that staging
+changes, so cut it first. This names who made a path; it is not §2's diff against the previous
+snapshot, which finds a violation at a wave boundary. Where no record settles who made a path,
+write "owner unknown" and leave the decision on those paths to the operator.
 
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy
 
