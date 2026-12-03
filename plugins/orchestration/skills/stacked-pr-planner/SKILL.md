@@ -180,7 +180,9 @@ lower can block it — which in practice means the **bottom**. A migration is al
 siblings hang off trunk.
 
 > **Which layers get a CI run is a planning input, read from the project's workflow, never assumed**
-> (`.ai/git-stacked-pr-workflow.md` § *Pushing a stack can start one CI build per branch*): its
+> (`.ai/git-stacked-pr-workflow.md` § *Pushing a stack can start one CI build per branch*; where an
+> older copy lacks that section, read Core's packaged copy,
+> `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`): its
 > `on:` events, any `branches` or `paths` filter and which side of a pull request it matches, and any
 > script that picks the jobs. A hypothetical: a workflow that filters `pull_request` by base branch
 > gives a non-bottom layer no run, so tested-critical work goes at the bottom or in a sibling. When

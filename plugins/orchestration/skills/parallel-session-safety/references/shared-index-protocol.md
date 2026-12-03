@@ -357,8 +357,10 @@ from the working tree's files, undoes the base's own edits in every declared fil
 between HEAD and the base, in a well-formed commit that nothing flags unless a gate reads those
 files (observed 2026-11-23: two of five declared paths differed). Start each declared file the base
 holds from the base's blob, byte for byte (`.ai/git-stacked-pr-workflow.md` § *Edit a committed
-file by its blob bytes, not in an export*), apply only the layer's edit, and after the commit check
-that `git diff --stat <base> <layer> -- <paths>` shows only the layer's hunks.
+file by its blob bytes, not in an export*; where an older copy lacks that section, read Core's
+packaged copy, `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`),
+apply only the layer's edit, and after the commit check that
+`git diff --stat <base> <layer> -- <paths>` shows only the layer's hunks.
 
 ### 12o. An edit that vanished, and a "nothing contains X" sweep with no silent gap
 
