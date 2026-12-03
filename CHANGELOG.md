@@ -32,6 +32,104 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-03
+
+### SKILL-MODIFIED: A consumer project's open change requests land in the kit
+
+- **What:** Every open item of the project's two notes has an outcome; these are the changes an
+  adopter sees.
+  - Review and close (Core): `review_core.py` labels a function signature changed when a changed
+    line sits inside its parameter list, a continuation line included, and says how to review a
+    commit the working tree does not hold; post-task-review's references say that a saved gate
+    result describes the tree at its capture, add ways an edit count read from a diff goes wrong
+    and checker shapes that read clean while blind, take a probe's exact count from a hand run on
+    the plant, and search a fresh reader's paths for the plant's key before it starts. Step 8, and
+    task-learnings Step 6, edit no rule file when the brief or routine that runs them names another
+    writer.
+  - Delegation (Orchestration): orchestrate plans the next wave from the coordinator's own measured
+    context, gives the operator a paste line in a fenced block, keeps `CLAUDE.md` and harness
+    settings files out of every worker's write set, and counts the agents that returned before
+    reading merged findings; a resume message is written from the worker's files, never from
+    memory. agent-delegate gives each worker one scratch folder, searches for a secret-shaped value
+    with a count or a file list, names five tool outputs that look clean and are wrong, and says
+    what a restart, a resume and a stop do to a scripted run.
+  - Shared checkout (Orchestration): parallel-session-safety attributes a dirty path to a peer only
+    from that peer's own start record, else "owner unknown"; compares the recorded `HEAD` before an
+    amend, a rebase or a reset; lists a commit's own paths after it is made; finds an edit that a
+    peer's unscoped add or stash took; and checks a snapshot's manifest from inside its folder. A
+    hand-off's ledger lines go above its first `##` heading, as the lint and the extractor read
+    them.
+  - Learnings drains (Core): learning-consolidator sizes a large drain from measured pilots,
+    accepts a delegated promotion batch only after fresh readers have read it, checks before the
+    commit that every home of a removed entry goes into it (`drain_audit.py` names untracked and
+    ignored homes and prints titles whole), counts a home as covering an entry only when it holds
+    the entry's number, command or named case, and has one fresh reader re-check up to four archive
+    verdicts before the gate. consolidation-critic attributes a red gate to the base or the batch by
+    finding text and reads a long-line file's change as its changed words.
+  - Ledgers (Core): ai-changelog joins every entry that names files to its change, `CONSOLIDATION`
+    included, and never reads `HEAD:<path>` before the commit; ai-improvement-tracker asks what a
+    Signal would show if the change did nothing and how its clauses combine; hypothesis-validator
+    counts a git-event window by ancestry, scores a Signal by its combination rule, reports a refuted
+    hypothesis's escalation overdue when it has no owner or date, and takes the latest verdict date
+    in its ledger-state line.
+  - Log analysis (Core): analyze-logs confirms that a log file's emitter is the service under
+    investigation before reading an absence, counts a window's entries per day before calling it
+    complete, finds the first revision that emits a field before trending it, scopes a gap to one
+    event with a baseline taken without the anomaly, and reconciles each finding with the existing
+    task documents before filing it.
+  - Plans, specs and flows (Core): plan-critic reconciles a plan against a governing numbered list
+    by id, runs its own pass first, names each mandated gate's record, and tries one new
+    report-only question on Non-Coverage reasons; spec-driven-dev asks an aggregate NFR threshold to
+    say in total or per item, and test-planner a frozen bar to name its instrument and unit, with
+    their templates following; flow-mapping says what certify's call-graph closure and a multi-id
+    register pass do not prove.
+  - Planners (Orchestration): stacked-pr-planner reads which layers get a CI run from the project's
+    workflow, defines a layer trigger's base, and re-checks a forked-from chain each round with a
+    `git merge-tree` conflict preview; initiative-planner's charter measures each operator rule
+    against a recorded baseline and three fixtures and reads each falsifier's bar against its 95%
+    interval.
+  - Skill audit and authoring: `audit-skills` counts SKILL.md lines as `wc -l` does, so a 500-line
+    file passes and one of 501 fails (the maintainer's ruling), lists in a NOTE the path-shaped
+    lines it allowed near a marker word, and its `--skills-dir` help says to copy the whole folder
+    that holds `skills/` before auditing a copy; skill-creator and skill-reviewer state the limit
+    the same way, and skill-reviewer checks how a skill hands a write to the skill that owns it and
+    runs each documented script call.
+  - Reviews and lookups: branch-diff-review dates an edit that keeps its text with `git log -L`;
+    pr-review-concise checks each anchor's quoted code and every stored body when posting;
+    pr-comment-resolver fixes two valid comments on one piece of state together; scout-review sizes
+    a magnitude lead on real data; ai-docs-lookup asks for numbered short lines so a long quote is
+    not cut.
+  - Printed commands: every skill script's usage text prints the
+    `uv run --no-project python -B "<script path>"` form, held by a test.
+  - `AGENTS.md`, the seeded template and this repository's copy: Glob lists files only, and with a
+    narrowed path a pattern with a folder part starts with `**/`; an answer that calls a plan ready
+    names each mandated gate's record or says "not run".
+  - Not taken: the script parts of five requests wait for a second project's report, by the
+    maintainer's ruling, while their text fixes landed; 6 items were deferred, 1 declined and 1 found
+    already done.
+- **Why:** The project's two change-request notes, written from its 2026-11-27 retrospective and
+  the learnings drain after it, carried 112 open items: 16 measured with a control, 44 measured
+  without one, 44 seen once, 2 proposals, and 6 open parts of its first kit report. Their costs
+  include a planning session that called 123 modified files a live peer's work, a drain of 367
+  lessons that spent seven more sessions on its closing phases, and twelve helpers inside a
+  sub-agent that ran one after another. The maintainer ruled on the 500-line limit, the
+  drain-verdict check and the script parts only this project asked for, and had the host-trap
+  request decided with the rest; with a challenge pass settling every other item, 90 were adapted,
+  14 accepted as proposed, 6 deferred, 1 declined and 1 found already done.
+- **Files:** 28 skill folders in the Core, Orchestration and Skill Authoring packs: the skills named
+  above and the scripts of session-retrospective, requirements-review, test-case-review and
+  release-readiness; `plugins/core/src/lemmi_ai_kit/checks.py`, `cli.py` and `publish.py`;
+  `AGENTS.md` and its seeded template; the hand-off, requirements, test-cases and test-plan
+  templates, seeded and this repository's; `docs/upstream-sync.toml`; tests. Core, Orchestration
+  and Skill Authoring are restamped together.
+- **Affected workflows:** post-task-review and task-learnings at every close, delegated work and
+  orchestration, work in a shared checkout, learnings drains, the hypothesis ledgers, log analysis,
+  plans and specs, stacked and initiative planning, skill authoring and the skill audit, and pull
+  request and branch reviews. To take it, update the plugins. `AGENTS.md` and the templates in your
+  project are copies that `kit-setup` does not overwrite (`kit-setup refresh` rewrites only
+  `AGENTS.md`'s marked blocks, and a re-run of the scaffold skips a template that differs from the
+  kit's copy), so copy the Glob sentences, the plan-critic bullet and the template lines in by hand.
+
 ## 2026-12-02
 
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous

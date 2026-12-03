@@ -451,6 +451,16 @@ to its home above and removed here.
 - **Verify-at**: tests/test_scaffold_foreign_seeds.py on feature/multi-service-specs
 - **Scope**: durable
 
+### [2026-12-03] The harness refuses a sub-agent's Write of a report file, so a brief whose checkpoint is a REPORT.md loses it
+- **Context**: consumer-change-requests: step 4 build, nine builder sub-agents in one Workflow run, each told to keep `REPORT.md` as its checkpoint and its report.
+- **Finding**: 8 of the 9 builders report the Write of their `REPORT.md` refused ("Subagents should return findings as text, not write report files"); the ninth builder's file exists, by a route its return does not name. Files named `checkpoint.md` or `CHECKPOINT.md`, and `.diff` and `.patch` files, were written. The builders' per-item commits and structured returns carried everything the reports were meant to hold.
+- **Impact**: In a brief, ask for the report in the structured return, keep the checkpoint in per-item commits or a notes file not named as a report, and save each return from the run's journal yourself.
+- **Category**: external-api
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
 ## Performance Insights
 
 ### [2026-12-01] A real run's turns grow with its context, so it can outspend every review
@@ -461,6 +471,16 @@ to its home above and removed here.
 - **Home**: skill:skill-creation-workflow
 - **Enforce-via**: prose
 - **Verify-at**: plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] Fourteen agents at once spent a fresh usage window in minutes; three agents reading compact cards finished a larger pass
+- **Context**: consumer-change-requests: review, check and challenge passes over 112 items with Opus sub-agents, 14 or 15 at a time.
+- **Finding**: Three such runs stopped on the 5-hour limit after 147,961 ms (1,405,514 tokens), 439,349 ms (1,994,025) and 211,831 ms (1,371,289), most agents before saving a result; each agent first loads the injected project rules, its brief and full result files. The same challenge pass over 99 items then finished with 3 agents, each reading one compact card file of about 70,000 characters: 671,448 tokens in 1,103,712 ms, no stop. Once, a Sonnet run and an Opus run stopped together with the same printed reset time.
+- **Impact**: For a judgment pass over many items, give a few agents compact cards and let them open full files only where a card leaves the verdict open; size a wave by each agent's startup cost, and do not assume a second model's bucket is free when one stops.
+- **Category**: performance
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
 - **Scope**: durable
 
 ## Pattern Discoveries
@@ -558,6 +578,16 @@ to its home above and removed here.
 - **Home**: skill:spec-driven-dev
 - **Enforce-via**: script
 - **Verify-at**: plugins/core/skills/spec-driven-dev/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] Integrating a multi-builder batch: stamp last, check trailers, and exclude every other builder's folder from a sweep
+- **Context**: consumer-change-requests: 100 builder patches from nine clones applied with `git am --3way` in one integration clone, then cross-folder edits, ledgers, cold-read fixes and the version stamp.
+- **Finding**: Three traps in one batch. A stamp made before the cold-read fixes had to be set aside and redone, because `publish-check` blocks a pack changed after the commit that set its version. One builder put a `Co-Authored-By` trailer on its 10 commits against the house style (0 in main's last 40), and `git am` keeps it. A sweep whose exclusions named only some builders' folders let one builder edit scripts in two other builders' folders; nothing collided, by luck.
+- **Impact**: Integrate in this order: builder patches, cross-folder parts, ledgers, fixes, the upstream-sync record, then one stamp. Say "no trailer" in builder briefs and scan the messages before landing; write a sweep's exclusions as every folder another builder owns.
+- **Category**: pattern
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/dispatch-gates.md
 - **Scope**: durable
 
 ## Convention Clarifications

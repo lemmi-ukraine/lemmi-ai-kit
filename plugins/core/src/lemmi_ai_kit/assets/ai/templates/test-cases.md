@@ -91,7 +91,7 @@
 
 | ID | Requirement | Target | Method | Where it is observed |
 |----|-------------|--------|--------|---------------------|
-| `NFR-01` | {requirement} | {numeric target} | {automated \| observability \| manual \| accepted-unverified} | {test id, metric name, or checklist item} |
+| `NFR-01` | {requirement} | {numeric target} | {automated \| observability \| manual \| accepted-unverified} | {test id, metric name, or checklist item, naming the unit it judges and, for a ratio, its numerator and denominator} |
 
 ## Non-Coverage
 

@@ -6,8 +6,8 @@ repository and the files it is given, and it applies, stages and commits nothing
 check passes it PRINTS the commands that land the patch, for the session to run itself, under
 the lock.
 
-    python landing_gate.py check --repo PATH --parent ID --patch FILE --tree ID
-                                 [--allow "STATUS LINE"]... [--paths FILE]
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/landing_gate.py" check --repo PATH --parent ID
+        --patch FILE --tree ID [--allow "STATUS LINE"]... [--paths FILE]
 
 --parent and --tree are full object ids (40 or 64 hex characters); a ref name moves, so it is
 refused. An --allow value is one line exactly as `git status --porcelain --untracked-files=all`

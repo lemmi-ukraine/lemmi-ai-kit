@@ -15,6 +15,24 @@
 
 ---
 
+## 2026-12-03
+
+### [SKILL-MODIFIED] Half of what plan-critic's new Non-coverage question raises is a real gap
+- **Category:** Quality
+- **Hypothesis:** By asking, report-only, whether each Non-Coverage row's reason holds on every path that carries the value or error onward, we expect at least half of the findings this question raises in the next five real plan-critic reviews where it can fire to be judged real gaps, because a deferral's reason is written for the case its row names, and the paths that carry the value further are not read when the row is written.
+- **Signal:** The "Report-only" lists of the next five real plan-critic reviews of a verification document with a Non-Coverage table, run on Core 0.2.0+codex.20261203134149 or later, counting only the findings anchored to this question, each judged a real gap or noise by the spec's owner or by a session that traces the named path in the code. Each review's counts are added here as a dated validation note, apart from the 2026-11-30 trial's counts, because a spec's `reviews/` is deleted with the spec. Confirm when at least half are real gaps; refute when fewer than a third are; anything between, or a window in which the question raises nothing, is inconclusive. Window: the five reviews or 2027-02-28, whichever comes first, the trial's exit in plan-critic's `finding-format.md`. No baseline: the question has not fired on a real review; the report-only criteria of 2026-11-30 gave 4 of 8 on their first run, judged by the reviewing model.
+- **Risk:** A model judging its own findings tends to call them real; the counts reach this ledger only when a session elects to write them; a review that lists its findings in one line after the document may not name the question, so its findings cannot be told apart; a narrowing of the question inside the window splits the count at that release.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Settle and build a consumer project's open change requests
+
+### [SKILL-MODIFIED] No closing session of a large drain sized from pilots stops with planned steps left
+- **Category:** Speed
+- **Hypothesis:** By sizing a drain that changes more than about five skills or removes more than about forty entries from one measured pilot per kind of work, with the arithmetic beside the planned session count and sessions of their own for the closing phases, we expect no closing session of the next such drain to reach its context line with planned steps left, where all seven closing sessions of the consumer's drain of 367 lessons did, because each closing phase is priced from a measured pilot before the drain starts instead of being left unsized.
+- **Signal:** The first drain the sizing section covers that runs on Core 0.2.0+codex.20261203134149 or later, in any project, or 2027-02-28, whichever comes first: the closing sessions whose hand-off passes on steps the plan gave them because the session reached its context line, read from those hand-offs, from the kit report that covers the drain, or as a read the operator supplies at hypothesis-validator's Step 5 gate. Confirm when none did; refute when two or more did; one, or no such drain, is inconclusive. Baseline: 7 of 7 closing sessions in the one drain measured before the change, which budgeted only its removals, from an append session's rate.
+- **Risk:** Drains this large are rare and may happen only in a consumer project, whose hand-offs are local files, so the count reaches this ledger only when a kit report or a person carries it, a session electing to act; the size thresholds are starting values, not calibrated; a closing session stopped by a usage limit is not a sizing miss, so limit stops (the session extractor's `environment` category) are counted apart from sessions that reach their context line.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Settle and build a consumer project's open change requests
+
 ## 2026-12-02
 
 ### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised

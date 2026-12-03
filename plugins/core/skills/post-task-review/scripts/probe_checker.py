@@ -18,11 +18,11 @@ Real instances this would have caught:
 
 USAGE
 -----
-    python probe_checker.py --cmd '<shell command with {file}>' \
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --cmd '<shell command with {file}>' \
         --positive <file-that-MUST-match> \
         --negative <file-that-MUST-NOT-match> \
         [--expect-positive N | --expect-positive-exact N] [--label "what this checks"]
-    python probe_checker.py --script <checker.py> --positive ... --negative ...
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --script <checker.py> --positive ... --negative ...
 
 `{file}` in --cmd is substituted with each fixture path. The checker's own output is
 read as the count when it is ONE bare integer (what `grep -c` prints) and counted by
@@ -39,7 +39,7 @@ EXIT CODES
     2  bad invocation
 
 Self-test (this script obeys the rule it enforces):
-    python probe_checker.py --self-test
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --self-test
 """
 
 from __future__ import annotations

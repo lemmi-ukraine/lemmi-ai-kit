@@ -44,7 +44,7 @@ If unknown, write UNKNOWN and name what would retrieve it — do not estimate.}
 
 | Falsifier | How it gets measured | Verdict if it holds |
 |---|---|---|
-| {claim that would kill or redirect this} | {the deliverable that measures it} | {close · narrow to lane X · re-file against BACKLOG-Y} |
+| {claim that would kill or redirect this} | {the deliverable that measures it, the bar as a number, and the cases its window needs} | {close · narrow to lane X · re-file against BACKLOG-Y} |
 
 ## Definition of done
 
@@ -64,7 +64,7 @@ A legitimate stopping point, not a degraded one.}
 
 | Rule | Stated or expected | Measured by | Enforced by | Slips counted by |
 |---|---|---|---|---|
-| {the rule, in the operator's words} | {stated: who said it, and when · expected: the fact that makes it obvious} | {the command run at every landing, and the planted line it was fired at} | {a hook switched on for this initiative, a tool grant, or "prose only"} | {who counts a break, and where the count is kept} |
+| {the rule, in the operator's words} | {stated: who said it, and when · expected: the fact that makes it obvious} | {the command run at every landing, its value on the current tree with the commit it was read at, and the fixtures it was fired at} | {a hook switched on for this initiative, a tool grant, or "prose only"} | {who counts a break, and where the count is kept} |
 
 {No rule stated: write "none stated, asked on {YYYY-MM-DD}", never nothing.}
 
@@ -160,6 +160,19 @@ is a success for the process even though it reads like a failure.
 
 A falsifier nobody has scheduled a measurement for is a disclaimer, not a falsifier.
 
+**A bar is a number with a decision rule.** A bar worded "rare" or "near zero" lets a zero on a thin
+window read as a pass while the interval around it still holds the rate the work was meant to
+change. Write the bar as a rate or a count and read the measurement's 95% interval against it: the
+falsifier holds only when the whole interval lies on the side of the bar its claim names, fails when
+the whole interval lies on the other side, and is otherwise undecided, which extends the window or
+goes to the operator and is never read as a pass. For a proportion the Wilson interval takes one
+line: zero events in n cases still allow up to 3.84/(n + 3.84), so 0 of 30 still allows 11.35%, and
+a zero shows a rate below the bar only once n exceeds 3.84 × (1 − bar)/bar (73 cases for a 5% bar).
+Size the window from traffic to that count when the measurement is scheduled. The
+`metric-validity-check` skill calls the same state UNDERPOWERED: an underpowered null is not a null.
+Evidence level: one project's plan, whose four falsifiers said "rare" and "near zero"; an
+uncalibrated default.
+
 A falsifier built on past volume needs the exposure check from Expected value first.
 
 ### Definition of done
@@ -190,10 +203,31 @@ repository was public, and must carry no project information, on the eighth day 
 with every gate green and the forbidden content already tracked).
 
 **Measure the rule itself.** A green gate says nothing about a rule it does not encode. Each row
-names the command that measures its rule on every landing, and that command is fired at a planted
-line before its zero is trusted. A public repository, for example, means a forbidden-content scan on
-every landing, built with a planted control. Run each row's command before asking the operator for a
-push; the gates that ran are not evidence for it.
+names the command that measures its rule on every landing, written as a comparison with its
+baseline: run it once on the current tree and record the value with the commit it was read at,
+because a check that expects one entry from `git worktree list` already fails in a checkout that
+lists three. Before its first reading, fire it in a scratch folder, with synthetic values, at a
+planted violation, at a clean document and, when it matches text, at a document that only states
+the rule: a measure that cannot tell that last document from the first reads every page that quotes
+the rule as a slip (post-task-review's fixture-design reference in the Core pack, the section "A
+checker keyed on text cannot tell a mention from a use"). A public repository, for example, means a
+forbidden-content scan on every landing, built with a planted control. Run each row's command before
+asking the operator for a push; the gates that ran are not evidence for it.
+
+- **Anchor a measure to the violating shape**, a trailer line, an import line or a command at the
+  start of a line, never to the rule's keyword or a bare path; where no syntax tells use from
+  mention (a tool name), print the matching lines with `grep -n` and read them. Under cmd.exe `^` is
+  an escape character, so quote an anchored pattern there.
+- **A document that records its own checks matches its own record.** Spell the needle with a
+  one-character bracket class (`n[o]ne`), in the command run and in the command recorded.
+- **Git changes what a measure reads.** A staged check reads only the index that `GIT_INDEX_FILE`
+  names, so point it at the private index when layers are built in one, setting the variable inside
+  the script that runs it ([12m](../../parallel-session-safety/references/shared-index-protocol.md)
+  has the recipe); test `git merge-base --is-ancestor` for exactly exit 1, because 128 means a ref
+  did not resolve; strip the two-character prefix of `git branch` output before comparing it.
+
+Evidence level: measured at planted and clean fixtures in one project's scratch repository and met
+again in a second charter two days later; an uncalibrated default.
 
 **Name what enforces the rule, and who counts the slips.** A rule that only a brief states gets
 broken ([dispatch-economics.md](dispatch-economics.md) section 2 gives the measured rate), so each

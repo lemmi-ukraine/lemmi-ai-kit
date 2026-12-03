@@ -192,7 +192,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "directory of skills to audit (default: <project>/.claude/skills, or the "
             "kit's own bundled skills tree when that is absent and the project is a "
-            "checkout of this repo)"
+            "checkout of this repo). To audit a copy, copy the folder that holds "
+            "skills/ whole, so the plugin manifest (.claude-plugin/plugin.json or "
+            ".codex-plugin/plugin.json) and the files a SKILL.md links outside its own "
+            "folder, such as the pack README.md, come with it; otherwise the copy's "
+            "location shows up as ghost listings and missing links"
         ),
     )
     audit_p.add_argument(

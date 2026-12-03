@@ -1,7 +1,9 @@
 # Worker preamble — point every delegated worker at this FILE
 
-A delegated worker does **not** inherit your `AGENTS.md`, your `CLAUDE.md`, or your project
-conventions. Everything it must obey has to reach it some other way.
+A delegated worker cannot be relied on to inherit your `AGENTS.md`, your `CLAUDE.md`, or your
+project conventions: a host can attach the parent's project instructions to a native sub-agent, but
+that copy can be the one the parent loaded when it started (observed once). Everything the worker
+must obey has to reach it some other way.
 
 **Point at this file by path. Do not paste its contents into the prompt instead.**
 
@@ -67,6 +69,16 @@ Each rule below is a measured failure mode, not a style preference. The unifying
 - **A count from a formatted-literal grep is unproven.** An exact-match pattern like
   `'"anchored":true'` returns 0 against pretty-printed `"anchored": true`. Probe one bare token
   first to learn the formatting, or parse the file.
+- **Search for a secret-shaped value with `grep -c` or `grep -l`.** A plain `grep`, `-o` or a
+  context flag prints a live key, token, password or connection string into a transcript that is
+  kept. If one printed anyway, name the file, never the value, in your return so its owner can
+  rotate it.
+- **Five outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
+  place of the line and `grep -c ''` overcount: add `-a`. Merged `2>&1` output counts error lines
+  as results: count stdout only. Under a C locale `.` matches one byte, never a multibyte
+  character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts the count
+  in the last field, after the tree and the path: read the last field. A hash of a whole-tree
+  `git diff` moves when a peer edits another file: hash `git diff -- <your paths>` instead.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
@@ -108,6 +120,9 @@ trusting a silent no-op, and make the script idempotent — an edit whose assert
 Assume this checkout is shared and that other sessions are writing to it right now.
 
 - **Touch only the file set your brief declares.** A path outside it is a collision, not initiative.
+  The exception is one scratch folder, which your brief names (else the one your host gives you:
+  section 3): scripts, fixtures, captures and logs go there and nowhere beside your declared files.
+  Your return names it.
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
 - **Never create a git worktree** unless explicitly asked.
@@ -187,6 +202,10 @@ successor can pick it up if you are stopped before the report or the continuatio
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
   acting, and only the work since that checkpoint is lost.
+- **Where your files and a message disagree about what is done, your files win.** The message can
+  still say what to do next. Read your checkpoint and declared outputs by command before you act;
+  if they already hold the work and the brief's check passes on them, verify and close out instead
+  of redoing it, report it as verified, not authored, and say that the message disagreed.
 
 **Publish before extras.** Write the result (or create the branch or ref your brief names) before
 any optional verification, and keep the evidence on disk: a session limit stops every agent at
@@ -200,8 +219,9 @@ once, and a resume starts from that state.
   orchestrator, not a status report. If your tools include a hand-back tool (SubagentHandback, or
   StructuredOutput when your caller gave a schema), your return is one call of it: a plain-text final
   message is not delivered. Without one, your final message *is* the return value. Under a hand-back
-  tool, do not end your turn to wait for agents or jobs you started (run what you wait for in the
-  foreground): a turn end can read as a missing return, and an interim hand-back as your result.
+  tool, do not end your turn to wait for agents or jobs you started, or for a worker you resumed
+  (run what you wait for in the foreground): a turn end can read as a missing return, and an
+  interim hand-back as your result.
 - **If the harness refused your report file, your return is the report:** give the findings in the
   report format your brief gave, and say the write was refused (section 3).
   Without that, the refusal reads as a worker that found nothing.

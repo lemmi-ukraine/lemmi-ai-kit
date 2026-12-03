@@ -100,6 +100,12 @@ removals, so confirm it holds the plan approved at the Phase 3 gate and report a
 
 For every promoted passage, extract each cited symbol, file path, config key, count, and quoted
 message, and grep it. Do not trust the source entry: it may have been written on another branch.
+Where a promoted line is a whole bullet, read its change as the words it adds and removes, because a
+line diff prints each changed bullet whole, twice:
+`git diff -U0 --word-diff=porcelain HEAD -- <file> | sed -n '/^@@/,$p' | grep -E '^[+-]'`, one file
+per call (the `sed` drops the file header by position, since a removed word run can itself begin
+with `--`). Fall back to the line diff for a claim whose surrounding sentence matters; C3 counts
+characters from the line diff.
 
 Watch for these specifically:
 - **Quantity claims** — "(and siblings)", "5 places", "every runner". Count them.
@@ -118,10 +124,13 @@ Watch for these specifically:
 
 ### C3 — Altitude and cost
 
-For each promotion, ask **where it fires**, then measure what it costs.
+For each promotion, ask **where it fires**, then measure what it costs. Measure every changed file
+that loads into each session (`AGENTS.md`, `CLAUDE.md`) or that every delegated worker is pointed at
+first (the host-rules file every brief names, or the worker preamble itself where it is kept in the
+repository's own tree); an auto-loaded skill counts by its `description` only.
 
 ```bash
-git diff HEAD -- AGENTS.md   # then sum added minus removed characters; /4 ≈ tokens
+git diff HEAD -- AGENTS.md CLAUDE.md <file every worker reads first>   # per file: added minus removed characters; /4 ≈ tokens
 ```
 
 | Signal | Right home |
@@ -157,10 +166,19 @@ A rule against a practice makes the practice's own instructions the old claim: g
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
 
+Turn each rule the batch promotes on the batch's own output, because promoting a rule primes its
+author to see the pattern in the corpus under review and not in the text just written. A rule that
+names a countable list ("three traps", "five members") is re-counted in every file the batch
+touched, the count word against the members now listed; a rule that names a verifying command is
+run on the files the batch created or cited; and a rule about citing a path is checked with the
+durable-path checks the kit already has: the consolidator's section on the handoff lint's
+dead-anchor check, and the untracked-dependency check of `post-task-review` (its step 7).
+
 The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and
 README that cites a promoted rule, because a contradiction sits where the diff does not look. The
 fresh reader of C6 carries the same sweep and checks that each pointer in the batch names a section
-number or a stable heading name, never only a line number or a commit id. Its return ends with what
+number or a stable heading name, never only a line number, a commit id, or a row or decision number
+of the plan (the plan stays local, so no later reader can resolve one). Its return ends with what
 it did not check (`post-task-review`, fix-rounds reference, section 2a).
 
 > **Caught:** a skill whose prose was updated to "renders fine via WebFetch" while a table seven
@@ -185,7 +203,15 @@ place it changes the claim: a narrative inverted, two techniques fused into one,
 addressed to the promoter left in committed text, a dropped qualifier such as "not run" or "only".
 A reader's brief carries at most four real claims, plus the planted one, so spawn one fresh reader
 per four promoted paragraphs. A promotion passes only when the read lists none. The read does not
-replace C1 to C8.
+replace C1 to C8. A paragraph read beside its source entry when its batch was accepted (the
+consolidator's delegated promotion) and unchanged since counts as read here, and the Fidelity read
+line counts it.
+
+A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
+source entry of each of its paragraphs in its brief in place of the snapshot's path: the whole
+entry, heading to next heading, copied unedited from a Read of the snapshot, never summarised. A
+paragraph not read beside its source text does not pass and is listed as a Major `[UNRESOLVED]`; a
+bar on the entry text itself, not only on the file, leaves the read `not run`.
 
 > **Caught:** an undocumented provider default sourced from a single forum post whose author's
 > affiliation was explicitly unverifiable, promoted as fact into an auto-loaded skill — in a project
@@ -215,6 +241,20 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 …plus the project's canonical lint gate for any code touched — use the exact invocation
 AGENTS.md § Commands prescribes, and read its verdict unfiltered.
 
+A gate that exits non-zero is attributed before it is read. Run the same command, unfiltered, on
+C1's base ref (`HEAD` for uncommitted promotions, `<promo-commit>~1` for committed ones), its files
+taken with `git show <base>:<path>` into a scratch project folder, never by a stash or a checkout of
+the shared tree (for `lint learnings` the base is the pre-drain snapshot C1 already takes). Report
+`pre-existing: N, new: M`, where M counts the findings whose text, line number removed, occurs more
+often after the batch than before, and confirm it with a second instrument, because a finding the
+batch fixed and one it added with the same text cancel out: a finding on a line the batch added
+(`git diff -U0` lists those lines) is new whatever its text, so M is never below their number.
+`new: 0` says the batch added nothing, never that the gate is
+green, and the exit code stays what it is; a before-run that cannot be made is `could not measure`,
+never `new: 0`. For `lint changelog`, `lint hypotheses` and `lint learnings`, `--since YYYY-MM-DD`
+cuts the per-entry format checks of older entries and never the structural ones: that cut-off is the
+project's own, set in its gate in AGENTS.md § Commands, never the critic's.
+
 If you changed a script, run its tests. If you added a check to a script, add a regression test
 reproducing the real defect it was built for — and a false-positive probe, because a noisy check
 trains readers to ignore it.
@@ -242,8 +282,9 @@ found it* — not a different one. A fix asserted without re-running its own che
 
 **Landing audit:** N entries scanned · M candidate losses · K adjudicated as real → recovered
 **Claim verification:** N claims checked · M false → corrected
-**Always-loaded delta:** +N chars (~T tokens), was +N₀ before this review
-**Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no
+**Always-loaded delta:** one `<file> +N chars` per measured file · total +N chars (~T tokens), was +N₀ before this review
+**Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no,
+or `partial: N of M paragraphs read beside their source text`, or `not run: <reason>` (planted claim: not run)
 
 ### Blockers (N)
 | # | Finding | Where | Resolution |
@@ -252,7 +293,7 @@ found it* — not a different one. A fix asserted without re-running its own che
 | # | Finding | Where | Resolution |
 
 ### Gates
-| Gate | Result |
+| Gate | Result (exit code · pre-existing N, new M) |
 ```
 
 Report corrections **plainly and specifically** — a review that reports "looks good" after editing

@@ -90,8 +90,8 @@ Rules:
   fix every hit — or say explicitly which ones you left and why. A redaction verified against its
   one known instance missed two more of the same class, and a fix landed in one implementation of a
   strategy seam leaves the configured DEFAULT unfixed.
-- **Never fix silently what you believe is invalid** — that removes the reviewer's ability to
-  disagree and looks like agreement.
+- **Two `VALID` comments on one piece of state are fixed together.** Before applying either fix, list what each event adds to that state or removes from it, and build the combined fix from that list: a reviewer's suggested fix is a direction, not a formula, and two fixes applied literally can count one quantity twice.
+- **Never fix silently what you believe is invalid** — that removes the reviewer's ability to disagree and looks like agreement.
 - Known false positives for this codebase are listed in `pr-review-concise` § "Known false positives
   in this codebase". A reviewer flagging one of those gets an `INVALID` with the anchor, not a change.
 

@@ -85,7 +85,7 @@ in the checking session's row. The output is a wall of false positives whose sta
 
 So: **"you are the SINGLE WRITER" is a claim about the tree, not a property the check can establish.**
 Re-snapshot at every wave boundary by content hash, not by status rows (12g), and diff against the *previous*
-snapshot rather than the session's first, and classify each hit by owner (the initiative's ownership register)
+snapshot rather than the session's first, and classify each hit by owner (the initiative's ownership register; being live does not make a peer the author of a dirty path, [12l](references/shared-index-protocol.md))
 before calling anything a violation. A check that cannot distinguish a violation from a neighbour is not a gate.
 
 ## 3. "Modified since read" is a collision alarm, not an annoyance
@@ -114,8 +114,8 @@ was correct and still missed it — the fix was one commit away on an unmerged b
 guaranteeing a merge conflict, and the duplicate half had to be reverted.
 
 - **Before editing any shared skill, rule, or always-loaded doc, ask whether the fix already exists
-  elsewhere:** `git log --all -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
-  the commit on any branch, merged or not.
+  elsewhere:** `git log --all -m -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
+  the commit on any branch, merged or not; an empty answer can still be a blind spot ([12o](references/shared-index-protocol.md)).
 - `git branch -a --contains <sha>` then tells you whether it is reachable from where you stand.
 - If a peer branch already covers a site, **hand that file back** — revert your own lines, not the
   file ([12j](references/shared-index-protocol.md)), rather than competing. Keep only the sites the
@@ -283,7 +283,7 @@ of the task that day), named so the return leg is a known location instead of a 
 | `## Preconditions` | Command + expected result pairs the receiver runs before starting |
 | `## Verification` | Command + expected result pairs that prove the work is done |
 | `## Status` | `in-progress` / `blocked` / `ready-for-review`, plus what is NOT done |
-| `## Continue`, `## Orchestrator summary` | Only in a file whose line 1 is the label `<!-- handoff-contract: v3 -->`, or its `v2` form (no label, or `v1`, means the five above): the one line a person pastes into a new session, and at most 10 plain lines for a reader who will not open the rest. A v3 file also holds six ledger lines above `## Scope`, each once: `Task:`, `Sessions:`, `Written:`, `Lessons:`, `Delegation:` and `Safe to close:`; `.ai/templates/handoff.md` says what each holds |
+| `## Continue`, `## Orchestrator summary` | Only in a file whose line 1 is the label `<!-- handoff-contract: v3 -->`, or its `v2` form (no label, or `v1`, means the five above): the one line a person pastes into a new session, and at most 10 plain lines for a reader who will not open the rest. A v3 file also holds six ledger lines above the first `## ` heading (in the template, `## Scope`), each once: `Task:`, `Sessions:`, `Written:`, `Lessons:`, `Delegation:` and `Safe to close:`; `.ai/templates/handoff.md` says what each holds |
 
 **Preconditions and verification are commands, never prose.** Write what the receiver *runs*:
 
@@ -453,7 +453,7 @@ Five rules follow.
   `git diff --cached --stat` and the recorded hashes (12a); a pre-`add` `git status` is a claim about a
   moment that has passed. A later window produced the same shape at larger scale: *"74 files: 2,289
   insertions, 31,366 deletions. I intended 6 files"* — the index was checked and committed in two
-  separate calls while a peer staged in between. Never `git add -A` in a contended tree.
+  separate calls while a peer staged in between. Never `git add -A` in a contended tree: it also stages the other sessions' unstaged edits ([12o](references/shared-index-protocol.md)).
 - **A shared append-only data file can be DESTROYED by a peer's merge, and no gate will say so.**
   This is a different loss mode from a mis-scoped commit: the file is not over-staged, it is
   emptied. A peer running `git merge` took a shared intake buffer from **236 entries to 15** in one
@@ -483,9 +483,9 @@ survives long enough to be quoted in a hand-off: record `git hash-object -- <pat
 it with the blob that lands (12a); re-derive anything else at write time (§7, §9).
 
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
-> per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date" (12d),
+> per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date", amend, rebase and reset (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer (12l), writers side by side (12m). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
+> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
 
 ---
 

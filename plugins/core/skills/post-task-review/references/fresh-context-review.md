@@ -25,6 +25,10 @@ Give the agent one inline brief, because it knows only what the brief carries:
   commit anything, and opens nothing in the run folder but the files the brief names and its own
   return.
 
+Before the agent starts, search every path you gave it, its brief included, for the words that name
+the plant and for its id (`fix-rounds.md`, section 2). The brief never says that one of its claims
+is planted.
+
 Leave out the author's verdict on the work: the reviewer reaches its own.
 
 ## 3. What stays with the session

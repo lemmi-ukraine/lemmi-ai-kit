@@ -1,23 +1,71 @@
-# Runtime hazards of a scripted run
+# Runtime hazards of scripted runs and sub-agents
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
-to another session, let a worker wait on a background run, or trust a run's final summary. A
-workflow here is the harness feature that runs scripted sub-agents and keeps a journal of what each
-stage returned.
+to another session, let a worker wait on a background run, launch helpers from inside a sub-agent,
+set a run's width, read its result, stop or resume a run, write a loop in which one stage fixes and
+another verifies, or trust a run's final summary. A workflow here is the harness feature that runs
+scripted sub-agents and keeps a journal of what each stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
   course, let the run return and brief again. A sub-agent that has stopped is a different case: the
-  bullets of the "Resuming a worker" section of the skill cover it.
+  bullets of the "Resuming a worker" section of the skill cover a native one, and the journal bullet
+  below covers a run.
 - **Hand a last stage over as a standalone script with its arguments, never a resume id.** A resume
   id works only in the session that ran the workflow, so a stage handed to another session by id has
   nothing to resume (observed once). Write the stage as a script that takes what it needs (the
   commit, the paths, the report folder) as arguments.
-- **A sub-agent stays in its turn while its background run finishes.** A sub-agent that ended its
-  turn to wait for a background run was not woken when the run finished (observed once). It waits
-  inside its turn, with a command that exits when the run does or at a time limit (its brief's, else
-  its own), and returns either way, saying which.
-- **Check the journal for a stage that returned no commit id.** A verifier stage that returned no
-  commit id was skipped without an error, so nothing flagged it (observed once). After every run,
-  read the journal for each stage and list any that returned none, then run the missing stage as a
-  standalone script, as the second bullet says.
+- **A sub-agent stays in its turn while its background run, or a worker it resumed, finishes.** A
+  sub-agent that ended its turn to wait for a background run was not woken when the run finished
+  (observed once), and one that ended it to wait for a worker it had resumed with a message handed
+  back an in-progress result early, three times. It waits inside its turn, with a command that exits
+  when the run or the worker does or at a time limit (its brief's, else its own), and returns either
+  way, saying which.
+- **Inside a sub-agent, an `Agent` call can return only when its helper hands back.** Only calls
+  issued together in one message overlapped (observed once; re-check after a harness upgrade), so a
+  coordinator that runs as a sub-agent issues the helpers that may overlap as several `Agent` calls
+  in one message and plans none of its own work beside them.
+- **A pipeline has no width, so limit the agents yourself.** `pipeline()` starts every item's first
+  stage at once, up to the harness's own cap on concurrent agents. A width rule in a brief ("at most
+  two agents") needs a limiter that you write in front of each agent call, and a count of the
+  agents running in the first minute (observed twice in a consumer project: two ran at once only
+  behind a limiter; re-check after a harness upgrade).
+- **A run's completion notice shows only the start of a large result, so read the rest from the
+  task's output file or the journal.** The notice was cut with a truncation marker on results of
+  80 to 180 KB, and at about 5 KB where it was measured against results up to 300 KB (observed
+  twice in a consumer project). The whole return is the `result` key of the task's output JSON,
+  and each agent's own return is in the run's `journal.jsonl`: read the journal when the file is
+  empty or has no `result`. Write a small digest script before the first read that prints one line
+  per item of the result (for a review, agent, verdict and fix) and not the payload.
+- **Check the journal for a stage with no result.** A verifier stage that returned no commit id
+  was skipped without an error, so nothing flagged it (observed once). A restart of the Claude
+  Code process ends a background run even when the session goes on, and the journal then keeps
+  `started` with no result for each stage in flight (observed on four days in two projects, not
+  re-checked since). After every run, and after any restart, read the journal for each stage and
+  list every one with no result before you decide anything. Run a listed stage as a standalone
+  script, as the second bullet says. When its files are on disk and its brief does not make a
+  resume continue from its checkpoint, let that script finish from them with a fresh agent that
+  re-checks them: a resume runs the stage again from its first step (next bullet).
+- **A resume replays only the unbroken prefix of cached calls.** The run's agent calls come back
+  from the cache in script order while each is unchanged; the first call that changed, failed or
+  never finished, and every call after it, runs again from its first step (the harness's own rule;
+  observed twice, once when an editor whose prompt listed earlier results in a new order started
+  again over files it had edited). Before a resume, read the journal and name the first call with
+  no result: everything after it runs again.
+- **Never stop a running workflow to change its pace.** A stop ends every agent in flight (observed
+  once in a consumer project: six agents ended within 0.07 s of each other with no result, about an
+  hour of agent time), and the bullet above says what a resume then repeats. Choose the pool, the
+  number of agents the script runs at once, before launch. To go faster, start more runs on items
+  no other run holds: each item's first write is its checkpoint file, made by an operation that
+  fails if it exists (as [the return-note rule](../../orchestrate/references/brief-template.md)
+  makes the return note), and the item's brief makes an existing file a stop, so a second run skips
+  an item a live run holds; a cut run's items are finished from their files, as the journal bullet
+  says. Stop a run only when nothing unique is in flight, that is, no agent holds work that is not
+  yet in a file, and say first what the stop would lose.
+- **In a fix-and-verify loop, pin each stage to the revision it reads, and escalate a verifier's
+  stop.** A verifier can read a revision other than the one the writer produced, and a verifier
+  that stops because it cannot read what it was pointed at looks, to a loop that counts what comes
+  back, like one more finding (observed once). Put the id of the revision to read in each stage's
+  prompt (a commit id, or a content hash such as `git hash-object <path>` when nothing is
+  committed), have the writer return the id of what it wrote, and point the verifier at that id. A
+  verifier's stop goes to the orchestrator as an escalation and is never counted as a finding.

@@ -46,6 +46,8 @@ that names none means the project has none.
   lists each as not done, with the writer's name, under `## Status` in a hand-off.>
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, and the
   free-disk floor to check before a wave; section 2 of the worker preamble gives the other lines>
+- Scratch folder: <the one folder the worker puts scripts, fixtures, captures and logs in:
+  git-excluded, and not under the OS temp folder>
 
 ## Service (only in a brief for one stream of a multi-service plan)
 Paths are workspace-relative with the repository first: a worker started inside the repository drops
@@ -143,7 +145,10 @@ the brief: apply each one to the brief you are about to send.
 - **A paste line is printed by a command, never typed.** A commit id, branch or date typed into the
   line can be left unfilled. The session that writes the brief runs a command that prints the line
   and gives the operator that output. The line carries no substitution of its own: a `$(...)` in a
-  pasted line has arrived unexpanded.
+  pasted line has arrived unexpanded. Give the printed line to the operator inside a fenced code
+  block, never as running text. A reply is rendered as Markdown, which drops the backslash before a
+  dot, so `work\project\.ai\dispatch` arrives as `work\project.ai\dispatch` (observed once, on
+  Windows).
 - **Stop on ANY `<...>` placeholder.** A delegate told to stop on two named spellings walks past the
   third. A `<...>` in a command template means "fill it from the command that names it", and one the
   delegate cannot fill is a stop: nothing more is written, and its one-sentence report names the
@@ -159,6 +164,16 @@ the brief: apply each one to the brief you are about to send.
   reference describes an action and does not authorize it.
 - **Preconditions are commands with expected results**, as `SKILL.md` § 2b says. The expected result
   is a literal the delegate compares, and a surprise is a stop to re-derive, never a judgment call.
+  A pinned value (a hash, a count) goes stale when you edit the file it measures: run every
+  precondition again after your last edit of anything the brief names, and print the paste line
+  only when each prints its expected result. An instrument the brief hands over (a pin checker, a
+  guard, a classifier) comes with the inputs it accepts and the ones it refuses; before the brief
+  ships, run it once for each kind of input the receiver will pass, by the instrument's own command.
+  A brief kept as a hand-off note can list its filled commands with `--list-commands` and one
+  `--stand-in NAME=VALUE` per kind ([hand-off contract](../../parallel-session-safety/SKILL.md),
+  section 9); a listing of 0 means the note has no Preconditions or Verification section, not that
+  it has nothing to run. A replay rule that passed every edited file to a pin checker that refuses
+  unpinned paths would have stopped on 6 of 8 files (observed once, 2026-12-02).
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
@@ -209,4 +224,15 @@ the brief: apply each one to the brief you are about to send.
   brief tells the worker to obey. Resolve each conflict or name the exception in the brief: a
   worker that meets one stops, asks or returns UNKNOWN, a round trip each. In a consumer project
   (11 sessions, 2026-10-28 to 2026-11-24), 40 of one worker's 79 shell calls broke a read-only
-  allowlist that left out commands the brief's own evidence rule needed.
+  allowlist that left out commands the brief's own evidence rule needed. Walk the write set itself
+  against your own as well: a brief never grants a path its author may not change, so a session
+  limited to some paths puts those paths into the write set, never the folder that holds them
+  (what the worker reads and searches is still a starting set).
+- **A change to CLAUDE.md or a harness settings file is in no worker's write set.** A harness may
+  refuse a sub-agent's edit of either, whatever the brief says, because no agent message authorizes
+  it (observed once in a consumer project: a delegated apply left two plan rows unapplied, and the
+  operator-started successor working from the hand-off note did not apply them either). The brief
+  tells the worker to return each such change as a paste-ready edit and to list it as not done, with
+  the operator named as the writer, under `## Status` of its hand-off; the session that receives the
+  return puts it on the operator's by-hand list, or makes the edit after the operator asks for it in
+  their own words. Rule text that is true only after the change lands is held back until it does.

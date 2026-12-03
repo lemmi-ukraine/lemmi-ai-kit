@@ -1,6 +1,6 @@
 # Register and validator pitfalls
 
-Four ways a flow-document edit looks finished and is not. Each is a check to run before calling
+Ways a flow-document edit looks finished and is not. Each is a check to run before calling
 an edit done, not a statement about the validator's internals.
 
 **An edit that drops a call edge, or cites a new file, cascades into other tables.** The validator
@@ -30,6 +30,12 @@ argument reads clean before and after one more is added. When a change adds, rem
 method on a class a flow document describes, grep the document for the class name and for a number
 or number word near it, re-run each derivation the claim quotes (the same walk or count that
 produced it), and correct the claim in the same change.
+
+**A register pass on a bullet that cites several scenarios proves one of them.** The `observed`
+check passes an Observed bullet when at least one scenario id it names resolves in the entry's flow
+document, so a pass never shows that each cited id exists. To claim that every cited scenario
+exists, grep the document for each id's row, and run the same grep on a document that lacks the id
+as the negative control.
 
 ## What each parser leaves out
 

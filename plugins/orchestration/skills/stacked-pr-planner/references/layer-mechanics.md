@@ -2,8 +2,10 @@
 
 ## The fork base is a decision when HEAD sits on an unmerged chain
 
-Before writing a new initiative's fork base, list what HEAD carries that the trunk does not (fetch
-first: the range reads the cached remote-tracking ref):
+Before writing a new initiative's fork base, and again at the start of each session that builds on
+the chain and at each dispatch round that builds a branch from it (a chain can land on the trunk as
+new commits within the hour), list what HEAD carries that the trunk does not (fetch first: the range
+reads the cached remote-tracking ref):
 
 ```bash
 git log --oneline origin/<trunk>..HEAD
@@ -22,11 +24,23 @@ reverts those the trunk changed since the chain forked and removes those only th
 
 With no standing fork rule, put the fork base to the operator as a decision, with each option's
 side effect. With a standing "fork from the current branch" rule, apply it and write its side
-effect and merge path into the topology instead of asking; the rule stays the operator's to waive,
-so do not waive it for them. Ask only when the chain below has already landed on the trunk as new
+effect and merge path into the topology instead of asking: the layer merges only after the
+chain below lands, never into that chain's open branch, which would put its commits into
+the other initiative's pull request. The rule stays the operator's to waive, so do not
+waive it for them. Ask only when the chain below has already landed on the trunk as new
 commits: `git cherry origin/<trunk> HEAD` marks a commit landed by rebase or cherry-pick with `-`,
 but a squash merge of several commits leaves every row `+`, so on a squash-merging trunk check
-whether the chain's pull requests are merged.
+whether the chain's pull requests are merged. Then recommend the trunk, with the preview below as
+the cost of staying on the chain.
+
+```bash
+git merge-tree --write-tree --name-only origin/<trunk> HEAD
+```
+
+After the tree id on its first line, it lists the files a branch forked from HEAD would carry in
+conflict with the trunk (git 2.38 or later). Read its own exit code, never through a pipe: 0 is
+clean, 1 is conflicts, and an unresolvable trunk ref also exits 1
+([12h](../../parallel-session-safety/references/shared-index-protocol.md)).
 
 ## Where the tests of unmerged layers ride
 

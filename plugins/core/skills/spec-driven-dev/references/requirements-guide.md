@@ -556,7 +556,7 @@ Feature: Assessment Submission
 
 ## Non-Functional Requirements
 
-For this project, all NFR values must be quantifiable. No adjectives without a number.
+For this project, all NFR values must be quantifiable. No adjectives without a number, and a threshold over several items says whether it is in total or per item, with its unit beside the number.
 
 | Category | Questions to Ask | Example |
 |----------|-----------------|---------|
