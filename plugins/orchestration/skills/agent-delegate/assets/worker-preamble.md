@@ -1,7 +1,9 @@
 # Worker preamble — point every delegated worker at this FILE
 
-A delegated worker does **not** inherit your `AGENTS.md`, your `CLAUDE.md`, or your project
-conventions. Everything it must obey has to reach it some other way.
+A delegated worker cannot be relied on to inherit your `AGENTS.md`, your `CLAUDE.md`, or your
+project conventions: a host can attach the parent's project instructions to a native sub-agent, but
+that copy can be the one the parent loaded when it started (observed once). Everything the worker
+must obey has to reach it some other way.
 
 **Point at this file by path. Do not paste its contents into the prompt instead.**
 
