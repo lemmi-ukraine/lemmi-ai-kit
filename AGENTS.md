@@ -214,6 +214,7 @@ Uses: plan-critic (review) — **universal, not limited to spec-driven-dev**
 - Invoke the `plan-critic` skill after writing: a medium task's three documents (spec, tasks, test plan), together in one full review, `design.md` (large tasks), `tasks.md` (large tasks, completeness-only), `test-cases.md` / `test-plan.md` (Dimension 6 plus the citation check), a ticket-entry `checklist.md` (Dimension 6 at its level), or any bug-fix/task plan.
 - Resolve all Blocker and Major findings silently before presenting. Minor findings are fixed without mention, except those plan-critic marks report-only (a check still on trial), which are listed and never fixed.
 - If any Blockers or Questions cannot be resolved without user input, surface them prominently at the top of the presented document — do not suppress them.
+- An answer that calls a plan planned, ready or reviewed names the record of each mandated gate that covered it (plan-critic's record line or saved review, post-task-review's Step Inventory, any gate the project mandates), or says "not run" beside that gate.
 
 ### Orchestration and delegation
 Uses: orchestrate (workflow), agent-delegate (task)
