@@ -65,7 +65,18 @@ weeks", "next 2 runs"); date it from the **Changelog ref date**. Then:
   interim evidence as a dated `Validation notes:` sub-field (Status stays `PENDING`).
 - **Window elapsed** → proceed to Step 3.
 - A signal counted in runs/events (e.g. "the next 2 consolidator runs") elapses when that
-  many qualifying events occurred, regardless of calendar time.
+  many qualifying events occurred, regardless of calendar time. Count a git-event window by
+  ancestry, not by commit dates, which miss a commit written before the change that lands
+  after it: `git rev-list --count --first-parent <base>..<ref>` (add `--merges` for merge
+  commits only). `<base>` is the commit on `<ref>`'s first-parent line that landed the change,
+  its merge or squash commit, never a commit of the change's own branch; from any commit of
+  the change this prints it, and prints nothing when the change is not on `<ref>`:
+
+  ```bash
+  git rev-list --first-parent <ref> | grep -Fx -f <(git rev-list --ancestry-path <commit>..<ref>; git rev-parse <commit>) | tail -1
+  ```
+
+  Exit 128 from the count, or nothing printed, is "could not count", never 0.
 - **Event-dormancy:** if an event-keyed window's qualifying event has not occurred within
   **8 weeks** of the Changelog ref (or since the last qualifying event), add a dated
   `- **Validation notes ({today}):** DORMANT until <the named event> — none since
