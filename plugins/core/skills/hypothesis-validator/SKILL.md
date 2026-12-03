@@ -141,6 +141,10 @@ change did not deliver; the loop is only closed when one of these is recorded:
 - Record in the Resolution line WHY the change stays despite the refuted prediction
   (e.g. value shifted, prediction was too aggressive).
 
+A follow-up that names an escalation (a hook, a script, a check) also records an owner, a
+person or a lane, and a date to look again, in the Resolution line or in the `tasks/`
+document it opens.
+
 ### Step 7: Report the ledger state (every pass)
 
 **There is no rotation and no archive. Terminal entries STAY where they are, verbatim, for
@@ -159,6 +163,13 @@ sed -n 's/^- \*\*Resolution (\([0-9-]*\)).*/\1/p' .ai/improvement-hypotheses.md 
 Report them as `N PENDING · M terminal · last verdict <date>`. A pass that proposes
 verdicts but does not report these three is incomplete — they are what makes the ledger's
 drift visible to the next reader.
+
+When a REFUTED entry's follow-up is overdue, the line ends with
+`· overdue follow-ups: <entry titles>`, and only then. Read the Resolution of every REFUTED
+entry (`grep -c '^- \*\*Status:\*\* REFUTED' .ai/improvement-hypotheses.md` counts them) and
+list each whose named escalation has no owner or no date, or whose date has passed with no
+later changelog entry or task-document status showing it done. The tail is a report, never a
+lint finding.
 
 **Why this replaced rotation.** Rotation guarded file SIZE. The failure that actually
 occurs is a ledger that grows while nothing closes: in one measured case a ledger reached
