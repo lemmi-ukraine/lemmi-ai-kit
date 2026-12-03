@@ -318,3 +318,18 @@ a session that does not own the index builds the tree in a private copy of the i
 for each of the next three commands only (left set, it redirects every later git command), and run
 `git read-tree HEAD`, `git add -- <your paths>` and `git write-tree`. The id the last one prints is
 HEAD plus your paths, `.git/index` stays byte-equal, and a peer's `index.lock` does not stop it.
+That recipe's base is HEAD; for a layer on another base, see 12n.
+
+### 12n. A commit checked after it is made, and a layer on a base that is not HEAD
+
+After a commit, list what it holds, `git diff-tree --no-commit-id --name-only -r <commit>`, and
+compare the list with the declared set: 12m's checks compare trees and the content of your paths,
+and neither lists the paths the commit holds.
+
+12m's private-index recipe builds HEAD plus your paths. A layer whose base is another commit, built
+from the working tree's files, undoes the base's own edits in every declared file that differs
+between HEAD and the base, in a well-formed commit that nothing flags unless a gate reads those
+files (observed 2026-11-23: two of five declared paths differed). Start each declared file the base
+holds from the base's blob, byte for byte (`.ai/git-stacked-pr-workflow.md` § *Edit a committed
+file by its blob bytes, not in an export*), apply only the layer's edit, and after the commit check
+that `git diff --stat <base> <layer> -- <paths>` shows only the layer's hunks.
