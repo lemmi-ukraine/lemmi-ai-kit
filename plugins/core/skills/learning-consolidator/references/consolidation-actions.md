@@ -676,8 +676,13 @@ next session finds the buffer overdue again.
 **Parked lessons.** If the project's hand-off format has a section for lessons not yet recorded as
 intake, read that section of the project's hand-off notes in Phase 1 and list each lesson in the
 inventory as an intake candidate. The kit's hand-off contract requires no such section, so this
-applies only where the project's format has one. A candidate is analysed like an entry, and none is
-copied into the buffer before the operator approves the plan.
+applies only where the project's format has one. A note whose session is still running holds only
+what its first write left in that section, so leave it out while the project's list of live
+sessions names it or its own ledger says so (in the kit's hand-off template, a `Safe to close:` line
+whose `no - ...` names running work); name each such note in the inventory as skipped, and read it
+after that session closes. A `blocked` status marks a finished stop, never a running one. A
+candidate is analysed like an entry, and none is copied into the buffer before the operator
+approves the plan.
 
 ## Verifying Parked Patterns
 
