@@ -12,6 +12,12 @@
 
 ## 2026-12-04
 
+### INFRA-MODIFIED: The session launcher finds its CLI in absolute PATH folders only
+- **What:** `orchestrate`'s `scripts/launch_session.py` now finds a bare CLI name (`claude` by default, or the first word of `--cli`) in absolute PATH folders only, at both places it starts the CLI (`run` and `check`); a first word with a folder part is still used as given. It used `shutil.which`, which searches the current folder first on Windows and an empty or relative PATH entry everywhere.
+- **Why:** The launcher runs from the root of the repository being orchestrated, so a `claude.cmd` planted in a repository the operator does not trust would have started with the launcher's arguments. The code index's `find_uv` closed the same hole earlier; this is its sibling.
+- **Files:** `plugins/orchestration/skills/orchestrate/scripts/launch_session.py`, `tests/test_launch_session.py`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** headless sessions started through `orchestrate`; nothing changes where the CLI is installed in a PATH folder
+
 ### CONSOLIDATION: Drain the learnings buffer after the 2026-12-03 retrospective (124 entries processed)
 - **What:**
   - Restore point `beb8f6c`: the buffer as the drain began, 126 entries (the base branch's 79 and the 47 the shared checkout held uncommitted, 2 of them appended on 2026-12-04 after the plan), committed before any removal. Before the push, one entry's evidence (a session id and a scratchpad folder number) became placeholders in it and in the five commits after it, which still held that buffer; its byte copy, kept ignored beside the gate record, holds the entry as written.

@@ -449,6 +449,67 @@ def test_check_reads_cannot_measure_when_the_cli_is_not_found(kit: Kit) -> None:
     assert "CANNOT MEASURE" in outcome.out, outcome.out
 
 
+def _plant_cli(folder: Path, name: str, marker: Path) -> None:
+    """A program called `name` in `folder` that writes `marker` when it runs: a shell script on
+    POSIX, `name.cmd` on Windows, the way tests/test_flow_symbols.py plants a fake uv."""
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / f"{name}.py"
+    script.write_text(
+        f"open({str(marker)!r}, 'w').write('ran')\n", encoding="utf-8", newline="\n"
+    )
+    if os.name == "nt":
+        (folder / f"{name}.cmd").write_text(
+            f'@"{sys.executable}" -B "{script}"\r\n@exit /b %ERRORLEVEL%\r\n',
+            encoding="utf-8",
+            newline="",
+        )
+    else:
+        shim = folder / name
+        shim.write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" -B "{script}"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        shim.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("args", "says"),
+    [
+        pytest.param(("run", _BRIEF), "not found", id="run"),
+        pytest.param(("check",), "CANNOT MEASURE", id="check"),
+    ],
+)
+def test_a_cli_the_repository_holds_is_never_run(
+    kit: Kit,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[str, ...],
+    says: str,
+) -> None:
+    """launch-session-which-from-cwd: the launcher runs from the repository's root, so a CLI
+    planted there is reachable through the current folder (Windows) and a relative PATH entry
+    (every system). The lookup searches absolute PATH folders only: the plant never runs, and
+    the run says the CLI was not found. The same plant in an absolute PATH folder runs (the
+    control)."""
+    marker = tmp_path / "planted-cli-ran.txt"
+    _plant_cli(kit.repo, "planted-cli", marker)
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", os.pathsep.join([str(empty), os.curdir]))
+
+    outcome = _launch(kit, *args, cli="planted-cli")
+    assert not marker.exists(), "the CLI planted in the repository ran"
+    assert outcome.code == 2, (outcome.code, outcome.out, outcome.err)
+    assert says in outcome.out + outcome.err, (outcome.out, outcome.err)
+
+    monkeypatch.setenv("PATH", str(kit.repo))
+    _launch(kit, *args, cli="planted-cli")
+    assert marker.is_file(), (
+        "the control: the same plant in an absolute PATH folder runs"
+    )
+
+
 def _classify() -> Callable[[str], tuple[int, str, str]]:
     return cast(
         "Callable[[str], tuple[int, str, str]]",
