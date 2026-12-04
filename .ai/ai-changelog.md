@@ -12,6 +12,12 @@
 
 ## 2026-12-04
 
+### INFRA-MODIFIED: `audit-skills --fail-on` exits 2 when it found no skill to audit
+- **What:** Under `--fail-on`, a run that found no skill folder to audit (an empty `.claude/skills/`, a `--skills-dir` that does not exist, or a project with no `.claude/skills/` outside a checkout of this kit) now ends `exit 2 (--fail-on <level>)` and says it measured nothing; it used to print `0 finding(s)` and exit 0. Without `--fail-on` the command stays report-only and exits 0. The help text and the module docstring now name the bundled-skills fallback and the new exit.
+- **Why:** A gate that scans nothing reported a clean audit, which the kit's own rule forbids: cannot-measure is never a pass. `tests/test_cli.py` had pinned that exit 0 as "exactly the defect" since August, when the trade-off was left open. A project that gates on `audit-skills` but holds no local skills now sees exit 2, and can drop the gate.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** any CI step that runs `audit-skills --fail-on`; the kit's own gate scans the bundled fleet and is unchanged
+
 ### CONSOLIDATION: Drain the learnings buffer after the 2026-12-03 retrospective (124 entries processed)
 - **What:**
   - Restore point `beb8f6c`: the buffer as the drain began, 126 entries (the base branch's 79 and the 47 the shared checkout held uncommitted, 2 of them appended on 2026-12-04 after the plan), committed before any removal. Before the push, one entry's evidence (a session id and a scratchpad folder number) became placeholders in it and in the five commits after it, which still held that buffer; its byte copy, kept ignored beside the gate record, holds the entry as written.

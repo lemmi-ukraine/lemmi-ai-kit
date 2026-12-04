@@ -8,8 +8,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   project, with the CLAUDE.md skill index rendered from the shipped catalog.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files.
-- `audit-skills` — audit a project's `.claude/skills/` against the mechanical
-  subset of the skill-review checklist.
+- `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
+  its bundled skills when that folder is absent) against the mechanical subset of
+  the skill-review checklist; under `--fail-on`, no skill to audit exits 2.
 - `publish-check` — the pre-publish guard: refuse to publish while the plugin
   payload carries files git does not track, or has changed since its version was
   set. Maintainer-facing, not adopter-facing.
@@ -213,11 +214,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     audit_p = sub.add_parser(
         "audit-skills",
-        help="audit a project's .claude/skills/ against the review checklist",
+        help=(
+            "audit a project's .claude/skills/ (or this kit's bundled skills) against "
+            "the review checklist"
+        ),
         description=(
             "The mechanical subset of the skill-review checklist. Findings are review "
             "input, not process failures, so the default exit code is 0 -- use --fail-on "
-            "to gate on a severity."
+            "to gate on a severity. Under --fail-on, a run that found no skill to audit "
+            "exits 2: it could not measure anything, which is never a pass."
         ),
     )
     audit_p.add_argument(
@@ -245,7 +250,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on",
         choices=("none", "blocker", "major", "minor"),
         default="none",
-        help="exit 1 when a finding at this severity or worse is present (default: none)",
+        help=(
+            "exit 1 when a finding at this severity or worse is present, and 2 when "
+            "there was no skill to audit (default: none)"
+        ),
     )
 
     publish_p = sub.add_parser(
@@ -931,6 +939,17 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
         else:
             skills_dirs = (skills_dir,)
 
+    # Counted the way checks.audit_skills walks a skills directory, one folder per
+    # skill. Under --fail-on a run that scanned none measured nothing, so it exits 2
+    # instead of reporting a clean audit of nothing.
+    scanned = sum(
+        1
+        for folder in skills_dirs
+        if folder.is_dir()
+        for entry in folder.iterdir()
+        if entry.is_dir()
+    )
+
     findings = [
         finding
         for skills_dir in skills_dirs
@@ -971,6 +990,14 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(f"  - {finding.skill}: {finding.message}"))
 
     threshold: str = args.fail_on
+    if threshold != "none" and scanned == 0:
+        print(
+            checks.ascii_safe(
+                f"\n{counted} finding(s). exit 2 (--fail-on {threshold}): no skill "
+                "to audit under the folders named above, so the gate measured nothing."
+            )
+        )
+        return 2
     failed = _fails_threshold(findings, threshold)
     verdict = (
         f"exit 1 (--fail-on {threshold})"

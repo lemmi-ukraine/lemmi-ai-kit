@@ -171,7 +171,8 @@ def test_scaffold_dry_run_with_force_names_both_files_and_writes_neither(
 #
 # This repo has no `.claude/skills/`, so `audit-skills --fail-on major` used to print
 # "nothing to audit" and exit 0 -- a gate that cannot fail, which is worse than no gate
-# because it gets trusted. The three tests below pin both directions of the fallback.
+# because it gets trusted. The tests below pin both directions of the fallback, and
+# that a gate which found no skill to audit exits 2 (could not measure), never 0.
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _NOTHING_TO_AUDIT = "nothing to audit"
@@ -211,7 +212,8 @@ def test_audit_skills_does_not_hijack_an_adopter_project(
 def test_audit_skills_without_the_fallback_would_scan_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The regression this guards: disable the fallback and the gate goes vacuous again."""
+    """The regression this guards: disable the fallback and the gate scans nothing,
+    which must read as could not measure (exit 2), never as a clean audit."""
 
     def no_bundled_tree(_root: Path) -> tuple[Path, ...]:
         return ()
@@ -224,7 +226,28 @@ def test_audit_skills_without_the_fallback_would_scan_nothing(
     out = capsys.readouterr().out
 
     assert _NOTHING_TO_AUDIT in out
-    assert exit_code == 0, "a vacuous scan exits 0 -- which is exactly the defect"
+    assert exit_code == 2, "a gate that scanned nothing must exit 2, never 0"
+
+
+def test_audit_skills_gate_exits_2_only_when_it_found_no_skill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Under --fail-on, an empty .claude/skills/ exits 2: the gate measured nothing. The
+    controls: without --fail-on the same run is report-only and exits 0, and one planted
+    skill folder (without its SKILL.md, a MAJOR finding) makes the gate measure again."""
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    report_only = ["audit-skills", "--project", str(tmp_path)]
+    gate = [*report_only, "--fail-on", "major"]
+
+    assert main(report_only) == 0
+    capsys.readouterr()
+
+    assert main(gate) == 2
+    assert "exit 2 (--fail-on major)" in capsys.readouterr().out
+
+    (skills / "planted").mkdir()
+    assert main(gate) == 1
 
 
 def test_an_unexpected_exception_exits_2_never_1(
