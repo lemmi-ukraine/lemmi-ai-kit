@@ -1037,16 +1037,273 @@ def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list
     return sections, duplicates
 
 
+# A citation of lines of a file has ONE grammar. `cite-check` scans a document's claims with
+# it and the anchor probe below reads an anchor through it, so the two cannot disagree about
+# what a citation is: a caller takes its citations from `scan_citations` or `read_citation`
+# and writes no pattern of its own.
+
+
+class CitationForm(Enum):
+    """The eight shapes a citation is written in. Each value is the form's name.
+
+    `PLAIN`: PATH `:` LINES, as `docs/a.md:3` and `docs/a.md:2-10`.
+    `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
+    `WORKING_TREE`: `wt:` PATH `:` LINES.
+    `PINNED_URL`: `https://github.com/` OWNER `/` REPO `/blob/` HEX `/` PATH `#L` N, with
+    `-L` M after it for a range.
+    `MOVING_REF`: REF `:` PATH `:` LINES whose REF is neither HEX nor `wt`, or a GitHub
+    `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
+    moves.
+    `BARE_LINE`: `:` LINES with no path before it.
+    `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N.
+    `SYMBOL_ANCHOR`: PATH `:` NAME.
+
+    HEX is 7 to 40 lowercase hexadecimal digits and LINES is N or N `-` M in decimal. PATH is
+    segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/`, the last ending in
+    an extension; REF is such segments without `@` and `+`; NAME is an identifier.
+    """
+
+    PLAIN = "plain"
+    COMMIT_PINNED = "commit-pinned"
+    WORKING_TREE = "working-tree"
+    PINNED_URL = "pinned URL"
+    MOVING_REF = "moving ref"
+    BARE_LINE = "bare line"
+    OTHER_LINE_URL = "other line URL"
+    SYMBOL_ANCHOR = "symbol anchor"
+
+
+@dataclass(frozen=True)
+class Citation:
+    """One citation as written: its form, its text, where it sits, and its parts.
+
+    `start` and `end` place `text` in the scanned text, as `re.Match.span` would. A part the
+    form does not carry is `None`. `path` is carried by every form but a bare line and another
+    host's URL. `first_line` and `last_line` are carried by every form but a symbol anchor,
+    are equal for one line, and are as written: whether the file has those lines is never the
+    grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
+    `owner` and `repo` by a GitHub URL, pinned or moving; `name` by a symbol anchor. In a
+    moving URL `ref` is the first segment after `/blob/` and `path` the rest, a guess: a
+    branch name that holds a `/` cannot be told from a folder.
+    """
+
+    form: CitationForm
+    text: str
+    start: int
+    end: int
+    path: str | None = None
+    first_line: int | None = None
+    last_line: int | None = None
+    commit: str | None = None
+    ref: str | None = None
+    owner: str | None = None
+    repo: str | None = None
+    name: str | None = None
+
+
+# `\w` is a letter or a digit of any script, or `_`, so a path may hold either; HEX and LINES
+# are ASCII.
+_HEX = r"[0-9a-f]{7,40}"
+# Python refuses to convert a digit run past its limit, and a document's text must never raise
+# here: 18 digits keeps every line number inside 64 bits, and a longer run is not a citation.
+_LINE = r"[0-9]{1,18}"
+_LINES = rf"{_LINE}(?:-{_LINE})?"
+_SEGMENT = r"[\w.@+-]+"
+# An extension is a `.`, a letter, then up to nine letters or digits. No list of extensions is
+# kept, which is why `Makefile:12` is no citation and `example.com:443` is one.
+_RELATIVE_PATH = rf"(?:{_SEGMENT}/)*[\w.@+-]*\.[^\W\d_][^\W_]{{0,9}}"
+# A path from a root or a drive (`/x.md`, `C:/x.md`, `C:\x.md`) parses, so that whoever
+# resolves it can refuse it by name; left unparsed, its tail would read as a relative path.
+_PATH = rf"(?:[A-Za-z]:[/\\]|/)?{_RELATIVE_PATH}"
+_REF = r"[\w.-]+(?:/[\w.-]+)*"
+_NAME = r"[^\W\d]\w*"
+_HEX_RE = re.compile(_HEX)
+_RELATIVE_PATH_RE = re.compile(_RELATIVE_PATH)
+
+# The alternatives are tried in this order at each place, so a line citation outranks the
+# symbol anchor its first two parts would also spell (`v1.x:docs/a.md:3`).
+_CITATION_RE = re.compile(
+    rf"""
+    (?<![\w./-])                # never from inside a word, a number or a longer path
+    (?:
+        (?:
+            (?![A-Za-z]:[/\\])  # one letter before `:/` or `:\` is a drive, never a REF
+            (?P<pin>{_REF}) :
+        )?
+        (?P<path>{_PATH}) : (?P<lines>{_LINES})
+      | (?P<symbol_path>{_PATH}) : (?P<name>{_NAME})
+      | : (?P<bare>{_LINES})
+    )
+    (?!\w)
+    """,
+    re.VERBOSE,
+)
+# Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
+# inside a run of these, so a character that pattern gains must be added here too.
+_TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:-]+")
+
+# A URL ends at white space, at a quote or bracket that encloses it, and before the
+# punctuation of the sentence around it. Brackets it opens itself stay in it (`[::1]`, `_(x)`).
+_URL_CHAR = r"[^\s<>`\"|()\[\]]"
+_URL_RE = re.compile(
+    rf"(?<!\w)https?://(?:{_URL_CHAR}|\({_URL_CHAR}*\)|\[{_URL_CHAR}*\])+"
+)
+_URL_TRAILERS = ".,;:!?'*}"
+_GITHUB_LINES_URL_RE = re.compile(
+    rf"https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)"
+    rf"/blob/(?P<pin>[^/?#]+)/(?P<path>[^?#]+)(?P<query>\?[^#]*)?"
+    rf"#L(?P<first>{_LINE})(?:-L(?P<last>{_LINE}))?"
+)
+_LINES_FRAGMENT_RE = re.compile(rf"#L(?P<first>{_LINE})(?:-L?(?P<last>{_LINE}))?\Z")
+
+
+def _url_citation(url: str, start: int) -> Citation | None:
+    """The citation a URL is, or `None` for one that names no lines."""
+    end = start + len(url)
+    github = _GITHUB_LINES_URL_RE.fullmatch(url)
+    if github is not None:
+        pin: str = github["pin"]
+        path: str = github["path"]
+        pinned = _HEX_RE.fullmatch(pin) is not None
+        # A URL at a commit is read only in the exact pinned shape: with a query, or a path
+        # the grammar does not read, it is left to the reader like another host's.
+        if not pinned or (
+            github["query"] is None and _RELATIVE_PATH_RE.fullmatch(path) is not None
+        ):
+            first = int(github["first"])
+            return Citation(
+                CitationForm.PINNED_URL if pinned else CitationForm.MOVING_REF,
+                url,
+                start,
+                end,
+                path=path,
+                first_line=first,
+                last_line=int(github["last"] or first),
+                commit=pin if pinned else None,
+                ref=None if pinned else pin,
+                owner=github["owner"],
+                repo=github["repo"],
+            )
+    lines = _LINES_FRAGMENT_RE.search(url)
+    if lines is None:
+        return None
+    first = int(lines["first"])
+    return Citation(
+        CitationForm.OTHER_LINE_URL,
+        url,
+        start,
+        end,
+        first_line=first,
+        last_line=int(lines["last"] or first),
+    )
+
+
+def _token_citation(match: re.Match[str]) -> Citation:
+    """The citation one match of `_CITATION_RE` is."""
+    text, start, end = match.group(), match.start(), match.end()
+    name: str | None = match["name"]
+    if name is not None:
+        return Citation(
+            CitationForm.SYMBOL_ANCHOR,
+            text,
+            start,
+            end,
+            path=match["symbol_path"],
+            name=name,
+        )
+    lines: str = match["lines"] or match["bare"]
+    first, _, last = lines.partition("-")
+    first_line, last_line = int(first), int(last or first)
+    path: str | None = match["path"]
+    pin: str | None = match["pin"]
+    if path is None:
+        form = CitationForm.BARE_LINE
+    elif pin is None:
+        form = CitationForm.PLAIN
+    elif pin == "wt":
+        form = CitationForm.WORKING_TREE
+    elif _HEX_RE.fullmatch(pin) is not None:
+        form = CitationForm.COMMIT_PINNED
+    else:
+        form = CitationForm.MOVING_REF
+    return Citation(
+        form,
+        text,
+        start,
+        end,
+        path=path,
+        first_line=first_line,
+        last_line=last_line,
+        commit=pin if form is CitationForm.COMMIT_PINNED else None,
+        ref=pin if form is CitationForm.MOVING_REF else None,
+    )
+
+
+def scan_citations(text: str) -> list[Citation]:
+    """Every citation in `text`, in the order written.
+
+    A token is looked for anywhere, inside or outside backticks and parentheses. The character
+    before it may not be a letter, a digit, `_`, `.`, `/` or `-`, and the one after it may not
+    be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
+    `localhost:8080` from reading as citations. URLs are read first and the text one covers is
+    not scanned again, so a path or a port inside a URL is never a citation of its own.
+    """
+    found: list[Citation] = []
+
+    def read_url(match: re.Match[str]) -> str:
+        run = match.group()
+        url = run.rstrip(_URL_TRAILERS)
+        citation = _url_citation(url, match.start())
+        if citation is not None:
+            found.append(citation)
+        return " " * len(url) + run[len(url) :]
+
+    rest = _URL_RE.sub(read_url, text)
+    # A citation lies inside one run of the characters a token may hold, and holds a `:`. A
+    # run without one is stepped over, so a long one (an embedded image) is not tried at
+    # every character of it.
+    for run in _TOKEN_RUN_RE.finditer(rest):
+        if ":" in run.group():
+            found.extend(
+                _token_citation(match)
+                for match in _CITATION_RE.finditer(rest, run.start(), run.end())
+            )
+    found.sort(key=lambda citation: citation.start)
+    return found
+
+
+def read_citation(token: str) -> Citation | None:
+    """The citation `token` is from its first character to its last, or `None`."""
+    found = scan_citations(token)
+    if found and (found[0].start, found[0].end) == (0, len(token)):
+        return found[0]
+    return None
+
+
 def _anchor_probe_token(token: str) -> str:
     """Reduce an anchor to what git could actually resolve, or `''` when nothing can.
 
     Two real-world forms are not single git objects and must not be probed as one: a shell
-    brace expansion (naming several files, none of them literal) and a `path:line` citation
-    (the file exists, the suffix does not).
+    brace expansion (naming several files, none of them literal) and a citation of lines (the
+    file exists, the suffix does not). A citation the grammar reads is reduced through it:
+    `path:N`, `path:a-b` and `wt:path:N` to the path, and one at a commit or a ref to
+    `<ref>:<path>`. Any other token, a URL among them, loses a trailing `:N` and nothing else:
+    the grammar does not read a name with no extension, and `scripts/run:12` must still reach
+    git as the path it names.
     """
     if BRACE_EXPANSION_RE.search(token):
         return ""
-    return PATH_LINE_SUFFIX_RE.sub("", token)
+    citation = read_citation(token)
+    # `owner` marks a GitHub URL, and a symbol anchor carries no line.
+    if (
+        citation is None
+        or citation.path is None
+        or citation.first_line is None
+        or citation.owner is not None
+    ):
+        return PATH_LINE_SUFFIX_RE.sub("", token)
+    pin = citation.commit or citation.ref
+    return citation.path if pin is None else f"{pin}:{citation.path}"
 
 
 # Resolving an anchor is one question and WHERE git holds what it names is another. A commit

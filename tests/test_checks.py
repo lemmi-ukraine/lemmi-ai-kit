@@ -1360,6 +1360,129 @@ def test_anchor_resolution_costs_at_most_four_git_calls_and_only_when_asked(
     assert [call[-2:] for call in probes] == [["--", "-x/y"], ["--", "HEAD:-x/y"]]
 
 
+# --- the citation grammar, and the anchor probe that reads through it ---------------------
+
+# citation-resolver#TC-16: one look-alike a row, each held in the sentence the control is
+# held in, so a quiet row is quiet because of what it holds, not because nothing is read.
+_HOLDING = "The run saw {} and went on."
+_CONTROL_CITATION = "docs/a.md:3"
+_NOT_CITATIONS = (
+    "localhost:8080",
+    "127.0.0.1:8080",
+    "18:03",
+    "python:3.11",
+    "OO:src/x.rs#L4-L26",
+    "spec.md#risk-assessment",
+    "AC-07",
+    "Makefile:12",
+    "4be65a6:plugins/x.py",
+    "sha256:" + "0123456789abcdef" * 4,
+)
+
+# citation-resolver#TC-35 and #TC-36: the anchors of two hand-offs, `<A>` standing for the
+# commit that holds `docs/a.md`. The fourth names a file with no extension, which the
+# grammar does not read: it resolves only while such a token still loses a trailing `:N`.
+_ANCHORS_OF_EXISTING_FILES = (
+    "docs/a.md:2-4",
+    "<A>:docs/a.md:2-4",
+    "wt:notes/u.md:3",
+    "scripts/run:12",
+)
+_ANCHORS_OF_MISSING_FILES = ("docs/b.md:2-4", "<A>:docs/b.md:2-4", "wt:notes/x.md:3")
+_DEAD_ANCHOR = "deadbee"
+
+
+@pytest.mark.parametrize("lookalike", _NOT_CITATIONS)
+def test_prose_that_only_looks_like_a_citation_is_not_read_as_one(
+    lookalike: str,
+) -> None:
+    """A host and port, an address, a time, a version, an alias a document defines for
+    itself, a section link, an id, a file name with no extension, a commit and path with
+    no line, and a digest: a grammar that read any of them would draw a finding wherever
+    one is mentioned."""
+    assert checks.scan_citations(_HOLDING.format(lookalike)) == []
+
+
+def test_the_control_in_the_same_sentence_is_read_as_one_plain_citation() -> None:
+    """The rows above prove nothing until the scan is seen to read: the same sentence
+    around a real citation gives it back, with its parts and the place it sits at."""
+    sentence = _HOLDING.format(_CONTROL_CITATION)
+
+    found = checks.scan_citations(sentence)
+
+    assert len(found) == 1, found
+    citation = found[0]
+    assert citation.form is checks.CitationForm.PLAIN
+    assert citation.text == _CONTROL_CITATION
+    assert sentence[citation.start : citation.end] == _CONTROL_CITATION
+    assert (citation.path, citation.first_line, citation.last_line) == (
+        "docs/a.md",
+        3,
+        3,
+    )
+
+
+@pytest.fixture(scope="module")
+def anchor_form_notes(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
+    """For each anchor of the two hand-offs, the notes that name it, anchors resolved.
+
+    One repository serves every row, since the lint only reads it: `docs/a.md` (ten lines)
+    at commit A, an extensionless `scripts/run` committed after it, and an untracked
+    `notes/u.md`. The first hand-off also holds an anchor that nothing resolves, the
+    control of its rows.
+    """
+    repo = _git_repo(tmp_path_factory.mktemp("anchor-forms") / "repo")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    _write(repo / "docs" / "a.md", "".join(f"l{n}\n" for n in range(1, 11)))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "A")
+    commit = _git(repo, "rev-parse", "HEAD")
+    _write(repo / "scripts" / "run", "echo run\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "an extensionless file")
+    _write(repo / "notes" / "u.md", "".join(f"u{n}\n" for n in range(1, 6)))
+
+    notes: dict[str, list[str]] = {}
+    for anchors in (
+        (*_ANCHORS_OF_EXISTING_FILES, _DEAD_ANCHOR),
+        _ANCHORS_OF_MISSING_FILES,
+    ):
+        tokens = {anchor: anchor.replace("<A>", commit) for anchor in anchors}
+        text = _GOOD_HANDOFF.replace(
+            "- branch `feature/thing`\n- charter `tasks/TECH-thing.md`",
+            "\n".join(f"- `{token}`" for token in tokens.values()),
+        )
+        findings = checks.lint_handoff(text, "h.md", repo)
+        assert [f for f in findings if not f.note] == [], findings
+        for anchor, token in tokens.items():
+            notes[anchor] = [
+                f.message for f in findings if f"anchor {token!r} " in f.message
+            ]
+    return notes
+
+
+@pytest.mark.parametrize("anchor", _ANCHORS_OF_EXISTING_FILES)
+def test_a_line_citation_anchor_that_names_an_existing_file_draws_no_note(
+    anchor: str, anchor_form_notes: dict[str, list[str]]
+) -> None:
+    """A range, a range at a commit and a working-tree line each name a file that is there,
+    and each used to draw a "does not resolve" note, because only a trailing `:N` was
+    dropped before git was asked. The fourth row, a name with no extension, drew none and
+    must still draw none: the grammar does not read it, so the old drop is what resolves
+    it. The dead anchor in the same section draws its note, so the probe ran."""
+    assert anchor_form_notes[anchor] == []
+    assert len(anchor_form_notes[_DEAD_ANCHOR]) == 1, anchor_form_notes[_DEAD_ANCHOR]
+
+
+@pytest.mark.parametrize("anchor", _ANCHORS_OF_MISSING_FILES)
+def test_a_line_citation_anchor_that_names_a_missing_file_still_draws_its_note(
+    anchor: str, anchor_form_notes: dict[str, list[str]]
+) -> None:
+    """Reading an anchor through the grammar must not quiet a dead one: the same three forms
+    over a file that is nowhere each keep their note, and it names the anchor as written."""
+    assert len(anchor_form_notes[anchor]) == 1, anchor_form_notes[anchor]
+
+
 # --- lint CLI surface ---------------------------------------------------------------------
 
 
