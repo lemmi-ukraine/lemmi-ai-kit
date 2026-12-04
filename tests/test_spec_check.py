@@ -1365,7 +1365,7 @@ def test_a_workspace_run_that_read_no_repository_and_found_nothing_could_not_mea
     assert control.code == 0, control.out
     for child in CHILDREN:
         _remove_tree(ws / child)
-    _header_only(ws / "AGENTS.md", "| Service |")
+    _header_only(ws / MAP_FILE, "| Service |")
     run = run_spec_check(capsys, "--workspace", str(ws))
     assert_unmeasured(run, "holds no service repository")
     assert run.scan == (
