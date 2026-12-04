@@ -1285,6 +1285,28 @@ def test_tc14_a_bare_line_is_a_finding_and_a_time_or_a_ratio_is_not(
     assert report.not_checked == ()
 
 
+def test_the_tail_of_a_path_pattern_draws_no_finding(
+    shared: _Fixture, tmp_path: Path
+) -> None:
+    """A path written with a placeholder or a glob names no file, and its tail, `.md:3`, read as a
+    citation of a file named `.md` and drew `missing-file` (the real-data trial: 13 times over
+    three documents). The real citation beside them resolves, so the run did read, and a dotfile
+    that no star or placeholder precedes is still a citation, here a missing one."""
+    quiet = _check(
+        tmp_path,
+        shared.root,
+        "See notes/from-<author>.md:3 here.",
+        "See tmp/sessions/<session-id>.md:5 here.",
+        "See notes/2026-*.md:7 here.",
+        "See docs/a.md:3 here.",
+    )
+    control = _only(_check(tmp_path, shared.root, "See .gitignore:3 here."))
+
+    assert quiet.findings == () and quiet.not_checked == ()
+    assert _read(quiet) == [(_FORM.PLAIN, ("l3",))]
+    assert control[:2] == ("missing-file", ".gitignore:3")
+
+
 @pytest.mark.parametrize(
     "citation",
     [

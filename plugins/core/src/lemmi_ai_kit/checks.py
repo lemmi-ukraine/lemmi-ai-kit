@@ -1141,6 +1141,15 @@ _CITATION_RE = re.compile(
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
 _TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:-]+")
+# A path written with a placeholder (`<name>`) or a glob star names no file, and the part after
+# the placeholder or the star surfaces as a path of its own. A tail that is only an extension
+# (`from-<author>.md:3`, `2026-*.md:3`) would read as a citation of a file named `.md`, so it is
+# dropped, and only it, and only after a star or a placeholder that a path character precedes:
+# the marks around a real path (`**docs/a.md:3**`, `<code>docs/a.md:3`) and a dotfile
+# (`**.gitignore:3**`) stay citations.
+_BARE_EXTENSION_RE = re.compile(r"\.[^\W\d_][^\W_]{0,9}")
+_PATTERN_HEAD_RE = re.compile(r"[\w.@+/-](?:\*+|<[^<>\s]+>)\Z")
+_PATTERN_HEAD_REACH = 200
 
 # A URL ends at white space, at a quote or bracket that encloses it, and before the
 # punctuation of the sentence around it. Brackets it opens itself stay in it (`[::1]`, `_(x)`).
@@ -1239,6 +1248,19 @@ def _token_citation(match: re.Match[str]) -> Citation:
     )
 
 
+def _is_pattern_tail(text: str, match: re.Match[str]) -> bool:
+    """Whether `match` is only the extension that ends a path pattern: `.md` of `<name>.md`."""
+    path: str | None = match["path"]
+    return (
+        path is not None
+        and _BARE_EXTENSION_RE.fullmatch(path) is not None
+        and _PATTERN_HEAD_RE.search(
+            text, max(0, match.start() - _PATTERN_HEAD_REACH), match.start()
+        )
+        is not None
+    )
+
+
 def scan_citations(text: str) -> list[Citation]:
     """Every citation in `text`, in the order written.
 
@@ -1246,7 +1268,10 @@ def scan_citations(text: str) -> list[Citation]:
     before it may not be a letter, a digit, `_`, `.`, `/` or `-`, and the one after it may not
     be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
     `localhost:8080` from reading as citations. URLs are read first and the text one covers is
-    not scanned again, so a path or a port inside a URL is never a citation of its own.
+    not scanned again, so a path or a port inside a URL is never a citation of its own. A path
+    that is only an extension and follows a star or a `<name>` placeholder that a path
+    character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
+    citation of a file named `.md`.
     """
     found: list[Citation] = []
 
@@ -1267,6 +1292,7 @@ def scan_citations(text: str) -> list[Citation]:
             found.extend(
                 _token_citation(match)
                 for match in _CITATION_RE.finditer(rest, run.start(), run.end())
+                if not _is_pattern_tail(rest, match)
             )
     found.sort(key=lambda citation: citation.start)
     return found

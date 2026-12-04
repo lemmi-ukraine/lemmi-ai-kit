@@ -1422,6 +1422,49 @@ def test_the_control_in_the_same_sentence_is_read_as_one_plain_citation() -> Non
     )
 
 
+# citation-resolver#TC-42, the real-data trial of 2026-12-03: a path written with a placeholder
+# (`<name>`) or a glob star names no file the grammar reads, and the part after the placeholder
+# or the star surfaced as a path of its own. A tail that is only an extension read as a citation
+# of a file named `.md`: 13 false `missing-file` findings over three real documents. The names
+# here are synthetic.
+_PATH_PATTERNS = (
+    "notes/2026-01-01-from-<author>.md:168-188",
+    "wt:tmp/sessions/<session-id>.md:590-590",
+    "notes/2026-01-01-*.md:10",
+)
+# The same marks around a real path leave it a citation, and so does a dotfile: only a bare
+# extension that follows a star or a placeholder a path holds is dropped.
+_MARKS_AROUND_A_CITATION = (
+    ("**docs/a.md:3**", "docs/a.md:3"),
+    ("*docs/a.md:3*", "docs/a.md:3"),
+    ("<code>docs/a.md:3</code>", "docs/a.md:3"),
+    ("first line<br>docs/a.md:3", "docs/a.md:3"),
+    ("**.gitignore:5**", ".gitignore:5"),
+    (".gitignore:5", ".gitignore:5"),
+)
+
+
+@pytest.mark.parametrize("pattern", _PATH_PATTERNS)
+def test_the_tail_of_a_path_pattern_is_not_read_as_a_citation(pattern: str) -> None:
+    """Each pattern is held in the sentence the control is held in, beside the control, so the
+    scan is seen to read: it gives back the control and nothing of the pattern."""
+    sentence = _HOLDING.format(f"{pattern} and {_CONTROL_CITATION}")
+
+    assert [c.text for c in checks.scan_citations(sentence)] == [_CONTROL_CITATION]
+
+
+@pytest.mark.parametrize(("wrapped", "expected"), _MARKS_AROUND_A_CITATION)
+def test_marks_around_a_real_path_leave_it_a_citation(
+    wrapped: str, expected: str
+) -> None:
+    """The rule is about a bare extension after a star or a placeholder, not about the marks:
+    bold, emphasis, a tag or a line break before a path are all read, and so is a dotfile after
+    bold, which a star that no path character precedes does not turn into a pattern."""
+    found = checks.scan_citations(_HOLDING.format(wrapped))
+
+    assert [c.text for c in found] == [expected]
+
+
 @pytest.fixture(scope="module")
 def anchor_form_notes(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
     """For each anchor of the two hand-offs, the notes that name it, anchors resolved.
