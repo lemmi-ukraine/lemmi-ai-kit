@@ -110,3 +110,25 @@ to its home above and removed here.
 - **Home**: memory
 - **Enforce-via**: prose
 - **Scope**: durable
+
+### [2026-12-04] The landing audit flagged 79 of 126 drained rows, and the editors' returned text settled 78 of them by script
+- **Context**: second-retrospective-drain: the landing audit (`drain_audit.py`, based on the restore-point commit, 16 scan globs) after a drain whose promotions editing agents wrote in batches, each returning the paragraphs it wrote.
+- **Finding**: The audit scanned 126 entries and printed 34 `[LOSS?]` rows and 45 rows with no probe token. A scratch script settled each flag from data the run already held: the row's approved decision, the post-drain buffer, the local task folder, and whether a seven-word window of the paragraph the editor returned is at HEAD in the file it wrote. It returned 51 landed, 21 archived, 5 kept, 1 task and 1 row to read by hand, and no loss.
+- **Impact**: When editors return the paragraphs they wrote, settle the audit's flags by script from those paragraphs and the decisions, and read by hand only the rows the script cannot place. Reading 79 flags by hand is the noise the audit section warns trains a reader to skim.
+- **Category**: pattern
+- **Home**: skill:learning-consolidator
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/learning-consolidator/references/consolidation-actions.md
+- **Scope**: durable
+
+## Interaction & Workflow Friction
+
+### [2026-12-04] Usage-limit refusals were the largest error class of a two-session task: 42 sub-agent calls and 5 main-thread calls
+- **Context**: second-retrospective-drain: the task digest over its two sessions (the retrospective session and the drain session), 124 sub-agents walked, all but one in Workflow runs.
+- **Finding**: The digest counted 42 sub-agent calls refused by the usage limit (33 in the first session, 9 in the second) and 5 such main-thread calls; 53 of the 124 sub-agents had errors, and the next sub-agent class, runtime-exit, counted 17. Both sessions ran under the AGENTS.md rule to read the usage window before a wave, and refusals were still the most frequent failure.
+- **Impact**: Whatever a session reads before a wave, a refused agent returns what an agent that found nothing returns. The seam is in the wave script: send each item whose agent returned null again on a second model whose bucket a one-word probe shows open, and log each refusal with its model.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: script
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
