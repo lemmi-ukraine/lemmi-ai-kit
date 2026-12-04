@@ -1,5 +1,5 @@
-"""Every command that subsection 12m of the shared-index reference prints is run, in a scratch
-repository, and does what the subsection says.
+"""Every command that subsections 12m and 12n of the shared-index reference print is run, in a
+scratch repository, and does what the subsection says.
 
 This file runs those commands, so that a recipe that reads well and does not work cannot stand.
 Each test builds its own repository with no ambient git config and `core.autocrlf` off, runs the
@@ -22,12 +22,21 @@ printed commands with their placeholders filled, and carries a control that coul
   reflog shows it, and switching straight back removes the peer's committed file (the control: no
   peer, the same three values);
 * a peer's `git add` of an untracked file changes `git diff HEAD` with no byte moving (the
-  control: before the add it printed nothing).
+  control: before the add it printed nothing);
+* the listing of a commit made with a pathspec while a peer staged another file names only the
+  committed path (the control: a commit with no pathspec takes the peer's file, and the listing
+  names it);
+* a layer built in a private index on a base that is not HEAD from the working tree's file undoes
+  the base's own edit, which `git diff --stat <base> <layer> -- <paths>` shows as a deletion, and
+  the same layer built from the base's blob shows only its own edit (the control), with the shared
+  index untouched.
 
-THE SURFACE, in numbers the tests assert: 12 printed commands, each of which must be an inline
-code span of subsection 12m (an exact span, so a command that is only the start of a longer one
-does not count), and each of which is run by at least one recipe test below. A printed command
-that goes from the subsection, or a recipe that stops running one, is reported by name.
+THE SURFACE, in numbers the tests assert: 12 printed commands of subsection 12m and 2 of
+subsection 12n, each of which must be an inline code span of its own subsection (an exact span, so
+a command that is only the start of a longer one does not count), and each of which is run by at
+least one recipe test below. The two subsections are disjoint, and no command is in both tables. A
+printed command that goes from its subsection, or a recipe that stops running one, is reported by
+name.
 
 These tests need `git` on the path: a machine without it fails them by name instead of passing,
 because a recipe that was not run proves nothing.
@@ -75,6 +84,16 @@ _PRINTED: dict[str, str] = {
     "snapshot": "git diff HEAD",
 }
 
+_HEADING_12N = "### 12n."
+
+# The commands subsection 12n prints, by the name the recipes use for them.
+_PRINTED_12N: dict[str, str] = {
+    "listing": "git diff-tree --no-commit-id --name-only -r <commit>",
+    "layer-stat": "git diff --stat <base> <layer> -- <paths>",
+}
+
+_ALL_PRINTED: dict[str, str] = {**_PRINTED, **_PRINTED_12N}
+
 
 def _section(text: str, heading: str) -> str:
     """From the first heading line that starts with `heading` to the next heading of the same
@@ -104,9 +123,10 @@ def _printed_spans(section: str) -> set[str]:
     return {" ".join(span.split()) for span in _SPAN.findall(folded)}
 
 
-def _unprinted(section: str) -> list[str]:
+def _unprinted(section: str, printed: dict[str, str] | None = None) -> list[str]:
     spans = _printed_spans(section)
-    return [command for command in _PRINTED.values() if command not in spans]
+    table = _PRINTED if printed is None else printed
+    return [command for command in table.values() if command not in spans]
 
 
 def _keys_run(source: str) -> set[str]:
@@ -174,7 +194,7 @@ def _ok(repo: Path, argv: list[str], extra: dict[str, str] | None = None) -> str
 def _argv(key: str, values: dict[str, str] | None = None) -> list[str]:
     """A printed command with its placeholders filled; none may be left, so no recipe runs a
     placeholder as if it were a path."""
-    template = _PRINTED[key]
+    template = _ALL_PRINTED[key]
     for placeholder, value in (values or {}).items():
         template = template.replace(f"<{placeholder}>", value)
     argv = shlex.split(template)
@@ -235,11 +255,30 @@ def test_a_command_that_goes_from_the_subsection_is_reported_by_name() -> None:
     assert _unprinted("") == list(_PRINTED.values())
 
 
+def test_the_12n_commands_are_the_spans_of_their_own_subsection() -> None:
+    """Red before the change: there was no subsection 12n to print them. The two surfaces are
+    disjoint: 12m's section stops at 12n's heading, and no name or command is in both tables.
+    Planted removal of each 12n span in turn is reported by name."""
+    text = _REFERENCE.read_text(encoding="utf-8")
+    section = _section(text, _HEADING_12N)
+    assert section.strip(), f"{_HEADING_12N} is not in {_REFERENCE.name}"
+    assert len(_PRINTED_12N) == 2
+    assert _unprinted(section, _PRINTED_12N) == [], _unprinted(section, _PRINTED_12N)
+    assert _HEADING_12N not in _section(text, _HEADING), "12m's section runs into 12n"
+    assert not set(_PRINTED) & set(_PRINTED_12N), "a name is in both tables"
+    shared = set(_PRINTED.values()) & set(_PRINTED_12N.values())
+    assert not shared, f"a command is in both tables: {shared}"
+    for command in _PRINTED_12N.values():
+        span = f"`{command}`"
+        assert _unprinted(section.replace(span, ""), _PRINTED_12N) == [command], command
+
+
 def test_every_printed_command_is_run_by_a_recipe() -> None:
-    """Each name in the table of printed commands is the first argument of an `_argv` call in
+    """Each name in the tables of printed commands is the first argument of an `_argv` call in
     this file, so a recipe that stops running a command is reported by its name."""
     source = Path(__file__).read_text(encoding="utf-8")
-    assert set(_PRINTED) - _keys_run(source) == set(), set(_PRINTED) - _keys_run(source)
+    missing = set(_ALL_PRINTED) - _keys_run(source)
+    assert missing == set(), missing
     # planted: a source that runs two of them, a name that is not a constant, another function
     planted = "\n".join(
         ["_argv('stamp')", "_argv(key)", "other('read')", "x = _argv('names', {})", ""]
@@ -424,3 +463,60 @@ def test_a_peer_add_of_an_untracked_file_changes_the_diff_without_moving_a_byte(
     after = _ok(repo, _argv("snapshot"))
     assert after != before and "untracked" in after, after
     assert hashlib.sha256((repo / "u.txt").read_bytes()).hexdigest() == hash_before
+
+
+def test_the_listing_of_a_commit_names_a_peer_file_only_a_bare_commit_took(
+    tmp_path: Path,
+) -> None:
+    repo = _scratch(tmp_path)
+    _stage(repo, "a.txt", "two\n")
+    _stage(repo, "peer.txt", "peer\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "mine, by pathspec", "--", "a.txt"])
+    mine = _ok(repo, _argv("listing", {"commit": _ok(repo, _argv("commit"))}))
+    assert mine.splitlines() == ["a.txt"], mine
+    # control: a commit with no pathspec takes the file the peer staged, and the listing says so
+    _stage(repo, "a.txt", "three\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "mine, no pathspec"])
+    swept = _ok(repo, _argv("listing", {"commit": _ok(repo, _argv("commit"))}))
+    assert swept.splitlines() == ["a.txt", "peer.txt"], swept
+
+
+def test_a_layer_on_another_base_built_from_its_blob_shows_only_its_own_hunks(
+    tmp_path: Path,
+) -> None:
+    repo = _scratch(tmp_path)
+    _ok(repo, ["git", "switch", "-q", "-c", "base-branch"])
+    _write(repo / "b.txt", "base\nbase edit\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "the base's own edit", "--", "b.txt"])
+    _ok(repo, ["git", "switch", "-q", "main"])
+    _write(repo / "b.txt", "base\nlayer\n")  # the layer's edit, made on HEAD's file
+    own = _ok(repo, ["git", "diff", "--stat", "HEAD", "--", "b.txt"])
+    shared = _index_hash(repo)
+
+    def layer(name: str, from_blob: bool) -> str:
+        private = {"GIT_INDEX_FILE": str(tmp_path / f"index-{name}")}
+        _ok(repo, ["git", "read-tree", "base-branch"], private)
+        if from_blob:
+            blob = _run(repo, ["git", "cat-file", "blob", "base-branch:b.txt"])
+            assert blob.returncode == 0, blob.stderr
+            edited = tmp_path / f"{name}.txt"
+            edited.write_bytes(blob.stdout + b"layer\n")
+            sha = _ok(repo, ["git", "hash-object", "-w", "--no-filters", str(edited)])
+            entry = f"100644,{sha},b.txt"
+            _ok(repo, ["git", "update-index", "--cacheinfo", entry], private)
+        else:
+            _ok(repo, ["git", "add", "--", "b.txt"], private)
+        tree = _ok(repo, ["git", "write-tree"], private)
+        return _ok(repo, ["git", "commit-tree", tree, "-p", "base-branch", "-m", name])
+
+    def stat(commit: str) -> str:
+        values = {"base": "base-branch", "layer": commit, "paths": "b.txt"}
+        return _ok(repo, _argv("layer-stat", values))
+
+    from_tree = stat(layer("from-the-working-tree", from_blob=False))
+    assert from_tree != own and "1 deletion(-)" in from_tree, from_tree
+    from_blob = layer("from-the-base-blob", from_blob=True)
+    assert stat(from_blob) == own, stat(from_blob)
+    held = _run(repo, ["git", "cat-file", "blob", f"{from_blob}:b.txt"]).stdout
+    assert held == b"base\nbase edit\nlayer\n", held
+    assert _index_hash(repo) == shared, "the shared index changed"

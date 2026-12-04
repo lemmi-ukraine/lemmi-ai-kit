@@ -123,6 +123,13 @@ then present both takes and your synthesis — agreements, conflicts, and your r
 A scripted run (a workflow) has hazards of its own that a stopped worker does not: read
 [runtime hazards](references/runtime-hazards.md) before you message, resume or trust one.
 
+- **Writing the resume message.** Write it from the worker's files, not from your memory, a task
+  board or the predecessor's status line: each is a claim. Before you write it, read by command the
+  last lines and the modification time of every output the brief declares (the checkpoint, the
+  report, the write set) and list the files newer than the notes' last write
+  (`find <folder> -type f -newer <notes file>`). Name where the notes stop by a command the worker
+  can run (`tail -n 5 <notes file>`), never by a step number copied from a status line, and say that
+  where its files and this message disagree about what is done, its files win.
 - **After a usage limit.** A sub-agent that a usage limit stopped can be resumed with `SendMessage`
   once requests are accepted again. Say what you measured and what is left, and re-read the state by
   command first: its last words can predate its last write. Small sub-agents resumed more than an
@@ -138,6 +145,14 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   compacts almost at once, and past the prompt-cache lifetime it first re-reads the whole context
   uncached (reasoned, not tried). Resume only a session well under its window and within that
   lifetime; otherwise start a fresh session whose brief points at the return note of the first.
+- **A small follow-up after a long, finished lane.** A resume carries the worker's whole history
+  into its context, and a finished sub-agent once re-sent its old report when messaged (the "After
+  a usage limit" bullet). For a small follow-up fix after a long lane, a fresh worker briefed with
+  the lane's report (a claim to re-check, as the "After a stop you made" bullet says) and the fix
+  can cost less, when the lane's history is much larger than a fresh worker's start cost (about 54K
+  tokens: [limit recovery](../orchestrate/references/limit-recovery.md)). Reasoned from recorded
+  costs of 650,000 to 960,000 tokens over 20 to 35 calls for resumed long lanes, not compared with a
+  fresh worker. Resuming stays the default for a worker stopped in the middle of its task.
 - **After a refusal by the platform.** A sub-agent can be refused mid-run by an organization-policy
   error (an HTTP 403 whose text says the organization has disabled the access it used) while its
   parent session keeps working. Read it as a permission decision, not a tool failure, and do not

@@ -130,9 +130,9 @@ PRs); the local argument stands on its own without it.
 and binding vetoes exist; this repo has no CODEOWNERS and no announcement channel, so nobody would
 see a merged journal PR in time to veto it. Call it what it is: **review skipped, risk accepted,
 because a board row cannot be meaningfully rejected.** Merging is an outward action — the operator
-does it, not a session (`parallel-session-safety` §10). Lane J is also not free: with no `paths:`
-filter on the CI workflow, a docs-only PR still runs the full CI job, which is
-a second reason to batch.
+does it, not a session (`parallel-session-safety` §10). Lane J is also not free where the project's
+CI workflow has no `paths:` filter: a docs-only PR then runs the full CI job, which is a second
+reason to batch.
 
 **The load-bearing rule that follows:**
 
@@ -179,13 +179,14 @@ The highest-risk deliverable gets **its own layer and its own named reviewer**, 
 lower can block it — which in practice means the **bottom**. A migration is always alone. Lane J
 siblings hang off trunk.
 
-> **In this repo, CI runs only on PRs whose BASE is `main` or `dev`.** `.github/workflows/
-> test-and-deploy.yml` triggers on `pull_request`/`push` with `branches: [main, dev]`, and that
-> filter matches the PR's **base**, not its head — verified 2026-08-04. So the bottom layer **and
-> every sibling** get the full run; **every non-bottom stacked layer gets none.** Put the
-> tested-critical work at the bottom or in a sibling, or name the covering run in the PR body
-> (`gh pr checks <n>`). This is a planning input, not a detail — and it is also why a Lane J docs PR
-> is not free: with no `paths:` filter, it runs the full CI job.
+> **Which layers get a CI run is a planning input, read from the project's workflow, never assumed**
+> (`.ai/git-stacked-pr-workflow.md` § *Pushing a stack can start one CI build per branch*; where an
+> older copy lacks that section, read Core's packaged copy,
+> `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`): its
+> `on:` events, any `branches` or `paths` filter and which side of a pull request it matches, and any
+> script that picks the jobs. A hypothetical: a workflow that filters `pull_request` by base branch
+> gives a non-bottom layer no run, so tested-critical work goes at the bottom or in a sibling. When
+> the prediction decides where a layer goes, write it and its source in a line under the layer table.
 
 Standalone-*reviewable* is the bar, not standalone-*shippable*. Google's guidance explicitly counts
 "a CL they've already reviewed" as available context, so a layer may depend on a reviewed layer below
@@ -320,6 +321,11 @@ echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\
 > production-code trigger on a docs-only layer. `A...B` diffs against the merge-base and returns only
 > the layer's own work. `git log A..B` is already merge-base-relative, so it stays two-dot.
 
+> **`<base>` is the layer's own fork base, never trunk by default:** the tip of the layer below, or of
+> the unmerged chain the initiative forks from, named in the topology as a commit id (Step 7 pins by
+> OID); trunk only for a layer forked from trunk. A diff against trunk reads the whole chain below as
+> this layer's work and fires the mixed-risk and production-code triggers on a healthy layer.
+
 > **Author date, never committer date.** `%cr`/`%cd` are rewritten by every rebase, and this skill
 > mandates cascades — a branch that has been `gh stack sync`'d reads as "0 seconds ago" no matter how
 > old it is, so a `%cr` age trigger can never fire. `%at`/`%ar` survive the replay. Compare a number,
@@ -347,8 +353,9 @@ end of the initiative, when the repair costs a closed PR.
 
 More triggers and the mechanics of a layer, as commands: [layer triggers](references/layer-triggers.md)
 (the declared-file guard, the counters' accepted mixed reading, a task conditional on the base, the
-target's delta) and [layer mechanics](references/layer-mechanics.md) (the fork base, where tests
-ride, committing a layer).
+target's delta) and [layer mechanics](references/layer-mechanics.md) (the fork base and its re-check
+at each dispatch round that builds a branch from another initiative's chain, where tests ride,
+committing a layer).
 
 ## Step 7 — Re-verify the table against git/gh at every dispatch round
 

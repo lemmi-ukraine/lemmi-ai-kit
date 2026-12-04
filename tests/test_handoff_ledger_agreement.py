@@ -86,6 +86,11 @@ _NOTES: dict[str, tuple[str, str | None, tuple[str, ...]]] = {
         None,
         (),
     ),
+    "the lines below a first heading that is not Scope": (
+        f"{_HEAD}## Context\nTask: example-task\nSessions: {_A}\n## Scope\n",
+        None,
+        (),
+    ),
     "each line written twice": (
         f"{_HEAD}Task: one-task\nTask: two-task\nSessions: {_A}\nSessions: {_C}\n",
         None,

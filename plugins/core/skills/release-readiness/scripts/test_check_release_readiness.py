@@ -16,7 +16,7 @@ skill's Markdown as installed; each fires at a plant first.
 
 Run with:
 
-    PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -p no:cacheprovider -q scripts/test_check_release_readiness.py
+    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_release_readiness.py"
 """
 
 import importlib.util

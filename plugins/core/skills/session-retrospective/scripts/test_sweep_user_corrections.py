@@ -9,7 +9,7 @@ they must move together. The parity test below is what enforces that.
 
 Pure stdlib, no network. Run with:
 
-    uv run python -m pytest "${CLAUDE_SKILL_DIR}/scripts/test_sweep_user_corrections.py"
+    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_sweep_user_corrections.py"
 """
 
 import importlib.util

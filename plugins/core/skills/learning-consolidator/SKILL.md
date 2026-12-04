@@ -137,7 +137,7 @@ retrospective proves is *still being violated* is the strongest promote-to-rule 
 ```
 Retrospective cross-links (from .ai/retrospectives/{date}-retrospective.md):
 - "[date] re-read hot prompt files before editing" ↔ recurring "edit-stale-read" in 4 sessions
-  → HIGH-PRIORITY PROMOTE_TO_RULE (rule predates the recurrences → existing guidance is too weak)
+  → HIGH-PRIORITY (rule predates the recurrences → the rule did not hold: propose a seam, not prose)
 ```
 
 **Recommendation lifecycle** — also read the latest retro report's **Recommendations** section
@@ -188,8 +188,8 @@ Determine if the entry's knowledge is already captured elsewhere:
 
 **Decision:** `NOT_COVERED` | `PARTIALLY_COVERED` | `FULLY_COVERED`
 
-If `FULLY_COVERED`: mark for archival — "Already in {file}".
-If `PARTIALLY_COVERED`: mark for promotion to fill the gap.
+If `FULLY_COVERED` (the home holds the entry's number, command or named case, not only its principle):
+mark for archival — "Already in {file}". If `PARTIALLY_COVERED`: mark for promotion to fill the gap.
 
 #### Step 3: Promotion Classification
 
@@ -223,7 +223,7 @@ current branch).
 **Retrospective priority boost:** any entry that Phase 1.5 cross-linked to a recurring real-session
 mistake jumps to the top of the `PROMOTE_TO_RULE` queue — the retrospective is evidence the current
 guidance is insufficient. If a rule already exists but the mistake still recurs *after* the rule's
-date, the action is "strengthen the rule / add a worked example", not "already covered → archive".
+date, propose a seam at the failure point, not more prose; never "already covered → archive".
 
 **Hypothesis verdicts (via `hypothesis-validator`)** — run its Steps 1 to 4 and its Step 7
 ledger-state line now, writing nothing, so the verdicts reach the Phase 3 gate as a table; Phase 6.5
@@ -269,25 +269,26 @@ Before making any changes, present a consolidation plan to the user, built on th
 |------------|--------|--------------------------|------------------|
 ```
 
+Before the plan goes to the operator, one fresh reader re-checks up to four of its archive verdicts and a planted wrong one ([§ Verdict Check Before the Gate](references/consolidation-actions.md#verdict-check-before-the-gate-phase-3)).
 **STOP and wait for user approval before proceeding.** If `--dry-run` was specified, stop here.
 Present the report and exit.
 
-Only after the operator approves, write the approved plan to the gate record the learnings guard
-checks before any removal (path, same-day and length rules: [references/consolidation-actions.md](references/consolidation-actions.md#gate-record)).
+Only after the operator approves, write the approved plan to the gate record the learnings guard checks before any removal
+(path, same-day and length rules: [§ Gate Record](references/consolidation-actions.md#gate-record)); then size a large drain: [§ Sizing a Large Drain](references/consolidation-actions.md#sizing-a-large-drain).
 
 ### Phase 4: Execute Promotions
 
-For each approved promotion, execute the action:
+For each approved promotion, execute the action (a delegated batch is accepted only as [§ Delegated Promotion](references/consolidation-actions.md#delegated-promotion-phase-4) says):
 
 #### PROMOTE_TO_RULE
 1. Identify the correct target section in `AGENTS.md` (Conventions, "Do not", or specific subsection).
 2. Draft the rule text — concise, imperative, consistent with surrounding style. If the rule
    governs how work is *performed* (evidence standards, citation discipline, verification
    thresholds), ask whether a **sub-agent** will ever do that work — if yes, route the operative
-   text into the AGENTS.md spawn-preamble clause (the restate-in-every-spawn-prompt list), not only
-   a main-thread bullet: rules outside the spawn prompt do not reach sub-agents (5 of 6 audited
-   sub-agents violated a 2-week-old main-thread rule), while the preamble mechanism measured 0
-   re-hits in 300 agents.
+   text to a rules file the spawn prompt points at by path, with its check as a script or hook
+   where one can exist, not only a main-thread bullet: a rule outside the spawn prompt does not
+   reach sub-agents (5 of 6 audited ones broke a 2-week-old main-thread rule), and a rule restated
+   in every prompt held no better (Orchestration pack, `orchestrate`, brief contract item 8: violated 32/32 when restated, 25/27 when not).
 3. Add the rule to `AGENTS.md` at the identified location.
 4. If the rule also needs a code example, check whether the installed language-conventions or architecture-patterns skill covers it. Add an example there only if the pattern is non-obvious.
 5. **Cross-reference update** — Check [references/cross-reference-targets.md](references/cross-reference-targets.md) for files that must be updated when a rule is added to the target section. Update each one.
@@ -298,7 +299,7 @@ For each approved promotion, execute the action:
 3. Add the new guidance — keep it concise and consistent with existing style.
 4. If the SKILL.md is approaching 500 lines, move detailed content to a reference file.
 5. **Post-update validation** — After updating a skill, run a quick structural check:
-   - SKILL.md still under 500 lines
+   - SKILL.md still at 500 lines or fewer by `wc -l`
    - No content duplicated from AGENTS.md
    - References still linked correctly
 
@@ -365,7 +366,7 @@ After all promotions are executed:
    `drain_audit.py <snapshot> <base-ref>` — **the ref is not optional** (no ref exits 2), and which
    one is correct depends on whether the promotions are committed; reconcile `entries scanned`
    against `grep -c '^### ' <snapshot>`, then adjudicate every flagged row (exit 1 means rows to
-   adjudicate): [§ Drain Landing Audit](references/consolidation-actions.md#drain-landing-audit).
+   adjudicate) and, before the commit, check that every home goes into it: [§ Drain Landing Audit](references/consolidation-actions.md#drain-landing-audit).
 
 ### Phase 6: Cross-Reference Verification
 
@@ -377,7 +378,7 @@ After all changes are made, verify consistency across the project's AI infrastru
    - Verify the rule doesn't duplicate an existing rule (different wording, same meaning)
 
 2. **Skill consistency** — For each new or updated skill:
-   - Verify it's listed in CLAUDE.md
+   - Verify it's listed in CLAUDE.md, or that its paste-ready line is on the operator's by-hand list
    - Verify no content overlap with other skills
    - Verify references are linked and accessible
 
@@ -406,8 +407,8 @@ here (one owner, multiple callers); Phase 6.5 keeps its Steps 6 and 8:
 
 1. **Step 6** — write only the approved rows: each verdict with its `- **Resolution ({date}):** …`
    line, and the interim `Validation notes:` and DORMANT marks Phase 2 held back.
-2. `REFUTED` verdicts carry its mandatory follow-up action (adjust/revert the change, or
-   record why it stays) — a refuted-with-no-action row is an incomplete plan item.
+2. `REFUTED` verdicts carry its Step 6 follow-up (adjust/revert the change, any escalation with
+   its owner and date, or why it stays) — a refuted-with-no-action row is an incomplete plan item.
 3. **Step 8** — run the data-file lint it names (zero findings required; a NOTE is not a finding).
 4. **Nothing is written here that the plan did not name.** There is no archive and no rotation, and
    the Meta-Synthesis is a plan item, never a post-approval side effect; what to do with a NOTE that

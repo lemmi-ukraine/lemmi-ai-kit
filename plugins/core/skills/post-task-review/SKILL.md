@@ -297,10 +297,10 @@ Invoke the `task-learnings` skill to:
 1. Review the entire task for discoveries, surprises, and corrections
 2. Include findings from the review itself (steps 1–7) — if the review caught issues, those are learnings too
 3. Classify findings as project-level or task-specific
-4. Append project-level findings to `.ai/learnings.md`. If the brief names another writer for the
-   learnings entry, the changelog entry or the hypothesis, draft each in your return, name that
-   writer, list each as not done, and append none, whether or not infrastructure files changed.
-5. Update project rules if any convention gaps were found
+4. Append project-level findings to `.ai/learnings.md`. If the brief or the routine that runs this review names
+   another writer for the learnings entry, the changelog entry, the hypothesis or a rule change, draft each in your
+   return, name that writer, list each as not done, and append or edit none, whether or not infrastructure files changed.
+5. Update project rules if any convention gaps were found (unless item 4's other-writer rule applies)
 6. **If any AI infrastructure files were modified** during steps 1–7 (convention updates,
    skill modifications, rule additions), read the `ai-changelog` skill and append the
    appropriate changelog entry to `.ai/ai-changelog.md` (unless item 4's other-writer rule applies).

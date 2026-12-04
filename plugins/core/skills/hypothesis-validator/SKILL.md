@@ -65,7 +65,20 @@ weeks", "next 2 runs"); date it from the **Changelog ref date**. Then:
   interim evidence as a dated `Validation notes:` sub-field (Status stays `PENDING`).
 - **Window elapsed** → proceed to Step 3.
 - A signal counted in runs/events (e.g. "the next 2 consolidator runs") elapses when that
-  many qualifying events occurred, regardless of calendar time.
+  many qualifying events occurred, regardless of calendar time. Count a git-event window by
+  ancestry, not by commit dates, which miss a commit written before the change that lands
+  after it: `git rev-list --count --first-parent <base>..<ref>` (add `--merges` for merge
+  commits only). `<base>` is the commit on `<ref>`'s first-parent line that landed the change,
+  its merge or squash commit, never a commit of the change's own branch; from any commit of
+  a merged change this prints it, and it prints nothing when the change is not on `<ref>`.
+  For a squash merge, pass the squash commit itself: a commit of the squashed branch prints
+  nothing, or prints a later merge that brought the branch in again, which undercounts:
+
+  ```bash
+  git rev-list --first-parent <ref> | grep -Fx -f <(git rev-list --ancestry-path <commit>..<ref>; git rev-parse <commit>) | tail -1
+  ```
+
+  Exit 128 from the count, or nothing printed, is "could not count", never 0.
 - **Event-dormancy:** if an event-keyed window's qualifying event has not occurred within
   **8 weeks** of the Changelog ref (or since the last qualifying event), add a dated
   `- **Validation notes ({today}):** DORMANT until <the named event> — none since
@@ -97,14 +110,20 @@ yourself searching only for supporting instances, stop and search for counter-in
 
 | Verdict | When |
 |---------|------|
-| `CONFIRMED` | The Signal's predicted observation occurred; no material counter-evidence |
-| `REFUTED` | The predicted observation did not occur, or the named refutation condition did |
+| `CONFIRMED` | The Signal's predicted observation occurred; no material counter-evidence; for a Signal of several clauses, as its combination rule says (below) |
+| `REFUTED` | The predicted observation did not occur, or the named refutation condition did; for a Signal of several clauses, as its combination rule says (below) |
 | `INCONCLUSIVE` | Window elapsed but evidence is ambiguous/absent (say what WOULD settle it) |
 | `SUPERSEDED` | The changed artifact was since replaced/removed — the prediction is moot |
 
 Partial-but-promising evidence on an elapsed window is `INCONCLUSIVE` with a
 `Validation notes:` line — not a soft "supported" status; those out-of-vocabulary statuses
 are exactly the drift this skill exists to prevent.
+
+A Signal of several clauses is scored by the combination rule it states (the tracker's
+signal-design rules ask for one). Where it states none, `CONFIRMED` needs every clause
+confirmed; `REFUTED` needs the named refuter at the volume the Signal states, against its
+baseline, and a single instance refutes only where the Signal says so; anything else is
+`INCONCLUSIVE` with a `Validation notes:` line.
 
 On an elapsed window, evidence that exists but this pass has no access to (CI or pull-request
 data behind a token it lacks) is `INCONCLUSIVE` too: name the credential and the read that
@@ -135,6 +154,10 @@ change did not deliver; the loop is only closed when one of these is recorded:
 - Record in the Resolution line WHY the change stays despite the refuted prediction
   (e.g. value shifted, prediction was too aggressive).
 
+A follow-up that names an escalation (a hook, a script, a check) also records an owner, a
+person or a lane, and a date to look again, in the Resolution line or in the `tasks/`
+document it opens.
+
 ### Step 7: Report the ledger state (every pass)
 
 **There is no rotation and no archive. Terminal entries STAY where they are, verbatim, for
@@ -147,12 +170,19 @@ derived by counting, never recalled:
 ```
 grep -c '^- \*\*Status:\*\* PENDING' .ai/improvement-hypotheses.md     # live backlog
 grep -cE '^- \*\*Status:\*\* (CONFIRMED|REFUTED|INCONCLUSIVE|SUPERSEDED)' .ai/improvement-hypotheses.md
-grep -m1 'Resolution (' .ai/improvement-hypotheses.md                  # most recent verdict date
+sed -n 's/^- \*\*Resolution (\([0-9-]*\)).*/\1/p' .ai/improvement-hypotheses.md | sort | tail -1  # most recent verdict date
 ```
 
 Report them as `N PENDING · M terminal · last verdict <date>`. A pass that proposes
 verdicts but does not report these three is incomplete — they are what makes the ledger's
 drift visible to the next reader.
+
+When a REFUTED entry's follow-up is overdue, the line ends with
+`· overdue follow-ups: <entry titles>`, and only then. Read the Resolution of every REFUTED
+entry (`grep -c '^- \*\*Status:\*\* REFUTED' .ai/improvement-hypotheses.md` counts them) and
+list each whose named escalation has no owner or no date, or whose date has passed with no
+later changelog entry or task-document status showing it done. The tail is a report, never a
+lint finding.
 
 **Why this replaced rotation.** Rotation guarded file SIZE. The failure that actually
 occurs is a ledger that grows while nothing closes: in one measured case a ledger reached

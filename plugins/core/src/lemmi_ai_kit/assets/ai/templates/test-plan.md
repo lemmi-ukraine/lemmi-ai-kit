@@ -104,7 +104,7 @@ the project's testing conventions. Requirements that fall into a banned category
 
 | ID | Requirement | Target | Method | Where it is observed |
 |----|-------------|--------|--------|---------------------|
-| `NFR-{nn}` | {requirement} | {numeric target} | {automated \| observability \| manual \| accepted-unverified} | {test id, metric name, or checklist item} |
+| `NFR-{nn}` | {requirement} | {numeric target} | {automated \| observability \| manual \| accepted-unverified} | {test id, metric name, or checklist item, naming the unit it judges and, for a ratio, its numerator and denominator} |
 
 ## Entry and Exit Criteria
 

@@ -16,7 +16,9 @@ decides who writes what, not who checks it.
   belongs to exactly one lane.
 - **Contracts first.** The T lane opens by writing each contract the two lanes share (a name, a
   signature, an error, a format) as a question, and the D lane answers every one before its first
-  code edit. A practice, not a rule.
+  code edit. A format's answer names every field and the place where a null's reason goes: an
+  unnamed `{}` slot is where two outputs built blind from one spec, such as two builds of one
+  measurement compared field by field, differ without disagreeing. A practice, not a rule.
 
 ## Join gate
 

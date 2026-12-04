@@ -64,8 +64,8 @@ _SURFACE: tuple[Path, ...] = (_SCRIPT, _REFERENCE, _SKILL)
 _SKILL_NAME = "learning-consolidator SKILL.md"
 _REFERENCE_NAME = "learning-consolidator references/consolidation-actions.md"
 
-# The skill audit fails a SKILL.md at 500 lines and counts one more than the newline count.
-_LINE_CAP = 499
+# The skill audit's cap: it passes a SKILL.md of this many lines as `wc -l` counts them.
+_LINE_CAP = checks.MAX_SKILL_LINES
 _TIMEOUT_SECONDS = 120
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")

@@ -66,6 +66,11 @@ beside them: the defaults first, then each --surface. A count says how many entr
 line says what they were matched against, so a home outside the surface shows before a [LOSS?]
 row is read as lost.
 
+The sound scan reads `git diff`, which lists tracked and staged files only, so a home that is
+untracked or ignored adds no line and its entries read as losses. The report names each such file
+the globs match on its `untracked` and `ignored` lines and counts none of them as a landing: the
+commit will not carry that home, so its entries stay rows to adjudicate until it is staged.
+
 Forces UTF-8 stdout so the output is readable on consoles that default to a legacy codepage.
 """
 
@@ -168,6 +173,9 @@ never a landing site, in either scan and whatever the globs match:
   what a drain removed (any ai-changelog.md, any improvement-hypotheses.md)
 
 the report prints the globs it scanned on its `scan surface` line, beside the counts
+
+untracked and ignored files the globs match are named on the report's `untracked` and
+`ignored` lines and counted nowhere: git diff cannot see them, and the commit will not carry them
 """
 
 
@@ -279,6 +287,60 @@ def load_added_targets(
         for line in diff.split("\n")
         if line.startswith("+") and not line.startswith("+++")
     )
+
+
+def _git_ls_files(root: Path, *args: str) -> list[str] | None:
+    """The paths `git ls-files -z <args>` lists in `root`, or None when git could not answer."""
+    try:
+        proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            ["git", "-C", str(root), "ls-files", "-z", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return [name for name in proc.stdout.split("\0") if name]
+
+
+def untracked_matches(
+    root: Path,
+    snapshot: Path,
+    globs: Sequence[str] = TARGET_GLOBS,
+    *,
+    ignored: bool = False,
+) -> list[str] | None:
+    """The untracked landing sites the globs match, or with `ignored` the ignored ones.
+
+    The sound scan reads `git diff`, which lists tracked and staged files alone, so a home that is
+    untracked or ignored adds no line and its entries read as losses. This names such files and
+    reads none of them: an entry whose only home is one stays a `[LOSS?]` row, because the commit
+    will not carry that home. The pathspecs are the scan's own `:(glob)` ones, and a file that
+    :func:`is_landing_site` refuses is never named. Returns None (not an empty list) when git
+    cannot answer, so the report can say the list could not be made.
+    """
+    pathspecs = [f":(glob){glob}" for glob in globs]
+    options = ["--others", "--exclude-standard", *(["--ignored"] if ignored else [])]
+    listed = _git_ls_files(root, *options, "--", *pathspecs)
+    if listed is None:
+        return None
+    return sorted(name for name in listed if is_landing_site(root / name, snapshot))
+
+
+def outside_lines(label: str, names: Sequence[str] | None) -> list[str]:
+    """The report lines for the files of one kind the diff cannot see: a count, then each name.
+
+    A list that could not be made gets a line that says so, never a count of 0.
+    """
+    if names is None:
+        return [f"{label}: could not be listed"]
+    return [
+        f"{label}, counted nowhere: {len(names)}",
+        *(f"    {name}" for name in names),
+    ]
 
 
 def tokens_for(title: str, body: str) -> list[str]:
@@ -446,6 +508,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # One parse feeds both scans: the same globs reach git and the current-contents scan, and
     # both leave out what `is_landing_site` refuses, the snapshot under audit among it.
     globs = (*TARGET_GLOBS, *args.surface)
+    # The files the diff cannot see, named under the counts. The current-contents scan reads
+    # every file from disk, untracked or ignored, so it has none to name.
+    outside: list[str] = []
     if args.current_contents:
         hay = load_targets(root, snapshot, globs)
         print(CURRENT_CONTENTS_WARNING)
@@ -458,6 +523,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 2
         print(f"haystack: lines ADDED since {args.base_ref} (sound mode)\n")
+        outside += outside_lines("untracked", untracked_matches(root, snapshot, globs))
+        outside += outside_lines(
+            "ignored", untracked_matches(root, snapshot, globs, ignored=True)
+        )
     lost: list[tuple[str, list[str]]] = []
     weak: list[str] = []
     landed = 0
@@ -477,14 +546,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"landed (>=1 tok) : {landed}")
     print(f"no probe tokens  : {len(weak)}")
     print(f"CANDIDATE LOSS   : {len(lost)}")
-    print(f"scan surface     : {surface_line(globs, len(args.surface))}\n")
+    print(f"scan surface     : {surface_line(globs, len(args.surface))}")
+    for line in outside:
+        print(line)
+    print()
     for title, toks in lost:
-        print(f"  [LOSS?] {title[:105]}")
+        print(f"  [LOSS?] {title}")
         print(f"          probes: {toks}")
     if weak:
         print("\n  (no distinctive tokens — adjudicate by hand:)")
         for title in weak:
-            print(f"   - {title[:105]}")
+            print(f"   - {title}")
     if lost or weak:
         print("\nAdjudicate every row above before deleting the byte copy. Expected-clean rows:")
         print("  * ARCHIVED entries (already covered elsewhere / stale / superseded)")

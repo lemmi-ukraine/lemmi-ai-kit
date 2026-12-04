@@ -21,9 +21,9 @@ Design (see references/extractor-output-schema.md):
     sessions with zero real user messages, never aborts the whole run on one bad file.
 
 Usage:
-  python extract_sessions.py [<session-dir>] <output-dir> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--self-check]
-  python extract_sessions.py [<session-dir>] <output-dir> --session <id|current> [--digest] [--self-check]
-  python extract_sessions.py [<session-dir>] <output-dir> [--session <id> ...] [--sessions-from <hand-off> ...] [--digest] [--self-check]
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" [<session-dir>] <output-dir> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--self-check]
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" [<session-dir>] <output-dir> --session <id|current> [--digest] [--self-check]
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" [<session-dir>] <output-dir> [--session <id> ...] [--sessions-from <hand-off> ...] [--digest] [--self-check]
 
 The last form is task mode (two or more --session, or any --sessions-from): it measures exactly
 the sessions a task's hand-offs list, and their helpers, and exits 5 when one of them could not be

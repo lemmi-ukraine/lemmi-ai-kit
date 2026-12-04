@@ -106,7 +106,11 @@ number you are about to write, from the artifact rather than from memory.
 
 ## A6. Is this pre-existing, or introduced by the change?
 
-`git log -S"<symbol>"`, or read the base revision with **`git show <base>:<path>`** — never
+`git log -S"<symbol>"` lists the commits where the string's occurrence count changes, so it dates a
+genuine addition or removal of the string and nothing else. To date a comment-out, a re-indent, a
+move or any edit that keeps the text, use `git log -L <start>,<end>:<path>` or
+`git blame -L <start>,<end> <rev> -- <path>`, and confirm that the dated commit's diff shows the
+change. Or read the base revision with **`git show <base>:<path>`** — never
 `git stash`/`git checkout`/`git restore`, which mutate a working tree other sessions may be using.
 
 - **Consequence:** pre-existing → keep the finding, relabel it, name the revision that introduced it.

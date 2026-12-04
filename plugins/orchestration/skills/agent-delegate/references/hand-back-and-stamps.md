@@ -5,9 +5,12 @@ Two ways a delegated report, or a stamped hand-off, ends up recording something 
 **Save the hand-back report verbatim, at once, labelled as model output.** A sub-agent's report is
 the only full copy of its findings. Write it unedited, next to the record, the moment it arrives. A
 digest is not a durable copy: it is where misstatements enter, so pair each digested finding with
-the report's own words. A sub-agent's own transcript file can come back empty; the report then
-survives in the parent session's transcript as a record that contains the agent id. Extract it from
-there rather than rebuilding it from the digest.
+the report's own words. A native sub-agent's hand-back can be read in three places, and each can
+come back empty: the task's output file (it can be 0 bytes), the sub-agent's own transcript file
+(`<session folder>/subagents/agent-<id>.jsonl`), and the parent session's transcript, where the
+report is a record that contains the agent id. Copy the message from the first place that holds it,
+by command or script and never retyped, and write into the saved file which place it came from.
+Extract it from there rather than rebuilding it from the digest.
 
 **Write "done", "last" or "re-stamped" only after the action.** In a prompt, hand-off or record with
 dated blocks, a sentence that says the stamp was refreshed has to be written after the refresh. Take

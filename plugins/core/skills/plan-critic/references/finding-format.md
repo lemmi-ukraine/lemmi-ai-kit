@@ -63,11 +63,11 @@ Resolution: Simplify it.
 
 ### When APPROVED (no unresolved Blockers or Questions)
 
-Present the document normally. No review output needed unless changes were significant,
-in which case add a brief note at the end:
+Present the document normally, and always end it with this record line, the record Step 5's
+"Name the gates" bullet cites:
 
 ```
-> Plan self-review complete. N issues found and resolved silently.
+> Plan self-review complete: run {1 or 2}. N issues found and resolved silently. Saved review: {its path in the spec's reviews/, or "none" for a plan outside a spec folder}.
 ```
 
 ### When NOT APPROVED (unresolved Blockers or Questions)

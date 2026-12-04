@@ -92,7 +92,7 @@ were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or add
 - [ ] AI-infrastructure files modified: changelog entry appended to `.ai/ai-changelog.md`
 - [ ] Changelog entry written: hypothesis evaluated, and appended to `.ai/improvement-hypotheses.md` if warranted (appends only; a Status or marker edit stays with the validator's run)
 - [ ] A drafted changelog line marks each file it names as tracked, untracked or ignored (`git ls-files --error-unmatch <path>` exits 0 only for a tracked file, `git check-ignore -q <path>` exits 0 for an ignored one) and gives the tracked part of each count ("6 files, 4 tracked")
-- [ ] Brief names another writer for these entries: the learnings entry, the changelog entry and the hypothesis drafted in the return, that writer named, each listed as not done, none appended
+- [ ] Brief or the routine that runs the review names another writer for these entries or for rule changes: the learnings entry, the changelog entry, the hypothesis and the rule change drafted in the return, that writer named, each listed as not done, none appended or edited
 - [ ] Results reported (count + summary)
 
 ## Step 9: Close Self-Challenge (MANDATORY — runs LAST)
