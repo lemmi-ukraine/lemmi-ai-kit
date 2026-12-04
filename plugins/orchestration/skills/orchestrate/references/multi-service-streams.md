@@ -69,9 +69,12 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
    is dispatched. While S1 is `not started`, only S1 is, because the contract-first stream has no
    predecessor. Once S1 is `done`, S2, S3 and S4 go together.
 2. **Cut one brief per ready stream** from [brief-template.md](brief-template.md), its Service block
-   filled in, and write it to `<spec>/briefs/`. Copy the team-map row of the stream's repository
-   from the team map whole: a worker started inside a repository reads no file of the parent
-   folder, so the brief is the only way the row reaches it.
+   filled in, and write it to `<spec>/briefs/`. Print the stream's row with the lookup,
+   `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`,
+   and copy that row whole into the brief, with the lookup line beside it: a worker started inside a
+   repository reads no file of the parent folder, so the brief is the only way the row reaches it,
+   and the lookup line is a convenience for a worker that can run the kit's commands, never the
+   only copy.
 3. **Run `spec-check` with the spec folder** (the first command) now that the briefs exist. It reads
    every brief under `<spec>/briefs/` that has a Service section, and finds one whose repository is
    no node of the graph. Show what it prints. Exit 2 means it could not measure: record that as

@@ -11,6 +11,7 @@ shipping reads OrderPlaced as C1 v2 and prints labels from it.
 ## Service
 - Repository: shipping
 - Team-map row: | shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 |
+- Team-map lookup: `uv run --no-project --directory "/opt/kit-core/src" python -B -m lemmi_ai_kit team-map --workspace "/srv/three-service" --service shipping`
 - Rules file: shipping/AGENTS.md
 - Contracts: produces none; consumes C1@v2 (changed), C2@v1
 - Contract tests: C1: orders/tests/contracts/c1/ (written by billing, shipping; run by orders)

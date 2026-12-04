@@ -11,6 +11,7 @@ orders publishes OrderPlaced as C1 v2, then removes C1 v1 once billing and shipp
 ## Service
 - Repository: orders
 - Team-map row: | orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - |
+- Team-map lookup: `uv run --no-project --directory "/opt/kit-core/src" python -B -m lemmi_ai_kit team-map --workspace "/srv/three-service" --service orders`
 - Rules file: orders/AGENTS.md
 - Contracts: produces C1@v2 (changed); consumes none
 - Contract tests: C1: orders/tests/contracts/c1/ (written by billing, shipping; run by orders)

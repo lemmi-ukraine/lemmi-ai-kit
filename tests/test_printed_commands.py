@@ -544,6 +544,7 @@ def _module_problems(
             "brief-check": "workspace",
             "spec-check": "workspace",
             "service-index": "workspace",
+            "team-map": "workspace",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -1298,7 +1299,32 @@ def test_each_relative_or_missing_service_index_path_is_flagged() -> None:
         if "--workspace" in text:
             # A relative path fires the path rule itself, so the parser read the line.
             assert "relative-project" in fired and "parse" not in fired, (text, fired)
-    clean = f'{_SERVICE_INDEX} --tracked-location "<absolute folder>" --write'
+    write = f'{_SERVICE_INDEX} --tracked-location "<absolute folder>" --write'
+    # team-map-on-demand-lookup#TC-73's control: the way back's option parses beside --write.
+    for clean in (write, f"{write} --in-agents-md"):
+        found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
+        assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
+
+
+# `team-map`'s printed forms: `--workspace` takes the same absolute-placeholder rule, and
+# `--service` takes a name, not a path, so `_PATH_FLAGS` stays as it is.
+_TEAM_MAP = f'{_UV} team-map --workspace "<absolute workspace folder>"'
+_TEAM_MAP_PLANTED: tuple[tuple[str, str], ...] = (
+    ("relative-project", f'{_UV} team-map --workspace "<workspace folder>"'),
+    ("relative-project", f"{_UV} team-map --workspace ./ws"),
+    ("parse", f"{_UV} team-map"),
+)
+
+
+def test_each_relative_or_missing_team_map_workspace_is_flagged() -> None:
+    """team-map-on-demand-lookup#TC-73"""
+    for rule, text in _TEAM_MAP_PLANTED:
+        fired = [finding.rule for finding in _findings(_CORE, _fence(text))]
+        assert rule in fired, f"{rule!r} did not fire on {text!r}; fired: {fired}"
+        if rule == "relative-project":
+            # A relative path fires the path rule itself, so the parser read the line.
+            assert "parse" not in fired, (text, fired)
+    clean = f"{_TEAM_MAP} --service <service>"
     found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
     assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
 

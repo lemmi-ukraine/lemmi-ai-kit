@@ -317,13 +317,14 @@ folder instead:
 
 It reads what each service repository declares — its build file, its `AGENTS.md` or
 `README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
-with a row per service and a short workspace overview, written into the first blocks of one
-`AGENTS.md` that the parent folder's `CLAUDE.md` imports. Whatever it cannot find stays empty
-and is listed for your team to fill, never guessed. It asks before it writes, and nothing goes
-into a service repository unless you approve setting that service up; for the others it
-prints the one-line `CLAUDE.md` that keeps a service's own `AGENTS.md` loading, for you to add.
-A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the team map and the overview unchanged
-and prints the command that regenerates them. The
+with a row per service and a short workspace overview, written into a file, `.ai/team-map.md`,
+beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` gets a short
+pointer to the file, so only the pointer loads in every session and a session reads the table
+when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
+guessed. It asks before it writes, and nothing goes into a service repository unless you approve
+setting that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's
+own `AGENTS.md` loading, for you to add. A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the
+team map and the overview unchanged and prints the command that regenerates them. The
 [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
 through it.
 
