@@ -56,6 +56,14 @@ Independent agreement raises confidence in a proposition and says nothing about 
 proposition is the whole question. **A review's suggested remedy is a claim too** — "available" was
 asserted about a capability that does not exist.
 
+**Two records count as two only if neither was written from the other and they do not share one
+blind spot**, however many agree: ask how each was made before counting it as independent. Seen once
+each: a marks list written from a file that came from the research brief agrees with the brief by
+construction, so their cross-check proves nothing and the independent check is the built text; and
+three instruments that all read one test runner's collection agreed that a set of test files never
+ran in CI, though a wrapper test ran each in its own process, so search the tests for a file's path
+or glob before calling it unguarded.
+
 ## 3. A stated limitation that would change the conclusion must gate it, not merely accompany it
 
 **Measured.** A cohort result was computed on an extracted numeric field present on **40%** of
@@ -178,3 +186,13 @@ uses the kit. The gap is between that and what it was taken to cover.
   under `-E` a `.` matches any character, so a dotted name also matches its underscored sibling,
   where `-F` matches the literal only. A count written from a prose list of the symbols searched can
   match neither form.
+- **A claim about another skill is checked in its text and by running it, not from a reading of its
+  prose.** Three review rounds each found claims about other skills written from their prose, not
+  their code. Before you write what another skill writes, reads or classifies, grep that skill for
+  the file's name, run its script on a planted layout and cite the line; re-derive a fact about the
+  kit's own workflows or skills from the committed text, `git show HEAD:<path>`, at the moment you
+  write it (a plan written from
+  memory said a workflow has two approval gates when it has one). A git count has the same gap: run
+  it from the repository root, or with `git -C <root>`, and print its scan surface
+  (`git ls-files .specs` run inside `.specs/` found no tracked spec file; from the root the count was
+  21 by `git ls-files` and by `git ls-tree`).

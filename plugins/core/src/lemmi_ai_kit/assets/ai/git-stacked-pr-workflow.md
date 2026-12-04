@@ -356,6 +356,10 @@ is the recipe that applies here.
 
 ### Building a stack by plumbing
 
+`git commit-tree` runs no hook and signs nothing unless given `-S`, so first check `core.hooksPath`,
+`.git/hooks` and `commit.gpgsign`: a hook or a signing rule the repository has is skipped by every
+commit built this way.
+
 1. Create every tree and commit first (a private index file, `git write-tree`, then
    `git commit-tree -p <parent>`). Nothing is referenced yet, so a failed predicate leaves nothing to
    undo.

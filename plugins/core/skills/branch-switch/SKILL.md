@@ -127,6 +127,16 @@ suggest alternatives:
 
 ### Step 3 — Switch Branch
 
+When the target is a local branch behind its remote, run
+`git fetch {remote} {target-branch}:{target-branch}` before the checkout, so the tree changes once
+and never passes through the old branch's tree: checking out a stale local `main` would have made
+the shared tree 51 files short of the one the other sessions were using, and the pull after it
+would have added them back. First confirm that nothing on the branch being left would be stranded:
+`git merge-base --is-ancestor HEAD {remote}/{target-branch}` exits 0 when the switch is a pure
+fast-forward of the files. The fetch moves a branch that is not checked out by fast-forward only:
+in a scratch repository a diverged local branch made it exit 1 ("non-fast-forward") and left the
+branch untouched.
+
 ```bash
 git checkout {target-branch}
 ```
@@ -203,11 +213,34 @@ When a stash-pop, FF-pull, or merge conflicts on append-only logs (`.ai/learning
 
 1. **Back up** the affected files before resolving (a botched log merge is silent — entries vanish or
    malform with nothing failing).
-2. **Union-resolve** (keep both sides' entries), but dedup-check each local entry by title first:
-   `grep -c "<title>"` == 1 → local-unique, keep; == 2 → already upstream, drop the duplicate.
-3. **After stripping conflict markers**, verify the entry straddling each `=======` / `>>>>>>>` seam
+2. **Insert whole entries; never union the text.** Put each run of whole local entries after the
+   other side's entries at the same anchor; in a dated ledger, order the entries both sides added
+   under one date by when each side lands instead, the later one first (both ledger skills say
+   newest first within the day: `ai-changelog` Step 1, `ai-improvement-tracker` Step 2; nothing
+   lints it), and say so in the merge message. `git merge-file --union` exits 0 and writes no
+   conflict markers, yet where both sides insert at one anchor it emits their shared trailing lines
+   once: one result came out 5 lines short, with 3 entries cut short. Dedup-check each local entry
+   by title first: `grep -c "<title>"` == 1 → local-unique, keep; == 2 → already upstream, drop the
+   duplicate. A script that resolves such a conflict should refuse every shape but the one it was built for
+   and write nothing when it refuses any file; show it refusing planted shapes (for example two
+   hunks, CRLF, an unclosed hunk, a diff3 base) before trusting it.
+3. **After stripping conflict markers** (a text union writes none, so this check cannot see its
+   damage), verify the entry straddling each `=======` / `>>>>>>>` seam
    still has its full field set — a 3-way merge can pull an entry's trailing field (`- **Category**`)
    out as common context and silently attach it to the next entry.
+4. **Judge the result by a check, never by an exit code or a clean learnings lint**: both passed a
+   `git merge-file --union` result that was 5 lines short, and a zero from a check never fired at a
+   known positive is not evidence, so fire the check at planted defects before trusting it.
+   - A file resolved in the working tree: both sides' entry sets present once, every entry
+     byte-identical to its source, and the line count exact (the other side's lines plus the added
+     ones; 863 in the case measured). Fired first at 5 planted defects (a dropped line, a duplicated
+     entry, a missing blank line, a field moved into the next entry, a dropped upstream entry), this
+     check rejected all 5.
+   - A merge commit: check its resolved file as above, and accept the commit only when two
+     counters both read 0.
+     `git diff --numstat <parent> <merge> -- <file>` shows 0 deleted lines against each parent, and
+     `git diff-tree --cc -p <merge>` shows 0 lines that are in neither parent. Fire the second at
+     earlier merges in the log first: it counted 2, 27 and 118 such lines there.
 
 ## A big merge's real hazard is DOC-TRUTH, not code
 

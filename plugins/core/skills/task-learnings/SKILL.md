@@ -64,17 +64,22 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 
 **Otherwise:**
 
-1. **Resolve THIS session's id** — it is the name of the folder that holds your scratchpad
-   directory (`…/<SESSION-ID>/scratchpad`; the path's last segment is `scratchpad` itself). Pass
+1. **Resolve THIS session's id** — take it from the name of this session's transcript file
+   (`<SESSION-ID>.jsonl`) in the project's folder under `~/.claude/projects/`, from a task-output
+   path, or from a workflow journal's `sessionId`, and confirm it by the first user message the
+   extractor prints. **Never take it from the scratchpad path:** in one harness the folder that
+   holds the scratchpad was not the session id, and the extractor, given that folder's name, failed closed
+   (`ERROR: no session matching id`, exit 2). Pass
    that id explicitly; do **not** pass `current`. `current` resolves by newest-mtime, and this
    checkout routinely runs parallel sessions: verified 2026-08-14, **four** transcripts had been
    written within 180s and newest-mtime pointed at an entirely unrelated session. The extractor
-   fails closed (exit 4) rather than guess, but the scratchpad id avoids the ambiguity outright.
+   fails closed (exit 4) rather than guess, but the explicit id avoids the ambiguity outright.
 
    > **If you are a SUB-AGENT, native (Agent tool) or started by the Workflow tool, Step 0 does not
    > apply to you — skip it and say so.** Your transcript sits under the parent's session, whose own
-   > Step 0 measures it. A native sub-agent shares the parent's project directory, and its
-   > scratchpad path carries the **parent's** session id. So the extractor resolves, runs,
+   > Step 0 measures it. A native sub-agent shares the parent's project directory and
+   > scratchpad, so neither gives it an id of its own: an id read there names the **parent's**
+   > session, or none at all. So the extractor resolves, runs,
    > **exits 0**, and writes a well-formed digest of the *orchestrator's* transcript: measured,
    > `first user message` came back as the orchestrator's takeover brief and the counts (10
    > user-channel records, 1 error class, 3 sub-agents) all described the parent. Nothing fails —
@@ -126,7 +131,7 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
    the replaced digest carries no marker. The danger is specific — step 6's rule 3 requires every
    count you write to be locatable in the digest, so a session re-reading it to confirm a figure
    can read **another session's numbers and attribute them to itself**. The session id is already
-   mandatory above (the name of the folder that holds the scratchpad), so scoping costs nothing.
+   mandatory above (the name of this session's transcript file), so scoping costs nothing.
    A task digest goes there too: the folder is the running session's, never one per task.
 
    Also **never `.ai/tmp/retro/`**, which a running retrospective owns.
@@ -309,7 +314,10 @@ Fifteen days later the identical defect blocked the pipeline again.
 2. **Append under the matching `## Category` section header** (create the header if absent —
    canonical headers are listed in learnings-format.md). NEVER append at the file end or under
    whatever section happens to be last — a chronological catch-all misleads the consolidator's
-   clustering.
+   clustering. Another session's uncommitted entries in the file do not bar your append: add yours
+   and leave the file uncommitted, and never park a lesson in a task folder, where it never reaches
+   the consolidator (82 of 91 lessons that task folders kept over one retrospective window had no
+   title match in the file, an upper bound, since a reworded copy would not match).
 3. **Verify placement structurally — not by eyeballing — and run the lint: it is REQUIRED,
    not optional.** The new `### [YYYY-MM-DD] title` block must sit between its section's `##`
    header and the next `## ` header. Then run, and read the verdict:

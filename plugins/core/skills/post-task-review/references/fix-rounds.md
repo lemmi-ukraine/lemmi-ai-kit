@@ -3,8 +3,10 @@
 Step 5 of the review says to re-run the review over the diff the fixes produced. Three rules say how,
 for a round of fixes to a document, plan, rule or report that others will act on, and the third also
 for the checks of any change. The first costs only reading order and the third only running order.
-The second is one more agent run, so it is kept for a round that rewrote claims. Two notes under it
-say what the reader's brief adds (2a) and when a peer's landing calls for the review again (2b).
+The second is one more agent run, so it is kept for a round that rewrote claims. Notes under it
+say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
+the one fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
+test (2d).
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -15,7 +17,11 @@ A fix is usually a general clause, and a general clause is what the rest of the 
 contradicts. Findings applied one to a row leave a small diff that is easy to check; findings
 applied several at once into one row or section leave the broadest clauses, so that is where the
 defects of a fix round tend to concentrate. Read that place whole, because the contradiction sits
-in text the diff does not show.
+in text the diff does not show. A clause that makes a checker refuse more is also checked against
+the inputs the skill's own references give it: grep them for inputs of the refused shape and keep
+one as a control that must still pass (observed once: a clause that refused every query source whose
+use was not a pull also refused the history query the skill's own intake step asks for, and 295
+tests stayed green because none built that input).
 
 ## 2. A fresh reader, given a planted false claim
 
@@ -28,13 +34,23 @@ context inherits that reading. A new agent has the source and the claims to chec
 memory of what each clause was meant to say. Its brief carries at most four real claims, plus the
 planted one, so that the extra run stays short. The planted claim (a real claim with one fact
 changed, left unmarked) is the control: trust the reader's confirmations only if it rejected the
-planted claim, and treat a return that says nothing about it as unverified. Keep the key, which
+planted claim, and treat a return that says nothing about it as unverified. Make the control false
+in every part, one fact changed, no consequence drawn from it and nothing else claimed, so that a
+plain rejection (REFUTED) is the one verdict expected; when a control still comes back PARTLY, read
+its evidence before dropping the batch (observed once: both verifiers that drew a control with a true
+consequence rejected the false fact, kept the true point and answered PARTLY, so the control test
+flagged two sound batches). Keep the key, which
 claim is false, out of the artifact, so that the verdict on the control cannot become an edit,
 and out of every other file the reader can open while it runs (its brief, a status file or ledger
 in the run folder, another reader's notes), so that the control stays blind: hold the key in the
 launching script or in a file no brief names. Tell the reader to open nothing in the run folder but
 the files its brief names and its own return (observed twice: a reviewer read the key in a status
 file in its scratch folder, and a verifier read another reader's notes in a shared run folder).
+Name files in the brief, never a folder, since a reader opens whatever its paths reach: keep the
+author's checkpoint and notes outside the folder the readers read, or name each as not to be opened,
+because a reader that has seen the author's list of findings is no longer an independent reader
+(observed once: a verifier cited the session's checkpoint, which sat in the folder its brief named,
+as evidence for a finding recorded there).
 
 Before the reader starts, search every path it was given, its brief included, for the word
 "planted", for any other word you used for the plant, and for the planted claim's id: the words
@@ -58,6 +74,13 @@ claims stands.
   commit id.** A line number moves with the next edit above it, and a squash merge makes a commit id
   unreliable. The reader checks that each pointer to a changed place carries one of the two, still
   resolves, and names a place that still says what the pointer claims.
+- **A reader that plants mutants saves them as data.** Each is a (file, old text, new text) triple in
+  one definitions file, so a fix round that only adds tests proves each new test by planting its
+  mutant in the round's work copy and running the test, which a check that the test is red on a clone
+  before the fix cannot do when the code was already right. Before calling a test weak because its
+  mutant survived, re-plant the mutant against every test that names the case (observed once: the new
+  tests caught 15 of the 16 testable mutants at once; the 16th survived because a second new test
+  also named its case, and a stronger plant that renamed both tests was caught).
 - **The return ends with what the reader did not check.** Step 9 of the review asks the same of its
   author. The reader lists the files, claims and places it did not reach and says how it knows the
   list is complete, or says UNKNOWN. A return with no such list does not say how far the reader got,
@@ -73,6 +96,25 @@ peer's entries now sit beside them. A fresh reader reads the commit as rebuilt o
 the commit that was reviewed before (observed more than once in one release: each rebuild called
 for its readers again).
 
+### 2c. A round that changed a checker gets a tester, not a reader
+
+When the round changed a checker (a script that reads a record and prints an outcome), the one fresh
+agent of section 2 is a tester, not a reader: it takes the reader's place and is not a further check.
+After the item verifiers, which check the fixes they are handed, it plants inputs nobody listed and
+runs the checker on each (observed once: three fix rounds passed their item verifiers and a cold
+read, and a tester then made the checker print a wrong outcome in 11 of 37 planted reports; the two
+more fix rounds that followed cost about 2.5 hours and 2.2M agent tokens).
+
+### 2d. A reader cannot show that a test can fail
+
+A reader's "no test is vacuous" is a reading, not a result; that a test can fail is a claim only a
+mutant settles. For each guarded behaviour, plant its inversion (the order of two writes, the copy
+chosen, the message matched) and keep the mutants as data for the fix round (section 2a). Observed
+once: a cold reader read every new test and found none vacuous, while 18 mutants planted in a copy of
+the same tree found four behaviours no test could fail on: the write order of a two-file move and
+again of its way back, the copy chosen from an interrupted pair, and the message a refusal test
+matched, which a second message also fitted.
+
 ## 3. Order the checks by cost: the long validation last, once, on frozen files
 
 A fix made after a check voids that check. So run the change's checks from the cheapest to the
@@ -81,8 +123,13 @@ dearest, and fix what each one finds before you start the next:
 1. lint and format;
 2. each claim in the change's documents and in its commit message, against the code, by command;
 3. the documentation and count sweeps: stale names, and every number recomputed;
-4. the acceptance run;
-5. the long validation (the whole suite, the full probe, the whole-tree gate), last and once, on
+4. the fresh reader of section 2, for a round that rewrote text others act on, so that its findings
+   are fixed on files the later checks then judge once: mutants and gates prove the code, not the
+   sentences (observed once: a round proven by eight mutants, two full gate runs and a stale-text
+   sweep still held six defects, each of which passed all of those checks, that a fresh reader then
+   found; fixing them took two more commits and a second gate run on each system, about 45 minutes);
+5. the acceptance run;
+6. the long validation (the whole suite, the full probe, the whole-tree gate), last and once, on
    frozen files: files that no longer change.
 
 A review fix made after the long validation sends you back to it, which is why the cheap checks

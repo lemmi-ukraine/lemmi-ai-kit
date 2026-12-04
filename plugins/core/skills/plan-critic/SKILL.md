@@ -51,7 +51,13 @@ and last run, because further runs mostly add churn: a later run edits only for 
 a contradiction, a missing item or an unsafe statement — not for wording, order or taste. The
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
-fresh reader. This skill's pass runs in full as run 1, whatever review ran before it, and a
+fresh reader. For a Large spec's requirements, and for any plan that carries approved wording into
+a shipped file, make the second run a fresh reader given a claims list with one claim false on
+purpose (the post-task-review skill's `references/fix-rounds.md`, § 2), not a self re-read: three
+such readers, over a plan, a Medium spec and a Large spec's requirements, each refuted its planted
+claim and together found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and
+19 Minors in documents that had passed the author's own run of this skill. This skill's pass runs
+in full as run 1, whatever review ran before it, and a
 custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
 is part of the gate, never an option to offer.
 
@@ -284,7 +290,9 @@ names; drop every other finding, a Minor included, without fixing or surfacing i
 After the last fix pass, diff the document against its version before the first fix pass: every
 changed line must be a fix you made on purpose, and any other change is reverted.
 Copy the document before the first fix pass and diff against the copy; a tracked document may use
-git instead when git holds that version.
+git instead when git holds that version. The run's record quotes each fix's new text or names the
+line it changed, and states the diff's result: eight fixing runs' records described their fixes
+("Added", "rewritten") instead of quoting them, and none stated the diff's result.
 
 ### Step 5 — Determine Output
 

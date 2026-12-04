@@ -10,9 +10,10 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   outside any comment or fence.
   - `Task:` the task's slug, the same slug as its task file, its spec folder and this note's file name: 2 to 5 words of
     lowercase letters and digits joined by `-` (`^[a-z0-9]+(-[a-z0-9]+){1,4}$`), at most 40 characters, never renamed.
-  - `Sessions:` every session of the task, separated by commas, this one last. A session's id is the name of the folder that
-    holds its scratchpad. Copy the `Sessions:` ids of every note of this task you received (a predecessor's, a peer's
-    return), then add your own; a forked session adds its new id; a sub-agent adds nothing.
+  - `Sessions:` every session of the task, separated by commas, this one last. A session's id is the name of its transcript
+    file (`<id>.jsonl`) in the project's folder under `~/.claude/projects/`, never the name of the folder that holds its
+    scratchpad, which in one harness was not the id. Copy the `Sessions:` ids of every note of this task you received (a
+    predecessor's, a peer's return), then add your own; a forked session adds its new id; a sub-agent adds nothing.
   - `Written:` `YYYY-MM-DD HH:MM by <id>`: the local time you write this note, and your own id, which `Sessions:` lists.
   - `Lessons:` `none` (the lessons step found nothing new), `not run - <reason>`, or the entries you appended,
     `[YYYY-MM-DD] title; [YYYY-MM-DD] title`, each copied from its learnings buffer heading without the `### `. If your

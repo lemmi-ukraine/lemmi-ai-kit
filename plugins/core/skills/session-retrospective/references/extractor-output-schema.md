@@ -347,9 +347,10 @@ more, or beside `--sessions-from`, it is task mode instead (§ Task mode, below)
 within `CURRENT_AMBIGUITY_WINDOW_S` (180 s) it exits **4** and lists every candidate with its id,
 last-activity, and first user message — rather than guessing. This is not defensive theatre:
 verified 2026-08-14, **four** transcripts in this checkout had been written within that window and
-newest-mtime pointed at an unrelated session. Callers that know their own id (it is the name of the
-folder that holds the Claude Code scratchpad, `…/<SESSION-ID>/scratchpad`; the path's last segment
-is `scratchpad` itself) should pass it explicitly and skip the ambiguity entirely.
+newest-mtime pointed at an unrelated session. Callers that know their own id (the name of their
+transcript file in the project folder, the id in a task-output path, or a workflow journal's
+`sessionId`; never the folder that holds the Claude Code scratchpad, which in one harness was not
+the session id) should pass it explicitly and skip the ambiguity entirely.
 
 Every run prints the resolved id plus the session's first user message, so a **wrong pick is
 detectable by the caller** instead of silently becoming a finding about work it never did.

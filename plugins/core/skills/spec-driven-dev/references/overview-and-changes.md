@@ -53,7 +53,11 @@ Seven sections follow, with these headings, in this order, and no eighth:
   under review: `requirements`, `design`, `tasks`, `test-cases` or `test-plan`; `spec` for the
   single Medium gate; `implementation` for one taken after approval.
 - **Open questions** keeps a question after it is answered: the Answer cell stays empty while the
-  question is open, and then holds the answer, who gave it and when.
+  question is open, and then holds the answer, who gave it and when. Only an explicit pick fills it:
+  a bare "proceed" is permission to continue work that needs no decision, not the recommended
+  option of every open question, so ask each one in the dialog and record only the pick. Asked that
+  way in one task, the reviewer chose a non-recommended option for one question, and it reopened
+  five tasks.
 - **Human docs to update** is one line: a link to the spec's Documentation Impact table.
   [human-docs.md](human-docs.md) says how that table is filled, built and closed.
 - **Before a design exists** (the requirements gate of a Large spec), Main risks and Human docs to
@@ -160,6 +164,15 @@ A model, a version or a default downgraded from the design at implementation tim
 change, however small it looks: the design named the value and the reviewer approved it. Log the CH
 row, and mark any config the downgrade leaves unused with a `# TODO(<slug>#CH-nn)` comment, so it
 does not read as a bug.
+
+### The parallel drafts are a review of the design
+
+`tasks.md` and the verification plan are drafted in parallel by readers who must implement the
+design, each reading the code to plan its half, so the drafts are also a review of it. In one task
+the two drafters listed 24 and 19 defects with `path:line` evidence in a design that had passed two
+plan-critic self-review runs, and five became `design` changes for the operator. So expect `design`
+changes at the tasks gate, plan one decision round with the operator after the two drafts, and set
+the build's estimate after that round, not before it.
 
 ### A spec that was already under way
 
