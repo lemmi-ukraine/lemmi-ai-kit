@@ -38,6 +38,8 @@ from test_spec_check import (
     DESIGN,
     FINDING_RE,
     LEDGER_ROW,
+    MAP_FILE,
+    MAP_SHOWN,
     ORDER_PLACED,
     REPO_ROOT,
     SPEC,
@@ -60,6 +62,7 @@ from test_spec_check import (
     remove_team_row,
     repeat_line,
     spec_of,
+    to_old_layout,
     to_specs_layout,
 )
 
@@ -416,6 +419,17 @@ def shape(found: Iterable[Printed]) -> list[tuple[str, str, str, str]]:
     return [(item.file, item.severity, item.kind, item.subject) for item in found]
 
 
+def _old_layout(base: Path) -> Path:
+    """The three-service copy with its team map back in `AGENTS.md`, the layout the tests that
+    call this were written for. The stored fixture keeps the table in `.ai/team-map.md` since
+    the team map moved out of `AGENTS.md`; `to_old_layout` restores the old layout on the copy,
+    which the checks still read. `test_the_stored_layout_writes_beside_agents_md_and_judges`
+    runs the stored layout."""
+    ws = copy_three_service(base)
+    to_old_layout(ws)
+    return ws
+
+
 def accept_printed(place: Path, run: Run, check: str) -> None:
     """Write, by hand, a file at `place` that accepts every finding line `run` printed, counted
     per key: values copied from what the run printed, never invented."""
@@ -465,7 +479,7 @@ def test_the_life_of_one_file(
 ) -> None:
     """accepted-findings-baseline#TS-01: TC-02, then TC-01, then payments' row restored, then
     TC-09, each from the tree the one before left. TC-01 is report 4.11's cheap verification."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     agents = ws / "AGENTS.md"
     ledger = ("AGENTS.md", "MAJOR", "row-without-folder", "ledger")
     add_ledger_row(agents)
@@ -509,7 +523,7 @@ def test_an_accepted_finding_that_moved_stays_pre_existing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-03"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     agents = ws / "AGENTS.md"
     add_ledger_row(agents)
     wrote = spec_run(capsys, ws, "--write-baseline")
@@ -526,7 +540,7 @@ def test_a_duplicate_id_is_keyed_without_the_line_its_subject_carries(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-04"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     agents = ws / "AGENTS.md"
     first, _ = repeat_line(agents, TEAM_ROWS["billing"])
     wrote = spec_run(capsys, ws, "--write-baseline")
@@ -545,7 +559,7 @@ def test_a_finding_whose_severity_the_run_raises_stays_pre_existing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-05"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     remove_team_row(ws / "AGENTS.md", "billing")
     wrote = spec_run(capsys, ws, "--write-baseline")
     assert wrote.code == 0, wrote.out
@@ -616,7 +630,7 @@ def test_a_spec_check_finding_that_differs_from_an_entry_in_one_part_of_the_key_
     only the one part made the difference."""
     near, with_spec = SPEC_NEAR_MISSES[part]
     ledger = [("AGENTS.md", "row-without-folder", "ledger")]
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     write_entries(ws / FILE, LEDGER)
     control = spec_run(capsys, ws, "--baseline", spec=with_spec)
@@ -637,7 +651,7 @@ def test_every_finding_of_a_run_lies_in_its_own_scope(tmp_path: Path) -> None:
     """accepted-findings-baseline#TC-10 (i): plants put a finding on the team map, the design,
     the tasks, a brief and a `--flows` document; each of the five files holds one, which is the
     guard against an empty population."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     spec = spec_of(ws)
     add_ledger_row(ws / "AGENTS.md")
     repeat_line(spec / "design.md", "| orders | touched | 1 |")
@@ -683,7 +697,7 @@ def test_with_no_file_every_finding_is_new(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-12"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     plain = spec_run(capsys, ws)
     judged = spec_run(capsys, ws, "--baseline")
@@ -700,7 +714,7 @@ def test_without_either_flag_the_file_changes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-13 (a), spec-check's row"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     before = spec_run(capsys, ws, spec=True)
     wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
@@ -714,7 +728,7 @@ def test_a_file_that_is_not_json_is_could_not_measure(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-16"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     plain = spec_run(capsys, ws)
     assert (plain.code, len(plain.findings)) == (1, 1), plain.out
@@ -736,7 +750,7 @@ def test_a_file_the_reader_refuses_ends_a_run_as_could_not_measure_and_is_never_
     never on the crash handler's, and the file is left as it was. A file of zero bytes is a file,
     not nothing at the path."""
     data = UNFINISHED[name]() if name in UNFINISHED else REFUSED[name]
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     (ws / FILE).write_bytes(data)
     for flag in ("--baseline", "--write-baseline"):
@@ -807,7 +821,7 @@ def test_a_run_that_could_not_measure_is_not_judged_by_the_file(
 ) -> None:
     """accepted-findings-baseline#TC-18 (a), (b), (d), spec-check's rows. The unreadable file is
     the guard: read first, it would have named itself."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     plant, spec = SPEC_CHECK_EXIT_2[case]
     plant(ws)
     (ws / FILE).write_bytes(NOT_JSON)
@@ -886,7 +900,7 @@ def test_a_run_that_ends_at_exit_2_over_an_empty_input_prints_no_stale_line(
     """accepted-findings-baseline#TC-19, with an entry the run does not find: the run counts the
     entry on its scan line, and prints its one could-not-measure line and nothing else, no stale
     line among it. Guard: the next case prints the stale line of an entry like this one."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     without_repositories(ws)
     plain = spec_run(capsys, ws)
     keys = [Key("spec-check", i.file, i.kind, i.subject) for i in plain.findings]
@@ -909,7 +923,7 @@ def test_a_run_prints_its_pre_existing_and_its_stale_lines_in_order(
     """accepted-findings-baseline#TC-01 and #TC-09 in one run: an accepted finding still found and
     an entry no longer found print both lines, the pre-existing one first and each above the scan
     line, and neither sets the exit code."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     ghost = Key("spec-check", "AGENTS.md", "row-without-folder", "ghost")
     write_entries(ws / FILE, LEDGER, ghost)
@@ -950,7 +964,7 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """accepted-findings-baseline#TC-22 (a) the parent layout, (b) the specs layout"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     tracked = ws
     if layout == "specs":
         to_specs_layout(ws)
@@ -977,7 +991,7 @@ def test_a_write_replaces_its_own_scope_and_keeps_every_other_entry(
 ) -> None:
     """accepted-findings-baseline#TC-23 (a) the write, (b) the refresh after the fix (an
     alternative flow: a scope with no finding)"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     agents = ws / "AGENTS.md"
     remove_team_row(agents, "payments")
     briefed = Key("brief-check", S3_SHOWN, "no-scratch", "Write scope")
@@ -1049,7 +1063,7 @@ def test_a_write_over_a_file_that_cannot_be_read_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-26"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     (ws / FILE).write_bytes(NOT_JSON)
     wrote = spec_run(capsys, ws, "--write-baseline")
@@ -1065,7 +1079,7 @@ def test_a_write_the_system_refuses_is_could_not_measure(
 ) -> None:
     """accepted-findings-baseline#TC-27: skipped where this process can still write a read-only
     file (a root user), counted, never a pass."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     place = ws / FILE
     write_entries(place, Key("spec-check", "AGENTS.md", "repo-unmapped", "payments"))
@@ -1100,7 +1114,7 @@ def test_two_writes_of_one_run_give_one_byte_sequence(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """accepted-findings-baseline#TC-33"""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     assert spec_run(capsys, ws, "--write-baseline").code == 0
     first = (ws / FILE).read_bytes()
@@ -1592,7 +1606,7 @@ def test_a_shortened_option_is_refused_and_never_writes_the_file(
     out in full. argparse would otherwise read a prefix as the option it starts: `--write`,
     service-index's own write flag, as `--write-baseline`, which writes the file. The
     control: the full spelling writes it."""
-    ws = copy_three_service(tmp_path)
+    ws = _old_layout(tmp_path)
     add_ledger_row(ws / "AGENTS.md")
     brief = str(brief_path(ws, "S3-billing.md"))
     for argv in (
@@ -1612,3 +1626,31 @@ def test_a_shortened_option_is_refused_and_never_writes_the_file(
     wrote = spec_run(capsys, ws, "--write-baseline")
     assert wrote.code == 0, wrote.out
     assert (ws / FILE).is_file()
+
+
+# --- the stored fixture's own layout: the team map in .ai/team-map.md ---------------------------
+
+
+def test_the_stored_layout_writes_beside_agents_md_and_judges(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-22's write and judge on the layout the stored fixture keeps
+    since the team map moved into `.ai/team-map.md`: the findings name the map file, the file is
+    written in the tracked location beside `AGENTS.md` and not beside the map file, and a judged
+    run then passes."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    remove_team_row(ws / MAP_FILE, "payments")
+    plain = spec_run(capsys, ws)
+    assert {row[0] for row in shape(plain.findings)} == {MAP_SHOWN}, plain.out
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    assert wrote.findings == plain.findings and len(plain.findings) == 2, plain.out
+    assert wrote.scan.endswith(
+        f"; baseline {FILE} written: 2 for this run, 0 dropped, 0 kept ---"
+    )
+    assert (ws / FILE).read_bytes() == _expected_file(MAP_SHOWN)
+    assert not (ws / MAP_FILE.parent / FILE).exists()
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    assert (len(judged.findings), len(pre_existing(judged))) == (0, 2)
