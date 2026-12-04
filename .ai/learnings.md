@@ -46,6 +46,16 @@ to its home above and removed here.
 - **Verify-at**: docs/working-on-the-kit.md
 - **Scope**: durable
 
+### [2026-12-04] A net-diff leak scan passed a session id that six commits of the push range held in their trees
+- **Context**: second-retrospective-drain: the push of the drain branch, whose restore-point commit took 47 entries from the shared checkout's uncommitted buffer before any leak scan had run.
+- **Finding**: Scans of the net diff from the base and of each staged group found nothing, because the drain removed the entry later. A scan of each commit's own added lines found a session id and a scratchpad folder number in one entry's evidence, held in the trees of the restore point and the five commits after it. The unpushed chain was rebuilt with both as placeholders (every other byte, message and date kept), and two messages that cited the old restore-point id were rebuilt as well.
+- **Impact**: Before a push, scan every commit in `<remote>..<tip>`: each commit's added lines, each merge's own resolution lines, every message, never only the net diff; then grep each commit's tree for a string found. A commit made before the scanner existed was never scanned at all. AGENTS.md's clause on scanning `git diff <base>` covers a commit, not a push.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: script
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-12-02] A `claude plugin eval` suite draws on the account's 5-hour limit: 30 of 42 runs ended ungraded, and the exit code could not tell
