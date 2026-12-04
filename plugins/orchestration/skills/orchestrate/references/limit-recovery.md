@@ -27,6 +27,27 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   the window before any of it can return, and put optional lanes on a model the critical path does
   not use. Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to 2026-12-03 (the
   2026-12-03 retrospective), and that run's own 39-agent wave, started at once, lost 23 of them.
+- **Shape a research wave so that one limit stop does not discard all of it: cap each agent's
+  scope, make each result usable alone, and run the synthesizer last, as a later run.** Keep the
+  results in the journal, so that a resume replays them from cache
+  ([runtime hazards](../../agent-delegate/references/runtime-hazards.md), "A resume replays only the
+  unbroken prefix of cached calls"), and write each result to its own file as it returns, so that a
+  second stop loses nothing either. Five web researchers and a synthesizer that waited for all of
+  them spent 1.27M tokens and returned nothing when every agent hit the 5-hour limit together. In a
+  wave of three researchers and a synthesizer, the researchers had returned when the synthesizer
+  hit the limit, and a resume by `resumeFromRunId` ran the synthesizer alone, for 0.25M tokens
+  against 1.22M for the first run (each observed once).
+- **For a judgment pass over many items, give a few agents compact cards and let them open a full
+  file only where a card leaves the verdict open.** Each agent first loads the injected project
+  rules, its brief and the full result files, so size the wave by that start cost. Three runs of
+  14 or 15 Opus agents over 112 items stopped on the 5-hour limit at 1.37M to 1.99M tokens, most
+  agents before saving a result; the same challenge pass over 99 items then finished with 3
+  agents, each reading one compact card file of about 70,000 characters, for 0.67M tokens and no
+  stop. Analysts allowed to write their own probes spent about 34K to 60K tokens an entry and two
+  returned nothing, while a budgeted brief with a precomputed branch index finished 72 entries and
+  64 hypothesis rows for 2,866,860 tokens with no stop (all observed in the kit's own runs). When
+  one model's bucket stops, do not assume a second model's is free: once, a Sonnet run and an Opus
+  run stopped together with the same printed reset time.
 - **Pass an explicit `model` on every sub-agent call.** A sub-agent inherits its parent's model when
   the call names none, so a wave started from a session on a large model runs every mechanical row
   on that model and drains its bucket.
@@ -36,7 +57,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Read your own context at your first call and after every wave, and write each reading into
   your checkpoint.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
   where TRANSCRIPT is `<session id>.jsonl` in this project's folder under `~/.claude/projects/` and
-  the session id is the name of the folder that holds your scratchpad. The meter reads a main
+  the session id comes from this session's transcript file name, a task-output path or a workflow
+  journal's `sessionId`, never from the scratchpad path. The meter reads a main
   session's Claude Code transcript only: a sub-agent's own file prints NOT MEASURED, and a host
   that writes no such transcript records no reading.
 - **Plan the next wave from the last wave's measured cost per returned item, not from an
@@ -52,8 +74,13 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Probe each model bucket with a one-word agent before you start or resume a wave.** Limits are
   per model, so one model can be stopped while another answers, and a probe costs one agent's start
   cost.
-- **Trust the probe, not a printed reset time.** A limit printed a reset time that the bucket had
-  already passed, and the one-word probe answered within minutes (observed once).
+- **Trust the probe over a printed reset time, but read its answer as "this model accepts a small
+  call now", not as room for a wave.** A limit printed a reset time that the bucket had already
+  passed, and the one-word probe answered within minutes (observed once). In another run, one-word
+  probes answered on every model tried about a minute after each of two stops, and the wave resumed unchanged
+  ran about 30 minutes and stopped again (observed once, 2026-11-29; why a probe passes right after
+  a stop was not established). Right after a stop, resume only work that checkpoints, narrow the
+  wave or move it to a model that was not stopped, and plan for a second stop.
 
 ## When a limit stops the wave
 
@@ -83,6 +110,23 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Stopping a task can leave its child processes running, so list the ones you started and stop
   them before you go on.** An orphaned run keeps loading the machine, and a gate run beside it can
   fail for that reason alone. Never stop a process a peer started.
+- **When a workflow reports an agent stopped by a limit, read that agent's checkpoint folder before
+  you relaunch it or wait for the reset: its result may already be there.** Three agents, two
+  readers and a fix builder, each briefed to keep a checkpoint from its first three tool calls
+  ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3), stopped at the
+  5-hour limit and the workflows returned nothing for them, yet their checkpoint folders held the
+  readers' confirmed findings and the builder's finished fix, and none was relaunched (observed,
+  2026-12-01). Before you finish a stopped builder's work, check that no process still writes its
+  folder (a stopped mutant runner can still be planting mutants) and that its files equal its
+  saved green copy byte for byte, then build the patch yourself.
+- **Write each brief of a wave to a file before you launch it, so that a relaunch reuses the same
+  words.** A workflow script that builds each prompt from template strings keeps no brief outside
+  the run, so give the script a stub for `agent()` that records the prompts it would send. In a
+  research wave that the 5-hour limit stopped more than once, the briefs rendered to files were
+  relaunched as Agent-tool sub-agents, each continuing from its own checkpoint, and only the agents
+  that had not finished ran again (observed once). A journal keeps no prompt, and an agent's
+  transcript keeps its prompt only for as long as the transcript store retains it, so the file is
+  the safer copy.
 
 ## Waiting on background work
 
@@ -100,3 +144,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   its notice early (each observed once).
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
+- **End a turn that waits on background work with what runs and when its result is due.**
+  Give the time as an estimate from a `date` reading and measured durations, never a guess. A
+  milestone line posted earlier does not cover the wait that follows it: in one build session, 5 of
+  11 operator turns asked about its state, 3 of them during waits on background workflows or gate
+  runs, after milestone lines had been posted, asking whether anything was running, how much was
+  done and what was left, and how long it would wait (observed, 2026-12-01).

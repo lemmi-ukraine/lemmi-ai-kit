@@ -80,7 +80,7 @@ Checks 4 and 5 of the prompt cross-reference sweep (SKILL.md, step 7c-extra, run
 were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or added.
 
 4. When a rule is added or strengthened, re-read its own exceptions and every example that speaks its phrasing: sharpening a rule can turn a tolerated exception into a contradiction, and examples outweigh instructions.
-5. A pointer from one prompt part to another must contain the rule it names, not only resolve to a heading.
+5. A pointer from one prompt part to another must contain the rule it names, not only resolve to a heading, and that rule must have the scope of the text the pointer replaces, exceptions included. `AGENTS.md` and skill text are prompt files, so before a rule's text in either becomes a pointer, compare the scope of the two texts word by word: a pointer to a narrower rule is a rule change, not a trim, and a byte budget never justifies one.
 
 ## Step 8: Learnings Extraction
 

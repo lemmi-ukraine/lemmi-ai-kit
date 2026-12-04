@@ -157,7 +157,11 @@ For the skill's most impactful recommendations (top 3-5):
 If the skill relates to this project's codebase:
 
 1. Do the skill's recommendations align with existing project conventions?
-2. Are there contradictions between the skill and AGENTS.md / CLAUDE.md / other skills?
+2. Are there contradictions between the skill and AGENTS.md / CLAUDE.md / other skills? List the
+   verbs the new text governs (merge, cap, uv run), grep every skill's SKILL.md and references for
+   each, and open each hit beside the new text: a pattern that contradicted the shipped skills
+   once passed the structural and content reviews, and only a cold read that set it beside them
+   found it.
 3. Do code examples in the skill match the project's actual patterns?
 
 ## Output Format

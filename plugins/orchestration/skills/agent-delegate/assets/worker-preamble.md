@@ -113,6 +113,10 @@ substitution actually matched (`assert old in text`, or check the replacement co
 trusting a silent no-op, and make the script idempotent — an edit whose assertion checks only its
 *anchor* will happily apply itself twice.
 
+A script that plants a mutation in a file to fire a guard keeps the pristine copy beside the file
+and restores from it first on any start: a stop between a mutation and its restore leaves the
+mutation in the tree, and a patch cut from that tree would ship it.
+
 ---
 
 ## 2 · Working tree
@@ -150,7 +154,9 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
 - **Do no overnight work in a clone under the OS temp folder.** The system can empty that folder on
   a schedule or at a restart, and the clone goes with it.
 - **Run `git fsck` and back up the pack when you make a clone.** Objects can go missing from a
-  clone later: the check shows it started whole, and the backup is what you restore from.
+  clone later: the check shows it started whole, and the backup is what you restore from. Make the
+  clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out
+  without a pack's index files and failed at its first commit (about seven minutes lost).
 - **Create and delete a test run's temporary folder (pytest's `--basetemp`) inside one command.** A
   delete left for a later step is the one a stopped worker skips, and the folders left behind fill
   the disk.

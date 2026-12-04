@@ -98,6 +98,20 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest
 [Authoring a pack, step 3](authoring-a-pack.md#3-verify-it) has the measurement
 behind this.
 
+One habit for a reader of files the package did not write, whether a user's or another
+repository's:
+
+- **Time it on doubling hostile inputs.** A reader can answer correctly under a green
+  suite and still be quadratic, so time it on inputs that double in size (an absent
+  closer, a missing key, many openers) and read the ratio: about 2 per doubling is
+  linear, about 4 is quadratic. One search that tried every opener on a line with no
+  closer took 1.1 s for 5,000 openers and 50 s for 40,000. A lazy capture followed by an
+  optional whitespace run, or two optional whitespace runs side by side, is another quadratic
+  shape (1 to 3 s for one 30,000-character line, about 30 s for one `service-index` run):
+  anchor the capture to non-space characters, take a run whole, and fuzz the rewrite
+  against the old pattern before replacing it. Pin each case with a test whose bound is
+  wide, seconds against a quadratic minute.
+
 ### What `scaffold` will and will not overwrite
 
 It never copies skills and never overwrites an existing seed file, which is what
@@ -123,6 +137,64 @@ absolute directory as the scaffold target, so changing the command's working
 directory cannot seed project files into the plugin cache. Resolve the installed
 plugin root through the host's skill location; in a source checkout, the project
 environment also exposes the package to `uv run python -m lemmi_ai_kit`.
+
+## Tests that read every shipped file
+
+A targeted test run that picks the files naming the paths an edit touched leaves out the
+tests that read every shipped file by surface, not by name. New skill, reference, doc or
+ledger text can fail one of them whatever the edit is about, and a sentence that no test
+pins can still be read by one:
+
+- `tests/test_content_safety.py`: every pack's text and scripts, for instruction-injection
+  shapes and for ids and paths an adopter cannot follow (it read a template's example
+  findings, numbered in the shape of an internal request id, as one).
+- `tests/test_publication_hygiene.py`: every file git would publish, for machine paths
+  and source-project names.
+- `tests/test_repo_path_references.py`: a bare reference to the support package (a
+  changelog Files line that named it without its `plugins/core/` prefix failed).
+- `tests/test_doc_references.py`: the names and paths in the README, the FAQ and the
+  contributor documents (a host manifest named as if it sat at the repository root
+  failed, and so did a README note that put the subcommand `audit-skills` alone in a code
+  span, which it reads as a skill name).
+- `tests/test_markdown_structure.py`: every tracked Markdown file under `plugins/` and
+  `docs/`, plus the README and CONTRIBUTING.md (it counts a `-->` directly under a table
+  row as a one-cell row, which is how a table row written inside an HTML comment failed).
+- `tests/test_printed_commands.py`: each inline span in a shipped Markdown file that
+  starts with a kit subcommand and has an argument, parsed with the kit's own parser (a
+  sentence that quoted `service-index` with only `--write` failed it, because the
+  subcommand requires `--workspace`; split such a span, as `service-index` with `--write`).
+
+After any Markdown change, and after writing skill, reference, doc or ledger text, run
+them together before the text is approved or committed. A run of just these took 22
+seconds on 2026-12-04, where the full suite took more than 11 minutes on the same machine,
+so the full run confirms rather than discovers:
+
+```sh
+T=$(mktemp -d)
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" \
+  tests/test_content_safety.py tests/test_publication_hygiene.py \
+  tests/test_repo_path_references.py tests/test_doc_references.py \
+  tests/test_markdown_structure.py tests/test_printed_commands.py
+rm -rf "$T"
+```
+
+Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
+failing text through at least four times between 2026-11-28 and 2026-12-02, and each time
+a full run or a cold read's run found it, so the first full run on the integrated tree
+stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
+
+## Checking a skill script the gates exclude
+
+`pyproject.toml` keeps `plugins/*/skills/` out of ruff and basedpyright, so the project
+run says nothing about a skill script, and the two tools behave differently when one is
+named by path. `uv run ruff check <script>` still lints it: it reported both errors
+planted in a copy beside the scripts. `uv run basedpyright <script>` printed "0 errors,
+0 warnings, 0 notes" for a planted `int` holding a string, so its zero for a skill script
+is blind: never quote the project run's zero for a file under `plugins/*/skills/`. To
+type-check a changed skill script, run basedpyright with a temporary config whose
+`include` names it (Python 3.11, strict), at the base and at the tip, and compare the two
+lists. With such a config it found 32 errors in three flow-mapping scripts, the same 32
+before a linting round and after it.
 
 ## Running a skill's eval prompts
 
@@ -195,8 +267,27 @@ On Codex, `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core, and Codex
 does not automatically add dependencies. There is no extra selector, bundle
 generator, or all-packs plugin.
 
+`claude plugin update` can answer "already at the latest version" for a second reason on
+Windows, where a project-scope install is one row in `installed_plugins.json` per
+spelling of the project path (an uppercase and a lowercase drive letter show as separate
+installs in `claude plugin list`). `claude plugin update <id> -s project` updates the row
+whose path equals the working directory as the process received it, so the answer proves
+only the path it names; measured 2026-12-02, ten updates aimed at lowercase paths all gave
+it for rows already updated while 8 lowercase rows stayed on old stamps. After an update,
+compare every row's version with the manifests', and reach a lowercase-drive row with a
+launcher that passes the directory string untouched (`System.Diagnostics.ProcessStartInfo`
+did; PowerShell's `Start-Process -WorkingDirectory` rewrote the drive letter).
+
 `tests/test_plugin.py` holds every pack manifest against `pyproject.toml` on both
 hosts, so a half-finished bump fails the suite instead of shipping.
+
+When a batch of builders' patches is integrated, set the stamp once, last: `publish-check`
+blocks a pack changed after the commit that set its version, so a stamp made before the
+final fixes has to be set aside and redone. Integrate in this order: builder patches,
+cross-folder parts, ledgers, fixes, the upstream-sync record, then one stamp. `git am`
+keeps a `Co-Authored-By` trailer that a builder adds against the house style (one did on
+its 10 commits, where the last 40 on `main` had none), so say "no trailer" in builder
+briefs and scan the messages before landing.
 
 A branch push runs no gate: `.github/workflows/ci.yaml` runs on pull requests and on pushes to
 `main` only, and a merged head branch is not deleted, so a stacked second pull request is not
@@ -213,9 +304,48 @@ with `git merge-tree --write-tree --name-only HEAD origin/main`, which touches n
 tree nor the index, merge with `git merge -s ours origin/main`, and check that `HEAD^{tree}` is
 unchanged. Otherwise resolve the conflicts by hand.
 
+A merge can make a number false where nothing conflicts. When only the base changed the
+file a figure was measured on, git reports nothing there, and the suite and the lint stay
+green because nothing reads the figure: the room the seeded `AGENTS.md` template leaves
+under the 32,768-byte budget a workspace write refuses at went from 5,937 to 5,299 bytes
+when the base grew the template. Write each figure's source file beside it; after merging
+a base that moved, intersect the files the base changed
+(`git diff --name-only <merge-base> <base>`) with those sources, recompute each hit on
+the merged tree with the method that produced the figure, after reproducing the old
+figure from the branch tip to show the method right, and fix it in a commit of its own,
+so the merge commit stays a pure resolution. To size a file as it will stand after two
+unmerged branches land, merge that one file in a scratch directory, and never merge or
+switch branches in a shared checkout to measure it: copy its three versions there (the
+merge base and both tips), run `git merge-file -p` on them and count the bytes of the
+output with `wc -c`, and run it again on copies with a planted conflict, which the
+command must report.
+
+## Running the landing audit here
+
+The landing audit of the `learning-consolidator` skill checks that each lesson it is
+given reached a home (see "Drain Landing Audit" in
+`plugins/core/skills/learning-consolidator/references/consolidation-actions.md`). Its
+script reads default globs, which are one layout's promotion surfaces, and none of them
+reaches `plugins/`, where this repository's skills, references and scripts live. Pass one
+`--surface` for each home a promotion targets that the defaults miss. Here the usual set
+is `plugins/**/*.md`, `plugins/**/*.py`, `tests/**/*.py`, `.github/**/*.yaml`,
+`CONTRIBUTING.md` and `docs/**/*.toml`, and the root README.md is outside both the
+defaults and that set. In one run over 53 lessons the defaults left 26 reading as
+candidate losses and adding those globs cut them to 9, all of which were then adjudicated
+landed, merged or archived. Adjudicate what remains from the edit each lesson called for,
+as it reads at the tip, rather than from probe tokens.
+
 ## Syncing from upstream
 
 The skills were extracted from another repository and still move in both
 directions. [Syncing from upstream](syncing-from-upstream.md) is the procedure,
 together with the drift measurement it depends on and the debt it has recorded so
 far.
+
+A patch to a skill whose `direction` in `docs/upstream-sync.toml` is `upstream-origin`
+adds a dated `Local override, <date>:` note to that skill's row in the same commit,
+saying what changed and ending with `Re-apply on the next sync`; without it the next sync
+silently drops the patch. No test enforces the note, and only the session that lands the
+patch can write it, because a patch built in an export of the skill files does not hold
+`docs/upstream-sync.toml`. Write it as the upstream-sync record step of the integration order
+above: after the fixes, before the stamp (see [Versioning and releasing](#versioning-and-releasing)).

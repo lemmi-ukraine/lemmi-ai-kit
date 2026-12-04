@@ -59,9 +59,11 @@ convention skills. What follows is specific to THIS repository.
   work on the first run.
 - **Cannot-measure is never a pass.** A check that cannot see its subject must say so
   and exit non-zero, not return an empty finding list.
-- **Recompute every number at the moment you write it**, and anchor it to a commit.
+- **Recompute every number at the moment you write it**, and anchor it to a commit; take a
+  clock time from `date` or a file's mtime, never from a sense of elapsed time.
   Counts written from working memory have gone stale inside the same session more than
-  once, including inside documents about stale counts.
+  once, including inside documents about stale counts; in 8 of 8 sessions read in full
+  (2026-12-03) an item typed from memory, most often a time or a state, was later found wrong.
 - **This checkout is shared by several sessions at once.** Deconflict by path, check
   `git status` before writing, and commit with an explicit pathspec on *both*
   `git add --` and `git commit --` — the index is shared, so a bare commit sweeps in
@@ -334,7 +336,10 @@ cost attached is the first one dropped.
   of this rule.
 - **The exception to running every gate: inside a batch of work, run them once on the first
   integrated tree and once on the final tree.** In between, a builder runs only the test files that
-  read what it changed, a probe is a script fired at a planted control rather than an agent, and the
+  read what it changed, and those include the tests that read every shipped file whenever it adds a
+  shipped line or changes Markdown ("Tests that read every shipped file" in
+  `docs/working-on-the-kit.md`; skipping them once cost a second gate cycle of
+  about 20 minutes), a probe is a script fired at a planted control rather than an agent, and the
   batch gets one cold read, not one per builder; CI runs the suite again on the pull request. The
   operator ruled this after a three-project consolidation spent two weeks and several weekly usage
   limits on stacked checking, while what paid for itself was one cold read (2 Blockers, 9 Majors)
@@ -402,7 +407,10 @@ worktrees; concurrency is bought with disjoint paths and nothing else.
 - **Asking is not the control — waiting is.** A session cited the ownership register
   correctly, asked whether a file was contested, and wrote it before the answer arrived.
   Path partition has no defence against that, or against one path set assigned twice, or
-  against a rename sweep that crosses every file at once.
+  against a rename sweep that crosses every file at once. Wait to land, never to build: a peer's
+  unfinished batch blocks landing, not building, so build in a scratch copy on its tip, land after it
+  closes and say what rework that may cost (operators turned down "wait for the other batch" in
+  three sessions, 2026-12-03).
 
 #### Sub-agents with their own context
 
@@ -452,10 +460,10 @@ paths and nothing else" above is about sessions that write here.
   sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the
   close, and one typed "ready to close" was false.
 - **Ask only what you cannot settle, in words that need none of your context.** Settle routine
-  choices and log them; post the build list in text before the dialog; at most three questions a
-  dialog, each standalone, leading with what goes wrong and defining every id in one plain
-  sentence. 7 answers in 5 sessions said a question was not understood (2026-12-03), 6 after this
-  lived only in one machine's memory.
+  choices and log them; before the dialog, post the build list in text (each item: what it changes,
+  where it lands, its status); at most three questions a dialog, each standalone, leading with what
+  goes wrong and defining every id in one plain sentence. 7 answers in 5 sessions said a question
+  was not understood (2026-12-03).
 
 #### This repository is public
 
@@ -465,7 +473,9 @@ paths and nothing else" above is about sessions that write here.
   commits were rewritten on 2026-11-04 to remove such details, and a test plant split into
   fragments of a real session id passed both push scans, which match contiguous text. Write
   "a consumer project", build a plant from a synthetic value of the right shape, and scan the
-  added lines with their fragments joined before a commit.
+  added lines with their fragments joined before a commit, taking them from `git diff <base>` and
+  from every file `git ls-files --others --exclude-standard` lists, both surfaces printed: a scan of
+  `git diff` alone once read 919 lines and skipped two new files.
 - **No one who gave feedback, a review or source material is named or described in a tracked
   file, a commit message or a pull request: no name, role, company or relationship.** They work
   at other companies and the exchange is private, not public. The operator ruled on 2026-12-02

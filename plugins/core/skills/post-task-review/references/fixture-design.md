@@ -140,6 +140,12 @@ with its carriage returns, so every name built from it ended in `\r` and the bui
 message naming a file that exists, while the Python readers of the same file split on whitespace and
 were unaffected. Strip the carriage return at every shell read of a file another tool may rewrite
 (`${id//$'\r'/}` or `tr -d '\r'`), and fire the loader once at a CRLF copy before trusting it.
+Python's text-mode stdout on Windows ends each line with CRLF too, and `mapfile -t` strips only the
+LF: every path in one 27-file list kept a carriage return and named no file, so the patch tool
+reported all 27 as deleted and stopped at an empty patch, and a run with any file left to diff would
+have written a patch deleting every file it named. Pipe such output through `tr -d '\r'` (or have
+the script write its lines with `newline="\n"`), check that the list is not empty, and rehearse the
+build script on a known tree before the run that counts.
 
 ## 6. A compound pattern encodes two guesses at once, and fails silently while returning results
 
@@ -256,8 +262,15 @@ The shell can also rewrite an argument before the tool sees it. Git Bash turned
 `origin/main:.github/workflows/ci.yaml` (a slash before the colon, a dot after it) into
 `origin\main;.github\workflows\ci.yaml`, which git refused as an ambiguous argument, and a count
 printed beside that error read 0; `HEAD:.github/...`, `HEAD:./docs/...` and `origin/main:docs/...`
-passed unchanged. Export `MSYS_NO_PATHCONV=1` at the top of any Bash call that passes `<rev>:<path>`
-to git, or run the probe from a script (a Python `subprocess` call is not rewritten).
+passed unchanged. Write a `./` after the colon (`origin/main:./.github/workflows/ci.yaml`
+passes unchanged with no variable), or run the probe from a script (a Python `subprocess` call is not
+rewritten). Do not export `MSYS_NO_PATHCONV=1` for the whole call: with conversion off, a POSIX
+`/c/...` path reaches a native Windows program unchanged, so all 10 commands of one batch failed, and
+a suite run that began with the export failed 15 tests that passed in a shell without it. If the
+variable is needed anyway, scope it to the one git command, write every path argument in that
+command in drive form (the drive letter, a colon, forward slashes) and not the POSIX `/c/...` form,
+never run a test suite from a shell that has it exported, and read a count printed beside an error
+line as the error's count, not a zero.
 
 ## 11. A scripted replacement spliced into a CRLF file silently makes it mixed-ending
 
@@ -285,6 +298,27 @@ same sentence plus one more) matches again once applied, so a second run appends
 one item of sixteen did, and only the second run showed it. Test whether the new text is present
 before testing the old text, and run every edit script twice before it lands, expecting the second
 run to report nothing to do.
+
+## 11a. Two Windows writers turn an LF file into CRLF without a sign
+
+A Windows write path can change the ending of every line of a file that was LF throughout, and
+print nothing to say so. Two of them:
+
+- **`git apply` outside a repository** applies the system-level `core.autocrlf=true` that Git for
+  Windows sets by default (nothing was set globally), so both patched files came out CRLF. The
+  next diffs rewrote the whole of each (275 and 811 CR bytes), a check that each patch reproduced
+  its stage still passed, and a full gate run had started when the added-lines leak scan gave it
+  away: a surface of 1,134 added lines for about 110 real ones. Pass
+  `-c core.autocrlf=false -c core.safecrlf=false` on every `git apply` outside a repository.
+- **Python's `write_text`** in text mode writes each newline as `os.linesep`, and `read_text` turns
+  CRLF into LF, so scripted edits rewrote 11 LF files as CRLF, found only when a diff against a
+  backup showed every line changed (`1,316c1,339`). In a script that edits repository files on
+  Windows, write bytes (`write_bytes(text.encode("utf-8"))`) or pass `newline="\n"`; the Edit and
+  Write tools wrote LF throughout.
+
+After a scripted write on Windows, count the file's CR bytes with a byte read, as §11 does, before
+diffing or gating, and for a patch print each file's added and removed lines next to the change you
+expect.
 
 ## 12. A probe certifies the matcher, never the region
 
@@ -368,6 +402,11 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   to stdout, read the two streams apart, and keep a control that must fail (a child that exits 1,
   or never prints the marker). A shell tool whose zero reads as clean is the other case: section 10
   still asserts an empty stderr there.
+- **A test of a refusal asserts the refuser's own message, not only its exit code, and is shown red
+  where the behaviour is missing before its green is trusted.** Two tests of a new script's "could
+  not measure" refusals, written before the script, asserted exit 2 and empty stdout, and both
+  passed on the parent commit: Python exits 2 with nothing on stdout when it cannot open the script.
+  Asserting the script's own message turned them red there and green with the script.
 
 ## 17. Every behaviour a guard relies on needs a plant that only that behaviour catches
 
@@ -393,6 +432,15 @@ survivor names the plant that is missing.
   emptied table as one skip and the suite stays green, while a count inside the parametrized test
   runs once per row and cannot see a dropped one. Read an unexpected skip as a possibly empty
   table, and assert unique keys where rows are keyed.
+- **A check that two lists or tables agree compares both directions and plants one positive on each
+  side; a self-test whose plants all sit on one side certifies half of the claim.** A checker that
+  held each NFR row of a test plan equal to the same row of its test cases compared one direction
+  only (a case the cases' row names and the test plan's row does not), and its self-test planted
+  only that side (a case dropped from a row), so it printed 0 problems and 38 of 38 plants caught
+  while 8 of the 20 test-plan rows named 18 cases that the cases' rows no longer did. With the
+  reverse direction added and a plant on the other side (a case added to a row), it reported the
+  same 18 on the saved pre-fix copy, where the old check had printed 0, so fire a newly added
+  direction at a real earlier state as well as at a plant.
 
 ## 18. Two more shapes that read clean while blind, each needing a plant of its own
 

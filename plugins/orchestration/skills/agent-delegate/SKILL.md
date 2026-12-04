@@ -139,6 +139,15 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   command first: its last words can predate its last write. Small sub-agents resumed more than an
   hour after the stop finished normally (observed once), and a sub-agent that had already finished
   re-sent its old report when messaged (observed once). A worker that wrote checkpoints is resumed from its latest one ([worker preamble](assets/worker-preamble.md), section 3).
+- **Before you resume or finish a stopped worker's work.** Read the end of the checkpoint of a
+  reader stopped near a usage limit before you resume it: one that wrote its final findings needs
+  no resume (a resume would repeat a finished read), and they are taken from the file. Have every
+  reader keep its findings in its checkpoint, not only in its hand-back, which a stop can lose.
+  Before you finish a stopped builder's work, look for an orphan process in its folder (a stopped
+  mutant runner can still be planting), compare its files with its saved green copy, and build the
+  patch yourself. Diff every file outside its write scope against its base before you use its
+  tree: a stop that fell between a script's mutation and its restore left a file the task never
+  edits broken, and a patch cut from that tree would have shipped the mutation.
 - **After a stop you made.** A sub-agent you stopped yourself (for memory or pace) is resumed the
   same way, in place with `SendMessage` after you re-read its files by command. Launch a fresh copy
   only when that resume is refused or the worker ended near its window (next bullet), and give the

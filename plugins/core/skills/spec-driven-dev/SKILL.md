@@ -233,7 +233,7 @@ Every STOP gate in the pipeline above expects one of three responses from the us
 
 | Response | Action |
 |----------|--------|
-| Explicit approval ("approved", "looks good", "proceed") | Record it in `overview.md` as a dated event naming who approved, give the decisions of this gate the same event, then advance to the next stage |
+| Explicit approval of the documents shown ("approved", "looks good", "proceed") | Record it in `overview.md` as a dated event naming who approved, give the decisions of this gate the same event, then advance to the next stage; a "proceed" is never the pick of an open `Q-` question, so ask each one in the dialog and record only the explicit pick |
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
 | Silence or ambiguous response | Ask explicitly: "Do you approve this document, or would you like changes?" |
 

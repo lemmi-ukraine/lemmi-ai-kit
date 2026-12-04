@@ -96,8 +96,8 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   clause is what makes it useful; without a causal mechanism, the hypothesis is a wish.
 - **Signal** — mandatory. The falsifiability test: if you cannot describe what you would
   observe, the hypothesis is not worth recording. Signal-design rules (1 to 4 from the
-  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65 — these patterns
-  decided whether an entry could ever resolve):
+  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65, and a 2026-12-04
+  one, n=11 — these patterns decided whether an entry could ever resolve):
   1. Name only measuring instruments that EXIST at write time — Glob/`git log` the file,
      report, or script before citing it (4 of 6 INCONCLUSIVE verdicts named instruments
      that did not exist, e.g. retrospectives that were never committed).
@@ -105,7 +105,9 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
        Copy data behind a credential the pass may lack, or kept for less time than the
        window, to a durable file inside the window, the Signal naming that file and the step
        that writes it; otherwise name the read a person supplies at `hypothesis-validator`'s
-       Step 5 gate.
+       Step 5 gate. Say whose runs count: this repository's own, or another repository's
+       only through such a named read (5 of 6 INCONCLUSIVE verdicts in the 2026-12-04
+       synthesis named another repository's evidence that the pass could not read).
      - Pin a script written for the run by the commit that holds it (uncommitted, by a digest
        of its bytes with line endings normalized), keep it with the deliverable rather than in
        a session's scratch folder, re-pin it after an edit, and write which version the next
@@ -122,13 +124,16 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   3. Give event-keyed windows a calendar backstop ("the next 2 runs or 8 weeks, whichever
      first") — rare events strand PENDINGs; the validator parks them DORMANT at 8 weeks.
      Count only runs or sessions that loaded the build carrying the change: where a change
-     reaches sessions through an install, a run on the earlier build is not one of them.
+     reaches sessions through an install, a run on the earlier build is not one of them, nor is
+     a project that pins its own version of the changed artifact, nor, for an opt-in feature, a
+     project that did not opt in.
   4. Never write a signal the system's own operation satisfies, or that the change's own
      output measures (a skill's hypothesis confirmed by the skill merely running, or by its
-     own self-check, is a cheap CONFIRMED that measures nothing). Two more cases of it: a
+     own self-check, is a cheap CONFIRMED that measures nothing). Three more cases of it: a
      sample of the first N outputs after the change must leave out those of the session that
-     made it, and a gate's denials show that the gate fired, not that sessions behave
-     differently.
+     made it, a gate's denials show that the gate fired, not that sessions behave
+     differently, and the validating pass's own run is not one of the runs it counts (a drain
+     once counted its own gate record as run 2 of 2).
   5. Never choose a signal that rewards producing more artifacts (test cases, review
      findings, documents): producing more is cheap, so the count rises with padding, and a
      change made to cut volume reads as a regression (Campbell's law, in
@@ -142,6 +147,10 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      the baseline at that release, read the baseline from the epoch after it, and state
      whether the release day counts in or out. A change that removes output the metric counts
      is a relevant release too.
+  7. Never take a run's own labels of its findings as the signal rate: a run that judges its own
+     findings gives a model's opinion, not a rate (a plan-critic run labelled its new-criterion
+     findings signal or noise itself: 4 of 8). Count the findings an owner judged or a check
+     confirmed, and keep the run's labels as a baseline only.
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
   remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.

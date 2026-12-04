@@ -11,6 +11,8 @@ from lemmi_ai_kit.manifest import PACKS, load_manifest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _OLD_CORE_SKILL_PATH = re.compile(r"plugins/core/skills/")
+# Fenced blocks are stripped before links are read, inline code spans are not: a
+# placeholder link inside a code span still counts as a link and is reported as broken.
 _FENCE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
 _MARKDOWN_LINK = re.compile(r"\]\(([^)]+)\)")
 
