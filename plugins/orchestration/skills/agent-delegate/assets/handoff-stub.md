@@ -10,6 +10,10 @@ example value from the brief. `Task:` is the slug of that path, its file name be
 given, then ends with your own id, the name of the folder that holds your scratchpad, which `Written:`
 names too. A failed precondition sets Status to `blocked`, with the reason after a dash. The seeded
 hand-off template shows every section and ledger line in full.
+Under Durable anchors, give the brief or note you were given, and each document it names that you must read and not change,
+a `Digest:` line, which `lint handoffs --print-digest <path>` prints. Run `lint handoffs <this file> --check-digests` (exit 0)
+at each milestone and before any branch, apply or commit step: exit 1 names an input that changed under you or a finding of this
+note's own lint, exit 2 one gone or unreadable. Read a changed input again before you record its digest again.
 -->
 
 Task: example-task
@@ -24,6 +28,7 @@ Safe to close: no - not started
 
 ## Durable anchors
 - Branch and commit: `chore/example-branch` at `abc1234`
+- Digest: `docs/example-brief.md` `sha256:0000000000000000000000000000000000000000000000000000000000000000`
 
 ## Preconditions
 - `git rev-parse --abbrev-ref HEAD` -> `chore/example-branch`

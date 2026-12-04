@@ -17,6 +17,14 @@
 
 ## 2026-12-03
 
+### [INFRA-MODIFIED] Hand-off notes record their documents' digests, and the hand-off lint checks them
+- **Category:** Quality
+- **Hypothesis:** By recording a `Digest:` line for each document a hand-off names, and by shipping `lint handoffs <file> --check-digests` with the guidance to run it on reading a note, at each milestone and before any branch, apply or commit step, we expect the next sessions that act on a hand-off whose named document changed while they worked to have read the check's exit 1 before their next branch, apply or commit step, because the check names the document that changed and the guidance says when to run it.
+- **Signal:** Over the next 3 hand-offs that record a `Digest:` line, whose named document changed after the note was written or read, and whose receiver ran on Core 0.2.0+codex.20261204104811 or later, leaving out the hand-offs of the sessions that built this check, or by 2027-01-28, whichever comes first, read each receiver's transcript: confirm if in at least 2 of the 3 the receiver's `--check-digests` run printed the changed document before its next branch, apply or commit step; refute if in at least 2 of the 3 the receiver acted on the changed document without having run the check; inconclusive with fewer than 3 such hand-offs.
+- **Risk:** The check runs only when a session remembers to run it, which is prose in a template, a stub and two skills; a hand-off whose named document changes is rare, so 3 may not occur in the window; a digest binds bytes, not meaning, so a harmless change stops a receiver too; and a receiver can record a new digest without reading the document. The 3 hand-offs and the window are starting values, uncalibrated.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — Hand-off notes record their documents' digests, and the hand-off lint checks them
+
 ### [INFRA-ADDED] Cited analyses reach their later reader with no dead citation, and their workers write no citation checker of their own
 - **Category:** Quality
 - **Hypothesis:** By giving the kit one check that resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands the support question to a reader as tasks, printed where plan-critic and branch-diff-review check evidence, we expect the next three cited analyses or reviews written in this repository to reach their cold read or verifier pass with no dead citation in a form cite-check reads, and their workers to write no citation checker of their own, because the check is one printed command that reads every form the kit's documents use.
