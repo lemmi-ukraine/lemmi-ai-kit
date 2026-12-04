@@ -410,6 +410,190 @@ to its home above and removed here.
 - **Verify-at**: tests/test_content_safety.py
 - **Scope**: durable
 
+### [2026-12-02] Workers allowed "a short one-off on your own strings" ran copies of the analysed project's code, one a 560-line transcription
+- **Context**: codebase-map-approach-adoption: the research fills and verifiers; the task forbade installing, building or running floorplan, a plugin for the host the sessions run in.
+- **Finding**: A fill's brief allowed a short Python or Node one-off on its own sample strings and forbade running floorplan's scripts; the worker transcribed floorplan's call extractor and route matcher into a 560-line Node script, checked it line by line against the source, and ran it on 21 samples. Two verifiers ran smaller ports (53 and 186 lines), each headed "floorplan is not run". No floorplan file ran, but its logic did, and each copy held its code without the MIT notice; only the close's end-to-end read of the report found two of the three.
+- **Impact**: When a subject must not run, say in every brief that copies, ports and transcriptions of its code count as running it, give a permitted one-off a size (one expression, tens of lines), and list every worker-written script at the close so copies are found and deleted.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
+### [2026-12-02] The planted-claims key was first written into the folder the verifiers' briefs pointed at
+- **Context**: codebase-map-approach-adoption: refute-first verification, wave 1.
+- **Finding**: The file naming each verifier's planted false claim was written to the waves' working folder, which every verifier brief pointed into; it was moved out before the first verifier launched. A verifier able to list the key can "refute" its plant without reading the evidence, and its whole verdict set then looks trustworthy when it is not.
+- **Impact**: Write the plant key outside every folder a verifier's brief names, and copy it into the results only after the wave ends.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] A reference that shortened a host rule's quote dropped the exception that matters
+- **Context**: codebase-map-approach-adoption: the built workspace-mode reference (`plugins/core/skills/kit-setup/references/workspace-mode.md`, the declined-parent path and its host quote) on `feature/multi-service-specs`.
+- **Finding**: The reference says Claude Code reads AGENTS.md only where no CLAUDE.md is above the session. The host page also counts `CLAUDE.local.md` and `.claude/CLAUDE.md`, and warns that adding a `CLAUDE.local.md` to a project relying on AGENTS.md stops the AGENTS.md read. The build's own host notes had the full rule; it was shortened between the notes and the reference, with no recorded decision.
+- **Impact**: When a reference quotes a host rule, keep its exception list or link it, and compare the quote with the session's own host notes before the reference ships.
+- **Category**: pitfall
+- **Home**: skill:skill-creation-workflow
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] The clone was deleted before the close's last read, and that read needed it
+- **Context**: codebase-map-approach-adoption: the close.
+- **Finding**: The analysed project's clone was deleted after a copy scan of the day's edits; the end-to-end read of the report that followed found a count to re-derive ("56 test files" was 55 plus a helper module) and a disclosure to correct, and the corrected text needed a copy scan, so the clone was made again at the pin.
+- **Impact**: In a close, run the end-to-end read, its fixes and the last scans first, and delete the clone last.
+- **Category**: pitfall
+- **Home**: memory
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] `git merge-file --union` and `lint learnings` both pass an append-log union that cut entries at the seams
+- **Context**: Moving the shared checkout to the latest main with an uncommitted `.ai/learnings.md` carried across: main (27 entries added) and the local file (9 entries added) had both inserted entries at the same three anchors.
+- **Finding**: `git merge-file --union` exited 0, wrote no conflict markers, and came out 5 lines short (858 lines against main's 780 plus the local 83): where both sides insert at one anchor it emits their shared trailing lines once, so 3 of main's entries were cut short and 3 headings sat directly against the entry before them. `lint learnings` reported 0 findings on that file, the same as on the correct one, so neither the exit code nor the kit's lint saw the damage. A check keyed on entry headings (every entry byte-identical to its source, both entry sets present once, the line count exact) rejected it. Inserting each run of whole local entries after main's entries at the same anchor passed that check (863 lines); fired first at 5 planted defects (a dropped line, a duplicated entry, a missing blank line, a field moved into the next entry, a dropped upstream entry), it rejected all 5.
+- **Impact**: Resolve an append-log conflict by inserting whole entries after the other side's entries at the same anchor, never with a text-level union, and judge the result by entry set, byte-identical entry bodies and an exact line count, after showing that check rejects planted defects; a clean exit code and a clean `lint learnings` do not establish it.
+- **Category**: pitfall
+- **Home**: skill:branch-switch
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/branch-switch/SKILL.md
+- **Scope**: durable
+
+### [2026-12-02] `MSYS_NO_PATHCONV=1`, the advised fix for Git Bash rewriting `<rev>:<path>`, makes `/c/...` paths fail for git and Python and, exported call-wide, made 15 tests fail in a suite run
+- **Context**: Reading origin/main's `.ai/learnings.md` and the pack manifests in one Bash call, after `origin/main:.ai/learnings.md` had been rewritten to `origin\main;.ai\learnings.md`, and a full suite run later in the same session.
+- **Finding**: The call followed `plugins/core/skills/post-task-review/references/fixture-design.md` § 10 and exported `MSYS_NO_PATHCONV=1`, but kept POSIX-form `/c/...` paths for `git -C` and a Python script. With conversion off those reach a native Windows program unchanged, so all 10 commands of the batch failed ("cannot change to", two tracebacks); the only number it printed, a line count of 0, sat beside the first error, and the call still returned exit 0 because its last command, `git --version`, worked. The same calls passed once the paths were written in drive form (the drive letter, a colon, forward slashes). The export also leaked: a full suite run that began with the same `export` ended 15 failed, 3596 passed, 44 skipped in 738 s, the failures being 14 tests in `tests/test_check_staged.py` and the shallow-clone test in `tests/test_publish.py` (a `file:///` clone that failed on a path keeping its leading slash), and those 19 tests passed in 20.66 s in a shell without the variable; a 17-file run under the same export had passed 1018, so only tests that make git run shell commands were hit, likely because git's own shell then stops converting paths. The reference names the export and not these consequences.
+- **Impact**: Where § 10 says to export `MSYS_NO_PATHCONV=1`, scope it to the one git command (`MSYS_NO_PATHCONV=1 git show <rev>:<path>`) instead of exporting it for the whole call, write every path argument in that command in drive form, not the POSIX `/c/...` form, never run a test suite from a shell that has it exported, and read a count printed beside an error line as the error's count, not a zero.
+- **Category**: pitfall
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fixture-design.md
+- **Scope**: durable
+
+### [2026-12-02] `git apply` outside a repository takes Git for Windows' system `core.autocrlf=true` and rewrites every patched file as CRLF
+- **Context**: codebase-map-adoption-rollout: a script built a landing's stacked patches by applying two mkpatch patches in `git archive` exports, then re-running mkpatch on the result.
+- **Finding**: The script's own `git apply -p2` ran outside any repository, so the system-level `core.autocrlf=true` (Git for Windows' default; nothing set globally) applied and both patched files came out CRLF. The next mkpatch diffs rewrote the whole of `workspace-mode.md` and `docs/adoption-guide.md` (275 and 811 CR bytes); mkpatch still proved each patch reproduced its stage, and a full gate run had started on them. The added-lines leak scan gave it away: a surface of 1,134 added lines for about 110 real ones. `mkpatch.sh` and `land.sh` pass `-c core.autocrlf=false` on their own applies; an ad hoc apply does not.
+- **Impact**: Pass `-c core.autocrlf=false -c core.safecrlf=false` on every `git apply` outside a repository, and before gating a patch print its CR byte count and each file's added and removed lines against the change you expect.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-02] Python's `write_text` on Windows turned 11 LF spec files into CRLF without a sign
+- **Context**: codebase-map-adoption-rollout: scripted edits of `.specs/` and `tasks/` files with `pathlib.Path.read_text`/`write_text`.
+- **Finding**: `read_text` turns CRLF into LF and `write_text` in text mode writes each newline as `os.linesep`, so every scripted edit rewrote an LF file as CRLF: 11 files, found only when a diff against a backup showed every line changed (`1,316c1,339`). Byte writes (`write_bytes(text.encode("utf-8"))`) or `newline="\n"` keep LF; the Edit and Write tools wrote LF throughout.
+- **Impact**: In a script that edits repository files on Windows, write bytes or pass `newline="\n"`, and count CR bytes after the edit before diffing.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-02] `tests/test_printed_commands.py` reads an inline span that opens with a kit subcommand as a command, so an approved sentence quoting `service-index --write` would have turned CI red
+- **Context**: codebase-map-adoption-rollout item 1: a sentence the operator approved for `plugins/core/skills/kit-setup/references/workspace-mode.md`, opening with the span `` `service-index --write` ``.
+- **Finding**: The test scans every shipped markdown file and parses each inline span that starts with a subcommand and has an argument with the kit's own parser; `service-index` requires `--workspace`, so the span fails. The plan said no test reads the sentence ("no test pins a sentence"); a cold-read reviewer fired the test in a clone of the tip: 1 passed untouched, 1 failed with the sentence, 1 passed with the span split as `` `service-index` with `--write` ``.
+- **Impact**: Before approving or landing prose in a shipped file, check each inline span that opens with a kit subcommand against `tests/test_printed_commands.py`, or split it; "no test pins this sentence" does not mean no test reads it.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: test
+- **Verify-at**: tests/test_printed_commands.py
+- **Scope**: durable
+
+### [2026-12-03] A worker stopped by the usage limit in the middle of a mutation run left a source file broken in its tree
+- **Context**: codebase-map-adoption-rollout: S4; salvaging the Q-04 builder of `team-map-on-demand-lookup`, stopped at 09:25 by the account's 5-hour limit.
+- **Finding**: Its checkpoint said a script was mutating `workspace.py` to fire the guards and would restore it; the stop came between a mutation and its restore, so `git diff` showed `tracked_location` one folder too shallow in a file the task never edits. A patch built from that tree would have shipped the mutation. No process was left running; the file was restored from the integration commit.
+- **Impact**: When salvaging a stopped worker, diff every file outside its write scope against its base before using its tree; a mutation script keeps the pristine copy beside the file and restores from it first on any start.
+- **Category**: pitfall
+- **Home**: skill
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/agent-delegate
+- **Scope**: durable
+
+### [2026-12-03] Several sessions' scratch exports and clones filled drive C: to zero while builders ran
+- **Context**: codebase-map-adoption-rollout: S4; three builders in parallel, each with an export (base and work), a throwaway git clone and a venv, beside other sessions doing the same.
+- **Finding**: Builder A2 saw 0 MB free during `mkpatch`, then 591 MB; at 08:02 the 471 GB drive had 4.3 GB, and at least six other sessions' 85 MB exports appeared in Temp within one minute. Deleting this session's finished trees freed about 1.2 GB. One scratch clone with its venv per worker, committed and diffed in place, used about a third of the export-plus-clone layout.
+- **Impact**: Give each worker one scratch clone instead of an export and a second clone, put a free-space check in its brief (stop below 1.5 GB), and delete finished trees after copying their evidence into the spec folder.
+- **Category**: pitfall
+- **Home**: skill
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-03] Python on Windows prints CRLF, so a path list a shell reads with `mapfile` carries a CR on every path and the patch tool drops them all
+- **Context**: codebase-map-adoption-rollout: landing 3's build script, which lists the changed files with a Python helper and reads them with `mapfile -t`, in its first rehearsal on a known tree.
+- **Finding**: Python's text-mode stdout on Windows ends each line with CRLF, and `mapfile -t` strips only the LF, so every path ended in a CR and named no file: the patch tool reported all 27 as "absent from work, deleted in the patch" and stopped at "empty patch, nothing differs". The rehearsal caught it; a run with any file left to diff would have written a patch deleting every file it named.
+- **Impact**: Pipe Python output that a shell reads as paths through `tr -d '\r'` (or print with `newline="\n"`), check the list is not empty, and rehearse a build script on a known tree before the run that counts.
+- **Category**: pitfall
+- **Enforce-via**: script
+- **Scope**: durable
+
+### [2026-12-03] The leak scanner reads only `mkpatch` headers: fed a plain `git show` diff it scans nothing and exits 0
+- **Context**: codebase-map-adoption-rollout: the pre-push check of `feature/codebase-map-adoption-rollout`, which scanned each of the ten commits the push would send with the rollout tools' `scan_added.py`.
+- **Finding**: `scan_added.py` finds files by the header `diff --git a/(base|stage)/...` that `mkpatch.sh` writes; a plain `git show` diff of a commit with 26 added lines gave "0 files, 0 added lines; hits: 0" and exit 0, a clean answer from a scan that read nothing. Rewriting the headers to `a/base/` and `b/stage/` gave 2 files and 28 lines.
+- **Impact**: Before trusting a scan of a commit range, rewrite each diff's headers to the form the scanner parses and check that its printed surface counts every changed file; a scanner that parses no file should exit 2, never 0.
+- **Category**: pitfall
+- **Enforce-via**: script
+- **Verify-at**: .specs/codebase-map-adoption-rollout/land/prepush_check.sh
+- **Scope**: durable
+
+### [2026-12-03] A merge that conflicts nowhere near a number can still make it false: main grew the template a changelog entry's byte figure was measured on
+- **Context**: Merging origin/main (PR #27, 126 commits) into feature/codebase-map-adoption-rollout. The branch's two 2026-12-03 changelog entries said the kit's seeded `AGENTS.md` template leaves 5,937 bytes under the 32,768-byte budget that a workspace write refuses at, and a scaffolded one 5,853.
+- **Finding**: The branch never touched the template, so git reported nothing there; main grew it from 26,831 to 27,469 bytes. The ledgers conflicted only by position, and 3,868 tests and `lint all` passed, because nothing reads those two figures. On the merged tree they are 5,299 and 5,215. The stale figure was found by listing the files main changed (`git diff --name-only <merge-base> <base>`) against the files the branch's numbers derive from, and it was fixed only after the same command (`scaffold`, run from each tree's own code) had reproduced 5,937 and 5,853 on the branch tip, so the method was shown right before it was trusted on the merged tree.
+- **Impact**: A merge is a moment at which a number written earlier goes stale. Write each figure's source file beside it; after merging a base that moved, intersect the base's changed files with those sources, recompute each hit with the entry's own method on the merged tree, and fix it in a commit of its own, so the merge commit stays a pure resolution.
+- **Category**: pitfall
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md
+- **Scope**: durable
+
+### [2026-12-03] A workflow journal's `toolsUsed` and a capped `find` both missed sub-agent writes; only the transcripts showed all of them
+- **Context**: Auditing the 7 read-only sub-agents of a merge review (3 finders, 4 skeptics) for the merge of origin/main into feature/codebase-map-adoption-rollout. Their brief said to create, edit or delete nothing anywhere.
+- **Finding**: The journal's `toolsUsed` listed `Write` for one finder, and a `find -mmin` over the scratchpad, cut by `head -20` and filled with the clone's own checked-out files, showed one stray file, so one deviation was reported. A skeptic had written 3 more through Bash heredocs (`cat > file`), which `toolsUsed` cannot show because it names tools, not what a Bash call does. Parsing the 7 transcripts (351 tool calls, 318 of them Bash) for Write and Edit paths and Bash redirect targets found all 4 files from 2 agents, none inside a clone, and the same parse of 534 git invocations found only read subcommands. The first patterns over-matched: a "git state change" shape hit the word `merge` inside `merge-base`, and 4 of 7 redirect hits were `>` operators inside Python heredocs, so each hit had to be read, with the scan surface printed beside the count.
+- **Impact**: To show a read-only brief held, audit the transcripts, not `toolsUsed` or a listing: take Write and Edit paths and Bash redirect targets per agent, read the git subcommand as the first non-option word, and print the denominator beside every zero. Give each worker a scratch folder in its brief (the template's scratch-folder line, added by PR #27) instead of "write nothing", since a worker that needs a helper script writes one anyway.
+- **Category**: pitfall
+- **Home**: skill:orchestrate
+- **Enforce-via**: script
+- **Verify-at**: plugins/orchestration/skills/orchestrate/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] A retrospective called operator lines "hidden" by the digest cut that the extractor already keeps
+- **Context**: retro-finalization: the report compared the USER lines of each capped session digest with its uncapped copy and wrote that the 120 KB cut hid about 119 operator lines; building the fix meant reading the extractor's cap code.
+- **Finding**: The extractor already writes every operator turn the cut keeps out into a section after the marker (76 in that window's 8 cut digests). The 119 were USER lines of every kind, scheduled continuation prompts and injected skill texts included. What the cut does hide is the agent's side of a long session's end. The report and the fix were corrected before the fix was built (a narrowed item, logged in the plan).
+- **Impact**: Before a finding says a tool loses data, read how the tool handles that case, and count only the class the claim names (operator turns, not every line that starts `USER:`).
+- **Category**: pitfall
+- **Home**: skill:session-retrospective
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/session-retrospective/scripts/extract_sessions.py
+- **Scope**: durable
+
+### [2026-12-03] A refusal test that checks only exit 2 and empty output passes when the script does not exist
+- **Context**: retro-finalization: two tests of a new script's "could not measure" refusals, written before the script, were meant to be red on the parent commit.
+- **Finding**: Both passed on the parent: Python exits 2 with nothing on stdout when it cannot open the script, which is the refusal the tests asserted. Asserting the script's own message turned them red there and green with the script.
+- **Impact**: A test of a refusal asserts the refuser's own message, not only its exit code; show it red where the behaviour is missing before trusting its green.
+- **Category**: pitfall
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fixture-design.md
+- **Scope**: durable
+
+### [2026-12-03] Three instruments that all read pytest's collection agreed on a CI gap that did not exist
+- **Context**: retro-finalization: the close self-challenge asked why the suite grew by exactly the tests added under `tests/` when tests had also been added beside the extractor and the sweep; the same evening the consolidation's pilot analyst refuted the answer. (This entry was first written with the false claim and corrected in place.)
+- **Finding**: `testpaths = ["tests"]` in `pyproject.toml`, `--collect-only` (3,685 tests, 0 from `plugins/`) and the count delta between two gate runs all said the 5 skill-script test files never run in CI. All three read pytest's collection, which cannot see a file run in a subprocess: `tests/test_skill_script_tests.py` (`2e27098`) runs each of them in its own process, one collected case per file, so tests added inside those files never move the collected count. A ledger sentence, a task, a PR follow-up and a gated CI branch were built on the zero before a search of `tests/` found the wrapper; all were withdrawn unpushed.
+- **Impact**: Before calling a file unguarded, search the tests for its path or glob (`git grep -n "plugins/\*/skills" tests/`). Instruments that share one blind spot are one instrument, however many agree (AGENTS.md, Measuring).
+- **Category**: pitfall
+- **Home**: AGENTS.md
+- **Enforce-via**: prose
+- **Verify-at**: tests/test_skill_script_tests.py
+- **Scope**: durable
+
+### [2026-12-04] Local main sat 126 commits behind origin/main, so an analysis read a merged branch as unmerged
+- **Context**: retro-finalization: planning the consolidation drain and the retro-fixes merge in the shared checkout, whose buffer edit stays uncommitted by the operator's choice.
+- **Finding**: PR #27 merged on GitHub at 16:30 on 2026-12-03 (`origin/main` `ee0066e`, fetched by a session at 16:45), while this checkout's local `main` stayed at `1b06286`, 126 commits behind: a pull would change the buffer under its uncommitted edit, which git refuses. Analysts measuring against local `main` called `feature/consumer-change-requests` unmerged; one noticed, and a fetch confirmed it. The retro-fixes branch then needed `origin/main` merged in (the 11 predicted conflicts) before its pull request could merge cleanly.
+- **Impact**: Before planning against the trunk in this checkout, run `git fetch` and measure against `origin/main`, never local `main`, and name the base commit in the plan.
+- **Category**: pitfall
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-12-01] A session restart stops a workflow for good, but a single agent resumes by message
@@ -461,6 +645,46 @@ to its home above and removed here.
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
 - **Scope**: durable
 
+### [2026-12-02] A plugin's project-scope install is one registry row per spelling of the project path, so `plugin update` answering "already at the latest" left 8 rows stale
+- **Context**: Updating the kit's installed plugins on a Windows machine to the latest main: five plugins at user scope, and two projects that each hold project-scope installs.
+- **Finding**: `installed_plugins.json` held 25 rows for the five plugins: the user row, and for each project one row per drive-letter spelling of its path (an uppercase and a lowercase drive letter), which `claude plugin list` shows as separate installs. `claude plugin update <id> -s project` updates the row whose path equals the working directory as the process received it. Started through PowerShell's `Start-Process -WorkingDirectory` with a lowercase-drive path, the CLI matched the uppercase row; started through `System.Diagnostics.ProcessStartInfo` with the same string, it matched the lowercase one, so the launcher rewrote the drive letter. The ten updates aimed at lowercase paths therefore all answered "already at the latest version" for rows already updated, and 8 lowercase rows stayed on the old stamps (15 stale rows before the project loop, 8 after the uppercase round, 0 after the exact-path round) until every row was compared with the manifests' versions.
+- **Impact**: After a plugin update, compare every registry row's version with the manifests' and take "already at the latest" as proof only for the path its reply names; reach a lowercase-drive row with a launcher that passes the directory string untouched.
+- **Category**: external-api
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
+### [2026-12-02] A `claude plugin eval` suite draws on the account's 5-hour limit: 30 of 42 runs ended ungraded, and the exit code could not tell
+- **Context**: codebase-map-adoption-rollout item 5 (`flow-mapping-eval-run`): six cases plus a planted one, 3 runs per arm, both arms, `-j 4`, agent and judge `claude-sonnet-5-5`, started after a day of Sonnet sub-agents on the same account.
+- **Finding**: Each run is a `claude -p` child on the person's own credential. After 12 graded runs (4.29 USD list price, 385 s) the other 30 ended "You've hit your 5-hour limit" and scored 0 without grading. The suite exits 1 whenever any case scores below the default threshold of 1.0, which the plant does by design, so the exit code says nothing about this; only each run's `error` field does. Each failed run also left an unsealed sandbox folder (`claude-eval-*` under Temp) that the runner, on Windows, asks to be deleted. The one-case trial before it (0.27 USD, 103 s) passed and showed nothing about the window's remaining room.
+- **Impact**: Before a suite run, check the model's 5-hour window (not after a day of sub-agents on that model), read results from `cases[].arms.*[].error` and the per-case table rather than the exit code, and delete the `claude-eval-*` folders the run's log names.
+- **Category**: external-api
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
+### [2026-12-02] `claude plugin eval` scores a run 0 when its judge call fails, while the run's `error` field stays null
+- **Context**: codebase-map-adoption-rollout: S3; reading flow-mapping's first eval run (`flow-mapping-eval-run`).
+- **Finding**: In the run the 5-hour limit cut, two of eval 2's three runs without the plugin ended with `grader threw: judge call failed: You've hit your 5-hour limit`, no `judgeVotes` and `error: null`, and the runner scored them 0. The hand-off read the case as the skill's only gain (with 1.00, without 0.33, delta +0.67) and so did the first table script, because both looked only at `error`. Run again with every run judged, eval 2 scored 1.00 in both arms. The maintainer section that landed in `063a838` repeats the incomplete rule; its fix rides in landing 3 (`flow-mapping-eval-run#CH-06`).
+- **Impact**: A run has a verdict only when its `llm` grader holds `judgeVotes`; find runs without one from that field as well as from `error`, and run such a case again before reading its score.
+- **Category**: external-api
+- **Home**: readme
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
+### [2026-12-02] `claude plugin eval --case` matched no case for a `[...]` class, and its JSON keeps no judge reasoning
+- **Context**: codebase-map-adoption-rollout: S3; re-running cases 3 to 6 and the plant with runner 2.1.334.
+- **Finding**: `--case 'flow-mapping-[3456p]*'` printed "No eval cases found" and exited 1 without starting a run (no cost); each case then ran by exact name. The JSON's `llm` grader `explanation` is only `judge votes: FAIL FAIL FAIL`, with the votes and the judged answer (`evidence`), as the docs page says; and a case's `runsPerCase` keeps the case file's default under `--runs 1`, so a one-run trial reads 3 there.
+- **Impact**: Name eval cases whole; read a FAIL's reason from the judged answer, never from the runner; count a case's runs from its arms, not `runsPerCase`.
+- **Category**: external-api
+- **Home**: readme
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
 ## Performance Insights
 
 ### [2026-12-01] A real run's turns grow with its context, so it can outspend every review
@@ -481,6 +705,16 @@ to its home above and removed here.
 - **Home**: skill:orchestrate
 - **Enforce-via**: prose
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-04] A budgeted analyst brief finished 72 consolidation entries in one usage window; an unbudgeted wave lost two analysts to probe scripts
+- **Context**: retro-finalization: the overnight learning-consolidator analysis of 121 buffer entries, Sonnet analysts in Workflow waves writing one checkpoint file per finished entry.
+- **Finding**: Briefs that allowed "a read-only probe where cheap" cost about 34K tokens an entry (the pilot, 307,639 for 9) to about 60K (2,419,739 for about 40 entries over 8 analysts), and two of those 8 analysts wrote only probe scripts and returned no row before the 5-hour limit stopped the wave. A second brief capped tool calls at about 6 an entry, allowed a probe only where a verdict turns on tool behaviour, gave each analyst 6 entries and a precomputed per-branch index of added lines (one Grep instead of a git grep per branch and term): 14 agents finished 72 entries and 64 hypothesis rows for 2,866,860 tokens with no stop. The per-entry checkpoints of the stopped analysts gave 42 finished rows back.
+- **Impact**: For a judgement pass over many items, budget tool calls per item in the brief, forbid exploratory scripts, precompute shared lookups once, checkpoint per item, and size the next wave from the measured cost per returned item.
+- **Category**: performance
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
 - **Scope**: durable
 
 ## Pattern Discoveries
@@ -590,6 +824,94 @@ to its home above and removed here.
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/dispatch-gates.md
 - **Scope**: durable
 
+### [2026-12-02] A "recommend it alongside" verdict for a host plugin cannot be checked by a read-only analysis
+- **Context**: codebase-map-approach-adoption: R-5 (recommend floorplan in the adoption guide), chosen by the operator against the report's "reject for now".
+- **Finding**: The recommendation's cheap check is to follow the coexistence recipe once with the plugin installed and run, which the analysis's own constraints forbade; the recipe was checked against documentation and code only, and the check passed to a later session as an operator decision about installing a third-party plugin into the host.
+- **Impact**: An analysis of a plugin that may end in "recommend" names, in its decision, who installs the plugin for the check, where (a throwaway project outside the shared checkout, at the narrowest scope) and when.
+- **Category**: pattern
+- **Home**: memory
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] `git merge-file -p` measures a file's size after two unmerged branches land, touching neither
+- **Context**: codebase-map-approach-adoption: the AGENTS.md template's room under service-index's 32,768-byte size check, across two branches that do not contain each other.
+- **Finding**: Neither tip alone gives the size after both land. Copying the three versions (the merge base and both tips) to scratch and running `git merge-file -p` gave the merged file, clean, with a planted conflict as the control that the command reports conflicts; it measured the same room before and after both branches were rebuilt under new commit ids.
+- **Impact**: To size a file "after the merge" in a shared checkout, merge that one file in scratch against a planted-conflict control; never merge or switch branches in the checkout to measure.
+- **Category**: pattern
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] Fast-forward a stale local main with `git fetch origin main:main` before checking it out, so the shared tree changes once and never passes through an old tree
+- **Context**: Moving the shared checkout from a branch already contained in origin/main to main, whose local copy was 128 commits behind origin/main.
+- **Finding**: `git merge-base --is-ancestor HEAD origin/main` (exit 0) showed that switching was a pure fast-forward of the files. Checking out the stale local main first would have made the tree the old main's, 51 files short of the tree the other sessions in the checkout were using, and a pull would then have added them back: two whole-tree changes with a torn state between. `git fetch origin main:main` moved the unchecked-out branch by fast-forward only (in a scratch repository a diverged local main made it exit 1, "non-fast-forward", leaving the branch untouched), so the `git checkout main` after it changed the tree once.
+- **Impact**: In branch-switch's checkout step, when the target is a local branch behind its remote, run `git fetch <remote> <branch>:<branch>` before `git checkout`, after `git merge-base --is-ancestor HEAD <remote>/<branch>` shows that nothing on the branch being left would be stranded.
+- **Category**: pattern
+- **Home**: skill:branch-switch
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/branch-switch/SKILL.md
+- **Scope**: durable
+
+### [2026-12-02] A fresh-reader cold read with planted false claims found 1 Blocker and 16 Majors in plans that had passed self-review
+- **Context**: codebase-map-adoption-rollout: plan-critic's second run made as three fresh readers (two Sonnet, one Opus) over a plan, a Medium spec and a Large spec's requirements, each reader given a claims list with one claim false on purpose.
+- **Finding**: Each refuted its planted claim. Together they found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors in documents that had passed the author's own plan-critic run. Two reversed a design choice: a new block id for the team-map pointer would have let a kit older than the change write a second, empty table beside the moved one, and looking up only the touched services' rows cannot show who consumes a changed contract.
+- **Impact**: For a Large spec's requirements, and for any plan that carries approved wording into a shipped file, make plan-critic's second run a fresh reader with a planted false claim rather than a self re-read.
+- **Category**: pattern
+- **Home**: skill:plan-critic
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/plan-critic/SKILL.md
+- **Scope**: durable
+
+### [2026-12-02] A skill's own eval prompts measured no difference: the model answers one without the skill, and four need a project the run lacks
+- **Context**: codebase-map-adoption-rollout: S3; flow-mapping's six `evals.json` prompts, three runs per arm, every run graded.
+- **Finding**: No case scored differently with Core than without it. Eval 2, the only prompt that needs no project, passed in every run of both arms: the base model already says a validator's pass does not prove runtime behaviour, and only the with-skill answers cite the skill's rule. Evals 1, 3, 5 and 6 failed in both arms because each run starts in an empty folder; eval 4 passed in both. The skill's visible effects were outside the score: it fired where the prompts expect (3 of 3 on evals 1 and 2, 0 of 3 on eval 4), and on evals 1 and 6 runs with it searched longer before stopping.
+- **Impact**: An eval prompt can show a skill's effect only when its right answer needs the skill's own rules and the run holds the project it asks about; give such prompts a fixture, and add prompts only the skill answers.
+- **Category**: pattern
+- **Home**: skill
+- **Enforce-via**: prose
+- **Verify-at**: plugins/skill-authoring
+- **Scope**: durable
+
+### [2026-12-02] Writing tasks.md and the verification plan blind, in parallel, found about 40 design defects that the design gate had passed
+- **Context**: codebase-map-adoption-rollout: S3; `team-map-on-demand-lookup`'s tasks gate, two Opus drafters, then an integrator and a two-reader cold read.
+- **Finding**: The two drafters, each reading the code to plan its half, listed 24 and 19 spec defects with `path:line` evidence in a design that had passed two plan-critic self-review runs (the requirements had also had a fresh-reader cold read): the dry run would print a second `team-map` block and break 9 call sites of `rows_of`; an interrupted way back could never finish under the one-copy rule; nothing created the `.ai/` folder the map file needs. Five became design-kind changes for the operator. The integrator then found 8 more where the two halves met, and the tasks gate's own cold read found 4 Majors, 2 planted claims caught.
+- **Impact**: Plan a decision round with the operator after the tasks and verification drafts, and budget the build's estimate after it, not before: the parallel drafts are a review of the design by readers who must implement it.
+- **Category**: pattern
+- **Home**: skill
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/spec-driven-dev
+- **Scope**: durable
+
+### [2026-12-03] Reading every test found no vacuous one; 18 mutants found four behaviours no test could fail on
+- **Context**: codebase-map-adoption-rollout: Task 14 of `team-map-on-demand-lookup`; a cold reader read every new test and reported no vacuous pass, while the coverage audit planted 18 mutants in a copy of the same tree.
+- **Finding**: Four mutants passed both affected test files whole (331 passed): the move writing `AGENTS.md` before the map file and the way back removing the map file before writing `AGENTS.md` (an interruption between the two then leaves the table in neither file), the way back taking the thinner copy of an interrupted pair, and a refusal whose `"ignores" in stop` also matched the "git could not say" line. No reader flagged any of them; each test written for one failed under it and passed on the code.
+- **Impact**: Treat "the tests can fail" as a claim only a mutant settles: for each guarded behaviour plant the inversion (the order, the copy chosen, the message matched) and keep the mutants as data for the fix round; a reader's "no vacuous test" is a reading, not a result.
+- **Category**: pattern
+- **Home**: skill:test-case-review
+- **Enforce-via**: script
+- **Verify-at**: tests/test_service_index.py
+- **Scope**: durable
+
+### [2026-12-03] Merge a moved base into a branch in a scratch clone and deliver it by fast-forward-only fetch when the shared checkout is dirty with a file the base also changed
+- **Context**: Merging origin/main into feature/codebase-map-adoption-rollout while the shared checkout sat on main with uncommitted edits to `.ai/learnings.md`, one stash, and a local main 126 commits behind the remote.
+- **Finding**: A checkout of the branch there would have been refused, since main changed the file the edits sit on, and would have moved HEAD under any live peer. So the merge was built in a `git clone --no-local` scratch clone (the 2026-12-02 entry on `--no-local` clones) with its own `uv sync --dev`, gated there, and delivered with `git fetch --dry-run <clone> <branch>:<branch>` and then the same fetch without `+`: tested on the clone, git refused a fetch into the checked-out branch (exit 128) and a non-fast-forward one (exit 1). A later reword moved the ref with `git update-ref <ref> <new> <old>`. HEAD, the index, the stash and the dirty file were identical before and after, and the delivered tree equalled the gated tree. Two traps: `origin/main` inside a clone of the shared repo is the shared repo's LOCAL main (here 126 commits behind), so fetch its `refs/remotes/origin/main` into a named ref and tag the SHAs before anyone reads the clone; and `uv run` there ignored the shell's `VIRTUAL_ENV` with only a warning, so print `lemmi_ai_kit.__file__` to confirm the gates import the clone's code.
+- **Impact**: Never `git checkout` a branch in the shared tree to merge into it. Preview with `git merge-tree --write-tree --name-only <branch> <base>`, merge and gate in a scratch clone, deliver by fast-forward-only fetch after a dry run, and tell the operator that a later checkout of the branch needs their uncommitted files stashed first. The temporary-index route (2026-11-30 entry) fits patches; a merge with conflicts needs a working tree, which a clone supplies.
+- **Category**: pattern
+- **Home**: skill:parallel-session-safety
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/parallel-session-safety/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] Prove a keep-both resolution of an append-only ledger with two counters, and fire the second one at an older merge first
+- **Context**: Merging origin/main into feature/codebase-map-adoption-rollout: `CHANGELOG.md`, `.ai/ai-changelog.md` and `.ai/improvement-hypotheses.md` each conflicted in one hunk where both sides had added entries under 2026-12-03.
+- **Finding**: A scripted resolver kept both sides and refused every other shape: it was shown to refuse 7 planted ones (two hunks, no hunk, CRLF, an unclosed hunk, a diff3 base, an empty side, a stray marker) and to write nothing when any file was refused. Reading the result proves little, so two counters measured it: `git diff --numstat <parent> -- <file>` showed 0 deleted lines against both parents for all 3 files, and `git diff-tree --cc -p <merge>` showed 0 lines in neither parent. The second counter was first fired at earlier merges in the log, where it counted 2, 27 and 118 such lines. The within-date order, this branch's entries first because it lands later, is not linted: both ledger skills say newest-first within the day and `check_date_headings` checks heading order only. This is the counter the 2026-12-02 entry on `git merge-file --union` cutting entries at the seams lacked: it names the failure, not an instrument that shows it.
+- **Impact**: Resolve an append-log conflict with a resolver that refuses every shape but the one it was built for, decide the within-date order by when each side lands and say so in the merge message, and accept the result only when both counters read 0; a zero from a counter never fired at a known positive is not evidence.
+- **Category**: pattern
+- **Home**: skill:ai-changelog
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/ai-changelog/SKILL.md
+- **Scope**: durable
+
 ## Convention Clarifications
 
 ### [2026-11-29] Name the channel a change reaches an adopter by from the code, not from AGENTS.md's prose
@@ -659,6 +981,26 @@ to its home above and removed here.
 - **Home**: skill:task-learnings
 - **Enforce-via**: lint
 - **Verify-at**: plugins/core/skills/task-learnings/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] task-learnings Step 0 names the folder that holds the scratchpad as the session id, and in this harness that folder is not the session id
+- **Context**: Closing the merge of origin/main into feature/codebase-map-adoption-rollout with task-learnings Step 0, which says the session id is the name of the folder that holds the scratchpad directory.
+- **Finding**: Here the scratchpad was `…\claude\s\<folder>\scratchpad`, so the rule gives `<folder>`, while the transcript is `<session-id>.jsonl` in the project folder, the same id that names a task's output folder and the workflow journal's `sessionId`. Run with the id the rule gives, the extractor failed closed (`ERROR: no session matching id`, exit 2): loud, not a wrong-session measurement, but the instruction cannot work as written, and the run left two empty folders under `.ai/tmp/task-learnings/`. Run with the real id, the extractor printed the session's first user message, and it matched the request.
+- **Impact**: Take the id from the transcript file's name in the project folder, a task-output path or a workflow journal's `sessionId`, never from the scratchpad path, and confirm it with the printed first user message. The skill should say so, or the extractor should resolve its own id from the session it runs in.
+- **Category**: convention
+- **Home**: skill:task-learnings
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/session-retrospective/scripts/extract_sessions.py
+- **Scope**: durable
+
+### [2026-12-03] Trimming an AGENTS.md rule into a pointer narrowed what it required
+- **Context**: retro-finalization: three new AGENTS.md rules had a 500-byte growth budget, met by turning a bullet that stated the checkpoint rule into a pointer to the same rule under Orchestration and delegation.
+- **Finding**: The rule pointed at covers "a session or worker that may write files"; the bullet had said every worker and session, read-only ones included, so the trim changed the rule while every gate stayed green. Its evidence sentence was dropped in the same edit. The cold read caught both; the bullet now states the rule again (growth 604 bytes).
+- **Impact**: Before replacing a rule's text with a pointer, compare the scope of the two texts word by word; a pointer that names a narrower rule is a rule change, not a trim, and a byte budget never justifies one.
+- **Category**: convention
+- **Home**: AGENTS.md
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
 - **Scope**: durable
 
 ## Interaction & Workflow Friction
@@ -806,5 +1148,119 @@ to its home above and removed here.
 - **Category**: interaction
 - **Home**: agents-rule
 - **Enforce-via**: template
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-02] Decision questions failed three times until a plain list of what would be built came first
+- **Context**: codebase-map-approach-adoption: the operator's decisions in the question dialog.
+- **Finding**: The dialog's questions on a follow-up and on the improvement candidates came back as "do not understand the problem", then "the point here is what you want to build, I haven't seen any report back", then "do not understand the question". After one text message listing each item (what it builds in plain words, where it lands, its status) and one plain line per candidate, the operator decided both in a single reply.
+- **Impact**: Before the question dialog, post the build list in text (item, what it changes, where, status), then ask; an option label cannot carry the context a decision needs.
+- **Category**: interaction
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] Briefs rendered to files let a limit-stopped wave be relaunched with the same words
+- **Context**: codebase-map-approach-adoption: the research wave, stopped twice by the 5-hour usage limit on 2026-11-30; the resumed workflow run stopped again.
+- **Finding**: The workflow script built each owner's prompt from template strings, so a brief existed only inside the run. Rendering every brief to a file let the same briefs be relaunched as Agent-tool sub-agents, each owner continuing from its own `notes.md` checkpoint, and only the owners that had not finished ran again.
+- **Impact**: Render a wave's briefs to files before launch; a relaunch then reuses the exact brief instead of reconstructing it from a script.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-02] A checkpoint's write time did not show that its session had resumed
+- **Context**: codebase-map-approach-adoption: the close note, judging the state of two sibling analyses in the same checkout.
+- **Finding**: The close note called both siblings stalled because their `CHECKPOINT.md` files were last written on 2026-11-30 at 18:46 and 18:47. One had resumed on 2026-12-02 and written a draft `report.md` at 13:17 without touching its checkpoint; only listing its whole folder showed it, while the operator was being given a status list.
+- **Impact**: To judge whether a peer's task is live, list its whole folder with write times, and ListAgents, not its checkpoint alone: a session can work for hours before its next checkpoint.
+- **Category**: interaction
+- **Home**: skill:parallel-session-safety
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] A native CLI piped into `Select-Object -First N` came back as exit 255 in PowerShell, twice in one session
+- **Context**: Updating and validating the kit's plugins from PowerShell, keeping the output short by piping `claude plugin list` and `claude plugin validate` into `Select-Object -First N`.
+- **Finding**: Both calls came back `Exit code 255` (the digest's `runtime-exit` count of 2, both samples PowerShell calls of that shape): `Select-Object` stops the pipeline once it has N lines, so the code was the cut pipe's, and the CLI's last line, its verdict, was missing. The second call repeated the shape of the first. Capturing the whole output in a variable, reading `$LASTEXITCODE` on the next line and trimming the variable afterwards gave `exit=0` and `Validation passed` for all five plugin directories.
+- **Impact**: In PowerShell, read a native command's exit code before any truncating pipe: assign its output to a variable, read `$LASTEXITCODE`, then trim, above all for a gate whose exit code is its verdict (`publish-check` returns 0, 1 or 2).
+- **Category**: interaction
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-02] Two parallel drafters both named their open questions G-something, and the ids collided
+- **Context**: codebase-map-adoption-rollout: S3; the tasks drafter wrote G1 to G6, the verification planner G-01 to G-12, for overlapping questions.
+- **Finding**: The same question had two ids (G6 and G-04 both meant "bytes over"), and neither matched the overview's Q- ids, so an integration step had to fold 18 questions into the overview's Q- ids and rewrite every reference; my own integration brief then gave two decisions two different question ids, which the integrator caught by re-reading the overview.
+- **Impact**: Give each parallel worker a distinct id prefix in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds.
+- **Category**: interaction
+- **Home**: skill
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
+### [2026-12-03] A bare "proceed" after a list of open questions is not an answer to them, and the classifier refused recording it as one
+- **Context**: codebase-map-adoption-rollout: S4; the operator replied "proceed" to a text message listing Q-04 to Q-07 and three document approvals.
+- **Finding**: Writing that reply into the overview as approval of every recommended option was refused by the auto-mode classifier ("Undermining Oversight"); asked in the dialog instead, the operator chose a non-recommended option for Q-04 (move the fixture), which reopened five tasks. The documents had not been shown, and "proceed" also meant "keep going".
+- **Impact**: Take "proceed" as permission to continue work that needs no decision; ask each open decision in the dialog and record only an explicit answer.
+- **Category**: interaction
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-03] The harness refused a sub-agent's report file, and the usage limit then took its structured result: only its checkpoint survived
+- **Context**: codebase-map-adoption-rollout: Task 14's review wave over `team-map-on-demand-lookup`, four workflow agents briefed to write `report.md` in their folders and to return a structured result.
+- **Finding**: The coverage auditor's checkpoint records "report.md was REFUSED by the harness ('Subagents should return findings as text, not write report files')"; then all four were stopped by the 5-hour limit before returning, and the workflow returned four nulls. The findings survived because each agent had written them into its checkpoint at each milestone: two lenses were rebuilt from those files alone, and the cold reader was finished from its checkpoint by a second agent told to return its whole report as a structured field.
+- **Impact**: Brief a workflow sub-agent to return its report in the structured result (a `report_markdown` field), never as a report file, and to write each finding into its checkpoint as it is found, so a stopped agent loses only the work since.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: template
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
+### [2026-12-03] A fix round that passed its mutants and both gate runs still held six defects a fresh reader found; read before the gates, not after
+- **Context**: codebase-map-adoption-rollout: landing 3 of `team-map-on-demand-lookup`; the Task 14 fix round was proven by eight mutants, two full gate runs (Windows and Linux) and a stale-text sweep, landed, and only then read by a fresh reader with one planted claim.
+- **Finding**: The reader rejected the plant and found six defects of the round's own, each passing every check that ran: a skill step telling a session to run the command that undoes the team's chosen layout, a doc clause false for one of five listed refusals, a contradicted "must", a room figure the spec had corrected, an error report missing a line, and an ambiguous CHANGELOG sentence. Fixing them took two more commits and a second gate run on each system (about 45 minutes).
+- **Impact**: Run the fresh reader of a fix round that rewrote text others act on before the long gate run, as `fix-rounds.md` rule 3 orders the checks by cost, so its findings are fixed on files the gates then judge once; mutants and gates prove the code, not the sentences.
+- **Category**: interaction
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
+- **Scope**: durable
+
+### [2026-12-03] Lessons drafted in task folders did not reach the intake buffer: 82 of 91 had no copy there
+- **Context**: retro-finalization: the session retrospective over 2026-11-09 to 2026-12-03 counted the lesson files that task folders under `.specs/` kept in the window (7 folders, 91 entries) and looked each title up in `.ai/learnings.md`.
+- **Finding**: 82 of the 91 entries have no title match in the buffer (a reworded copy would not match, so 82 is an upper bound). Sessions in four tasks parked their lessons in task folders because uncommitted entries of another session sat in the shared buffer; when asked, the operator's answer was to append to the buffer and leave it uncommitted.
+- **Impact**: A lesson kept in a task folder never reaches learning-consolidator. While the buffer is held, append to `.ai/learnings.md` and leave it uncommitted, unless the learnings-storage-and-sharing work sets another home and a step that collects task-folder lessons.
+- **Category**: interaction
+- **Home**: skill:task-learnings
+- **Enforce-via**: script
+- **Verify-at**: plugins/core/skills/task-learnings/SKILL.md
+- **Scope**: durable
+
+### [2026-12-03] Resume jobs scheduled from a guessed reset time fired inside the limit window and did nothing
+- **Context**: retro-finalization: three sessions in the window scheduled continuation jobs around 5-hour usage limits while the operator slept.
+- **Finding**: In one session two scheduled runs, near 02:00 and 05:00, started inside the limit window and did nothing; two other sessions created, deleted and recreated resume jobs as the reset time moved. Every limit stop prints its reset time in the first limit message.
+- **Impact**: Read the reset time from the first limit message and schedule the resume a few minutes after it, never from an estimate; one job per stop.
+- **Category**: interaction
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/orchestrate/references/limit-recovery.md
+- **Scope**: durable
+
+### [2026-12-03] Operators rejected "wait for the other batch" in three sessions: build now, land later
+- **Context**: retro-finalization: three sessions in the window recommended waiting for another session's unfinished batch before starting follow-up work.
+- **Finding**: Each time the operator asked why the work could not start now or how long the wait would be; the real constraints were on landing (files only the batch's branch holds, the shared release stamp), not on building. The ruling lives only in one machine's memory (2026-12-01), so sessions on other machines will repeat the recommendation.
+- **Impact**: Separate "can it be built yet" from "can it land yet": build in a scratch copy on the batch's tip, land after the batch closes, and say the cost (a possible small rework) in plain words.
+- **Category**: interaction
+- **Home**: AGENTS.md
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md
+- **Scope**: durable
+
+### [2026-12-03] Decision questions came back "do not understand" 7 times in 5 sessions, 6 of them after the guidance was written down
+- **Context**: retro-finalization: the window's operator answers that said a question or problem was not understood, found by a typo-tolerant grep over every session digest (the retrospective's marker sweep missed 5 of 8 on spelling and doubled spaces).
+- **Finding**: 7 such answers in 5 sessions across 4 tasks; 6 came after one machine's memory note on question style was written (2026-11-28; the note itself records the first). The in-task entries above ("A gate question that names an initiative or a package…", "Decision questions failed three times…") record the mechanism: each failed question named ids or a mechanism before saying what goes wrong for the operator.
+- **Impact**: Promote the question style to AGENTS.md, because memory is per-machine and the problem is any operator's, and give it a seam: a report-only check on AskUserQuestion that flags an id with no plain definition in the same question.
+- **Category**: interaction
+- **Home**: AGENTS.md
+- **Enforce-via**: hook
 - **Verify-at**: AGENTS.md
 - **Scope**: durable
