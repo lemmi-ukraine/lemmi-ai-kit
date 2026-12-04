@@ -12,6 +12,25 @@
 
 ## 2026-12-03
 
+### INFRA-ADDED: cite-check resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as tasks
+- **What:**
+  - A Core subcommand, `cite-check FILE` with `--project`, `--at REV`, `--clone OWNER/REPO=DIR` and `--tasks OUT`,
+    resolves each line citation of a Markdown or JSON document in the forms `path:line`, `<commit>:path:line`,
+    `wt:path:line` and a commit-pinned GitHub URL; refuses moving refs, bare lines and paths written with a backslash;
+    checks each pinned commit, and `--at`, through `checks.AnchorResolver`; exits 0, 1 or 2; writes only the
+    `--tasks` file, never replacing one.
+  - The hand-off lint's anchor probe reads line citations through the same grammar (`checks.scan_citations`,
+    `checks.read_citation`), so line-range and working-tree anchors of existing files draw no false note.
+  - plan-critic's Step 2.9 and branch-diff-review's Step 6 print the command, each run as printed before it was
+    written; the printed-command scan knows its root flag.
+- **Why:** follow-up F-1 of the ontology analysis, built on F-5's commit classifier, which it reuses rather than
+  writing a second one.
+  - Built test-first, task by task: each task's tests failed before its code and pass with it. `tests/test_cite_check.py`
+    runs 204 tests (a few skip where the system cannot make a symbolic link or refuse a write); the grammar and the lint add 107 cases to `tests/test_checks.py`.
+  - A trial over five of this repository's own documents and a copy with seven planted defects reported every plant with its kind; it first found 13 false findings, paths written with a placeholder or a glob whose `.md:N` tail read as a citation, which the grammar now leaves alone, and each of the 246 findings left was classified as real. Two cold reads then found 16 defects, two of them Blockers that gave a false pass (a project below its repository's top read from the top at a commit, and a Windows-form path read from its last segment); 14 are fixed with tests, and two (underscore emphasis, letter case on a case-insensitive file system) are follow-ups.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py` (new), `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cite_check.py` (new), `tests/test_checks.py`, `tests/test_printed_commands.py`, `plugins/core/skills/plan-critic/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `docs/upstream-sync.toml`, `docs/working-on-the-kit.md`, Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** plan-critic (Step 2.9), branch-diff-review (Step 6), and every `lint handoffs --resolve-anchors` run.
+
 ### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
 - **What:**
   - `extract_sessions.py` adds `sessions[].knowledgeUse.homeReads` at schema version 7: `Read` calls of a README inside

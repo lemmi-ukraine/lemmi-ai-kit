@@ -17,6 +17,14 @@
 
 ## 2026-12-03
 
+### [INFRA-ADDED] Cited analyses reach their later reader with no dead citation, and their workers write no citation checker of their own
+- **Category:** Quality
+- **Hypothesis:** By giving the kit one check that resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands the support question to a reader as tasks, printed where plan-critic and branch-diff-review check evidence, we expect the next three cited analyses or reviews written in this repository to reach their cold read or verifier pass with no dead citation in a form cite-check reads, and their workers to write no citation checker of their own, because the check is one printed command that reads every form the kit's documents use.
+- **Signal:** The `reviews/`, `research/` and `scratch/` folders of the next three spec or analysis folders in this repository that hold at least 50 line citations, or by 2027-01-31, whichever comes first. Confirm when their cold reads and verifiers report no missing file, out-of-range line, citation with two readings or orphaned pin in a form cite-check reads, and no script of their own parses citations; refute when two or more of the three show either. Baseline: in `ontology-approach-adoption` seven research owners and the main session each wrote a checker, and the main session's was blind to two forms until fired at planted examples.
+- **Risk:** The pointers are prose a session must elect to follow, the mechanism every REFUTED verdict here shares. A dead citation in a form cite-check leaves to the reader (an alias, a symbol) does not count against it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — cite-check resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as tasks
+
 ### [SKILL-MODIFIED] The home-read counts decide the README reminder without a hand-written script
 - **Category:** Observability
 - **Hypothesis:** By counting home reads per session in the extractor (`knowledgeUse.homeReads`, schema version 7), we expect the keep-or-drop decision on `learnings-storage-and-sharing#T15`, the README reminder, to be made from the extractor's output alone, because every session that records a working directory now carries the counts.

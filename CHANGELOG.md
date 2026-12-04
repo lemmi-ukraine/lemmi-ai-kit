@@ -34,6 +34,36 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-03
 
+### INFRA-ADDED: cite-check resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as tasks
+- **What:**
+  - A new Core subcommand, `cite-check FILE`, reads a Markdown or JSON document, splits it into claim units and finds
+    every line citation with one grammar: `path:line`, `<commit>:path:line`, `wt:path:line`, and a commit-pinned
+    GitHub line URL, read in the local clone that `--clone OWNER/REPO=DIR` names. A citation in one of those forms
+    must resolve: one reading, the file where its form reads it, inside the project root, text, and every cited line
+    in range. `--at REV` reads the plain citations at a commit, for a document that pins them to one.
+  - A citation pinned to a moving ref (`main:path:N`), a line with no file before it (`:45`) and a path written with a
+    backslash are refused.
+    Symbol anchors, other hosts' line URLs and a GitHub URL with no clone are left to the reader and counted; an
+    alias a document defines for itself is not read.
+  - Each pinned commit, and the `--at` commit, is checked through the hand-off lint's own classifier: a commit that
+    only a backup ref (`refs/backups/`, `refs/scrub-backup/`) or no ref holds is `orphaned`, and the finding names the
+    ref.
+  - It prints what it read, each finding and one verdict line, and exits 0 when every citation it reads resolves and
+    at least one was read, 1 on a finding, and 2 when it could not measure. It never judges whether a line supports
+    its claim: `--tasks OUT` writes one reading task per claim that cites something, with the cited lines quoted and
+    a flag when they lack an identifier the claim names. Without `--tasks` it writes nothing.
+  - The hand-off lint reads its anchors through the same grammar, so an anchor written `path:a-b`,
+    `<commit>:path:a-b` or `wt:path:N` that names an existing file no longer draws a false "does not resolve" note.
+  - plan-critic gains Step 2.9, which runs the check over a document that cites lines and records each finding as a
+    Major that does not stop approval until the maintainers rule on blocking. branch-diff-review's Step 6 runs it over
+    a written report that cites lines, at the report's HEAD SHA, and has each finding fixed before the review closes.
+- **Why:** Analyses and reviews cite lines of files as their evidence, and no kit code opened a cited line. In one
+  analysis seven research agents and the main session each wrote a citation checker of their own, and the main
+  session's was blind to two citation forms until it was fired at planted examples. A rebuilt history also left cited
+  commits that still resolve but that no branch holds, which only the refs that hold a commit can tell.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py` (new), `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cite_check.py` (new), `tests/test_checks.py`, `tests/test_printed_commands.py`, `plugins/core/skills/plan-critic/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `docs/upstream-sync.toml`, `docs/working-on-the-kit.md`, Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** plan-critic (Step 2.9), branch-diff-review (Step 6), and every `lint handoffs --resolve-anchors` run.
+
 ### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
 - **What:**
   - session-retrospective's extractor writes a new per-session key, `knowledgeUse`, at schema version 7. Its
