@@ -33,11 +33,13 @@ commit **from the index with no pathspec**:
 ```bash
 git show HEAD:<path> > /tmp-ish/edit-me      # then apply ONLY your lines
 git hash-object -w --no-filters /tmp-ish/edit-me
-git update-index --cacheinfo 100644,<sha>,<path>
+git update-index --cacheinfo <mode>,<sha>,<path>
 git diff --cached -- <path>    # only your lines
 git diff -- <path>             # only theirs
 git commit                     # NO pathspec
 ```
+
+`<mode>` is the first column of `git ls-tree HEAD -- <path>`: `100755` for an executable file.
 
 **Anything that re-adds the path — `git add`, `git commit --only`, `git commit -a` — silently undoes
 this**, so say so explicitly in the hand-off: the next person's instinct is to `git add` first.
@@ -50,6 +52,20 @@ a rebuilt entry, the id `git hash-object -w` printed). Compare it with the blob 
 mismatch although nothing changed (the safe direction): hash it with and without the repository's
 filters (`--no-filters`), as the reading-gate-output reference of `post-task-review` describes. 12g
 runs the same check over the whole dirty set.
+
+**The mode lands with the blob.** The first column of `git ls-files -s` and of `git ls-tree` is the
+mode: compare it with the mode you meant to store, not only the id. With `core.filemode=false` (Git
+for Windows' default), `git add --chmod=+x` sets `100755` in the index, but a pathspec commit
+(`git commit -- <path>`) rebuilds a temporary index from HEAD plus the path's working-tree file: it
+stores a new file staged that way as `100644` and drops a bit set on a tracked file (with nothing
+else changed it commits nothing), while a content change to a file HEAD already holds as `100755`
+keeps that mode (measured in a scratch repository). Linux then skips a hook that is not executable,
+with only a hint that is easy to miss (`advice.ignoredHook`). When a commit from such a checkout adds
+an executable file or sets the executable bit on a tracked one, do not use the pathspec commit:
+stage it with `--chmod=+x` and commit through a temporary index (`.ai/git-stacked-pr-workflow.md` §
+*Building a stack by plumbing*; where an older copy lacks that section, read Core's packaged copy,
+`${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`), then confirm that
+`git ls-tree HEAD -- <path>` shows `100755`.
 
 ### 12b. A held index is a LOCK, not a save point
 
@@ -273,6 +289,11 @@ last written, how large it is, how many tool calls it holds, or a count of one l
 transcript: it is where an operator's paste lands, so printing it copies whatever was pasted (a
 token, a credential) into your own transcript, where it stays on disk.
 
+A checkpoint's write time is not a peer's liveness: a session can work for hours before its next
+checkpoint, and one called stalled from its checkpoint's age had resumed and written a draft report
+without touching the checkpoint. To judge whether a peer's task is live, list the task's whole
+folder with write times, not the checkpoint alone.
+
 Being live is no evidence that a peer made a dirty path. Attribute a path to a session only from
 that session's own dated start record, never from yours: a path already dirty in that record was
 not made dirty by it, and a path dirty now but absent from it is only a candidate, because the
@@ -315,7 +336,10 @@ POSIX-style path (measured with git 2.55 and GNU tar 1.35). Windows' own `tar` (
 reverse: it opens a drive-letter path and refuses a POSIX-style one (measured with bsdtar 3.8).
 `tar --version` says which of the two runs. A red proof runs on an export of the recorded commit
 with the new test files copied over it, and the green run on an export of the stamped tree. An
-export has no repository, so a test that calls git fails on both sides: run those in a clone.
+export has no repository, so a test that calls git fails on both sides: run those in a clone made
+with `git clone --no-local` and checked with `git fsck --connectivity-only` before use (a default
+local clone hard-links objects and can lack a pack index: one failed at its first commit, about
+seven minutes lost).
 Never revert a file in the live tree for a before-and-after comparison while another session runs
 against it.
 
@@ -384,3 +408,29 @@ reads it. (4) `--all` reads the remote-tracking refs the last fetch wrote, and
 `git pull origin <branch>` updates only that branch's: compare `git ls-remote --heads origin`, its
 exit code read first (it does not update them, §10), with `git for-each-ref refs/remotes/origin`,
 and run `git fetch origin` if any id differs.
+
+### 12p. Merging a moved base into a branch while the checkout is dirty: do it in a clone
+
+Never `git checkout` a branch in the shared tree to merge into it: the checkout is refused when the
+base changed the file an uncommitted edit sits on, and one that goes through moves HEAD under any
+live peer. Preview the merge with `git merge-tree --write-tree --name-only <branch> <base>` (12h
+reads its exit code), then merge and gate it in a scratch clone made with `git clone --no-local`
+(12m). Deliver it by a fast-forward-only fetch into the shared repository after a dry run:
+`git fetch --dry-run <clone> <branch>:<branch>`, then `git fetch <clone> <branch>:<branch>` (the
+same fetch without `--dry-run`, and without a `+` on the refspec). Tested on the clone, git refused a
+fetch into the checked-out branch (exit 128) and a non-fast-forward one (exit 1). To move the ref
+after a later reword, use `git update-ref <ref> <new> <old>`. Tell the operator that a later
+checkout of the branch needs their uncommitted files stashed first. In the measured case HEAD, the
+index, the stash and the dirty file were identical before and after, and the delivered tree equalled
+the gated tree.
+
+Commits built on a private index (`.ai/git-stacked-pr-workflow.md` § *Building a stack by plumbing*;
+where an older copy lacks that section, Core's packaged copy as in 12n) fit patches; a merge with
+conflicts needs a working tree, which a clone supplies.
+
+**Two traps in the clone.** `origin/main` inside a clone of the shared repository is the shared
+repository's LOCAL main (126 commits behind the remote's in the measured case), so fetch the shared
+repository's `refs/remotes/origin/main` into a named ref and tag the commit ids before anyone reads
+the clone. And `uv run` there, after the clone's own `uv sync --dev`, ignored the shell's
+`VIRTUAL_ENV` with only a warning: print the tested package's `__file__` to confirm that the gates
+import the clone's code.

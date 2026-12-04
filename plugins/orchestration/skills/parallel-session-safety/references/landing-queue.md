@@ -44,6 +44,13 @@ LOCK FREE 15:31 session-b: nothing is being landed; real HEAD <new id>, status =
   another commit carries trees that nobody gated.
 - **A lane that finds the parent moved rebuilds on the new tip and writes a new READY line.** The new
   line names the line it replaces, and nobody repairs a stopped landing by hand.
+- **Treat a hand-off as a shared, mutable file.** Record its sha256 or modified time when you read
+  it, and check it again at each milestone and before any branch, apply or commit step; when it
+  changed, read the diff before going on. A hand-off another session amended to name a new base was
+  noticed late: nothing in it marked the change except its modified time, and the build had run on
+  the old base (observed once: one gate run repeated on the new base, two deviations recorded
+  late). A session that amends another session's hand-off puts a dated line directly under its
+  title, leaving line 1's contract label in place, where a resuming reader looks first.
 - **Read the status before every write, not only at the start.** A session found the checkout's
   status unchanged by a second writer only because it read the status before every write
   (observed, 2026-11-04).

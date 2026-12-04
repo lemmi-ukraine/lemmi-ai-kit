@@ -11,6 +11,9 @@ come back empty: the task's output file (it can be 0 bytes), the sub-agent's own
 report is a record that contains the agent id. Copy the message from the first place that holds it,
 by command or script and never retyped, and write into the saved file which place it came from.
 Extract it from there rather than rebuilding it from the digest.
+Where the sub-agent returned through `SubagentHandback`, its own transcript holds the report as the
+`message` input of its last call to it, not in its last text block, which can be a short line or
+nothing.
 
 **Write "done", "last" or "re-stamped" only after the action.** In a prompt, hand-off or record with
 dated blocks, a sentence that says the stamp was refreshed has to be written after the refresh. Take

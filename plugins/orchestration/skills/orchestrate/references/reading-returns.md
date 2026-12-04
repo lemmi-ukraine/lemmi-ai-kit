@@ -27,6 +27,23 @@ the folder. Run the line once on a path the worker is known to have read before 
 and read a missing transcript as UNKNOWN, never as "not read". The field names are those of the
 transcript format seen on 2026-12-03.
 
+## That a read-only brief held is shown from the transcripts, not from `toolsUsed` or a listing
+
+A journal's `toolsUsed` names tools, not what a Bash call did, so a file written through a heredoc
+(`cat > file`) is not in it. A listing misses writes too: a `find` over the scratch area, cut short
+with `head` and filled with a clone's own files, showed one stray file. In one audit of 7 read-only
+workers the two together reported one deviation, and the transcripts showed 4 files from 2 workers.
+
+Take the path of every Write and Edit call and the target of every Bash redirect, per agent, and
+read the git subcommand as the first word that is not an option. Read each hit, because the first
+patterns over-matched: `merge` matched inside `merge-base`, and 4 of 7 redirect hits were `>`
+operators inside Python heredocs. Print the denominator beside every zero, as that audit did: no git
+write among 534 git invocations, inside the 318 Bash calls of 351 tool calls in 7 transcripts.
+
+A worker that needs a helper script writes one anyway, so give each worker a scratch folder in its
+brief (the `Scratch folder` line of the Context section in [brief-template.md](brief-template.md))
+instead of "write nothing".
+
 ## Read a workflow's failures before its findings
 
 Read a workflow's failures before its findings. A run whose verifier stage did not finish returns

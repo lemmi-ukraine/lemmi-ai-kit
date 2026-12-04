@@ -485,7 +485,7 @@ it with the blob that lands (12a); re-derive anything else at write time (ยง7, ย
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
 > per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date", amend, rebase and reset (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
+> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o), merging a moved base into a branch while the checkout is dirty (12p). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
 
 ---
 

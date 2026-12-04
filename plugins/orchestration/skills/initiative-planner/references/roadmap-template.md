@@ -135,7 +135,7 @@ observed in one project's notes, not yet repeated; an uncalibrated default.
 
 ### §5 Delegation contract
 State what every brief carries; **cite** `agent-delegate` and `orchestrate` for the contract itself.
-The two lines worth repeating per initiative, because they are initiative-specific:
+The lines worth repeating per initiative, because they are initiative-specific:
 
 - **Preconditions are commands with expected results, never prose.** A prose state claim in a brief
   you author is the same defect as trusting one you receive — and has already shipped false.
@@ -149,6 +149,9 @@ The two lines worth repeating per initiative, because they are initiative-specif
   propagates as fact rather than as a claim. A session stopped by the usage wall inverts this on
   purpose: continuation handoff first, whose `## Status` (`parallel-session-safety` §9) reads
   `in-progress — post-task-review not run`.
+- **A deferral enters the next session's brief by its id.** A part one session defers to a later one
+  is named in that session's brief under the item's id: a brief that omits it leaves a deferral no
+  session takes, and the close then counts the item landed (the session-close rule is in §8).
 
 ### §5.1 Testing and rollback
 Per risk class. The class that matters most is the one with **no test suite and no code review** —
@@ -188,3 +191,7 @@ and say nothing about duration, so a forecast of how long or how many is a separ
 log holds it. Estimates of a session's context, of landing times and of the sessions remaining
 missed in both directions, and none was logged against its outcome (observed, 2026-10-30 to
 2026-11-03).
+
+**At the same session close, when it reconciles what landed, list each id that landed with a part
+deferred, together with the part's owner.** Counting an id landed because any part of it landed hid a deferral no session
+took: a spot check of 24 sampled landed ids found 4 only partly present (observed once).

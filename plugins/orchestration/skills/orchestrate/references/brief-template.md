@@ -32,7 +32,11 @@ that names none means the project has none.
 - Constraints/conventions: <the TASK-SPECIFIC rules — inline them, don't cite them>
 - Known facts: <what the orchestrator already verified; state these as COMMANDS that regenerate
   the figure, not as figures — a brief's measured premise is the most common thing to go stale>
-- Out of scope: <adjacent things this brief must NOT touch>
+- Out of scope: <adjacent things this brief must NOT touch, and every path it must not open,
+  repeated verbatim, in review briefs too (one reviewer opened a folder its brief did not name; four
+  agents whose briefs named it did not). Where a subject must not run, say that copies, ports and
+  transcriptions of its code count as running it, and give a permitted one-off a size, such as one
+  expression or tens of lines ("a short one-off" became a 560-line transcription of that code)>
 - Budget: <how many sessions this work needs and how it splits, written before phase 1>
 - Stop line: <unit, number, and the command that measures it; for context size the command can be
   `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
@@ -44,8 +48,10 @@ that names none means the project has none.
   for each entry (the worker in its own branch, the session that receives the return, or the next
   consolidation) and adds the files to that writer's set; any other worker returns its drafts and
   lists each as not done, with the writer's name, under `## Status` in a hand-off.>
-- Durable state: <the git-excluded folder that each verified commit's patch is cut into, and the
-  free-disk floor to check before a wave; section 2 of the worker preamble gives the other lines>
+- Durable state: <the git-excluded folder that each verified commit's patch is cut into, the
+  free-disk floor to check before a wave, and the free space below which a worker stops (for
+  example 1.5 GB: several sessions' scratch trees once filled a drive to 0 MB free while builders
+  ran); section 2 of the worker preamble gives the other lines>
 - Scratch folder: <the one folder the worker puts scripts, fixtures, captures and logs in:
   git-excluded, and not under the OS temp folder>
 
@@ -70,12 +76,17 @@ reads no file of the parent folder.
 1. What you did (≤5 bullets)
 2. Definition-of-done result (command output / evidence)
 3. Anything surprising or off-brief you noticed (do not fix it)
-4. Files changed (exact paths) — if any
+4. Files changed (exact paths) — if any; and every script you wrote, with its size (a copy of a
+   subject that must not run is found from this list and deleted)
 5. Your own error history — killed commands, crashed scripts, broken checkers, reversed conclusions
 
 If you may write files, write this report file EARLY and INCREMENTALLY, not at the end: workers are
 killed mid-run by usage limits often enough that a report written only at the end is often never
-written at all.
+written at all. In a workflow, never write a report-named file, which the harness refuses: return
+the whole report in a field the workflow's schema defines for it (for example `report_markdown`),
+and write each finding into
+your checkpoint as you find it, so
+an agent stopped before it returns loses only the work since.
 
 - Checkpoint: create `<the hand-off file, or a notes file not named like a report>` within your
   first three tool calls and add to it after each finished item and at least every 15 tool calls.
@@ -105,6 +116,10 @@ Rules of thumb:
 - **Workers don't invent the plan.** If the worker would need to make an architectural choice,
   the brief is under-specified — decide it yourself first (or make that decision the brief, routed
   to a reasoning worker).
+- **Fixers who edit disjoint files at once get one contract of decided items.** Before they start,
+  decide every cross-file choice yourself and hand the choices over as one contract. In one fix
+  round a contract of 22 decided items let two fixers edit at once: both reached the same reading
+  of the one open point, and the only cross-file line left over was flagged by both returns.
 - **Inline the TASK-SPECIFIC source of truth; POINT at the standing rules.** These pull in opposite
   directions and the split is deliberate. Paste the convention or spec text that governs *this*
   change — it is small, task-scoped, and a stale reference is the real risk. But give the **standing**
@@ -193,6 +208,11 @@ the brief: apply each one to the brief you are about to send.
   addendum is missing: the delegate stops and says so. Certify the check before the brief ships:
   it prints True for a file holding the placeholder, and False for a file without it and for a
   file holding only the check line.
+- **Write the brief with the file tool, check that the file exists, then launch the agent that reads
+  it in a later message.** Never launch an agent in the same message as the command that writes its
+  brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
+  launched beside it searched for its missing brief and walked folders its rules forbid (it printed
+  five file names and opened none).
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
@@ -236,3 +256,10 @@ the brief: apply each one to the brief you are about to send.
   the operator named as the writer, under `## Status` of its hand-off; the session that receives the
   return puts it on the operator's by-hand list, or makes the edit after the operator asks for it in
   their own words. Rule text that is true only after the change lands is held back until it does.
+- **Parallel workers get distinct ids, and every cited id is checked.** Workers that number their
+  own findings or questions collide: three readers each produced an `XC-01` and a document citing
+  their findings cited one ambiguously, and two drafters gave one question two ids (G6 and G-04),
+  which an integration step had to fold into the overview's Q- ids by rewriting every reference.
+  Make ids unique before any document cross-references them: give each worker a distinct id prefix
+  in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
+  cited id mechanically against the inventory, for what it means as well as whether it exists.

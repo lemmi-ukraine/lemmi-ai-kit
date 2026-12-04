@@ -7,9 +7,11 @@ before any precondition, with an operation that fails if the path exists. Keep l
 line 1 of your project's `.ai/templates/handoff.md` there if it pins another version. Replace each
 example value from the brief. `Task:` is the slug of that path, its file name between the date and
 `.md` (or `--{part}`, when it has one). `Sessions:` copies the ids of every note of this task you were
-given, then ends with your own id, the name of the folder that holds your scratchpad, which `Written:`
-names too. A failed precondition sets Status to `blocked`, with the reason after a dash. The seeded
-hand-off template shows every section and ledger line in full.
+given, then ends with your own id, which `Written:` names too: take it from the name of your
+transcript file in the project folder, from a task-output path or from a workflow journal's
+`sessionId`, never from the folder that holds your scratchpad. A failed precondition sets Status to
+`blocked`, with the reason after a dash. The seeded hand-off template shows every section and
+ledger line in full.
 -->
 
 Task: example-task

@@ -1,4 +1,4 @@
-"""Every command that subsections 12m and 12n of the shared-index reference print is run, in a
+"""Every command that subsections 12m, 12n and 12p of the shared-index reference print is run, in a
 scratch repository, and does what the subsection says.
 
 This file runs those commands, so that a recipe that reads well and does not work cannot stand.
@@ -29,14 +29,22 @@ printed commands with their placeholders filled, and carries a control that coul
 * a layer built in a private index on a base that is not HEAD from the working tree's file undoes
   the base's own edit, which `git diff --stat <base> <layer> -- <paths>` shows as a deletion, and
   the same layer built from the base's blob shows only its own edit (the control), with the shared
-  index untouched.
+  index untouched;
+* a merge preview prints a tree id alone when the base moved another file, and the conflicting
+  path with exit 1 when the base edited the branch's file (the control), moving no ref, index byte
+  or file;
+* a branch committed in a `--no-local` clone reaches the shared repository by a fast-forward fetch
+  after a dry run that moves nothing, leaving HEAD, the index, a stash and an uncommitted edit as
+  they were; the fetch
+  is refused into the checked-out branch (exit 128) and for a non-fast-forward (exit 1), and
+  `git update-ref` moves the ref only when given its current value (the control: a stale one).
 
-THE SURFACE, in numbers the tests assert: 12 printed commands of subsection 12m and 2 of
-subsection 12n, each of which must be an inline code span of its own subsection (an exact span, so
-a command that is only the start of a longer one does not count), and each of which is run by at
-least one recipe test below. The two subsections are disjoint, and no command is in both tables. A
-printed command that goes from its subsection, or a recipe that stops running one, is reported by
-name.
+THE SURFACE, in numbers the tests assert: 12 printed commands of subsection 12m, 2 of subsection
+12n and 5 of subsection 12p, each of which must be an inline code span of its own subsection (an
+exact span, so a command that is only the start of a longer one does not count), and each of which
+is run by at least one recipe test below. The three tables are disjoint: no name or command is in
+two of them. A printed command that goes from its subsection, or a recipe that stops running one,
+is reported by name.
 
 These tests need `git` on the path: a machine without it fails them by name instead of passing,
 because a recipe that was not run proves nothing.
@@ -92,7 +100,18 @@ _PRINTED_12N: dict[str, str] = {
     "layer-stat": "git diff --stat <base> <layer> -- <paths>",
 }
 
-_ALL_PRINTED: dict[str, str] = {**_PRINTED, **_PRINTED_12N}
+_HEADING_12P = "### 12p."
+
+# The commands subsection 12p prints, by the name the recipes use for them.
+_PRINTED_12P: dict[str, str] = {
+    "merge-preview": "git merge-tree --write-tree --name-only <branch> <base>",
+    "clone": "git clone --no-local",
+    "deliver-dry": "git fetch --dry-run <clone> <branch>:<branch>",
+    "deliver": "git fetch <clone> <branch>:<branch>",
+    "move-ref": "git update-ref <ref> <new> <old>",
+}
+
+_ALL_PRINTED: dict[str, str] = {**_PRINTED, **_PRINTED_12N, **_PRINTED_12P}
 
 
 def _section(text: str, heading: str) -> str:
@@ -271,6 +290,23 @@ def test_the_12n_commands_are_the_spans_of_their_own_subsection() -> None:
     for command in _PRINTED_12N.values():
         span = f"`{command}`"
         assert _unprinted(section.replace(span, ""), _PRINTED_12N) == [command], command
+
+
+def test_the_12p_commands_are_the_spans_of_their_own_subsection() -> None:
+    """Red before the change: there was no subsection 12p to print them. Its table shares no name
+    or command with the other two, and planted removal of each 12p span in turn is reported by
+    name."""
+    section = _section(_REFERENCE.read_text(encoding="utf-8"), _HEADING_12P)
+    assert section.strip(), f"{_HEADING_12P} is not in {_REFERENCE.name}"
+    assert len(_PRINTED_12P) == 5
+    assert _unprinted(section, _PRINTED_12P) == [], _unprinted(section, _PRINTED_12P)
+    others = {**_PRINTED, **_PRINTED_12N}
+    assert not set(others) & set(_PRINTED_12P), "a name is in two tables"
+    shared = set(others.values()) & set(_PRINTED_12P.values())
+    assert not shared, f"a command is in two tables: {shared}"
+    for command in _PRINTED_12P.values():
+        span = f"`{command}`"
+        assert _unprinted(section.replace(span, ""), _PRINTED_12P) == [command], command
 
 
 def test_every_printed_command_is_run_by_a_recipe() -> None:
@@ -520,3 +556,97 @@ def test_a_layer_on_another_base_built_from_its_blob_shows_only_its_own_hunks(
     held = _run(repo, ["git", "cat-file", "blob", f"{from_blob}:b.txt"]).stdout
     assert held == b"base\nbase edit\nlayer\n", held
     assert _index_hash(repo) == shared, "the shared index changed"
+
+
+def _merge_preview(repo: Path) -> tuple[int, list[str]]:
+    """The printed preview of merging `feature` into `main`: its exit code, and its output lines up
+    to the first empty one (the tree id, then any conflicting paths)."""
+    done = _run(repo, _argv("merge-preview", {"branch": "feature", "base": "main"}))
+    lines = done.stdout.decode("utf-8").splitlines()
+    return done.returncode, lines[: lines.index("")] if "" in lines else lines
+
+
+def test_a_merge_preview_names_only_a_conflicting_path_and_moves_nothing(
+    tmp_path: Path,
+) -> None:
+    repo = _scratch(tmp_path)
+    _ok(repo, ["git", "switch", "-q", "-c", "feature"])
+    _write(repo / "a.txt", "the branch's edit\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "the branch edits a.txt", "--", "a.txt"])
+    _ok(repo, ["git", "switch", "-q", "main"])
+    _write(repo / "b.txt", "the base moved another file\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "the base edits b.txt", "--", "b.txt"])
+    head, index = _ok(repo, _argv("commit")), _index_hash(repo)
+    code, lines = _merge_preview(repo)
+    assert code == 0 and len(lines) == 1, (code, lines)
+    assert re.fullmatch(r"[0-9a-f]{40,64}", lines[0]), lines
+    assert _ok(repo, _argv("commit")) == head and _index_hash(repo) == index
+    # control: the base edits the file the branch edited, and the preview names that path
+    _write(repo / "a.txt", "the base's edit\n")
+    _ok(repo, ["git", "commit", "-q", "-m", "the base edits a.txt too", "--", "a.txt"])
+    head, index = _ok(repo, _argv("commit")), _index_hash(repo)
+    code, lines = _merge_preview(repo)
+    assert code == 1 and lines[1:] == ["a.txt"], (code, lines)
+    assert _ok(repo, _argv("commit")) == head and _index_hash(repo) == index
+    assert _ok(repo, ["git", "status", "--porcelain"]) == ""
+
+
+def test_a_branch_built_in_a_clone_reaches_the_shared_repository_by_a_fast_forward_fetch(
+    tmp_path: Path,
+) -> None:
+    shared = _scratch(tmp_path)
+    _ok(shared, ["git", "branch", "feature"])
+    _write(shared / "stashed.txt", "a stashed edit\n")
+    _ok(shared, ["git", "add", "--", "stashed.txt"])
+    _ok(shared, ["git", "stash", "push", "-q", "-m", "a peer's stash"])
+    clone = tmp_path / "clone"
+    _ok(shared, [*_argv("clone"), str(shared), str(clone)])
+    _ok(clone, ["git", "config", "core.autocrlf", "false"])
+    _ok(clone, ["git", "switch", "-q", "feature"])
+    _write(clone / "b.txt", "merged and gated in the clone\n")
+    _ok(clone, ["git", "commit", "-q", "-m", "the clone's work", "--", "b.txt"])
+    tip = _ok(clone, _argv("commit"))
+    dirty = b"an uncommitted edit in the shared checkout\n"
+    (shared / "a.txt").write_bytes(dirty)
+    head = _ok(shared, _argv("commit"))
+    before = _ok(shared, ["git", "rev-parse", "feature"])
+    index, stashes = _index_hash(shared), _ok(shared, ["git", "stash", "list"])
+    assert stashes, "the planted stash is missing"
+    # a placeholder is filled before the command is split as a shell would, which reads a
+    # backslash as an escape: give git the clone's path with forward slashes
+    values = {"clone": clone.as_posix(), "branch": "feature"}
+    _ok(shared, _argv("deliver-dry", values))
+    moved = _ok(shared, ["git", "rev-parse", "feature"])
+    assert moved == before, "the dry run moved the ref"
+    _ok(shared, _argv("deliver", values))
+    assert _ok(shared, ["git", "rev-parse", "feature"]) == tip
+    assert _ok(shared, _argv("commit")) == head
+    assert (shared / "a.txt").read_bytes() == dirty
+    assert _index_hash(shared) == index, "the delivery changed the shared index"
+    assert _ok(shared, ["git", "stash", "list"]) == stashes, (
+        "the delivery changed the stash"
+    )
+    # control: a fetch into the checked-out branch is refused
+    _ok(clone, ["git", "switch", "-q", "main"])
+    _write(clone / "b.txt", "the clone's main moved\n")
+    _ok(clone, ["git", "commit", "-q", "-m", "main moves in the clone", "--", "b.txt"])
+    into_head = _run(
+        shared, _argv("deliver", {"clone": clone.as_posix(), "branch": "main"})
+    )
+    assert into_head.returncode == 128, into_head.stderr
+    assert _ok(shared, _argv("commit")) == head
+    # control: a non-fast-forward is refused, and the ref stays where it was
+    _ok(clone, ["git", "switch", "-q", "feature"])
+    _ok(clone, ["git", "commit", "-q", "--amend", "-m", "the clone's work, reworded"])
+    reworded = _ok(clone, _argv("commit"))
+    refused = _run(shared, _argv("deliver", values))
+    assert refused.returncode == 1, refused.stderr
+    assert _ok(shared, ["git", "rev-parse", "feature"]) == tip
+    # a later reword moves the ref with its old value checked; a stale old value is refused
+    _ok(shared, ["git", "fetch", "-q", str(clone), "feature"])
+    move = {"ref": "refs/heads/feature", "new": reworded}
+    stale = _run(shared, _argv("move-ref", {**move, "old": before}))
+    assert stale.returncode != 0, "update-ref moved a ref whose old value did not match"
+    assert _ok(shared, ["git", "rev-parse", "feature"]) == tip
+    _ok(shared, _argv("move-ref", {**move, "old": tip}))
+    assert _ok(shared, ["git", "rev-parse", "feature"]) == reworded

@@ -11,7 +11,9 @@ because each cites flow documents that are untracked") scoped to the files it ha
 worker will obey it there and never apply it to the artifact it is actually building. That is how one
 commit shipped the exact dead pointer the rule existed to prevent. Restate every brief rule as a
 **predicate over your whole output**, not over the brief's file list, and re-run it against what you
-are about to commit.
+are about to commit. The same holds for a sweep's exclusions: when they named only some builders'
+folders, one builder edited scripts in two other builders' folders (nothing collided, by luck), so
+write them as every folder another builder owns.
 
 ## 2. A takeover is a dispatch, and it needs its own inbound step
 
@@ -119,8 +121,9 @@ re-measure, not calibrated rules.
 - **A bare "proceed" after such a stop is unresolved.** It does not name the action: re-check the
   gate with the command that reads it, and while it is closed ask ONE question with explicit
   options; never read the word as consent to bypass the gate. A "proceed" that answers a presented
-  spec at its approval stop is the approval that stop asked for; this rule is about a stop at an
-  action the operator has to take.
+  spec at its approval stop is the approval that stop asked for, but only for the documents shown
+  there; this rule is about a stop at an action the operator has to take. An open question needs its
+  own explicit answer (the Open questions rule of `spec-driven-dev`'s `references/overview-and-changes.md`).
 - **An answer that picks no option is a deferral.** The one question a bare "proceed" draws is
   asked once: a reply that picks none of its options (a remark, a rule, another bare "proceed")
   leaves it open. Record the deferral, with the path each option would take, and do not ask the

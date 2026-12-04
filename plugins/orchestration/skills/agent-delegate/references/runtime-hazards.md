@@ -14,7 +14,10 @@ scripted sub-agents and keeps a journal of what each stage returned.
 - **Hand a last stage over as a standalone script with its arguments, never a resume id.** A resume
   id works only in the session that ran the workflow, so a stage handed to another session by id has
   nothing to resume (observed once). Write the stage as a script that takes what it needs (the
-  commit, the paths, the report folder) as arguments.
+  commit, the paths, the report folder) as arguments. A workflow script re-invoked by path runs its
+  own hard-coded text, and `args` it never reads do not reach it: passing them would have re-run
+  round 1's contract as round 2 (stopped within a minute; the build diffed clean), so write a new
+  script for the next round, or make the script read `args`.
 - **A sub-agent stays in its turn while its background run, or a worker it resumed, finishes.** A
   sub-agent that ended its turn to wait for a background run was not woken when the run finished
   (observed once), and one that ended it to wait for a worker it had resumed with a message handed
@@ -51,7 +54,10 @@ scripted sub-agents and keeps a journal of what each stage returned.
   never finished, and every call after it, runs again from its first step (the harness's own rule;
   observed twice, once when an editor whose prompt listed earlier results in a new order started
   again over files it had edited). Before a resume, read the journal and name the first call with
-  no result: everything after it runs again.
+  no result: everything after it runs again. Sort whatever a call's prompt embeds from earlier
+  results by a stable key (an id, never the order they finished in), so a resume builds the same
+  prompt and the cached call still matches. Replace each finished call that wrote files with a stub
+  that points at its saved record before you resume, so a resume can never re-apply an edit.
 - **Never stop a running workflow to change its pace.** A stop ends every agent in flight (observed
   once in a consumer project: six agents ended within 0.07 s of each other with no result, about an
   hour of agent time), and the bullet above says what a resume then repeats. Choose the pool, the
