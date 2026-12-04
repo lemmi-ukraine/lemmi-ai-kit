@@ -157,6 +157,20 @@ is invisible.
 
 Skip this step for a spec with none of those headings.
 
+### Step 2.9 — Line Citation Check (documents that cite lines of files)
+
+When the document cites lines of files (`path:line`, `<commit>:path:line`, `wt:path:line`), run the check below.
+Add `--at <commit>` when the document says which commit its plain `path:line` citations are lines at, and name a
+new `--tasks` file each run in the spec's `reviews/` folder, made first if absent: it never replaces a file or makes a
+folder. Record each finding as a Major marked `cite-check`, shown at the gate without stopping approval until the
+kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its first line, never clean. Answer its reading
+tasks from the quoted lines, or hand them to a fresh reader: it proves a citation resolves, never that it supports
+the claim.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>.md"
+```
+
 ### Step 3 — Apply the Universal Challenge Questions
 
 After the dimensions, answer these six questions regardless of scope.
@@ -212,7 +226,7 @@ Each question must produce either a confident answer or a finding:
    - Flag as **Major Completeness** when a scoping claim carries no provenance. This is the plan-time
      twin of question 6 below: 6 asks who chose the sample, this asks who chose the frame.
    - **A review pass cannot audit its own framing.** Apart from the cross-document checks (Steps 2.5
-     to 2.8), this skill reads the plan against itself, so a premise the plan and its source document
+     to 2.9), this skill reads the plan against itself, so a premise the plan and its source document
      share is invisible to every question above except this one — which is why the checks here are
      phrased as "produce the provenance list", not "does it look consistent". Where a plan overrode
      an inherited claim, make it record what it overrode.
