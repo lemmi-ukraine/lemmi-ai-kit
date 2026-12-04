@@ -56,6 +56,16 @@ to its home above and removed here.
 - **Verify-at**: AGENTS.md
 - **Scope**: durable
 
+### [2026-12-04] Every branch that adds a dated sentence to the same skill's upstream-sync note conflicts on one line
+- **Context**: second-retrospective-drain: stacking the retrospective-fixes and drain branches on the ontology stack, three merges in one afternoon.
+- **Finding**: `docs/upstream-sync.toml` keeps each skill's local-override history in one `note` string, so two branches that each append a sentence to the same skill's note conflict on that whole line: 5 such conflicts in 3 merges (post-task-review twice, plan-critic, spec-driven-dev, session-retrospective). A line union would leave two `note` keys in one table, which is invalid TOML. They were merged by sentence: each "Local override, <date>: ... Re-apply on the next sync." kept once, in date order, with the side that amended a sentence keeping its version, and the file parsed before each commit.
+- **Impact**: Merge such a conflict by sentence and parse the file before committing. One entry per override (an array of notes) would let git merge them line by line.
+- **Category**: pitfall
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: script
+- **Verify-at**: docs/upstream-sync.toml
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-12-02] A `claude plugin eval` suite draws on the account's 5-hour limit: 30 of 42 runs ended ungraded, and the exit code could not tell
