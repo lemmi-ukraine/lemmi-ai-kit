@@ -43,6 +43,7 @@ import argparse
 import os
 import re
 import tomllib
+import traceback
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -1665,5 +1666,16 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_cite_check(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
+        return 2
+    except Exception as exc:
+        # Anything else is a defect in the kit, not a finding: could not measure, exit 2.
+        # Left alone, Python would exit 1, the code that means findings. The traceback goes
+        # to stderr as Python would print it; stdout names only the exception's type,
+        # because its message may quote what a file holds.
+        traceback.print_exc()
+        print(
+            f"error: could not measure: unexpected {type(exc).__name__}, "
+            "traceback on stderr"
+        )
         return 2
     parser.error(f"unknown command: {args.command}")
