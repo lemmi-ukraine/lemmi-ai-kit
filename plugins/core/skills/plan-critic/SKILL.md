@@ -142,7 +142,7 @@ Run this step only when a document of the spec under review holds at least one o
 `## Service dependency graph`, `## Contract table` and `## Cross-service flows`, which
 `references/multi-service.md` in the `spec-driven-dev` skill defines. It runs the drift check on the
 workspace folder, the parent folder of the service repositories, and on the spec's folder, judged
-by the accepted-findings file beside the team map:
+by the accepted-findings file in the tracked location:
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>" --baseline
@@ -152,7 +152,7 @@ Record each finding line it prints as a Major marked `spec-check`, naming its ki
 severity the line carries. A line that starts `pre-existing:` is a finding the team accepted as
 already there, and one that starts `stale:` an accepted finding the spec no longer has: count the
 `pre-existing:` lines in one line of the review and the `stale:` lines in another, and record
-neither as a Major. With no file beside the team map, every finding prints as a finding line and
+neither as a Major. With no file in the tracked location, every finding prints as a finding line and
 is recorded as before. Never pass `--write-baseline`: only a person accepts findings, in the pull
 request of the repository that holds the file. Until the kit's maintainers rule on blocking, it
 does not stop approval and is shown at the gate, never resolved silently; unlike Step 4's

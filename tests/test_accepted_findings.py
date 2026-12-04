@@ -1,5 +1,5 @@
-"""The accepted-findings file beside the team map, and `spec-check` and `brief-check` judged by it
-(`--baseline`) and writing it (`--write-baseline`).
+"""The accepted-findings file in the tracked location, and `spec-check` and `brief-check` judged
+by it (`--baseline`) and writing it (`--write-baseline`).
 
 The module's own rules come first, at the function level: the judge's counts, a run's scope, the
 reader's refusals and the serializer's bytes. The CLI cases follow, each on B0, the three-service

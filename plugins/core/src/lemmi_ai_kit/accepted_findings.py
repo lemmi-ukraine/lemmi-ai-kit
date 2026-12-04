@@ -1,11 +1,12 @@
-"""The accepted-findings file: the findings a team accepts as already there, kept beside its team
-map, and the rules by which `spec-check` and `brief-check` judge a run with it (`--baseline`) and
-write it (`--write-baseline`).
+"""The accepted-findings file: the findings a team accepts as already there, kept in the tracked
+location beside its `AGENTS.md`, and the rules by which `spec-check` and `brief-check` judge a
+run with it (`--baseline`) and write it (`--write-baseline`).
 
-The file is `accepted-findings.json` in the tracked location, the folder whose `AGENTS.md` holds
-the team map, so it is reviewed and versioned with the team map. It is JSON whose bytes are all
-ASCII: two fields at the top, `format` (1) and `entries`, and one entry per line, sorted by check,
-file, kind and subject, each a finding's key and how many times it is accepted:
+The file is `accepted-findings.json` in the tracked location, the folder of the `AGENTS.md` that
+holds the team map or its pointer, so it is reviewed and versioned with the team map. It is JSON
+whose bytes are all ASCII: two fields at the top, `format` (1) and `entries`, and one entry per
+line, sorted by check, file, kind and subject, each a finding's key and how many times it is
+accepted:
 
     {"check": "spec-check", "file": "AGENTS.md", "kind": "row-without-folder", "subject": "ledger", "count": 1}
 
@@ -105,7 +106,7 @@ def brief_check_scope(brief: str) -> Scope:
 
 
 def place(tracked_location: Path) -> Path:
-    """Where the file sits: beside the `AGENTS.md` that holds the team map."""
+    """Where the file sits: in the tracked location, beside its `AGENTS.md`."""
     return tracked_location / FILE_NAME
 
 
@@ -208,7 +209,7 @@ def judged(
     file: str, accepted: Mapping[Key, int] | None, judgement: Judgement
 ) -> Outcome:
     """What a run judged by the file printed as `file` adds to its output; `accepted` is None
-    when nothing sits beside the team map, so every finding is new."""
+    when nothing sits in the tracked location, so every finding is new."""
     if accepted is None:
         return Outcome(f"; baseline {file}: absent, every finding is new")
     count = sum(judgement.pre_existing)

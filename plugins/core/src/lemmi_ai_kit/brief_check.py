@@ -1,9 +1,10 @@
 """`brief-check`, the brief lint: one brief cut for one stream of a multi-service plan, held to the
 bullets of its `## Service` section and to the workspace's team map.
 
-The brief and the team map are the only inputs, so the check runs in a worker's own checkout as
-well as in the workspace, and it writes nothing but the accepted-findings file, and that only on
-`--write-baseline`. Each kind is one small function over the brief's
+The brief and the team map, and with `--baseline` the accepted-findings file, are the only inputs,
+so the check runs in a worker's own checkout as well as in the workspace, and it writes nothing but
+the accepted-findings file, and that only on `--write-baseline`. Each kind is one small function
+over the brief's
 Service block, and every finding is a Blocker on the line of the bullet it is about: a bullet the
 brief lacks is reported on the Service heading, one it leaves empty on its own line. A brief with no
 Service section is an ordinary brief of one repository: the answer is no verdict, exit 2, told
@@ -39,7 +40,7 @@ service need not be the brief's own repository. A command with no `--service` as
 table and raises nothing; one that cannot be split, or whose `--service` names nothing, is a bullet
 the grammar cannot read.
 
-**The accepted-findings file** (`accepted_findings.py`) beside the team map lists the findings a
+**The accepted-findings file** (`accepted_findings.py`) in the tracked location lists the findings a
 team accepts as already there, brief by brief. With `--baseline` the run reads it only once it
 has a verdict: a finding the file accepts for this brief prints after the word `pre-existing:`
 and sets no exit code, an accepted finding the brief no longer has prints as `stale:`, and a
@@ -242,7 +243,8 @@ class _Brief:
 @dataclass(frozen=True)
 class _Context:
     """What the kinds read: the workspace, the team map's Service values (folder names, matched
-    exactly) and the brief; and the folder whose `AGENTS.md` holds the team map."""
+    exactly) and the brief; and the tracked location, the folder of the `AGENTS.md` that holds
+    the team map or its pointer."""
 
     workspace: Path
     services: frozenset[str]
@@ -270,7 +272,7 @@ def check(
     baseline: accepted_findings.Mode | None = None,
 ) -> Report:
     """Run brief-check on the file `brief` in `workspace_folder`. Both must be absolute.
-    `baseline` judges the run by the accepted-findings file beside the team map, or writes the
+    `baseline` judges the run by the accepted-findings file in the tracked location, or writes the
     brief's findings into it.
 
     The brief is read first: without a Service section the run ends as no verdict and reads no
@@ -374,7 +376,7 @@ def _baselined(
     scope: accepted_findings.Scope,
     mode: accepted_findings.Mode,
 ) -> Report:
-    """`report`, a run with a verdict, judged by the accepted-findings file beside the team map
+    """`report`, a run with a verdict, judged by the accepted-findings file in the tracked location
     or written into it. The file is read only here, so a run that could not measure or gave no
     verdict prints and exits as it does without the flag. A run that ends at exit 2 prints no
     finding."""
