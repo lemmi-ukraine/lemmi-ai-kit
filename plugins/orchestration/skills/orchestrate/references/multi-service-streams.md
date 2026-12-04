@@ -55,7 +55,7 @@ their order, and it asserts no number.
 ## Before a wave: check, then dispatch only what is ready
 
 Both checks are report-only until the kit's maintainers rule on blocking, and both run with
-`--baseline`, judged by the accepted-findings file beside the team map. Show each finding line as
+`--baseline`, judged by the accepted-findings file in the tracked location. Show each finding line as
 a Major marked with the check's name (`spec-check` or `brief-check`), whatever severity the check
 printed: it is shown, and it does not stop the dispatch. A line that starts `pre-existing:` is a
 finding the team accepted as already there, and one that starts `stale:` an accepted finding that

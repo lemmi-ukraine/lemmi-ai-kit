@@ -1514,7 +1514,7 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         "--baseline",
         action="store_true",
         help=(
-            "judge the run by the accepted-findings file beside the team map: a finding it "
+            "judge the run by the accepted-findings file in the tracked location: a finding it "
             "accepts prints as pre-existing, and only one it does not accept sets exit 1"
         ),
     )
@@ -1522,7 +1522,7 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         "--write-baseline",
         action="store_true",
         help=(
-            "write this run's findings into the accepted-findings file beside the team map, "
+            "write this run's findings into the accepted-findings file in the tracked location, "
             "replacing the entries of the files this run reads; exit 0 when written. A "
             "person's command, never an agent's: the file is reviewed in the tracked "
             "location's pull request"

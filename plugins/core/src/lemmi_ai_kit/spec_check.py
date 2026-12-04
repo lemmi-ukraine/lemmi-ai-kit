@@ -22,7 +22,7 @@ control character prints as `<path:line>: unprintable value`, and a could-not-me
 would quote one says `unprintable value` alone. Printed paths are relative to the workspace
 folder and read lexically: no link is followed to print a path.
 
-**The accepted-findings file** (`accepted_findings.py`) beside the team map lists the findings a
+**The accepted-findings file** (`accepted_findings.py`) in the tracked location lists the findings a
 team accepts as already there. With `--baseline` the run reads it only once it has measured: a
 finding the file accepts prints after the word `pre-existing:` and sets no exit code, an
 accepted finding the run no longer finds prints as `stale:`, and the scan line counts both. A
@@ -319,7 +319,7 @@ def check(
 ) -> Report:
     """Run spec-check on `workspace_folder`, with the spec folder `spec` and the `flows`
     documents when given. Every path must be absolute. `baseline` judges the run by the
-    accepted-findings file beside the team map, or writes the run's findings into it.
+    accepted-findings file in the tracked location, or writes the run's findings into it.
 
     A kind may raise `CouldNotMeasure` too, for a relation it cannot compute (a cycle in
     Predecessors): the run then ends as could not measure, with no finding printed.
@@ -439,7 +439,7 @@ def _baselined(
     scope: accepted_findings.Scope,
     mode: accepted_findings.Mode,
 ) -> Report:
-    """`report`, a run that measured, judged by the accepted-findings file beside the team map
+    """`report`, a run that measured, judged by the accepted-findings file in the tracked location
     or written into it.
 
     The file is read only here, after the run measured, so a run that could not measure or gave
