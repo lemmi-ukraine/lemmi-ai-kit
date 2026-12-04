@@ -51,6 +51,14 @@
 
 ## 2026-12-02
 
+### [INFRA-MODIFIED] A rebuild re-points the citations the hand-off lint lists as backup-only before the backups go
+- **Category:** Knowledge Retention
+- **Hypothesis:** By noting every cited commit that only a backup ref holds under `lint handoffs --resolve-anchors`, we expect the next history rebuild of this repository to orphan none of the citations the lint listed before it, because the rebuild can re-point them while the backup still holds them.
+- **Signal:** At the next history rebuild, or by 2027-01-31, whichever comes first, run the lint with the flag over `.ai/handoffs/` before and after the rebuild. Confirm if no id listed as backup-only before is held by no ref after it; refute if any is.
+- **Risk:** Rebuilds are rare and run by the operator, so the window may close with none. Backup refs are local, so the run must be on the machine that made the rebuild.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
+
 ### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
 - **Category:** Quality
 - **Hypothesis:** By judging each area only from results that ran on the candidate's own build, we expect, over the next five releases assessed with release-readiness, more defects reported in the four weeks after release per area the report marked `not-exercised` or `unknown` than per area it marked `exercised`, because the verdict then reflects whether an area's behaviour was run on what shipped.

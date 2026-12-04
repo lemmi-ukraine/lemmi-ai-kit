@@ -162,6 +162,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-02
 
+### INFRA-MODIFIED: The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
+- **What:**
+  - Under the opt-in `lint handoffs --resolve-anchors`, each anchor that git resolves to a commit is now classed by
+    what holds it: a branch, remote-tracking branch, tag or any other ref, with no finding; only a backup ref under
+    `refs/backups/` or `refs/scrub-backup/`, a note; or no ref at all, a note.
+  - Each run prints one line naming the ref namespaces it saw, because backup refs are local and a fresh clone reads
+    the same ids as unknown.
+  - A run in which git cannot answer now prints `NOT CHECKED` with its reason and exits 2, or 1 when a blocking finding
+    is also present, and its last line reads `LINT NOT CHECKED`. Before, it read as clean.
+  - Without the flag nothing changes. Git 2.7 or newer is needed.
+- **Why:**
+  - History rebuilds that keep consumer details out of this public repository leave cited commits held only by a
+    backup ref. On 2026-12-02 that was 56 of 133 commit ids cited in `.ai/handoffs`, 18 of 65 in `tasks` and 147 of
+    653 in `.specs`. A note lets a rebuild re-point its citations before the backup is pruned.
+  - A run that could not ask git looked identical to a clean one.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_anchor_classes.py` (new), `tests/test_checks.py`, `plugins/orchestration/skills/agent-delegate/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `docs/research/2026-08-23-i2-cli-substitution-handoff.md` (corrected in place), Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** every run of `lint handoffs --resolve-anchors`, among them agent-delegate's verify step and branch-diff-review's hand-off check.
+
 ### INFRA-ADDED: A converter runs a skill's eval prompts with Claude Code's plugin eval runner, and flow-mapping's six were run once
 - **What:** `tests/eval_suite.py` builds the case folders `claude plugin eval` reads from a skill's `evals/evals.json`: per eval a `prompt.md` (the prompt as its body; 25 turns, 600 seconds, the tools Read, Glob, Grep and Skill), an `llm` grader from the expected output, and a skill-fired or skill-not-fired indicator when the expected output starts "Trigger" or "Do not trigger". It judges the whole file before it writes, never overwrites a case, and exits 2 with nothing written on a missing, unreadable or malformed file; `tests/test_eval_suite.py` covers it. flow-mapping's six prompts and one planted wrong-answer case were then run once, with Core loaded and without it, three runs each, and `docs/research/2026-12-02-flow-mapping-eval-first-run.md` records the result: the plant failed in every run with the plugin, and no case scored differently with the skill than without it, because the right answer to the one case that needs no project is already the model's and four cases need a project the runs did not have. `docs/working-on-the-kit.md` gains "Running a skill's eval prompts".
 - **Why:** flow-mapping shipped six test prompts that no test or CI step ran, so the kit had never measured whether a skill's instructions steer an agent as they promise. The runner does not read the skill's eval file, and the converter keeps that file's format, which three other Core skills and the skill-authoring pack use. A fixed prompt set measures the instructions' effect on these requests, not agents' success on real tasks.
