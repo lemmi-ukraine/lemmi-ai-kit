@@ -1,0 +1,1675 @@
+"""The accepted-findings file in the tracked location, and `spec-check` and `brief-check` judged by it
+(`--baseline`) and writing it (`--write-baseline`).
+
+The module's own rules come first, at the function level: the judge's counts, a run's scope, the
+reader's refusals and the serializer's bytes. The CLI cases follow, each on B0, the three-service
+copy `tests/test_spec_check.py` makes, run in process; each carries the guard that shows the file,
+and not the check, made the difference. Last, the scan that no printed command of a shipped skill
+writes the file.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+from collections import Counter
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+import pytest
+from test_brief_check import (
+    LOOKUP_COMMAND,
+    LOOKUP_FIELD,
+    S3_CONTRACTS,
+    S3_LOOKUP,
+    S3_SCOPE,
+    S3_SHOWN,
+    brief_path,
+    cite_in_files,
+)
+from test_printed_commands import (
+    _is_printed_command,  # pyright: ignore[reportPrivateUsage]
+    _printed_elements,  # pyright: ignore[reportPrivateUsage]
+    _read,  # pyright: ignore[reportPrivateUsage]
+    _walked,  # pyright: ignore[reportPrivateUsage]
+)
+from test_spec_check import (
+    BRIEFS,
+    CHILDREN,
+    DESIGN,
+    FINDING_RE,
+    LEDGER_ROW,
+    MAP_FILE,
+    MAP_SHOWN,
+    ORDER_PLACED,
+    REPO_ROOT,
+    SPEC,
+    TASKS,
+    TEAM_MAP_BEGIN,
+    TEAM_MAP_END,
+    TEAM_ROWS,
+    Printed,
+    Run,
+    _header_only,  # pyright: ignore[reportPrivateUsage]
+    _lines,  # pyright: ignore[reportPrivateUsage]
+    _remove_tree,  # pyright: ignore[reportPrivateUsage]
+    _write_lines,  # pyright: ignore[reportPrivateUsage]
+    add_ledger_row,
+    copy_three_service,
+    insert_lines,
+    line_of,
+    plant_line,
+    plant_task_6,
+    remove_team_row,
+    repeat_line,
+    spec_of,
+    to_old_layout,
+    to_specs_layout,
+)
+
+from lemmi_ai_kit import accepted_findings, spec_check
+from lemmi_ai_kit.accepted_findings import Change, Key
+from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
+
+FILE = accepted_findings.FILE_NAME
+S4_SHOWN = f"{SPEC}/briefs/{BRIEFS[3]}"
+LEDGER = Key("spec-check", "AGENTS.md", "row-without-folder", "ledger")
+# The same finding as a run over B0 prints it: on the team map's file, which is the map file
+# `.ai/team-map.md` since the table left `AGENTS.md` (team-map-on-demand-lookup). The unit
+# cases key it on `AGENTS.md`, the old layout's file; any file name does for them.
+MAP_LEDGER = Key("spec-check", MAP_SHOWN, "row-without-folder", "ledger")
+
+
+# --- the judge's counts ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("accepted", "found", "pre_existing", "new", "stale"),
+    [
+        (1, 1, 1, 0, ()),
+        (1, 2, 0, 2, ()),
+        (2, 1, 1, 0, (Change(LEDGER, 2, 1),)),
+        (0, 1, 0, 1, ()),
+    ],
+    ids=[
+        "a-accepted-once-found-once",
+        "b-found-twice",
+        "c-accepted-twice",
+        "d-no-entry",
+    ],
+)
+def test_a_key_found_more_often_than_accepted_is_new_in_full(
+    accepted: int,
+    found: int,
+    pre_existing: int,
+    new: int,
+    stale: tuple[Change, ...],
+) -> None:
+    """accepted-findings-baseline#TC-07"""
+    scope = accepted_findings.spec_check_scope("AGENTS.md", None, ())
+    entries = {LEDGER: accepted} if accepted else {}
+    judgement = accepted_findings.judge([LEDGER] * found, scope, entries)
+    assert len(judgement.pre_existing) == found
+    assert sum(judgement.pre_existing) == pre_existing
+    assert judgement.pre_existing.count(False) == new
+    assert judgement.stale == stale
+
+
+# --- a run's scope -----------------------------------------------------------------------------
+
+
+def test_a_run_judges_only_its_own_checks_entries_for_the_files_it_reads() -> None:
+    """accepted-findings-baseline#TC-10 (a) to (h), with a sibling folder whose name extends the
+    spec's: a prefix of text is not a folder. Case (i), a real run's findings, is spec-check's."""
+    with_spec = accepted_findings.spec_check_scope("AGENTS.md", SPEC, [ORDER_PLACED])
+    without_spec = accepted_findings.spec_check_scope("AGENTS.md", None, ())
+    on_s3 = accepted_findings.brief_check_scope(S3_SHOWN)
+    drawn = ("contract-not-drawn", "C9")
+    cases = {
+        "a another spec's design": (
+            with_spec,
+            Key("spec-check", ".specs/other-spec/design.md", *drawn),
+            False,
+        ),
+        "a sibling folder named after the spec": (
+            with_spec,
+            Key("spec-check", f"{SPEC}-old/design.md", *drawn),
+            False,
+        ),
+        "b the spec's design, no --spec": (
+            without_spec,
+            Key("spec-check", DESIGN, *drawn),
+            False,
+        ),
+        "c a brief-check entry, a spec-check run": (
+            with_spec,
+            Key("brief-check", S3_SHOWN, "no-scratch", "Write scope"),
+            False,
+        ),
+        "d the spec's design, --spec": (
+            with_spec,
+            Key("spec-check", DESIGN, *drawn),
+            True,
+        ),
+        "e a --flows document": (
+            with_spec,
+            Key("spec-check", ORDER_PLACED, "unknown-contract", "C9"),
+            True,
+        ),
+        "f the team map, --spec": (with_spec, LEDGER, True),
+        "f the team map, no --spec": (without_spec, LEDGER, True),
+        "g the brief a brief-check run reads": (
+            on_s3,
+            Key("brief-check", S3_SHOWN, "no-scratch", "Write scope"),
+            True,
+        ),
+        "h another brief": (
+            on_s3,
+            Key("brief-check", S4_SHOWN, "no-scratch", "Write scope"),
+            False,
+        ),
+    }
+    held = {name: scope.holds(key) for name, (scope, key, _) in cases.items()}
+    assert held == {name: expected for name, (_, _, expected) in cases.items()}
+
+
+# --- the reader --------------------------------------------------------------------------------
+
+ENTRY = (
+    '{"check": "spec-check", "file": "AGENTS.md", "kind": "row-without-folder", '
+    '"subject": "ledger", "count": 1}'
+)
+
+
+def _with(*entries: str) -> bytes:
+    return ('{"format": 1, "entries": [' + ", ".join(entries) + "]}\n").encode()
+
+
+# One file per defect a reader must refuse, each for a reason of its own.
+DEFECTS: dict[str, bytes] = {
+    "a a byte that is not UTF-8": _with(
+        ENTRY.replace("ledger", "led\\u00e9ger")
+    ).replace(b"\\u00e9", b"\xff"),
+    "b not JSON": b'{"format": 1, "entries": [}\n',
+    "c a list at the top": b"[]\n",
+    "d a third top-level field": b'{"format": 1, "entries": [], "note": 1}\n',
+    "e format 2": b'{"format": 2, "entries": []}\n',
+    "f entries not a list": b'{"format": 1, "entries": {}}\n',
+    "g an entry without subject": _with(ENTRY.replace('"subject": "ledger", ', "")),
+    "h an entry with a sixth field": _with(
+        ENTRY.replace('"count": 1', '"count": 1, "line": 3')
+    ),
+    "i a count of 0": _with(ENTRY.replace('"count": 1', '"count": 0')),
+    "j a count of true": _with(ENTRY.replace('"count": 1', '"count": true')),
+    "k a check lint": _with(ENTRY.replace('"spec-check"', '"lint"')),
+    "l an empty file": _with(ENTRY.replace('"AGENTS.md"', '""')),
+    "m count named twice": _with(ENTRY.replace('"count": 1', '"count": 1, "count": 1')),
+    "n two entries with one key": _with(ENTRY, ENTRY),
+}
+
+
+def _refusal(folder: Path, place: Path) -> CouldNotMeasure:
+    with pytest.raises(CouldNotMeasure) as raised:
+        accepted_findings.read(folder, place)
+    return raised.value
+
+
+def test_a_file_the_reader_cannot_read_is_could_not_measure_for_a_reason_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """accepted-findings-baseline#TC-15 (a) to (o), and the control (p): an entry whose kind no
+    check declares is read and kept, and nothing at the path means nothing is accepted."""
+    reasons: dict[str, str] = {}
+    for name, data in DEFECTS.items():
+        folder = tmp_path / name.split(" ", 1)[0]
+        folder.mkdir()
+        place = accepted_findings.place(folder)
+        place.write_bytes(data)
+        problem = _refusal(folder, place)
+        line = problem.render(folder)
+        assert line.startswith(f"{FILE}") and ": could not measure: " in line, (
+            name,
+            line,
+        )
+        reasons[name] = problem.what
+    folder = tmp_path / "o"
+    folder.mkdir()
+    accepted_findings.place(folder).mkdir()
+    reasons["o a folder"] = _refusal(folder, accepted_findings.place(folder)).what
+    assert len(reasons) == 15, sorted(reasons)
+    assert len(set(reasons.values())) == len(reasons), reasons
+    not_json = _refusal(tmp_path / "b", accepted_findings.place(tmp_path / "b"))
+    assert not_json.line == 1, "the line JSON names"
+    control = tmp_path / "p"
+    control.mkdir()
+    assert accepted_findings.read(control, accepted_findings.place(control)) is None
+    place = accepted_findings.place(control)
+    place.write_bytes(_with(ENTRY.replace("row-without-folder", "no-such-kind")))
+    unknown = Key("spec-check", "AGENTS.md", "no-such-kind", "ledger")
+    assert accepted_findings.read(control, place) == {unknown: 1}
+
+
+def _nested_file() -> bytes:
+    return b"[" * 200_000 + b"]" * 200_000
+
+
+def _long_count_file() -> bytes:
+    limit = sys.get_int_max_str_digits()
+    if limit == 0:
+        pytest.skip("this interpreter converts a whole number of any length: counted")
+    return _with(ENTRY.replace('"count": 1', f'"count": {"1" * (limit + 1)}'))
+
+
+# Two files the JSON reader stops on with an exception of its own, not a decode error: a document
+# nested far deeper than the interpreter's recursion limit, and a count of more digits than the
+# interpreter converts. Built by a call, so a skip is raised inside the case that needs it.
+UNFINISHED: dict[str, Callable[[], bytes]] = {
+    "nested 200000 deep": _nested_file,
+    "a count of too many digits": _long_count_file,
+}
+# Three files that no case of `DEFECTS` holds. A file of zero bytes is not JSON, and `format` is
+# the whole number 1, so `true` and `1.0` are not it, although Python calls each equal to 1.
+REFUSED: dict[str, bytes] = {
+    "a file of zero bytes": b"",
+    "a format of true": b'{"format": true, "entries": []}\n',
+    "a format of 1.0": b'{"format": 1.0, "entries": []}\n',
+}
+
+
+@pytest.mark.parametrize("name", list(UNFINISHED))
+def test_a_file_the_json_reader_cannot_finish_is_could_not_measure(
+    tmp_path: Path, name: str
+) -> None:
+    """accepted-findings-baseline#TC-15: each file raises an exception of its own in the JSON
+    reader and is could not measure naming the file, as any other file the reader refuses is, and
+    quoting no value of it."""
+    place = accepted_findings.place(tmp_path)
+    place.write_bytes(UNFINISHED[name]())
+    line = _refusal(tmp_path, place).render(tmp_path)
+    assert line.startswith(f"{FILE}: could not measure: "), line
+    assert "\n" not in line and "[[[" not in line and "1111" not in line, line
+
+
+@pytest.mark.parametrize("name", list(REFUSED))
+def test_a_file_of_zero_bytes_and_a_format_that_is_not_the_whole_number_1_are_refused(
+    tmp_path: Path, name: str
+) -> None:
+    """accepted-findings-baseline#TC-15: the three refusals no other case holds, each could not
+    measure naming the file, and the two formats for the reason that format 2 is refused for."""
+    place = accepted_findings.place(tmp_path)
+    place.write_bytes(REFUSED[name])
+    problem = _refusal(tmp_path, place)
+    line = problem.render(tmp_path)
+    assert line.startswith(FILE) and ": could not measure: " in line, line
+    if name != "a file of zero bytes":
+        other = tmp_path / "other"
+        other.mkdir()
+        format_2 = accepted_findings.place(other)
+        format_2.write_bytes(DEFECTS["e format 2"])
+        assert problem.what == _refusal(other, format_2).what
+
+
+# --- the serializer ----------------------------------------------------------------------------
+
+ENTRIES = {
+    LEDGER: 1,
+    Key("spec-check", "AGENTS.md", "repo-unmapped", "pay\x1bments"): 2,
+    Key("brief-check", S3_SHOWN, "path-without-repository", "lager-ö/notes.md"): 1,
+    Key("brief-check", S3_SHOWN, "no-scratch", "Write scope"): 1,
+}
+# Design 2's form, written out: two fields at the top, one entry per line, sorted by check, file,
+# kind and subject, every byte ASCII, LF line ends and one final newline.
+EXPECTED = (
+    "{\n"
+    '  "format": 1,\n'
+    '  "entries": [\n'
+    f'    {{"check": "brief-check", "file": "{S3_SHOWN}", "kind": "no-scratch", '
+    '"subject": "Write scope", "count": 1},\n'
+    f'    {{"check": "brief-check", "file": "{S3_SHOWN}", "kind": "path-without-repository", '
+    '"subject": "lager-\\u00f6/notes.md", "count": 1},\n'
+    '    {"check": "spec-check", "file": "AGENTS.md", "kind": "repo-unmapped", '
+    '"subject": "pay\\u001bments", "count": 2},\n'
+    '    {"check": "spec-check", "file": "AGENTS.md", "kind": "row-without-folder", '
+    '"subject": "ledger", "count": 1}\n'
+    "  ]\n"
+    "}\n"
+).encode("ascii")
+
+
+def test_one_set_of_entries_gives_one_byte_sequence(tmp_path: Path) -> None:
+    """accepted-findings-baseline#TC-32, with a read back of the written bytes"""
+    ordered = dict(sorted(ENTRIES.items()))
+    backward = dict(reversed(sorted(ENTRIES.items())))
+    assert list(backward) != list(ordered), "the two orders must differ"
+    written = accepted_findings.serialized(backward)
+    assert written == accepted_findings.serialized(ordered) == EXPECTED
+    assert all(byte < 0x80 for byte in written)
+    assert b"\r" not in written and written.endswith(b"}\n")
+    assert (
+        accepted_findings.serialized({}) == b'{\n  "format": 1,\n  "entries": []\n}\n'
+    )
+    place = accepted_findings.place(tmp_path)
+    place.write_bytes(written)
+    assert accepted_findings.read(tmp_path, place) == ENTRIES
+    assert json.loads(written) == {
+        "format": 1,
+        "entries": [
+            {
+                "check": k.check,
+                "file": k.file,
+                "kind": k.kind,
+                "subject": k.subject,
+                "count": n,
+            }
+            for k, n in ordered.items()
+        ],
+    }
+
+
+# --- running the checks and reading what they print ---------------------------------------------
+
+PRE = accepted_findings.PRE_EXISTING
+# The words of the two empty-input lines: no repository in the workspace, and, in a run that names
+# a spec, no row in its Services table.
+NO_REPOSITORY = "could not measure: the workspace holds no service repository"
+NO_SERVICE = f"{DESIGN}: could not measure: the Services table lists no service"
+NOT_JSON = b'{"format": 1, "entries": [\n'
+TASK_6 = "### Task 6: Touch payments"
+
+
+def run_cli(capsys: pytest.CaptureFixture[str], *argv: str) -> Run:
+    """The CLI in process. A refusal by the parser comes back as its exit code with its message
+    on stderr, so a case run before a flag exists fails on what it asserts."""
+    try:
+        code = main(list(argv))
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 2
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def spec_run(
+    capsys: pytest.CaptureFixture[str], ws: Path, *extra: str, spec: bool = False
+) -> Run:
+    """`spec-check --workspace <ws>`, with `--spec <spec>` of B0 when `spec`."""
+    named = ["--spec", str(spec_of(ws))] if spec else []
+    return run_cli(capsys, "spec-check", "--workspace", str(ws), *named, *extra)
+
+
+def printed(line: str) -> Printed:
+    match = FINDING_RE.fullmatch(line)
+    assert match is not None, line
+    return Printed(
+        match["file"],
+        int(match["line"]),
+        match["severity"],
+        match["kind"],
+        match["subject"],
+    )
+
+
+def pre_existing(run: Run) -> list[Printed]:
+    """The `pre-existing:` lines, each read as the finding line it carries."""
+    return [
+        printed(line.removeprefix(PRE)) for line in run.lines if line.startswith(PRE)
+    ]
+
+
+def opened_with(run: Run, word: str) -> list[str]:
+    return [line for line in run.lines if line.startswith(f"{word}: ")]
+
+
+def shape(found: Iterable[Printed]) -> list[tuple[str, str, str, str]]:
+    return [(item.file, item.severity, item.kind, item.subject) for item in found]
+
+
+def accept_printed(place: Path, run: Run, check: str) -> None:
+    """Write, by hand, a file at `place` that accepts every finding line `run` printed, counted
+    per key: values copied from what the run printed, never invented."""
+    counts = Counter(
+        (check, item.file, item.kind, item.subject) for item in run.findings
+    )
+    assert counts, f"the run printed no finding to accept: {run.out}"
+    entries = [
+        {"check": c, "file": f, "kind": k, "subject": s, "count": n}
+        for (c, f, k, s), n in sorted(counts.items())
+    ]
+    text = json.dumps({"format": 1, "entries": entries}, indent=2) + "\n"
+    place.write_text(text, encoding="utf-8", newline="\n")
+
+
+def write_entries(place: Path, *keys: Key) -> None:
+    """A valid file written by hand, each of `keys` accepted once."""
+    entries = [
+        {
+            "check": k.check,
+            "file": k.file,
+            "kind": k.kind,
+            "subject": k.subject,
+            "count": 1,
+        }
+        for k in keys
+    ]
+    text = json.dumps({"format": 1, "entries": entries}, indent=2) + "\n"
+    place.write_text(text, encoding="utf-8", newline="\n")
+
+
+def without_repositories(ws: Path) -> None:
+    """Every child's `.git` removed, the team map's rows kept: a workspace of no repository."""
+    for child in CHILDREN:
+        _remove_tree(ws / child / ".git")
+
+
+def two_lines_above(path: Path, line: str) -> None:
+    insert_lines(path, line, ["", ""])
+
+
+# --- spec-check judged by the file --------------------------------------------------------------
+
+
+def test_the_life_of_one_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TS-01: TC-02, then TC-01, then payments' row restored, then
+    TC-09, each from the tree the one before left. TC-01 is report 4.11's cheap verification."""
+    ws = copy_three_service(tmp_path)
+    map_file = ws / MAP_FILE
+    ledger = (MAP_SHOWN, "MAJOR", "row-without-folder", "ledger")
+    add_ledger_row(map_file)
+    # accepted-findings-baseline#TC-02. Guard: without the flag the ledger finding sets exit 1.
+    plain = spec_run(capsys, ws)
+    assert (plain.code, shape(plain.findings)) == (1, [ledger]), plain.out
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out + judged.err
+    assert (judged.findings, shape(pre_existing(judged))) == ([], [ledger])
+    assert "0 blocker(s), 0 major(s)" in judged.scan
+    assert judged.scan.endswith(f"; baseline {FILE}: 1 pre-existing, 0 stale ---")
+    # accepted-findings-baseline#TC-01. Guard: without the flag both are finding lines.
+    remove_team_row(map_file, "payments")
+    payments = (MAP_SHOWN, "MAJOR", "repo-unmapped", "payments")
+    plain = spec_run(capsys, ws)
+    assert (plain.code, sorted(shape(plain.findings))) == (1, [payments, ledger])
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 1, judged.out
+    assert shape(pre_existing(judged)) == [ledger]
+    assert shape(judged.findings) == [payments]
+    assert "0 blocker(s), 1 major(s)" in judged.scan
+    assert judged.scan.endswith(f"; baseline {FILE}: 1 pre-existing, 0 stale ---")
+    # payments' row restored: the accepted finding alone again.
+    insert_lines(map_file, LEDGER_ROW, [TEAM_ROWS["payments"]])
+    judged = spec_run(capsys, ws, "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    # accepted-findings-baseline#TC-09: the accepted finding fixed.
+    plant_line(map_file, LEDGER_ROW, [])
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    assert opened_with(judged, "stale") == [
+        f"stale: {MAP_SHOWN}: row-without-folder: ledger (accepted 1, found 0)"
+    ]
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+    assert judged.scan.endswith(f"; baseline {FILE}: 0 pre-existing, 1 stale ---")
+
+
+def test_an_accepted_finding_that_moved_stays_pre_existing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-03"""
+    ws = copy_three_service(tmp_path)
+    map_file = ws / MAP_FILE
+    add_ledger_row(map_file)
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    (written,) = wrote.findings
+    two_lines_above(map_file, TEAM_MAP_BEGIN)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    (moved,) = pre_existing(judged)
+    assert moved.line == written.line + 2, (written, moved)
+
+
+def test_a_duplicate_id_is_keyed_without_the_line_its_subject_carries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-04"""
+    ws = copy_three_service(tmp_path)
+    map_file = ws / MAP_FILE
+    first, _ = repeat_line(map_file, TEAM_ROWS["billing"])
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    (written,) = wrote.findings
+    assert written.subject == f"billing (first at line {first})", written
+    two_lines_above(map_file, TEAM_MAP_BEGIN)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    (moved,) = pre_existing(judged)
+    assert moved.subject == f"billing (first at line {first + 2})", moved
+    assert moved.subject != written.subject
+
+
+def test_a_finding_whose_severity_the_run_raises_stays_pre_existing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-05"""
+    ws = copy_three_service(tmp_path)
+    remove_team_row(ws / MAP_FILE, "billing")
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert shape(wrote.findings) == [(MAP_SHOWN, "MAJOR", "repo-unmapped", "billing")]
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert judged.code == 1, judged.out
+    (raised,) = pre_existing(judged)
+    assert (raised.severity, raised.kind, raised.subject) == (
+        "BLOCKER",
+        "repo-unmapped",
+        "billing",
+    )
+    assert judged.findings, "the spec's own findings print as finding lines"
+    assert ("repo-unmapped", "billing") not in {
+        (item.kind, item.subject) for item in judged.findings
+    }
+
+
+def test_a_key_found_more_often_than_accepted_prints_every_finding_as_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-08"""
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    plant_task_6(spec)
+    wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert wrote.code == 0, wrote.out
+    insert_lines(
+        spec / "tasks.md",
+        "## Streams",
+        [
+            "### Task 7: Touch payments again",
+            "",
+            "- **Repository:** payments",
+            "- **Write scope:** payments/src/, payments/.scratch/S4/ (scratch)",
+            "- **Contracts:** produces none; consumes none; changes none",
+            "- **Stream:** S4",
+            "",
+        ],
+    )
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert judged.code == 1, judged.out
+    assert pre_existing(judged) == []
+    repeated = [item for item in judged.findings if item.kind == "task-repo-not-node"]
+    assert shape(repeated) == [(TASKS, "BLOCKER", "task-repo-not-node", "payments")] * 2
+    assert repeated[0].line != repeated[1].line
+
+
+# One entry per case, equal to the ledger finding in every part of the key but the one it is named
+# for. The file takes part only where a run reads more than one file, so its case runs with `--spec`.
+SPEC_NEAR_MISSES: dict[str, tuple[Key, bool]] = {
+    "kind": (Key("spec-check", MAP_SHOWN, "repo-unmapped", "ledger"), False),
+    "subject": (
+        Key("spec-check", MAP_SHOWN, "row-without-folder", "payments"),
+        False,
+    ),
+    "file": (Key("spec-check", DESIGN, "row-without-folder", "ledger"), True),
+}
+
+
+@pytest.mark.parametrize("part", list(SPEC_NEAR_MISSES))
+def test_a_spec_check_finding_that_differs_from_an_entry_in_one_part_of_the_key_is_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], part: str
+) -> None:
+    """accepted-findings-baseline#AC-03: the kind, the subject and the file each take part in
+    matching. The entry is in the run's scope, so it is printed as stale, which shows it was
+    judged and not skipped. Control: the entry equal in all four parts accepts the finding, so
+    only the one part made the difference."""
+    near, with_spec = SPEC_NEAR_MISSES[part]
+    ledger = [(MAP_SHOWN, "row-without-folder", "ledger")]
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    write_entries(ws / FILE, MAP_LEDGER)
+    control = spec_run(capsys, ws, "--baseline", spec=with_spec)
+    assert (control.code, control.findings) == (0, []), control.out
+    assert [(i.file, i.kind, i.subject) for i in pre_existing(control)] == ledger
+    write_entries(ws / FILE, near)
+    judged = spec_run(capsys, ws, "--baseline", spec=with_spec)
+    assert judged.code == 1, judged.out
+    assert [(i.file, i.kind, i.subject) for i in judged.findings] == ledger
+    assert pre_existing(judged) == []
+    assert opened_with(judged, "stale") == [
+        f"stale: {near.file}: {near.kind}: {near.subject} (accepted 1, found 0)"
+    ]
+    assert judged.scan.endswith(f"; baseline {FILE}: 0 pre-existing, 1 stale ---")
+
+
+def test_every_finding_of_a_run_lies_in_its_own_scope(tmp_path: Path) -> None:
+    """accepted-findings-baseline#TC-10 (i): plants put a finding on the team map, the design,
+    the tasks, a brief and a `--flows` document; each of the five files holds one, which is the
+    guard against an empty population."""
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    add_ledger_row(ws / MAP_FILE)
+    repeat_line(spec / "design.md", "| orders | touched | 1 |")
+    plant_task_6(spec)
+    plant_line(
+        spec / "briefs" / BRIEFS[2], "- Repository: billing", ["- Repository: ledger"]
+    )
+    flows = ws / ORDER_PLACED
+    _write_lines(flows, [*_lines(flows), "", "contract: C9 v1 -> billing"])
+    report = spec_check.check(ws, spec, [flows])
+    scope = report.scope
+    assert scope is not None, report.unmeasured
+    keys = [spec_check.key_of(finding, ws) for finding in report.findings]
+    assert [key for key in keys if not scope.holds(key)] == []
+    files = {key.file for key in keys}
+    assert {MAP_SHOWN, DESIGN, TASKS, S3_SHOWN, ORDER_PLACED} <= files, files
+
+
+def test_a_run_neither_matches_nor_prints_an_entry_outside_its_scope(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-11"""
+    ws = copy_three_service(tmp_path)
+    other = Key("spec-check", ".specs/other-spec/design.md", "contract-not-drawn", "C9")
+    briefed = Key("brief-check", S3_SHOWN, "no-scratch", "Write scope")
+    write_entries(ws / FILE, other, briefed)
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert judged.code == 0, judged.out
+    assert not [
+        line for line in judged.lines if "other-spec" in line or "no-scratch" in line
+    ]
+    assert judged.scan.endswith(f"; baseline {FILE}: 0 pre-existing, 0 stale ---")
+    own = Key("spec-check", DESIGN, "contract-not-drawn", "C9")
+    write_entries(ws / FILE, other, briefed, own)
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert judged.code == 0, judged.out
+    assert opened_with(judged, "stale") == [
+        f"stale: {DESIGN}: contract-not-drawn: C9 (accepted 1, found 0)"
+    ]
+
+
+def test_with_no_file_every_finding_is_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-12"""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    plain = spec_run(capsys, ws)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == plain.code == 1, judged.out
+    assert judged.findings == plain.findings
+    assert shape(judged.findings) == [
+        (MAP_SHOWN, "MAJOR", "row-without-folder", "ledger")
+    ]
+    assert judged.scan.endswith(f"; baseline {FILE}: absent, every finding is new ---")
+    assert not (ws / FILE).exists()
+
+
+def test_without_either_flag_the_file_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-13 (a), spec-check's row"""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    before = spec_run(capsys, ws, spec=True)
+    wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert wrote.code == 0 and (ws / FILE).is_file(), wrote.out
+    after = spec_run(capsys, ws, spec=True)
+    assert before.code == 1, before.out
+    assert (after.code, after.out, after.err) == (before.code, before.out, before.err)
+
+
+def test_a_file_that_is_not_json_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-16"""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    plain = spec_run(capsys, ws)
+    assert (plain.code, len(plain.findings)) == (1, 1), plain.out
+    (ws / FILE).write_bytes(NOT_JSON)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 2, judged.out
+    assert judged.lines[0].startswith(FILE) and "could not measure" in judged.lines[0]
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+    assert opened_with(judged, "stale") == []
+    assert "usage:" not in judged.err
+
+
+@pytest.mark.parametrize("name", [*UNFINISHED, *REFUSED])
+def test_a_file_the_reader_refuses_ends_a_run_as_could_not_measure_and_is_never_replaced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """accepted-findings-baseline#TC-16 and #TC-26 for the five files of `UNFINISHED` and
+    `REFUSED`: judged or written, the run exits 2 on the file's own could-not-measure line and
+    never on the crash handler's, and the file is left as it was. A file of zero bytes is a file,
+    not nothing at the path."""
+    data = UNFINISHED[name]() if name in UNFINISHED else REFUSED[name]
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    (ws / FILE).write_bytes(data)
+    for flag in ("--baseline", "--write-baseline"):
+        run = spec_run(capsys, ws, flag)
+        assert run.code == 2, (flag, run.out)
+        first = run.lines[0]
+        assert first.startswith(FILE) and ": could not measure: " in first, (
+            flag,
+            first,
+        )
+        assert "unexpected" not in run.out and "Traceback" not in run.err, (
+            flag,
+            run.err,
+        )
+        assert (run.findings, pre_existing(run)) == ([], []), (flag, run.out)
+    assert (ws / FILE).read_bytes() == data
+
+
+def test_a_file_linked_from_outside_the_workspace_is_never_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-17: skipped where no symlink can be made, counted, never a
+    pass."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write_entries(outside / FILE, MAP_LEDGER)
+    try:
+        (ws / FILE).symlink_to(outside / FILE)
+    except OSError as error:
+        pytest.skip(
+            f"no file symlinks here ({type(error).__name__}): counted, never a pass"
+        )
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 2, judged.out
+    assert judged.lines[0].startswith(f"{FILE}: could not measure: "), judged.lines[0]
+    assert "not opened" in judged.lines[0]
+    assert pre_existing(judged) == []
+
+
+def _no_design(ws: Path) -> None:
+    (spec_of(ws) / "design.md").unlink()
+
+
+def _no_section(ws: Path) -> None:
+    (spec_of(ws) / "design.md").write_text(
+        "# Design\n\nNo multi-service section.\n", encoding="utf-8", newline="\n"
+    )
+
+
+def _nothing_to_read(ws: Path) -> None:
+    for child in CHILDREN:
+        _remove_tree(ws / child)
+    _header_only(ws / MAP_FILE, "| Service |")
+
+
+SPEC_CHECK_EXIT_2: dict[str, tuple[Callable[[Path], None], bool]] = {
+    "a no design": (_no_design, True),
+    "b no section": (_no_section, True),
+    "d nothing read and nothing found": (_nothing_to_read, False),
+}
+
+
+@pytest.mark.parametrize("case", list(SPEC_CHECK_EXIT_2))
+def test_a_run_that_could_not_measure_is_not_judged_by_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """accepted-findings-baseline#TC-18 (a), (b), (d), spec-check's rows. The unreadable file is
+    the guard: read first, it would have named itself."""
+    ws = copy_three_service(tmp_path)
+    plant, spec = SPEC_CHECK_EXIT_2[case]
+    plant(ws)
+    (ws / FILE).write_bytes(NOT_JSON)
+    plain = spec_run(capsys, ws, spec=spec)
+    judged = spec_run(capsys, ws, "--baseline", spec=spec)
+    assert (plain.code, judged.code) == (2, 2), judged.out
+    assert judged.lines[0] == plain.lines[0]
+    assert not [line for line in judged.lines if FILE in line]
+
+
+def test_a_workspace_of_no_repository_stays_could_not_measure_when_every_finding_is_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-19. Guard: without the flag the run exits 1 with its
+    finding lines."""
+    ws = copy_three_service(tmp_path)
+    without_repositories(ws)
+    plain = spec_run(capsys, ws)
+    assert plain.code == 1, plain.out
+    assert {item.kind for item in plain.findings} == {"row-without-folder"}
+    accept_printed(ws / FILE, plain, "spec-check")
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 2, judged.out
+    assert judged.lines[0].startswith(NO_REPOSITORY), judged.lines[0]
+    assert not [line for line in judged.lines if "row-without-folder" in line]
+    rows = len(plain.findings)
+    assert judged.scan.endswith(f"; baseline {FILE}: {rows} pre-existing, 0 stale ---")
+
+
+def test_a_spec_of_no_service_stays_could_not_measure_when_every_finding_is_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-20. Guard: without the flag the run exits 1 with its
+    brief-service-unknown and graph-table-mismatch lines."""
+    ws = copy_three_service(tmp_path)
+    _header_only(spec_of(ws) / "design.md", "| Service |")
+    plain = spec_run(capsys, ws, spec=True)
+    assert plain.code == 1, plain.out
+    kinds = {item.kind for item in plain.findings}
+    assert {"brief-service-unknown", "graph-table-mismatch"} <= kinds, kinds
+    accept_printed(ws / FILE, plain, "spec-check")
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert judged.code == 2, judged.out
+    assert judged.lines[0] == NO_SERVICE
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+
+
+def test_a_workspace_of_no_repository_with_one_new_finding_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-19, the row with a finding the file does not accept: new
+    findings are judged before the empty-input rule, so the run exits 1 and prints every finding
+    as it would anywhere. Guard: a file that accepts every finding of this input ends it at exit 2
+    (the case above)."""
+    ws = copy_three_service(tmp_path)
+    without_repositories(ws)
+    plain = spec_run(capsys, ws)
+    assert plain.code == 1 and len(plain.findings) >= 2, plain.out
+    *accepted, new = plain.findings
+    write_entries(
+        ws / FILE, *(Key("spec-check", i.file, i.kind, i.subject) for i in accepted)
+    )
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 1, judged.out
+    assert judged.findings == [new]
+    assert pre_existing(judged) == accepted
+    assert not [line for line in judged.lines if "could not measure" in line]
+    assert judged.scan.endswith(
+        f"; baseline {FILE}: {len(accepted)} pre-existing, 0 stale ---"
+    )
+
+
+def test_a_run_that_ends_at_exit_2_over_an_empty_input_prints_no_stale_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-19, with an entry the run does not find: the run counts the
+    entry on its scan line, and prints its one could-not-measure line and nothing else, no stale
+    line among it. Guard: the next case prints the stale line of an entry like this one."""
+    ws = copy_three_service(tmp_path)
+    without_repositories(ws)
+    plain = spec_run(capsys, ws)
+    keys = [Key("spec-check", i.file, i.kind, i.subject) for i in plain.findings]
+    assert keys, plain.out
+    ghost = Key("spec-check", MAP_SHOWN, "row-without-folder", "ghost")
+    write_entries(ws / FILE, *keys, ghost)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 2, judged.out
+    assert judged.lines[0].startswith(NO_REPOSITORY), judged.lines[0]
+    assert opened_with(judged, "stale") == []
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+    assert judged.scan.endswith(
+        f"; baseline {FILE}: {len(keys)} pre-existing, 1 stale ---"
+    )
+
+
+def test_a_run_prints_its_pre_existing_and_its_stale_lines_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-01 and #TC-09 in one run: an accepted finding still found and
+    an entry no longer found print both lines, the pre-existing one first and each above the scan
+    line, and neither sets the exit code."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    ghost = Key("spec-check", MAP_SHOWN, "row-without-folder", "ghost")
+    write_entries(ws / FILE, MAP_LEDGER, ghost)
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    old = [at for at, line in enumerate(judged.lines) if line.startswith(PRE)]
+    stale = [at for at, line in enumerate(judged.lines) if line.startswith("stale: ")]
+    assert len(old) == len(stale) == 1, judged.out
+    assert old[0] < stale[0] < judged.lines.index(judged.scan)
+    assert shape(pre_existing(judged)) == [
+        (MAP_SHOWN, "MAJOR", "row-without-folder", "ledger")
+    ]
+    assert opened_with(judged, "stale") == [
+        f"stale: {MAP_SHOWN}: row-without-folder: ghost (accepted 1, found 0)"
+    ]
+    assert judged.scan.endswith(f"; baseline {FILE}: 1 pre-existing, 1 stale ---")
+
+
+# --- spec-check writing the file -----------------------------------------------------------------
+
+
+def _expected_file(team_map: str) -> bytes:
+    return (
+        "{\n"
+        '  "format": 1,\n'
+        '  "entries": [\n'
+        f'    {{"check": "spec-check", "file": "{team_map}", "kind": "repo-unmapped", '
+        '"subject": "payments", "count": 1},\n'
+        f'    {{"check": "spec-check", "file": "{team_map}", "kind": "row-without-folder", '
+        '"subject": "ledger", "count": 1}\n'
+        "  ]\n"
+        "}\n"
+    ).encode("ascii")
+
+
+# The four places the team map's table can be: the parent or the specs layout, each with the
+# table in the map file `.ai/team-map.md` or, in the old layout, in `AGENTS.md`
+# (team-map-on-demand-lookup). The accepted-findings file belongs in the tracked location in all
+# four, never beside the map file in `.ai/`.
+WRITE_LAYOUTS: dict[str, tuple[bool, bool]] = {
+    "parent": (False, False),
+    "specs": (True, False),
+    "parent, table in AGENTS.md": (False, True),
+    "specs, table in AGENTS.md": (True, True),
+}
+
+
+@pytest.mark.parametrize("layout", list(WRITE_LAYOUTS))
+def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-22 (a) the parent layout, (b) the specs layout; (c) and (d)
+    the same with the table in `AGENTS.md`, the layout before the map file. The file is written
+    in the tracked location, its keys name the file the table is in, and nothing is written
+    beside the map file."""
+    ws = copy_three_service(tmp_path)
+    specs, old = WRITE_LAYOUTS[layout]
+    if old:
+        to_old_layout(ws)
+    tracked = ws
+    if specs:
+        to_specs_layout(ws)
+        tracked = ws / "specs"
+    table = tracked / ("AGENTS.md" if old else MAP_FILE)
+    team_map = table.relative_to(ws).as_posix()
+    add_ledger_row(table)
+    remove_team_row(table, "payments")
+    plain = spec_run(capsys, ws)
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    assert wrote.findings == plain.findings and len(plain.findings) == 2, plain.out
+    shown = FILE if tracked == ws else f"specs/{FILE}"
+    assert wrote.scan.endswith(
+        f"; baseline {shown} written: 2 for this run, 0 dropped, 0 kept ---"
+    )
+    assert (tracked / FILE).read_bytes() == _expected_file(team_map)
+    assert not (tracked / MAP_FILE.parent / FILE).exists()
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    assert (len(judged.findings), len(pre_existing(judged))) == (0, 2)
+
+
+def test_a_write_replaces_its_own_scope_and_keeps_every_other_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-23 (a) the write, (b) the refresh after the fix (an
+    alternative flow: a scope with no finding)"""
+    ws = copy_three_service(tmp_path)
+    map_file = ws / MAP_FILE
+    remove_team_row(map_file, "payments")
+    briefed = Key("brief-check", S3_SHOWN, "no-scratch", "Write scope")
+    other = Key("spec-check", ".specs/other-spec/design.md", "contract-not-drawn", "C9")
+    own = Key("spec-check", DESIGN, "contract-not-drawn", "C9")
+    write_entries(ws / FILE, briefed, other, MAP_LEDGER, own)
+    wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert wrote.code == 0, wrote.out + wrote.err
+    payments = Key("spec-check", MAP_SHOWN, "repo-unmapped", "payments")
+    assert accepted_findings.read(ws, ws / FILE) == {briefed: 1, other: 1, payments: 1}
+    # Sorted by key, as the file is: `.ai/team-map.md` before `.specs/...`.
+    assert opened_with(wrote, "dropped") == [
+        f"dropped: {MAP_SHOWN}: row-without-folder: ledger (accepted 1, found 0)",
+        f"dropped: {DESIGN}: contract-not-drawn: C9 (accepted 1, found 0)",
+    ]
+    assert wrote.scan.endswith(" written: 1 for this run, 2 dropped, 2 kept ---")
+    insert_lines(map_file, TEAM_MAP_END, [TEAM_ROWS["payments"]])
+    refreshed = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert refreshed.code == 0, refreshed.out
+    assert accepted_findings.read(ws, ws / FILE) == {briefed: 1, other: 1}
+    assert refreshed.scan.endswith(" written: 0 for this run, 1 dropped, 2 kept ---")
+
+
+SPEC_CHECK_E1: dict[str, tuple[Callable[[Path], None], bool]] = {
+    "a no design": (_no_design, True),
+    "b no section": (_no_section, True),
+    "d no design and no file": (_no_design, False),
+}
+
+
+@pytest.mark.parametrize("case", list(SPEC_CHECK_E1))
+def test_a_write_refused_by_the_runs_own_exit_2_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """accepted-findings-baseline#TC-24 (a), (b), (d), spec-check's rows"""
+    ws = copy_three_service(tmp_path)
+    plant, with_file = SPEC_CHECK_E1[case]
+    plant(ws)
+    if with_file:
+        write_entries(ws / FILE, MAP_LEDGER)
+    recorded = (ws / FILE).read_bytes() if with_file else None
+    plain = spec_run(capsys, ws, spec=True)
+    wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert (plain.code, wrote.code) == (2, 2), wrote.out
+    assert wrote.lines[0] == plain.lines[0]
+    if recorded is None:
+        assert not (ws / FILE).exists()
+    else:
+        assert (ws / FILE).read_bytes() == recorded
+
+
+def test_a_write_over_a_workspace_of_no_repository_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-25. Guard: without the flag the run exits 1 with its
+    finding lines."""
+    ws = copy_three_service(tmp_path)
+    without_repositories(ws)
+    plain = spec_run(capsys, ws)
+    assert (plain.code, bool(plain.findings)) == (1, True), plain.out
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 2, wrote.out
+    assert wrote.lines[0].startswith(NO_REPOSITORY), wrote.lines[0]
+    assert wrote.findings == []
+    assert not (ws / FILE).exists()
+
+
+def test_a_write_over_a_file_that_cannot_be_read_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-26"""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    (ws / FILE).write_bytes(NOT_JSON)
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 2, wrote.out
+    assert (
+        wrote.lines[0].startswith(f"{FILE}:") and "could not measure" in wrote.lines[0]
+    )
+    assert (ws / FILE).read_bytes() == NOT_JSON
+
+
+def test_a_write_the_system_refuses_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-27: skipped where this process can still write a read-only
+    file (a root user), counted, never a pass."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    place = ws / FILE
+    write_entries(place, Key("spec-check", MAP_SHOWN, "repo-unmapped", "payments"))
+    recorded = place.read_bytes()
+    place.chmod(stat.S_IREAD)
+    try:
+        if os.access(place, os.W_OK):
+            pytest.skip("this process writes a read-only file (a root user): counted")
+        wrote = spec_run(capsys, ws, "--write-baseline")
+    finally:
+        place.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert wrote.code == 2, wrote.out
+    assert wrote.lines[0].startswith(f"{FILE}: could not measure: "), wrote.lines[0]
+    assert place.read_bytes() == recorded
+
+
+def test_both_flags_together_are_refused_before_anything_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-28 (a), spec-check's row"""
+    ws = copy_three_service(tmp_path)
+    (ws / FILE).write_bytes(NOT_JSON)
+    both = spec_run(capsys, ws, "--baseline", "--write-baseline")
+    assert both.code == 2, both.out
+    assert "not allowed with" in both.err, both.err
+    assert "--baseline" in both.err and "--write-baseline" in both.err
+    assert FILE not in both.out
+    assert (ws / FILE).read_bytes() == NOT_JSON
+
+
+def test_two_writes_of_one_run_give_one_byte_sequence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-33"""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    assert spec_run(capsys, ws, "--write-baseline").code == 0
+    first = (ws / FILE).read_bytes()
+    assert spec_run(capsys, ws, "--write-baseline").code == 0
+    assert (ws / FILE).read_bytes() == first
+
+
+def test_a_subject_holding_a_control_character_is_keyed_by_its_raw_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-41. Guard: without the flag the moved run exits 1 with the
+    finding line."""
+    ws = copy_three_service(tmp_path)
+    spec = spec_of(ws)
+    heading, bullet = plant_task_6(spec, "pay\x1bments")
+    wrote = spec_run(capsys, ws, "--write-baseline", spec=True)
+    assert wrote.code == 0, wrote.out
+    data = (ws / FILE).read_bytes()
+    assert all(byte < 0x80 for byte in data) and b"\x1b" not in data
+    assert b"pay\\u001bments" in data
+    two_lines_above(spec / "tasks.md", TASK_6)
+    plain = spec_run(capsys, ws, spec=True)
+    assert plain.code == 1 and len(plain.findings) == 1, plain.out
+    judged = spec_run(capsys, ws, "--baseline", spec=True)
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    (moved,) = pre_existing(judged)
+    assert moved.line == heading + 2
+    assert moved.subject == f"{TASKS}:{bullet + 2}: unprintable value", moved
+    lines = _lines(spec / "tasks.md")
+    at = lines.index(TASK_6)
+    _write_lines(spec / "tasks.md", [*lines[:at], *lines[at + 7 :]])
+    assert line_of(
+        spec / "tasks.md", "## Streams"
+    )  # the block is gone, the file still reads
+    fixed = spec_run(capsys, ws, "--baseline", spec=True)
+    assert fixed.code == 0, fixed.out
+    assert opened_with(fixed, "stale") == [
+        f"stale: {TASKS}: task-repo-not-node: unprintable value (accepted 1, found 0)"
+    ]
+    assert "\x1b" not in fixed.out + fixed.err
+
+
+# --- brief-check judged by the file and writing it -----------------------------------------------
+
+S4_SCOPE = (
+    "- Write scope: shipping/src/labels/, shipping/tests/labels/, "
+    "shipping/.scratch/S4/ (scratch)"
+)
+NO_SCRATCH = ("BLOCKER", "no-scratch", "Write scope")
+
+
+def brief_run(
+    capsys: pytest.CaptureFixture[str], ws: Path, name: str, *extra: str
+) -> Run:
+    """`brief-check <brief> --workspace <ws>` on one of B0's briefs."""
+    return run_cli(
+        capsys, "brief-check", str(brief_path(ws, name)), "--workspace", str(ws), *extra
+    )
+
+
+def no_scratch(ws: Path, name: str, scope: str) -> None:
+    plant_line(brief_path(ws, name), scope, [scope.removesuffix(" (scratch)")])
+
+
+def without_service(ws: Path) -> None:
+    """The billing brief with no Service section: an ordinary brief, no verdict."""
+    brief = brief_path(ws, BRIEFS[2])
+    lines = _lines(brief)
+    start = lines.index("## Service")
+    end = next(at for at in range(start + 1, len(lines)) if lines[at].startswith("## "))
+    _write_lines(brief, [*lines[:start], *lines[end:]])
+
+
+def kinds_of(found: Iterable[Printed]) -> list[tuple[str, str, str]]:
+    return [(item.severity, item.kind, item.subject) for item in found]
+
+
+LAYOUTS = ["parent", "specs", "parent, table in AGENTS.md", "specs, table in AGENTS.md"]
+
+
+def in_layout(ws: Path, layout: str) -> tuple[Path, str]:
+    """B0 in `layout`: the folder that holds the accepted-findings file, and the prefix the paths
+    printed under it carry. The specs layout moves the team map and the spec into a specs
+    repository, and the file goes with them. "table in AGENTS.md" is the layout before the map
+    file (team-map-on-demand-lookup): the table back in `AGENTS.md`, the file's place unchanged."""
+    if layout.endswith("table in AGENTS.md"):
+        to_old_layout(ws)
+    if layout.startswith("parent"):
+        return ws, ""
+    to_specs_layout(ws)
+    return ws / "specs", "specs/"
+
+
+def s3_in(tracked: Path) -> Path:
+    """B0's billing brief, under the folder that holds the team map in either layout."""
+    return tracked / SPEC / "briefs" / BRIEFS[2]
+
+
+def without_scratch(brief: Path) -> None:
+    """The billing brief's Write scope with no `(scratch)` marker: one `no-scratch` finding."""
+    plant_line(brief, S3_SCOPE, [S3_SCOPE.removesuffix(" (scratch)")])
+
+
+def brief_run_on(
+    capsys: pytest.CaptureFixture[str], ws: Path, brief: Path, *extra: str
+) -> Run:
+    """`brief-check <brief> --workspace <ws>` on a brief at any path."""
+    return run_cli(capsys, "brief-check", str(brief), "--workspace", str(ws), *extra)
+
+
+def brief_scan(run: Run) -> str:
+    (scan,) = [line for line in run.lines if line.startswith("--- brief-check: ")]
+    return scan
+
+
+def test_a_brief_is_judged_only_by_its_own_entries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-06 (a) another brief's same finding is new, (b) the brief's
+    own is pre-existing"""
+    ws = copy_three_service(tmp_path)
+    no_scratch(ws, BRIEFS[2], S3_SCOPE)
+    no_scratch(ws, BRIEFS[3], S4_SCOPE)
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    other = brief_run(capsys, ws, BRIEFS[3], "--baseline")
+    assert other.code == 1, other.out
+    assert [(item.file, *kinds_of([item])[0]) for item in other.findings] == [
+        (S4_SHOWN, *NO_SCRATCH)
+    ]
+    assert pre_existing(other) == []
+    own = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (own.code, own.findings) == (0, []), own.out
+    assert kinds_of(pre_existing(own)) == [NO_SCRATCH]
+
+
+def test_a_lookup_bullet_naming_a_service_with_no_row_is_accepted_like_any_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-06 (b) with the team-map lookup bullet
+    (team-map-on-demand-lookup#TC-59): its `lookup-service-unknown` finding is keyed by the
+    service the command names, like any finding of the brief, so a person can accept it, and a
+    bullet moved down two lines stays pre-existing. Guard: without the flag the brief exits 1 on
+    that one finding."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, BRIEFS[2])
+    ghost = f"{LOOKUP_FIELD}`{LOOKUP_COMMAND} --service ghost`"
+    plant_line(brief, S3_LOOKUP, [ghost])
+    unknown = ("BLOCKER", "lookup-service-unknown", "ghost")
+    plain = brief_run(capsys, ws, BRIEFS[2])
+    assert (plain.code, kinds_of(plain.findings)) == (1, [unknown]), plain.out
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    (written,) = wrote.findings
+    key = Key("brief-check", S3_SHOWN, "lookup-service-unknown", "ghost")
+    assert accepted_findings.read(ws, ws / FILE) == {key: 1}
+    two_lines_above(brief, "## Service")
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    (moved,) = pre_existing(judged)
+    assert (moved.severity, moved.kind, moved.subject) == unknown
+    assert moved.line == written.line + 2, (written, moved)
+
+
+BRIEF_NEAR_MISSES: dict[str, Key] = {
+    "kind": Key("brief-check", S3_SHOWN, "missing-field", "Write scope"),
+    "subject": Key("brief-check", S3_SHOWN, "no-scratch", "Contracts"),
+}
+
+
+@pytest.mark.parametrize("part", list(BRIEF_NEAR_MISSES))
+def test_a_brief_check_finding_that_differs_from_an_entry_in_one_part_of_the_key_is_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], part: str
+) -> None:
+    """accepted-findings-baseline#AC-03, brief-check's row: the kind and the subject each take part
+    in matching (a brief is the one file of its run). The entry is in the run's scope, so it is
+    printed as stale. Control: the entry equal in all four parts accepts the finding."""
+    near = BRIEF_NEAR_MISSES[part]
+    ws = copy_three_service(tmp_path)
+    no_scratch(ws, BRIEFS[2], S3_SCOPE)
+    write_entries(ws / FILE, Key("brief-check", S3_SHOWN, *NO_SCRATCH[1:]))
+    control = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (control.code, control.findings) == (0, []), control.out
+    assert kinds_of(pre_existing(control)) == [NO_SCRATCH]
+    write_entries(ws / FILE, near)
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert judged.code == 1, judged.out
+    assert kinds_of(judged.findings) == [NO_SCRATCH]
+    assert pre_existing(judged) == []
+    assert opened_with(judged, "stale") == [
+        f"stale: {S3_SHOWN}: {near.kind}: {near.subject} (accepted 1, found 0)"
+    ]
+
+
+def test_without_either_flag_the_file_changes_no_brief_check_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-13 (b), brief-check's row"""
+    ws = copy_three_service(tmp_path)
+    no_scratch(ws, BRIEFS[2], S3_SCOPE)
+    before = brief_run(capsys, ws, BRIEFS[2])
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0 and (ws / FILE).is_file(), wrote.out
+    after = brief_run(capsys, ws, BRIEFS[2])
+    assert before.code == 1, before.out
+    assert (after.code, after.out, after.err) == (before.code, before.out, before.err)
+
+
+def test_a_brief_with_no_verdict_is_not_judged_by_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-18 (c), brief-check's row: the unreadable file is the guard"""
+    ws = copy_three_service(tmp_path)
+    without_service(ws)
+    (ws / FILE).write_bytes(NOT_JSON)
+    plain = brief_run(capsys, ws, BRIEFS[2])
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (plain.code, judged.code) == (2, 2), judged.out
+    assert judged.lines[0] == plain.lines[0]
+    assert not [line for line in judged.lines if FILE in line]
+
+
+def test_a_brief_judged_by_the_file_fails_only_on_what_it_adds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-21"""
+    ws = copy_three_service(tmp_path)
+    no_scratch(ws, BRIEFS[2], S3_SCOPE)
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    plant_line(
+        brief_path(ws, BRIEFS[2]),
+        S3_CONTRACTS,
+        ["- Contracts: produces C2; consumes C1@v2 (changed)"],
+    )
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert judged.code == 1, judged.out
+    assert [(item.file, *kinds_of([item])[0]) for item in pre_existing(judged)] == [
+        (S3_SHOWN, *NO_SCRATCH)
+    ]
+    assert kinds_of(judged.findings) == [("BLOCKER", "unpinned-contract", "C2")]
+    scan = next(line for line in judged.lines if line.startswith("--- brief-check: "))
+    assert scan.startswith("--- brief-check: 1 blocker(s);"), scan
+    assert scan.endswith(f"; baseline {FILE}: 1 pre-existing, 0 stale ---"), scan
+
+
+def test_a_brief_write_refused_by_no_verdict_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-24 (c), brief-check's row"""
+    ws = copy_three_service(tmp_path)
+    without_service(ws)
+    write_entries(ws / FILE, Key("brief-check", S3_SHOWN, *NO_SCRATCH[1:]))
+    recorded = (ws / FILE).read_bytes()
+    plain = brief_run(capsys, ws, BRIEFS[2])
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert (plain.code, wrote.code) == (2, 2), wrote.out
+    assert wrote.lines[0] == plain.lines[0]
+    assert (ws / FILE).read_bytes() == recorded
+
+
+def test_both_flags_on_a_brief_are_refused_before_anything_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-28 (b), brief-check's row"""
+    ws = copy_three_service(tmp_path)
+    (ws / FILE).write_bytes(NOT_JSON)
+    both = brief_run(capsys, ws, BRIEFS[2], "--baseline", "--write-baseline")
+    assert both.code == 2, both.out
+    assert "not allowed with" in both.err, both.err
+    assert FILE not in both.out
+    assert (ws / FILE).read_bytes() == NOT_JSON
+
+
+def test_a_subject_that_prints_otherwise_is_kept_and_matched_by_its_raw_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-29 (a) a non-ASCII path, (b) a path holding a control
+    character, whose printed form carries a line that moves. Guard: without the flag the
+    moved run of (b) exits 1 with the finding line."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, BRIEFS[2])
+    cite_in_files(brief, "lager-ö/notes.md")
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert kinds_of(wrote.findings) == [
+        ("BLOCKER", "path-without-repository", "lager-?/notes.md")
+    ]
+    data = (ws / FILE).read_bytes()
+    assert all(byte < 0x80 for byte in data)
+    assert b"lager-\\u00f6/notes.md" in data and b"lager-?/notes.md" not in data
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    assert kinds_of(pre_existing(judged)) == kinds_of(wrote.findings)
+    # (b), on a fresh copy
+    ws = copy_three_service(tmp_path / "b")
+    brief = brief_path(ws, BRIEFS[2])
+    line = cite_in_files(brief, "billing/src/notes\x1b[31m.md")
+    wrote = brief_run(capsys, ws, BRIEFS[2], "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    data = (ws / FILE).read_bytes()
+    assert b"\\u001b" in data and b"\x1b" not in data
+    two_lines_above(brief, _lines(brief)[line - 1])
+    plain = brief_run(capsys, ws, BRIEFS[2])
+    moved = f"{S3_SHOWN}:{line + 2}"
+    assert plain.code == 1, plain.out
+    assert [item.line for item in plain.findings] == [line + 2]
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    (accepted,) = pre_existing(judged)
+    assert (accepted.line, accepted.subject) == (
+        line + 2,
+        f"{moved}: unprintable value",
+    )
+    assert "\x1b" not in judged.out + judged.err
+
+
+# --- brief-check and the file, in both layouts ----------------------------------------------------
+# The parent layout keeps the file in the workspace folder, the specs layout in the specs
+# repository; a check that took the workspace folder for the tracked location would pass the first.
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_brief_judged_by_a_file_that_cannot_be_read_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-16, brief-check's row, in both layouts. Guard: without the
+    flag the run exits 1 with its finding line."""
+    ws = copy_three_service(tmp_path)
+    tracked, prefix = in_layout(ws, layout)
+    brief = s3_in(tracked)
+    without_scratch(brief)
+    plain = brief_run_on(capsys, ws, brief)
+    assert (plain.code, kinds_of(plain.findings)) == (1, [NO_SCRATCH]), plain.out
+    (tracked / FILE).write_bytes(NOT_JSON)
+    judged = brief_run_on(capsys, ws, brief, "--baseline")
+    assert judged.code == 2, judged.out
+    first = judged.lines[0]
+    assert first.startswith(f"{prefix}{FILE}:") and "could not measure" in first, first
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+    assert opened_with(judged, "stale") == []
+    assert "baseline" not in brief_scan(judged)
+    assert "usage:" not in judged.err
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_brief_judged_with_no_file_has_every_finding_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-12, brief-check's row, in both layouts: nothing is accepted,
+    and the run writes no file. Guard: without the flag the exit and the finding are the same."""
+    ws = copy_three_service(tmp_path)
+    tracked, prefix = in_layout(ws, layout)
+    brief = s3_in(tracked)
+    without_scratch(brief)
+    plain = brief_run_on(capsys, ws, brief)
+    judged = brief_run_on(capsys, ws, brief, "--baseline")
+    assert judged.code == plain.code == 1, judged.out
+    assert kinds_of(judged.findings) == kinds_of(plain.findings) == [NO_SCRATCH]
+    assert pre_existing(judged) == []
+    expected = f"; baseline {prefix}{FILE}: absent, every finding is new ---"
+    assert brief_scan(judged).endswith(expected)
+    assert list(ws.rglob(FILE)) == []
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_brief_write_over_a_file_that_cannot_be_read_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-26, brief-check's row, in both layouts: exit 2, the file's
+    own line, no finding, and the file as it was."""
+    ws = copy_three_service(tmp_path)
+    tracked, prefix = in_layout(ws, layout)
+    brief = s3_in(tracked)
+    without_scratch(brief)
+    (tracked / FILE).write_bytes(NOT_JSON)
+    wrote = brief_run_on(capsys, ws, brief, "--write-baseline")
+    assert wrote.code == 2, wrote.out
+    first = wrote.lines[0]
+    assert first.startswith(f"{prefix}{FILE}:") and "could not measure" in first, first
+    assert wrote.findings == []
+    assert (tracked / FILE).read_bytes() == NOT_JSON
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_brief_write_replaces_its_own_brief_and_keeps_every_other_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-23, brief-check's row, in both layouts: the write replaces the
+    entries of the one brief it read, and keeps another brief's, the other check's, and a twin of
+    the brief's finding that differs from it in its check alone. The file is read back as plain
+    fields, since a comparison of keys would hide a part the keys ignore."""
+    ws = copy_three_service(tmp_path)
+    tracked, prefix = in_layout(ws, layout)
+    brief = s3_in(tracked)
+    without_scratch(brief)
+    s3 = f"{prefix}{S3_SHOWN}"
+    finding = Key("brief-check", s3, *NO_SCRATCH[1:])
+    kept = (
+        Key("brief-check", f"{prefix}{SPEC}/briefs/{BRIEFS[3]}", *NO_SCRATCH[1:]),
+        Key("spec-check", s3, *NO_SCRATCH[1:]),
+        Key("spec-check", f"{prefix}{MAP_SHOWN}", "row-without-folder", "ledger"),
+        Key("spec-check", f"{prefix}{DESIGN}", "contract-not-drawn", "C9"),
+    )
+    write_entries(
+        tracked / FILE, *kept, Key("brief-check", s3, "missing-field", "Rules file")
+    )
+    wrote = brief_run_on(capsys, ws, brief, "--write-baseline")
+    assert wrote.code == 0, wrote.out + wrote.err
+    assert kinds_of(wrote.findings) == [NO_SCRATCH]
+    assert opened_with(wrote, "dropped") == [
+        f"dropped: {s3}: missing-field: Rules file (accepted 1, found 0)"
+    ]
+    assert brief_scan(wrote).endswith(
+        f"; baseline {prefix}{FILE} written: 1 for this run, 1 dropped, {len(kept)} kept ---"
+    )
+    rows = json.loads((tracked / FILE).read_text(encoding="utf-8"))["entries"]
+    written = sorted((r["check"], r["file"], r["kind"], r["subject"]) for r in rows)
+    expected = sorted((k.check, k.file, k.kind, k.subject) for k in (*kept, finding))
+    assert written == expected
+    assert {r["count"] for r in rows} == {1}
+    judged = brief_run_on(capsys, ws, brief, "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out
+    assert kinds_of(pre_existing(judged)) == [NO_SCRATCH]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_brief_entry_the_run_no_longer_finds_is_printed_as_stale(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """accepted-findings-baseline#TC-09, brief-check's row, in both layouts: an accepted finding
+    the brief no longer has is printed as stale and does not set the exit code."""
+    ws = copy_three_service(tmp_path)
+    tracked, prefix = in_layout(ws, layout)
+    s3 = f"{prefix}{S3_SHOWN}"
+    write_entries(tracked / FILE, Key("brief-check", s3, *NO_SCRATCH[1:]))
+    judged = brief_run_on(capsys, ws, s3_in(tracked), "--baseline")
+    assert judged.code == 0, judged.out
+    assert opened_with(judged, "stale") == [
+        f"stale: {s3}: no-scratch: Write scope (accepted 1, found 0)"
+    ]
+    assert (judged.findings, pre_existing(judged)) == ([], [])
+    expected = f"; baseline {prefix}{FILE}: 0 pre-existing, 1 stale ---"
+    assert brief_scan(judged).endswith(expected)
+
+
+# --- no shipped skill writes the file ------------------------------------------------------------
+
+WRITE_BASELINE = "--write-baseline"
+UV = 'uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit'
+
+
+def printed_commands(text: str) -> list[str]:
+    """Every printed command of a markdown text, as `tests/test_printed_commands.py` reads them."""
+    return [
+        element.text
+        for element in _printed_elements(text)
+        if _is_printed_command(element)
+    ]
+
+
+# The two texts that tell an agent to run the checks: the scan must read their commands.
+RUNNERS = (
+    "plugins/core/skills/plan-critic/SKILL.md",
+    "plugins/orchestration/skills/orchestrate/references/multi-service-streams.md",
+)
+
+
+# The scan's surface, asserted in numbers. The floors sit a little below what the walk found when
+# they were set (the test prints both counts under `-s`).
+# They are floors and not exact counts, so deleting a skill on purpose does not turn the suite
+# red, while a walk that reads a fraction of `plugins/` does. Lower one only after reading why
+# the count fell.
+MIN_MARKDOWN_FILES = 200
+MIN_PRINTED_COMMANDS = 100
+
+
+def test_no_printed_command_of_a_shipped_skill_writes_the_file() -> None:
+    """accepted-findings-baseline#TC-30: the planted positive first; then every markdown file
+    under `plugins/`, walked with no git, with the counts of files and printed commands scanned
+    beside the zero and a floor under each, and the two texts that run the checks among the files
+    whose commands were read."""
+    plant = (
+        "```bash\n"
+        f'{UV} spec-check --workspace "<absolute workspace folder>" {WRITE_BASELINE}\n'
+        "```\n"
+    )
+    planted = printed_commands(plant)
+    assert [command for command in planted if WRITE_BASELINE in command] == planted
+    assert len(planted) == 1
+    files = sorted(_walked(REPO_ROOT / "plugins", frozenset({".md"})))
+    commands = {relative: printed_commands(_read(relative)) for relative in files}
+    scanned = sum(len(found) for found in commands.values())
+    print(f"\nprinted commands scanned: {scanned} in {len(files)} markdown files")
+    assert len(files) >= MIN_MARKDOWN_FILES and scanned >= MIN_PRINTED_COMMANDS, (
+        f"the scan surface shrank: {scanned} printed commands in {len(files)} markdown files, "
+        f"floors {MIN_PRINTED_COMMANDS} and {MIN_MARKDOWN_FILES}"
+    )
+    runs = {
+        path
+        for path, found in commands.items()
+        if any("spec-check" in c for c in found)
+    }
+    assert set(RUNNERS) <= runs, (
+        f"the scan missed a text that runs the checks: {sorted(runs)}"
+    )
+    writing = [
+        f"{path}: {command}"
+        for path, found in commands.items()
+        for command in found
+        if WRITE_BASELINE in command
+    ]
+    assert writing == []
+
+
+def test_a_shortened_option_is_refused_and_never_writes_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """accepted-findings-baseline#TC-54: spec-check and brief-check take every option spelled
+    out in full. argparse would otherwise read a prefix as the option it starts: `--write`,
+    service-index's own write flag, as `--write-baseline`, which writes the file. The
+    control: the full spelling writes it."""
+    ws = copy_three_service(tmp_path)
+    add_ledger_row(ws / MAP_FILE)
+    brief = str(brief_path(ws, "S3-billing.md"))
+    for argv in (
+        ("spec-check", "--workspace", str(ws), "--write"),
+        ("spec-check", "--workspace", str(ws), "--write-b"),
+        ("spec-check", "--workspace", str(ws), "--base"),
+        ("brief-check", brief, "--workspace", str(ws), "--write"),
+        ("brief-check", brief, "--workspace", str(ws), "--base"),
+    ):
+        refused = run_cli(capsys, *argv)
+        assert refused.code == 2, (argv, refused.out)
+        assert "unrecognized arguments" in refused.err, (argv, refused.err)
+        assert not (ws / FILE).exists(), argv
+    shortened = run_cli(capsys, "spec-check", "--wo", str(ws))
+    assert shortened.code == 2, shortened.out
+    assert not (ws / FILE).exists()
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert (ws / FILE).is_file()

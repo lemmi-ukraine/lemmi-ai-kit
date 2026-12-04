@@ -16,10 +16,20 @@ read nothing (no service repository in the workspace or, with a spec, no row in 
 table) ends the same way, naming the empty input; a run with findings prints them and exits 1,
 however little it read. The run opens only paths that stay inside the workspace (the
 guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
-writes nothing, and prints only ids, names, paths and line numbers; a printed value holding a
+writes nothing but the accepted-findings file, and that only on `--write-baseline`, and prints
+only ids, names, paths and line numbers; a printed value holding a
 control character prints as `<path:line>: unprintable value`, and a could-not-measure line that
 would quote one says `unprintable value` alone. Printed paths are relative to the workspace
 folder and read lexically: no link is followed to print a path.
+
+**The accepted-findings file** (`accepted_findings.py`) in the tracked location lists the findings a
+team accepts as already there. With `--baseline` the run reads it only once it has measured: a
+finding the file accepts prints after the word `pre-existing:` and sets no exit code, an
+accepted finding the run no longer finds prints as `stale:`, and the scan line counts both. A
+file that cannot be read is could not measure, and a run over an empty input stays could not
+measure when the file accepts every finding it found. With `--write-baseline` the run writes its
+findings into the file instead, replacing the entries of the files it read, and exits 0; it
+writes nothing over an empty input, or when it could not measure.
 
 Three rules go past what a kind's name says, and each is stated again at its function: a
 contract the change removes must label a message in a Before diagram, since no After diagram
@@ -45,11 +55,11 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeAlias
 
-from lemmi_ai_kit import checks, mermaid, workspace
+from lemmi_ai_kit import accepted_findings, checks, mermaid, workspace
 from lemmi_ai_kit.spec_tables import (
     CONTRACT_HEADING,
     CONTRACT_ID_RE,
@@ -133,7 +143,9 @@ class Finding:
 
     `subject` holds ids, names and paths only. `value_at` locates a value the subject
     quotes when it was read elsewhere than `path:line` (a task's Repository bullet below its
-    heading); a subject holding a control character prints as that place instead.
+    heading); a subject holding a control character prints as that place instead. `keyed_by`
+    is the subject the accepted-findings file keys the finding by when that is not `subject`:
+    one that carries a line number, which moves with every edit above it.
     """
 
     path: Path
@@ -142,6 +154,7 @@ class Finding:
     kind: str
     subject: str
     value_at: tuple[Path, int] | None = None
+    keyed_by: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -267,11 +280,18 @@ class Report:
     )
     unmeasured: str | None = None  # the could-not-measure line
     no_verdict: bool = False
+    # The files the run read, as the accepted-findings file names them; None: it did not measure.
+    scope: accepted_findings.Scope | None = None
+    # With --baseline, `findings` holds the new findings and these the ones the file accepts.
+    pre_existing: tuple[Finding, ...] = ()
+    baseline: accepted_findings.Outcome | None = None  # what the run did with the file
 
     @property
     def exit_code(self) -> int:
         if self.unmeasured is not None or self.no_verdict:
             return 2
+        if self.baseline is not None and self.baseline.wrote:
+            return 0  # a write reports that it wrote, not a verdict
         return 1 if self.findings else 0
 
 
@@ -292,10 +312,14 @@ TaskCheck: TypeAlias = Callable[[Context, Spec, TaskPlan], Iterable[Finding]]
 
 
 def check(
-    workspace_folder: Path, spec: Path | None = None, flows: Sequence[Path] = ()
+    workspace_folder: Path,
+    spec: Path | None = None,
+    flows: Sequence[Path] = (),
+    baseline: accepted_findings.Mode | None = None,
 ) -> Report:
     """Run spec-check on `workspace_folder`, with the spec folder `spec` and the `flows`
-    documents when given. Every path must be absolute.
+    documents when given. Every path must be absolute. `baseline` judges the run by the
+    accepted-findings file in the tracked location, or writes the run's findings into it.
 
     A kind may raise `CouldNotMeasure` too, for a relation it cannot compute (a cycle in
     Predecessors): the run then ends as could not measure, with no finding printed.
@@ -329,7 +353,11 @@ def check(
     participants = (
         None if spec_read is None else _non_service_participants(context, spec_read)
     )
-    return Report(workspace_folder, given, findings, surface, participants)
+    scope = _files_read(context)
+    report = Report(
+        workspace_folder, given, findings, surface, participants, scope=scope
+    )
+    return report if baseline is None else _baselined(report, context, scope, baseline)
 
 
 def _normalised(path: Path) -> Path:
@@ -359,7 +387,10 @@ def _findings(context: Context) -> tuple[Finding, ...]:
 def _read_nothing(context: Context) -> str | None:
     """The could-not-measure line of a run that read no service repository in the workspace,
     or, in a run that names a spec, no row of the design's Services table; None when it read
-    both. `check` asks only when no check found anything, so no finding is ever hidden."""
+    both. `check` asks only when no check found anything, so no finding is ever hidden. A run
+    judged by the accepted-findings file asks again when the file accepts every finding it
+    found, and a write asks before it writes, so accepting findings never turns a run that
+    read nothing into a pass."""
     if not context.scan.repositories:
         return (
             "could not measure: the workspace holds no service repository: no folder "
@@ -370,6 +401,75 @@ def _read_nothing(context: Context) -> str | None:
         what = "the Services table lists no service"
         return CouldNotMeasure(spec.design_path, None, what).render(context.workspace)
     return None
+
+
+# --- the accepted-findings file ---------------------------------------------------------------
+
+
+def key_of(finding: Finding, root: Path) -> accepted_findings.Key:
+    """The key the accepted-findings file accepts `finding` by: its file as the run prints it,
+    relative to `root`, its kind, and its subject, or the line-free subject its kind supplies.
+    It is built from the finding, never from its printed line, which is made ASCII and prints
+    a subject holding a control character as a place."""
+    subject = finding.subject if finding.keyed_by is None else finding.keyed_by
+    return accepted_findings.Key(
+        accepted_findings.SPEC_CHECK, shown(finding.path, root), finding.kind, subject
+    )
+
+
+def _files_read(context: Context) -> accepted_findings.Scope:
+    """The files the run read, as it prints them: the team map's and, in a run that names a
+    spec, every file under the spec folder and each `--flows` document."""
+    root = context.workspace
+    spec = context.spec
+    if spec is None:
+        return accepted_findings.spec_check_scope(
+            shown(context.team_map.path, root), None, ()
+        )
+    return accepted_findings.spec_check_scope(
+        shown(context.team_map.path, root),
+        shown(spec.folder, root),
+        (shown(document.path, root) for document in spec.flow_documents),
+    )
+
+
+def _baselined(
+    report: Report,
+    context: Context,
+    scope: accepted_findings.Scope,
+    mode: accepted_findings.Mode,
+) -> Report:
+    """`report`, a run that measured, judged by the accepted-findings file in the tracked location
+    or written into it.
+
+    The file is read only here, after the run measured, so a run that could not measure or gave
+    no verdict prints and exits as it does without the flag. An empty input is never accepted:
+    a write over one is refused, and a judged run whose every finding the file accepts ends as
+    could not measure naming the empty input. A run that ends at exit 2 prints no finding."""
+    root = report.workspace
+    place = accepted_findings.place(context.team_map.tracked_location)
+    file = shown(place, root)
+    keys = [key_of(finding, root) for finding in report.findings]
+    empty = _read_nothing(context)
+    stopped = replace(report, findings=(), participants=None)
+    if mode is accepted_findings.Mode.WRITE and empty is not None:
+        return replace(stopped, unmeasured=empty)
+    try:
+        accepted = accepted_findings.read(root, place)
+        if mode is accepted_findings.Mode.WRITE:
+            done = accepted_findings.merge(keys, scope, accepted or {})
+            accepted_findings.write(root, place, done.entries)
+            return replace(report, baseline=accepted_findings.written(file, done))
+    except CouldNotMeasure as problem:
+        return replace(stopped, unmeasured=problem.render(root))
+    judgement = accepted_findings.judge(keys, scope, accepted or {})
+    outcome = accepted_findings.judged(file, accepted, judgement)
+    judged = list(zip(report.findings, judgement.pre_existing, strict=True))
+    new = tuple(finding for finding, old in judged if not old)
+    if not new and empty is not None:
+        return replace(stopped, unmeasured=empty, baseline=outcome)
+    old = tuple(finding for finding, accepted_one in judged if accepted_one)
+    return replace(report, findings=new, pre_existing=old, baseline=outcome)
 
 
 def _check_arguments(
@@ -750,12 +850,13 @@ def _duplicates(
     path: Path, keys: Iterable[tuple[str, int]], severity: str
 ) -> Iterator[Finding]:
     """`duplicate-id` at each later row whose key an earlier row holds, with the first row's
-    line in the subject."""
+    line in the subject. The accepted-findings file keys it by the id alone, since that line
+    moves with every edit above the first row."""
     first: dict[str, int] = {}
     for key, line in keys:
         if key in first:
             subject = f"{key} (first at line {first[key]})"
-            yield Finding(path, line, severity, "duplicate-id", subject)
+            yield Finding(path, line, severity, "duplicate-id", subject, keyed_by=key)
         else:
             first[key] = line
 
@@ -1398,20 +1499,31 @@ def _scan_line(report: Report) -> str:
         read += f"; {TASKS_ABSENT}"
     if surface.links_skipped:
         read += "; child links not entered: " + ", ".join(surface.links_skipped)
+    # The accepted-findings file's segment closes the line, once the file has been read.
+    if report.baseline is not None:
+        read += report.baseline.segment
     return f"--- spec-check: {blockers} blocker(s), {majors} major(s); read {read} ---"
 
 
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line, else one line
-    per finding; then the scan surface, on every run; then, only when the run could measure
-    and reached a verdict, the line below it: that the workspace scan ran alone when no spec
-    was given, else the flows' non-service participants."""
+    per finding, then each finding the accepted-findings file accepts after the word
+    `pre-existing:`, then the file's stale or dropped entries; then the scan surface, on every
+    run; then, only when the run could measure and reached a verdict, the line below it: that
+    the workspace scan ran alone when no spec was given, else the flows' non-service
+    participants."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
     elif report.no_verdict:
         lines.append(NO_VERDICT)
     lines += [_finding_line(finding, report.workspace) for finding in report.findings]
+    lines += [
+        accepted_findings.PRE_EXISTING + _finding_line(finding, report.workspace)
+        for finding in report.pre_existing
+    ]
+    if report.baseline is not None and report.unmeasured is None:
+        lines += report.baseline.lines
     lines.append(_scan_line(report))
     if not report.spec_given:
         # A run that could not measure says nothing below the scan line: it stopped before its
