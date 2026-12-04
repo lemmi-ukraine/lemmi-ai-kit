@@ -26,6 +26,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   or return to the old layout, both in that AGENTS.md. See `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`). Read-only.
+- `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
+  `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
+  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
+  see `cite_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -48,6 +52,7 @@ from lemmi_ai_kit import (
     __version__,
     brief_check,
     checks,
+    cite_check,
     publish,
     scaffold,
     service_index,
@@ -416,6 +421,88 @@ def _build_parser() -> argparse.ArgumentParser:
         "--service",
         metavar="NAME",
         help="the service whose row to print, named as its folder is; without it, the whole table",
+    )
+
+    cite_check_p = sub.add_parser(
+        "cite-check",
+        help="resolve a document's line citations and check that each pinned commit is still held",
+        description=(
+            "Reads one document and resolves each line citation in it (path:line, "
+            "<commit>:path:line, wt:path:line, a pinned GitHub URL) against the file it names: "
+            "one reading, the file where its form reads it, inside the project root, as text, "
+            "the lines in range. It refuses a citation with two readings (a line with no file, "
+            "a ref that moves) and checks that each pinned commit is held by a ref that is no "
+            "backup, as lint --resolve-anchors judges an anchor. It proves that a citation "
+            "resolves, never that the lines support the claim. It reads the bytes as they are "
+            "at the start of the run; a file that changes during the run is not noticed. It sees "
+            "the refs this clone has: remote-tracking refs as of the last fetch, and backup refs "
+            "only where they were made, so a fresh clone reports a commit that only a backup ref "
+            "held elsewhere as unknown-commit. A commit held only "
+            "by a tag, by another ref that is no backup, or by HEAD passes, and a backup kept "
+            "under a name other than refs/backups/ or refs/scrub-backup/ reads as held. Aliases, "
+            "symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
+            "prose are left to the reader; a host name and a port written with no scheme "
+            "(example.com:443) reads as a file name, so write a host as a URL. A line number "
+            "written with a thousands separator (docs/a.md:1,234) is read as its first group, "
+            "line 1: write the number without one. A path that begins with @ is read as an "
+            "editor mention, without the @, so a folder at the project root whose name starts "
+            "with @ is cited as ./@name/... A document that "
+            "quotes dead citations as examples keeps them in a code fence or an HTML comment, "
+            "where they are not read. With --tasks it writes one reading task per claim that "
+            "cites something, the cited lines quoted as they are: a line that holds a credential "
+            "is quoted too, so keep the task file out of git. It writes nothing else. "
+            "Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
+            "2 could not measure."
+        ),
+    )
+    cite_check_p.add_argument(
+        "file",
+        metavar="FILE",
+        help=(
+            "the document: Markdown, or JSON when it is named *.json. A relative path "
+            "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--at",
+        metavar="REV",
+        help=(
+            "read plain path:line citations at this commit instead of the working tree: use "
+            "it when the document says which commit its citations are lines at. It must name "
+            "a commit: a value that begins with '-', or is written as a path (with a "
+            "backslash, from a root or a drive letter, or with a '..' segment), is refused "
+            "before git is asked. It gets the same pinned-commit check"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--clone",
+        metavar="OWNER/REPO=DIR",
+        action="append",
+        default=[],
+        help=(
+            "the local clone a pinned GitHub URL of OWNER/REPO is read in (repeatable; "
+            "OWNER/REPO is compared without case; DIR is relative to the project root or "
+            "absolute and must be the top of a git work tree, or a bare repository). A URL "
+            "with no clone is left to the reader"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--tasks",
+        metavar="OUT",
+        help=(
+            "write one reading task per claim that cites something to OUT, as Markdown in "
+            "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
+            "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
+            "missing, so a reader's verdicts are never overwritten"
+        ),
     )
 
     return parser
@@ -1525,6 +1612,27 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
     return code
 
 
+def _cmd_cite_check(args: argparse.Namespace) -> int:
+    """Print cite-check's report. FILE and every folder a flag names are read against the
+    project root when they are relative, as `lint handoffs FILE` reads its file."""
+    root = _project_root(cast("str | None", args.project))
+    tasks = cast("str | None", args.tasks)
+    try:
+        clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
+        report = cite_check.check(
+            Path(cast(str, args.file)),
+            root,
+            at=cast("str | None", args.at),
+            clones=clones,
+            tasks=None if tasks is None else Path(tasks),
+        )
+    except cite_check.FlagRefused as error:
+        raise _UsageError(checks.ascii_safe(str(error))) from None
+    for line in cite_check.render(report):
+        print(line)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1553,6 +1661,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_service_index(args)
         if args.command == "team-map":
             return _cmd_team_map(args)
+        if args.command == "cite-check":
+            return _cmd_cite_check(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2
