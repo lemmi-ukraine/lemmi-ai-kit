@@ -436,7 +436,8 @@ def _raw_paths(command: str) -> list[tuple[str, str]]:
 
 
 # A path a subcommand takes by position instead of by flag, named as a finding names it: the
-# brief file of `brief-check`. Every option of those subcommands takes a value.
+# brief file of `brief-check`. An option takes the word after it as its value unless the parser
+# declares that it takes none (`--baseline`), so a path printed after such an option is read too.
 _PATH_POSITIONALS = {"brief-check": "the brief argument"}
 
 
@@ -453,12 +454,13 @@ def _raw_positionals(command: str) -> list[tuple[str, str]]:
     name = _PATH_POSITIONALS.get(words[0]) if words else None
     if name is None:
         return []
+    without_value = _options_without_value(words[0])
     skip = False
     for word in words[1:]:
         if skip:
             skip = False
         elif word.startswith("-"):
-            skip = "=" not in word
+            skip = "=" not in word and word not in without_value
         else:
             return [(name, word)]
     return []
@@ -545,6 +547,7 @@ def _module_problems(
             "spec-check": "workspace",
             "service-index": "workspace",
             "team-map": "workspace",
+            "cite-check": "project",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -590,23 +593,40 @@ def _module_problems(
     return problems
 
 
-@functools.cache
-def _valued_options() -> frozenset[str]:
-    """The options of `lint` that take a value, read off the parser that declares them."""
+def _subcommand_parser(name: str) -> argparse.ArgumentParser:
+    """The kit parser's parser for the subcommand `name`."""
     for action in _build_parser()._actions:  # pyright: ignore[reportPrivateUsage]
         choices = cast(
             "dict[str, argparse.ArgumentParser] | None",
             getattr(action, "choices", None),
         )
-        if choices and "lint" in choices:
-            return frozenset(
-                option
-                for declared in choices["lint"]._actions  # pyright: ignore[reportPrivateUsage]
-                if declared.nargs != 0
-                for option in declared.option_strings
-            )
+        if choices and name in choices:
+            return choices[name]
     raise AssertionError(
-        "the CLI parser declares no `lint` subcommand -- the probe is broken"
+        f"the CLI parser declares no `{name}` subcommand -- the probe is broken"
+    )
+
+
+@functools.cache
+def _valued_options() -> frozenset[str]:
+    """The options of `lint` that take a value, read off the parser that declares them."""
+    return frozenset(
+        option
+        for declared in _subcommand_parser("lint")._actions  # pyright: ignore[reportPrivateUsage]
+        if declared.nargs != 0
+        for option in declared.option_strings
+    )
+
+
+@functools.cache
+def _options_without_value(name: str) -> frozenset[str]:
+    """The options of the subcommand `name` that take no value, read off the parser that
+    declares them, as `_valued_options` reads those of `lint`."""
+    return frozenset(
+        option
+        for declared in _subcommand_parser(name)._actions  # pyright: ignore[reportPrivateUsage]
+        if declared.nargs == 0
+        for option in declared.option_strings
     )
 
 
@@ -922,6 +942,14 @@ def _fence(*lines: str) -> str:
     return "```bash\n" + "\n".join(lines) + "\n```\n"
 
 
+# `cite-check` resolves its document and its `--tasks` file against the project root it is given,
+# so those print relative and only `--project` must be there. This is the plant of
+# citation-resolver#TC-39: with no `--project` the root is searched for from the working directory,
+# which is the plugin's `src/` under `uv --directory`, so the root it finds, if any, is the plugin's
+# and never the project's.
+_CITE_CHECK_NO_PROJECT = f'{_UV} cite-check "x.md"'
+
+
 _PLANTED: tuple[tuple[str, str, str], ...] = (
     (
         "env-prefix",
@@ -947,6 +975,7 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     ("no-project", _CORE, _fence(f"{_UV} audit-skills --fail-on major")),
     ("no-project", _CORE, _fence(f"{_UV} scaffold")),
     ("no-project", _CORE, _fence(f"{_UV} publish-check")),
+    ("no-project", _CORE, _fence(_CITE_CHECK_NO_PROJECT)),
     (
         "relative-project",
         _CORE,
@@ -1112,6 +1141,21 @@ _CLEAN: tuple[tuple[str, str], ...] = (
         _fence('python -c "import <the app\'s entry module>"'),
     ),
     (_CORE, "Allow `Bash(python *)` in the project settings.\n"),
+    # `cite-check` in the two shapes the shipped skills print it: the document and `--tasks`
+    # relative to the project root, `--project` absolute (citation-resolver#TC-39's negative).
+    (
+        _CORE,
+        _fence(
+            f'{_UV} cite-check ".specs/<task-name>/<document>" '
+            '--project "<absolute project root>" '
+            '--tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>.md"'
+        ),
+    ),
+    (
+        _OTHER,
+        f'Run `{_UV_OTHER} cite-check "tasks/TECH-<slug>-review.md" '
+        '--project "${KIT_PROJECT_ROOT}" --at "<HEAD SHA>"` now.\n',
+    ),
 )
 
 
@@ -1212,6 +1256,29 @@ def test_the_canonical_brief_check_lines_raise_no_finding() -> None:
     for relative, text in _BRIEF_CHECK_CLEAN:
         found = [_render(relative, finding) for finding in _findings(relative, text)]
         assert not found, f"clean text was flagged: {text!r}\n" + "\n".join(found)
+
+
+# `--baseline` takes no value, so the word printed after it is the brief, and the absolute-placeholder
+# rule must still read it. The plant prints that brief without the word absolute; the control prints
+# it with the word and the flag last.
+_NO_VALUE_PLANTED = _fence(
+    f'{_UV} brief-check --baseline "<brief file>" '
+    '--workspace "<absolute workspace folder>"'
+)
+_NO_VALUE_CLEAN = _fence(
+    f'{_UV} brief-check "<absolute brief file>" '
+    '--workspace "<absolute workspace folder>" --baseline'
+)
+
+
+def test_an_option_that_takes_no_value_leaves_the_brief_argument_checked() -> None:
+    """accepted-findings-baseline#TC-35 (a) the brief printed after `--baseline` fires the
+    absolute-placeholder rule, (b) the control fires nothing"""
+    found = _findings(_CORE, _NO_VALUE_PLANTED)
+    assert [finding.rule for finding in found] == ["relative-project"], found
+    assert "the brief argument" in found[0].message, found[0].message
+    clean = [_render(_CORE, finding) for finding in _findings(_CORE, _NO_VALUE_CLEAN)]
+    assert not clean, "\n".join(clean)
 
 
 # `spec-check`'s printed forms. Its path flags take the absolute-placeholder
@@ -1329,6 +1396,63 @@ def test_each_relative_or_missing_team_map_workspace_is_flagged() -> None:
     assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
 
 
+# `cite-check`'s printed lines (citation-resolver). The `no-project` rule reads them through the
+# root-flag map of `_module_problems`; what the tests below add is what the map cannot show on its
+# own: the plant draws that finding and no other, and the scan found the lines the shipped skills
+# print, because a scan that found none would pass every rule above on nothing.
+def _cite_check_lines(text: str) -> list[_Element]:
+    """The printed commands of one markdown text that run `cite-check`, read off the first word
+    after the module, so a line the kit's parser refuses is still counted and then named."""
+    return [
+        element
+        for element in _printed_elements(text)
+        if _MODULE.search(element.text)
+        and _cli_namespace(element.text)[0][:1] == ["cite-check"]
+    ]
+
+
+def test_a_cite_check_line_with_no_project_draws_one_no_project_finding() -> None:
+    """citation-resolver#TC-39: only the missing `--project` is found. The document is relative,
+    which `cite-check` resolves against the project root, so it draws no `relative-project`."""
+    found = _findings(_CORE, _fence(_CITE_CHECK_NO_PROJECT))
+    assert [finding.rule for finding in found] == ["no-project"], found
+    assert "--project" in found[0].message, found[0].message
+
+
+def test_every_shipped_cite_check_line_is_found_and_names_its_project() -> None:
+    """citation-resolver#TC-38: plan-critic and branch-diff-review each print one line, so the
+    scan finds at least two. The count is the guard against an empty population, which would
+    pass the loop below having read nothing."""
+    lines = [
+        (relative, element)
+        for relative in (*_markdown_surface(), *_asset_surface())
+        for element in _cite_check_lines(_read(relative))
+    ]
+    assert len(lines) >= 2, (
+        f"only {len(lines)} printed `cite-check` line(s) were found in the scan, and "
+        "plan-critic and branch-diff-review each print one, so the `--project` rule "
+        "would be checked on close to nothing"
+    )
+    for relative, element in lines:
+        _, namespace, error = _cli_namespace(element.text)
+        where = f"{relative}:{element.line}"
+        assert namespace is not None, f"{where}: the kit's parser refuses it: {error}"
+        assert namespace.project is not None, f"{where}: names no --project"
+
+
+def test_the_cite_check_count_sees_each_shape_a_file_prints() -> None:
+    """Planted: a fenced line and an inline span are counted, and a `lint` line and a sentence
+    that only names the subcommand are not, so a count of two cannot be met by other text."""
+    fenced = _fence(f'{_UV} cite-check "x.md" --project "<absolute project root>"')
+    span = (
+        f'Run `{_UV_OTHER} cite-check "x.md" --project "${{KIT_PROJECT_ROOT}}"` now.\n'
+    )
+    lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
+    prose = "The `cite-check` subcommand resolves line citations.\n"
+    counts = [len(_cite_check_lines(text)) for text in (fenced, span, lint, prose)]
+    assert counts == [1, 1, 0, 0], counts
+
+
 def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> None:
     """Planted: a command in plain prose is invisible to the extractor and visible to the count."""
     bare = "To audit, run python -m lemmi_ai_kit audit-skills and read the result.\n"
@@ -1409,9 +1533,12 @@ def _handoff_commands(relative: str) -> list[argparse.Namespace]:
     for element in _printed_elements(_read(relative)):
         if _MODULE.search(element.text):
             _, namespace, _ = _cli_namespace(element.text)
-            if namespace is not None and (namespace.command, namespace.target) == (
-                "lint",
-                "handoffs",
+            # A namespace has `target` only for the subcommands that take one: `cite-check`,
+            # which branch-diff-review also prints, has none, so the subcommand is read first.
+            if (
+                namespace is not None
+                and namespace.command == "lint"
+                and namespace.target == "handoffs"
             ):
                 found.append(namespace)
     return found

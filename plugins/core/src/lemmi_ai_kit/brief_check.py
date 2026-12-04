@@ -1,8 +1,10 @@
 """`brief-check`, the brief lint: one brief cut for one stream of a multi-service plan, held to the
 bullets of its `## Service` section and to the workspace's team map.
 
-The brief and the team map are the only inputs, so the check runs in a worker's own checkout as
-well as in the workspace, and it writes nothing. Each kind is one small function over the brief's
+The brief and the team map, and with `--baseline` the accepted-findings file, are the only inputs,
+so the check runs in a worker's own checkout as well as in the workspace, and it writes nothing but
+the accepted-findings file, and that only on `--write-baseline`. Each kind is one small function
+over the brief's
 Service block, and every finding is a Blocker on the line of the bullet it is about: a bullet the
 brief lacks is reported on the Service heading, one it leaves empty on its own line. A brief with no
 Service section is an ordinary brief of one repository: the answer is no verdict, exit 2, told
@@ -38,6 +40,13 @@ service need not be the brief's own repository. A command with no `--service` as
 table and raises nothing; one that cannot be split, or whose `--service` names nothing, is a bullet
 the grammar cannot read.
 
+**The accepted-findings file** (`accepted_findings.py`) in the tracked location lists the findings a
+team accepts as already there, brief by brief. With `--baseline` the run reads it only once it
+has a verdict: a finding the file accepts for this brief prints after the word `pre-existing:`
+and sets no exit code, an accepted finding the brief no longer has prints as `stale:`, and a
+file that cannot be read is could not measure. With `--write-baseline` the run writes this
+brief's findings into the file instead, keeping every other entry, and exits 0.
+
 **Adding a kind.** A kind is one small function over `_Context` that yields `Finding`s, listed in
 `CHECKS`. Its kind joins `KINDS`, and a planted case in `tests/test_brief_check.py` asserts it: the
 kind census there fails a declared kind that no planted case asserts. Standard library only.
@@ -51,11 +60,11 @@ import posixpath
 import re
 import shlex
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeAlias
 
-from lemmi_ai_kit import checks, workspace
+from lemmi_ai_kit import accepted_findings, checks, workspace
 from lemmi_ai_kit.spec_tables import (
     BRIEF_FIELD_RE,
     SCOPE_RE,
@@ -163,11 +172,18 @@ class Report:
     surface: Surface = field(default_factory=Surface)
     unmeasured: str | None = None  # the could-not-measure line
     no_verdict: bool = False
+    # The brief, as the accepted-findings file names it; None: the run had no verdict.
+    scope: accepted_findings.Scope | None = None
+    # With --baseline, `findings` holds the new findings and these the ones the file accepts.
+    pre_existing: tuple[Finding, ...] = ()
+    baseline: accepted_findings.Outcome | None = None  # what the run did with the file
 
     @property
     def exit_code(self) -> int:
         if self.unmeasured is not None or self.no_verdict:
             return 2
+        if self.baseline is not None and self.baseline.wrote:
+            return 0  # a write reports that it wrote, not a verdict
         return 1 if self.findings else 0
 
 
@@ -227,11 +243,13 @@ class _Brief:
 @dataclass(frozen=True)
 class _Context:
     """What the kinds read: the workspace, the team map's Service values (folder names, matched
-    exactly) and the brief."""
+    exactly) and the brief; and the tracked location, the folder of the `AGENTS.md` that holds
+    the team map or its pointer."""
 
     workspace: Path
     services: frozenset[str]
     brief: _Brief
+    tracked_location: Path
 
 
 class _Refused(Exception):
@@ -248,8 +266,14 @@ Check: TypeAlias = Callable[[_Context], Iterable[Finding]]
 # --- the run ----------------------------------------------------------------------------------
 
 
-def check(brief: Path, workspace_folder: Path) -> Report:
+def check(
+    brief: Path,
+    workspace_folder: Path,
+    baseline: accepted_findings.Mode | None = None,
+) -> Report:
     """Run brief-check on the file `brief` in `workspace_folder`. Both must be absolute.
+    `baseline` judges the run by the accepted-findings file in the tracked location, or writes the
+    brief's findings into it.
 
     The brief is read first: without a Service section the run ends as no verdict and reads no
     team map, because it asks nothing of the workspace.
@@ -272,7 +296,9 @@ def check(brief: Path, workspace_folder: Path) -> Report:
         return Report(workspace_folder, brief, (), surface, unmeasured)
     except _NoVerdict:
         return Report(workspace_folder, brief, (), surface, no_verdict=True)
-    return Report(workspace_folder, brief, findings, surface)
+    scope = accepted_findings.brief_check_scope(shown(brief, workspace_folder))
+    report = Report(workspace_folder, brief, findings, surface, scope=scope)
+    return report if baseline is None else _baselined(report, context, scope, baseline)
 
 
 def _normalised(path: Path) -> Path:
@@ -320,13 +346,59 @@ def _read(brief: Path, workspace_folder: Path, surface: Surface) -> _Context:
     team_map = workspace.find_team_map(workspace_folder)
     rows = read_team_map(team_map.path, team_map.body, team_map.begin_line)
     surface.rows = len(rows)
-    return _Context(workspace_folder, frozenset(row.service for row in rows), read)
+    services = frozenset(row.service for row in rows)
+    return _Context(workspace_folder, services, read, team_map.tracked_location)
 
 
 def _findings(context: _Context) -> tuple[Finding, ...]:
     found = [finding for run in CHECKS for finding in run(context)]
     return tuple(
         sorted(dict.fromkeys(found), key=lambda f: (f.line, f.kind, f.subject))
+    )
+
+
+# --- the accepted-findings file ---------------------------------------------------------------
+
+
+def key_of(finding: Finding, report: Report) -> accepted_findings.Key:
+    """The key the accepted-findings file accepts `finding` by: the brief as the run prints it,
+    the kind and the subject as the brief wrote it, never the printed line, which is made ASCII
+    and prints a subject holding a control character as a place."""
+    brief = shown(report.brief, report.workspace)
+    return accepted_findings.Key(
+        accepted_findings.BRIEF_CHECK, brief, finding.kind, finding.subject
+    )
+
+
+def _baselined(
+    report: Report,
+    context: _Context,
+    scope: accepted_findings.Scope,
+    mode: accepted_findings.Mode,
+) -> Report:
+    """`report`, a run with a verdict, judged by the accepted-findings file in the tracked location
+    or written into it. The file is read only here, so a run that could not measure or gave no
+    verdict prints and exits as it does without the flag. A run that ends at exit 2 prints no
+    finding."""
+    root = report.workspace
+    place = accepted_findings.place(context.tracked_location)
+    file = shown(place, root)
+    keys = [key_of(finding, report) for finding in report.findings]
+    try:
+        accepted = accepted_findings.read(root, place)
+        if mode is accepted_findings.Mode.WRITE:
+            done = accepted_findings.merge(keys, scope, accepted or {})
+            accepted_findings.write(root, place, done.entries)
+            return replace(report, baseline=accepted_findings.written(file, done))
+    except CouldNotMeasure as problem:
+        return replace(report, findings=(), unmeasured=problem.render(root))
+    judgement = accepted_findings.judge(keys, scope, accepted or {})
+    judged = list(zip(report.findings, judgement.pre_existing, strict=True))
+    return replace(
+        report,
+        findings=tuple(finding for finding, old in judged if not old),
+        pre_existing=tuple(finding for finding, old in judged if old),
+        baseline=accepted_findings.judged(file, accepted, judgement),
     )
 
 
@@ -698,17 +770,28 @@ def _scan_line(report: Report) -> str:
         f"{surface.briefs} {noun}, {surface.fields} fields, {surface.paths} paths, "
         f"{surface.rows} team-map rows"
     )
+    # The accepted-findings file's segment closes the line, once the file has been read.
+    if report.baseline is not None:
+        read += report.baseline.segment
     return f"--- brief-check: {len(report.findings)} blocker(s); read {read} ---"
 
 
 def render(report: Report) -> list[str]:
     """The lines brief-check prints: the could-not-measure or no-verdict line, else one line per
-    finding; then the scan surface, on every run."""
+    finding, then each finding the accepted-findings file accepts after the word
+    `pre-existing:`, then the file's stale or dropped entries; then the scan surface, on every
+    run."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
     elif report.no_verdict:
         lines.append(f"{shown(report.brief, report.workspace)}: {NO_VERDICT}")
     lines += [_finding_line(finding, report) for finding in report.findings]
+    lines += [
+        accepted_findings.PRE_EXISTING + _finding_line(finding, report)
+        for finding in report.pre_existing
+    ]
+    if report.baseline is not None and report.unmeasured is None:
+        lines += report.baseline.lines
     lines.append(_scan_line(report))
     return [_printable(line) for line in lines]

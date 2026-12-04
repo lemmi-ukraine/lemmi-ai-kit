@@ -218,6 +218,9 @@ def assert_could_not_measure(run: Run, *named: str, at: str | None = None) -> st
     assert ": could not measure: " in line or line.startswith("could not measure: "), (
         line
     )
+    # The CLI's crash handler prints a could-not-measure line too: a crash is never the stop
+    # line a case expects.
+    assert not line.startswith("error: could not measure: unexpected "), line
     if at is not None:
         assert line.startswith(f"{at}: could not measure: "), (at, line)
     for name in named:

@@ -23,9 +23,14 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   a doc, a code comment), the learnings buffer or a memory note, and is only NAMED here. Never paste a credential or token.
 - Write a figure with the time you measured it; the receiver re-derives it. Preconditions and Verification are commands with
   `-> expected result`, never prose.
+- Under Durable anchors, give each document the receiver must read and must not change (the spec, the plan, a brief, the note
+  you continued from) a `Digest:` line, which `lint handoffs --print-digest <path>` prints: the path relative to the project
+  root and the sha256 of its bytes, CRLF read as LF. Never one for a file the receiver will change, a results path or this
+  note. A note that names no such document deletes the example `Digest:` line and the first precondition.
 - Status is one of `in-progress`, `blocked` or `ready-for-review`, then text after a dash. A note nobody has started reads
   `in-progress - not started`; work stays `ready-for-review` until the reader has run Verification, never "done".
-- Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED.
+- Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED;
+  when it records a digest, also `lint handoffs <this file> --check-digests` -> LINT PASSED.
 - Optional sections go after the last required one: Error history and Files changed (see the end).
 -->
 
@@ -44,9 +49,11 @@ Safe to close: no - <reason>
 ## Durable anchors
 - Branch and commit: `chore/example-branch` at `abc1234`
 - Read first, in this order: `docs/example.md`, `.ai/handoffs/2026-01-01-example.md`
+- Digest: `docs/example.md` `sha256:0000000000000000000000000000000000000000000000000000000000000000`
 - Where the results live: `docs/example-results.md`
 
 ## Preconditions
+- `lint handoffs <this file> --check-digests` -> LINT PASSED, exit 0; run it again at each milestone and before any branch, apply or commit step
 - `git rev-parse --abbrev-ref HEAD` -> `chore/example-branch`
 - `git status --porcelain` -> save it as the start snapshot; lines already there belong to someone else
 

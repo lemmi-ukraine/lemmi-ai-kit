@@ -16,16 +16,20 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `new-pack` — scaffold a new plugin pack from the repo's pack template.
   Maintainer-facing: it runs in a checkout, and it registers nothing.
 - `brief-check` — the multi-service brief lint: one brief's Service section against
-  the workspace's team map. Read-only; see `brief_check.py`.
+  the workspace's team map. Read-only unless `--write-baseline`; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
   child repositories and, with a spec, the spec's declared ids against each other.
-  Read-only; see `spec_check.py`.
+  Read-only unless `--write-baseline`; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares; with `--write`, put them into the tracked location's `.ai/team-map.md`
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
   or return to the old layout, both in that AGENTS.md. See `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`). Read-only.
+- `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
+  `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
+  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
+  see `cite_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -39,6 +43,7 @@ import argparse
 import os
 import re
 import tomllib
+import traceback
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -46,8 +51,10 @@ from typing import cast
 
 from lemmi_ai_kit import (
     __version__,
+    accepted_findings,
     brief_check,
     checks,
+    cite_check,
     publish,
     scaffold,
     service_index,
@@ -159,7 +166,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "is held by a branch, remote-tracking branch, tag or HEAD and not only by a "
             "backup ref or by no ref (shells out per anchor; reported as notes). Prints the "
             "refs it judged against; when git cannot answer it prints NOT CHECKED and exits "
-            "2, or 1 when a finding already fails the run"
+            "2, or 1 when a finding already fails the run, except with --check-digests, "
+            "where anchors git could not check exit 2 even with a finding"
         ),
     )
     lint_p.add_argument(
@@ -179,6 +187,27 @@ def _build_parser() -> argparse.ArgumentParser:
             "with --list-commands, fill <NAME> in the listed commands with VALUE "
             "(repeatable); a command with a <NAME> left unfilled is marked UNRESOLVED. "
             "NAME may hold single spaces: quote the pair, as in 'project root=DIR'"
+        ),
+    )
+    lint_p.add_argument(
+        "--check-digests",
+        action="store_true",
+        help=(
+            "with 'handoffs' and a FILE, also recompute the sha256 of each document the "
+            "hand-off's '## Durable anchors' records in a 'Digest:' line (CRLF read as "
+            "LF), after the usual lint of the note: exit 1 for a document that changed or "
+            "a finding of the note's own lint, 2 for a document missing or unreadable, "
+            "anchors that --resolve-anchors could not check, or a note with no Digest "
+            "line and no finding"
+        ),
+    )
+    lint_p.add_argument(
+        "--print-digest",
+        metavar="PATH",
+        help=(
+            "with 'handoffs', print the 'Digest:' line that records PATH's sha256 (CRLF "
+            "read as LF) for a hand-off's '## Durable anchors', instead of linting; PATH "
+            "is relative to the project root"
         ),
     )
 
@@ -297,14 +326,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="report what would be written without writing",
     )
 
+    # Neither check takes a shortened option: argparse would otherwise read `--write`,
+    # service-index's own write flag, as `--write-baseline`, which writes the accepted-
+    # findings file that only a person writes on purpose.
     brief_check_p = sub.add_parser(
         "brief-check",
+        allow_abbrev=False,
         help="the multi-service brief lint: one brief's Service section against the team map",
         description=(
             "Reads one brief and the workspace's team map: the brief's Service section, "
             "its pinned contracts, its write scope and the paths it cites. A brief with no "
-            "Service section gets no verdict. Read-only. Exit 0 clean, 1 findings, 2 could "
-            "not measure or no verdict. Every path is absolute."
+            "Service section gets no verdict. Read-only unless --write-baseline. Exit 0 "
+            "clean, 1 findings, 2 could not measure or no verdict. Every path is absolute."
         ),
     )
     brief_check_p.add_argument(
@@ -318,15 +351,18 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="the workspace folder, absolute: its team map names the services",
     )
+    _baseline_options(brief_check_p)
 
     spec_check_p = sub.add_parser(
         "spec-check",
+        allow_abbrev=False,
         help="the multi-service drift check: a spec's declared ids against each other and the workspace",
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
-            "contract: hops. Only declared ids are compared. Read-only. Exit 0 clean, "
-            "1 findings, 2 could not measure or no verdict. Every path is absolute."
+            "contract: hops. Only declared ids are compared. Read-only unless "
+            "--write-baseline. Exit 0 clean, 1 findings, 2 could not measure or no verdict. "
+            "Every path is absolute."
         ),
     )
     spec_check_p.add_argument(
@@ -347,6 +383,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
     )
+    _baseline_options(spec_check_p)
 
     service_index_p = sub.add_parser(
         "service-index",
@@ -416,6 +453,88 @@ def _build_parser() -> argparse.ArgumentParser:
         "--service",
         metavar="NAME",
         help="the service whose row to print, named as its folder is; without it, the whole table",
+    )
+
+    cite_check_p = sub.add_parser(
+        "cite-check",
+        help="resolve a document's line citations and check that each pinned commit is still held",
+        description=(
+            "Reads one document and resolves each line citation in it (path:line, "
+            "<commit>:path:line, wt:path:line, a pinned GitHub URL) against the file it names: "
+            "one reading, the file where its form reads it, inside the project root, as text, "
+            "the lines in range. It refuses a citation with two readings (a line with no file, "
+            "a ref that moves) and checks that each pinned commit is held by a ref that is no "
+            "backup, as lint --resolve-anchors judges an anchor. It proves that a citation "
+            "resolves, never that the lines support the claim. It reads the bytes as they are "
+            "at the start of the run; a file that changes during the run is not noticed. It sees "
+            "the refs this clone has: remote-tracking refs as of the last fetch, and backup refs "
+            "only where they were made, so a fresh clone reports a commit that only a backup ref "
+            "held elsewhere as unknown-commit. A commit held only "
+            "by a tag, by another ref that is no backup, or by HEAD passes, and a backup kept "
+            "under a name other than refs/backups/ or refs/scrub-backup/ reads as held. Aliases, "
+            "symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
+            "prose are left to the reader; a host name and a port written with no scheme "
+            "(example.com:443) reads as a file name, so write a host as a URL. A line number "
+            "written with a thousands separator (docs/a.md:1,234) is read as its first group, "
+            "line 1: write the number without one. A path that begins with @ is read as an "
+            "editor mention, without the @, so a folder at the project root whose name starts "
+            "with @ is cited as ./@name/... A document that "
+            "quotes dead citations as examples keeps them in a code fence or an HTML comment, "
+            "where they are not read. With --tasks it writes one reading task per claim that "
+            "cites something, the cited lines quoted as they are: a line that holds a credential "
+            "is quoted too, so keep the task file out of git. It writes nothing else. "
+            "Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
+            "2 could not measure."
+        ),
+    )
+    cite_check_p.add_argument(
+        "file",
+        metavar="FILE",
+        help=(
+            "the document: Markdown, or JSON when it is named *.json. A relative path "
+            "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--at",
+        metavar="REV",
+        help=(
+            "read plain path:line citations at this commit instead of the working tree: use "
+            "it when the document says which commit its citations are lines at. It must name "
+            "a commit: a value that begins with '-', or is written as a path (with a "
+            "backslash, from a root or a drive letter, or with a '..' segment), is refused "
+            "before git is asked. It gets the same pinned-commit check"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--clone",
+        metavar="OWNER/REPO=DIR",
+        action="append",
+        default=[],
+        help=(
+            "the local clone a pinned GitHub URL of OWNER/REPO is read in (repeatable; "
+            "OWNER/REPO is compared without case; DIR is relative to the project root or "
+            "absolute and must be the top of a git work tree, or a bare repository). A URL "
+            "with no clone is left to the reader"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--tasks",
+        metavar="OUT",
+        help=(
+            "write one reading task per claim that cites something to OUT, as Markdown in "
+            "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
+            "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
+            "missing, so a reader's verdicts are never overwritten"
+        ),
     )
 
     return parser
@@ -583,6 +702,110 @@ def _list_handoff_commands(
     return 0
 
 
+def _digest_name_problem(relative: str) -> str | None:
+    """Why a `Digest:` line cannot carry the name `relative`, or `None` when it can.
+
+    The line is ASCII, like everything this command prints, so another character would come
+    back as `?` and the line could never match its file; and it holds the path in backticks,
+    so a backtick in the name would end the span early.
+    """
+    if not relative.isascii():
+        return "the name cannot be recorded in an ASCII line: it holds a non-ASCII character"
+    if "`" in relative:
+        return "the name cannot be recorded in a Digest line: it holds a backtick"
+    return None
+
+
+def _print_digest(root: Path, raw: str) -> int:
+    """`lint handoffs --print-digest PATH`: the `Digest:` line that records PATH, or why not.
+
+    A listing like `--list-commands`, so it prints no `LINT` line. A PATH the check would
+    refuse (absolute, climbing through `..`, holding an empty segment or a `:`) is a usage
+    error before anything is printed. A name that no line can carry, because it is not
+    ASCII or holds a backtick, is could not measure, and no line is printed for it.
+    """
+    if checks.digest_path_problem(raw) is not None:
+        raise _UsageError(
+            checks.ascii_safe(
+                "--print-digest takes a path relative to the project root that stays "
+                f"inside it: `{raw}`"
+            )
+        )
+    relative = raw.replace("\\", "/")
+    unrecordable = _digest_name_problem(relative)
+    if unrecordable is not None:
+        print(checks.ascii_safe(f"could not measure: {relative}: {unrecordable}"))
+        return 2
+    digest, why = checks.read_document_digest(root, relative)
+    if digest is None:
+        print(checks.ascii_safe(f"could not measure: {relative}: {why}"))
+        return 2
+    print(checks.ascii_safe(checks.format_digest_line(relative, digest)))
+    return 0
+
+
+_NO_DIGEST_LINE = (
+    "no 'Digest:' line under '## Durable anchors', so no document was compared"
+)
+
+
+def _digest_verdict(
+    findings: int, unmeasured: int, recorded: int, anchors_not_checked: bool = False
+) -> tuple[str, int]:
+    """The final line and exit of a `--check-digests` run, in their order of precedence.
+
+    Could not measure outranks a finding, as in `spec-check`: both stop the receiver, and a
+    run with an unmeasured line has no answer to give. Anchors that `--resolve-anchors` could
+    not check are could not measure here too, ranked with an unmeasured line; a plain
+    `lint handoffs` ranks a finding first (`_cmd_lint`). A note that records no digest is
+    could not measure too, unless it fails on a finding of its own.
+    """
+    unknown: list[str] = []
+    if unmeasured:
+        unknown.append(f"{unmeasured} digest line(s) not measured")
+    if anchors_not_checked:
+        unknown.append("anchor resolution did not run")
+    if unknown:
+        return f"COULD NOT MEASURE ({findings} finding(s), {', '.join(unknown)})", 2
+    if findings:
+        return f"FAILED ({findings} finding(s))", 1
+    if not recorded:
+        return "COULD NOT MEASURE (0 finding(s), no digest line)", 2
+    return "PASSED (0 finding(s))", 0
+
+
+def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
+    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests."""
+    run = _lint_handoffs(root, named, resolve_anchors)
+    path = _handoff_file(named, root)
+    where = checks.display_path(path, root)
+    results = checks.check_handoff_digests(checks.read_text(path), where, root)
+    for result in results:
+        if result.state == "changed":
+            line = f"{result.where}:{result.line}: ERROR {result.message}"
+        elif result.state == "unmeasured":
+            line = f"{result.where}:{result.line}: could not measure: {result.message}"
+        else:
+            continue
+        print(checks.ascii_safe(line))
+    if not results:
+        print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
+    changed = sum(1 for result in results if result.state == "changed")
+    unmeasured = sum(1 for result in results if result.state == "unmeasured")
+    print(
+        checks.ascii_safe(
+            f"--- digests: {len(results)} line(s): "
+            f"{len(results) - changed - unmeasured} unchanged, {changed} changed, "
+            f"{unmeasured} could not measure; a digest binds bytes, not meaning ---"
+        )
+    )
+    verdict, code = _digest_verdict(
+        run.failing + changed, unmeasured, len(results), run.not_checked
+    )
+    print(checks.ascii_safe(f"LINT {verdict}"))
+    return code
+
+
 def _cmd_lint(args: argparse.Namespace) -> int:
     root = _project_root(args.project)
     since = _parse_since(args.since)
@@ -591,6 +814,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     named_file: str | None = args.file
     list_commands: bool = args.list_commands
     stand_ins = _parse_stand_ins(args.stand_in)
+    check_digests: bool = args.check_digests
+    print_digest: str | None = args.print_digest
 
     if inventory_only and target == "handoffs":
         raise _UsageError("--list-entries needs a data file target, not 'handoffs'")
@@ -602,6 +827,23 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         raise _UsageError("--list-commands needs the 'handoffs' target")
     if stand_ins and not list_commands:
         raise _UsageError("--stand-in needs --list-commands")
+    if print_digest is not None:
+        if target != "handoffs" or named_file is not None:
+            raise _UsageError("--print-digest needs the 'handoffs' target and no FILE")
+        if check_digests or list_commands:
+            raise _UsageError(
+                "--print-digest cannot be combined with --check-digests or "
+                "--list-commands"
+            )
+        return _print_digest(root, print_digest)
+    if check_digests:
+        if target != "handoffs" or named_file is None:
+            raise _UsageError(
+                "--check-digests needs the 'handoffs' target and a hand-off FILE"
+            )
+        if list_commands:
+            raise _UsageError("--check-digests cannot be combined with --list-commands")
+        return _check_handoff_digests(root, named_file, args.resolve_anchors)
     if list_commands:
         return _list_handoff_commands(root, named_file, stand_ins)
 
@@ -1409,10 +1651,44 @@ def _unrecognized_arguments(command: str, extras: list[str]) -> str:
     return message
 
 
+def _baseline_options(parser: argparse.ArgumentParser) -> None:
+    """`--baseline` and `--write-baseline` on a multi-service check, exclusive of each other.
+    Neither takes a value: the file's place follows from the team map."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--baseline",
+        action="store_true",
+        help=(
+            "judge the run by the accepted-findings file in the tracked location: a finding it "
+            "accepts prints as pre-existing, and only one it does not accept sets exit 1"
+        ),
+    )
+    group.add_argument(
+        "--write-baseline",
+        action="store_true",
+        help=(
+            "write this run's findings into the accepted-findings file in the tracked location, "
+            "replacing the entries of the files this run reads; exit 0 when written. A "
+            "person's command, never an agent's: the file is reviewed in the tracked "
+            "location's pull request"
+        ),
+    )
+
+
+def _baseline_mode(args: argparse.Namespace) -> accepted_findings.Mode | None:
+    if cast(bool, args.baseline):
+        return accepted_findings.Mode.JUDGE
+    if cast(bool, args.write_baseline):
+        return accepted_findings.Mode.WRITE
+    return None
+
+
 def _cmd_brief_check(args: argparse.Namespace) -> int:
     """Print brief-check's report; both path arguments are checked absolute by the check."""
     report = brief_check.check(
-        Path(cast(str, args.brief)), Path(cast(str, args.workspace))
+        Path(cast(str, args.brief)),
+        Path(cast(str, args.workspace)),
+        _baseline_mode(args),
     )
     for line in brief_check.render(report):
         print(line)
@@ -1426,6 +1702,7 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
         Path(cast(str, args.workspace)),
         None if spec is None else Path(spec),
         [Path(value) for value in cast("list[str]", args.flows)],
+        _baseline_mode(args),
     )
     for line in spec_check.render(report):
         print(line)
@@ -1525,6 +1802,27 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
     return code
 
 
+def _cmd_cite_check(args: argparse.Namespace) -> int:
+    """Print cite-check's report. FILE and every folder a flag names are read against the
+    project root when they are relative, as `lint handoffs FILE` reads its file."""
+    root = _project_root(cast("str | None", args.project))
+    tasks = cast("str | None", args.tasks)
+    try:
+        clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
+        report = cite_check.check(
+            Path(cast(str, args.file)),
+            root,
+            at=cast("str | None", args.at),
+            clones=clones,
+            tasks=None if tasks is None else Path(tasks),
+        )
+    except cite_check.FlagRefused as error:
+        raise _UsageError(checks.ascii_safe(str(error))) from None
+    for line in cite_check.render(report):
+        print(line)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1553,7 +1851,20 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_service_index(args)
         if args.command == "team-map":
             return _cmd_team_map(args)
+        if args.command == "cite-check":
+            return _cmd_cite_check(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
+        return 2
+    except Exception as exc:
+        # Anything else is a defect in the kit, not a finding: could not measure, exit 2.
+        # Left alone, Python would exit 1, the code that means findings. The traceback goes
+        # to stderr as Python would print it; stdout names only the exception's type,
+        # because its message may quote what a file holds.
+        traceback.print_exc()
+        print(
+            f"error: could not measure: unexpected {type(exc).__name__}, "
+            "traceback on stderr"
+        )
         return 2
     parser.error(f"unknown command: {args.command}")
