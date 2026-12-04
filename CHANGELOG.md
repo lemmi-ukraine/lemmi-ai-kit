@@ -34,6 +34,30 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-03
 
+### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
+- **What:**
+  - session-retrospective's extractor writes a new per-session key, `knowledgeUse`, at schema version 7. Its
+    `homeReads` counts, on the main thread and in sub-agents apart, the `Read` calls of a README inside the project
+    (not the root's own), of a skill file (a `SKILL.md` or a file under a skill's `references/`, in the project or in
+    the plugin cache) and of a file under `.claude/rules/`.
+  - Files of those shapes read outside the project are counted apart, and so are shell reads of them (`cat`,
+    `sed -n`, `Get-Content` and the like). A shell read is placed after the `cd` or `Set-Location` that comes before it
+    in the same command, and quoted text, heredoc bodies and here-string bodies are never read as commands.
+  - Paths are placed from their text, so one transcript counts the same on Linux, macOS and Windows; the only input
+    taken from the machine is its home directory.
+  - A count that cannot be taken reads `not counted` with its reason, never 0. Both digests show a "Knowledge use"
+    section, the report template has one more Pipeline Health row, and task-learnings' Step 0 has one more line.
+  - No v6 key is renamed or removed, and no exit code or error category moves.
+- **Why:**
+  - Nothing said whether a session reads the knowledge the kit records. Over the two sessions of one task, the main
+    threads read no README inside the project in 951 tool calls, and the 36 READMEs the sub-agents read were all
+    outside it.
+  - A planned per-prompt README reminder is kept only if these counts show more reads after it.
+  - Counts of commands that a project's rules forbid were built too, but read quoted text as commands. They wait for a
+    quote-aware command parser and are not in this release.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/core/skills/session-retrospective/references/report-template.md`, `plugins/core/skills/task-learnings/SKILL.md`, Core's `plugin.json` files.
+- **Affected workflows:** session-retrospective's extraction, digests and report; the digest task-learnings reads at Step 0.
+
 ### INFRA-MODIFIED: The team map is looked up on demand instead of loaded in every session
 - **What:** In workspace mode, `service-index --write` now puts the team map and the workspace overview into `.ai/team-map.md` of the tracked location, a file no instruction file loads, and keeps a short pointer in its `AGENTS.md`: the `## Team map` heading, the spec location, the service names and one sentence saying where the table is. A new read-only command, `team-map --workspace <dir> [--service <name>]`, prints the table or one service's row and the file it read; it exits 1 for a service the map does not have and 2 with the reason when there is no map or it cannot read one, never an empty answer. A workspace written before this change moves on its next `--write`, which the dry run shows first; `--in-agents-md` keeps or returns to the old layout, and a tracked location with no `.ai/` gets one when the map file is written. The way back stops, writing nothing, when the map file holds text the team wrote outside its header and blocks, and removes an `.ai/` the map file leaves empty; a row whose service name holds a pipe, which would turn the pointer into a table, stops a run that would write the pointer, before anything is written; `--in-agents-md` writes no pointer and goes through. spec-check, brief-check and the lookup read both layouts, so a workspace keeps working until its next write, and a kit older than this change stops with could not measure instead of writing a second table. A brief keeps its team-map row and may carry a lookup line, which brief-check checks. kit-setup, the workspace-mode, multi-service, brief-template and streams references, `README.md`, `docs/adoption-guide.md`, `docs/faq.md` and `docs/working-on-the-kit.md` say where the map lives, and the multi-service reference tells a session to print the whole table before it classifies a task.
 - **Why:** `service-index --write` refuses once the whole `AGENTS.md` would reach 32,768 bytes, Codex's default instruction budget, and the kit's `AGENTS.md` template alone left 5,299 bytes for the blocks and every rule a team adds, down from 11,850 on 2026-11-30; a freshly scaffolded `AGENTS.md`, with its footer, leaves 5,215. In the kit's three-service fixture the pointer takes 449 bytes where the two blocks took 1,353. The trade-off is that a session must look the map up: the pointer keeps the heading spec-driven-dev already notices, and its multi-service reference tells a session to print the table before it classifies.

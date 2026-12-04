@@ -6,7 +6,13 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **6**. v6 renames and removes no key. It adds `sessions[].subAgents.hookDenials`
+`schemaVersion`: **7**. v7 renames and removes no key and moves no count. It adds
+`sessions[].knowledgeUse`, the reads of the kit's homes (module READMEs, skill files, rule files)
+per session, main thread and sub-agents apart, counted beside the classes (§
+`sessions[].knowledgeUse`, below). **A report that compares a window with one built by v6 must say
+so:** that window has no such counts, so they read "not measured" there, never 0.
+
+v6 renames and removes no key. It adds `sessions[].subAgents.hookDenials`
 and `subAgentErrorTaxonomy.hookDenials`, the sub-agents' hook denials counted beside their
 categories as the main thread's are, and `sessions[].subAgents.skillInvocations` and
 `stats.subAgentSkillInvocations`, the Skill-tool loads inside sub-agents; and it moves one count: the kit shell-prefix gate's MOVE text
@@ -66,7 +72,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -236,6 +242,7 @@ taxonomies.
   "userRejected": 0,             // v4 (additive) — per-session count of user-rejected results (see `errorTaxonomy`); kept out of errorsByCategory and NOT capped like the samples
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
+  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -287,6 +294,99 @@ When the pattern changes, change this paragraph with it; a test holds the two to
 used a skill, set against sessions that did not, can also differ in model (`models`), size
 (`counts`, `transcriptBytes`) and kind of work (`toolsUsed`), so match the two groups on those
 fields first.
+
+### `sessions[].knowledgeUse` (v7)
+
+Whether the knowledge the kit records gets read: per session, the reads of the kit's **homes** (a
+module README, a skill file, a rule file), on the main thread and in the sub-agents apart, each
+beside the tool calls it was counted over. It is report-only: the counts sit beside the classes,
+never in them, so no error class, exit code or digest gate moves.
+
+```jsonc
+"knowledgeUse": {
+  "homeReads": {
+    "main": {
+      "status": "counted",         // or "not-counted", with the reason
+      "reason": null,              // "no project root", or "could not be counted (<the error's name>)"
+      "root": "~/…/project",       // the first cwd the main transcript records, redacted
+      "toolCalls": 120,            // every tool call of the thread: what the counts were counted over
+      "readme": 3, "skill": 2, "rule": 0,   // Read calls of a home, by kind
+      "outsideRoot": 4,            // Read calls of a file of a home's shape outside the root
+      "shellReads": { "readme": 1, "skill": 0, "rule": 0 }   // shell reads of a home, by kind
+    },
+    "subAgents": { … }             // the same keys, over every sub-agent of the session together
+  }
+}
+```
+
+**A count only under `counted`.** Home reads are `not-counted` when the main transcript records no
+`cwd` (reason `no project root`), or when counting them raised (reason `could not be counted`, with
+the error's name); the session stays in the run and the exit code does not change. `root`,
+`readme`, `skill`, `rule`, `outsideRoot` and `shellReads` are then `null`, and `toolCalls` keeps its
+number, because counting tool calls needs no root. Write the reason, never a 0. Both threads carry
+the same status: the sub-agents are measured against the main thread's root.
+
+**Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
+either thread, does not move it.
+
+- `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
+- `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root
+  or under the plugin cache (`~/.claude/plugins`).
+- `rule`: a `Read` of a file under `.claude/rules/` inside the root.
+- `outsideRoot`: a `Read` of a file of one of those shapes anywhere else, such as another clone's
+  README or a skill in another home's plugin cache. It is never a home read.
+- `shellReads`: a `Bash` or `PowerShell` read of a home, by the same kinds and places as a `Read`,
+  a skill file in the plugin cache included; a read outside the root and the cache is not counted.
+  A read is a read verb of the command's shell (`cat`, `head`, `tail`, `sed` with `-n`, `less` and
+  `more`, and in PowerShell alone `Get-Content`, `gc` and `type`) as the first word of a simple
+  command, naming each word after it that is no option and holds no `$`, `%` or backtick. In Bash
+  `type` says what a name is and reads no file. In PowerShell a `Get-Content` (`gc`, `cat`, `type`)
+  that a pipe feeds with text, a number, a file or folder, a location or nothing reads none of the
+  paths it names, and a `more` that a pipe feeds still counts; a `Get-Content` fed the lines of
+  another `Get-Content` does read the paths it names, and the count misses it. `grep` and the like
+  are no read.
+
+**Where a path is.** Every path is placed from its own text, by one rule for the root, a record's
+`cwd`, a path read and a move's target: separators are normalised and `.` and `..` resolved, and
+every other character stays as written, `$`, `%` and a backtick included, which a folder's name may
+hold. (A word of a shell command that holds one is another matter: the shell may put something else
+in its place, so the word is not placed, as below.) A
+drive-letter path (`C:\…` or `c:/…`), the form Git Bash writes (`/c/…`, which a POSIX path whose
+first folder is one letter also takes) or a UNC share (`\\server\share\…`) is a Windows path and
+compares without case; any other path compares with case. A relative `Read` path is placed against its
+record's `cwd`, else the root. The one thing asked of the machine that runs the extractor is its
+home directory: `~` and the plugin cache are read from it. One transcript therefore counts the same
+on Linux, macOS and Windows under the same home, and a skill read in the plugin cache of another
+home (another user, another machine, a container) counts as `outsideRoot`.
+
+**Shell reads, as the shell reads the command.** Quoted text (`'…'`, `"…"` with the shell's escape
+character, Bash's `$'…'`), a `#` comment, and the body of a heredoc or of a PowerShell here-string
+are data: a verb or a separator inside them starts no command and moves nothing. A command
+substitution (`$(…)`, Bash's backticks) runs even inside double quotes, so a read in it counts. A
+relative path names a file where the shell stands when the read runs: the record's `cwd`, then each
+move before the read in the same command that still holds there. `cd`, `chdir` and `pushd` (in
+PowerShell also `Set-Location`, `sl` and `Push-Location`) move to their target, placed as text
+against where they are reached from, also behind a variable assignment that prefixes the move on the same command, and behind Bash's
+`builtin` and `command`; `popd` and `Pop-Location` go back to where the last `pushd` or
+`Push-Location` started. In Bash a move ends with the subshell or substitution it is in, with the
+command of a pipeline of two or more commands it is (a compound command, `{ … }`, `if` or a loop,
+is one command of its pipeline; the `|` between the patterns of a `case` is no pipe), and with the
+list that `&` sends to the background; PowerShell runs a group and each command of a pipeline where
+it is written. A heredoc's body ends at the line that is its mark exactly, after `<<-` has stripped
+the line's leading tabs. `git -C` moves no shell. After a move whose target is not plain text (a
+variable, a substitution, `cd -`, a bare `cd`) the place is unknown: a relative path read from
+there is not counted, an absolute one still is. Each tool call starts at its own record's `cwd`.
+
+Each count is a **floor** of the reads the commands' text shows: a read through another verb, a
+wrapper (`sudo`, `xargs`, `command`, an assignment before the verb), a script, a variable in the
+path (`$ROOT/…`, `%ROOT%\…`), a redirect (`cat < file`), or a substitution inside arithmetic or
+`${…}` is not seen, and a skill outside the root and the plugin cache (`~/.claude/skills/`) counts
+as `outsideRoot`.
+The text cannot tell what a run did, so a read that an `&&` skipped, or one after a move that
+failed, is counted where the text places it.
+
+The root, the one string `homeReads` holds, passes `redact()`, and `--self-check` scans the
+aggregate and the digests it reaches.
 
 ## Redaction & privacy
 
@@ -379,6 +479,12 @@ across them (`environment` by the same rule, per shape) with up to two of its re
 reached `aggregate.json` only, which `task-learnings` never reads. The digest's `Gate` reads
 `SIGNAL` when a sub-agent class qualifies too.
 
+**The Knowledge use block** (`## Knowledge use`, between the sub-agent block and the operator turns,
+v7) prints `sessions[].knowledgeUse`: the project root, then for the main thread and for the
+sub-agents the home reads by kind with the tool calls beside them, the reads outside the root, and
+the shell reads by kind. A status other than `counted` prints its reason and no number. It never
+moves the `Gate`.
+
 **Re-asks are deliberately NOT detected.** Corrections have lexical markers that
 `sweep_user_corrections.py` can grep; a re-ask is the same request restated in different words and
 has none, so a similarity score would false-positive on shared domain vocabulary and miss terse
@@ -441,7 +547,7 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
   across the task's sessions with its split by session, main threads and helpers counted apart
   and `environment` only when one of its shapes is, and `environment` by shape); the unmeasured
   ids with their reasons; then one section per measured session, oldest first, holding the
-  one-session digest's sections, sub-agent block included, each
+  one-session digest's sections, sub-agent and Knowledge use blocks included, each
   listing its own session's count of a class that qualifies across the task. Its rules ask for
   `>=2 occurrences across this task's sessions`, keep `At most 2 entries per task`, and forbid
   writing anything about an unmeasured session.

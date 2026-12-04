@@ -10,6 +10,7 @@ import importlib.util
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -6059,3 +6060,2172 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert ledger["Task"] == "x"
     assert ex.ledger_session_ids(ledger["Sessions"]) == (_TASK_A1,)
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
+
+
+# --- knowledge use (schema v7): home reads ------------------------------------------------------
+# The extractor counts, per session, the reads of the kit's homes (a module README, a skill file, a
+# rule file), on the main thread and in the sub-agents apart, beside the error classes. The first
+# fixtures record a real temporary folder as the project root. The ones from "placed as text" on
+# record a synthetic place of each shape a transcript can hold (a drive letter, the form Git Bash
+# writes, a UNC share, a POSIX path) and give the machine that runs the extractor a synthetic home
+# directory: a count is decided by the text a transcript records and never by that machine, and CI
+# runs on Linux only, so these fixtures are what turns it red when the reading of a Windows path
+# breaks. Nothing is created at a synthetic place. Every expected number is counted from the
+# fixture as it is built, never taken from a run.
+_KU_SID = "ku000001-0000-0000-0000-000000000000"
+# The keys of schema v6, as base 1b06286 states them: v7 renames and removes none of them.
+_V6_SCHEMA_KEYS = {
+    "top": [
+        "schemaVersion",
+        "generatedFor",
+        "stats",
+        "errorTaxonomy",
+        "subAgentErrorTaxonomy",
+        "sessions",
+        "deepDiveCandidates",
+        "subAgentDeepDiveCandidates",
+    ],
+    "session": [
+        "sessionId",
+        "title",
+        "gitBranch",
+        "startTime",
+        "endTime",
+        "counts",
+        "transcriptBytes",
+        "toolsUsed",
+        "errorsByCategory",
+        "behavior",
+        "skillInvocations",
+        "askUserQuestions",
+        "subAgents",
+        "transcriptPath",
+        "backtrackingMarkers",
+        "slashCommands",
+        "models",
+        "compactions",
+        "userRejected",
+        "hookDenials",
+        "environmentShapes",
+    ],
+}
+_SCHEMA_REFERENCE = (
+    Path(__file__).resolve().parent.parent / "references" / "extractor-output-schema.md"
+)
+# What one thread of homeReads holds, and what its shellReads holds.
+_KU_THREAD_KEYS = {
+    "status",
+    "reason",
+    "root",
+    "toolCalls",
+    "readme",
+    "skill",
+    "rule",
+    "outsideRoot",
+    "shellReads",
+}
+_KU_HOME_KINDS = {"readme", "skill", "rule"}
+
+
+def _ku_at(row, cwd):
+    """`row` with `cwd` recorded on it, as the harness records one on every line (None: none)."""
+    return row if cwd is None else {**row, "cwd": cwd}
+
+
+def _ku_read(call_id, path, cwd):
+    return _ku_at(_tool_call_with_input(call_id, "Read", {"file_path": str(path)}), cwd)
+
+
+def _ku_shell(call_id, command, cwd, tool="Bash"):
+    return _ku_at(_tool_call(call_id, tool, command), cwd)
+
+
+def _ku_project(tmp_path):
+    """The project root, created, and the text its transcripts record for it."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    return project, str(project)
+
+
+def _ku_write(tmp_path, recorded, main_rows, helpers=None):
+    """A session store holding one session: the operator's turn, recorded in `recorded` (None:
+    no cwd), then `main_rows`; `helpers` maps a helper's name to the rows of its transcript."""
+    store = tmp_path / "src"
+    opening = _ku_at(_minimal_session_rows()[0], recorded)
+    _write_rows_deep(store / f"{_KU_SID}.jsonl", [opening, *main_rows])
+    brief = {"type": "user", "message": {"content": [_text("do one part")]}}
+    for name, rows in (helpers or {}).items():
+        path = store / _KU_SID / "subagents" / f"agent-{name}.jsonl"
+        _write_rows_deep(path, [brief, *rows])
+    return store
+
+
+def _ku_run(project, store, monkeypatch, *args):
+    """main() with `project` as its working directory and the leak gate on: (exit status,
+    aggregate, output folder)."""
+    out = project / "out"
+    code = _task_run(store, out, monkeypatch, "--self-check", *args)
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    return code, agg, out
+
+
+def _ku(agg):
+    (session,) = agg["sessions"]
+    return session["knowledgeUse"]
+
+
+def _ku_tc01_rows(tmp_path, project, cwd):
+    """A module README, the root's own README, AGENTS.md and another repository's README."""
+    return [
+        _ku_read("r1", project / "docs" / "README.md", cwd),
+        _ku_read("r2", project / "README.md", cwd),
+        _ku_read("r3", project / "AGENTS.md", cwd),
+        _ku_read("r4", tmp_path / "other" / "repo" / "README.md", cwd),
+    ]
+
+
+_KU_TC01_KEYS = ("readme", "skill", "rule", "outsideRoot", "toolCalls")
+_KU_TC01 = {"readme": 1, "skill": 0, "rule": 0, "outsideRoot": 1, "toolCalls": 4}
+_KU_DIGEST = ("--session", _KU_SID, "--digest")
+
+
+def _ku_tc01_counts(reads):
+    return {key: reads[key] for key in _KU_TC01_KEYS}
+
+
+def test_home_reads_count_a_module_readme_and_set_reads_outside_the_root_apart(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#TC-01: a README inside the root is a home read, the root's own README
+    and AGENTS.md are none, and another repository's README is counted apart, outside the root."""
+    project, cwd = _ku_project(tmp_path)
+    store = _ku_write(tmp_path, cwd, _ku_tc01_rows(tmp_path, project, cwd))
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    main = _ku(agg)["homeReads"]["main"]
+    assert main["status"] == "counted"
+    assert _ku_tc01_counts(main) == _KU_TC01
+
+
+def test_home_reads_in_sub_agents_are_counted_apart_from_the_main_thread(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#TC-02: a helper's reads of a skill file, a skill reference and a rule
+    file count for the sub-agents, and the main thread counts none of them."""
+    project, cwd = _ku_project(tmp_path)
+    skill = project / "plugins" / "x" / "skills" / "y"
+    reads = [
+        _ku_read("s1", skill / "SKILL.md", cwd),
+        _ku_read("s2", skill / "references" / "z.md", cwd),
+        _ku_read("s3", project / ".claude" / "rules" / "area.md", cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, [], {"a": reads})
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    homes = _ku(agg)["homeReads"]
+    sub, main = homes["subAgents"], homes["main"]
+    assert sub["status"] == main["status"] == "counted"
+    assert (sub["readme"], sub["skill"], sub["rule"], sub["toolCalls"]) == (0, 2, 1, 3)
+    assert (main["readme"], main["skill"], main["rule"]) == (0, 0, 0)
+
+
+def _ku_host_home(monkeypatch, home):
+    """Make `home` the home directory of the machine that runs the extractor. Process state the
+    testing model allows: Path.home() reads HOME on Linux and macOS and USERPROFILE on Windows."""
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
+def test_a_skill_read_in_the_host_plugin_cache_is_a_home_read(tmp_path, monkeypatch):
+    """knowledge-use-counts#TC-03: the plugin cache sits outside the root, and a skill file in it
+    is a home read all the same; a skill file outside both the root and the cache, such as one in
+    another repository's clone, is none and is counted apart."""
+    home = tmp_path / "home"
+    _ku_host_home(monkeypatch, home)
+    project, cwd = _ku_project(tmp_path)
+    cached = home / ".claude" / "plugins" / "cache" / "k" / "skills" / "y" / "SKILL.md"
+    cloned = tmp_path / "other" / "repo" / "plugins" / "x" / "skills" / "y" / "SKILL.md"
+    rows = [_ku_read("c1", cached, cwd), _ku_read("c2", cloned, cwd)]
+    store = _ku_write(tmp_path, cwd, rows)
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    main = _ku(agg)["homeReads"]["main"]
+    assert (main["skill"], main["outsideRoot"]) == (1, 1)
+
+
+def test_shell_reads_of_homes_are_counted_apart_and_grep_is_no_read(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#TC-04: `cat` of a README (relative to the record's cwd) and `sed -n`
+    of a rule file are shell reads; `grep` of the same README is no read."""
+    project, cwd = _ku_project(tmp_path)
+    rule_file = f"{project.as_posix()}/.claude/rules/area.md"
+    store = _ku_write(
+        tmp_path,
+        cwd,
+        [
+            _ku_shell("b1", "cat docs/README.md", cwd),
+            _ku_shell("b2", f"sed -n '1,9p' '{rule_file}'", cwd),
+            _ku_shell("b3", "grep -n x docs/README.md", cwd),
+        ],
+    )
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    main = _ku(agg)["homeReads"]["main"]
+    assert main["shellReads"] == {"readme": 1, "skill": 0, "rule": 1}
+    read_tool = (main["readme"], main["skill"], main["rule"], main["toolCalls"])
+    assert read_tool == (0, 0, 0, 3)
+
+
+def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#TC-05: a transcript that records no cwd has no project root, so its
+    home reads are not counted: the root and every count are null, the tool calls keep their
+    number, and the digest prints the reason and no number."""
+    project, _ = _ku_project(tmp_path)
+    store = _ku_write(
+        tmp_path, None, [_ku_read("r1", project / "docs" / "README.md", None)]
+    )
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    for thread, calls in (("main", 1), ("subAgents", 0)):
+        reads = _ku(agg)["homeReads"][thread]
+        assert (reads["status"], reads["reason"]) == ("not-counted", "no project root")
+        kinds = ("root", "readme", "skill", "rule", "outsideRoot", "shellReads")
+        assert [reads[k] for k in kinds] == [None] * len(kinds), reads
+        assert reads["toolCalls"] == calls, reads
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    counts = [ln for ln in section.split("\n") if ln.startswith("- ")]
+    assert len(counts) == 2, section
+    for line in counts:
+        assert line.startswith("- Home reads"), line
+        assert "not counted: no project root" in line, line
+        assert not re.search(r"\d", line), line
+
+
+def test_both_digests_show_the_knowledge_use_counts_beside_the_tool_calls(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#TC-10: one planted README read reaches aggregate.json, the one-session
+    digest and the task digest, beside the tool calls it was counted over, which are every tool
+    call of the thread (a Grep is one); the block holds the root and the home reads only."""
+    project, cwd = _ku_project(tmp_path)
+    grep = _tool_call_with_input("g1", "Grep", {"pattern": "x", "path": "docs"})
+    rows = [_ku_read("r1", project / "docs" / "README.md", cwd), _ku_at(grep, cwd)]
+    store = _ku_write(tmp_path, cwd, rows)
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    main = _ku(agg)["homeReads"]["main"]
+    assert (main["readme"], main["toolCalls"]) == (1, 2)
+    one = _digest_section(_task_digest(out), "## Knowledge use")
+    note = _write_note(tmp_path, "knowledge-use-task", _KU_SID)
+    task_out = project / "out-task"
+    args = ("--sessions-from", str(note), "--digest", "--self-check")
+    assert _task_run(store, task_out, monkeypatch, *args) == 0
+    section = _digest_section(_task_digest(task_out), f"## Session {_KU_SID[:8]}")
+    task = _digest_section(section, "### Knowledge use")
+    for block in (one, task):
+        counts = [ln for ln in block.split("\n") if ln.startswith("- ")]
+        assert [ln.split(":")[0] for ln in counts] == [
+            "- Project root",
+            "- Home reads, main thread",
+            "- Home reads, sub-agents",
+        ], block
+        assert "README 1," in counts[1] and "over 2 tool calls" in counts[1], block
+
+
+def _keys_missing_from_block(text, heading, keys):
+    """The keys the first jsonc block after `heading` does not hold as a key (`"key":`)."""
+    start = text.index(heading)
+    opening = text.index("```jsonc", start)
+    closing = text.index("```", opening + len("```jsonc"))
+    block = text[opening:closing]
+    return [key for key in keys if f'"{key}":' not in block]
+
+
+def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
+    """knowledge-use-counts#TC-11: schemaVersion 7, every v6 key kept, knowledgeUse the one new
+    session key and homeReads its one key, and the schema reference's sessions[] block, its
+    knowledgeUse block and its version agree with the code."""
+    project, cwd = _ku_project(tmp_path)
+    store = _ku_write(tmp_path, cwd, [])
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 7
+    for part in ("top", "session"):
+        assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
+    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
+    added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
+    assert added == {"knowledgeUse"}
+    assert set(agg) == set(ex.SCHEMA_KEYS["top"])
+    assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
+    use = _ku(agg)
+    assert set(use) == {"homeReads"}
+    assert set(use["homeReads"]) == {"main", "subAgents"}
+    for thread in use["homeReads"].values():
+        assert set(thread) == _KU_THREAD_KEYS
+        assert set(thread["shellReads"]) == _KU_HOME_KINDS
+    doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
+    heading = "### `sessions[]`"
+    assert _keys_missing_from_block(doc, heading, ex.SCHEMA_KEYS["session"]) == []
+    use_heading = "### `sessions[].knowledgeUse`"
+    use_keys = [
+        "knowledgeUse",
+        "homeReads",
+        "main",
+        "subAgents",
+        *sorted(_KU_THREAD_KEYS),
+    ]
+    assert _keys_missing_from_block(doc, use_heading, use_keys) == []
+    version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
+    assert version in doc
+    # Each check fires at a planted copy: the reference without the key, and at version 6.
+    planted = doc.replace('"knowledgeUse":', '"knowledge":')
+    missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
+    assert missing == ["knowledgeUse"]
+    planted = doc.replace('"shellReads":', '"shell":')
+    assert _keys_missing_from_block(planted, use_heading, use_keys) == ["shellReads"]
+    assert version not in doc.replace(version, '"schemaVersion": 6,')
+
+
+def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkeypatch):
+    """knowledge-use-counts#NFR-03: the root is the one string of a transcript homeReads emits. A
+    root that carries a secret-shaped token (joined at run time) is redacted in the aggregate and
+    in the digest, and the self-check passes."""
+    token = "gh" + "p_" + "Q7wm4Z" * 7
+    project, _ = _ku_project(tmp_path)
+    recorded = f"{project}-{token}"
+    readme = f"{recorded}/docs/README.md"
+    store = _ku_write(tmp_path, recorded, [_ku_read("r1", readme, recorded)])
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0, "the self-check exits 3 on a leak"
+    main = _ku(agg)["homeReads"]["main"]
+    assert main["readme"] == 1
+    assert "[REDACTED_GITHUB_TOKEN]" in main["root"] and token not in main["root"]
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    assert "[REDACTED_GITHUB_TOKEN]" in section
+    written, files = _every_output(out)
+    assert files >= 3 and token not in written
+
+
+# --- knowledge use: placed as text --------------------------------------------------------------
+# Synthetic places, one per shape. The home directory is the one thing the counts ask of the
+# machine that runs the extractor (`~` and the plugin cache are read from it), so each fixture sets
+# it, and a fixture of one shape runs under a home of the other.
+# The two homes are made up, a drive-letter one and a POSIX one, so no machine-specific path
+# is in a fixture; every other place is built from them.
+_KU_WIN_HOME = "C:\\Users\\Dev"
+_KU_POSIX_HOME = "/home/dev"
+_KU_WIN_ROOT = _KU_WIN_HOME + "\\Proj"
+_KU_WIN_README = _KU_WIN_ROOT + "\\docs\\README.md"
+_KU_WIN_ELSEWHERE = _KU_WIN_HOME + "\\Other"
+_KU_WIN_PEER_HOME = _KU_WIN_HOME.replace("Dev", "Peer")
+# The form Git Bash writes for a drive-letter path: /c/ and forward slashes.
+_KU_GIT_BASH_ROOT = "/c" + _KU_WIN_ROOT[2:].replace("\\", "/")
+_KU_GIT_BASH_ELSEWHERE = "/c" + _KU_WIN_ELSEWHERE[2:].replace("\\", "/")
+_KU_POSIX_PEER_HOME = _KU_POSIX_HOME.replace("dev", "peer")
+_KU_POSIX_ROOT = _KU_POSIX_HOME + "/proj"
+_KU_POSIX_README = _KU_POSIX_ROOT + "/docs/README.md"
+_KU_POSIX_ELSEWHERE = _KU_POSIX_HOME + "/other"
+_KU_CACHED_SKILL = ".claude/plugins/cache/k/skills/y/SKILL.md"
+
+
+def _ku_home_reads(tmp_path, monkeypatch, root, home, rows, helpers=None):
+    """homeReads of one session whose transcript records `root` as its first cwd and then `rows`,
+    counted on a machine whose home directory is `home`. Both are text: the run itself starts in
+    a real temporary folder, and nothing exists at `root` or at `home`."""
+    _ku_host_home(monkeypatch, home)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    store = _ku_write(tmp_path, root, rows, helpers)
+    code, agg, _ = _ku_run(run_dir, store, monkeypatch)
+    assert code == 0
+    return _ku(agg)["homeReads"]
+
+
+def _ku_seen(reads):
+    """The counts of one thread that are not 0, a shell read's kind after `shell `."""
+    seen = {k: reads[k] for k in ("readme", "skill", "rule", "outsideRoot") if reads[k]}
+    seen.update({f"shell {k}": n for k, n in reads["shellReads"].items() if n})
+    return seen
+
+
+def _ku_call(tool, text, cwd, call_id="c1"):
+    """One call: a Read of the path `text`, or the shell command `text` run by `tool`."""
+    if tool == "Read":
+        return _ku_read(call_id, text, cwd)
+    return _ku_shell(call_id, text, cwd, tool)
+
+
+def _ku_one_call(tmp_path, monkeypatch, root, home, tool, text, cwd=None):
+    """What one call counts as on the main thread (_ku_seen), recorded in `cwd` (None: the
+    root)."""
+    row = _ku_call(tool, text, root if cwd is None else cwd)
+    main = _ku_home_reads(tmp_path, monkeypatch, root, home, [row])["main"]
+    assert (main["status"], main["toolCalls"]) == ("counted", 1), main
+    return _ku_seen(main)
+
+
+_KU_WINDOWS_CASES = [
+    # (tool, path or command, the record's cwd or None for the root, what it counts as)
+    pytest.param("Read", _KU_WIN_README, None, {"readme": 1}, id="drive-letter"),
+    pytest.param(
+        "Read",
+        _KU_WIN_README.lower().replace("\\", "/"),
+        None,
+        {"readme": 1},
+        id="lower-case-with-forward-slashes",
+    ),
+    pytest.param("Read", _KU_WIN_README.upper(), None, {"readme": 1}, id="upper-case"),
+    pytest.param(
+        "Read",
+        _KU_GIT_BASH_ROOT + "/docs/README.md",
+        None,
+        {"readme": 1},
+        id="git-bash",
+    ),
+    pytest.param(
+        "Read", _KU_WIN_ROOT + "\\README.md", None, {}, id="the-roots-own-readme"
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ROOT + "\\plugins\\x\\skills\\y\\SKILL.md",
+        None,
+        {"skill": 1},
+        id="skill-file",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ROOT + "\\plugins\\x\\skills\\y\\references\\z.md",
+        None,
+        {"skill": 1},
+        id="skill-reference",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ROOT + "\\.claude\\rules\\area.md",
+        None,
+        {"rule": 1},
+        id="rule-file",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ROOT + "-old\\docs\\README.md",
+        None,
+        {"outsideRoot": 1},
+        id="a-folder-whose-name-starts-with-the-roots",
+    ),
+    pytest.param(
+        "Read", "D" + _KU_WIN_README[1:], None, {"outsideRoot": 1}, id="another-drive"
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ELSEWHERE + "\\notes.md",
+        None,
+        {},
+        id="no-home-outside-the-root",
+    ),
+    pytest.param(
+        "Read", "docs\\README.md", None, {"readme": 1}, id="relative-to-the-records-cwd"
+    ),
+    pytest.param(
+        "Read",
+        "docs\\README.md",
+        _KU_WIN_ELSEWHERE,
+        {"outsideRoot": 1},
+        id="relative-to-a-cwd-outside-the-root",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_HOME + "\\" + _KU_CACHED_SKILL.replace("/", "\\"),
+        None,
+        {"skill": 1},
+        id="skill-in-the-plugin-cache-of-the-host",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_PEER_HOME + "\\" + _KU_CACHED_SKILL.replace("/", "\\"),
+        None,
+        {"outsideRoot": 1},
+        id="skill-in-the-plugin-cache-of-another-home",
+    ),
+    pytest.param(
+        "Read",
+        _KU_WIN_ELSEWHERE + "\\skills\\y\\SKILL.md",
+        None,
+        {"outsideRoot": 1},
+        id="skill-outside-the-root-and-the-cache",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat {_KU_GIT_BASH_ROOT}/docs/README.md",
+        None,
+        {"shell readme": 1},
+        id="bash-git-bash",
+    ),
+    pytest.param(
+        "Bash",
+        "cat ../docs/README.md",
+        (_KU_WIN_ROOT + "\\sub").lower(),
+        {"shell readme": 1},
+        id="bash-relative-to-a-lower-case-cwd-below-the-root",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat '{_KU_WIN_README}'",
+        None,
+        {"shell readme": 1},
+        id="bash-single-quoted-backslashes",
+    ),
+    pytest.param(
+        "Bash",
+        f'cat "{_KU_WIN_README}"',
+        None,
+        {"shell readme": 1},
+        id="bash-double-quoted-backslashes",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat {_KU_WIN_README}",
+        None,
+        {},
+        id="bash-eats-unquoted-backslashes",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat ~/{_KU_CACHED_SKILL}",
+        None,
+        {"shell skill": 1},
+        id="bash-tilde-is-the-home-of-the-host",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_GIT_BASH_ELSEWHERE} && cat docs/README.md",
+        None,
+        {},
+        id="bash-read-after-a-move-out-of-the-root",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_GIT_BASH_ROOT} && cat docs/README.md",
+        _KU_WIN_ELSEWHERE,
+        {"shell readme": 1},
+        id="bash-read-after-a-move-into-the-root",
+    ),
+    pytest.param(
+        "PowerShell",
+        "Get-Content .\\docs\\README.md",
+        None,
+        {"shell readme": 1},
+        id="powershell-relative",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Get-Content {_KU_WIN_README} -TotalCount 20",
+        None,
+        {"shell readme": 1},
+        id="powershell-drive-letter",
+    ),
+    pytest.param(
+        "PowerShell",
+        'Get-Content "$env:USERPROFILE\\Proj\\docs\\README.md"',
+        None,
+        {},
+        id="powershell-variable-is-not-placed",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Set-Location {_KU_WIN_ELSEWHERE}; Get-Content docs\\README.md",
+        None,
+        {},
+        id="powershell-read-after-a-move-out-of-the-root",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Set-Location '{_KU_WIN_ROOT}'; Get-Content docs\\README.md",
+        _KU_WIN_ELSEWHERE,
+        {"shell readme": 1},
+        id="powershell-read-after-a-move-into-the-root",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "text", "cwd", "counted"), _KU_WINDOWS_CASES)
+def test_a_windows_path_is_classified_by_its_text_on_any_machine(
+    tool, text, cwd, counted, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01: under a root recorded with a drive letter, a path counts by
+    its text, whatever the separators, the case and the drive form (a letter and a colon, or the
+    form Git Bash writes), and the plugin cache and `~` are the ones of the home given."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_WIN_ROOT, _KU_WIN_HOME, tool, text, cwd
+    )
+    assert seen == counted
+
+
+_KU_POSIX_CASES = [
+    pytest.param("Read", _KU_POSIX_README, None, {"readme": 1}, id="absolute"),
+    pytest.param(
+        "Read",
+        _KU_POSIX_HOME + "/Proj/docs/README.md",
+        None,
+        {"outsideRoot": 1},
+        id="another-case-is-another-folder",
+    ),
+    pytest.param(
+        "Read",
+        _KU_POSIX_ROOT + "-old/docs/README.md",
+        None,
+        {"outsideRoot": 1},
+        id="a-folder-whose-name-starts-with-the-roots",
+    ),
+    pytest.param(
+        "Read",
+        _KU_POSIX_ROOT + "/sub/../docs/./README.md",
+        None,
+        {"readme": 1},
+        id="dot-and-dot-dot",
+    ),
+    pytest.param(
+        "Read", _KU_POSIX_ROOT + "/README.md", None, {}, id="the-roots-own-readme"
+    ),
+    pytest.param(
+        "Read",
+        f"{_KU_POSIX_HOME}/{_KU_CACHED_SKILL}",
+        None,
+        {"skill": 1},
+        id="skill-in-the-plugin-cache-of-the-host",
+    ),
+    pytest.param(
+        "Read",
+        f"{_KU_POSIX_PEER_HOME}/{_KU_CACHED_SKILL}",
+        None,
+        {"outsideRoot": 1},
+        id="skill-in-the-plugin-cache-of-another-home",
+    ),
+    pytest.param(
+        "Bash",
+        "cat ~/proj/docs/README.md",
+        None,
+        {"shell readme": 1},
+        id="bash-tilde-is-the-home-of-the-host",
+    ),
+    pytest.param(
+        "Bash",
+        "cat README.md",
+        _KU_POSIX_ROOT + "/docs",
+        {"shell readme": 1},
+        id="bash-relative-to-the-records-cwd-not-to-the-root",
+    ),
+    pytest.param("Bash", "cat README.md", None, {}, id="bash-the-roots-own-readme"),
+    pytest.param(
+        "Bash",
+        "sed -n 1,9p docs/README.md",
+        None,
+        {"shell readme": 1},
+        id="bash-sed-that-prints",
+    ),
+    pytest.param(
+        "Bash",
+        "sed -i s/a/b/ docs/README.md",
+        None,
+        {},
+        id="bash-sed-that-edits-is-no-read",
+    ),
+    pytest.param(
+        "Bash",
+        "head -n 20 docs/README.md > /tmp/top.md",
+        None,
+        {"shell readme": 1},
+        id="bash-option-value-and-redirect-are-no-homes",
+    ),
+    pytest.param(
+        "Bash",
+        "cat notes.md > docs/README.md",
+        None,
+        {},
+        id="bash-a-redirect-target-is-written-not-read",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "text", "cwd", "counted"), _KU_POSIX_CASES)
+def test_a_posix_path_is_classified_by_its_text_on_any_machine(
+    tool, text, cwd, counted, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01: under a POSIX root a path counts by its text and case
+    matters, and the plugin cache and `~` are the ones of the home given."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, text, cwd
+    )
+    assert seen == counted
+
+
+@pytest.mark.parametrize(
+    "home", [_KU_WIN_PEER_HOME, _KU_POSIX_PEER_HOME], ids=["win", "posix"]
+)
+@pytest.mark.parametrize(
+    ("root", "readme"),
+    [
+        pytest.param(_KU_WIN_ROOT, _KU_WIN_README, id="drive-letter-root"),
+        pytest.param(_KU_WIN_ROOT.lower(), _KU_WIN_README, id="lower-case-root"),
+        pytest.param(_KU_GIT_BASH_ROOT, _KU_WIN_README, id="git-bash-root"),
+        pytest.param(
+            "\\\\Server\\Share\\repo",
+            "\\\\server\\share\\repo\\docs\\README.md",
+            id="unc-root",
+        ),
+        pytest.param(_KU_POSIX_ROOT, _KU_POSIX_README, id="posix-root"),
+        pytest.param("/w/proj", "/w/proj/docs/README.md", id="one-letter-first-folder"),
+    ],
+)
+def test_the_root_is_placed_as_the_paths_are_and_the_host_home_decides_nothing_else(
+    root, readme, home, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01: the root, each record's cwd and each path are placed by one
+    rule, so a root written in one form holds a README written in another, and one transcript
+    counts the same under a home directory of either shape when it reads nothing there."""
+    rows = [_ku_read("r1", readme, root), _ku_shell("b1", "cat docs/README.md", root)]
+    main = _ku_home_reads(tmp_path, monkeypatch, root, home, rows)["main"]
+    assert _ku_seen(main) == {"readme": 1, "shell readme": 1}
+
+
+def test_a_unc_share_of_another_name_is_outside_the_root(tmp_path, monkeypatch):
+    """knowledge-use-counts#UC-01: a UNC path compares without case and by every part: the same
+    folders under another share are another place."""
+    root = "\\\\Server\\Share\\repo"
+    rows = [_ku_read("r1", "\\\\server\\other\\repo\\docs\\README.md", root)]
+    main = _ku_home_reads(tmp_path, monkeypatch, root, _KU_WIN_HOME, rows)["main"]
+    assert _ku_seen(main) == {"outsideRoot": 1}
+
+
+def test_a_home_that_cannot_be_told_places_no_tilde_and_the_rest_still_counts(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01: the home directory is the one thing the counts ask of the
+    machine that runs the extractor. When that machine cannot tell it, `~` places nothing and
+    there is no plugin cache, so a skill read there counts as outside the root, and every other
+    read still counts as its text says."""
+
+    def no_home(cls):
+        raise RuntimeError("Could not determine home directory.")
+
+    # Replaced to prove that the guard bites: Path.home() raises so on a machine with no home.
+    monkeypatch.setattr(ex.Path, "home", classmethod(no_home))
+    rows = [
+        _ku_read("r1", _KU_POSIX_README, _KU_POSIX_ROOT),
+        _ku_read("r2", f"{_KU_POSIX_HOME}/{_KU_CACHED_SKILL}", _KU_POSIX_ROOT),
+        _ku_shell("b1", "cat ~/proj/docs/README.md", _KU_POSIX_ROOT),
+        _ku_shell("b2", "cat docs/README.md", _KU_POSIX_ROOT),
+    ]
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    store = _ku_write(tmp_path, _KU_POSIX_ROOT, rows)
+    code, agg, _ = _ku_run(run_dir, store, monkeypatch)
+    assert code == 0
+    main = _ku(agg)["homeReads"]["main"]
+    assert (main["status"], main["toolCalls"]) == ("counted", 4), main
+    assert _ku_seen(main) == {"readme": 1, "outsideRoot": 1, "shell readme": 1}
+
+
+def test_the_project_root_is_the_first_cwd_recorded_and_no_later_one(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 step 1: a later record made in another folder does not move the
+    root, on the main thread or for a helper, which is measured against the main thread's root
+    whatever cwd its own lines record."""
+    rows = [_ku_read("r1", _KU_POSIX_README, _KU_POSIX_ELSEWHERE)]
+    helper = [_ku_read("h1", _KU_POSIX_README, _KU_POSIX_ELSEWHERE)]
+    reads = _ku_home_reads(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, rows, {"a": helper}
+    )
+    for thread in ("main", "subAgents"):
+        assert reads[thread]["root"] == ex.redact(_KU_POSIX_ROOT), reads[thread]
+        assert _ku_seen(reads[thread]) == {"readme": 1}, thread
+
+
+# A shell read is placed where its command stands when the read runs: the record's cwd, then each
+# move before it in the same command.
+_KU_MOVE_CASES = [
+    # (tool, command, the record's cwd or None for the root, shell reads of a README counted)
+    pytest.param(
+        "Bash", f"cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md", None, 0, id="cd-out"
+    ),
+    pytest.param(
+        "Bash", "cd ../other && cat docs/README.md", None, 0, id="cd-out-relative"
+    ),
+    pytest.param("Bash", "cd .. && cat docs/README.md", None, 0, id="cd-up"),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ROOT} && cat docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        1,
+        id="cd-into-the-root",
+    ),
+    pytest.param("Bash", "cd docs && cat README.md", None, 1, id="cd-below-the-root"),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE}; cd ../proj/docs; cat README.md",
+        None,
+        1,
+        id="two-moves",
+    ),
+    pytest.param(
+        "Bash", 'cd "$H" && cat docs/README.md', None, 0, id="cd-to-a-variable"
+    ),
+    pytest.param(
+        "Bash",
+        "cd $(git rev-parse --show-toplevel) && cat docs/README.md",
+        None,
+        0,
+        id="cd-to-a-substitution",
+    ),
+    pytest.param(
+        "Bash", "cd `pwd`/x && cat docs/README.md", None, 0, id="cd-to-a-backtick"
+    ),
+    pytest.param(
+        "Bash",
+        f'cd "$H" && cat {_KU_POSIX_README}',
+        None,
+        1,
+        id="absolute-path-after-a-move-that-cannot-be-placed",
+    ),
+    pytest.param("Bash", "cd && cat docs/README.md", None, 0, id="cd-with-no-target"),
+    pytest.param("Bash", "cd - && cat docs/README.md", None, 0, id="cd-back"),
+    pytest.param("Bash", "cd ~ && cat proj/docs/README.md", None, 1, id="cd-home"),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} 2>/dev/null && cat docs/README.md",
+        None,
+        0,
+        id="cd-with-a-redirect",
+    ),
+    pytest.param(
+        "Bash",
+        f"pushd {_KU_POSIX_ELSEWHERE} && cat docs/README.md; popd; cat docs/README.md",
+        None,
+        1,
+        id="pushd-then-popd",
+    ),
+    pytest.param(
+        "Bash",
+        f"(cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md); cat docs/README.md",
+        None,
+        1,
+        id="a-move-in-a-subshell-ends-with-it",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat docs/README.md && cd {_KU_POSIX_ELSEWHERE}",
+        None,
+        1,
+        id="read-before-the-move",
+    ),
+    pytest.param(
+        "Bash",
+        f"echo 'cd {_KU_POSIX_ELSEWHERE}' && cat docs/README.md",
+        None,
+        1,
+        id="a-quoted-cd-is-no-move",
+    ),
+    pytest.param(
+        "Bash",
+        f"git -C {_KU_POSIX_ELSEWHERE} status && cat docs/README.md",
+        None,
+        1,
+        id="git-with-its-own-directory-moves-no-shell",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Set-Location {_KU_POSIX_ELSEWHERE}; Get-Content docs/README.md",
+        None,
+        0,
+        id="set-location",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Set-Location -Path {_KU_POSIX_ELSEWHERE}; Get-Content docs/README.md",
+        None,
+        0,
+        id="set-location-with-its-parameter-named",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Push-Location {_KU_POSIX_ELSEWHERE}; Get-Content docs/README.md; "
+        "Pop-Location; Get-Content docs/README.md",
+        None,
+        1,
+        id="push-location-then-pop-location",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"(Set-Location {_KU_POSIX_ELSEWHERE}); Get-Content docs/README.md",
+        None,
+        0,
+        id="powershell-parentheses-are-no-subshell",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"chdir {_KU_POSIX_ELSEWHERE}; type docs/README.md",
+        None,
+        0,
+        id="chdir",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "cwd", "readmes"), _KU_MOVE_CASES)
+def test_a_shell_read_after_a_move_is_placed_against_the_moves_target(
+    tool, command, cwd, readmes, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 A1, E1: a read after `cd`, `pushd`, `Set-Location` or
+    `Push-Location` in the same command names a file where the move leads: outside the root it is
+    no home read, a move into the root keeps it one, and after a target that is not plain text a
+    relative path is not placed and not counted."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command, cwd
+    )
+    assert seen == ({"shell readme": readmes} if readmes else {})
+
+
+def test_a_move_ends_with_its_command_and_the_next_call_starts_at_its_own_cwd(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 A1: a move is followed inside one command only. The next call
+    is placed by the cwd its own record carries, which is where the harness says the shell
+    stands."""
+    rows = [
+        _ku_shell("b1", f"cd {_KU_POSIX_ELSEWHERE}", _KU_POSIX_ROOT),
+        _ku_shell("b2", "cat docs/README.md", _KU_POSIX_ELSEWHERE),
+        _ku_shell("b3", f"cd {_KU_POSIX_ELSEWHERE}", _KU_POSIX_ROOT),
+        _ku_shell("b4", "cat docs/README.md", _KU_POSIX_ROOT),
+    ]
+    main = _ku_home_reads(tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, rows)[
+        "main"
+    ]
+    assert main["shellReads"] == {"readme": 1, "skill": 0, "rule": 0}
+
+
+# A read verb counts as the first word of a command, outside quotes. Each quoted text below holds
+# a separator and then a read of a README inside the root, which counts only where a shell would
+# run it.
+_KU_QUOTE_CASES = [
+    # (tool, command, shell reads of a README counted)
+    pytest.param(
+        "Bash",
+        'echo "next (cat docs/README.md)"',
+        0,
+        id="bash-parenthesis-in-double-quotes",
+    ),
+    pytest.param(
+        "Bash",
+        'grep -n -E "head|cat docs/README.md" notes.md',
+        0,
+        id="bash-alternation-in-double-quotes",
+    ),
+    pytest.param(
+        "Bash",
+        "grep -n 'x;cat docs/README.md' notes.md",
+        0,
+        id="bash-semicolon-in-single-quotes",
+    ),
+    pytest.param(
+        "Bash",
+        'echo "a \\"; cat docs/README.md"',
+        0,
+        id="bash-escaped-quote-in-double-quotes",
+    ),
+    pytest.param(
+        "Bash",
+        "echo it\\'s; cat docs/README.md",
+        1,
+        id="bash-escaped-quote-outside-quotes-opens-none",
+    ),
+    pytest.param(
+        "Bash",
+        "echo $'it\\'s; cat docs/README.md'",
+        0,
+        id="bash-escaped-quote-in-dollar-quotes",
+    ),
+    pytest.param("Bash", "echo ok # ; cat docs/README.md", 0, id="bash-comment"),
+    pytest.param(
+        "Bash",
+        "# don't skip the next line\ncat docs/README.md",
+        1,
+        id="bash-apostrophe-in-a-comment-opens-no-quote",
+    ),
+    pytest.param(
+        "Bash",
+        'echo "n=$(grep -c "a|cat docs/README.md" f)"',
+        0,
+        id="bash-quotes-inside-a-substitution-inside-quotes",
+    ),
+    pytest.param(
+        "Bash",
+        'echo "$(cat docs/README.md)"',
+        1,
+        id="bash-substitution-inside-double-quotes-is-run",
+    ),
+    pytest.param(
+        "Bash",
+        'echo "`cat docs/README.md`"',
+        1,
+        id="bash-backticks-inside-double-quotes-are-run",
+    ),
+    pytest.param("Bash", 'cat "docs/README.md"', 1, id="bash-quoted-path"),
+    pytest.param("Bash", "cat docs/'README'.md", 1, id="bash-quotes-inside-a-word"),
+    pytest.param(
+        "Bash",
+        "git log --format='%h|%s' | head -3; cat docs/README.md",
+        1,
+        id="bash-read-after-a-quoted-separator",
+    ),
+    pytest.param(
+        "Bash",
+        "cat docs/README.md \\\n  | head -5",
+        1,
+        id="bash-continued-line",
+    ),
+    pytest.param(
+        "PowerShell",
+        "Select-String -Pattern 'a|Get-Content docs/README.md' notes.md",
+        0,
+        id="powershell-alternation-in-single-quotes",
+    ),
+    pytest.param(
+        "PowerShell",
+        'Write-Output "say `"; Get-Content docs/README.md"',
+        0,
+        id="powershell-backtick-escaped-quote-in-double-quotes",
+    ),
+    pytest.param(
+        "PowerShell",
+        "Write-Output 'it''s; Get-Content docs/README.md'",
+        0,
+        id="powershell-doubled-quote-in-single-quotes",
+    ),
+    pytest.param(
+        "PowerShell",
+        'Write-Output "a ""b""; Get-Content docs/README.md"',
+        0,
+        id="powershell-doubled-quote-in-double-quotes",
+    ),
+    pytest.param(
+        "PowerShell",
+        "# don't skip the next line\nGet-Content docs/README.md",
+        1,
+        id="powershell-apostrophe-in-a-comment-opens-no-quote",
+    ),
+    pytest.param(
+        "PowerShell",
+        'Write-Output "$(Get-Content docs/README.md)"',
+        1,
+        id="powershell-subexpression-inside-double-quotes-is-run",
+    ),
+    pytest.param(
+        "PowerShell", "Get-Content 'docs/README.md'", 1, id="powershell-quoted-path"
+    ),
+    pytest.param(
+        "PowerShell",
+        "Get-Content docs/README.md `\n  | Select-Object -First 5",
+        1,
+        id="powershell-continued-line",
+    ),
+    pytest.param(
+        "Bash",
+        "if cat docs/README.md > /dev/null; then echo ok; fi",
+        1,
+        id="bash-a-read-after-if",
+    ),
+    pytest.param(
+        "Bash", "{ cat docs/README.md; }", 1, id="bash-a-read-in-a-brace-group"
+    ),
+    pytest.param(
+        "Bash",
+        "for f in a b; do cat docs/README.md; done",
+        1,
+        id="bash-a-read-after-do",
+    ),
+    pytest.param("Bash", "time cat docs/README.md", 1, id="bash-a-read-after-time"),
+    pytest.param("Bash", "! cat docs/README.md", 1, id="bash-a-read-after-a-bang"),
+    pytest.param(
+        "Bash",
+        "echo if cat docs/README.md",
+        0,
+        id="bash-a-lead-word-that-is-an-argument-starts-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        "echo ${x:-a;cat docs/README.md }",
+        0,
+        id="bash-a-separator-inside-a-parameter-expansion",
+    ),
+    pytest.param(
+        "PowerShell",
+        "1..2 | ForEach-Object { Get-Content docs/README.md }",
+        1,
+        id="powershell-a-read-in-a-script-block",
+    ),
+    pytest.param(
+        "PowerShell",
+        "if (Test-Path docs) { Get-Content docs/README.md }",
+        1,
+        id="powershell-a-read-after-if",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "readmes"), _KU_QUOTE_CASES)
+def test_a_read_verb_counts_only_at_a_command_position_outside_quotes(
+    tool, command, readmes, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 A1: a separator inside quoted text starts no command, in Bash
+    ('...', "..." with backslash escapes) and in PowerShell ('...', "..." with backtick escapes),
+    so a read verb that only a search pattern or a message mentions is no shell read; a command
+    substitution is run even inside double quotes, and a read in it counts."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command
+    )
+    assert seen == ({"shell readme": readmes} if readmes else {})
+
+
+# The body of a heredoc or of a PowerShell here-string is data: no read and no move is taken from
+# it, and it hides none of the commands around it.
+_KU_BODY_CASES = [
+    pytest.param(
+        "Bash",
+        "cat > notes.md <<'EOF'\ncat docs/README.md\nEOF",
+        0,
+        id="a-read-in-a-heredoc-body",
+    ),
+    pytest.param(
+        "Bash",
+        "cat > notes.md <<'EOF'\nnote\nEOF\ncat docs/README.md",
+        1,
+        id="a-read-after-a-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat > notes.md <<EOF\ncd {_KU_POSIX_ELSEWHERE}\nEOF\ncat docs/README.md",
+        1,
+        id="a-cd-in-a-heredoc-body-is-no-move",
+    ),
+    pytest.param(
+        "Bash",
+        'grep -n "<<EOF" build.sh\ncat docs/README.md',
+        1,
+        id="a-quoted-heredoc-mark-opens-no-body",
+    ),
+    pytest.param(
+        "Bash",
+        "echo $((1 << n))\ncat docs/README.md",
+        1,
+        id="an-arithmetic-shift-opens-no-body",
+    ),
+    pytest.param(
+        "Bash",
+        "cat > a.bat <<'EOF'\ncd ..\\\nEOF\ncat docs/README.md",
+        1,
+        id="a-body-line-that-ends-in-a-backslash",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<'A' > a.txt; cat <<'B' > b.txt\none\nA\ncat docs/README.md\nB\n"
+        "cat docs/README.md",
+        1,
+        id="two-heredocs-opened-on-one-line",
+    ),
+    pytest.param(
+        "Bash",
+        "git commit -m \"$(cat <<'EOF'\ncat docs/README.md\nEOF\n)\" -- a.py && "
+        "cat docs/README.md",
+        1,
+        id="a-heredoc-inside-a-quoted-substitution",
+    ),
+    pytest.param(
+        "PowerShell",
+        "$m = @'\nGet-Content docs/README.md\n'@",
+        0,
+        id="a-read-in-a-here-string-body",
+    ),
+    pytest.param(
+        "PowerShell",
+        "$m = @'\nnote\n'@; Get-Content docs/README.md",
+        1,
+        id="a-read-after-the-mark-that-closes-a-here-string",
+    ),
+    pytest.param(
+        "PowerShell",
+        "$m = @'\ndocs: rename `foo`\n'@\nGet-Content docs/README.md",
+        1,
+        id="a-here-string-body-line-that-ends-in-a-backtick",
+    ),
+    pytest.param(
+        "PowerShell",
+        '$m = @"\nit\'s a note\n"@\nGet-Content docs/README.md',
+        1,
+        id="an-apostrophe-in-a-here-string-body-opens-no-quote",
+    ),
+    pytest.param(
+        "PowerShell",
+        '$m = @"\n\'@ does not close it\n"@\nGet-Content docs/README.md',
+        1,
+        id="a-here-string-closes-only-on-its-own-mark",
+    ),
+    pytest.param(
+        "PowerShell",
+        "$m = @'\nit's done\n'@\nGet-Content docs/README.md",
+        1,
+        id="an-apostrophe-in-a-single-quoted-here-string-body-opens-no-quote",
+    ),
+    pytest.param(
+        "PowerShell",
+        "git commit -F - @'\nfix: don't; Get-Content docs/README.md\n'@",
+        0,
+        id="a-read-after-an-apostrophe-in-a-here-string-body-is-data",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "readmes"), _KU_BODY_CASES)
+def test_a_heredoc_or_here_string_body_is_data_and_hides_no_command_around_it(
+    tool, command, readmes, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 A1: the lines between `<<WORD` and WORD, or between `@'` and
+    `'@`, are left out; a `<<` in quoted text or in arithmetic opens no body, a body line that
+    ends in the shell's continuation mark does not swallow the closing line, and the command text
+    after a here-string's closing mark is read."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command
+    )
+    assert seen == ({"shell readme": readmes} if readmes else {})
+
+
+def test_a_command_that_cannot_be_paired_never_fails_the_run_or_hides_the_next_call(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#NFR-05: a command whose quote, substitution, heredoc or here-string
+    never closes, or that nests or moves thousands of times, changes no exit code: the run goes
+    on, nothing after the open mark is taken for a command, a place nested deeper than any real
+    folder is not placed, and the next call is counted. Each command starts with a read of a file
+    that is no home, because a command that names no read verb is not split at all."""
+    bash = [
+        'echo "never closed; cat docs/README.md',
+        "echo 'never closed; cat docs/README.md",
+        "echo $'never closed; cat docs/README.md",
+        "cat > notes.md <<EOF\nnever closed\ncat docs/README.md",
+        "x=$(echo ${y:-$((1 + (2",
+        "echo `date",
+        "echo ${never closed",
+        "$(" * 3000,
+        "(" * 3000,
+        ")" * 50 + "; fi; done; esac; }",
+        "cd x; " * 3000 + "cat docs/README.md",
+        "echo \\",
+    ]
+    powershell = [
+        'Write-Output "never closed; Get-Content docs/README.md',
+        "Write-Output 'never closed; Get-Content docs/README.md",
+        "$m = @'\nnever closed\nGet-Content docs/README.md",
+        "<# never closed; Get-Content docs/README.md",
+        "$(" * 3000,
+        "Set-Location x; " * 3000 + "Get-Content docs/README.md",
+        "Write-Output `",
+    ]
+    rows = [
+        _ku_shell(f"b{n}", f"cat notes.md; {text}", _KU_POSIX_ROOT)
+        for n, text in enumerate(bash)
+    ]
+    rows += [
+        _ku_shell(
+            f"p{n}", f"Get-Content notes.md; {text}", _KU_POSIX_ROOT, "PowerShell"
+        )
+        for n, text in enumerate(powershell)
+    ]
+    rows.append(_ku_shell("last", "cat docs/README.md", _KU_POSIX_ROOT))
+    main = _ku_home_reads(tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, rows)[
+        "main"
+    ]
+    assert main["status"] == "counted"
+    assert main["toolCalls"] == len(bash) + len(powershell) + 1
+    assert main["shellReads"] == {"readme": 1, "skill": 0, "rule": 0}
+
+
+def test_a_count_that_cannot_be_made_reads_not_counted_and_the_session_stays_measured(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#NFR-05: the counts are report-only, so an error inside them costs the
+    session nothing else: the run exits 0 and the session is in the aggregate, with its home reads
+    not counted and the error's name as the reason, in the aggregate and in the digest, where no
+    number stands beside it."""
+
+    def broken(tool, command):
+        raise RuntimeError("a planted failure")
+
+    # Replaced to prove that the guard bites: no command is known to make the scan raise.
+    monkeypatch.setattr(ex, "_shell_commands", broken)
+    project, cwd = _ku_project(tmp_path)
+    rows = [
+        _ku_read("r1", project / "docs" / "README.md", cwd),
+        _ku_shell("b1", "cat docs/README.md", cwd),
+    ]
+    helper = [_ku_read("h1", project / "docs" / "README.md", cwd)]
+    store = _ku_write(tmp_path, cwd, rows, {"a": helper})
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    for thread, calls in (("main", 2), ("subAgents", 1)):
+        reads = _ku(agg)["homeReads"][thread]
+        assert reads["status"] == "not-counted", reads
+        assert reads["reason"] == "could not be counted (RuntimeError)"
+        kinds = ("root", "readme", "skill", "rule", "outsideRoot", "shellReads")
+        assert [reads[k] for k in kinds] == [None] * len(kinds), reads
+        assert reads["toolCalls"] == calls
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    counts = [ln for ln in section.split("\n") if ln.startswith("- ")]
+    assert len(counts) == 2, section
+    for line in counts:
+        assert "not counted: could not be counted (RuntimeError)" in line, line
+        assert not re.search(r"\d", line), line
+
+
+# --- knowledge use: a root that holds a shell character ------------------------------------------
+# `$`, `%` and a backtick are legal in a folder name. A recorded root, a record's cwd, a Read's
+# file_path and the host's plugin cache are the harness's text, never the shell's, so each is placed
+# as written; only a word of a shell command that holds one is not placed, because the shell may
+# put something else in its place when it runs the command. The places are built from the made-up
+# homes above.
+_KU_DOLLAR_HOME = _KU_POSIX_HOME.replace("dev", "$dev")
+_KU_ODD_ROOT_CASES = [
+    # (the root, the home of the machine that runs the extractor, the separator the root uses)
+    pytest.param(
+        _KU_WIN_HOME + "\\100%\\Proj",
+        _KU_WIN_HOME,
+        "\\",
+        id="percent-in-a-windows-root",
+    ),
+    pytest.param(
+        _KU_POSIX_HOME + "/$work/proj", _KU_POSIX_HOME, "/", id="dollar-in-a-posix-root"
+    ),
+    pytest.param(
+        _KU_DOLLAR_HOME + "/proj",
+        _KU_DOLLAR_HOME,
+        "/",
+        id="dollar-in-the-home-and-the-root",
+    ),
+    pytest.param(
+        _KU_POSIX_HOME + "/a`b/proj", _KU_POSIX_HOME, "/", id="backtick-in-a-posix-root"
+    ),
+]
+
+
+@pytest.mark.parametrize(("root", "home", "sep"), _KU_ODD_ROOT_CASES)
+def test_a_root_or_home_that_holds_a_shell_character_is_placed_as_written(
+    root, home, sep, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 steps 1 to 3: a root, a cwd, a Read's file_path or a plugin
+    cache whose folder name holds `$`, `%` or a backtick is placed as written, so the root is
+    counted and never reads "no project root", and the home reads under it and in the cache count,
+    by Read and by shell. Shell text that holds a variable is still not placed: a variable in a
+    read path, and a move to a variable, after which a relative read is not counted."""
+    docs = root + sep + "docs"
+    rows = [
+        _ku_read("r1", docs + sep + "README.md", root),
+        _ku_read("r2", "README.md", docs),
+        _ku_read("r3", home + sep + _KU_CACHED_SKILL.replace("/", sep), root),
+        _ku_shell("b1", "cat README.md", docs),
+        _ku_shell("b2", f"cat ~/{_KU_CACHED_SKILL}", root),
+        _ku_shell("b3", 'cat "$R/docs/README.md"', root),
+        _ku_shell("b4", 'cd "$D" && cat README.md', docs),
+    ]
+    main = _ku_home_reads(tmp_path, monkeypatch, root, home, rows)["main"]
+    assert (main["status"], main["reason"], main["toolCalls"]) == ("counted", None, 7)
+    assert main["root"] == ex.redact(root)
+    expected = {"readme": 2, "skill": 1, "shell readme": 1, "shell skill": 1}
+    assert _ku_seen(main) == expected
+
+
+# --- knowledge use: each number of a digest line in its own place -------------------------------
+# Each kind is read a different number of times on each thread, no kind the same number of times
+# on both, and the two threads make a different number of tool calls, so a count printed in
+# another's place, or the other thread's, cannot match.
+_KU_EACH_KIND = {
+    "main": {
+        "readme": 1,
+        "skill": 2,
+        "rule": 3,
+        "outsideRoot": 4,
+        "shell readme": 5,
+        "shell skill": 6,
+        "shell rule": 7,
+    },
+    "subAgents": {
+        "readme": 2,
+        "skill": 3,
+        "rule": 4,
+        "outsideRoot": 5,
+        "shell readme": 6,
+        "shell skill": 7,
+        "shell rule": 8,
+    },
+}
+
+
+def _ku_rows_of_each_kind(project, elsewhere, cwd, times):
+    """Rows that make each count of one thread (_ku_seen's keys) `times[count]`: Read calls of a
+    module README, a skill file, a rule file and another repository's README, and `cat` of the
+    first three."""
+    reads = {
+        "readme": project / "docs" / "README.md",
+        "skill": project / "plugins" / "x" / "skills" / "y" / "SKILL.md",
+        "rule": project / ".claude" / "rules" / "area.md",
+        "outsideRoot": elsewhere / "repo" / "README.md",
+    }
+    shell = {
+        "shell readme": "docs/README.md",
+        "shell skill": "plugins/x/skills/y/SKILL.md",
+        "shell rule": ".claude/rules/area.md",
+    }
+    calls = [(_ku_read, p) for c, p in reads.items() for _ in range(times[c])]
+    calls += [
+        (_ku_shell, f"cat {p}") for c, p in shell.items() for _ in range(times[c])
+    ]
+    return [make(f"k{n}", text, cwd) for n, (make, text) in enumerate(calls)]
+
+
+def _ku_each_kind_digest(tmp_path, monkeypatch):
+    """homeReads of a session whose threads read each kind as _KU_EACH_KIND says, checked against
+    it, and the Home reads lines of its digest by the thread they name."""
+    project, cwd = _ku_project(tmp_path)
+    elsewhere = tmp_path / "other"
+    main = _ku_rows_of_each_kind(project, elsewhere, cwd, _KU_EACH_KIND["main"])
+    helper = _ku_rows_of_each_kind(project, elsewhere, cwd, _KU_EACH_KIND["subAgents"])
+    store = _ku_write(tmp_path, cwd, main, {"a": helper})
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    homes = _ku(agg)["homeReads"]
+    for thread, times in _KU_EACH_KIND.items():
+        assert _ku_seen(homes[thread]) == times, thread
+        assert homes[thread]["toolCalls"] == sum(times.values()), thread
+    assert homes["main"]["toolCalls"] != homes["subAgents"]["toolCalls"]
+    lines = {}
+    for line in _digest_section(_task_digest(out), "## Knowledge use").split("\n"):
+        head, found, _ = line.partition(":")
+        if found and head.startswith("- Home reads, "):
+            lines[head.removeprefix("- Home reads, ")] = line
+    return homes, lines
+
+
+def _ku_assert_printed(line, reads):
+    """One Home reads line of a digest prints the counts of `reads` (one thread of homeReads):
+    each Read count and each shell count after the name of its kind, on its own side of the words
+    `shell reads`, and no number that is not one of the thread's counts."""
+    before, found, after = line.partition("shell reads")
+    assert found, line
+    printed = {}
+    for prefix, text in (("", before), ("shell ", after)):
+        for kind, number in re.findall(r"\b(README|skill|rule) (\d+)", text):
+            printed[prefix + kind.casefold()] = int(number)
+    shell = reads["shellReads"]
+    expected = {kind: reads[kind] for kind in _KU_HOME_KINDS}
+    expected.update({f"shell {kind}": shell[kind] for kind in _KU_HOME_KINDS})
+    assert printed == expected, line
+    counts = [reads[key] for key in (*_KU_HOME_KINDS, "outsideRoot", "toolCalls")]
+    numbers = sorted(int(n) for n in re.findall(r"\d+", line))
+    assert numbers == sorted([*counts, *shell.values()]), line
+
+
+def test_the_digest_prints_a_read_count_and_a_shell_count_each_in_its_own_place(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-03 step 1: the main thread's line of the digest prints each count
+    of homeReads after the name of its kind, a Read count before the shell reads and a shell count
+    after them, so a Read count is never printed as the shell count of its kind, or the reverse."""
+    homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
+    _ku_assert_printed(lines["main thread"], homes["main"])
+
+
+def test_the_digest_prints_the_sub_agents_counts_on_their_line_and_not_the_main_threads(
+    tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-03 step 1: the sub-agents' line prints the sub-agents' counts,
+    which differ from the main thread's in every kind and in the tool calls, so the main thread's
+    never stand in for them."""
+    homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
+    _ku_assert_printed(lines["sub-agents"], homes["subAgents"])
+
+
+# --- knowledge use: the edges of each kind and each read verb ------------------------------------
+# The plugin cache is ~/.claude/plugins and not all of ~/.claude, so a skill under ~/.claude/skills
+# is outside the root and no home read; a rule file is a file under .claude/rules/ and not under
+# any rules/ folder; and each read verb reads in the shell that has it: Get-Content and its short
+# names `gc` and `type` are PowerShell's, and Bash's `type` says what a name is and reads no file.
+# Beside each edge stands the case on its other side.
+_KU_EDGE_CASES = [
+    # (tool, path or command, what it counts as)
+    pytest.param(
+        "Read",
+        f"{_KU_POSIX_HOME}/.claude/skills/y/SKILL.md",
+        {"outsideRoot": 1},
+        id="a-personal-skill-is-outside-the-plugin-cache",
+    ),
+    pytest.param(
+        "Bash",
+        "cat ~/.claude/skills/y/SKILL.md",
+        {},
+        id="a-shell-read-of-a-personal-skill-is-no-home-read",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat ~/{_KU_CACHED_SKILL}",
+        {"shell skill": 1},
+        id="a-shell-read-of-a-skill-in-the-plugin-cache-is-one",
+    ),
+    pytest.param(
+        "Read",
+        f"{_KU_POSIX_ROOT}/docs/rules/area.md",
+        {},
+        id="a-rules-folder-outside-dot-claude-holds-no-rule-file",
+    ),
+    pytest.param(
+        "Bash",
+        "cat docs/rules/area.md",
+        {},
+        id="a-shell-read-under-a-rules-folder-outside-dot-claude-is-none",
+    ),
+    pytest.param(
+        "Read",
+        f"{_KU_POSIX_ROOT}/.claude/rules/area.md",
+        {"rule": 1},
+        id="a-file-under-dot-claude-rules-is-a-rule-file",
+    ),
+    pytest.param("Bash", "cat docs/README.md", {"shell readme": 1}, id="bash-cat"),
+    pytest.param(
+        "Bash", "head -n 5 docs/README.md", {"shell readme": 1}, id="bash-head"
+    ),
+    pytest.param(
+        "Bash", "tail -n 5 docs/README.md", {"shell readme": 1}, id="bash-tail"
+    ),
+    pytest.param(
+        "Bash", "sed -n 1,5p docs/README.md", {"shell readme": 1}, id="bash-sed-n"
+    ),
+    pytest.param("Bash", "less docs/README.md", {"shell readme": 1}, id="bash-less"),
+    pytest.param("Bash", "more docs/README.md", {"shell readme": 1}, id="bash-more"),
+    pytest.param(
+        "Bash",
+        "type docs/README.md",
+        {},
+        id="bash-type-names-a-command-and-reads-nothing",
+    ),
+    pytest.param(
+        "Bash", "Get-Content docs/README.md", {}, id="bash-has-no-get-content"
+    ),
+    pytest.param("Bash", "gc docs/README.md", {}, id="bash-has-no-gc"),
+    pytest.param(
+        "PowerShell",
+        "Get-Content docs/README.md",
+        {"shell readme": 1},
+        id="powershell-get-content",
+    ),
+    pytest.param(
+        "PowerShell", "gc docs/README.md", {"shell readme": 1}, id="powershell-gc"
+    ),
+    pytest.param(
+        "PowerShell",
+        "GC docs/README.md",
+        {"shell readme": 1},
+        id="powershell-gc-in-capitals",
+    ),
+    pytest.param(
+        "PowerShell", "cat docs/README.md", {"shell readme": 1}, id="powershell-cat"
+    ),
+    pytest.param(
+        "PowerShell", "type docs/README.md", {"shell readme": 1}, id="powershell-type"
+    ),
+    pytest.param(
+        "PowerShell", "more docs/README.md", {"shell readme": 1}, id="powershell-more"
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "text", "counted"), _KU_EDGE_CASES)
+def test_the_edges_of_each_home_kind_and_each_read_verb(
+    tool, text, counted, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 step 3 and A1: what the plugin cache and a rule file take in,
+    and what they leave out, and a read through each read verb counts in the shell that has the
+    verb and in no other."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, text
+    )
+    assert seen == counted
+
+
+# --- knowledge use: shapes the real shells settle -------------------------------------------------
+# Each count below is what the real shell read when it ran the same shape over a real folder tree
+# (Git Bash 5.3 and Windows PowerShell 5.1, 2026-12-03). The cases are (tool, command, the record's
+# cwd or None for the root, shell reads of a README counted).
+#
+# A move that is not the first word: Bash's `builtin` and `command` run the move they name, and so
+# does an assignment before it; `command -v` only names it. `sl` and Set-Location are PowerShell's.
+_KU_WRAPPED_MOVE_CASES = [
+    pytest.param(
+        "Bash",
+        f"builtin cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="builtin-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"command cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="command-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"command -p cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="command-with-an-option-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"command -- cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="command-after-two-dashes-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"builtin command cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="builtin-then-command-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"command -v cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md",
+        None,
+        1,
+        id="command-v-only-names-the-move",
+    ),
+    pytest.param(
+        "Bash",
+        f"command -pv cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md",
+        None,
+        1,
+        id="command-v-among-its-options-only-names-the-move",
+    ),
+    pytest.param(
+        "Bash",
+        f"builtin pushd {_KU_POSIX_ELSEWHERE}; cat docs/README.md; builtin popd; "
+        "cat docs/README.md",
+        None,
+        1,
+        id="builtin-pushd-and-popd",
+    ),
+    pytest.param(
+        "Bash", "builtin cat docs/README.md", None, 0, id="builtin-runs-no-read-verb"
+    ),
+    pytest.param(
+        "Bash",
+        f"X=1 cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        0,
+        id="an-assignment-before-cd-moves",
+    ),
+    pytest.param(
+        "Bash",
+        f"sl {_KU_POSIX_ROOT}; cat docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        0,
+        id="bash-has-no-sl",
+    ),
+    pytest.param(
+        "Bash",
+        f"Set-Location {_KU_POSIX_ROOT}; cat docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        0,
+        id="bash-has-no-set-location",
+    ),
+]
+# Bash runs each command of a pipeline of two or more in a subshell, a compound command
+# (`{ ...; }`, `if`, a loop, `case`) included, and a list it sends to the background too, so a move
+# inside one ends with it. `||`, `>|` and the `|` between the patterns of a `case` are no pipe.
+_KU_PIPELINE_CASES = [
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} | cat docs/README.md",
+        None,
+        1,
+        id="cd-in-a-pipeline-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ROOT} | cat docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        0,
+        id="cd-into-the-root-in-a-pipeline-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"true | cd {_KU_POSIX_ELSEWHERE} | true; cat docs/README.md",
+        None,
+        1,
+        id="cd-in-the-middle-of-a-pipeline-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat notes.md | cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md",
+        None,
+        1,
+        id="cd-as-the-last-command-of-a-pipeline-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} |& cat docs/README.md",
+        None,
+        1,
+        id="a-pipe-that-carries-errors-too",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat notes.md |\ncd {_KU_POSIX_ELSEWHERE}\ncat docs/README.md",
+        None,
+        1,
+        id="a-pipeline-continued-on-the-next-line",
+    ),
+    pytest.param(
+        "Bash",
+        f"cat notes.md | # note\ncd {_KU_POSIX_ELSEWHERE}\ncat docs/README.md",
+        None,
+        1,
+        id="a-comment-after-the-pipe",
+    ),
+    pytest.param(
+        "Bash",
+        f"true | cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md",
+        None,
+        1,
+        id="a-pipeline-ends-at-and",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} && cat docs/README.md | cat notes.md",
+        None,
+        0,
+        id="a-move-before-the-pipeline-holds-in-it",
+    ),
+    pytest.param(
+        "Bash",
+        f"false || cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md",
+        None,
+        0,
+        id="or-is-no-pipe",
+    ),
+    pytest.param(
+        "Bash",
+        f"true &&\ncd {_KU_POSIX_ELSEWHERE}\ncat docs/README.md",
+        None,
+        0,
+        id="and-continued-on-the-next-line-is-no-pipe",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} >| /dev/null; cat docs/README.md",
+        None,
+        0,
+        id="a-redirect-that-overwrites-is-no-pipe",
+    ),
+    pytest.param(
+        "Bash",
+        f"time cd {_KU_POSIX_ELSEWHERE} | true; cat docs/README.md",
+        None,
+        1,
+        id="a-timed-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"! cd {_KU_POSIX_ELSEWHERE} | true; cat docs/README.md",
+        None,
+        1,
+        id="a-negated-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"{{ cd {_KU_POSIX_ELSEWHERE}; cat notes.md; }} | cat docs/README.md",
+        None,
+        1,
+        id="a-brace-group-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"{{ cd {_KU_POSIX_ELSEWHERE}; }}; cat docs/README.md",
+        None,
+        0,
+        id="a-brace-group-alone-runs-in-the-shell",
+    ),
+    pytest.param(
+        "Bash",
+        f"true | {{ cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md; }}; cat docs/README.md",
+        None,
+        1,
+        id="a-brace-group-last-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"if true; then cd {_KU_POSIX_ELSEWHERE}; fi | cat docs/README.md",
+        None,
+        1,
+        id="an-if-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"if true; then cd {_KU_POSIX_ELSEWHERE}; fi; cat docs/README.md",
+        None,
+        0,
+        id="an-if-alone-runs-in-the-shell",
+    ),
+    pytest.param(
+        "Bash",
+        f"while true; do cd {_KU_POSIX_ELSEWHERE}; break; done | cat docs/README.md",
+        None,
+        1,
+        id="a-while-loop-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"until false; do cd {_KU_POSIX_ELSEWHERE}; break; done | cat docs/README.md",
+        None,
+        1,
+        id="an-until-loop-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"for f in a; do cd {_KU_POSIX_ELSEWHERE}; done | cat docs/README.md",
+        None,
+        1,
+        id="a-for-loop-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"for f in a; do cd {_KU_POSIX_ELSEWHERE}; done; cat docs/README.md",
+        None,
+        0,
+        id="a-for-loop-alone-runs-in-the-shell",
+    ),
+    pytest.param(
+        "Bash",
+        f"case x in x) cd {_KU_POSIX_ELSEWHERE};; esac | cat docs/README.md",
+        None,
+        1,
+        id="a-case-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f"case x in a|x) cd {_KU_POSIX_ELSEWHERE};; esac; cat docs/README.md",
+        None,
+        0,
+        id="a-bar-between-the-patterns-of-a-case-is-no-pipe",
+    ),
+    pytest.param(
+        "Bash",
+        f"case x in a|x) cd {_KU_POSIX_ELSEWHERE} | true; cat docs/README.md;; esac",
+        None,
+        1,
+        id="a-pipeline-after-the-patterns-of-a-case",
+    ),
+    pytest.param(
+        "Bash",
+        f"{{ if true; then cd {_KU_POSIX_ELSEWHERE}; fi; }} | cat docs/README.md",
+        None,
+        1,
+        id="an-if-in-a-brace-group-in-a-pipeline",
+    ),
+    pytest.param(
+        "Bash",
+        f'echo "$(cd {_KU_POSIX_ELSEWHERE} | cat docs/README.md)"',
+        None,
+        1,
+        id="a-pipeline-in-a-substitution",
+    ),
+    pytest.param(
+        "Bash",
+        f"{{ cat notes.md | cd {_KU_POSIX_ELSEWHERE}; cat docs/README.md; }}",
+        None,
+        1,
+        id="a-pipeline-in-a-brace-group",
+    ),
+    pytest.param(
+        "Bash",
+        f"if true; then cd {_KU_POSIX_ELSEWHERE} | true; cat docs/README.md; fi",
+        None,
+        1,
+        id="a-pipeline-in-an-if",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} & wait; cat docs/README.md",
+        None,
+        1,
+        id="a-move-sent-to-the-background-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ROOT} & wait; cat docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        0,
+        id="a-move-into-the-root-sent-to-the-background-moves-nothing",
+    ),
+    pytest.param(
+        "Bash",
+        f"true && cd {_KU_POSIX_ELSEWHERE} & wait; cat docs/README.md",
+        None,
+        1,
+        id="a-list-sent-to-the-background",
+    ),
+    pytest.param(
+        "Bash",
+        "cd docs; cd .. & wait; cat README.md",
+        None,
+        1,
+        id="the-background-takes-only-its-own-list",
+    ),
+    pytest.param(
+        "Bash",
+        f"{{ cd {_KU_POSIX_ELSEWHERE}; }} & wait; cat docs/README.md",
+        None,
+        1,
+        id="a-brace-group-sent-to-the-background",
+    ),
+    pytest.param(
+        "Bash",
+        f"cd {_KU_POSIX_ELSEWHERE} &\nwait\ncat docs/README.md",
+        None,
+        1,
+        id="a-move-sent-to-the-background-at-the-end-of-a-line",
+    ),
+]
+# A heredoc ends only at a line that is its mark exactly, after `<<-` strips the line's leading
+# tabs: a mark that is indented, or that a blank follows, is one more line of the body.
+_KU_HEREDOC_MARK_CASES = [
+    pytest.param(
+        "Bash",
+        "cat <<EOF > out.txt\n  EOF\ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="an-indented-mark-ends-no-plain-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<EOF > out.txt\n\tEOF\ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-tab-indented-mark-ends-no-plain-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<EOF > out.txt\nEOF \ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-mark-with-a-trailing-blank-ends-no-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<'EOF' > out.txt\n  EOF\ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="an-indented-mark-ends-no-quoted-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<-EOF > out.txt\n\tEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-tab-indented-mark-ends-a-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<-'EOF' > out.txt\n\t\tEOF\ncat docs/README.md",
+        None,
+        1,
+        id="two-tabs-before-the-mark-end-a-quoted-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<- EOF > out.txt\n\tEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-blank-before-the-mark-word-of-a-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<-EOF > out.txt\n  EOF\ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-space-indented-mark-ends-no-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<-EOF > out.txt\n\t EOF\ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-tab-then-a-space-end-no-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<-EOF > out.txt\n\tEOF \ncat docs/README.md\nEOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-trailing-blank-ends-no-dash-heredoc",
+    ),
+    pytest.param(
+        "Bash",
+        "cat << -EOF > out.txt\n\t-EOF\ncat docs/README.md\n-EOF\ncat docs/README.md",
+        None,
+        1,
+        id="a-dash-after-a-blank-is-part-of-the-mark",
+    ),
+    pytest.param(
+        "Bash",
+        'x="$(cat <<EOF\n  EOF\ncat docs/README.md\nEOF\n)"; cat docs/README.md',
+        None,
+        1,
+        id="an-indented-mark-in-a-substitution",
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<EOF > out.txt\r\ncat docs/README.md\r\nEOF\r\ncat docs/README.md",
+        None,
+        1,
+        id="lines-that-end-in-a-carriage-return",
+    ),
+]
+# PowerShell's `sl` is Set-Location. Its pipeline is no subshell, so a move in one holds; and a
+# Get-Content that a pipe feeds, under any of its names, reads none of the paths it names, while
+# `more`, a function there, still reads them.
+_KU_POWERSHELL_SHAPE_CASES = [
+    pytest.param(
+        "PowerShell",
+        f"sl {_KU_POSIX_ELSEWHERE}; Get-Content docs/README.md",
+        None,
+        0,
+        id="powershell-sl-moves",
+    ),
+    pytest.param(
+        "PowerShell",
+        "SL ../other; Get-Content docs/README.md",
+        None,
+        0,
+        id="powershell-sl-in-capitals-to-a-relative-target",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"sl -Path {_KU_POSIX_ELSEWHERE}; Get-Content docs/README.md",
+        None,
+        0,
+        id="powershell-sl-with-its-parameter-named",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"cd {_KU_POSIX_ELSEWHERE} | Out-Null; Get-Content docs/README.md",
+        None,
+        0,
+        id="a-powershell-pipeline-is-no-subshell",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Write-Output 1 | ForEach-Object {{ cd {_KU_POSIX_ELSEWHERE} }}; "
+        "Get-Content docs/README.md",
+        None,
+        0,
+        id="a-move-in-a-block-a-powershell-pipe-feeds-holds",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | Get-Content docs/README.md",
+        None,
+        0,
+        id="a-get-content-a-pipe-feeds-reads-no-path-it-names",
+    ),
+    pytest.param(
+        "PowerShell",
+        f"Set-Location {_KU_POSIX_ROOT} | Get-Content docs/README.md",
+        _KU_POSIX_ELSEWHERE,
+        0,
+        id="a-get-content-a-move-is-piped-into-reads-nothing",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' |\nGet-Content docs/README.md",
+        None,
+        0,
+        id="a-get-content-a-pipe-feeds-from-the-line-above",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | gc docs/README.md",
+        None,
+        0,
+        id="a-gc-a-pipe-feeds",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | cat docs/README.md",
+        None,
+        0,
+        id="a-powershell-cat-a-pipe-feeds",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | type docs/README.md",
+        None,
+        0,
+        id="a-powershell-type-a-pipe-feeds",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | more docs/README.md",
+        None,
+        1,
+        id="a-powershell-more-a-pipe-feeds-still-reads",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | ForEach-Object { Get-Content docs/README.md }",
+        None,
+        1,
+        id="a-get-content-in-a-block-a-pipe-feeds-reads",
+    ),
+    pytest.param(
+        "PowerShell",
+        "'a' | Out-Null; Get-Content docs/README.md",
+        None,
+        1,
+        id="a-get-content-after-a-powershell-pipeline-reads",
+    ),
+]
+_KU_SHAPE_CASES = [
+    *_KU_WRAPPED_MOVE_CASES,
+    *_KU_PIPELINE_CASES,
+    *_KU_HEREDOC_MARK_CASES,
+    *_KU_POWERSHELL_SHAPE_CASES,
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "cwd", "readmes"), _KU_SHAPE_CASES)
+def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
+    tool, command, cwd, readmes, tmp_path, monkeypatch
+):
+    """knowledge-use-counts#UC-01 A1: a shell read is counted where the real shell reads it, in
+    the rare shapes that would otherwise count a read the shell never made inside the root: a
+    move through `builtin`, `command`, an assignment or PowerShell's `sl` moves, a move in a Bash
+    pipeline or in a list sent to the background moves nothing past it, a heredoc's body runs on
+    past a line that only looks like its mark, and a PowerShell Get-Content that a pipe feeds
+    reads nothing it names."""
+    seen = _ku_one_call(
+        tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command, cwd
+    )
+    assert seen == ({"shell readme": readmes} if readmes else {})

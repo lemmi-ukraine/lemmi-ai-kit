@@ -17,6 +17,14 @@
 
 ## 2026-12-03
 
+### [SKILL-MODIFIED] The home-read counts decide the README reminder without a hand-written script
+- **Category:** Observability
+- **Hypothesis:** By counting home reads per session in the extractor (`knowledgeUse.homeReads`, schema version 7), we expect the keep-or-drop decision on `learnings-storage-and-sharing#T15`, the README reminder, to be made from the extractor's output alone, because every session that records a working directory now carries the counts.
+- **Signal:** When T15 lands, or by 2027-02-28, whichever comes first, run the task digest over the sessions of the four weeks before it and the four weeks after. Confirm if every session with a recorded `cwd` reads `counted` and the before-and-after comparison needs no scratch script; refute if any such session reads `not counted`, or a scratch script is needed. Baseline (knowledge-use-counts#TC-13, 2026-12-03, the two sessions of `learnings-storage-and-sharing`, 951 main and 1,854 sub-agent tool calls): main threads README 0, skill 24, rule 0, outside the project 3, shell reads of skill files 5; sub-agents README 0, skill 11, rule 0, outside 44, shell reads of skill files 2. An independent probe agrees on every count. The task digest's run time against its run time before the change was 0.96 times in knowledge-use-counts#TC-13's three interleaved runs and 1.08 to 1.14 times in a second measure on a loaded machine, both inside the 1.2 times that knowledge-use-counts#NFR-02 allows.
+- **Risk:** T15 may not land in the window. Each count is a floor: a read through another verb or a script is not seen.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — The session extractor counts reads of the kit's knowledge files
+
 ### [INFRA-MODIFIED] Sessions under a workspace still read the team map before they classify a cross-service task, once it leaves AGENTS.md
 - **Category:** Quality
 - **Hypothesis:** By keeping the `## Team map` heading in the pointer and telling a session to print the whole table before it classifies, we expect a Claude Code session started under a workspace to run the `team-map` lookup, or read `.ai/team-map.md`, before it classifies a task whose files lie in two or more repositories, in at least 4 of the first 5 such tasks observed, or of those seen in 8 weeks, whichever comes first, because the kept heading still turns on spec-driven-dev's multi-service reference, whose first step is that lookup.
