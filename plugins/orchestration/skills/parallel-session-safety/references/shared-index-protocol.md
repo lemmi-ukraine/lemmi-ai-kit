@@ -60,7 +60,7 @@ for Windows' default), `git add --chmod=+x` sets `100755` in the index, but a pa
 stores a new file staged that way as `100644` and drops a bit set on a tracked file (with nothing
 else changed it commits nothing), while a content change to a file HEAD already holds as `100755`
 keeps that mode (measured in a scratch repository). Linux then skips a hook that is not executable,
-with only a hint that is easy to miss (`advice.ignoredHook`). When a commit from such a checkout adds
+printing only an `advice.ignoredHook` hint. When a commit from such a checkout adds
 an executable file or sets the executable bit on a tracked one, do not use the pathspec commit:
 stage it with `--chmod=+x` and commit through a temporary index (`.ai/git-stacked-pr-workflow.md` §
 *Building a stack by plumbing*; where an older copy lacks that section, read Core's packaged copy,

@@ -50,7 +50,7 @@ LOCK FREE 15:31 session-b: nothing is being landed; real HEAD <new id>, status =
   noticed late: nothing in it marked the change except its modified time, and the build had run on
   the old base (observed once: one gate run repeated on the new base, two deviations recorded
   late). A session that amends another session's hand-off puts a dated line directly under its
-  title, leaving line 1's contract label in place, where a resuming reader looks first.
+  title, where a resuming reader looks first, and leaves line 1's contract label in place.
 - **Read the status before every write, not only at the start.** A session found the checkout's
   status unchanged by a second writer only because it read the status before every write
   (observed, 2026-11-04).

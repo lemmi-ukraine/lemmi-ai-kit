@@ -77,9 +77,9 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 
    > **If you are a SUB-AGENT, native (Agent tool) or started by the Workflow tool, Step 0 does not
    > apply to you — skip it and say so.** Your transcript sits under the parent's session, whose own
-   > Step 0 measures it. A native sub-agent shares the parent's project directory and
-   > scratchpad, so neither gives it an id of its own: an id read there names the **parent's**
-   > session, or none at all. So the extractor resolves, runs,
+   > Step 0 measures it. A native sub-agent shares the parent's project directory and runs under
+   > the parent's session, so an id it resolves for itself from a shared path can name the
+   > **parent's** session. So the extractor resolves, runs,
    > **exits 0**, and writes a well-formed digest of the *orchestrator's* transcript: measured,
    > `first user message` came back as the orchestrator's takeover brief and the counts (10
    > user-channel records, 1 error class, 3 sub-agents) all described the parent. Nothing fails —
