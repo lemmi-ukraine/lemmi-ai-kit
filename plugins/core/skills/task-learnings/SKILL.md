@@ -167,6 +167,7 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
      refusals by shape (the harness or a hook refused or stopped a call: a rule to give a home,
      not agent quality).
      It is the source of your sub-agents' lessons, which you write, attributed;
+   - *Knowledge use* — home reads by kind (README, skill, rule) beside the tool calls, main thread and sub-agents apart;
    - *the user-message sequence* — read it for **re-asks**: the same request restated because the
      first attempt did not land. Paraphrase counts. There is deliberately no detector here, so
      this is a read, not a lookup.

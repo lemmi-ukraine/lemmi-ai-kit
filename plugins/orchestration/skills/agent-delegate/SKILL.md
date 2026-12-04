@@ -103,8 +103,9 @@ The Process above changes in three places:
 3. **Verify → run the hand-off's own commands.** When the hand-off appears, execute its
    `## Verification` block and check that `## Durable anchors` resolve in git. The support CLI
    does that for the one hand-off you were handed, and only `--resolve-anchors` makes it look at
-   the anchors; a dead one prints as a note line, not an error, and the exit code stays 0, so read
-   the output (set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says):
+   the anchors; a dead one, or one held only by a backup ref or by no ref, prints as a note line,
+   not an error, and the exit code stays 0, so read the output. If git cannot answer, the run says
+   NOT CHECKED and exits 2 (set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says):
    `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <file> --resolve-anchors --project "${KIT_PROJECT_ROOT}"`
    A delegate session is a model; delegated completion claims have been fabricated before. Never
    merge on a claim.

@@ -53,7 +53,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -67,9 +67,13 @@ SCHEMA_VERSION = 7
 # `environment` (cd-denial), no longer `runtime-exit`. It also adds the Skill tool's loads inside
 # sub-agent transcripts (sessions[].subAgents.skillInvocations, stats.subAgentSkillInvocations);
 # skillsUsed, skillInvocationModes and skillsBlocked stay main-thread.
-# v7 renames and removes no key. It adds sessions[].transcriptOmittedBytes, the bytes of transcript
-# lines the 120 KB cap left out of the session digest (0 under the cap), and the cut's marker says
-# how many lines and KB it left out: a deep-dive must know it read part of a session.
+# v7 renames and removes no key and moves no count. It adds sessions[].knowledgeUse: the reads of
+# the kit's homes, main thread and sub-agents apart, counted beside the classes (see the
+# knowledge-use comment below walk_subagents).
+# v8 renames and removes no key and moves no count. It adds sessions[].transcriptOmittedBytes, the
+# bytes of transcript lines the 120 KB cap left out of the session digest (0 under the cap), and
+# the cut's marker says how many lines and KB it left out: a deep-dive must know it read part of a
+# session.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -103,7 +107,8 @@ SCHEMA_KEYS = {
         "userRejected",  # v4 (additive): TRUE count of user-rejected results (samples are capped)
         "hookDenials",  # v4 (additive): TRUE count of results a PreToolUse hook blocked, main thread
         "environmentShapes",  # v5: environment shape -> count, main thread
-        "transcriptOmittedBytes",  # v7: bytes the 120 KB cap left out of the digest
+        "knowledgeUse",  # v7: home reads, main thread and sub-agents apart
+        "transcriptOmittedBytes",  # v8: bytes the 120 KB cap left out of the digest
     ],
 }
 
@@ -944,6 +949,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     marker_at = []  # where the cut's marker sits, rewritten with the counts once they are known
     operator_tail = []  # operator turns the byte cap cut off: kept outside it, in a section
     left_out = []  # uuids of the repeated events iter_jsonl dropped, here and in the helpers
+    uses, sub_uses = new_use_tally(), new_use_tally()  # v7: knowledgeUse tallies
 
     def emit(line, operator=False):
         """Add a line to the capped transcript; False when the cap kept it out. An operator turn
@@ -972,6 +978,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
             operator_tail.append(_lf(line))
 
     for obj in iter_jsonl(jsonl_path, left_out):
+        note_cwd(uses, obj)
         otype = obj.get("type")
         ts = obj.get("timestamp")
         if ts:
@@ -1034,6 +1041,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
                     if tid and name:
                         id_to_tool[tid] = name
                     inp = b.get("input") or {}
+                    tally_tool_use(uses, name, inp, obj)
                     if name == "Read" and inp.get("file_path"):
                         reads[inp["file_path"]] += 1
                     elif name in SHELL_TOOLS and inp.get("command"):
@@ -1157,7 +1165,8 @@ def process_session(jsonl_path, sessions_dir, replays=None):
 
     # sub-agents (nested per parent session): aggregate metrics + an error taxonomy, and emit
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
-    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out)
+    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
+    sess["knowledgeUse"] = knowledge_use(uses, sub_uses)
     if replays is not None and left_out:
         replays[sid] = len(left_out)
 
@@ -1197,7 +1206,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     return sess, local_errors, user_rejected, hook_denials
 
 
-def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None):
+def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
     Mirrors process_session's message walk but lighter: no behavior metrics, just the readable
@@ -1210,6 +1219,8 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None):
     session's (is_hook_denial), beside the categories: a denial keeps its category in `errs`.
     `skills`, when given, is a list that receives one {"skill", "blocked"} per Skill-tool load,
     as the main walk fills the session's skillInvocations.
+    `uses`, when given, is a tally (new_use_tally) that receives every tool call, as the main
+    walk fills its own.
     """
     id_to_tool = {}
     skill_ids = {}  # tool_use_id -> skill name
@@ -1268,6 +1279,8 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None):
                     if tid and name:
                         id_to_tool[tid] = name
                     inp = b.get("input") or {}
+                    if uses is not None:
+                        tally_tool_use(uses, name, inp, obj)
                     if name == "Skill" and tid and isinstance(inp, dict):
                         skill_ids[tid] = inp.get("skill", "?")
                     emit(f"  [{name}] {tool_input_summary(name, inp)}")
@@ -1311,7 +1324,7 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None):
     return "\n".join(lines), msgs, dict(errs), samples
 
 
-def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
+def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
     """Aggregate nested sub-agent transcripts (<id>/subagents/agent-*.jsonl and
     .../workflows/wf_*/agent-*.jsonl: see SUBAGENT_GLOB), build a per-session sub-agent error
     taxonomy, and emit redacted transcripts for the HIGH-SIGNAL ones (any error, or the largest
@@ -1319,6 +1332,8 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
     is an event log, not a transcript, and is not counted. Uses agent-*.meta.json sidecars for
     type/goal (an agent without one is typed "?"). Mutates `sess`. `left_out` collects the repeated
     events the transcripts held (see iter_jsonl)."""
+    # `uses`, when given, is the tally every helper's tool calls go to, summed per session (see
+    # render_subagent): sessions[].knowledgeUse is counted from it.
     sub_root = session_dir / "subagents"
     if not sub_root.is_dir():
         return
@@ -1343,7 +1358,9 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
                 m = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
                 atype = m.get("agentType")
                 goal = m.get("description")
-        text, msgs, errs, samples = render_subagent(jf, left_out, shapes, hooks, skills)
+        text, msgs, errs, samples = render_subagent(
+            jf, left_out, shapes, hooks, skills, uses
+        )
         sess["subAgents"]["msgs"] += msgs
         if len(sess["subAgents"]["agents"]) < 30:
             sess["subAgents"]["agents"].append(
@@ -1442,6 +1459,867 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None):
                 }
             )
     sess["subAgents"]["transcriptsEmitted"] = len(sess["subAgents"]["highSignal"])
+
+
+# --- knowledge use (v7): reads of the kit's homes ---------------------------------------------
+# A lesson promoted to a module README, a skill or a rule file is used only when a session reads
+# it. sessions[].knowledgeUse.homeReads counts those reads per session, on the main thread and in
+# the sub-agents apart, beside the tool calls they were counted over. It is report-only: the
+# counts sit beside the classes, as the comment above ERROR_CATEGORIES asks of a new measure, so
+# no class, exit code or digest gate moves. Every count is a floor, and extractor-output-schema.md
+# says where each one stops.
+#   * The project root is the first `cwd` the main transcript records. A Read is a home read when
+#     it names a README.md inside the root (not the root's own), a SKILL.md or a file under a
+#     skill's references/ inside the root or under the plugin cache (~/.claude/plugins), or a file
+#     under .claude/rules/ inside the root. A file of those shapes anywhere else counts apart, as
+#     outsideRoot.
+#   * A shell read verb (SHELL_READ_VERBS, by shell in _SHELL_VERBS) that names a home counts
+#     apart again, in shellReads. The verb counts only as the first word of a simple command,
+#     which quoted text never is (_shell_commands), and a relative path is placed where the
+#     command stands when the read runs: the record's cwd, then each move before it in the same
+#     command (SHELL_MOVE_VERBS) that still holds there, because a move in a Bash subshell, in a
+#     command of a pipeline or in a list sent to the background ends with it (_shell_read_paths).
+#     After a move whose target is not plain text the place is not known, and a relative path
+#     read from there is not counted.
+#   * Every path is placed from its own text (_path_key): the root, a record's cwd, a path read
+#     and a move's target alike. `$`, `%` and a backtick are legal in a folder's name, so text a
+#     transcript records is placed as written; a word of a shell command that holds one is not
+#     placed (_SHELL_UNKNOWN_RE), because the shell may put something else in its place. The one
+#     thing asked of the machine that runs the extractor is its home directory (_host_home),
+#     which `~` and the plugin cache are read from, so the same transcript counts the same on
+#     Linux, macOS and Windows under the same home.
+KNOWLEDGE_COUNTED = "counted"
+KNOWLEDGE_NOT_COUNTED = "not-counted"
+HOME_KINDS = ("readme", "skill", "rule")
+NO_PROJECT_ROOT = "no project root"
+NOT_COUNTABLE = "could not be counted"
+# A placed path holds at most this many parts: no folder a session works in nests that deep, and
+# the bound keeps a command that moves thousands of times from growing its place without end.
+PATH_PARTS_CAP = 128
+# The read verbs of a shell read. `sed` reads only with -n (SED_QUIET_RE); the others read what
+# they name.
+SHELL_READ_VERBS = frozenset(
+    ("cat", "head", "tail", "sed", "less", "more", "get-content", "type")
+)
+SED_QUIET_RE = re.compile(r"-[A-Za-z]*n[A-Za-z]*|--quiet|--silent")
+# The verbs that move a shell's working directory, the two of them that remember where they
+# started, and the two that go back there.
+SHELL_MOVE_VERBS = frozenset(("cd", "chdir", "pushd", "set-location", "push-location"))
+SHELL_PUSH_VERBS = frozenset(("pushd", "push-location"))
+SHELL_RETURN_VERBS = frozenset(("popd", "pop-location"))
+# What each shell runs of them, as (read verbs, move verbs, return verbs). The cmdlets are
+# PowerShell's alone, with their short names `gc` (Get-Content) and `sl` (Set-Location), and so
+# is `type` as a read: in Bash `type` says what a name is and reads no file.
+POWERSHELL_ONLY_VERBS = frozenset(
+    ("get-content", "type", "set-location", "push-location", "pop-location")
+)
+_SHELL_VERBS = {
+    "Bash": (
+        SHELL_READ_VERBS - POWERSHELL_ONLY_VERBS,
+        SHELL_MOVE_VERBS - POWERSHELL_ONLY_VERBS,
+        SHELL_RETURN_VERBS - POWERSHELL_ONLY_VERBS,
+    ),
+    "PowerShell": (
+        SHELL_READ_VERBS | {"gc"},
+        SHELL_MOVE_VERBS | {"sl"},
+        SHELL_RETURN_VERBS,
+    ),
+}
+# Get-Content under each of its names in PowerShell. One that a pipe feeds reads none of the paths
+# it names: with nothing piped in it never runs, and what is piped in (text, a number, a file or
+# folder, a location) fails to bind. The lines of another Get-Content carry properties that do
+# bind, so a read after one is missed: a floor.
+POWERSHELL_GET_CONTENT = frozenset(("get-content", "gc", "cat", "type"))
+# Bash's reserved words that stand before a command: the word after one is that command's verb.
+SHELL_LEAD_WORDS = frozenset(
+    ("if", "then", "else", "elif", "while", "until", "do", "{", "!", "time")
+)
+# Bash's reserved words that open a compound command, each with the word that closes it, and the
+# ones inside it after which a new list of commands starts. A compound command is one command of
+# a pipeline, so the walk has to know it from its first word to its last.
+SHELL_COMPOUND_WORDS = {
+    "if": "fi",
+    "while": "done",
+    "until": "done",
+    "for": "done",
+    "select": "done",
+    "case": "esac",
+    "{": "}",
+}
+SHELL_BRANCH_WORDS = frozenset(("then", "else", "elif", "do"))
+# Bash's two words that run the command named after them, a move included (`command -v` and
+# `command -V` only say what the name is), and an assignment, which Bash steps over the same way.
+SHELL_RUN_WORDS = frozenset(("builtin", "command"))
+_SHELL_ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
+# A command that holds no read verb of its shell as a word holds no shell read, and is not split
+# at all.
+_SHELL_READ_HINT_RE = {
+    shell: re.compile(
+        r"(?i)\b(?:" + "|".join(sorted(re.escape(verb) for verb in verbs[0])) + r")\b"
+    )
+    for shell, verbs in _SHELL_VERBS.items()
+}
+# What _shell_commands reads of each shell. A run of plain text ends at white space, a quote, the
+# shell's escape character (a backslash in Bash, a backtick in PowerShell), `$`, a separator, a
+# redirect or `#`; in Bash also at a backtick (a command substitution), in PowerShell also at `@`
+# (a here-string) and at a brace (a script block). Inside double quotes it ends at the closing
+# quote, the escape character and `$`, and in Bash at a backtick.
+_SHELL_PLAIN_RE = {
+    "Bash": re.compile(r"""[^\s'"\\$`;&|()<>#]+"""),
+    "PowerShell": re.compile(r"""[^\s'"`$;&|(){}<>#@]+"""),
+}
+_SHELL_QUOTED_RE = {
+    "Bash": re.compile(r"""[^"\\$`]+"""),
+    "PowerShell": re.compile(r"""[^"`$]+"""),
+}
+_SHELL_PAREN_RE = re.compile(r"[()]")
+# Inside ${...}: a quoted string or an escaped character is skipped, a brace is counted.
+_SHELL_BRACE_RE = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[{}]""", re.S)
+# $'...': a backslash escapes the next character, a quote included.
+_ANSI_QUOTED_RE = re.compile(r"(?:[^'\\]|\\.)*", re.S)
+# After `<<`: the `-` of `<<-`, which strips the leading tabs of each line of the body, and the
+# word that names where the body ends, quoted or not.
+_HEREDOC_MARK_RE = re.compile(
+    r"""(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s'"\\;&|()<>])+)"""
+)
+_HEREDOC_QUOTING_RE = re.compile(r"""['"\\]""")
+# A PowerShell here-string opens with @' or @" at the end of a line and closes with the same
+# quote and @ at the start of a later one.
+_HERE_STRING_OPEN_RE = re.compile(r"""@(['"])[ \t]*\r?\n""")
+_HERE_STRING_CLOSE_RE = {
+    "'": re.compile(r"^[ \t]*'@", re.M),
+    '"': re.compile(r'^[ \t]*"@', re.M),
+}
+# In a word: text that cannot be known from the command (a substitution, a group, a here-string).
+# No word that holds it is placed (_SHELL_UNKNOWN_RE).
+_SHELL_OPAQUE = "$"
+# A word of a shell command that holds one of these is not placed: each stands for a variable or
+# a substitution in one shell or another, so the shell may put something else in its place when
+# it runs the command. Text a transcript records (a root, a cwd, a Read's path) is never tested.
+_SHELL_UNKNOWN_RE = re.compile(r"[$%`]")
+# In the list _shell_commands returns, between the simple commands: the start and the end of a
+# Bash subshell or substitution; a pipe (`|`, and Bash's `|&`); the end of a pipeline that its
+# list goes on after (`&&`, `||`); the end of a list (`;`, the end of a line, and PowerShell's
+# `&`); the end of a list that Bash sends to the background (`&`); and a `)` that closes nothing,
+# which in Bash ends the patterns of a `case` branch.
+_SCOPE_IN, _SCOPE_OUT = "(", ")"
+_PIPE, _AND_OR, _LIST_END, _BACKGROUND, _PATTERN_END = "|", "&&", ";", "&", "in)"
+# On the scan's stack: a double-quoted string, above the list of commands that owns its word.
+_SHELL_QUOTED = "quoted"
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:(?=/|$)")
+_MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])(?=/|$)")
+
+
+def _host_home():
+    """The home directory of the machine that runs the extractor, as text with `/` between its
+    parts and none at its end, or None when it cannot be told. It is the one thing the
+    knowledge-use counts ask of that machine: `~` and the plugin cache are read from it, and
+    every other path is placed from its own text."""
+    try:
+        home = str(Path.home())
+    except (RuntimeError, KeyError):
+        return None
+    return home.replace("\\", "/").rstrip("/")
+
+
+def _path_key(text, base=None, home=None):
+    """A path placed for comparison, as (windows, parts), or None when it cannot be placed as
+    text: not a string, empty, `~` with no `home`, relative with no `base`, or deeper than
+    PATH_PARTS_CAP. One rule places the root, a record's cwd, a path read and a move's target,
+    and it keeps every character of a name: `$`, `%` and a backtick are legal in a folder's name,
+    and only the shell scan knows a word that may stand for something else (_shell_word_key).
+    Separators are normalised, `~` is `home` (_host_home), and `.` and `..` are resolved; `base`,
+    a placed path, resolves a relative path. A path with a drive is a Windows path and compares
+    without case: a drive-letter path (C:\\… or c:/…), the form Git Bash writes (/c/…, one
+    letter as the first folder) or a UNC share (\\\\server\\share\\…). Any other path compares
+    with case. Nothing here asks the machine that runs the extractor."""
+    if not isinstance(text, str):
+        return None
+    path = text.strip().replace("\\", "/")
+    if not path:
+        return None
+    if path == "~" or path.startswith("~/"):
+        if home is None:
+            return None
+        path = (home + path[1:]) or "/"
+    if path.startswith("//"):
+        windows, parts, rest = True, ["//"], path
+    else:
+        path = _MSYS_DRIVE_RE.sub(r"\1:", path, count=1)
+        drive = _WINDOWS_DRIVE_RE.match(path)
+        if drive:
+            windows, parts, rest = True, [drive.group(0)], path[drive.end() :]
+        elif path.startswith("/"):
+            windows, parts, rest = False, ["/"], path
+        elif base is not None:
+            windows, parts, rest = base[0], list(base[1]), path
+        else:
+            return None
+    for part in rest.split("/"):
+        if part == "..":
+            if len(parts) > 1:
+                parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    if len(parts) > PATH_PARTS_CAP:
+        return None
+    if windows:
+        parts = [part.casefold() for part in parts]
+    return windows, tuple(parts)
+
+
+def _is_inside(path, root):
+    """True when the placed `path` is the placed `root` or below it."""
+    return (
+        path is not None
+        and root is not None
+        and path[0] == root[0]
+        and path[1][: len(root[1])] == root[1]
+    )
+
+
+def _home_shape(parts):
+    """What the parts of a path say it is: 'rule' (a file under .claude/rules/), 'skill' (a
+    SKILL.md, or a file under skills/<name>/references/), 'readme' (a README.md), or None. Names
+    compare without case."""
+    folded = [part.casefold() for part in parts]
+    if not folded:
+        return None
+    if any(folded[i : i + 2] == [".claude", "rules"] for i in range(len(folded) - 2)):
+        return "rule"
+    if folded[-1] == "skill.md" or any(
+        folded[i] == "skills" and folded[i + 2] == "references"
+        for i in range(len(folded) - 3)
+    ):
+        return "skill"
+    return "readme" if folded[-1] == "readme.md" else None
+
+
+def _classify_home(path, root, cache, base, home):
+    """What one read names: a home kind ('readme', 'skill', 'rule'); 'outside', a file of a home's
+    shape outside the project root (a skill file in the plugin cache is a home all the same); or
+    None, no home or a path that cannot be placed. Inside the root, or the cache, the shape is
+    read from the part below it, so the folders above the root never make a home. `root` and
+    `cache` are placed paths, `base` (placed, or None) resolves a relative path, and `home` is
+    what `~` stands for."""
+    key = _path_key(path, base, home)
+    if key is None:
+        return None
+    if _is_inside(key, root):
+        below = key[1][len(root[1]) :]
+        shape = _home_shape(below)
+        return None if shape == "readme" and len(below) == 1 else shape
+    if _is_inside(key, cache) and _home_shape(key[1][len(cache[1]) :]) == "skill":
+        return "skill"
+    return None if _home_shape(key[1]) is None else "outside"
+
+
+def _record_cwd(obj):
+    """The working directory a transcript record carries, or None."""
+    cwd = obj.get("cwd")
+    return cwd if isinstance(cwd, str) and cwd.strip() else None
+
+
+def new_use_tally():
+    """An empty tally of one thread's tool calls (the main thread, or the sub-agents of a session
+    together): note_cwd and tally_tool_use fill it while a walk goes, and knowledge_use reads it
+    once the walk ends, when the project root is known."""
+    return {"root": None, "toolCalls": 0, "reads": [], "commands": []}
+
+
+def note_cwd(tally, obj):
+    """Keep the first working directory a transcript records: the main thread's is the root."""
+    if tally["root"] is None:
+        tally["root"] = _record_cwd(obj)
+
+
+def tally_tool_use(tally, name, inp, obj):
+    """Count one tool call, and keep a Read's path or a shell command with its record's cwd."""
+    tally["toolCalls"] += 1
+    if not isinstance(inp, dict):
+        return
+    if name == "Read" and isinstance(inp.get("file_path"), str):
+        tally["reads"].append((inp["file_path"], _record_cwd(obj)))
+    elif name in SHELL_TOOLS and isinstance(inp.get("command"), str):
+        tally["commands"].append((name, inp["command"], _record_cwd(obj)))
+
+
+def _past_braces(text, start):
+    """The index after the `}` that closes a `${` whose text starts at `start`, or the end of
+    `text` when it never closes."""
+    depth = 1
+    for mark in _SHELL_BRACE_RE.finditer(text, start):
+        if mark.group() == "{":
+            depth += 1
+        elif mark.group() == "}":
+            depth -= 1
+            if depth == 0:
+                return mark.end()
+    return len(text)
+
+
+def _paren_pairs(text):
+    """{the index of a `(`: the index of the `)` that closes it}, by nesting alone."""
+    pairs, opened = {}, []
+    for mark in _SHELL_PAREN_RE.finditer(text):
+        if mark.group() == "(":
+            opened.append(mark.start())
+        elif opened:
+            pairs[opened.pop()] = mark.start()
+    return pairs
+
+
+def _single_quoted(text, start, doubled):
+    """(the text inside, the index after the closing quote) of a single-quoted string whose text
+    starts at `start`. With `doubled` (PowerShell) two quotes inside stand for one. A string that
+    never closes takes the rest of `text`."""
+    parts = []
+    while True:
+        end = text.find("'", start)
+        if end < 0:
+            parts.append(text[start:])
+            return "".join(parts), len(text)
+        parts.append(text[start:end])
+        if not (doubled and text.startswith("''", end)):
+            return "".join(parts), end + 1
+        parts.append("'")
+        start = end + 2
+
+
+def _ansi_quoted(text, start):
+    """(the text inside, the index after the closing quote) of a Bash $'...' string whose text
+    starts at `start`; one that never closes takes the rest of `text`."""
+    inside = _ANSI_QUOTED_RE.match(text, start)
+    end = inside.end()
+    if text.startswith("'", end):
+        return inside.group(), end + 1
+    return text[start:], len(text)
+
+
+def _past_heredoc_bodies(text, start, marks):
+    """The index after the bodies of the heredocs that `marks` name, in the order opened, each
+    as (the mark, whether `<<-` opened it). The first body starts with the line at `start`, and
+    each ends with the line that is its mark exactly, after `<<-` strips the line's leading tabs,
+    or with `text`: a mark that is indented any other way, or that a blank follows, is one more
+    line of the body. A carriage return at a line's end is part of the line's end."""
+    size = len(text)
+    for mark, dashed in marks:
+        while start < size:
+            end = text.find("\n", start)
+            end = size if end < 0 else end
+            line = text[start:end].removesuffix("\r")
+            start = min(end + 1, size)
+            if (line.lstrip("\t") if dashed else line) == mark:
+                break
+    return start
+
+
+def _past_here_string(text, start):
+    """The index after the mark that closes the PowerShell here-string opened at `start`, the end
+    of `text` when none closes it, or None when no here-string opens there."""
+    opened = _HERE_STRING_OPEN_RE.match(text, start)
+    if opened is None:
+        return None
+    closed = _HERE_STRING_CLOSE_RE[opened.group(1)].search(text, opened.end())
+    return len(text) if closed is None else closed.end()
+
+
+def _shell_list(closer=None):
+    """An open list of commands in a scan: what closes it (None: the end of the command), the
+    words of its current simple command, the parts of the word being read (None between words),
+    and whether a redirect cut that command's words off."""
+    return {"closer": closer, "words": [], "word": None, "cut": False}
+
+
+def _shell_commands(tool, command):
+    """The simple commands of one shell command, in the order written: a list whose items are the
+    words of a simple command (strings, quotes removed, the verb first) and, for Bash, _SCOPE_IN
+    and _SCOPE_OUT around the commands of a subshell or a substitution, whose moves end with it
+    (PowerShell runs a group in the session it is written in). Between the commands stands the
+    mark of what parts them: _PIPE, _AND_OR, _LIST_END, _BACKGROUND or _PATTERN_END.
+
+    A simple command starts at the start of a line, after `;`, `&`, `|` and `(`, after one of
+    Bash's SHELL_LEAD_WORDS (which is listed as a command of its own) and at a brace of a
+    PowerShell script block, always outside quoted text, as a shell reads it: '...' and "..."
+    with the shell's escape character (a backslash in Bash, a backtick in PowerShell, and a
+    doubled quote there), Bash's $'...', a `#` comment, and the body of a heredoc or of a
+    PowerShell here-string, which is data and left out. `$(...)` and Bash backticks are run even
+    inside double quotes, so their commands are listed, before the command they are written in;
+    that command's word holds _SHELL_OPAQUE in their place, as it does for `${...}`, arithmetic
+    and a here-string. The words after a redirect are not arguments and are left out. The scan is
+    one pass that never fails: a quote, a group or a body that never closes takes the rest of the
+    text."""
+    powershell = tool == "PowerShell"
+    leads = () if powershell else SHELL_LEAD_WORDS
+    escape = "`" if powershell else "\\"
+    plain = _SHELL_PLAIN_RE["PowerShell" if powershell else "Bash"]
+    quoted = _SHELL_QUOTED_RE["PowerShell" if powershell else "Bash"]
+    size = len(command)
+    out, stack, heredocs = [], [_shell_list()], []
+    pairs = None  # _paren_pairs(command), built on first need
+
+    def arithmetic_end(inner):
+        """`((` whose second parenthesis is at `inner`: the index after its `))` when the two
+        closing marks stand together, which is what makes it arithmetic for Bash; the end of the
+        text when the inner one never closes; None when they stand apart, which makes it a group
+        inside a group or a substitution."""
+        nonlocal pairs
+        if pairs is None:
+            pairs = _paren_pairs(command)
+        close = pairs.get(inner)
+        if close is None:
+            return size
+        return close + 2 if command.startswith(")", close + 1) else None
+
+    def add(owner, part):
+        if owner["word"] is None:
+            owner["word"] = [part]
+        else:
+            owner["word"].append(part)
+
+    def end_word(owner):
+        if owner["word"] is not None:
+            word = "".join(owner["word"])
+            owner["word"] = None
+            if owner["cut"]:
+                return
+            if word in leads and not owner["words"]:
+                out.append([word])
+            else:
+                owner["words"].append(word)
+
+    def end_command(owner):
+        end_word(owner)
+        if owner["words"]:
+            out.append(owner["words"])
+            owner["words"] = []
+        owner["cut"] = False
+
+    def open_list(owner, closer):
+        add(owner, _SHELL_OPAQUE)
+        stack.append(_shell_list(closer))
+        if not powershell:
+            out.append(_SCOPE_IN)
+
+    def close_list():
+        end_command(stack.pop())
+        if not powershell:
+            out.append(_SCOPE_OUT)
+
+    def cut_words(owner):
+        """A redirect: the word it follows is kept, unless it is the file descriptor's number."""
+        if owner["word"] is not None and "".join(owner["word"]).isdigit():
+            owner["word"] = None
+        end_word(owner)
+        owner["cut"] = True
+
+    def escaped(owner, at, in_quotes):
+        """The escape character at `at`: the index after what it escapes."""
+        after = command[at + 1 : at + 2]
+        if after == "\r" and command[at + 2 : at + 3] == "\n":
+            return at + 3
+        if after in ("\n", "\r"):
+            return at + 2
+        if in_quotes and not powershell and after not in ('"', "\\", "$", "`"):
+            add(owner, escape + after)
+        else:
+            add(owner, after)
+        return at + 2
+
+    def dollar(owner, at, in_quotes):
+        """The `$` at `at`: the index after a substitution's opening, an expansion or the `$`."""
+        if command.startswith("((", at + 1) and not powershell:
+            after = arithmetic_end(at + 2)
+            if after is not None:
+                add(owner, _SHELL_OPAQUE)
+                return after
+        if command.startswith("(", at + 1):
+            open_list(owner, ")")
+            return at + 2
+        if command.startswith("{", at + 1):
+            add(owner, _SHELL_OPAQUE)
+            return _past_braces(command, at + 2)
+        if not (powershell or in_quotes):
+            if command.startswith("'", at + 1):
+                inside, after = _ansi_quoted(command, at + 2)
+                add(owner, inside)
+                return after
+            if command.startswith('"', at + 1):
+                return at + 1
+        add(owner, "$")
+        return at + 1
+
+    def in_quotes_step(owner, at):
+        """One step inside double quotes: the index after it."""
+        run = quoted.match(command, at)
+        if run:
+            add(owner, run.group())
+            return run.end()
+        c = command[at]
+        if c == '"':
+            if powershell and command.startswith('""', at):
+                add(owner, '"')
+                return at + 2
+            stack.pop()
+            return at + 1
+        if c == "$":
+            return dollar(owner, at, True)
+        if c == escape:
+            return escaped(owner, at, True)
+        open_list(owner, "`")
+        return at + 1
+
+    def code_step(owner, at):
+        """One step outside quotes: the index after it."""
+        run = plain.match(command, at)
+        if run:
+            add(owner, run.group())
+            return run.end()
+        c = command[at]
+        if c in "\r\n":
+            end_command(owner)
+            out.append(_LIST_END)
+            if not heredocs:
+                return at + 1
+            after = _past_heredoc_bodies(command, at + 1, heredocs)
+            heredocs.clear()
+            return after
+        if c.isspace():
+            end_word(owner)
+            return at + 1
+        if c == escape:
+            return escaped(owner, at, False)
+        if c == "'":
+            inside, after = _single_quoted(command, at + 1, powershell)
+            add(owner, inside)
+            return after
+        if c == '"':
+            add(owner, "")
+            stack.append(_SHELL_QUOTED)
+            return at + 1
+        if c == "$":
+            return dollar(owner, at, False)
+        if c == "`":
+            if owner["closer"] == "`":
+                close_list()
+            else:
+                open_list(owner, "`")
+            return at + 1
+        if c == "(":
+            starts = owner["word"] is None and not owner["words"]
+            if starts and not powershell and command.startswith("((", at):
+                after = arithmetic_end(at + 1)
+                if after is not None:
+                    add(owner, _SHELL_OPAQUE)
+                    return after
+            open_list(owner, ")")
+            return at + 1
+        if c == ")":
+            if owner["closer"] == ")":
+                close_list()
+            else:
+                end_command(owner)
+                out.append(_PATTERN_END)
+            return at + 1
+        if c in ";|{}" or (c == "&" and not command.startswith("&>", at)):
+            end_command(owner)
+            return separator(at)
+        if c in "<>&":
+            return redirect(owner, at)
+        if c == "#" and owner["word"] is None:
+            end = command.find("\n", at)
+            return size if end < 0 else end
+        if c == "@":
+            after = _past_here_string(command, at)
+            if after is not None:
+                add(owner, _SHELL_OPAQUE)
+                return after
+        add(owner, c)
+        return at + 1
+
+    def separator(at):
+        """The separator at `at`, whose command has ended: its mark is listed, and the answer
+        is the index after it. A brace of a PowerShell script block parts two commands and
+        leaves no mark."""
+        two = command[at : at + 2]
+        if two in ("&&", "||"):
+            out.append(_AND_OR)
+            return at + 2
+        c = command[at]
+        if c == "|":
+            out.append(_PIPE)
+            return at + 2 if two == "|&" and not powershell else at + 1
+        if c == ";":
+            out.append(_LIST_END)
+        elif c == "&":
+            out.append(_LIST_END if powershell else _BACKGROUND)
+        return at + 1
+
+    def redirect(owner, at):
+        """A redirect at `at` (`<`, `>`, `>>`, `>&`, `&>`, a heredoc's `<<WORD`, a PowerShell
+        `<#` comment): the index after it."""
+        if powershell and command.startswith("<#", at):
+            end = command.find("#>", at + 2)
+            return size if end < 0 else end + 2
+        cut_words(owner)
+        if command.startswith("<<", at) and not (
+            powershell or command.startswith("<<<", at)
+        ):
+            mark = _HEREDOC_MARK_RE.match(command, at + 2)
+            if mark:
+                word = _HEREDOC_QUOTING_RE.sub("", mark.group(2))
+                heredocs.append((word, bool(mark.group(1))))
+                return mark.end()
+        after = at + 1
+        while command[after : after + 1] in ("<", ">"):
+            after += 1
+        return after + 1 if command[after : after + 1] in ("&", "|") else after
+
+    i = 0
+    while i < size:
+        top = stack[-1]
+        if top is _SHELL_QUOTED:
+            after = in_quotes_step(stack[-2], i)
+        else:
+            after = code_step(top, i)
+        i = after if after > i else i + 1
+    while stack:
+        top = stack.pop()
+        if top is not _SHELL_QUOTED:
+            end_command(top)
+            if stack and not powershell:
+                out.append(_SCOPE_OUT)
+    return out
+
+
+def _shell_word_key(word, place, home):
+    """A word of a shell command placed as a path (_path_key), or None when it holds text the
+    shell may replace when it runs the command (_SHELL_UNKNOWN_RE)."""
+    return None if _SHELL_UNKNOWN_RE.search(word) else _path_key(word, place, home)
+
+
+def _bash_runs(words):
+    """The words of a Bash simple command from the verb it runs on: after the assignments
+    before it, and after `builtin` and `command` (SHELL_RUN_WORDS) with their options, which
+    run the command they name. Empty when nothing is run: `command -v` and `command -V` only say
+    what a name is."""
+    at, size = 0, len(words)
+    while at < size and _SHELL_ASSIGNMENT_RE.match(words[at]):
+        at += 1
+    while at < size and words[at] in SHELL_RUN_WORDS:
+        names_only = words[at] == "command"
+        at += 1
+        while at < size and words[at].startswith("-"):
+            if names_only and words[at] != "--" and "v" in words[at].casefold():
+                return []
+            at += 1
+    return words[at:]
+
+
+def _shell_frame(state):
+    """Where the walk of one list of commands is (_shell_read_paths), each state being (the
+    place, the chain of places to go back to). `scope` is the state the list started with,
+    which a Bash subshell or substitution leaves with. `start` is the state its pipeline
+    started with: once a pipe shows the pipeline has two commands, each of them starts there
+    and the shell is back there after the last. `listed` is the state its list started with,
+    which the shell is back in when Bash sends the list to the background. `piped` says the
+    pipeline has a pipe, and `opened` holds the compound commands open in the list, each as the
+    word that closes it and the `start`, `listed` and `piped` to take up again."""
+    return {
+        "scope": state,
+        "start": state,
+        "listed": state,
+        "piped": False,
+        "opened": [],
+    }
+
+
+def _shell_read_paths(tool, command, place, home):
+    """(path, place) for each path the read verbs of one shell command name: every word after a
+    verb of the command's shell (_SHELL_VERBS) that is the first word of a simple command and is
+    no option (`sed` names them only with -n), left out when it holds text the shell may replace
+    (_SHELL_UNKNOWN_RE), with the placed directory the command stands in when the read runs, or
+    None when that is not known. It starts at `place` (the record's cwd, placed) and follows each
+    move before the read that still holds there: a target is resolved as text against the place
+    it is reached from, a target that cannot be placed (or none) leaves the place unknown, and
+    `popd` and `Pop-Location` go back to where the last `pushd` or `Push-Location` started. A
+    move counts behind an assignment and behind Bash's `builtin` and `command` (_bash_runs).
+    Bash runs a subshell, a substitution, each command of a pipeline of two or more (a compound
+    command is one command) and a list it sends to the background apart from the shell that
+    reads the command, so a move inside one ends with it. PowerShell runs them all where they are
+    written, and there a Get-Content that a pipe feeds reads none of the paths it names."""
+    shell = "PowerShell" if tool == "PowerShell" else "Bash"
+    if not _SHELL_READ_HINT_RE[shell].search(command):
+        return []
+    bash = shell == "Bash"
+    reads, moves, goes_back = _SHELL_VERBS[shell]
+    # `state` is (the place, the chain of places to go back to, newest first: (place, the chain
+    # before it), or None). A frame keeps states as they were, so going back to one copies
+    # nothing. `waiting` says a pipe, `&&` or `||` has no command after it yet, so the end of a
+    # line does not end its pipeline; `fed` says a PowerShell pipe feeds the next command.
+    found, state = [], (place, None)
+    frames = [_shell_frame(state)]
+    waiting = fed = False
+
+    def mark(item):
+        """What parts two commands. After a pipe each command of a Bash pipeline starts where
+        the pipeline started, and the shell is back there when the pipeline ends; it is back
+        where the list started when the list goes to the background. The `|` before a
+        _PATTERN_END stood between the patterns of a `case` and piped nothing, so nothing goes
+        back there."""
+        nonlocal state, waiting, fed
+        frame = frames[-1]
+        if item == _SCOPE_IN:
+            frames.append(_shell_frame(state))
+            waiting = False
+        elif item == _SCOPE_OUT:
+            if len(frames) > 1:
+                state = frames.pop()["scope"]
+        elif item == _PIPE:
+            fed = not bash
+            if bash:
+                state, frame["piped"], waiting = frame["start"], True, True
+        elif not (waiting and item == _LIST_END):
+            if item == _BACKGROUND:
+                state = frame["listed"]
+            elif frame["piped"] and item != _PATTERN_END:
+                state = frame["start"]
+            frame["start"], frame["piped"], waiting = state, False, item == _AND_OR
+            if not waiting:
+                frame["listed"] = state
+
+    def reserved(lead):
+        """True when `lead` is a reserved word of Bash that opens a compound command, starts a
+        list inside one or closes it. The word that closes it takes up the pipeline the
+        compound command is a command of, so a pipe after it sends the shell back to where
+        that pipeline started, before the compound command."""
+        nonlocal state
+        frame = frames[-1]
+        closes = frame["opened"] and lead == frame["opened"][-1][0]
+        if lead in SHELL_COMPOUND_WORDS:
+            marks = (frame["start"], frame["listed"], frame["piped"])
+            frame["opened"].append((SHELL_COMPOUND_WORDS[lead], *marks))
+            frame["start"], frame["listed"], frame["piped"] = state, state, False
+        elif closes or lead in SHELL_BRANCH_WORDS:
+            if frame["piped"]:
+                state = frame["start"]
+            marks = frame["opened"].pop()[1:] if closes else (state, state, False)
+            frame["start"], frame["listed"], frame["piped"] = marks
+        else:
+            return False
+        return True
+
+    def run(item):
+        """One simple command: a move, a return, or a read of each path it names."""
+        nonlocal state
+        runs = _bash_runs(item) if bash else item
+        verb = runs[0].casefold() if runs else ""
+        first = item[0].casefold()
+        if verb in moves:
+            here, back = state
+            named = [word for word in runs[1:] if word and not word.startswith("-")]
+            if verb in SHELL_PUSH_VERBS:
+                back = (here, back)
+            state = (_shell_word_key(named[0], here, home) if named else None, back)
+        elif verb in goes_back:
+            state = state[1] or (None, None)
+        elif first in reads and not (fed and first in POWERSHELL_GET_CONTENT):
+            quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
+            if first != "sed" or quiet:
+                found.extend(
+                    (word, state[0])
+                    for word in item[1:]
+                    if word
+                    and not word.startswith("-")
+                    and not _SHELL_UNKNOWN_RE.search(word)
+                )
+
+    for item in _shell_commands(tool, command):
+        if isinstance(item, str):
+            mark(item)
+            continue
+        if not (bash and reserved(item[0])):
+            run(item)
+        waiting = fed = False
+    return found
+
+
+def _home_reads_not_counted(tool_calls, reason):
+    """One thread's homeReads when they are not counted: the reason, the root and every count
+    null, never 0, and the tool calls still a number, because counting them needs no root."""
+    out = {
+        "status": KNOWLEDGE_NOT_COUNTED,
+        "reason": reason,
+        "root": None,
+        "toolCalls": tool_calls,
+    }
+    return {**out, **dict.fromkeys((*HOME_KINDS, "outsideRoot", "shellReads"))}
+
+
+def _home_reads(thread, root_text, root, cache, home):
+    """One thread's homeReads (`thread` from _prepared): its Read calls by home kind and outside
+    the root, and its shell reads by kind, beside its tool calls; with no root, not counted."""
+    if root is None:
+        return _home_reads_not_counted(thread["toolCalls"], NO_PROJECT_ROOT)
+    out = {
+        "status": KNOWLEDGE_COUNTED,
+        "reason": None,
+        "root": redact(root_text),
+        "toolCalls": thread["toolCalls"],
+    }
+    reads = dict.fromkeys((*HOME_KINDS, "outside"), 0)
+    for path, place in thread["reads"]:
+        kind = _classify_home(path, root, cache, place or root, home)
+        if kind is not None:
+            reads[kind] += 1
+    shell = dict.fromkeys(HOME_KINDS, 0)
+    for tool, command, place in thread["commands"]:
+        for path, stands in _shell_read_paths(tool, command, place, home):
+            kind = _classify_home(path, root, cache, stands, home)
+            if kind in shell:
+                shell[kind] += 1
+    homes = {kind: reads[kind] for kind in HOME_KINDS}
+    return {**out, **homes, "outsideRoot": reads["outside"], "shellReads": shell}
+
+
+def _prepared(uses, home):
+    """A thread's tally made ready to count: each working directory placed once (_path_key)."""
+    cwds = {cwd for _, cwd in uses["reads"]} | {cwd for _, _, cwd in uses["commands"]}
+    places = {cwd: _path_key(cwd, home=home) for cwd in cwds}
+    return {
+        "toolCalls": uses["toolCalls"],
+        "reads": [(path, places[cwd]) for path, cwd in uses["reads"]],
+        "commands": [
+            (tool, command, places[cwd]) for tool, command, cwd in uses["commands"]
+        ],
+    }
+
+
+def _counted_home_reads(main, sub):
+    """homeReads of both threads, each measured against the main thread's root."""
+    home = _host_home()
+    root = _path_key(main["root"], home=home)
+    cache = None if home is None else _path_key(home + "/.claude/plugins")
+    threads = {"main": _prepared(main, home), "subAgents": _prepared(sub, home)}
+    return {
+        name: _home_reads(thread, main["root"], root, cache, home)
+        for name, thread in threads.items()
+    }
+
+
+def knowledge_use(main, sub):
+    """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally).
+    It is report-only, so a count that cannot be made never costs the session its place in the
+    run: both threads then read not counted, with the error's name as the reason."""
+    try:
+        reads = _counted_home_reads(main, sub)
+    except Exception as exc:  # report-only: the session is measured without this count
+        reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
+        reads = {
+            name: _home_reads_not_counted(tally["toolCalls"], reason)
+            for name, tally in (("main", main), ("subAgents", sub))
+        }
+    return {"homeReads": reads}
 
 
 # --- session-dir derivation -------------------------------------------------------------------
@@ -2011,6 +2889,44 @@ def _qualifying(counts, shapes, minimum=DIGEST_MIN_OCCURRENCES):
     return classes
 
 
+def _home_read_line(label, reads):
+    """One thread's home reads by kind, beside the tool calls they were counted over, or the
+    reason they were not counted."""
+    if reads.get("status") != KNOWLEDGE_COUNTED:
+        return f"- Home reads, {label}: not counted: {reads.get('reason')}"
+    shell = reads.get("shellReads") or {}
+    return (
+        f"- Home reads, {label}: README {reads['readme']}, skill {reads['skill']}, "
+        f"rule {reads['rule']}, over {reads['toolCalls']} tool calls; outside the project "
+        f"root {reads['outsideRoot']}; shell reads: README {shell.get('readme')}, "
+        f"skill {shell.get('skill')}, rule {shell.get('rule')}"
+    )
+
+
+def _knowledge_use_lines(heading, use):
+    """The Knowledge use block of one session (sessions[].knowledgeUse): its home reads by kind,
+    on the main thread and in the sub-agents. A status other than counted prints its reason and
+    never a number."""
+    use = use or {}
+    homes = use.get("homeReads") or {}
+    L = [heading, ""]
+    root = (homes.get("main") or {}).get("root")
+    if root:
+        L.append(f"- Project root: `{root}` (the first working directory recorded)")
+    L.append(_home_read_line("main thread", homes.get("main") or {}))
+    L.append(_home_read_line("sub-agents", homes.get("subAgents") or {}))
+    L.append("")
+    L.append(
+        "> Report-only, beside the error classes and never in them. A home read is a Read of a "
+        "README inside the project (not the root's own), a skill file, or a file under "
+        "`.claude/rules/`; such files read elsewhere are counted apart, and a shell read verb "
+        "is counted apart again. Each count is a floor: see `knowledgeUse` in "
+        "extractor-output-schema.md."
+    )
+    L.append("")
+    return L
+
+
 def write_interaction_digest(output_dir, sess, jsonl_path, rereads_min):
     """Write the per-task interaction digest that `task-learnings` Step 0 reads.
 
@@ -2054,6 +2970,7 @@ def write_interaction_digest(output_dir, sess, jsonl_path, rereads_min):
         )
     )
     L.extend(_subagent_lines("## Sub-agents (>=2 in this session)", sub, sub_errors))
+    L.extend(_knowledge_use_lines("## Knowledge use", sess.get("knowledgeUse")))
     L.extend(
         _operator_turn_lines(
             f"## User-message sequence ({len(msgs)} total, first {DIGEST_USER_MSG_CAP} shown)",
@@ -2407,6 +3324,7 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
                 },
             )
         )
+        L.extend(_knowledge_use_lines("### Knowledge use", s.get("knowledgeUse")))
         L.extend(
             _operator_turn_lines(
                 f"### User-message sequence ({len(msgs)} total, first {DIGEST_USER_MSG_CAP} shown)",

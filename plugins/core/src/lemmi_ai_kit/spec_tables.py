@@ -59,7 +59,7 @@ class CouldNotMeasure(Exception):
     `path` and `line` locate it; `line` is None when no single line is at fault, as for an
     absent file or a missing section. `what` says what is missing or broken, and quotes no
     file content beyond ids, names and paths. `paths` names every file involved,
-    `path` first, for one error about several (two team maps, every `AGENTS.md` searched).
+    `path` first, for one error about several (two team maps, every file searched for one).
     """
 
     path: Path
@@ -1313,6 +1313,7 @@ def _merge_step(cells: _Cells) -> MergeStep:
 SERVICE_FIELDS = (
     "Repository",
     "Team-map row",
+    "Team-map lookup",
     "Rules file",
     "Contracts",
     "Contract tests",

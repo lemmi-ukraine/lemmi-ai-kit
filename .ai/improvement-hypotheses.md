@@ -53,6 +53,22 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-03 — Grow a wave as agents return when no usage reading exists, schedule resumes from the printed reset, and trigger five skills at the agent's own moment
 
+### [SKILL-MODIFIED] The home-read counts decide the README reminder without a hand-written script
+- **Category:** Observability
+- **Hypothesis:** By counting home reads per session in the extractor (`knowledgeUse.homeReads`, schema version 7), we expect the keep-or-drop decision on `learnings-storage-and-sharing#T15`, the README reminder, to be made from the extractor's output alone, because every session that records a working directory now carries the counts.
+- **Signal:** When T15 lands, or by 2027-02-28, whichever comes first, run the task digest over the sessions of the four weeks before it and the four weeks after. Confirm if every session with a recorded `cwd` reads `counted` and the before-and-after comparison needs no scratch script; refute if any such session reads `not counted`, or a scratch script is needed. Baseline (knowledge-use-counts#TC-13, 2026-12-03, the two sessions of `learnings-storage-and-sharing`, 951 main and 1,854 sub-agent tool calls): main threads README 0, skill 24, rule 0, outside the project 3, shell reads of skill files 5; sub-agents README 0, skill 11, rule 0, outside 44, shell reads of skill files 2. An independent probe agrees on every count. The task digest's run time against its run time before the change was 0.96 times in knowledge-use-counts#TC-13's three interleaved runs and 1.08 to 1.14 times in a second measure on a loaded machine, both inside the 1.2 times that knowledge-use-counts#NFR-02 allows.
+- **Risk:** T15 may not land in the window. Each count is a floor: a read through another verb or a script is not seen.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — The session extractor counts reads of the kit's knowledge files
+
+### [INFRA-MODIFIED] Sessions under a workspace still read the team map before they classify a cross-service task, once it leaves AGENTS.md
+- **Category:** Quality
+- **Hypothesis:** By keeping the `## Team map` heading in the pointer and telling a session to print the whole table before it classifies, we expect a Claude Code session started under a workspace to run the `team-map` lookup, or read `.ai/team-map.md`, before it classifies a task whose files lie in two or more repositories, in at least 4 of the first 5 such tasks observed, or of those seen in 8 weeks, whichever comes first, because the kept heading still turns on spec-driven-dev's multi-service reference, whose first step is that lookup.
+- **Signal:** Each observed session's transcript, read at validation: whether a `team-map` command or a read of `.ai/team-map.md` comes before the session's size and classification output, counted per task. CONFIRMED at 4 of the first 5 tasks; REFUTED once 2 of them classify before any lookup. A dated validation note names each task by its slug and date only, never a transcript path or a session id, because this repository is public.
+- **Risk:** It relies on a session electing to run the lookup, the mechanism the `ai-improvement-tracker` skill names behind its REFUTED verdicts. No team runs workspace mode yet, so the first observations are the operator's walkthrough (two sessions, the first team's multi-service specs after it) and the entry may sit DORMANT; a session that plans without looking is the failure this change trades for room, and the way back (`--in-agents-md`) is the remedy.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — The team map is looked up on demand instead of loaded in every session
+
 ### [SKILL-MODIFIED] Half of what plan-critic's new Non-coverage question raises is a real gap
 - **Category:** Quality
 - **Hypothesis:** By asking, report-only, whether each Non-Coverage row's reason holds on every path that carries the value or error onward, we expect at least half of the findings this question raises in the next five real plan-critic reviews where it can fire to be judged real gaps, because a deferral's reason is written for the case its row names, and the paths that carry the value further are not read when the row is written.
@@ -70,6 +86,14 @@
 - **Changelog ref:** 2026-12-03 — Settle and build a consumer project's open change requests
 
 ## 2026-12-02
+
+### [INFRA-MODIFIED] A rebuild re-points the citations the hand-off lint lists as backup-only before the backups go
+- **Category:** Knowledge Retention
+- **Hypothesis:** By noting every cited commit that only a backup ref holds under `lint handoffs --resolve-anchors`, we expect the next history rebuild of this repository to orphan none of the citations the lint listed before it, because the rebuild can re-point them while the backup still holds them.
+- **Signal:** At the next history rebuild, or by 2027-01-31, whichever comes first, run the lint with the flag over `.ai/handoffs/` before and after the rebuild. Confirm if no id listed as backup-only before is held by no ref after it; refute if any is.
+- **Risk:** Rebuilds are rare and run by the operator, so the window may close with none. Backup refs are local, so the run must be on the machine that made the rebuild.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-02 — The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
 
 ### [SKILL-ADDED] Areas release-readiness marks not exercised draw more escaped defects than areas it marks exercised
 - **Category:** Quality

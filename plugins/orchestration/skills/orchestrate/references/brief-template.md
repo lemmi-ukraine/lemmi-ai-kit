@@ -58,9 +58,11 @@ that names none means the project has none.
 ## Service (only in a brief for one stream of a multi-service plan)
 Paths are workspace-relative with the repository first: a worker started inside the repository drops
 that first segment. The team-map row travels whole, because a worker started inside a repository
-reads no file of the parent folder.
+reads no file of the parent folder. The lookup line prints the same row where you can run the kit's
+commands; the row is the copy you can always read.
 - Repository: <the service's folder name, as the team map names it>
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
+- Team-map lookup: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
 - Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
@@ -238,6 +240,13 @@ the brief: apply each one to the brief you are about to send.
   and show what it prints. Exit 0 is clean and exit 1 lists findings. Exit 2 is never a pass: a run
   that says `could not measure` is shown as unresolved, and one that says `no verdict` found no
   Service section, so the brief is not one for a stream of a multi-service plan.
+- **The Service block's lookup line is filled in before dispatch.** The line is a command a worker
+  may run, so fill `${KIT_CORE_PLUGIN_ROOT}` with the absolute folder of the Core plugin,
+  `<absolute workspace folder>` with the workspace's absolute path and `<service>` with the
+  service's name, and leave no `<...>` in the brief: a worker stops at the first one. Keep the
+  team-map row as well, because nothing shows that a worker inside a repository can run the kit's
+  commands; the lookup line is a convenience and never the only copy. `brief-check` reads the line
+  and reports a service the team map has no row for.
 - **Walk every work item and every DoD item against every limit the brief sets.** The limits are
   the allowed commands and tools, the write set (with the tests, manifests and version bump the
   work needs), network access, call or token caps, the final-message format and any document the

@@ -399,8 +399,8 @@ def _read(
     workspace_folder: Path, spec: Path | None, flows: Sequence[Path], surface: Surface
 ) -> Context:
     # Each count is set as soon as its input has been read, so a run that stops later still
-    # says what it read. The children come first: a run that finds no team map has read the
-    # AGENTS.md of each of them while it looked.
+    # says what it read. The children come first: a run that finds no team map has looked at
+    # the map file and the AGENTS.md of each of them.
     surface.repositories = len(workspace.scan_workspace(workspace_folder).repositories)
     block = workspace.find_team_map(workspace_folder)
     scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
