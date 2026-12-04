@@ -21,8 +21,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   child repositories and, with a spec, the spec's declared ids against each other.
   Read-only; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
-  repository declares; with `--write`, put them into the tracked location's AGENTS.md and
-  write nothing else. See `service_index.py`.
+  repository declares; with `--write`, put them into the tracked location's `.ai/team-map.md`
+  and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
+  or return to the old layout, both in that AGENTS.md. See `service_index.py`.
+- `team-map` — print a workspace's team map, or one service's row, and the file it was read
+  from, found as the multi-service checks find it (`workspace.find_team_map`). Read-only.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -33,8 +36,10 @@ sessions.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import tomllib
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast
@@ -47,6 +52,8 @@ from lemmi_ai_kit import (
     scaffold,
     service_index,
     spec_check,
+    spec_tables,
+    workspace,
 )
 from lemmi_ai_kit.manifest import (
     PACKS,
@@ -147,7 +154,13 @@ def _build_parser() -> argparse.ArgumentParser:
     lint_p.add_argument(
         "--resolve-anchors",
         action="store_true",
-        help="also check that hand-off 'Durable anchors' resolve in git (shells out per anchor; reported as notes)",
+        help=(
+            "also check that hand-off 'Durable anchors' resolve in git, and that a commit "
+            "is held by a branch, remote-tracking branch, tag or HEAD and not only by a "
+            "backup ref or by no ref (shells out per anchor; reported as notes). Prints the "
+            "refs it judged against; when git cannot answer it prints NOT CHECKED and exits "
+            "2, or 1 when a finding already fails the run"
+        ),
     )
     lint_p.add_argument(
         "--list-commands",
@@ -342,10 +355,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "Walks each child git repository of the workspace and reads only declared "
             "sources: build files, AGENTS.md and README.md, OpenAPI, .proto and GraphQL "
             "files and route tables. Without --write it prints the merged team map, the "
-            "overview, the fields the team must fill and every source it could not read; "
-            "with --write it writes the two blocks into the tracked location's AGENTS.md "
-            "and nothing else. Exit 0 every declared source read, 2 could not measure or "
-            "refused. Every path is absolute."
+            "overview, the pointer, the fields the team must fill and every source it could "
+            "not read; with --write it writes the team map and the overview into the tracked "
+            "location's .ai/team-map.md, and the pointer to it into its AGENTS.md, and "
+            "nothing else. With --in-agents-md it keeps or returns to the old layout: both "
+            "blocks in AGENTS.md, and with --write the map file removed. Exit 0 every "
+            "declared source read, 2 could not measure or refused. Every path is absolute."
         ),
     )
     service_index_p.add_argument(
@@ -358,14 +373,49 @@ def _build_parser() -> argparse.ArgumentParser:
         "--tracked-location",
         metavar="DIR",
         help=(
-            "the folder whose AGENTS.md holds the team map, absolute: the workspace folder "
-            "or a repository directly inside it; required until the team map records it"
+            "the folder that holds the team map, absolute: the workspace folder or a "
+            "repository directly inside it; required until the team map records it"
         ),
     )
     service_index_p.add_argument(
         "--write",
         action="store_true",
-        help="write the team map and the overview into the tracked location's AGENTS.md",
+        help=(
+            "write the team map and the overview into the tracked location's "
+            ".ai/team-map.md, and the pointer into its AGENTS.md"
+        ),
+    )
+    service_index_p.add_argument(
+        "--in-agents-md",
+        action="store_true",
+        help=(
+            "keep or return to the old layout: the team map and the overview in the tracked "
+            "location's AGENTS.md, and with --write its .ai/team-map.md removed, and .ai/ "
+            "with it when nothing else is in it"
+        ),
+    )
+
+    team_map_p = sub.add_parser(
+        "team-map",
+        help="print the workspace's team map, or one service's row, read-only",
+        description=(
+            "Finds the workspace's team map as the multi-service checks do: in the workspace "
+            "folder, then in each child repository, its .ai/team-map.md and then its "
+            "AGENTS.md. Prints the table's header, its delimiter row and every row, or with "
+            "--service that service's row, then the file it read. Read-only. Exit 0 printed, "
+            "1 no such service, 2 could not measure. Every path is absolute."
+        ),
+    )
+    team_map_p.add_argument(
+        "--workspace",
+        required=True,
+        metavar="DIR",
+        help="the workspace folder, absolute: the folder whose child repositories are the services",
+    )
+    team_map_p.add_argument(
+        "--service",
+        metavar="NAME",
+        help="the service whose row to print, named as its folder is; without it, the whole table",
     )
 
     return parser
@@ -452,17 +502,55 @@ def _handoff_file(named: str, root: Path) -> Path:
     return path
 
 
-def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> int:
+@dataclass(frozen=True)
+class _LintRun:
+    """What one lint target hands the command: how many findings fail it, and whether a
+    check it was asked to make could not run. The two are never summed into one number, so a
+    run that checked nothing cannot be read as a count of findings."""
+
+    failing: int
+    not_checked: bool = False
+
+
+def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _LintRun:
     """One hand-off when `named`, else the whole directory; both go through one checker."""
+    # One resolver for the whole run: what a run asks git once it asks once, and the run
+    # reads from it afterwards whether git could answer at all.
+    resolver = checks.AnchorResolver(root) if resolve_anchors else None
     if named is None:
         findings, scanned = checks.lint_handoff_dir(
-            root, resolve_anchors=resolve_anchors
+            root, resolve_anchors=resolve_anchors, resolver=resolver
         )
     else:
         path = _handoff_file(named, root)
-        findings = checks.lint_handoff_file(path, root, resolve_anchors)
+        findings = checks.lint_handoff_file(
+            path, root, resolve_anchors, resolver=resolver
+        )
         scanned = 1
-    return _report_lint("handoffs", findings, note=f"{scanned} file(s)")
+    failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
+    return _LintRun(failing, resolver is not None and _report_anchor_run(resolver))
+
+
+def _report_anchor_run(resolver: checks.AnchorResolver) -> bool:
+    """Print the one line a `--resolve-anchors` run owes: the refs it judged the anchors
+    against, or that it could not judge them. Returns whether it could not.
+
+    Cannot-measure is never a pass, so a run in which git did not answer says NOT CHECKED
+    with the reason, whatever the hand-offs hold: an anchor skipped for want of git must not
+    read as one that resolved. The reason is fixed text (see `AnchorResolver`), so no path
+    of this machine is printed.
+    """
+    refs = resolver.census()
+    reason = resolver.not_checked
+    if reason is None and refs is not None:
+        print(checks.ascii_safe(refs.describe()))
+        return False
+    print(
+        checks.ascii_safe(
+            f"NOT CHECKED: anchor resolution did not run -- {reason or 'git gave no answer'}"
+        )
+    )
+    return True
 
 
 def _list_handoff_commands(
@@ -519,11 +607,14 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
     total = 0
+    not_checked = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
                 continue
-            total += _lint_handoffs(root, named_file, args.resolve_anchors)
+            run = _lint_handoffs(root, named_file, args.resolve_anchors)
+            total += run.failing
+            not_checked = not_checked or run.not_checked
             continue
 
         path = checks.target_path(name, root)
@@ -548,6 +639,15 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     if inventory_only:
         return 0
+    # Failing 1, then not checked 2, then clean 0: a finding that fails the run is a fact, a
+    # check that could not run is an unknown, and neither is allowed to read as the other.
+    if total == 0 and not_checked:
+        print(
+            checks.ascii_safe(
+                "LINT NOT CHECKED (0 finding(s)): anchor resolution did not run"
+            )
+        )
+        return 2
     print(
         checks.ascii_safe(
             f"LINT {'PASSED' if total == 0 else 'FAILED'} ({total} finding(s))"
@@ -1339,10 +1439,90 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
         write=cast(bool, args.write),
+        in_agents_md=cast(bool, args.in_agents_md),
     )
     for line in report.lines:
         print(line)
     return report.exit_code
+
+
+def _printable(line: str) -> str:
+    """ASCII with no control character, whatever a file or an argument held."""
+    return spec_tables.UNPRINTABLE_RE.sub("?", checks.ascii_safe(line))
+
+
+def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
+    """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
+    row `service` names) as the file holds them, then the file read; 1 when no row names
+    `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
+    `service`. It writes nothing, and opens files only through the search, which passes each
+    through the workspace guard."""
+    if not given.is_absolute():
+        return [
+            f"could not measure: --workspace {given.as_posix()} is a relative path; every "
+            "path argument is absolute"
+        ], 2
+    folder = Path(os.path.normpath(given))
+    try:
+        if not workspace.is_folder(folder):
+            return [
+                f"could not measure: the --workspace folder {folder.name} is not a folder"
+            ], 2
+        block = workspace.find_team_map(folder)
+        _, rows = spec_tables.read_team_map_table(
+            block.path, block.body, block.begin_line
+        )
+    except spec_tables.CouldNotMeasure as problem:
+        if problem.path == folder:
+            return [
+                f"could not measure: the --workspace folder {folder.name}: {problem.what}"
+            ], 2
+        return [problem.render(folder)], 2
+    where = spec_tables.shown(block.path, folder)
+    if not rows:
+        empty = spec_tables.CouldNotMeasure(
+            block.path,
+            block.begin_line,
+            "the table under the team-map block has no rows",
+        )
+        return [empty.render(folder)], 2
+    chosen = list(rows)
+    if service is not None:
+        chosen = [row for row in rows if row.service == service]
+        if not chosen:
+            names = ", ".join(dict.fromkeys(row.service for row in rows))
+            return [
+                f"{where}: no row for the service {service}; the team map's services: {names}"
+            ], 1
+        if len(chosen) > 1:
+            numbers = ", ".join(str(row.line) for row in chosen)
+            repeated = spec_tables.CouldNotMeasure(
+                block.path,
+                chosen[0].line,
+                f"the service {service} has {len(chosen)} rows, at lines {numbers}; no row "
+                "is picked",
+            )
+            return [repeated.render(folder)], 2
+    # The rows follow the delimiter row, which follows the header (`spec_tables.read_table`).
+    text = {line.number: line.text for line in block.body}
+    first = rows[0].line
+    table = [text[first - 2], text[first - 1], *(row.text for row in chosen)]
+    lines = [_printable(line) for line in table]
+    if lines != table:
+        lines.append(
+            f"{where}: a character outside ASCII or a control character is printed as ?"
+        )
+    return [*lines, f"read from {where}"], 0
+
+
+def _cmd_team_map(args: argparse.Namespace) -> int:
+    """Print the team map's table, or one service's row; read-only."""
+    lines, code = _team_map_lookup(
+        Path(cast(str, args.workspace)), cast("str | None", args.service)
+    )
+    for line in lines:
+        print(_printable(line))
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1371,6 +1551,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_spec_check(args)
         if args.command == "service-index":
             return _cmd_service_index(args)
+        if args.command == "team-map":
+            return _cmd_team_map(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2

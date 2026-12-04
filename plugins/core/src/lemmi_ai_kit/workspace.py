@@ -3,22 +3,38 @@ guard every path a document cites passes before anything opens it.
 
 A **service** is one repository directly inside the workspace, named by its folder,
 and never the tracked location's specs repository. The **team map** is the one `team-map`
-block of the tracked location's `AGENTS.md`: the workspace folder's own, or a child
-repository's when the specs live in a repository of their own. This module finds it
-and reports could-not-measure for none, two or a broken marker, naming every path, so no check
-ever picks one copy silently. Reading the block's table is `spec_tables.read_team_map`'s.
+block of the tracked location's map file, `.ai/team-map.md`: the workspace folder's own, or a
+child repository's when the specs live in a repository of their own. The `AGENTS.md` beside
+it, which sessions load, holds the **pointer**: a `team-map` block with no table, naming the
+map file. A workspace written before the map file existed keeps the table in that `AGENTS.md`
+instead, the old layout, which every reader still reads.
+
+`search_team_map` looks in the workspace folder, then in each child repository by name, at the
+map file and then at `AGENTS.md`. A block in a map file is the map. A block in `AGENTS.md`
+holding a line with a pipe outside a code fence is a table, read with every refusal of a
+table; one without is a pointer, which counts only beside a map file in its own folder. Two
+map files, two blocks among the `AGENTS.md` files, a pointer with no map file beside it, a
+broken marker and no block at all are each could not measure, naming every path, so no check
+ever picks one copy silently. One pair is one copy: a map file and a table in the `AGENTS.md`
+of the same folder, one of which holds every row of the other with every non-empty cell
+unchanged, are a move or a way back that stopped halfway; readers take the fuller, the map
+file's when they hold the same, and any other such pair is could not measure. Reading the
+block's table is `spec_tables.read_team_map`'s.
 
 It also writes the blocks, for `service-index`: `placed_blocks` returns the bytes a file would
-hold with each block in place, replacing a block where it stands and keeping every byte outside
-the blocks, line endings included, and `write_file` writes them through the guard. A broken or
-repeated marker is could not measure, so nothing is written over a block it cannot find.
+hold with each block in place, replacing a block where it stands, taking out the blocks it is
+told to remove, and keeping every other byte, line endings included; `write_file` writes them
+through the guard, `make_folder` makes the map file's folder through it, and `remove_file`
+removes the map file through it on the way back to the old layout, after which
+`remove_empty_folder` removes the folder when the map file was all it held. A broken or repeated marker
+is could not measure, so nothing is written over a block it cannot find.
 
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
 it stops no run, since a team-map service behind one is a row without a folder, which spec-check
-reports. An `AGENTS.md` that resolves outside the workspace is never opened; and `guard`
-checks a cited path lexically, then again after resolving links, before a caller opens it.
-Standard library only.
+reports. A map file or an `AGENTS.md` that resolves outside the workspace is never opened; and
+`guard` checks a cited path lexically, then again after resolving links, before a caller opens
+it. Standard library only.
 """
 
 from __future__ import annotations
@@ -34,19 +50,36 @@ from pathlib import Path
 from typing import TypeAlias
 
 from lemmi_ai_kit.checks import marks_a_project
+
+# `_is_row` is the line test `read_table` applies, so a block in `AGENTS.md` is a table exactly
+# when the table reader would read one there; `spec_tables.py` keeps the predicate private.
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     HEADING_RE,
+    TEAM_MAP_COLUMNS,
     CouldNotMeasure,
     Document,
     SourceLine,
+    TeamMapRow,
+    _is_row,  # pyright: ignore[reportPrivateUsage]
     read_document,
+    read_team_map_table,
     shown,
+    split_values,
 )
 
 TEAM_MAP = "team-map"
 OVERVIEW = "workspace-overview"
 RULES_FILE = "AGENTS.md"
+# The team map's file, under its tracked location: the table and the overview, which no
+# instruction file loads. `AGENTS.md` beside it holds the pointer.
+MAP_FOLDER = ".ai"
+MAP_NAME = "team-map.md"
+MAP_FILE = f"{MAP_FOLDER}/{MAP_NAME}"
+# The two list columns, which the interrupted pair's comparison reads as the merge normalises
+# them, and the team map's empty token.
+PRODUCES, CONSUMES = TEAM_MAP_COLUMNS[-2:]
+EMPTY = "-"
 # kit-setup's marker syntax: `<!-- lemmi-ai-kit:begin <id> (<note>) -->` and
 # `<!-- lemmi-ai-kit:end <id> -->`, each alone on its line.
 MARKER_RE = re.compile(
@@ -86,8 +119,30 @@ class MarkedBlock:
 
     @property
     def tracked_location(self) -> Path:
-        """The folder whose `AGENTS.md` holds the block: the workspace or its specs repository."""
+        """The workspace or its specs repository: two levels up from a map file
+        (`<folder>/.ai/team-map.md`), else the folder whose `AGENTS.md` holds the block."""
+        if self.path.name == MAP_NAME and self.path.parent.name == MAP_FOLDER:
+            return self.path.parent.parent
         return self.path.parent
+
+
+@dataclass(frozen=True)
+class TeamMapSearch:
+    """What `search_team_map` found. `block` is the copy every reader reads: the map file's, an
+    old layout's table, or the fuller of an interrupted pair; None when no file searched holds
+    a `team-map` block. The other three say which kinds sit in the map's folder, so
+    service-index can tell an interrupted pair (`map_file` and `old_table`) from a map it only
+    rewrites."""
+
+    # Every file looked at, in search order, the workspace's first.
+    searched: tuple[Path, ...]
+    block: MarkedBlock | None
+    # The map file's block.
+    map_file: MarkedBlock | None
+    # A block in `AGENTS.md` that holds a table: the old layout, or half of a pair.
+    old_table: MarkedBlock | None
+    # A block in `AGENTS.md` that holds no table, beside `map_file`.
+    pointer: MarkedBlock | None
 
 
 @dataclass(frozen=True)
@@ -280,59 +335,175 @@ def blocks_in(document: Document, block: str) -> list[MarkedBlock]:
     return found
 
 
-def _team_map_blocks(workspace: Path) -> tuple[list[Path], list[MarkedBlock]]:
-    """Every `AGENTS.md` searched for the team map, in search order (the workspace's first,
-    then each child repository's), and every `team-map` block they hold."""
+def map_path(folder: Path) -> Path:
+    """The map file of the tracked location `folder`."""
+    return folder / MAP_FOLDER / MAP_NAME
+
+
+def search_team_map(workspace: Path) -> TeamMapSearch:
+    """The team map, searched for in the workspace folder and then in each child repository by
+    name, in each at the map file and then at `AGENTS.md`, every file through the guard.
+
+    Could not measure, before any table is read: a broken marker; two or more blocks among the
+    map files, or among the `AGENTS.md` files, pointers included, naming every block found; a
+    pointer with no map file in its own folder. A map file and a table in the `AGENTS.md` of
+    its folder are one copy when one holds every row of the other with every non-empty cell
+    unchanged (`_fuller`); a map file and a table in two folders are two copies. No block at
+    all is no error here: `block` is None, and `searched` names every file looked at.
+    """
     repositories, _ = _children(workspace)
-    searched = [
-        workspace / RULES_FILE,
-        *(repo.path / RULES_FILE for repo in repositories),
-    ]
-    blocks = [
-        block for path in searched for block in marked_blocks(workspace, path, TEAM_MAP)
-    ]
-    return searched, blocks
+    searched: list[Path] = []
+    found: list[MarkedBlock] = []
+    maps: list[MarkedBlock] = []
+    rules: list[MarkedBlock] = []
+    for folder in (workspace, *(repo.path for repo in repositories)):
+        here_in_map = marked_blocks(workspace, map_path(folder), TEAM_MAP)
+        here_in_rules = marked_blocks(workspace, folder / RULES_FILE, TEAM_MAP)
+        searched += [map_path(folder), folder / RULES_FILE]
+        found += [*here_in_map, *here_in_rules]
+        maps += here_in_map
+        rules += here_in_rules
+    if not found:
+        return TeamMapSearch(tuple(searched), None, None, None, None)
+    if len(maps) > 1 or len(rules) > 1:
+        raise _copies(workspace, found)
+    map_file = maps[0] if maps else None
+    in_rules = rules[0] if rules else None
+    if in_rules is None:
+        return TeamMapSearch(tuple(searched), map_file, map_file, None, None)
+    if not _holds_a_table(in_rules):
+        if map_file is None or not _beside(in_rules, map_file):
+            raise _pointer_alone(workspace, in_rules, map_file)
+        return TeamMapSearch(tuple(searched), map_file, map_file, None, in_rules)
+    if map_file is None:
+        return TeamMapSearch(tuple(searched), in_rules, None, in_rules, None)
+    if not _beside(in_rules, map_file):
+        raise _copies(workspace, found)
+    fuller = _fuller(workspace, map_file, in_rules)
+    return TeamMapSearch(tuple(searched), fuller, map_file, in_rules, None)
 
 
 def find_team_map(workspace: Path) -> MarkedBlock:
-    """The one `team-map` block, searched for in `<workspace>/AGENTS.md`, then in each child
-    repository's `AGENTS.md`.
+    """The block every reader reads, as `search_team_map` finds it.
 
-    None, two or more, or a broken marker is could not measure. "None" names every
-    `AGENTS.md` path searched, in search order, the workspace's first; a block found
-    with nothing between its markers is returned, so an empty result never stands for "none".
+    No block is could not measure naming every file searched, in search order, the workspace's
+    first. A block found with nothing between its markers is a block too: in a map file it is
+    the map, whose table reader then refuses it; in `AGENTS.md` it is a pointer.
     """
-    searched, blocks = _team_map_blocks(workspace)
-    if not blocks:
-        listed = ", ".join(shown(path, workspace) for path in searched)
+    found = search_team_map(workspace)
+    if found.block is None:
+        listed = ", ".join(shown(path, workspace) for path in found.searched)
         raise CouldNotMeasure(
-            searched[0], None, f"no {TEAM_MAP} block in {listed}", searched
+            found.searched[0], None, f"no {TEAM_MAP} block in {listed}", found.searched
         )
-    return _one(workspace, blocks)
+    return found.block
 
 
-def existing_team_map(workspace: Path) -> MarkedBlock | None:
-    """The one `team-map` block, searched for as `find_team_map` searches, or None when no
-    `AGENTS.md` searched holds one: the state before the first write. Two or more, or a
-    broken marker, is could not measure, as it is for `find_team_map`."""
-    _, blocks = _team_map_blocks(workspace)
-    return _one(workspace, blocks) if blocks else None
+def _holds_a_table(block: MarkedBlock) -> bool:
+    """Whether the body holds, outside a code fence, a line the table reader reads as part of a
+    table. Such a block in `AGENTS.md` is a table and meets every refusal of `read_table`,
+    never a pointer: a table that lost its delimiter row must not pass for one."""
+    return any(_is_row(line) for line in block.body)
 
 
-def _one(workspace: Path, blocks: Sequence[MarkedBlock]) -> MarkedBlock:
-    """The one block; could not measure naming every place when there are more."""
-    if len(blocks) > 1:
-        places = ", ".join(
-            f"{shown(block.path, workspace)}:{block.begin_line}" for block in blocks
+def _beside(block: MarkedBlock, map_file: MarkedBlock) -> bool:
+    """Whether a block of an `AGENTS.md` sits in the map file's tracked location."""
+    return same_path(block.path.parent, map_file.tracked_location)
+
+
+def _copies(workspace: Path, blocks: Sequence[MarkedBlock]) -> CouldNotMeasure:
+    """Could not measure naming every block found, at the first."""
+    places = ", ".join(
+        f"{shown(block.path, workspace)}:{block.begin_line}" for block in blocks
+    )
+    paths = list(dict.fromkeys(block.path for block in blocks))
+    return CouldNotMeasure(
+        blocks[0].path,
+        blocks[0].begin_line,
+        f"{len(blocks)} {TEAM_MAP} blocks, at {places}; no check picks one copy",
+        paths,
+    )
+
+
+def _pointer_alone(
+    workspace: Path, pointer: MarkedBlock, elsewhere: MarkedBlock | None
+) -> CouldNotMeasure:
+    """Could not measure at a pointer with no map file in its own folder, naming the map file it
+    needs and the one found in another folder, if any."""
+    needed = map_path(pointer.path.parent)
+    what = (
+        f"the {TEAM_MAP} block holds no table, so it is a pointer, and "
+        f"{shown(needed, workspace)} beside it holds no {TEAM_MAP} block"
+    )
+    paths = [pointer.path, needed]
+    if elsewhere is not None:
+        what += (
+            f"; the map file at {shown(elsewhere.path, workspace)}:{elsewhere.begin_line} "
+            "is in another folder"
         )
-        paths = list(dict.fromkeys(block.path for block in blocks))
-        raise CouldNotMeasure(
-            blocks[0].path,
-            blocks[0].begin_line,
-            f"{len(blocks)} {TEAM_MAP} blocks, at {places}; no check picks one copy",
-            paths,
-        )
-    return blocks[0]
+        paths.append(elsewhere.path)
+    return CouldNotMeasure(pointer.path, pointer.begin_line, what, paths)
+
+
+def _fuller(workspace: Path, map_file: MarkedBlock, old: MarkedBlock) -> MarkedBlock:
+    """The fuller of a map file and the table in the `AGENTS.md` beside it: the one holding every
+    row of the other with every non-empty cell unchanged, the map file when both do. Both tables
+    are read with every refusal of the table reader. Could not measure naming both when
+    neither holds the other: the team decides which stays."""
+    in_map = read_team_map_table(map_file.path, map_file.body, map_file.begin_line)[1]
+    in_old = read_team_map_table(old.path, old.body, old.begin_line)[1]
+    if _holds(in_map, in_old):
+        return map_file
+    if _holds(in_old, in_map):
+        return old
+    raise CouldNotMeasure(
+        map_file.path,
+        map_file.begin_line,
+        f"the {TEAM_MAP} tables at {shown(map_file.path, workspace)}:{map_file.begin_line} "
+        f"and {shown(old.path, workspace)}:{old.begin_line} differ, and neither holds every "
+        "row and value of the other; no check picks one copy",
+        [map_file.path, old.path],
+    )
+
+
+def _holds(outer: Sequence[TeamMapRow], inner: Sequence[TeamMapRow]) -> bool:
+    """Whether `outer` holds every row of `inner` with every non-empty cell unchanged. Rows match
+    by Service (a repeated one by its place among its copies) and cells by column, so a team's
+    column order and a column added empty change nothing."""
+    held = _by_service(outer)
+    for key, cells in _by_service(inner).items():
+        row = held.get(key)
+        if row is None:
+            return False
+        for column, value in cells.items():
+            if value.strip() in ("", EMPTY):
+                continue
+            if column not in row or _as_merged(column, row[column]) != _as_merged(
+                column, value
+            ):
+                return False
+    return True
+
+
+def _by_service(rows: Sequence[TeamMapRow]) -> dict[tuple[str, int], dict[str, str]]:
+    """Each row's cells by its Service and its place among the rows of that Service."""
+    keyed: dict[tuple[str, int], dict[str, str]] = {}
+    copies: dict[str, int] = {}
+    for row in rows:
+        copies[row.service] = copies.get(row.service, -1) + 1
+        keyed[(row.service, copies[row.service])] = dict(row.cells)
+    return keyed
+
+
+def _as_merged(column: str, cell: str) -> str | frozenset[str]:
+    """A cell as service-index's merge normalises it: trimmed, Consumes joined again by a comma
+    and a space, as the merge rewrites a list cell, and Produces as a set, as the merge
+    compares it. A cell the merge rewrote then still matches the one it was read from."""
+    if column == PRODUCES:
+        return frozenset(split_values(cell, EMPTY))
+    if column == CONSUMES:
+        return ", ".join(split_values(cell, EMPTY))
+    return cell.strip()
 
 
 def _within(path: str, root: str) -> bool:
@@ -400,16 +571,20 @@ def placed_blocks(
     path: Path,
     blocks: Sequence[tuple[str, Sequence[str]]],
     header: Sequence[str],
+    remove: Sequence[str] = (),
 ) -> bytes:
-    """The bytes the file at `path` would hold with each of `blocks` in place.
+    """The bytes the file at `path` would hold with each of `blocks` in place and each block
+    `remove` names taken out.
 
     `blocks` are ids with their lines, begin marker to end marker, in the order they go in the
     file. A block the file holds is replaced where it stands. A missing block goes after the
-    nearest block before it in `blocks`, or else before the nearest one after it; with none of
-    them in the file, they all go at the top, under the title when the first line is a `#`
-    title. Every byte outside the blocks is kept, line endings and a byte order mark included,
-    and the new lines take the file's first line ending. A file that does not exist yet is
-    `header`, then the blocks.
+    nearest block before it in `blocks`, or else before the nearest one after it. With none of
+    them in the file, they go where the first block `remove` names stood; with none of those
+    either, at the top, under the title when the first line is a `#` title. A block taken out
+    goes with the blank line before it when a blank line or the end of the file follows it, so
+    no two blank lines meet where it stood. Every other byte is kept, line endings and a byte
+    order mark included, and the new lines take the file's first line ending. A file that does
+    not exist yet is `header`, then the blocks.
 
     Could not measure, before anything is written: a block with broken markers, two of one
     block, two blocks that overlap, and a file that resolves outside the workspace, which is
@@ -436,11 +611,18 @@ def placed_blocks(
     lines = _lines_with_ends(text)
     if len(lines) != len(document.lines):
         raise CouldNotMeasure(path, None, "the file changed while it was read")
-    located = _located(document, blocks)
-    new = {block: list(block_lines) for block, block_lines in blocks}
     order = [block for block, _ in blocks]
+    located = _located(document, [*order, *remove])
+    cut = sorted(
+        (located.pop(block) for block in remove if block in located),
+        key=lambda found: found.begin_line,
+    )
+    if not located and cut:
+        # The first block takes the place of the first block taken out.
+        located[order[0]] = cut.pop(0)
+    new = {block: list(block_lines) for block, block_lines in blocks}
     if located:
-        placed = _replaced(lines, located, order, new)
+        placed = _replaced(lines, located, order, new, cut)
     else:
         placed = _inserted(lines, document, order, new)
     ending = next((end for _, end in lines if end), "\n")
@@ -453,13 +635,12 @@ def placed_blocks(
     return mark + "".join(pieces).encode("utf-8")
 
 
-def _located(
-    document: Document, blocks: Sequence[tuple[str, Sequence[str]]]
-) -> dict[str, MarkedBlock]:
-    """Each of `blocks` the document holds, by id; could not measure for two of one block or
-    for two blocks that overlap, since no rewrite could tell which lines are whose."""
+def _located(document: Document, blocks: Sequence[str]) -> dict[str, MarkedBlock]:
+    """Each block of the ids `blocks` the document holds, by id; could not measure for two of
+    one block or for two blocks that overlap, since no rewrite could tell which lines are
+    whose."""
     located: dict[str, MarkedBlock] = {}
-    for block, _ in blocks:
+    for block in blocks:
         found = blocks_in(document, block)
         if len(found) > 1:
             raise CouldNotMeasure(
@@ -481,9 +662,11 @@ def _replaced(
     located: dict[str, MarkedBlock],
     order: Sequence[str],
     new: dict[str, list[str]],
+    cut: Sequence[MarkedBlock] = (),
 ) -> list[_Line]:
-    """`lines` with each located block replaced where it stands, and each missing block
-    beside its nearest neighbour in `order`, a blank line between them."""
+    """`lines` with each located block replaced where it stands, each missing block beside its
+    nearest neighbour in `order`, a blank line between them, and each block of `cut` taken out
+    with the blank line before it when a blank line or the end follows it."""
     before: dict[str, list[str]] = {}
     after: dict[str, list[str]] = {}
     for position, block in enumerate(order):
@@ -496,9 +679,19 @@ def _replaced(
             later = next(other for other in order[position + 1 :] if other in located)
             before.setdefault(later, []).append(block)
     starts = {found.begin_line - 1: block for block, found in located.items()}
+    taken = {found.begin_line - 1: found.end_line for found in cut}
     placed: list[_Line] = []
     index = 0
     while index < len(lines):
+        if index in taken:
+            index = taken[index]
+            if (
+                placed
+                and not placed[-1][0].strip()
+                and (index == len(lines) or not lines[index][0].strip())
+            ):
+                placed.pop()
+            continue
         block = starts.get(index)
         if block is None:
             placed.append(lines[index])
@@ -555,3 +748,72 @@ def write_file(workspace: Path, path: Path, data: bytes) -> int:
         raise CouldNotMeasure(
             path, None, f"the file could not be written ({type(error).__name__})"
         ) from None
+
+
+def missing_folder(workspace: Path, path: Path) -> bool:
+    """Whether no folder sits at `path` yet, so a file goes in only after one is made. Could not
+    measure when something else sits there, or when it resolves outside the workspace or cannot
+    be resolved, which is never followed."""
+    if not present(path):
+        return True
+    guarded = guard(workspace, path).path
+    if guarded is None:
+        raise CouldNotMeasure(path, None, NOT_OPENED)
+    if not is_folder(guarded, path):
+        raise CouldNotMeasure(path, None, "it is not a folder")
+    return False
+
+
+def make_folder(workspace: Path, path: Path) -> bool:
+    """Make the folder `path`, whose parent exists, through the guard when none is there yet,
+    and say whether it was made. Could not measure as `missing_folder` says, and when the
+    system refuses to make it."""
+    if not missing_folder(workspace, path):
+        return False
+    made = guard(workspace, path).path
+    if made is None:
+        raise CouldNotMeasure(path, None, NOT_OPENED)
+    try:
+        made.mkdir()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the folder could not be made ({type(error).__name__})"
+        ) from None
+    return True
+
+
+def remove_file(workspace: Path, path: Path) -> None:
+    """Remove the file at `path` through the guard; a path that resolves outside the workspace is
+    could not measure and never touched, and so is one the system refuses to remove."""
+    opened = guard(workspace, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, NOT_OPENED)
+    try:
+        opened.unlink()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be removed ({type(error).__name__})"
+        ) from None
+
+
+def remove_empty_folder(workspace: Path, path: Path) -> bool:
+    """Remove the folder at `path` through the guard when it holds nothing, and say whether it
+    was removed. A link, a folder that holds anything and a path with nothing at it stay; one
+    that resolves outside the workspace is could not measure and never touched, and so is a
+    folder the system refuses to remove."""
+    if not present(path) or is_link(path):
+        return False
+    guarded = guard(workspace, path).path
+    if guarded is None:
+        raise CouldNotMeasure(path, None, NOT_OPENED)
+    if not is_folder(guarded, path):
+        return False
+    try:
+        if any(guarded.iterdir()):
+            return False
+        guarded.rmdir()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the folder could not be removed ({type(error).__name__})"
+        ) from None
+    return True

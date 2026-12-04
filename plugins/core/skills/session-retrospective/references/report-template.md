@@ -153,6 +153,7 @@ learning-consolidator. Data: aggregate.json, git history of `.ai/` data files,
 | Sessions analyzed (deep-dived) | {n} ({m}) | {n} ({m}) |
 | Main-thread errors — top categories | {cat: n, cat: n} | {…} |
 | Sub-agent errors (agents with errors / total) | {n}/{N} | {…} |
+| Knowledge use (`knowledgeUse`, summed over sessions): home reads README / skill / rule over tool calls, main · sub-agents | {n}/{n}/{n} over {N} · {n}/{n}/{n} over {N} | {…} |
 | Learnings intake: added / drained since last window | {n} / {n} | {…} |
 | Hypotheses: opened / validated since last window | {n} / {n} | {…} |
 | **Findings the USER supplied that this data already contained** | {n} — list them | {…} |
@@ -172,6 +173,11 @@ window built by the v4 extractor says so, because that window's counts move agai
 Since v6 the kit gate's move text behind the hook-error prefix counts as `environment`, not
 `runtime-exit`, and sub-agent hook denials have a count of their own; a report that compares with a
 window built by v5 says so.}
+
+{The Knowledge use row needs v7: a window built by v6 has no such counts, so write "not measured"
+there, never 0. A session whose home reads are not counted adds its reason to the cell and none of
+its tool calls to the sum, so the reads and the tool calls cover the same sessions; each count is a
+floor (see `knowledgeUse` in extractor-output-schema.md).}
 
 ## Recommendations
 

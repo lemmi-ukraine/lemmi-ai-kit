@@ -73,7 +73,9 @@ Core-first installation commands.
 
 The only files it ever puts in your repository are the ones listed in
 [section 4](#4-set-up-a-project), which also says which of them you own and which
-the kit manages.
+the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
+`service-index --write` also writes the team map, `.ai/team-map.md`, into the
+tracked location, with a short pointer to it in that location's `AGENTS.md`.
 
 ---
 
@@ -307,23 +309,90 @@ The skill asks before it writes, in this order:
    `.gitignore` that ignores every service folder (a service added later needs no edit), or a
    specs repository you name inside it. Specs live there once, never as a copy in each service.
 2. **A proposal.** It reads what each service declares and shows the team map, the workspace
-   overview, every command a row would carry, the fields left for your team (each service's
-   owner and consumed interfaces, always, because no file declares them) and each source it
-   could not read.
+   overview, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
+   carry, the fields left for your team (each service's owner and consumed interfaces, always,
+   because no file declares them) and each source it could not read.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
    affects, then asks one yes before it sets up the tracked location and gives the parent
-   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the team map.
-4. **The blocks.** On a yes, the team map and the overview go first in the tracked location's
-   `AGENTS.md`, ahead of the kit's rules. Later runs keep every value your team wrote.
+   folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the tracked location's
+   `AGENTS.md`, which holds the pointer to the team map.
+4. **The map file and the pointer.** On a yes, the team map and the overview go into
+   `.ai/team-map.md` of the tracked location, and its `AGENTS.md` gets a short pointer to that
+   file, ahead of the kit's rules. Later runs keep every value your team wrote.
 5. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
    offer of its own setup, which you can decline.
 
+Only the pointer loads in every session. The table sits in a file that no instruction file
+loads, so a session reads it when it needs it: the pointer says where it is, and the kit's
+`team-map` command prints the whole table or one service's row and writes nothing. The cost is
+that a session which does not look may plan without facts the table holds, which is why
+spec-driven-dev's multi-service reference tells a session to print the whole table before it
+classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the
+write creates it and says so.
+
+A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
+every value your team wrote, on the next write, and the proposal shows the move first. Adding
+`--in-agents-md` to the `service-index` command keeps that old layout, or returns to it and
+removes the file. Have every teammate update the kit before the first write that moves a map:
+an older kit stops on a moved map and writes nothing.
+
 [The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
 the detail and quotes each host's own documentation for what it loads; hosts change, so read
 those pages again before you rely on a quote.
+
+### A map of your app for people (optional): floorplan
+
+The kit gives agents instructions and, in workspace mode, a team map; it draws no map of your
+app for people to read.
+[floorplan](https://github.com/haydenschmitty/floorplan/blob/94f81b463b7617e06d873ac71323ce71644c8399/README.md)
+is a separate, MIT-licensed plugin for Claude Code and Codex that does: it draws an
+interactive, plain-English map of one app, keeps it out of git, and lets agents look things up
+in it when they need to. It is optional and never a dependency of the kit: nothing in the kit
+installs it, calls it or needs it. This section was written against its release 0.11.0 (commit
+`94f81b463b7617e06d873ac71323ce71644c8399`), whose README says how to install it. It needs Node
+18 or newer and git, and it bundles the elkjs layout engine under EPL-2.0 and the Inter and
+JetBrains Mono fonts under SIL OFL 1.1.
+
+The kit's analysis of that release found these against it, as well as the map it gives you:
+
+- In Claude Code its optional session note goes into a `CLAUDE.local.md`, and that file stops
+  Claude Code reading `AGENTS.md` in a project that relies on `AGENTS.md` alone. Steps 1 and 2
+  below avoid this.
+- It finds few of a .NET service's calls to other services: a typed or factory HTTP client
+  calling a relative path yields none. For such a service an empty "who calls whom" proves
+  nothing.
+- Its note's start and end markers must stay in pairs (step 5).
+- Its map stays out of git and holds your machine's absolute paths, so a team shares it as an
+  export rather than through git.
+- It brings an EPL-2.0 layout engine and a Node requirement, which no kit pack has.
+
+To use it in a kit project:
+
+1. Make sure `CLAUDE.md` imports `AGENTS.md`. kit-setup's seed does, and kit-setup offers to
+   add the import to a `CLAUDE.md` it keeps. With the import, Claude Code reads `AGENTS.md`
+   whatever other files are present.
+2. In a project with an `AGENTS.md` and no `CLAUDE.md`, decline floorplan's session note until
+   a `CLAUDE.md` imports `AGENTS.md`, or until each person sets **Project instructions** to
+   `claude-md-and-agents-md`, a personal setting a project cannot ship. Otherwise the new
+   `CLAUDE.local.md` stops Claude Code reading `AGENTS.md`.
+3. Leave its map folder untracked; floorplan ignores the folder by itself.
+4. In a workspace: when the workspace folder is itself a git repository, floorplan maps it as
+   one repository and does not go into the services, so run it in each service; when it is not,
+   running it in the workspace folder maps every repository side by side, the specs repository
+   included.
+5. Keep its note's markers in pairs: a start marker without its end marker in `CLAUDE.local.md`
+   can cost you the text after it on the next build.
+6. Under Codex nothing changes: floorplan writes no note there, and Codex reads `AGENTS.md` as
+   before.
+7. After the first map, check once: `git status` shows `AGENTS.md` and `CLAUDE.md` unchanged
+   (and no `CLAUDE.local.md`, which floorplan hides through `.git/info/exclude`), and
+   `CLAUDE.md` still imports `AGENTS.md`.
+
+These steps were checked against Claude Code's documentation and the code of both tools;
+floorplan itself was not run for this guide.
 
 ---
 
@@ -379,8 +448,10 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 Eight block ids are used: `commands`, `conventions`, `restart`, `project-rules`
 and `skills-index`, and the three that
 [workspace mode](#several-service-repositories-workspace-mode) adds: `team-map` and
-`workspace-overview`, which the kit's `service-index` command writes, and
-`workspace-import`, which imports the team map into a parent `CLAUDE.md`.
+`workspace-overview`, which the kit's `service-index` command writes into `.ai/team-map.md`,
+with a pointer under the id `team-map` in the tracked location's `AGENTS.md`, and
+`workspace-import`, which imports that `AGENTS.md`, the one that holds the pointer, into a parent
+`CLAUDE.md`.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
@@ -396,9 +467,9 @@ test command:
 
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
-keep, replace, or merge. The three workspace blocks are the exception: refresh
-leaves them unchanged and prints the command that regenerates the team map and
-the overview.
+keep, replace, or merge. The workspace blocks and the map file are the exception:
+refresh leaves them unchanged and prints the command that regenerates the team map
+and the overview.
 
 ### An honest note on how the seam is enforced
 

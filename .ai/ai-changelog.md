@@ -44,6 +44,34 @@
 - **Files:** `plugins/core/skills/session-retrospective/references/run-design.md`, `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, the five `SKILL.md` files
 - **Affected workflows:** every Workflow or multi-agent fan-out, and skill selection under the harness's workflow guidance.
 
+### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
+- **What:**
+  - `extract_sessions.py` adds `sessions[].knowledgeUse.homeReads` at schema version 7: `Read` calls of a README inside
+    the project (not the root's), of a skill file (in the project or the plugin cache) or of a `.claude/rules/` file, on
+    the main thread and in sub-agents apart; files of those shapes read outside the project in `outsideRoot`; shell
+    reads in `shellReads`, placed after the command's own moves, with quoted text and heredoc and here-string bodies
+    never read as commands.
+  - Both digests gain a "Knowledge use" section. `references/extractor-output-schema.md` documents the key and where
+    each count stops, `references/report-template.md` gains a Pipeline Health row, and task-learnings' Step 0 gains one
+    line. session-retrospective's `SKILL.md` is unchanged (`knowledge-use-counts#D-06`).
+- **Why:** work item W5 of `learnings-storage-and-sharing`, follow-up F-4 of the agent-memory analysis.
+  - Without a count nobody can tell whether a promoted README or skill is read, and the README reminder
+    (`learnings-storage-and-sharing#T15`) is kept only if this count rises.
+  - A cold read of the first build, five lenses with refuting verifiers, found its rule-action counts mostly wrong:
+    quoted text was read as commands. The operator split the work (`knowledge-use-counts#CH-01`). This change carries
+    the home reads; the rule actions wait for a quote-aware parser (W5b).
+  - Built test-first: the 140 new tests fail on the old extractor (140 failed, 486 passed) and pass on the new (626
+    passed). 39 planted defects were caught, the command scanner was fuzzed and checked against Bash and PowerShell
+    themselves, and every gate passed on a fresh clone of `1b06286` with the patch.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/core/skills/session-retrospective/references/report-template.md`, `plugins/core/skills/task-learnings/SKILL.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, Core's `plugin.json` files.
+- **Affected workflows:** session-retrospective's extraction and digests; task-learnings' Step 0.
+
+### INFRA-MODIFIED: The team map is looked up on demand instead of loaded in every session
+- **What:** In workspace mode, `service-index --write` puts the team map and the workspace overview into `.ai/team-map.md` of the tracked location, which no instruction file loads, and keeps a short pointer in its `AGENTS.md` (the `## Team map` heading, the spec location, the service names and one sentence); a new read-only `team-map` command prints the table or one service's row and exits 2 with the reason when there is no map or it cannot read one; a workspace written before moves on its next `--write`, shown first by the dry run, and `--in-agents-md` keeps or restores the old layout, stopping rather than removing text the team wrote in the map file and removing an `.ai/` the map file leaves empty; a service name holding a pipe stops a run that would write the pointer, before anything is written. spec-check, brief-check and the lookup read both layouts; a brief keeps its team-map row and may carry a lookup line, which brief-check checks (`lookup-service-unknown`). kit-setup, the workspace-mode, multi-service, brief-template and streams references and four project docs say where the map lives, and the multi-service reference tells a session to print the whole table before it classifies a task.
+- **Why:** `service-index --write` refuses once the whole `AGENTS.md` would reach 32,768 bytes, and the kit's `AGENTS.md` template alone left 5,299 bytes for the blocks and every team rule, down from 11,850 on 2026-11-30 (a freshly scaffolded one, with its footer, 5,215); the pointer takes 449 bytes for four services where the two blocks took 1,353. The trade-off, a session must look the map up, is held by the heading kept for spec-driven-dev's check, the reference's rule to print the table first, and a walkthrough planned after install.
+- **Files:** `plugins/core/src/lemmi_ai_kit/workspace.py`, `service_index.py`, `cli.py`, `spec_tables.py`, `brief_check.py`, `spec_check.py`; `plugins/core/skills/kit-setup/SKILL.md` and `references/workspace-mode.md`; `plugins/core/skills/spec-driven-dev/references/multi-service.md`; `plugins/orchestration/skills/orchestrate/references/brief-template.md` and `multi-service-streams.md`; `tests/test_team_map_lookup.py` (new), `tests/test_service_index.py`, `tests/test_spec_check.py`, `tests/test_brief_check.py`, `tests/test_printed_commands.py`; `tests/fixtures/three-service/` (the map file, the pointer, four briefs); `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`; Core's and Orchestration's two `plugin.json`; `CHANGELOG.md`
+- **Affected workflows:** kit-setup's workspace mode (steps 2 and 5, refresh); spec-driven-dev's multi-service classification; orchestrate's multi-service briefs; spec-check and brief-check.
+
 ### SKILL-MODIFIED: Settle and build a consumer project's open change requests
 - **What:**
   - Intake: a consumer project's two change-request notes, written from its 2026-11-27 retrospective and the learnings drain after it, carried 112 open items: 76 sent in the first note and still open, 30 new in the second, and 6 open parts of its first kit report. Each got one outcome: 90 adapted, 14 accepted as proposed, 6 deferred, 1 declined and 1 already done.
@@ -58,6 +86,42 @@
 - **Affected workflows:** post-task-review and task-learnings at every close; delegated work and orchestration; every session in a shared checkout; learnings drains and their critic; the changelog and hypothesis ledgers and their validator; log analysis; plan-critic on every plan, spec-driven-dev and test-planner; stacked and initiative planning; the skill audit and skill authoring; pull request and branch reviews; and every printed skill-script call.
 
 ## 2026-12-02
+
+### INFRA-MODIFIED: The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
+- **What:**
+  - Under `lint handoffs --resolve-anchors`, a cited commit held only by a backup ref (`refs/backups/`,
+    `refs/scrub-backup/`) or by no ref gets a note. Each run prints one line naming the ref namespaces it saw.
+  - A run in which git cannot answer prints `NOT CHECKED` and exits 2, or 1 with a blocking finding, and ends
+    `LINT NOT CHECKED`.
+  - agent-delegate's and branch-diff-review's sentences on the flag now say so. learning-consolidator's
+    `consolidation-actions.md` names the new `AnchorResolver.classify`, and the 2026-08-23 research record is
+    corrected in place.
+- **Why:** follow-up F-5 of the agent-memory analysis.
+  - A history rebuild leaves cited commits on a backup ref only: on 2026-12-02 that was 56 of 133 ids in
+    `.ai/handoffs`, 18 of 65 in `tasks` and 147 of 653 in `.specs`.
+  - A run that could not ask git read as clean.
+  - Built test-first: the 27 new tests are red on the old code (24 failed, 3 passed) and green on the new; every gate
+    passed on a fresh clone of `1b06286` with the patch.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_anchor_classes.py`, `tests/test_checks.py`, `plugins/orchestration/skills/agent-delegate/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `docs/research/2026-08-23-i2-cli-substitution-handoff.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** agent-delegate's verify step, branch-diff-review's hand-off check, and any script that runs `lint handoffs --resolve-anchors`.
+
+### INFRA-ADDED: A converter runs a skill's eval prompts with Claude Code's plugin eval runner; flow-mapping's six were run once
+- **What:** `tests/eval_suite.py` turns a skill's `evals/evals.json` into the case folders `claude plugin eval` reads (a `prompt.md` per eval, an `llm` grader from its expected output, a skill-fired or skill-not-fired indicator when the expected output starts "Trigger" or "Do not trigger"); it judges the whole file before it writes and exits 2 with nothing written on a malformed file. flow-mapping's six prompts and one planted wrong-answer case ran once with Core and without it, three runs each; `docs/research/2026-12-02-flow-mapping-eval-first-run.md` records the result, and `docs/working-on-the-kit.md` says how a maintainer runs a skill's prompts.
+- **Why:** The kit had never measured whether a skill's instructions steer an agent as they promise. The first measure: the plant failed in every run with the plugin, and no case scored differently with the skill than without it, because the one prompt that needs no project is answered right by the model alone and four prompts need a project the runs did not have. An apparent gain on eval 2 came from two runs whose judge call hit the usage limit with the run's `error` field empty; run again, it vanished.
+- **Files:** `tests/eval_suite.py`, `tests/test_eval_suite.py`, `docs/research/2026-12-02-flow-mapping-eval-first-run.md`, `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** maintainers measuring a skill's eval prompts; skill authors writing `evals.json` (prompts only the skill answers, and fixtures for project prompts).
+
+### CONV-ADDED: The adoption guide recommends floorplan, optional and never a dependency, for a map of an app that people read
+- **What:** Section 4 of `docs/adoption-guide.md` gains an optional floorplan subsection: what it is, the release checked (0.11.0, commit `94f81b463b7617e06d873ac71323ce71644c8399`), its licences and requirements, five points against it, and seven steps for using it in a kit project without losing `AGENTS.md`.
+- **Why:** The operator chose on 2026-12-02 to recommend floorplan alongside the kit, overruling the codebase-map analysis's "reject for now": the kit draws no map of an app for people. The steps were checked against documentation and code only; floorplan was not run.
+- **Files:** `docs/adoption-guide.md`, `CHANGELOG.md`
+- **Affected workflows:** adopters choosing a map of their app; kit-setup's workspace mode, whose `AGENTS.md` the steps protect.
+
+### SKILL-MODIFIED: kit-setup's workspace mode states that copied values are not checked for secrets and which personal files stop AGENTS.md loading
+- **What:** `plugins/core/skills/kit-setup/references/workspace-mode.md` says that `service-index` with `--write` copies values such as a test command into the tracked `AGENTS.md` and withholds only unprintable, non-ASCII, pipe and backtick values, not secrets; and that Claude Code also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` (not the user's own `~/.claude/CLAUDE.md`), so a personal one at or above the tracked location stops sessions reading `AGENTS.md` unless Project instructions is `claude-md-and-agents-md`. The host quote is completed from the memory page.
+- **Why:** Two limits the built reference left out (codebase-map analysis, A-1 and A-2): a planted connection string showed whole in the dry run's team-map row, and the reference named only `CLAUDE.md` as stopping `AGENTS.md`.
+- **Files:** `plugins/core/skills/kit-setup/references/workspace-mode.md`, Core's two `plugin.json`, `CHANGELOG.md`
+- **Affected workflows:** kit-setup's workspace mode (steps 4 and 5).
 
 ### RULE-ADDED: Keep everyone who gave feedback or source material anonymous
 - **What:** One bullet in the "This repository is public" project rules of this repository's AGENTS.md, below the generated part and so not in the consumer template: no one who gave feedback, a review or source material is named or described in a tracked file, a commit message or a pull request, by name, role, company or relationship; the added lines are scanned for role and relationship words, not only for names. Three ledger lines that credited a source by role read "the initiative's analysis" throughout the rebuilt history (two in `.ai/ai-changelog.md`, one in `CHANGELOG.md`).

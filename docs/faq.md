@@ -200,11 +200,11 @@ generated block against what detection would produce now. Where a block has been
 hand-edited it says so and asks you, per block, whether to keep, replace, or merge.
 Content outside every marked block is not touched.
 
-Three blocks are the exception, because they belong to workspace mode (below): the team
-map and the workspace overview in the parent's `AGENTS.md`, and the import block that
-workspace mode adds to a `CLAUDE.md` you wrote. Refresh leaves them unchanged and prints
-the command that regenerates the team map and the overview from what your services
-declare now, keeping every value your team wrote.
+The blocks that belong to workspace mode (below) are the exception: the team map and the
+workspace overview in `.ai/team-map.md`, the pointer to that file in the parent's
+`AGENTS.md`, and the import block that workspace mode adds to a `CLAUDE.md` you wrote.
+Refresh leaves them unchanged and prints the command that regenerates the team map and the
+overview from what your services declare now, keeping every value your team wrote.
 
 Run it after you change package manager, add CI, or rename your test command.
 
@@ -248,10 +248,12 @@ shows how to check it against your own host in about two minutes.
 Yes, if your team keeps them under one parent folder. Run
 `/lemmi-ai-kit-core:kit-setup workspace` in that folder. It reads what each service
 repository declares and proposes one team map, a row per service, and a short workspace
-overview. They go first in one `AGENTS.md` that the parent folder's `CLAUDE.md` imports:
-in the parent folder itself, made a git repository that ignores the service folders, or
-in a specs repository you name inside it. A value it cannot find stays empty and is listed
-for your team to fill, never guessed.
+overview. They go into one file, `.ai/team-map.md`, in the parent folder itself, made a git
+repository that ignores the service folders, or in a specs repository you name inside it. The
+`AGENTS.md` beside that file, which the parent folder's `CLAUDE.md` imports, gets a short
+pointer to it, so only the pointer loads in every session and a session reads the table when
+it needs it. A value it cannot find stays empty and is listed for your team to fill, never
+guessed.
 
 It asks before it writes and shows you every command a team-map row would carry. A service
 repository is written only if you approve setting that service up. For every other one it
