@@ -34,7 +34,8 @@ validated commit id, as `<full id>:<path>`, or after `--`. A commit id is first 
 for each way it is written, to the commit's full id, which every read, tree listing, ref check
 and count then uses: one commit written in three lengths is classified once, read once per path
 and counted once. Each place and path is read once per run.
-The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails.
+The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails,
+or says so when the system will not let it take back a partial one.
 
 Standard library only.
 """
@@ -42,7 +43,6 @@ Standard library only.
 from __future__ import annotations
 
 import bisect
-import contextlib
 import hashlib
 import json
 import os
@@ -58,10 +58,12 @@ from lemmi_ai_kit import checks, workspace
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     DELIMITER_ROW_RE,
+    FENCE_LINE_RE,
     HEADING_RE,
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
+    Fence,
     fences,
     parse_document,
     read_document,
@@ -366,7 +368,7 @@ def _refuse_repeated_key(path: Path, where: str, members: _Members) -> None:
                 path,
                 None,
                 f"the JSON key {_member_path(where, key)} is written more than once, "
-                "so only its last value could be read",
+                "so the document is not read",
             )
         seen.add(key)
 
@@ -392,16 +394,53 @@ def _json_strings(path: Path, root: JsonValue) -> Iterator[tuple[str, str]]:
             )
 
 
+def _hidden_fence_line(inner: Document, blocks: Sequence[Fence]) -> int | None:
+    """The line of a fence line that a closed block holds and cannot close it, or `None`.
+
+    Such a line is of the block's own character, at least as long as its opening fence, and has an
+    info string after it (one with none would have closed the block). It is what the next block's
+    opening fence looks like when this block's closing fence is missing: the block runs on to the
+    next block's closing fence, and every line between them is skipped. This is the second test
+    of `spec_tables._refuse_open_fences`, which is private and reads a file: repeated here for a
+    string, and `test_a_json_string_is_refused_for_the_fences_a_markdown_document_is_refused_for`
+    holds the two readers to the same answers.
+    """
+    for block in blocks:
+        opening = FENCE_LINE_RE.fullmatch(inner.lines[block.open_line - 1].text)
+        if opening is None:
+            continue
+        for line in block.body:
+            held = FENCE_LINE_RE.fullmatch(line.text)
+            if (
+                held is not None
+                and held["run"][0] == opening["run"][0]
+                and len(held["run"]) >= len(opening["run"])
+            ):
+                return line.number
+    return None
+
+
 def _string_content(path: Path, where: str, value: str) -> list[str]:
     """The text of a JSON string that is content, as a Markdown document's is: the lines inside
     a code fence are not, and an HTML comment is blanked. A fence takes its lines out and so
     ends the text before it, as it ends a block in Markdown: the result is one text for each run
-    of lines between fences. A fence that never closes makes the document could not measure, as
-    the Markdown reader has it, and the error names the JSON path of the string."""
+    of lines between fences. A fence that never closes, or a block that holds the opening fence
+    of another, makes the document could not measure, as the Markdown reader has it, and the
+    error names the JSON path of the string."""
     inner = parse_document(path, value)
-    if any(fence.close_line is None for fence in fences(inner)):
+    blocks = fences(inner)
+    if any(block.close_line is None for block in blocks):
         raise CouldNotMeasure(
             path, None, f"the string at {where} holds a code block that is never closed"
+        )
+    hidden = _hidden_fence_line(inner, blocks)
+    if hidden is not None:
+        raise CouldNotMeasure(
+            path,
+            None,
+            f"the string at {where} holds a code block that holds the opening fence of "
+            f"another block, at its line {hidden}: its own closing fence is missing, or it "
+            "shows a block and needs a longer fence around it",
         )
     runs: list[list[str]] = [[]]
     for line, text in zip(inner.lines, _content_lines(inner), strict=True):
@@ -1086,18 +1125,24 @@ def _lines_text(count: int) -> str:
 
 _NO_COMMIT = "that names no commit"
 _DRIVE_PREFIX_RE = re.compile(r"[A-Za-z]:")
+# Where a revision's own text begins: `^{/text}` is a search of the commit messages and `@{...}` a
+# date or a reflog entry, and git reads what is inside the braces itself.
+_REVISION_TEXT_RE = re.compile(r"[\^@]\{")
 
 
 def _is_path_shaped(value: str) -> bool:
     """Whether `value` is written as a path and not as a revision: it holds a backslash, begins
     with a slash (`//host/share` too) or a drive letter, or holds a `..` segment. No revision is
     written so, and the classifier looks for a value on disk, from the project root, as an object
-    in the project, so a path written so would be looked for outside the root."""
+    in the project, so a path written so would be looked for outside the root. Only the value up to
+    its first `^{` or `@{` is read: a search of the commit messages may hold a slash, a `..` or a
+    backslash, and it is no path."""
+    head = _REVISION_TEXT_RE.split(value, maxsplit=1)[0]
     return (
-        "\\" in value
-        or value.startswith("/")
-        or _DRIVE_PREFIX_RE.match(value) is not None
-        or ".." in value.split("/")
+        "\\" in head
+        or head.startswith("/")
+        or _DRIVE_PREFIX_RE.match(head) is not None
+        or ".." in head.split("/")
     )
 
 
@@ -1537,6 +1582,8 @@ _TASKS_TITLE = (
     "write a host as a URL.",
     "- A line number written with a thousands separator (`docs/a.md:1,234`) is read as its first "
     "group, line 1: write the number without one.",
+    "- A path that begins with `@` is read as an editor mention, without the `@`: a folder at the "
+    "project root whose name starts with `@` is cited as `./@name/...`.",
     "- Quoted lines are copied as they are, so a line that holds a credential is quoted too: keep "
     "this file out of git, and rotate a credential that reaches a tracked file.",
     "- A document that quotes dead citations as examples keeps them in a code fence or an HTML "
@@ -1738,7 +1785,10 @@ def _write_tasks(report: Report, target: Path) -> Report:
     the check is never replaced. The text is rendered before the file exists, so a render that
     fails leaves no file, and a write that fails takes back the file it created. A write the
     system refuses is refused as the other `--tasks` faults are, naming the error's type and
-    not its message, which holds the absolute path."""
+    not its message, which holds the absolute path. When the system refuses to take the partial
+    file back too, as a scanner that holds a new file does on Windows, the refusal says that a
+    partial file remains at that path: the next run refuses it as a file that is never replaced,
+    and a reader must not take it for a complete one."""
     text = render_tasks(report)
     created = False
     try:
@@ -1751,14 +1801,18 @@ def _write_tasks(report: Report, target: Path) -> Report:
             "and a file is never replaced"
         ) from None
     except BaseException as error:
+        remains = False
         if created:
-            with contextlib.suppress(OSError):
+            try:
                 target.unlink()
+            except OSError:
+                remains = True
         if not isinstance(error, OSError):
             raise
         raise FlagRefused(
             f"--tasks {checks.ascii_safe(shown(target, report.root))}: could not be "
             f"written ({type(error).__name__})"
+            + ("; a partial file remains at that path" if remains else "")
         ) from None
     return replace(report, written=shown(target, report.root))
 

@@ -1055,17 +1055,22 @@ class CitationForm(Enum):
     `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
     moves.
     `BARE_LINE`: `:` LINES with no path before it.
-    `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N.
+    `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N, and an SSH remote that
+    ends `:` LINES (`deploy@box:docs/a.md:99`): another host's line.
     `SYMBOL_ANCHOR`: PATH `:` NAME.
 
-    HEX is 7 to 40 lowercase hexadecimal digits and LINES is N or N, a dash and M in decimal,
+    HEX is 7 to 40 lowercase hexadecimal digits, or exactly 64, the full id of a commit in a
+    repository that hashes with SHA-256. LINES is N or N, a dash and M in decimal,
     the dash a hyphen or the en dash, em dash or minus sign a word processor sets in its place.
     PATH is segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/` or by `\\` as
     Windows writes a path, the last ending in an extension, and it may start from a root, a share
     or a drive (`/x.md`, `\\\\host\\share\\x.md`, `C:/x.md`): a path written with backslashes is one
     path. A token that starts with `@` is an editor mention and is read without it
     (`@docs/a.md:3` is `docs/a.md:3`); an `@` inside a path or after a pin stays in it. REF is
-    segments of the same letters without `@` and `+`, joined by `/`; NAME is an identifier.
+    segments of the same letters without `@` and `+`, joined by `/` or by `\\`, then any
+    revision suffixes git writes: `^` or `~` with a number or none, `@{...}` and `^{...}`
+    (`HEAD^`, `HEAD~2`, `HEAD@{1}`, `main^{commit}`). A REF with a suffix is never HEX, so
+    `abc1234^` is a ref that moves. NAME is an identifier.
     """
 
     PLAIN = "plain"
@@ -1108,7 +1113,7 @@ class Citation:
 
 # `\w` is a letter or a digit of any script, or `_`, so a path may hold either; HEX and LINES
 # are ASCII.
-_HEX = r"[0-9a-f]{7,40}"
+_HEX = r"(?:[0-9a-f]{7,40}|[0-9a-f]{64})"
 # Python refuses to convert a digit run past its limit, and a document's text must never raise
 # here: 18 digits keeps every line number inside 64 bits, and a longer run is not a citation.
 _LINE = r"[0-9]{1,18}"
@@ -1132,7 +1137,21 @@ _RELATIVE_PATH = rf"(?:{_SEGMENT}{_JOINER})*[\w.@+-]*{_EXTENSION}"
 # parses, so that whoever resolves it can refuse it by name; left unparsed, its tail would read
 # as a relative path.
 _PATH = rf"(?:[A-Za-z]:{_JOINER}|/|\\+)?{_RELATIVE_PATH}"
-_REF = r"[\w.-]+(?:/[\w.-]+)*"
+_REF_NAME = r"[\w.-]+"
+# What git writes after a name to name another commit: `^` and `~`, each with a number or none
+# (`HEAD^`, `HEAD~2`), and `@{...}` and `^{...}` (`HEAD@{1}`, `main@{yesterday}`, `main^{commit}`,
+# `v1.0^{}`). The braces hold no space: a revision written with one (`HEAD@{2 days ago}`) is not
+# read.
+_REV_SUFFIX = r"(?:[\^@]\{[\w.+/-]*\}|[\^~][0-9]*)"
+# At most this many follow a name. In `HEAD~1~1~1...:` a ref can start at each `1` and run along
+# the chain to its end, so the scan of a chain of n suffixes was quadratic; with a bound each start
+# costs at most this many steps, whatever starts there. No one writes a revision of 17 suffixes, and
+# one that long still reads as a ref that moves, from the first `1` that has 16 after it.
+_MAX_REV_SUFFIXES = 16
+# Names joined as a PATH's segments are, by `/` or by backslashes, then the suffixes, and the first
+# name may follow backslashes. A pin that cannot be read here is not dropped: the tail after its
+# colon would read as a plain citation of the working tree, which a file there lets pass.
+_REF = rf"\\*{_REF_NAME}(?:{_JOINER}{_REF_NAME})*(?:{_REV_SUFFIX}){{0,{_MAX_REV_SUFFIXES}}}"
 _NAME = r"[^\W\d]\w*"
 _HEX_RE = re.compile(_HEX)
 _RANGE_DASH_RE = re.compile(_RANGE_DASH)
@@ -1141,9 +1160,16 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 
 # The alternatives are tried in this order at each place, so a line citation outranks the
 # symbol anchor its first two parts would also spell (`v1.x:docs/a.md:3`).
+# A path holds `@` and `+`, so in a run of words joined by them (`a@a@a@...:`) a token that may
+# start after each one is tried from every word and fails only at the end of the run: quadratic.
+# A start right after an `@` or a `+` that has a path character before it is given up, because the
+# token that began before it covers the same text. One after an `@` or a `+` that begins the token
+# (a mention, a diff mark) is kept. The second look-behind is two characters wide, so a mark at
+# the very start of the text has nothing before it to look at.
 _CITATION_RE = re.compile(
     rf"""
     (?<![\w./\\-])              # never from inside a word, a number or a longer path
+    (?<![\w.@+/\\-][@+])        # nor right after an `@` or a `+` that sits inside one
     (?!@)                       # nor from an `@`: a mention, `@docs/a.md:3`, cites `docs/a.md:3`
     (?:
         (?:
@@ -1160,13 +1186,15 @@ _CITATION_RE = re.compile(
 )
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
-_TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:\u2013\u2014\u2212-]+")
-# An SSH remote written the scp way, `git@github.com:owner/repo.git`, is no citation of any form:
-# read as one it is the symbol anchor `git@github.com:owner`, left to the reader and handed on as
-# a reading task. It is matched before the scan, as a URL is, and the text it covers is not
-# scanned. A line number straight after the colon makes it a file name that holds an `@`
-# (an image named for twice its size, `@2x` before its extension), which stays a plain citation. A match may start only where no character of its
-# user precedes it, so a long word is read once and the scan stays linear.
+_TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:^~{}\u2013\u2014\u2212-]+")
+# An SSH remote written the scp way, `git@github.com:owner/repo.git`, is no citation of a file in
+# this project: read as one it is the symbol anchor `git@github.com:owner`. It is matched before the
+# scan, as a URL is, and the text it covers is not scanned. A remote that ends in a line number
+# (`deploy@box:docs/a.md:99`) is another host's line, left to the reader as another host's line
+# URL is and handed on as a reading task; any other remote is counted nowhere. A line number
+# straight after the colon makes it a file name that holds an `@` (an image named for twice its
+# size, `@2x` before its extension), which stays a plain citation. A match may start only where no
+# character of its user precedes it, so a long word is read once and the scan stays linear.
 _SSH_REMOTE_RE = re.compile(
     rf"""
     (?<![\w.+/\\-])             # at the start of a word, never from inside a path
@@ -1176,6 +1204,12 @@ _SSH_REMOTE_RE = re.compile(
     """,
     re.VERBOSE,
 )
+# The lines a remote ends in: `:` N, or N, a dash and M. A sentence leaves a `.`, a `:` or a `-` on
+# the end of the run, and they are no part of the lines.
+_REMOTE_LINES_RE = re.compile(
+    rf":(?P<first>{_LINE})(?:{_RANGE_DASH}(?P<last>{_LINE}))?\Z"
+)
+_REMOTE_TRAILERS = ".:-"
 # A path written with a placeholder (`<name>`) or a glob star names no file, and the part after
 # the placeholder or the star surfaces as a path of its own. A tail that is only an extension
 # (`from-<author>.md:3`, `2026-*.md:3`) would read as a citation of a file named `.md`, so it is
@@ -1237,6 +1271,27 @@ def _url_citation(url: str, start: int) -> Citation | None:
         url,
         start,
         end,
+        first_line=first,
+        last_line=int(lines["last"] or first),
+    )
+
+
+def _remote_citation(remote: str, start: int) -> Citation | None:
+    """The citation an SSH remote is: another host's line when it ends in lines, else `None`.
+
+    `remote` is the text `_SSH_REMOTE_RE` matched at `start`. The citation's text is the remote
+    as far as its lines, so a `.` a sentence leaves after it is not part of it.
+    """
+    lines = _REMOTE_LINES_RE.search(remote.rstrip(_REMOTE_TRAILERS))
+    if lines is None:
+        return None
+    text = remote[: lines.end()]
+    first = int(lines["first"])
+    return Citation(
+        CitationForm.OTHER_LINE_URL,
+        text,
+        start,
+        start + len(text),
         first_line=first,
         last_line=int(lines["last"] or first),
     )
@@ -1305,12 +1360,15 @@ def scan_citations(text: str) -> list[Citation]:
     `localhost:8080` from reading as citations, and the part of a Windows path after its last
     backslash from reading as a citation of its own. URLs are read first and the text one covers is
     not scanned again, so a path or a port inside a URL is never a citation of its own; an SSH
-    remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is. A path
+    remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
+    another host's line when it ends in lines (`deploy@box:docs/a.md:99`). A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
     citation of a file named `.md`. A token never starts with `@`: an editor mention
     (`@docs/a.md:3`) cites `docs/a.md:3`, and an `@` inside a path (`node_modules/@scope/x.js:3`)
-    or after a pin stays in it.
+    or after a pin stays in it. Nor does one start right after an `@` or a `+` that sits inside a
+    word (`a@b`, `a+b`): the token that began before it covers the same text, and trying again at
+    each such mark made the scan of a long run of them quadratic.
     """
     found: list[Citation] = []
 
@@ -1322,8 +1380,15 @@ def scan_citations(text: str) -> list[Citation]:
             found.append(citation)
         return " " * len(url) + run[len(url) :]
 
+    def read_remote(match: re.Match[str]) -> str:
+        remote = match.group()
+        citation = _remote_citation(remote, match.start())
+        if citation is not None:
+            found.append(citation)
+        return " " * len(remote)
+
     rest = _URL_RE.sub(read_url, text)
-    rest = _SSH_REMOTE_RE.sub(lambda remote: " " * len(remote.group()), rest)
+    rest = _SSH_REMOTE_RE.sub(read_remote, rest)
     # A citation lies inside one run of the characters a token may hold, and holds a `:`. A
     # run without one is stepped over, so a long one (an embedded image) is not tried at
     # every character of it.

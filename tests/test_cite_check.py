@@ -5,7 +5,8 @@ git repositories, built by `_Fixture` (the fixture repository: `docs/a.md` of te
 commit A on `main`, an untracked `notes/u.md`, and commits held only by a backup ref, by a tag, or
 by no ref). Nothing is mocked. `monkeypatch` sets process state only: `PATH` to a folder with no
 tools, to simulate a missing git, and `GIT_TRACE`, an input git reads, to count the git processes
-a run starts.
+a run starts. One test passes a double of the `--tasks` target, for a full disk and a file that a
+scanner holds, which no system produces on demand; it says so where it is.
 
 What each part holds:
 
@@ -42,6 +43,7 @@ attack; each skip is reported by `pytest -rs`.
 """
 
 import builtins
+import errno
 import hashlib
 import json
 import os
@@ -49,6 +51,7 @@ import re
 import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import IO
 
 import pytest
 
@@ -3199,8 +3202,9 @@ def test_without_git_a_clone_below_the_top_is_not_refused_and_its_citation_is_no
     assert not any("--clone" in line for line in lines)
 
 
-# design.md's eight limits and the ninth citation-resolver#CH-05 adds (a line number written with
-# a thousands separator), each as the phrases of the fact it states: a limit that says two things
+# design.md's eight limits, the ninth citation-resolver#CH-05 adds (a line number written with a
+# thousands separator) and the tenth citation-resolver#CH-06 adds (a folder at the project root
+# whose name starts with `@`), each as the phrases of the fact it states: a limit that says two things
 # (what is read at the start of the run, and a file that changes after it; the refs this clone has,
 # and what a fresh clone makes of a commit only a backup held) is two phrases, and each must be
 # stated. `--help` and a task file's title paragraph are two copies of that list, so a limit one of
@@ -3219,10 +3223,11 @@ _LIMITS = (
     ("credential",),
     ("code fence",),
     ("a thousands separator (docs/a.md:1,234) is read as its first group",),
+    ("a folder at the project root whose name starts with @ is cited as ./@name/...",),
 )
 
 
-def test_the_help_and_a_task_file_state_the_same_nine_limits(
+def test_the_help_and_a_task_file_state_the_same_ten_limits(
     shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     title = cite_check.render_tasks(_check(tmp_path, shared.root, "See docs/a.md:3."))
@@ -3232,7 +3237,7 @@ def test_the_help_and_a_task_file_state_the_same_nine_limits(
     title_text = " ".join(title.split("\n## CT-")[0].replace("`", "").split())
     phrases = [phrase for limit in _LIMITS for phrase in limit]
 
-    assert len(_LIMITS) == 9
+    assert len(_LIMITS) == 10
     assert {
         "help": [phrase for phrase in phrases if phrase not in help_text],
         "title": [phrase for phrase in phrases if phrase not in title_text],
@@ -3383,7 +3388,7 @@ def test_a_repeated_json_key_is_never_a_pass_and_the_cli_names_it(
     assert code == 2, lines
     assert _verdicts(lines) == [
         "CITE-CHECK NOT MEASURED (dup.json: the JSON key $.evidence is written more than "
-        "once, so only its last value could be read)"
+        "once, so the document is not read)"
     ]
     assert not any(" ERROR " in line for line in lines)
     assert all(line.isascii() for line in lines)
@@ -3551,6 +3556,97 @@ def test_a_json_string_with_a_fence_that_never_closes_is_could_not_measure(
     assert _cited(closed) == []
 
 
+# citation-resolver#CH-06, X1 and X8: a Markdown document is could not measure for two shapes of
+# fence, and a JSON string follows both. The first is a fence that never closes. The second is a
+# fence that holds the opening of another block, a fence line of its own character, as long as its
+# own and followed by an info string: that line cannot close it, and it is what the next block's
+# opening looks like when this block's closing fence is missing, so the block runs on to the next
+# block's closing fence and hides what lies between. Each row is a text and whether it is refused.
+_HIDDEN_FENCES = (
+    pytest.param(
+        "Example:\n```\nsee docs/a.md:77\n```py\nmore\n```\nend",
+        True,
+        id="a closed block that holds an opening fence with an info string",
+    ),
+    pytest.param(
+        "Example:\n~~~\nsee docs/a.md:77\n~~~py\nmore\n~~~\nend",
+        True,
+        id="the same with tildes",
+    ),
+    pytest.param(
+        "Example:\n```\nsee docs/a.md:77\n````py\nmore\n```\nend",
+        True,
+        id="an inner fence longer than the opening one",
+    ),
+    pytest.param(
+        "Example:\n```\nx\n```\nbetween\n```\nsee docs/a.md:77\n",
+        True,
+        id="a closed block, then one that never closes",
+    ),
+    pytest.param(
+        "Example:\n````\n```py\nsee docs/a.md:77\n```\n````\nend",
+        False,
+        id="a longer fence around a block that shows one",
+    ),
+    pytest.param(
+        "Example:\n```\n~~~py\nsee docs/a.md:77\n~~~\n```\nend",
+        False,
+        id="an inner fence of the other character",
+    ),
+    pytest.param(
+        "Example:\n```\nx\n```\nbetween\n```py\nsee docs/a.md:77\n```\nend",
+        False,
+        id="two blocks, each closed, the second with an info string",
+    ),
+)
+
+
+@pytest.mark.parametrize(("text", "refused"), _HIDDEN_FENCES)
+def test_a_json_string_is_refused_for_the_fences_a_markdown_document_is_refused_for(
+    tmp_path: Path, text: str, refused: bool
+) -> None:
+    """The same text as Markdown is the second instrument: the two readers agree on every row, so
+    a rule one has and the other lacks is a failing row. The rows that are not refused are the
+    controls that the refusal is of a shape and not of fences. Before citation-resolver#CH-06 a JSON
+    string was refused for the first shape only, and the dead citation between the blocks of the
+    first row was never read, so its run passed."""
+
+    def verdict(name: str, content: str) -> bool:
+        try:
+            _units(tmp_path, content, name)
+        except CouldNotMeasure:
+            return True
+        return False
+
+    in_markdown = verdict("rows.md", text + "\n")
+    in_json = verdict("rows.json", json.dumps({"evidence": text}))
+
+    assert (in_markdown, in_json) == (refused, refused)
+
+
+def test_a_json_string_that_hides_a_block_between_fences_names_its_json_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The error says which string, as the unclosed fence's does, and the CLI prints it as the one
+    verdict of a run that measured nothing, exit 2: never a finding, and never a pass."""
+    repo = _Fixture(tmp_path / "repo")
+    hidden = "Example:\n```\nsee docs/a.md:77\n```py\nmore\n```\nend"
+    _write(
+        repo.root / "hidden.json",
+        json.dumps({"findings": [{"evidence": hidden}], "note": "See docs/a.md:3."}),
+    )
+
+    with pytest.raises(CouldNotMeasure) as caught:
+        cite_check.read_claim_units(repo.root / "hidden.json")
+    code, lines = _cli(capsys, "hidden.json", "--project", str(repo.root))
+
+    assert caught.value.line is None
+    assert "$.findings[0].evidence" in caught.value.render(repo.root)
+    assert code == 2, lines
+    assert not any(" ERROR " in line for line in lines)
+    assert [line for line in _verdicts(lines) if "$.findings[0].evidence" in line]
+
+
 def test_a_fenced_example_in_a_json_string_draws_no_finding_through_the_cli(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3654,3 +3750,217 @@ def test_a_tasks_file_name_the_system_refuses_is_a_usage_error_not_a_raw_message
     assert issubclass(getattr(builtins, match[1]), OSError)
     assert str(repo.root) not in line and line.isascii()
     assert not [path for path in repo.root.iterdir() if path.name.startswith("t")]
+
+
+# --- the fix review's findings (citation-resolver#CH-06) -----------------------------------------
+#
+# X3, X6, X7 and the wording of the repeated-key error, each fired at a planted positive beside a
+# control that is quiet for its class. The grammar's rows of Q, X4, X5 and X9 are in
+# tests/test_checks.py, and the JSON string's second fence refusal (X1, X8) is above.
+
+
+def test_a_remote_that_ends_in_a_line_is_left_to_the_reader_and_gets_a_reading_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """citation-resolver#CH-06, X3: a remote path with a line number was no citation of any form,
+    so it was neither read, nor refused, nor counted, and a claim that held only it got no reading
+    task. Another host's line URL is counted as left to the reader and handed on; a remote that
+    ends in a line is another host's line, and is now handled as it is. The control is a remote
+    with no line, which is counted nowhere, as it was."""
+    repo = _Fixture(tmp_path / "repo")
+    remote = "deploy@box:docs/a.md:99"
+    _write(repo.root / "doc.md", f"See {remote}.\n")
+    _write(repo.root / "plain.md", "See git@github.com:owner/repo.git.\n")
+
+    code, lines = _cli(
+        capsys, "doc.md", "--project", str(repo.root), "--tasks", "tasks.md"
+    )
+    control_code, control_lines = _cli(capsys, "plain.md", "--project", str(repo.root))
+
+    assert code == 2, lines
+    assert _verdicts(lines) == [
+        "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
+        "1 left to the reader)"
+    ]
+    task_lines = (repo.root / "tasks.md").read_text(encoding="utf-8").split("\n")
+    assert (
+        f"- Left to the reader: {remote} "
+        "(a line URL of another host, or of another shape)"
+    ) in task_lines
+    assert len([line for line in task_lines if line.startswith("## CT-")]) == 1
+    assert control_code == 2, control_lines
+    assert _verdicts(control_lines) == [
+        "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
+        "0 left to the reader)"
+    ]
+
+
+# citation-resolver#CH-06, X6: the path-shape test of an `--at` value applies to the value only up to
+# its first `^{` or `@{`. What follows is a search of the commit messages or a date, which git reads
+# itself and which may hold a slash, a `..` segment or a backslash. The backslash is built from
+# `chr` so that the rows hold no drive-letter shape.
+_SEARCHES = (
+    pytest.param("a/../b", "a/../b", id="a parent segment"),
+    pytest.param("a" + chr(92) * 2 + "b", "a" + chr(92) + "b", id="a backslash"),
+)
+
+
+@pytest.mark.parametrize(("search", "message"), _SEARCHES)
+def test_an_at_value_that_is_path_shaped_only_in_its_search_text_is_a_revision(
+    tmp_path: Path, search: str, message: str
+) -> None:
+    """The commit the search finds has the shape in its own message, so a refusal of the value is
+    a refusal of a real revision: it named no commit, and git was never asked. The control is the
+    same shape in front of the search, where it is a path and is refused as before."""
+    repo = _Fixture(tmp_path / "repo")
+    _git(repo.root, "commit", "-q", "--allow-empty", "-m", f"see {message} here")
+    at = "HEAD^{/" + search + "}"
+
+    report = _check(tmp_path, repo.root, "See docs/a.md:1.", at=at)
+    refused = _check(tmp_path, repo.root, "See docs/a.md:1.", at="../x^{/a}")
+
+    assert report.unmeasured is None, report.unmeasured
+    assert report.findings == ()
+    assert refused.unmeasured is not None
+    assert "that names no commit" in refused.unmeasured.what
+
+
+class _FailingHandle:
+    """A text file that takes its first characters and then fails, as a full disk does."""
+
+    def __init__(self, real: IO[str]) -> None:
+        self._real = real
+
+    def __enter__(self) -> "_FailingHandle":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._real.close()
+
+    def write(self, text: str) -> int:
+        self._real.write(text[:10])
+        self._real.flush()
+        raise OSError(errno.ENOSPC, "no space left on device")
+
+
+# A full disk and a file that a scanner holds, which a system refuses to delete, cannot be made on
+# demand on every system, so this is the one test that stands in for them. It does it with a double
+# of the target, passed as `tasks`, which the module takes as a `Path`: no function of the module or
+# of the standard library is replaced, and no process state is set. (`type(Path())` is the base a
+# `Path` subclass needs before Python 3.12.)
+_PathBase = type(Path())
+
+
+class _TargetWithAFailingWrite(_PathBase):
+    """A `--tasks` target whose write fails once the file exists. Its unlink works."""
+
+    def open(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> _FailingHandle:
+        return _FailingHandle(super().open(mode, buffering, encoding, errors, newline))
+
+
+class _TargetThatCannotBeRemoved(_TargetWithAFailingWrite):
+    """The same, and the system refuses to delete the file it created."""
+
+    def unlink(self, missing_ok: bool = False) -> None:
+        raise PermissionError(errno.EACCES, "the file is in use by another process")
+
+
+def test_a_partial_tasks_file_that_cannot_be_removed_is_said_to_remain(
+    tmp_path: Path,
+) -> None:
+    """citation-resolver#CH-06, X7: a write that fails after the file exists takes the file back,
+    and when the system refuses that too the refusal was silent about it, so the next run refused
+    the leftover as a file that is never replaced and a reader could take a truncated file for a
+    complete one. Now the refusal says that a partial file remains at that path. The control is the
+    same failure when the file can be removed: nothing is left, and the refusal says nothing of
+    one."""
+    repo = _Fixture(tmp_path / "repo")
+    document = _document(tmp_path, "See docs/a.md:3.")
+    stuck = _TargetThatCannotBeRemoved(repo.root / "t.md")
+    gone = _TargetWithAFailingWrite(repo.root / "u.md")
+
+    with pytest.raises(cite_check.FlagRefused) as left:
+        cite_check.check(document, repo.root, tasks=stuck)
+    with pytest.raises(cite_check.FlagRefused) as taken_back:
+        cite_check.check(document, repo.root, tasks=gone)
+
+    assert str(left.value) == (
+        "--tasks t.md: could not be written (OSError); "
+        "a partial file remains at that path"
+    )
+    assert (repo.root / "t.md").is_file() and (repo.root / "t.md").stat().st_size > 0
+    assert str(taken_back.value) == "--tasks u.md: could not be written (OSError)"
+    assert not (repo.root / "u.md").exists()
+
+
+def _sha256_repository(root: Path) -> str | None:
+    """A repository that hashes with SHA-256 holding `docs/a.md`, and the full id of its commit;
+    `None` where this git cannot make one."""
+    root.mkdir(parents=True)
+    made = subprocess.run(
+        ["git", "init", "-q", "--object-format=sha256", str(root)],
+        capture_output=True,
+        check=False,
+    )
+    if made.returncode != 0:
+        return None
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    _write(root / "docs" / "a.md", "".join(f"l{n}\n" for n in range(1, 11)))
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "A")
+    return _git(root, "rev-parse", "HEAD")
+
+
+def test_the_full_id_of_a_commit_in_a_sha256_repository_is_read_and_not_refused(
+    tmp_path: Path,
+) -> None:
+    """citation-resolver#CH-06, X9: the grammar took a pin of 7 to 40 digits for a commit, so the
+    full id of a commit in a repository that hashes with SHA-256 (64 digits) was a ref that moves
+    and was refused, in the one place where it is never ambiguous. Now it is a commit pin, and is
+    read at that commit. The control is the same 64 digits in a SHA-1 repository, where they name
+    no commit and are `unknown-commit`, a lookup and not a refusal. Skips where this git cannot
+    make a SHA-256 repository, and `pytest -rs` counts the skip."""
+    full = _sha256_repository(tmp_path / "sha256")
+    if full is None:
+        pytest.skip("this git cannot make a repository that hashes with SHA-256")
+    assert len(full) == 64
+    sha1 = _Fixture(tmp_path / "sha1")
+
+    report = _check(tmp_path, tmp_path / "sha256", f"See {full}:docs/a.md:3.")
+    control = _check(tmp_path, sha1.root, f"See {full}:docs/a.md:3.")
+
+    assert report.unmeasured is None and report.findings == ()
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("l3",))]
+    assert [(f.kind, f.citation) for f in control.findings] == [
+        ("unknown-commit", f"{full}:docs/a.md:3")
+    ]
+
+
+def test_a_folder_whose_name_starts_with_an_at_sign_is_cited_with_a_dot_slash(
+    tmp_path: Path,
+) -> None:
+    """The tenth limit `--help` and every task file name (citation-resolver#CH-06, X2), run: a token
+    that begins with `@` is an editor mention and is read without it, so `@types/x.d.ts:2` is a
+    citation of `types/x.d.ts`, a path the document never wrote, and draws `missing-file`; the
+    folder is cited as `./@types/x.d.ts:2`, which reads the file. The `@` of a scope inside a path
+    is the control in tests/test_checks.py (`_AT_INSIDE_A_PATH`)."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "@types" / "x.d.ts", "".join(f"t{n}\n" for n in range(1, 6)))
+
+    report = _check(
+        tmp_path, repo.root, "See ./@types/x.d.ts:2.", "See @types/x.d.ts:2."
+    )
+
+    assert _read(report) == [(_FORM.PLAIN, ("t2",))]
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("missing-file", "types/x.d.ts:2")
+    ]

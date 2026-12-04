@@ -1758,8 +1758,18 @@ _AT_INSIDE_A_PATH = (
 _SSH_REMOTES = (
     "git@github.com:owner/repo.git",
     "user@host.example:path/x.md",
-    "user@host.example:path/x.md:3",
     "deploy@host.example:releases/v1.2.md",
+)
+# A remote that ends in a line number is another host's line: counted as left to the reader, as a
+# line URL of another host is, and given a reading task. (citation-resolver#CH-06, X3; the first row
+# is the shape that was one of `_SSH_REMOTES` and was counted nowhere.)
+_REMOTES_WITH_A_LINE = (
+    pytest.param("user@host.example:path/x.md:3", (3, 3), id="a path and a line"),
+    pytest.param("deploy@box:docs/a.md:99", (99, 99), id="a host with no dot"),
+    pytest.param(
+        "me@example.com:docs/a.md:3", (3, 3), id="a citation glued to an address"
+    ),
+    pytest.param("deploy@host.example:releases/v1.2.md:3-9", (3, 9), id="a range"),
 )
 _AROUND_A_REMOTE = ("{}", "`{}`", "({})", "{},", "{}.")
 
@@ -1818,6 +1828,28 @@ def test_an_ssh_remote_is_no_citation_of_any_form(remote: str, around: str) -> N
     assert [c.text for c in checks.scan_citations(sentence)] == [_CONTROL_CITATION]
 
 
+@pytest.mark.parametrize("around", ["{} and more", "`{}`", "({})", "{},", "{}."])
+@pytest.mark.parametrize(("remote", "lines"), _REMOTES_WITH_A_LINE)
+def test_a_remote_that_ends_in_a_line_number_is_left_to_the_reader(
+    remote: str, lines: tuple[int, int], around: str
+) -> None:
+    """One citation of the form another host's line URL has, its text the remote as far as its
+    lines, which the mark around it is not part of, and no path: nothing of it is read, so no file
+    is looked for. The control beside it is read, so the scan is seen to read."""
+    sentence = _HOLDING.format(f"{around.format(remote)} and {_CONTROL_CITATION}")
+
+    found = checks.scan_citations(sentence)
+
+    assert [(c.text, c.form) for c in found] == [
+        (remote, checks.CitationForm.OTHER_LINE_URL),
+        (_CONTROL_CITATION, checks.CitationForm.PLAIN),
+    ]
+    remote_citation = found[0]
+    assert sentence[remote_citation.start : remote_citation.end] == remote
+    assert (remote_citation.first_line, remote_citation.last_line) == lines
+    assert remote_citation.path is None
+
+
 def test_a_citation_straight_after_an_ssh_remote_is_still_read() -> None:
     """The text a remote covers ends where its path ends: a comma, and a citation after it is
     read."""
@@ -1858,14 +1890,291 @@ def test_a_hostile_run_around_an_at_sign_is_scanned_in_linear_time(
     fail only after the run. The other rows were linear before the remote's pattern existed, and
     guard it: with its look-behind taken out, the long-word row took 0.4, 1.6 and 6.0 seconds on
     10,000, 20,000 and 40,000 characters, so its 100,000 take about 37. A citation after the run
-    is the control that the scan did read. Not guarded here: a run of `a@` or `a+` pairs before a
-    colon is still quadratic in the main pattern (4 seconds on 16,000 characters), as it was."""
+    is the control that the scan did read. A run of `a@` or `a+` pairs before a colon, quadratic in
+    the main pattern until citation-resolver#CH-06, is guarded by the rows below."""
     started = time.perf_counter()
     found = checks.scan_citations(f"{hostile} docs/a.md:3")
     elapsed = time.perf_counter() - started
 
     assert [c.text for c in found][-1] == "docs/a.md:3"
     assert elapsed < 1.0, f"{elapsed:.1f} seconds"
+
+
+# citation-resolver#CH-06, Q: a token may not start right after an `@` or a `+` that sits inside a
+# word. A path holds both, so a run of words joined by them is one long path to the pattern, and a
+# token that could start after each of them fails only at the run's end: the scan of n pairs before a
+# colon is quadratic. The sizes below make the old pattern take seconds on a machine that is far
+# faster than the one that measured them.
+_JOINED_RUNS = (
+    pytest.param("a@" * 8000 + ":", id="words joined by at signs"),
+    pytest.param("a+" * 8000 + ":", id="words joined by plus signs"),
+    pytest.param("+" * 12000 + ":", id="a run of plus signs"),
+    pytest.param("+a" * 8000 + ":", id="plus signs before words"),
+    pytest.param("a.@" * 5000 + ":", id="dotted words and at signs"),
+    pytest.param("a-@" * 5000 + ":", id="hyphenated words and at signs"),
+    pytest.param("a_@" * 5000 + ":", id="underscored words and at signs"),
+    pytest.param(("a" + _SEP + "@") * 5000 + ":", id="backslashes and at signs"),
+)
+
+
+@pytest.mark.parametrize("hostile", _JOINED_RUNS)
+def test_a_run_of_words_joined_by_at_signs_or_plus_signs_is_scanned_in_linear_time(
+    hostile: str,
+) -> None:
+    """Measured on 2026-12-04 (Windows 11, Python 3.11) with the guard taken out of the pattern:
+    2.5 to 4.6 seconds a row, x4 on every doubling, and 28 seconds at 20,000 pairs of the first,
+    against 3 to 7 milliseconds with it, so a limit of one second is one that no machine's speed
+    crosses by accident. Each row is fired by taking the guard out, the `@` rows by taking out the
+    `@` it holds, the `+` rows by taking out its `+`, the backslash row its backslash, and the run
+    of plus signs the `+` of its first set. A citation after the run is the control that the scan
+    did read."""
+    started = time.perf_counter()
+    found = checks.scan_citations(f"{hostile} docs/a.md:3")
+    elapsed = time.perf_counter() - started
+
+    assert [c.text for c in found][-1] == "docs/a.md:3"
+    assert elapsed < 1.0, f"{elapsed:.1f} seconds"
+
+
+@pytest.mark.parametrize(
+    ("written", "text", "form"),
+    [
+        pytest.param(
+            "+4be65a6:docs/a.md:3",
+            "4be65a6:docs/a.md:3",
+            checks.CitationForm.COMMIT_PINNED,
+            id="a pin after a leading plus sign",
+        ),
+        pytest.param(
+            "+wt:docs/a.md:3",
+            "wt:docs/a.md:3",
+            checks.CitationForm.WORKING_TREE,
+            id="a working-tree pin after a leading plus sign",
+        ),
+        pytest.param(
+            "@main:docs/a.md:3",
+            "main:docs/a.md:3",
+            checks.CitationForm.MOVING_REF,
+            id="a ref after a leading at sign",
+        ),
+        pytest.param(
+            "+docs/a.md:3",
+            "+docs/a.md:3",
+            checks.CitationForm.PLAIN,
+            id="a plus sign that is the first character of the path",
+        ),
+    ],
+)
+def test_a_mark_that_begins_the_token_is_still_stepped_over(
+    written: str, text: str, form: checks.CitationForm
+) -> None:
+    """The controls of the rows above: only a start right after an `@` or a `+` that sits inside a
+    word is given up. A mention or a diff mark that begins the token is still stepped over, as it
+    was. The mention rows (`_MENTIONS`) and the rows that keep an `@` inside a path
+    (`_AT_INSIDE_A_PATH`) are the same controls for the other half of the rule."""
+    (citation,) = checks.scan_citations(_HOLDING.format(written))
+
+    assert (citation.text, citation.form) == (text, form)
+
+
+# citation-resolver#CH-06, X4 and X5: when the grammar cannot read what stands before a colon, the
+# tail after it was read as a plain citation of the working tree, and a plain citation can pass.
+# A pin written right after a backslash lost its start, and git's own ways to write a revision
+# (`HEAD^`, `HEAD~`, `HEAD@{1}`, `main^{commit}`) were no REF. A REF now carries backslashes as a PATH
+# does, and the revision suffixes, so each reads whole as the moving ref it is and is refused; a HEX
+# with a suffix is a moving ref, never the commit it starts with.
+_REVISIONS = (
+    pytest.param("HEAD^", id="the first parent"),
+    pytest.param("HEAD^2", id="the second parent"),
+    pytest.param("HEAD^^", id="a parent's parent"),
+    pytest.param("HEAD~", id="the first ancestor"),
+    pytest.param("HEAD~1", id="an ancestor"),
+    pytest.param("HEAD~12", id="an ancestor of two digits"),
+    pytest.param("HEAD~2^", id="an ancestor's parent"),
+    pytest.param("HEAD@{1}", id="a reflog entry"),
+    pytest.param("HEAD@{-1}", id="the branch before"),
+    pytest.param("main@{yesterday}", id="a reflog date"),
+    pytest.param("main@{upstream}", id="an upstream"),
+    pytest.param("main^{commit}", id="a peeled name"),
+    pytest.param("v1.0^{}", id="a peeled tag"),
+    pytest.param("v1.0^{/fix}", id="a search of the messages"),
+    pytest.param("feature/x^", id="a branch with a slash"),
+    pytest.param("abc1234^", id="the parent of a pinned commit"),
+    pytest.param("abc1234~3", id="an ancestor of a pinned commit"),
+    pytest.param("wt^", id="the parent of the working-tree pin"),
+)
+
+
+@pytest.mark.parametrize("revision", _REVISIONS)
+def test_a_git_revision_in_front_of_a_path_is_read_whole_as_a_moving_ref(
+    revision: str,
+) -> None:
+    """Held in the sentence the control is held in: one citation whose text is the whole token,
+    whose ref is the whole revision and whose path is the path after it, the anchor probe's
+    reading (`read_citation`, which takes a token only when the grammar reads all of it) the same.
+    Read as the grammar used to read them, each was a plain citation of `docs/a.md:3`."""
+    token = f"{revision}:docs/a.md:3"
+    sentence = _HOLDING.format(token)
+
+    found = checks.scan_citations(sentence)
+
+    assert [(c.text, c.form, c.ref, c.path) for c in found] == [
+        (token, checks.CitationForm.MOVING_REF, revision, "docs/a.md")
+    ]
+    assert sentence[found[0].start : found[0].end] == token
+    assert (found[0].first_line, found[0].last_line) == (3, 3)
+    whole = checks.read_citation(token)
+    assert whole is not None and whole.ref == revision
+
+
+@pytest.mark.parametrize(
+    ("pin", "form"),
+    [
+        ("HEAD", checks.CitationForm.MOVING_REF),
+        ("abc1234", checks.CitationForm.COMMIT_PINNED),
+        ("wt", checks.CitationForm.WORKING_TREE),
+        ("v1.0", checks.CitationForm.MOVING_REF),
+        ("feature/x", checks.CitationForm.MOVING_REF),
+    ],
+)
+def test_a_pin_with_no_revision_suffix_reads_as_it_did(
+    pin: str, form: checks.CitationForm
+) -> None:
+    """The control of the rows above: the same pins with nothing after them are the forms they
+    were, so the suffix rows are quiet about nothing else."""
+    (citation,) = checks.scan_citations(_HOLDING.format(f"{pin}:docs/a.md:3"))
+
+    assert (citation.text, citation.form) == (f"{pin}:docs/a.md:3", form)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        pytest.param(
+            "moved." + _SEP + "ndeadbeef01", id="after a word and a backslash"
+        ),
+        pytest.param("x" + _SEP + "4be65a6", id="a commit id after a backslash"),
+        pytest.param("x" + _SEP + "wt", id="a working-tree pin after a backslash"),
+        pytest.param(_SEP + "4be65a6", id="a commit id after a lone backslash"),
+        pytest.param("x" + _SEP * 2 + "4be65a6", id="after doubled backslashes"),
+        pytest.param("a" + _SEP + "b/c", id="a ref joined by both separators"),
+    ],
+)
+def test_a_pin_written_right_after_a_backslash_is_not_dropped(ref: str) -> None:
+    """A token may not start right after a backslash, so a pin that did could not start at its own
+    first character, and the scan went on after its colon with a plain citation. The pin now
+    reaches left across the backslash: the whole token is one moving ref, which is refused, and
+    never a plain citation of the working tree that a file there lets pass."""
+    token = f"{ref}:docs/a.md:3"
+
+    found = checks.scan_citations(_HOLDING.format(token))
+
+    assert [(c.text, c.form, c.ref) for c in found] == [
+        (token, checks.CitationForm.MOVING_REF, ref)
+    ]
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        pytest.param("HEAD" + "~1" * 20000 + ":", id="a chain of ancestors"),
+        pytest.param("HEAD" + "^2" * 20000 + ":", id="a chain of second parents"),
+        pytest.param("HEAD@{1}" + "~1" * 15000 + ":", id="ancestors of a reflog entry"),
+        pytest.param("a@{1}" * 10000 + ":", id="reflog entries"),
+        pytest.param(_SEP * 20000 + "a:", id="a run of backslashes, a word, a colon"),
+    ],
+)
+def test_a_hostile_run_of_revision_suffixes_is_scanned_in_linear_time(
+    hostile: str,
+) -> None:
+    """The suffixes and the backslashes joined the pin and the characters a token may hold. A
+    ref that can start at each `~1` of a chain and run along it to its end is quadratic: the
+    first form of the pattern took 23.5 seconds on the first row, and this row found it. Each
+    row is fired by a change of the pattern, made in a child process and not on disk: with the
+    bound on the suffixes taken out the three chains fail, and a bound of a thousand fails them
+    too (about 2 seconds each), so what is guarded is a small bound; with a name allowed to
+    follow a suffix, the reflog entries fail as well; with the backslash out of the first
+    look-behind, the run of backslashes. A citation after the run is the control that the scan
+    did read."""
+    started = time.perf_counter()
+    found = checks.scan_citations(f"{hostile} docs/a.md:3")
+    elapsed = time.perf_counter() - started
+
+    assert [c.text for c in found][-1] == "docs/a.md:3"
+    assert elapsed < 1.0, f"{elapsed:.1f} seconds"
+
+
+def test_a_chain_of_suffixes_longer_than_the_bound_is_still_a_moving_ref() -> None:
+    """The bound on the suffixes gives up reading a chain from its first name, not reading it: a
+    ref can start at any `1` of `HEAD~1~1...`, so a chain that is too long reads as the moving
+    ref that begins at the first `1` with the bound's number of suffixes after it, and is refused.
+    It is never the plain citation of the working tree that a file there lets pass."""
+    chain = "HEAD" + "~1" * 40
+
+    found = checks.scan_citations(_HOLDING.format(f"{chain}:docs/a.md:3"))
+
+    assert [(c.form, c.path) for c in found] == [
+        (checks.CitationForm.MOVING_REF, "docs/a.md")
+    ]
+    assert found[0].ref is not None and found[0].ref.startswith("1~1")
+
+
+# citation-resolver#CH-06, X9: HEX is 7 to 40 lowercase digits, or exactly 64, the full id of a
+# commit in a repository that hashes with SHA-256. Read as 7 to 40 alone, the one form that can
+# never be ambiguous was a ref that moves, and was refused.
+_HEX_DIGITS = "0123456789abcdef" * 5
+
+
+@pytest.mark.parametrize(
+    ("length", "form"),
+    [
+        (6, checks.CitationForm.MOVING_REF),
+        (7, checks.CitationForm.COMMIT_PINNED),
+        (12, checks.CitationForm.COMMIT_PINNED),
+        (40, checks.CitationForm.COMMIT_PINNED),
+        (41, checks.CitationForm.MOVING_REF),
+        (63, checks.CitationForm.MOVING_REF),
+        (64, checks.CitationForm.COMMIT_PINNED),
+        (65, checks.CitationForm.MOVING_REF),
+    ],
+)
+def test_a_pin_is_a_commit_at_seven_to_forty_digits_or_exactly_sixty_four(
+    length: int, form: checks.CitationForm
+) -> None:
+    """Each length in its own row, the neighbours of both ends beside it: the rows that stay
+    moving refs are the controls that the grammar still tells a commit from a name."""
+    digits = _HEX_DIGITS[:length]
+    token = f"{digits}:docs/a.md:3"
+
+    (citation,) = checks.scan_citations(_HOLDING.format(token))
+
+    assert (citation.text, citation.form) == (token, form)
+    pinned = form is checks.CitationForm.COMMIT_PINNED
+    assert citation.commit == (digits if pinned else None)
+    assert citation.ref == (None if pinned else digits)
+
+
+@pytest.mark.parametrize(
+    ("length", "form"),
+    [
+        (40, checks.CitationForm.PINNED_URL),
+        (64, checks.CitationForm.PINNED_URL),
+        (41, checks.CitationForm.MOVING_REF),
+        (65, checks.CitationForm.MOVING_REF),
+    ],
+)
+def test_a_github_url_is_pinned_at_the_same_lengths(
+    length: int, form: checks.CitationForm
+) -> None:
+    digits = _HEX_DIGITS[:length]
+    url = f"https://github.com/o/r/blob/{digits}/docs/a.md#L3"
+
+    (citation,) = checks.scan_citations(_HOLDING.format(url))
+
+    assert (citation.text, citation.form) == (url, form)
+    assert citation.commit == (
+        digits if form is checks.CitationForm.PINNED_URL else None
+    )
 
 
 @pytest.fixture(scope="module")
