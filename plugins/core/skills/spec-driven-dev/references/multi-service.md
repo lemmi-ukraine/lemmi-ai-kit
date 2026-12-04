@@ -20,9 +20,25 @@ does not change, and payments is not touched.
 
 ## When the sections apply
 
-The team map is the `team-map` block in the `AGENTS.md` of the workspace folder, or of a specs
-repository directly inside it (next section). Decide from it and from where the task's files to
-modify lie:
+The team map is the table of the `team-map` block in `.ai/team-map.md`, the map file of the
+workspace folder or of a specs repository directly inside it (next section). The `AGENTS.md` beside
+it holds a pointer, which a session loads: a `## Team map` heading, the spec location, the service
+names and a sentence that says where the table is. The table is not loaded, so before you classify a
+task under the workspace, print the whole table with the lookup:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>"
+```
+
+Print every row, not only the rows of the services the task's files lie in: the services that
+consume a contract the change changes are named in other services' Produces and Consumes cells. With
+no pointer loaded (no `CLAUDE.md` imports the tracked `AGENTS.md`), run the same command on the
+parent folder of the repositories. Exit 0 prints the table and names the file it read. With
+`--service <service>` it prints that service's row only, and exit 1 means the map has no such
+service. Exit 2 means it found no map or could not read it: stop before the design and report its
+line, as for a missing map below, and draw no graph from guesses. A workspace set up before the map
+file existed still holds the table in its `AGENTS.md`, and the lookup reads it there until the next
+`--write` moves it. Decide from the table and from where the task's files to modify lie:
 
 | Team map | The task's files lie in | Result |
 |---|---|---|
@@ -49,14 +65,18 @@ Services touched: 3 (orders, billing, shipping); parties to changed contracts: b
 **Without a team map**, a change whose files lie in one repository gets nothing from this page:
 the classification keeps its three lines, no document gains a section, and plan-critic skips its
 multi-service step. A change whose files lie in two or more git repositories needs a team map.
-Look in the `AGENTS.md` of their parent folder and of each repository in it. If one of them holds
-a team map, the rules above apply. If none does, stop before the design, report that the team map
-is missing (kit-setup's workspace mode writes it), and draw no graph from guesses.
+Run the lookup on their parent folder: it looks in the `.ai/team-map.md` and then the `AGENTS.md` of
+that folder and of each repository in it. If it prints a table, the rules above apply. If it finds
+none, it exits 2: stop before the design, report that the team map is missing (kit-setup's workspace
+mode writes it), and draw no graph from guesses.
 
 ## The workspace, the team map and the hosts
 
-The team map is one marked block in the tracked location's `AGENTS.md`. kit-setup's workspace mode
-writes it and keeps every value the team wrote. The languages and commands below are only examples.
+The team map is one marked block of the map file, `.ai/team-map.md` in the tracked location, shown
+below as it sits there. kit-setup's workspace mode writes it and keeps every value the team wrote.
+It also puts a pointer into the tracked location's `AGENTS.md`: a block with the same id and the
+same heading, the `Spec location` line, a `Services:` line and one sentence, and no table. The
+languages and commands below are only examples.
 
 ```markdown
 <!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
@@ -78,13 +98,22 @@ Spec location: the workspace folder, `.specs/`
   Produces and Consumes (interface names, each with `@<version>`). Several values in one cell are
   separated by a comma and a space (the checks ignore spaces around the comma), and an empty cell
   is `-`.
-- **One block.** The checks look for exactly one `team-map` block, between its two marker lines:
-  first in the workspace folder's `AGENTS.md`, then in the `AGENTS.md` of each repository directly
-  inside it. None, two, or a marker without its pair is "could not measure".
+- **One block.** The checks look for exactly one `team-map` block with a table, between its two
+  marker lines: in the workspace folder first and then in each repository directly inside it, they
+  read `.ai/team-map.md` and then `AGENTS.md`. A block in a map file is the team map. A block in an
+  `AGENTS.md` that holds a table is a team map written before the map file existed, read the same
+  until the next `--write` moves it. A block in an `AGENTS.md` that holds no table is the pointer,
+  valid only beside a map file in the same folder. A pointer beside its map file is not a second
+  copy, and neither is an old table beside a map file that holds every row of it with every
+  non-empty cell unchanged, which is a move that stopped halfway: the checks read the fuller copy,
+  the map file's when both hold the same. None, a pointer with no map file, two map files, two
+  tables, any other pair of a map file and a table, or a marker without its pair is "could not
+  measure", and the line names each file.
 - **Two layouts.** Either the workspace folder is itself a git repository, one that ignores the
-  service folders: the team map sits in its `AGENTS.md`, its `CLAUDE.md` imports `@AGENTS.md`, and
-  specs live in `.specs/`. Or the team keeps a specs repository directly inside the workspace (say
-  `specs`): the team map sits in `specs/AGENTS.md`, the workspace folder's `CLAUDE.md` imports
+  service folders: the team map sits in its `.ai/team-map.md`, its `AGENTS.md` holds the pointer, its
+  `CLAUDE.md` imports `@AGENTS.md`, and specs live in `.specs/`. Or the team keeps a specs repository
+  directly inside the workspace (say `specs`): the team map sits in `specs/.ai/team-map.md`,
+  `specs/AGENTS.md` holds the pointer, the workspace folder's `CLAUDE.md` imports
   `@specs/AGENTS.md`, the block's Spec location line names that repository, and specs live in
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
@@ -100,10 +129,11 @@ change, so read the page again before you rely on a quote.
 - **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
   "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
-  syntax." So a session started in the workspace folder, or in a service below it, gets the team
-  map through the workspace `CLAUDE.md` and its import. The import costs context in every such
-  session ("imported files load together with the CLAUDE.md that imports them"), so keep that
-  `AGENTS.md` short.
+  syntax." So a session started in the workspace folder, or in a service below it, gets the pointer
+  through the workspace `CLAUDE.md` and its import. The import costs context in every such session
+  ("imported files load together with the CLAUDE.md that imports them"), so keep that `AGENTS.md`
+  short: it holds the pointer and not the table, which sits in the map file that no file imports and
+  is read on demand.
 - **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
   `CLAUDE.md` in your working directory or above it." Under a workspace `CLAUDE.md`, a service's
   own `AGENTS.md` is therefore not read by default. The page's remedy: "you can still keep it as
@@ -115,7 +145,9 @@ change, so read the page again before you rely on a quote.
   (typically the Git root), Codex walks down to your current working directory." A service
   repository is its own Git root, so the walk starts inside the service, and the page says nothing
   about folders above the project root. So a Codex spec author starts in the tracked location, and
-  a brief for a Codex worker inside a service carries that service's team-map row whole.
+  a brief for a Codex worker inside a service carries that service's team-map row whole, and the
+  line that prints the lookup beside it: nothing here shows that such a worker can run the kit's
+  commands, so the row is never left out.
 
 ## Where the spec lives and when it is committed
 

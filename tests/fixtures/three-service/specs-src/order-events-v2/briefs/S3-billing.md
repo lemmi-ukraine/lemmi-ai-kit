@@ -11,6 +11,7 @@ billing reads OrderPlaced as C1 v2 and issues invoices from it.
 ## Service
 - Repository: billing
 - Team-map row: | billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 |
+- Team-map lookup: `uv run --no-project --directory "/opt/kit-core/src" python -B -m lemmi_ai_kit team-map --workspace "/srv/three-service" --service billing`
 - Rules file: billing/AGENTS.md
 - Contracts: produces C2@v1; consumes C1@v2 (changed)
 - Contract tests: C1: orders/tests/contracts/c1/ (written by billing, shipping; run by orders)

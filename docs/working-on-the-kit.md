@@ -69,12 +69,13 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`; exit 0 clean, 1 findings, 2 could not measure or no verdict |
 | `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other. Takes `--workspace DIR` (required), `--spec DIR` and `--flows FILE` (repeatable, needs `--spec`); exit 0 clean, 1 findings, 2 could not measure or no verdict |
-| `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it) and `--write`, the only write: the two blocks in the tracked location's `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
+| `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it), `--write`, the only write: the team map and the overview into the tracked location's `.ai/team-map.md` and a pointer to that file into its `AGENTS.md`, and `--in-agents-md`, which keeps or returns to the old layout, both blocks in `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
+| `team-map` | print a workspace's team map, or one service's row, and the file it was read from, found as the multi-service checks find it. Writes nothing. Takes `--workspace DIR` (required) and `--service NAME`; exit 0 printed, 1 no such service, 2 could not measure |
 
-The last three read a team's workspace for multi-service specs. Every path they take
-is absolute, because a skill runs them under `uv run --directory` from the plugin's
-`src/` folder, where a relative path resolves inside the plugin. Of the three, only
-`service-index` writes, and only with `--write`.
+`brief-check`, `spec-check`, `service-index` and `team-map` read a team's workspace for
+multi-service specs. Every path they take is absolute, because a skill runs them under
+`uv run --directory` from the plugin's `src/` folder, where a relative path resolves inside
+the plugin. Only `service-index` writes, and only with `--write`.
 
 `--help` on the command or any subcommand is the authority; the table above is a
 map, not a contract. Python 3.11 or newer is required, since the manifest is read
@@ -118,6 +119,42 @@ absolute directory as the scaffold target, so changing the command's working
 directory cannot seed project files into the plugin cache. Resolve the installed
 plugin root through the host's skill location; in a source checkout, the project
 environment also exposes the package to `uv run python -m lemmi_ai_kit`.
+
+## Running a skill's eval prompts
+
+Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
+`expected_output`, and nothing in CI runs them. Claude Code's plugin eval runner, `claude plugin
+eval` (2.1.327 or newer), runs prompts with and without a plugin loaded and grades both, but it
+reads one folder per case, not that file. `tests/eval_suite.py` builds those folders from it. It is
+maintainer tooling, outside every payload, and it writes nothing when the eval file is malformed.
+
+Measure an export, never this checkout: make a `git archive` export of the commit, write the suite
+below its plugin, and give the runner that plugin folder. The suite holds files git does not track,
+so in your checkout `publish-check` would refuse them, and an install would ship them.
+
+```sh
+python -I -B tests/eval_suite.py <export>/plugins/core/skills/flow-mapping <export>/plugins/core/evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
+```
+
+- **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
+  runs by default (three with the plugin, three without) plus three judge calls per `llm` grader in
+  each run; run one case with `--runs 1 --ablation none` first and scale its cost. `--max-cost-usd`
+  stops the suite with exit 2.
+- **Results.** `--output-dir` gets `aggregate-result.json` and `--report` the HTML report; without
+  them the runner writes below the plugin, inside the payload. `--no-publish` keeps the report on
+  your machine.
+- **Reading a run.** The suite exits 1 when any case scores below 1.0, and a usage limit ends a run
+  with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
+  run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
+  usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
+  folder, and the log prints the command that removes it.
+- **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
+  case, so name each case whole.
+- **Before any score.** Add a case the skill must fail, and check that it fails first.
+
+[flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
+its cost, and the cases that need a project to measure more.
 
 ## Versioning and releasing
 

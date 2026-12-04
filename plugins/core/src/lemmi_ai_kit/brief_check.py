@@ -29,6 +29,15 @@ there is a backticked span with a slash in it and no space or wildcard, read as 
 no slash (`decimal`, `README.md`) is not read as a path, so a file at a repository's root is not
 judged, and a line number after a path (`file.py:42`) is part of the name.
 
+The Team-map lookup bullet is optional: it holds the kit's `team-map` command that prints the
+brief's row, and the Team-map row, which stays required, carries the same facts to a worker that
+cannot run the kit, so a brief written before the bullet existed still passes. Its value is a
+command, never a path the lint judges. It is split into words as a shell splits it, one code span
+around it dropped, and each service its `--service` names must have a row in the team map; the
+service need not be the brief's own repository. A command with no `--service` asks for the whole
+table and raises nothing; one that cannot be split, or whose `--service` names nothing, is a bullet
+the grammar cannot read.
+
 **Adding a kind.** A kind is one small function over `_Context` that yields `Finding`s, listed in
 `CHECKS`. Its kind joins `KINDS`, and a planted case in `tests/test_brief_check.py` asserts it: the
 kind census there fails a declared kind that no planted case asserts. Standard library only.
@@ -40,6 +49,7 @@ import errno
 import os
 import posixpath
 import re
+import shlex
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -81,11 +91,19 @@ KINDS: tuple[str, ...] = (
     "path-without-repository",
     "path-outside-workspace",
     "write-outside-repository",
+    "lookup-service-unknown",
 )
 
+# The bullet that holds the kit's team-map command for the brief's row, and the flag in it that
+# names the service.
+LOOKUP_FIELD = "Team-map lookup"
+SERVICE_FLAG = "--service"
 # The bullets a Service section must carry: every field of the block but the contract tests, which
-# only a changed contract needs.
-REQUIRED_FIELDS = tuple(name for name in SERVICE_FIELDS if name != "Contract tests")
+# only a changed contract needs, and the team-map lookup, which a brief may leave out: the row
+# carries the same facts, and a brief written before the lookup bullet existed still passes.
+REQUIRED_FIELDS = tuple(
+    name for name in SERVICE_FIELDS if name not in ("Contract tests", LOOKUP_FIELD)
+)
 NO_VERDICT = "no verdict: not a service-scoped brief (it has no Service section)"
 EMPTY = "none"  # the empty token of a brief's Contracts, Contract tests, Write scope and predecessors
 CONTEXT_HEADING = "Context"
@@ -199,6 +217,7 @@ class _Brief:
     tests: tuple[_Entry, ...]
     scope: tuple[_Scope, ...]
     citations: tuple[_Citation, ...]
+    looked_up: tuple[str, ...]  # every service the lookup bullet's command names
 
     def field(self, name: str) -> BriefField | None:
         """The bullet `name` when it carries a value; None when it is absent or empty."""
@@ -330,6 +349,7 @@ def _read_brief(document: Document, block: ServiceBlock) -> _Brief:
     tests = _valued(bullets, "Contract tests")
     scope = _valued(bullets, "Write scope")
     rules = _valued(bullets, "Rules file")
+    lookup = _valued(bullets, LOOKUP_FIELD)
     entries = () if tests is None else _entries(path, tests)
     paths = () if scope is None else _scope(path, scope)
     citations = list(_files_citations(document))
@@ -351,6 +371,7 @@ def _read_brief(document: Document, block: ServiceBlock) -> _Brief:
         entries,
         paths,
         tuple(citations),
+        () if lookup is None else _looked_up(path, lookup),
     )
 
 
@@ -433,6 +454,32 @@ def _scope(path: Path, bullet: BriefField) -> tuple[_Scope, ...]:
         if match is None:
             raise _unreadable(path, bullet, "holds an empty value between two commas")
         found.append(_Scope(match["path"], match["scratch"] is not None))
+    return tuple(found)
+
+
+def _looked_up(path: Path, bullet: BriefField) -> tuple[str, ...]:
+    """The services the lookup bullet's command names: the word after each `--service`, or what
+    follows `--service=`, as the shell passes it to the command. The command is split into
+    words as a shell splits it, one code span around it dropped. One that cannot be split, or
+    that ends with a `--service` naming nothing, is no command the lint can read. No
+    `--service` at all asks for the whole table: no service."""
+    command = bullet.value.strip().strip("`").strip()
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        raise _unreadable(
+            path, bullet, "cannot be split into words as a shell splits a command"
+        ) from None
+    found: list[str] = []
+    for at, word in enumerate(words):
+        if word == SERVICE_FLAG:
+            if at + 1 == len(words):
+                raise _unreadable(
+                    path, bullet, f"ends with {SERVICE_FLAG}, naming no service"
+                )
+            found.append(words[at + 1])
+        elif word.startswith(f"{SERVICE_FLAG}="):
+            found.append(word.removeprefix(f"{SERVICE_FLAG}="))
     return tuple(found)
 
 
@@ -605,6 +652,16 @@ def _paths(context: _Context) -> Iterator[Finding]:
             yield Finding(citation.line, "write-outside-repository", cited)
 
 
+def _lookup_service_unknown(context: _Context) -> Iterator[Finding]:
+    """A lookup bullet whose command names a service with no team-map row. The service need not
+    be the brief's own repository: a brief may point at another service's row."""
+    bullet = context.brief.field(LOOKUP_FIELD)
+    if bullet is not None:
+        for service in context.brief.looked_up:
+            if service not in context.services:
+                yield Finding(bullet.line, "lookup-service-unknown", service)
+
+
 # A kind not listed here is never run.
 CHECKS: tuple[Check, ...] = (
     _missing_field,
@@ -614,6 +671,7 @@ CHECKS: tuple[Check, ...] = (
     _no_predecessor_prs,
     _bad_revision,
     _paths,
+    _lookup_service_unknown,
 )
 
 
