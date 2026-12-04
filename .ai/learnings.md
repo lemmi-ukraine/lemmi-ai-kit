@@ -111,10 +111,10 @@ to its home above and removed here.
 - **Enforce-via**: prose
 - **Scope**: durable
 
-### [2026-12-04] The landing audit flagged 79 of 126 drained rows, and the editors' returned text settled 78 of them by script
+### [2026-12-04] The landing audit flagged 79 of the 126 entries it scanned, and a script settled 78 of the flags from the run's own records
 - **Context**: second-retrospective-drain: the landing audit (`drain_audit.py`, based on the restore-point commit, 16 scan globs) after a drain whose promotions editing agents wrote in batches, each returning the paragraphs it wrote.
-- **Finding**: The audit scanned 126 entries and printed 34 `[LOSS?]` rows and 45 rows with no probe token. A scratch script settled each flag from data the run already held: the row's approved decision, the post-drain buffer, the local task folder, and whether a seven-word window of the paragraph the editor returned is at HEAD in the file it wrote. It returned 51 landed, 21 archived, 5 kept, 1 task and 1 row to read by hand, and no loss.
-- **Impact**: When editors return the paragraphs they wrote, settle the audit's flags by script from those paragraphs and the decisions, and read by hand only the rows the script cannot place. Reading 79 flags by hand is the noise the audit section warns trains a reader to skim.
+- **Finding**: The audit scanned 126 entries, 118 of them drained, and printed 34 `[LOSS?]` rows and 45 rows with no probe token. A scratch script settled 78 of the 79 flags from data the run already held: 51 landed, because at least three seven-word windows of the paragraph written for the row (48 returned by editors, 3 written by the coordinating session) are at HEAD in that paragraph's file; 21 archived by their approved decision; 5 still in the post-drain buffer; 1 carried by its task file. One row was read by hand. No row left the buffer without its approved home or archive decision; the script does not check an archive decision itself.
+- **Impact**: When editors return the paragraphs they wrote, settle the audit's flags by script from those paragraphs, the decisions, the post-drain buffer and the task folder, and read by hand only the rows the script cannot place.
 - **Category**: pattern
 - **Home**: skill:learning-consolidator
 - **Enforce-via**: script
@@ -125,7 +125,7 @@ to its home above and removed here.
 
 ### [2026-12-04] Usage-limit refusals were the largest error class of a two-session task: 42 sub-agent calls and 5 main-thread calls
 - **Context**: second-retrospective-drain: the task digest over its two sessions (the retrospective session and the drain session), 124 sub-agents walked, all but one in Workflow runs.
-- **Finding**: The digest counted 42 sub-agent calls refused by the usage limit (33 in the first session, 9 in the second) and 5 such main-thread calls; 53 of the 124 sub-agents had errors, and the next sub-agent class, runtime-exit, counted 17. Both sessions ran under the AGENTS.md rule to read the usage window before a wave, and refusals were still the most frequent failure.
+- **Finding**: The digest counted 42 sub-agent calls refused by the usage limit (33 in the retrospective session, 9 in the drain session) and 5 such main-thread calls; 53 of the 124 sub-agents had errors, and the next sub-agent class, runtime-exit, counted 17. AGENTS.md's rule to read the usage window before a wave was in force in both sessions; the digest cannot show whether either session read it.
 - **Impact**: Whatever a session reads before a wave, a refused agent returns what an agent that found nothing returns. The seam is in the wave script: send each item whose agent returned null again on a second model whose bucket a one-word probe shows open, and log each refusal with its model.
 - **Category**: interaction
 - **Home**: skill:orchestrate
