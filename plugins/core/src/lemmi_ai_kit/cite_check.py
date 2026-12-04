@@ -31,7 +31,7 @@ line is ASCII with no control character and names paths from the project root. T
 data: a cited path is opened only as `workspace.guard` returns it, every git call is an argument
 list with no shell and a 10-second timeout, and a token from the document reaches git only as a
 validated commit id, as `<id>:<path>`, or after `--`. Each place and path is read once per run.
-The run writes nothing but the `--tasks` file, and never over one that exists.
+The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails.
 
 Standard library only.
 """
@@ -39,6 +39,7 @@ Standard library only.
 from __future__ import annotations
 
 import bisect
+import contextlib
 import hashlib
 import json
 import os
@@ -479,7 +480,8 @@ class _Repository:
 
     One classifier per repository, and one `classify` call per distinct pinned id, remembered
     for the run, so the git calls grow with the commits a document cites and never with its
-    citations.
+    citations. `folder` is where git runs: the project root, which may sit below its
+    repository's top, or the top of a clone.
     """
 
     def __init__(self, name: str, folder: Path) -> None:
@@ -488,14 +490,55 @@ class _Repository:
         self._resolver = checks.AnchorResolver(folder)
         self._commits: dict[str, CommitCheck] = {}
         self._shallow: bool | None = None
+        self._prefix_asked: _GitAnswer | str | None = None
+
+    def _show_prefix(self) -> _GitAnswer:
+        """What `git rev-parse --show-prefix` says of `folder`, asked once for the run: where the
+        folder sits below its repository's top. A failure to ask is remembered too, as the
+        classifier remembers its own, so a git that does not answer costs one timeout."""
+        if self._prefix_asked is None:
+            try:
+                self._prefix_asked = _git(self.folder, "rev-parse", "--show-prefix")
+            except _GitUnavailable as error:
+                self._prefix_asked = str(error)
+        if isinstance(self._prefix_asked, str):
+            raise _GitUnavailable(self._prefix_asked)
+        return self._prefix_asked
+
+    def prefix(self) -> str:
+        """The path of `folder` below its repository's top as git writes one (`proj/sub/`), empty
+        at the top and in a bare repository, which has no work tree to be below. Git names a path
+        at a commit from the top and a document cites one from the project root, so a read at a
+        commit asks for this and then the cited path. `_GitUnavailable` when git cannot say."""
+        answer = self._show_prefix()
+        if answer.code != 0:
+            raise _GitUnavailable(
+                "git rev-parse could not say where the folder sits in its repository"
+            )
+        try:
+            return answer.out.decode("utf-8").rstrip("\r\n")
+        except UnicodeDecodeError:
+            raise _GitUnavailable(
+                "git rev-parse named the folder in something that is not UTF-8 text"
+            ) from None
 
     def is_checkout(self) -> bool:
-        """Whether `folder` is a git repository. True when git cannot be started to say: that
+        """Whether `folder` is in a git repository. True when git cannot be started to say: that
         is a reason a citation is not checked, and no fault of the folder."""
         try:
-            return _git(self.folder, "rev-parse", "--git-dir").code == 0
+            return self._show_prefix().code == 0
         except _GitUnavailable:
             return True
+
+    def is_below_top(self) -> bool:
+        """Whether `folder` is a folder inside a git work tree and not its top. A bare repository
+        is no work tree, so it is never below a top. False when git cannot say, for the reason
+        `is_checkout` is true then."""
+        try:
+            answer = self._show_prefix()
+        except _GitUnavailable:
+            return False
+        return answer.code == 0 and bool(answer.out.strip())
 
     def commit(self, token: str) -> CommitCheck:
         """What git says of the commit `token` names: a commit id a document wrote, or the
@@ -938,6 +981,13 @@ class _Run:
                 raise CouldNotMeasure(
                     root, None, f"--clone {name}: the folder is not a git repository"
                 )
+            if repository.is_below_top():
+                raise CouldNotMeasure(
+                    root,
+                    None,
+                    f"--clone {name}: {shown(folder, root)} is a folder inside a git work "
+                    "tree, not its top: name the top of the clone",
+                )
             self.clones[name.lower()] = repository
         self._guards: dict[str, workspace.GuardedPath] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
@@ -1143,8 +1193,19 @@ class _Run:
     def _read_blob(
         self, place: _Place, repository: _Repository, commit: str, path: str
     ) -> _Read:
+        """The cited file at `commit`. Git names a path at a commit from the repository's top,
+        and a cited path is from the project root, which may be a folder below the top: the
+        object asked for is the root's own path in the repository and then the cited path, a
+        `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
+        gets here: it is `outside-root`, and git is not asked)."""
+        named = "/".join(part for part in path.split("/") if part != ".")
         try:
-            answer = _git(repository.folder, "cat-file", "blob", f"{commit}:{path}")
+            answer = _git(
+                repository.folder,
+                "cat-file",
+                "blob",
+                f"{commit}:{repository.prefix()}{named}",
+            )
         except _GitUnavailable as error:
             return _Unread(None, str(error))
         if answer.code != 0:
@@ -1186,7 +1247,8 @@ class _Run:
 
     def _tracked_names(self, place: _Place) -> list[str] | None:
         """The tracked paths of a place, from `git ls-files` or `git ls-tree`, once; `None`
-        when git cannot say."""
+        when git cannot say. Both run in the project root and list what is below it, each path
+        from it: a name that only the repository above the root carries is no name here."""
         if place.repository is None or place.commit is None:
             key = ("tracked", "disk")
             folder, args = self.root, ("ls-files", "-z")
@@ -1317,6 +1379,8 @@ _TASKS_TITLE = (
     "write a host as a URL.",
     "- Quoted lines are copied as they are, so a line that holds a credential is quoted too: keep "
     "this file out of git, and rotate a credential that reaches a tracked file.",
+    "- A document that quotes dead citations as examples keeps them in a code fence or an HTML "
+    "comment, where they are not read.",
 )
 _QUESTION = (
     "- Question: Do the quoted lines say what the claim says? Judge from the lines, not from "
@@ -1412,7 +1476,8 @@ def reading_tasks(report: Report) -> tuple[ReadingTask, ...]:
 
 def _clean(text: str) -> str:
     """`text` for a task file: no control character, and no lone surrogate that UTF-8 would
-    refuse. A cited line is quoted as it is; a claim and its place are not."""
+    refuse. A cited line is quoted as it is; every other piece of the document's text a task
+    carries (the claim, the citation as written, the place) is cleaned."""
     return UNPRINTABLE_RE.sub("?", text).encode("utf-8", "replace").decode("utf-8")
 
 
@@ -1440,14 +1505,16 @@ def _citation_lines(resolution: Resolution) -> list[str]:
     """What a task shows of one citation: its lines when it resolved, else why it did not."""
     citation = resolution.citation
     if resolution.treatment is Treatment.LEFT:
-        return [f"- Left to the reader: {citation.text} ({resolution.left_why})"]
+        return [
+            _clean(f"- Left to the reader: {citation.text} ({resolution.left_why})")
+        ]
     kinds = [problem.kind for problem in resolution.problems]
     if resolution.not_checked is not None:
         kinds.append("not checked")
     if kinds:
-        return [f"- Not resolved: {citation.text} ({', '.join(kinds)})"]
+        return [_clean(f"- Not resolved: {citation.text} ({', '.join(kinds)})")]
     return [
-        f"- Cited: {citation.text}, read {resolution.read_in}",
+        _clean(f"- Cited: {citation.text}, read {resolution.read_in}"),
         *_quote(citation.first_line or 1, resolution.lines),
     ]
 
@@ -1462,6 +1529,7 @@ def _task_lines(report: Report, task: ReadingTask) -> list[str]:
     lines = ["", f"## {task.id}", f"- Claim ({_clean(where)}): {_clean(unit.text)}"]
     for resolution in task.claim.resolutions:
         lines.extend(_citation_lines(resolution))
+    # A flag names an identifier: letters, digits and `_` hold nothing to clean.
     lines.extend(
         f"- Flag: the cited lines do not contain {name}, which the claim names"
         for name in task.flags
@@ -1507,15 +1575,24 @@ def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
 
 def _write_tasks(report: Report, target: Path) -> Report:
     """Write the task file as UTF-8 with LF endings, by creating it: a file that appeared since
-    the check is never replaced."""
+    the check is never replaced. The text is rendered before the file exists, so a render that
+    fails leaves no file, and a write that fails takes back the file it created."""
+    text = render_tasks(report)
+    created = False
     try:
         with target.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(render_tasks(report))
+            created = True
+            handle.write(text)
     except FileExistsError:
         raise FlagRefused(
             f"--tasks {checks.ascii_safe(shown(target, report.root))} exists, "
             "and a file is never replaced"
         ) from None
+    except BaseException:
+        if created:
+            with contextlib.suppress(OSError):
+                target.unlink()
+        raise
     return replace(report, written=shown(target, report.root))
 
 

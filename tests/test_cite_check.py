@@ -17,14 +17,17 @@ What each part holds:
   shallow clone is not checked), and git is asked once per distinct commit;
 - resolution: each form reads where its form says, a path outside the root is never opened (lexically
   and after links resolve), a file that is no UTF-8 text is `not-text`, lines count as an editor counts
-  them, a bare name that another tracked file carries is `ambiguous`, and a token that looks like an
-  option is never run;
+  them, a bare name that another tracked file carries is `ambiguous`, a project below its
+  repository's top reads at a commit from its own root, a `--clone` is the top of its work tree,
+  and a token that looks like an option is never run;
 - the report: the printed lines in their fixed order, the five exit rows with their verdict
   lines, an input that cannot be read stops the run with exit 2, and nothing is written without
   `--tasks`;
 - reading tasks: one per claim that cites something, the cited lines quoted with their numbers in a
   fence that nothing inside can close, an id that survives a move and changes with the claim or a
-  cited line, an identifier flag that orders the tasks, and a `--tasks` file that is never replaced.
+  cited line, an identifier flag that orders the tasks, the document's own text cleaned of control
+  characters and lone surrogates, a title paragraph that states the limits `--help` states, and a
+  `--tasks` file that is never replaced.
 
 WHAT KEEPS IT HONEST. Every finding kind is fired at a planted positive, and every quiet result sits
 beside a case in the same repository that does draw its finding, so a result is quiet because of its
@@ -2413,3 +2416,334 @@ def test_the_task_id_covers_the_documents_path_from_the_project_root(
         found.append(cite_check.reading_tasks(report)[0].id)
 
     assert found[0] != found[1]
+
+
+# --- the cold read's findings -------------------------------------------------------------------
+#
+# A project below its repository's top, the text a task file carries, a clone that is no top, and
+# the limits a task file states. Each case that a finding names is fired at a planted positive.
+
+
+class _Monorepo:
+    """A repository whose project is its subfolder `proj/`.
+
+    Git names a path at a commit from the repository's top, and a document cites a path from the
+    project's root, so each file the project cites has a look-alike at the top. The top holds
+    `docs/a.md` (`TOP-A-1` to `TOP-A-10`: the project's path, other lines), `docs/top-only.md`
+    (`TOP-ONLY-1` to `TOP-ONLY-5`), `other/dup.md` and `other/only-out.md`. The project holds
+    `docs/a.md` (`l1` to `l10`), `docs/b.md` (`b1` to `b3`) and `docs/dup.md` (`d1`). `tip` is
+    the one commit.
+    """
+
+    def __init__(self, top: Path) -> None:
+        top.mkdir(parents=True)
+        self.top = top
+        self.project = top / "proj"
+        _git(top, "init", "-q")
+        _git(top, "symbolic-ref", "HEAD", "refs/heads/main")
+        _git(top, "config", "user.name", "fixture")
+        _git(top, "config", "user.email", "fixture@example.invalid")
+        _git(top, "config", "core.autocrlf", "false")
+        _write(top / "docs" / "a.md", "".join(f"TOP-A-{n}\n" for n in range(1, 11)))
+        _write(
+            top / "docs" / "top-only.md",
+            "".join(f"TOP-ONLY-{n}\n" for n in range(1, 6)),
+        )
+        _write(top / "other" / "dup.md", "TOP-DUP\n")
+        _write(top / "other" / "only-out.md", "TOP-OUT\n")
+        _write(self.project / "docs" / "a.md", "".join(f"l{n}\n" for n in range(1, 11)))
+        _write(self.project / "docs" / "b.md", "b1\nb2\nb3\n")
+        _write(self.project / "docs" / "dup.md", "d1\n")
+        _git(top, "add", "-A")
+        _git(top, "commit", "-q", "-m", "monorepo")
+        self.tip = _git(top, "rev-parse", "HEAD")
+
+
+def test_a_project_below_the_top_reads_a_commit_from_its_own_root(
+    tmp_path: Path,
+) -> None:
+    """citation-resolver#NFR-02: `docs/a.md` is a file of the top and of the project with other
+    lines, and `docs/b.md` is the project's alone. Read at a commit, each is the project's, and
+    so is one written `./docs/b.md`, which names the same file in the working tree."""
+    repo = _Monorepo(tmp_path / "repo")
+
+    pinned = _check(
+        tmp_path,
+        repo.project,
+        f"See {repo.tip}:docs/a.md:3.",
+        f"See {repo.tip}:docs/b.md:2.",
+        f"See {repo.tip}:./docs/b.md:2.",
+    )
+    under_at = _check(
+        tmp_path,
+        repo.project,
+        "See docs/a.md:3.",
+        "See docs/b.md:2.",
+        "See ./docs/b.md:2.",
+        at=repo.tip,
+    )
+
+    for report in (pinned, under_at):
+        assert [lines for _, lines in _read(report)] == [("l3",), ("b2",), ("b2",)]
+        assert report.findings == ()
+    # The control: with the top as the project, the same path is the top's lines, so a read
+    # from the wrong root shows, and the `./` form reads there as it always did.
+    at_top = _check(
+        tmp_path,
+        repo.top,
+        f"See {repo.tip}:docs/a.md:3.",
+        f"See {repo.tip}:./docs/a.md:3.",
+    )
+    assert _read(at_top) == [(_FORM.COMMIT_PINNED, ("TOP-A-3",))] * 2
+
+
+def test_a_file_only_the_repository_top_has_is_missing_at_a_commit_never_a_pass(
+    tmp_path: Path,
+) -> None:
+    repo = _Monorepo(tmp_path / "repo")
+
+    pinned = _check(tmp_path, repo.project, f"See {repo.tip}:docs/top-only.md:3.")
+    under_at = _check(tmp_path, repo.project, "See docs/top-only.md:3.", at=repo.tip)
+
+    assert [(f.kind, f.citation) for f in pinned.findings] == [
+        ("missing-file", f"{repo.tip}:docs/top-only.md:3")
+    ]
+    assert [(f.kind, f.citation) for f in under_at.findings] == [
+        ("missing-file", "docs/top-only.md:3")
+    ]
+    assert _read(pinned) == [] and _read(under_at) == []
+    # The control: the file is in the commit, and the top reads it.
+    at_top = _check(tmp_path, repo.top, f"See {repo.tip}:docs/top-only.md:3.")
+    assert at_top.findings == ()
+    assert _read(at_top) == [(_FORM.COMMIT_PINNED, ("TOP-ONLY-3",))]
+
+
+def test_a_task_file_quotes_nothing_from_outside_the_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """citation-resolver#NFR-02 and `#TC-08` for a project below the top: the quoted lines are
+    the project's, and a file only the top has is listed as not resolved, with nothing quoted."""
+    repo = _Monorepo(tmp_path / "repo")
+    _document(
+        repo.project,
+        f"A pinned claim cites {repo.tip}:docs/a.md:2.",
+        f"A missing claim cites {repo.tip}:docs/top-only.md:2.",
+        "A plain claim cites docs/a.md:4.",
+        name="doc.md",
+    )
+
+    code, lines = _cli(
+        capsys,
+        "doc.md",
+        "--project",
+        str(repo.project),
+        "--at",
+        repo.tip,
+        "--tasks",
+        "tasks.md",
+    )
+
+    text = (repo.project / "tasks.md").read_text(encoding="utf-8")
+    assert "TOP-" not in text
+    assert code == 1, lines  # the file the top alone has is the one finding
+    first, second, third = _task_blocks(text)
+    assert "  2: l2" in first
+    assert f"- Not resolved: {repo.tip}:docs/top-only.md:2 (missing-file)" in second
+    assert "  4: l4" in third
+
+
+def test_a_parent_segment_in_a_project_below_the_top_is_outside_the_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `..` segment leaves the project and git is never asked for it, though the top is one
+    folder up: the control asks git the way git reads `../` and gets the top's file."""
+    repo = _Monorepo(tmp_path / "repo")
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(
+        tmp_path,
+        repo.project,
+        f"See {repo.tip}:../docs/top-only.md:1.",
+        "See ../docs/top-only.md:1.",
+        at=repo.tip,
+    )
+
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("outside-root", f"{repo.tip}:../docs/top-only.md:1"),
+        ("outside-root", "../docs/top-only.md:1"),
+    ]
+    assert [call for call in _git_calls(trace) if ".." in call] == []
+    leaked = _git(repo.project, "cat-file", "blob", f"{repo.tip}:../docs/top-only.md")
+    assert leaked.startswith("TOP-ONLY-1")
+
+
+def test_the_names_that_make_a_bare_name_ambiguous_are_the_projects_own(
+    tmp_path: Path,
+) -> None:
+    """A bare name is ambiguous when a tracked file below the project root carries it: `docs/dup.md`
+    is one, and the top's `other/dup.md` is none. A name only the top's `other/only-out.md`
+    carries is missing, never ambiguous. In the working tree and at a commit alike."""
+    repo = _Monorepo(tmp_path / "repo")
+
+    for citation in ("dup.md:1", f"{repo.tip}:dup.md:1"):
+        kind, cited, reason = _only(_check(tmp_path, repo.project, f"See {citation}."))
+        assert (kind, cited) == ("ambiguous", citation)
+        assert "1 tracked file(s)" in reason, reason
+    kind, _, reason = _only(
+        _check(tmp_path, repo.project, "See dup.md:1.", at=repo.tip)
+    )
+    assert kind == "ambiguous" and "1 tracked file(s)" in reason, reason
+    for citation in ("only-out.md:1", f"{repo.tip}:only-out.md:1"):
+        kind, _, _ = _only(_check(tmp_path, repo.project, f"See {citation}."))
+        assert kind == "missing-file", citation
+    # The control: with the top as the project, both look-alikes are in view.
+    kind, _, reason = _only(_check(tmp_path, repo.top, "See dup.md:1."))
+    assert kind == "ambiguous" and "2 tracked file(s)" in reason, reason
+
+
+_LONE_SURROGATE = "\ud800"  # a JSON string can spell one, and UTF-8 cannot encode it
+
+
+def test_a_task_file_holds_no_control_character_or_lone_surrogate_of_the_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """citation-resolver#NFR-06 for the task file: a claim's citation is cleaned as the claim is. A
+    line URL may hold any control character, and a JSON string a lone surrogate, which UTF-8
+    refuses to write: the run ends with a complete task file, not a traceback and an empty one."""
+    repo = _Fixture(tmp_path / "repo")
+    other = "https://gitlab.example/x/y/-/blob/main"
+    document = {
+        "surrogate": f"See {other}/a{_LONE_SURROGATE}.md#L3 for it.",
+        "controls": f"See {other}/b\x1b\x07.md#L4 for it.",
+        "moving": "See https://github.com/o/r/blob/main/c\x1b.md#L5 for it.",
+        f"key{_LONE_SURROGATE}": "See docs/a.md:3 for it.",
+    }
+    _write(repo.root / "r.json", json.dumps(document))
+
+    code, lines = _cli(
+        capsys, "r.json", "--project", str(repo.root), "--tasks", "tasks.md"
+    )
+
+    data = (repo.root / "tasks.md").read_bytes()
+    task_lines = data.decode("utf-8").split("\n")
+    left = "(a line URL of another host, or of another shape)"
+    assert code == 1, lines  # the moving ref is the one finding
+    assert not [line for line in task_lines if UNPRINTABLE_RE.search(line)]
+    assert f"- Left to the reader: {other}/a?.md#L3 {left}" in task_lines
+    assert f"- Left to the reader: {other}/b??.md#L4 {left}" in task_lines
+    assert (
+        "- Not resolved: https://github.com/o/r/blob/main/c?.md#L5 (moving-ref)"
+        in task_lines
+    )
+    # The place a claim is located by was cleaned already: the control on the line it sits in.
+    assert '- Claim (r.json#$["key?"]): See docs/a.md:3 for it.' in task_lines
+    assert data.endswith(b"- Verdict:\n")
+    assert len([line for line in task_lines if line.startswith("## CT-")]) == 4
+
+
+def test_the_place_a_task_says_it_read_is_cleaned_too(tmp_path: Path) -> None:
+    """`--at` names a commit by any revision git accepts, a search of the commit messages among
+    them, and the task says where it read: the revision as the run was given it, cleaned."""
+    repo = _Fixture(tmp_path / "repo")
+    _git(repo.root, "commit", "--allow-empty", "-q", "-m", "marker\x07x")
+
+    report = _check(tmp_path, repo.root, "See docs/a.md:3.", at="HEAD^{/marker\x07x}")
+
+    assert report.findings == () and report.not_checked == ()
+    lines = cite_check.render_tasks(report).split("\n")
+    assert "- Cited: docs/a.md:3, read at HEAD^{/marker?x}" in lines
+    assert not [line for line in lines if UNPRINTABLE_RE.search(line)]
+
+
+@pytest.mark.parametrize(
+    "where", ["the top of a work tree", "a bare repository", "a folder below the top"]
+)
+def test_a_clone_is_the_top_of_its_work_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """`--clone`'s DIR must be a git repository: a folder inside a work tree is no repository of
+    its own, and a pinned URL read there would be read from the top, the false pass a project
+    below the top had. A bare repository has no work tree and no folder below a top, so it is
+    accepted as it was."""
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    bare = tmp_path / "bare.git"
+    _git(repo.root, "clone", "-q", "--no-local", "--bare", str(repo.root), str(bare))
+    folder = {
+        "the top of a work tree": clone,
+        "a bare repository": bare,
+        "a folder below the top": clone / "docs",
+    }[where]
+    url = f"https://github.com/o/r/blob/{repo.a}/docs/a.md#L1"
+    _document(repo.root, f"See {url}.", name="doc.md")
+
+    code, lines = _cli(
+        capsys, "doc.md", "--project", str(repo.root), "--clone", f"o/r={folder}"
+    )
+
+    if where != "a folder below the top":
+        assert code == 0, lines
+        return
+    assert code == 2, lines
+    named = [line for line in lines if "--clone o/r" in line and "docs" in line]
+    assert named, lines
+    assert _verdicts(lines)[0].startswith("CITE-CHECK NOT MEASURED (")
+    assert not any(line.startswith("CITE-CHECK PASSED") for line in lines)
+
+
+def test_without_git_a_clone_below_the_top_is_not_refused_and_its_citation_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without git the folder cannot be judged, so it is no fault of the folder: the run says
+    what it could not do, and never blames the clone for it."""
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    url = f"https://github.com/o/r/blob/{repo.a}/docs/a.md#L1"
+    _document(repo.root, f"See {url}.", name="doc.md")
+    empty = tmp_path / "no-tools"
+    empty.mkdir()
+
+    # Simulates a missing tool, as above.
+    monkeypatch.setenv("PATH", str(empty))
+    code, lines = _cli(
+        capsys,
+        "doc.md",
+        "--project",
+        str(repo.root),
+        "--clone",
+        f"o/r={clone / 'docs'}",
+    )
+
+    assert code == 2, lines
+    assert _verdicts(lines) == ["CITE-CHECK NOT MEASURED (1 citation(s) not checked)"]
+    assert [line for line in lines if "git could not be started" in line]
+    assert not any("--clone" in line for line in lines)
+
+
+# design.md's eight limits, each as one phrase of the fact it states. `--help` and a task file's
+# title paragraph are two copies of that list, so a limit one of them lacks is a gap in it.
+_LIMITS = (
+    "support the claim",
+    "start of the run",
+    "as of the last fetch",
+    "by HEAD passes",
+    "symbol anchors",
+    "example.com:443",
+    "credential",
+    "code fence",
+)
+
+
+def test_the_help_and_a_task_file_state_the_same_eight_limits(
+    shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = cite_check.render_tasks(_check(tmp_path, shared.root, "See docs/a.md:3."))
+    with pytest.raises(SystemExit):
+        main(["cite-check", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    title_text = " ".join(title.split("\n## CT-")[0].split())
+
+    assert len(_LIMITS) == 8
+    assert [limit for limit in _LIMITS if limit not in help_text] == []
+    assert [limit for limit in _LIMITS if limit not in title_text] == []
