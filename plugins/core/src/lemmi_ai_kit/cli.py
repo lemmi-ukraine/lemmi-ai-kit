@@ -166,7 +166,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "is held by a branch, remote-tracking branch, tag or HEAD and not only by a "
             "backup ref or by no ref (shells out per anchor; reported as notes). Prints the "
             "refs it judged against; when git cannot answer it prints NOT CHECKED and exits "
-            "2, or 1 when a finding already fails the run"
+            "2, or 1 when a finding already fails the run, except with --check-digests, "
+            "where anchors git could not check exit 2 even with a finding"
         ),
     )
     lint_p.add_argument(
@@ -195,8 +196,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "with 'handoffs' and a FILE, also recompute the sha256 of each document the "
             "hand-off's '## Durable anchors' records in a 'Digest:' line (CRLF read as "
             "LF), after the usual lint of the note: exit 1 for a document that changed or "
-            "a finding of the note's own lint, 2 for a document missing or unreadable, or "
-            "a note with no Digest line and no finding"
+            "a finding of the note's own lint, 2 for a document missing or unreadable, "
+            "anchors that --resolve-anchors could not check, or a note with no Digest "
+            "line and no finding"
         ),
     )
     lint_p.add_argument(
@@ -747,19 +749,24 @@ _NO_DIGEST_LINE = (
 )
 
 
-def _digest_verdict(findings: int, unmeasured: int, recorded: int) -> tuple[str, int]:
+def _digest_verdict(
+    findings: int, unmeasured: int, recorded: int, anchors_not_checked: bool = False
+) -> tuple[str, int]:
     """The final line and exit of a `--check-digests` run, in their order of precedence.
 
     Could not measure outranks a finding, as in `spec-check`: both stop the receiver, and a
-    run with an unmeasured line has no answer to give. A note that records no digest is
+    run with an unmeasured line has no answer to give. Anchors that `--resolve-anchors` could
+    not check are could not measure here too, ranked with an unmeasured line; a plain
+    `lint handoffs` ranks a finding first (`_cmd_lint`). A note that records no digest is
     could not measure too, unless it fails on a finding of its own.
     """
+    unknown: list[str] = []
     if unmeasured:
-        return (
-            f"COULD NOT MEASURE ({findings} finding(s), {unmeasured} digest line(s) "
-            "not measured)",
-            2,
-        )
+        unknown.append(f"{unmeasured} digest line(s) not measured")
+    if anchors_not_checked:
+        unknown.append("anchor resolution did not run")
+    if unknown:
+        return f"COULD NOT MEASURE ({findings} finding(s), {', '.join(unknown)})", 2
     if findings:
         return f"FAILED ({findings} finding(s))", 1
     if not recorded:
@@ -769,7 +776,7 @@ def _digest_verdict(findings: int, unmeasured: int, recorded: int) -> tuple[str,
 
 def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
     """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests."""
-    failing = _lint_handoffs(root, named, resolve_anchors)
+    run = _lint_handoffs(root, named, resolve_anchors)
     path = _handoff_file(named, root)
     where = checks.display_path(path, root)
     results = checks.check_handoff_digests(checks.read_text(path), where, root)
@@ -792,7 +799,9 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
             f"{unmeasured} could not measure; a digest binds bytes, not meaning ---"
         )
     )
-    verdict, code = _digest_verdict(failing + changed, unmeasured, len(results))
+    verdict, code = _digest_verdict(
+        run.failing + changed, unmeasured, len(results), run.not_checked
+    )
     print(checks.ascii_safe(f"LINT {verdict}"))
     return code
 

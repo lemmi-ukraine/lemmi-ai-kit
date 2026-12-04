@@ -3,8 +3,9 @@
 A note records, under `## Durable anchors`, one `Digest:` line for each document its
 receiver must read and must not change; the check recomputes each sha256, CRLF read as LF.
 Every expected digest below is computed with `hashlib` on the test's own literal bytes,
-never by the code under test, and every project is a real temporary folder outside any git
-repository, driven through the real CLI in process.
+never by the code under test, and every project is a real temporary folder, outside any git
+repository but for the one the both-flags control commits to a repository of its own, driven
+through the real CLI in process.
 
 A run that cannot measure also exits 2 when it meets a usage error or an `OSError`, so each
 exit-2 case asserts its own line as well: a could-not-measure case its line and that no line
@@ -14,6 +15,7 @@ starts `error:`, a refusal case the refusal's own words.
 import ast
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 from types import ModuleType
 
@@ -885,7 +887,9 @@ def test_runs_without_the_flags_print_what_they_printed_before(
             "Digest" in line or "could not measure" in line for line in lines
         ), lines
 
-    assert _check(capsys, n1)[0] == 2  # control: the check does read N1's lines
+    code, lines = _check(capsys, n1)  # control: the check does read N1's lines
+    assert code == 2, lines
+    _no_usage_error(lines)
 
 
 def test_a_shortened_project_option_is_ambiguous_on_every_lint_target(
@@ -1159,3 +1163,116 @@ def test_a_note_that_keeps_the_example_digest_line_cannot_pass(
     assert [result.state for result in results] == ["unmeasured"]
     assert example in results[0].message
     assert "no such file" in results[0].message
+
+
+# --- with --resolve-anchors as well: the note's anchors and its digests in one run -------------
+#
+# The rollout plan (Interfaces) leaves the exit of a run that gives both flags to whichever of
+# this change and agent-memory-approach-adoption#F-5 lands later, which is this one: anchors
+# git could not check are could not measure, ranked with a digest line not measured, above a
+# finding (handoff-document-digests#TC-17's order). A plain `lint handoffs` keeps F-5's order,
+# a finding first.
+
+
+def _both(capsys: pytest.CaptureFixture[str], root: Path) -> tuple[int, list[str]]:
+    """The handoff-document-digests#TC-06 command with `--resolve-anchors` as well."""
+    return _run(
+        capsys,
+        "lint",
+        "handoffs",
+        _NOTE,
+        "--check-digests",
+        "--resolve-anchors",
+        "--project",
+        str(root),
+    )
+
+
+def _outside_any_checkout(base: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """handoff-document-digests#TC-06's project where no git answers. `GIT_CEILING_DIRECTORIES`
+    is an input git reads:
+    it stops git looking above `base`, so the answer does not depend on where this machine
+    keeps its temporary files. The premise is asserted, so a machine where git finds a
+    checkout anyway fails here and not as a wrong verdict below."""
+    root = _digest_project(base)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(base))
+    probe = subprocess.run(
+        ["git", "rev-parse", "--git-dir"], cwd=root, capture_output=True, check=False
+    )
+    assert probe.returncode != 0, "this folder must not be inside a git checkout"
+    return root
+
+
+def _in_a_checkout(base: Path) -> Path:
+    """handoff-document-digests#TC-06's project committed to a git repository of its own, so
+    git answers."""
+    root = _digest_project(base)
+    identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+    for args in (
+        ["init", "-q"],
+        ["add", "-A"],
+        [*identity, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"],
+    ):
+        done = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, check=False
+        )
+        assert done.returncode == 0, done.stderr
+    return root
+
+
+def test_both_flags_pass_when_git_answers_and_nothing_moved(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control of the two below: the same project in a checkout, so git answers for the
+    anchors, and nothing moved, so the run passes."""
+    root = _in_a_checkout(tmp_path)
+
+    code, lines = _both(capsys, root)
+
+    assert code == 0, lines
+    assert not any("NOT CHECKED" in line for line in lines), lines
+    assert any(line.startswith("anchor refs seen:") for line in lines), lines
+    assert "2 line(s): 2 unchanged, 0 changed, 0 could not measure" in _summary(lines)
+    assert lines[-1] == "LINT PASSED (0 finding(s))"
+
+
+def test_both_flags_cannot_measure_when_git_could_not_check_the_anchors(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every digest unchanged, but the anchors went unchecked: the run has no answer to give,
+    so it exits 2 and never reads as a pass."""
+    root = _outside_any_checkout(tmp_path, monkeypatch)
+
+    code, lines = _both(capsys, root)
+
+    assert code == 2, lines
+    assert any(
+        line.startswith("NOT CHECKED: anchor resolution did not run") for line in lines
+    ), lines
+    assert "2 line(s): 2 unchanged, 0 changed, 0 could not measure" in _summary(lines)
+    _no_usage_error(lines)
+    assert lines[-1] == (
+        "LINT COULD NOT MEASURE (0 finding(s), anchor resolution did not run)"
+    )
+
+
+def test_both_flags_rank_unchecked_anchors_above_a_changed_document(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """handoff-document-digests#TC-17's order with the anchors: a changed document is a
+    finding, and anchors git could not check still make the run could not measure."""
+    root = _outside_any_checkout(tmp_path, monkeypatch)
+    (root / "docs" / "b.md").write_bytes(_B + b"!")
+
+    code, lines = _both(capsys, root)
+
+    assert code == 2, lines
+    assert any("ERROR" in line and "docs/b.md" in line for line in lines), lines
+    _no_usage_error(lines)
+    assert lines[-1] == (
+        "LINT COULD NOT MEASURE (1 finding(s), anchor resolution did not run)"
+    )
