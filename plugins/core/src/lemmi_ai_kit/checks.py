@@ -1058,12 +1058,14 @@ class CitationForm(Enum):
     `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N.
     `SYMBOL_ANCHOR`: PATH `:` NAME.
 
-    HEX is 7 to 40 lowercase hexadecimal digits and LINES is N or N `-` M in decimal. PATH is
-    segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/` or by `\\` as Windows
-    writes a path, the last ending in an extension, and it may start from a root, a share or a
-    drive (`/x.md`, `\\\\host\\share\\x.md`, `C:/x.md`): a path written with backslashes is one
-    path. REF is segments of the same letters without `@` and `+`, joined by `/`; NAME is an
-    identifier.
+    HEX is 7 to 40 lowercase hexadecimal digits and LINES is N or N, a dash and M in decimal,
+    the dash a hyphen or the en dash, em dash or minus sign a word processor sets in its place.
+    PATH is segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/` or by `\\` as
+    Windows writes a path, the last ending in an extension, and it may start from a root, a share
+    or a drive (`/x.md`, `\\\\host\\share\\x.md`, `C:/x.md`): a path written with backslashes is one
+    path. A token that starts with `@` is an editor mention and is read without it
+    (`@docs/a.md:3` is `docs/a.md:3`); an `@` inside a path or after a pin stays in it. REF is
+    segments of the same letters without `@` and `+`, joined by `/`; NAME is an identifier.
     """
 
     PLAIN = "plain"
@@ -1110,7 +1112,12 @@ _HEX = r"[0-9a-f]{7,40}"
 # Python refuses to convert a digit run past its limit, and a document's text must never raise
 # here: 18 digits keeps every line number inside 64 bits, and a longer run is not a citation.
 _LINE = r"[0-9]{1,18}"
-_LINES = rf"{_LINE}(?:-{_LINE})?"
+# The dash of a range: a hyphen, or what a word processor, a rendered page or a copied table sets
+# in its place, an en dash, an em dash or a minus sign. A citation's text keeps the one written.
+# A number written with a thousands separator (`1,234`) is not one number here: `1` is the line
+# and the comma ends the citation, a limit `--help` and every task file state.
+_RANGE_DASH = r"[-\u2013\u2014\u2212]"
+_LINES = rf"{_LINE}(?:{_RANGE_DASH}{_LINE})?"
 _SEGMENT = r"[\w.@+-]+"
 # An extension is a `.`, a letter, then up to nine letters or digits. No list of extensions is
 # kept, which is why `Makefile:12` is no citation and `example.com:443` is one.
@@ -1128,6 +1135,7 @@ _PATH = rf"(?:[A-Za-z]:{_JOINER}|/|\\+)?{_RELATIVE_PATH}"
 _REF = r"[\w.-]+(?:/[\w.-]+)*"
 _NAME = r"[^\W\d]\w*"
 _HEX_RE = re.compile(_HEX)
+_RANGE_DASH_RE = re.compile(_RANGE_DASH)
 # A URL's path is joined by `/` alone: a backslash in it is no Windows path.
 _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 
@@ -1136,6 +1144,7 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 _CITATION_RE = re.compile(
     rf"""
     (?<![\w./\\-])              # never from inside a word, a number or a longer path
+    (?!@)                       # nor from an `@`: a mention, `@docs/a.md:3`, cites `docs/a.md:3`
     (?:
         (?:
             (?![A-Za-z]:[/\\])  # one letter before `:/` or `:\` is a drive, never a REF
@@ -1151,7 +1160,22 @@ _CITATION_RE = re.compile(
 )
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
-_TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:-]+")
+_TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:\u2013\u2014\u2212-]+")
+# An SSH remote written the scp way, `git@github.com:owner/repo.git`, is no citation of any form:
+# read as one it is the symbol anchor `git@github.com:owner`, left to the reader and handed on as
+# a reading task. It is matched before the scan, as a URL is, and the text it covers is not
+# scanned. A line number straight after the colon makes it a file name that holds an `@`
+# (an image named for twice its size, `@2x` before its extension), which stays a plain citation. A match may start only where no character of its
+# user precedes it, so a long word is read once and the scan stays linear.
+_SSH_REMOTE_RE = re.compile(
+    rf"""
+    (?<![\w.+/\\-])             # at the start of a word, never from inside a path
+    [\w.+-]+ @ [\w.-]+ :        # the user, the host
+    (?!{_LINES}(?!\w))          # no line number straight after the colon
+    [\w.@+/\\:-]*               # the path of the remote, to the end of the run
+    """,
+    re.VERBOSE,
+)
 # A path written with a placeholder (`<name>`) or a glob star names no file, and the part after
 # the placeholder or the star surfaces as a path of its own. A tail that is only an extension
 # (`from-<author>.md:3`, `2026-*.md:3`) would read as a citation of a file named `.md`, so it is
@@ -1232,8 +1256,8 @@ def _token_citation(match: re.Match[str]) -> Citation:
             name=name,
         )
     lines: str = match["lines"] or match["bare"]
-    first, _, last = lines.partition("-")
-    first_line, last_line = int(first), int(last or first)
+    first, *last = _RANGE_DASH_RE.split(lines)
+    first_line, last_line = int(first), int(last[0] if last else first)
     path: str | None = match["path"]
     pin: str | None = match["pin"]
     if path is None:
@@ -1280,10 +1304,13 @@ def scan_citations(text: str) -> list[Citation]:
     not be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
     `localhost:8080` from reading as citations, and the part of a Windows path after its last
     backslash from reading as a citation of its own. URLs are read first and the text one covers is
-    not scanned again, so a path or a port inside a URL is never a citation of its own. A path
+    not scanned again, so a path or a port inside a URL is never a citation of its own; an SSH
+    remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is. A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
-    citation of a file named `.md`.
+    citation of a file named `.md`. A token never starts with `@`: an editor mention
+    (`@docs/a.md:3`) cites `docs/a.md:3`, and an `@` inside a path (`node_modules/@scope/x.js:3`)
+    or after a pin stays in it.
     """
     found: list[Citation] = []
 
@@ -1296,6 +1323,7 @@ def scan_citations(text: str) -> list[Citation]:
         return " " * len(url) + run[len(url) :]
 
     rest = _URL_RE.sub(read_url, text)
+    rest = _SSH_REMOTE_RE.sub(lambda remote: " " * len(remote.group()), rest)
     # A citation lies inside one run of the characters a token may hold, and holds a `:`. A
     # run without one is stepped over, so a long one (an embedded image) is not tried at
     # every character of it.

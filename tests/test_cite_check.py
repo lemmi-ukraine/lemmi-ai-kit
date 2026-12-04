@@ -10,8 +10,10 @@ a run starts.
 What each part holds:
 
 - claim units: a sentence, a table row and a heading are one unit each, located by the line their
-  first character is on; a fence and an HTML comment are no content; a JSON string is a unit located
-  by its JSON path; a unit that cites nothing is counted;
+  first character is on; a fence and an HTML comment are no content, in a JSON string as in
+  Markdown; a JSON string is a unit located by its JSON path, and a JSON document that repeats a
+  key, or holds a string with a fence that never closes, cannot be measured; a unit that cites
+  nothing is counted;
 - the pinned-commit check: each state of the classifier `checks.AnchorResolver` maps to its outcome (a branch or a tag
   passes, a backup ref or no ref is `orphaned`, a blob id or an unknown id is `unknown-commit`, a
   shallow clone is not checked), and git is asked once per distinct commit;
@@ -27,7 +29,8 @@ What each part holds:
   fence that nothing inside can close, an id that survives a move and changes with the claim or a
   cited line, an identifier flag that orders the tasks, the document's own text cleaned of control
   characters and lone surrogates, a title paragraph that states the limits `--help` states, and a
-  `--tasks` file that is never replaced.
+  `--tasks` file that is never replaced, and is refused, naming the error's type and no message,
+  when the system refuses the write.
 
 WHAT KEEPS IT HONEST. Every finding kind is fired at a planted positive, and every quiet result sits
 beside a case in the same repository that does draw its finding, so a result is quiet because of its
@@ -38,6 +41,7 @@ the system refuses to make one, and a junction row runs where it is the Windows 
 attack; each skip is reported by `pytest -rs`.
 """
 
+import builtins
 import hashlib
 import json
 import os
@@ -3195,7 +3199,8 @@ def test_without_git_a_clone_below_the_top_is_not_refused_and_its_citation_is_no
     assert not any("--clone" in line for line in lines)
 
 
-# design.md's eight limits, each as the phrases of the fact it states: a limit that says two things
+# design.md's eight limits and the ninth citation-resolver#CH-05 adds (a line number written with
+# a thousands separator), each as the phrases of the fact it states: a limit that says two things
 # (what is read at the start of the run, and a file that changes after it; the refs this clone has,
 # and what a fresh clone makes of a commit only a backup held) is two phrases, and each must be
 # stated. `--help` and a task file's title paragraph are two copies of that list, so a limit one of
@@ -3213,10 +3218,11 @@ _LIMITS = (
     ("example.com:443",),
     ("credential",),
     ("code fence",),
+    ("a thousands separator (docs/a.md:1,234) is read as its first group",),
 )
 
 
-def test_the_help_and_a_task_file_state_the_same_eight_limits(
+def test_the_help_and_a_task_file_state_the_same_nine_limits(
     shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     title = cite_check.render_tasks(_check(tmp_path, shared.root, "See docs/a.md:3."))
@@ -3226,7 +3232,7 @@ def test_the_help_and_a_task_file_state_the_same_eight_limits(
     title_text = " ".join(title.split("\n## CT-")[0].replace("`", "").split())
     phrases = [phrase for limit in _LIMITS for phrase in limit]
 
-    assert len(_LIMITS) == 8
+    assert len(_LIMITS) == 9
     assert {
         "help": [phrase for phrase in phrases if phrase not in help_text],
         "title": [phrase for phrase in phrases if phrase not in title_text],
@@ -3275,3 +3281,376 @@ def test_the_help_names_each_kind_of_folder_clone_takes(
         for kind, word in taken.items()
         if not re.search(rf"\b{word}\b", clone_help)
     ] == []
+
+
+# --- the second cold read's Minor findings (citation-resolver#CH-05) --------------------------
+#
+# R2-5, R2-7, R2-8 and R2-9, each fired at a planted positive beside a control that is quiet for
+# its class. The grammar's rows of R2-5 and R2-11 are in tests/test_checks.py.
+
+
+@pytest.mark.parametrize(
+    "dash",
+    ["\u2013", "\u2014", "\u2212"],
+    ids=["an en dash", "an em dash", "a minus sign"],
+)
+def test_a_range_written_with_a_typographic_dash_has_its_end_checked(
+    shared: _Fixture, tmp_path: Path, dash: str
+) -> None:
+    """citation-resolver#CH-05, R2-5: `docs/a.md:3-99` is a dead range of a ten-line file and
+    draws `out-of-range`; written with an en dash, an em dash or a minus sign it was read as line 3
+    alone and passed. The live range beside it is the control: its three lines are read."""
+    dead = f"docs/a.md:3{dash}99"
+    live = f"docs/a.md:3{dash}5"
+
+    report = _check(tmp_path, shared.root, f"See {dead}.", f"See {live}.")
+
+    assert [(f.kind, f.citation) for f in report.findings] == [("out-of-range", dead)]
+    assert "the file has 10 lines" in report.findings[0].reason
+    assert _read(report) == [(_FORM.PLAIN, ("l3", "l4", "l5"))]
+    assert report.exit_code == 1
+    # The citation keeps the dash it was written with, and what is printed is ASCII all the same.
+    lines = cite_check.render(report)
+    assert all(line.isascii() for line in lines)
+    assert any(
+        line.startswith("doc.md:1: ERROR out-of-range: docs/a.md:3?99 -- ")
+        for line in lines
+    )
+
+
+_REPEATED_KEYS = (
+    pytest.param(
+        '{"evidence": "See docs/a.md:88.", "evidence": "No citation here."}',
+        "$.evidence",
+        id="the finding's document",
+    ),
+    pytest.param(
+        '{"findings": [{"a": "x", "b": 1, "a": "y"}]}',
+        "$.findings[0].a",
+        id="in a list",
+    ),
+    pytest.param(
+        '{"odd key": 1, "odd key": 2}', '$["odd key"]', id="a key with a space"
+    ),
+    pytest.param('{"n": 1, "n": 2}', "$.n", id="whatever the values hold"),
+    pytest.param(
+        '{"a": "x", "' + chr(92) + 'u0061": "y"}',
+        "$.a",
+        id="the same key spelled with an escape",
+    ),
+)
+
+
+@pytest.mark.parametrize(("text", "key_path"), _REPEATED_KEYS)
+def test_a_repeated_json_key_cannot_be_measured_and_the_error_names_its_path(
+    tmp_path: Path, text: str, key_path: str
+) -> None:
+    """citation-resolver#CH-05, R2-7: `json.loads` keeps the last value of a repeated key, so a
+    citation in an earlier value was never read, never counted and left no trace. The document
+    cannot be measured, whatever the values hold, and the error names the key's JSON path."""
+    path = _write(tmp_path / "d.json", text)
+
+    with pytest.raises(CouldNotMeasure) as caught:
+        cite_check.read_claim_units(path)
+
+    assert caught.value.line is None
+    message = caught.value.render(tmp_path)
+    assert message.startswith("d.json: could not measure: ")
+    assert key_path in message
+
+
+def test_a_repeated_json_key_is_never_a_pass_and_the_cli_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The cost of the miss, run through the CLI: a dead citation in the first value of a repeated
+    key beside one live citation was a PASS, exit 0. Now the run is not measured, exit 2, and
+    the verdict line names the key. The control is the same document with the key once: its dead
+    citation is the finding, so the quiet before was the repeat's and not the document's."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(
+        repo.root / "dup.json",
+        '{"evidence": "See docs/a.md:88.", "evidence": "No citation here.", '
+        '"note": "See docs/a.md:3."}',
+    )
+    _write(
+        repo.root / "once.json",
+        '{"evidence": "See docs/a.md:88.", "note": "See docs/a.md:3."}',
+    )
+
+    code, lines = _cli(capsys, "dup.json", "--project", str(repo.root))
+    control_code, control_lines = _cli(capsys, "once.json", "--project", str(repo.root))
+
+    assert code == 2, lines
+    assert _verdicts(lines) == [
+        "CITE-CHECK NOT MEASURED (dup.json: the JSON key $.evidence is written more than "
+        "once, so only its last value could be read)"
+    ]
+    assert not any(" ERROR " in line for line in lines)
+    assert all(line.isascii() for line in lines)
+    assert control_code == 1, control_lines
+    assert (
+        "once.json#$.evidence: ERROR out-of-range: docs/a.md:88 -- "
+        "the file has 10 lines in the working tree"
+    ) in control_lines
+
+
+def test_the_same_key_in_two_objects_or_in_two_cases_is_no_repeat(
+    tmp_path: Path,
+) -> None:
+    """The controls of the rows above: a key is repeated only inside one object, and only when
+    it is the same key, so these three citations are read, in document order."""
+    text = (
+        '{"a": {"x": "See docs/a.md:3."}, "b": {"x": "See docs/a.md:4."}, '
+        '"A": "See docs/a.md:5."}'
+    )
+
+    read = _units(tmp_path, text, "ok.json")
+
+    assert [
+        (unit.json_path, [c.text for c in unit.citations]) for unit in read.units
+    ] == [
+        ("$.a.x", ["docs/a.md:3"]),
+        ("$.b.x", ["docs/a.md:4"]),
+        ("$.A", ["docs/a.md:5"]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("key", "named"),
+    [
+        pytest.param(
+            "a" + chr(92) + "u001b", "unprintable value", id="a control character"
+        ),
+        pytest.param(
+            chr(92) + "u00e9",
+            'the JSON key $["?"] is written more than once',
+            id="a letter outside ASCII",
+        ),
+    ],
+)
+def test_a_repeated_key_is_printed_as_ascii_and_never_with_a_control_character(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, named: str
+) -> None:
+    """citation-resolver#NFR-06: the error holds a key of the document, so what is printed is
+    ASCII with no control character, as a finding's location is. The key is written as a JSON
+    escape, so the file itself holds no raw control character."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "dup.json", '{"' + key + '": 1, "' + key + '": 2}')
+
+    code, lines = _cli(capsys, "dup.json", "--project", str(repo.root))
+
+    assert code == 2, lines
+    assert all(line.isascii() and not UNPRINTABLE_RE.search(line) for line in lines)
+    assert [line for line in lines if named in line], lines
+    assert len(_verdicts(lines)) == 1
+
+
+def _cited(read: cite_check.ClaimUnits) -> list[str]:
+    """The text of every citation of every unit, in the order read."""
+    return [c.text for unit in read.units for c in unit.citations]
+
+
+# citation-resolver#CH-05, R2-8: `--help` says a document that quotes dead citations as examples
+# keeps them in a code fence or an HTML comment, where they are not read, and that was true of a
+# Markdown document only: in a JSON string the same example drew a finding. Each row is an example
+# and its control, the same words with the fence or the comment taken away, which is read.
+# The examples share their opening words through a constant: written inline, `only:` and a `\n` would put a
+# letter, a colon and a backslash in a row in this file, which the publication-hygiene scan reads as a Windows
+# drive path. The strings at run time are the same.
+_EXAMPLE_ONLY = "Example only:"
+_FENCED_EXAMPLES = (
+    pytest.param(
+        _EXAMPLE_ONLY + "\n```\nsee docs/a.md:77\n```\nend",
+        _EXAMPLE_ONLY + "\nsee docs/a.md:77\nend",
+        id="a backtick fence",
+    ),
+    pytest.param(
+        _EXAMPLE_ONLY + "\n~~~\nsee docs/a.md:77\n~~~\nend",
+        _EXAMPLE_ONLY + "\nsee docs/a.md:77\nend",
+        id="a tilde fence",
+    ),
+    pytest.param(
+        _EXAMPLE_ONLY + "\n  ```text\n  see docs/a.md:77\n  ```\nend",
+        _EXAMPLE_ONLY + "\n  see docs/a.md:77\nend",
+        id="an indented fence with an info string",
+    ),
+    pytest.param(
+        _EXAMPLE_ONLY + "\n````\n```\nsee docs/a.md:77\n```\n````\nend",
+        _EXAMPLE_ONLY + "\nsee docs/a.md:77\nend",
+        id="a longer fence around a shorter one",
+    ),
+    pytest.param(
+        _EXAMPLE_ONLY + " <!-- see docs/a.md:77 --> end",
+        _EXAMPLE_ONLY + " see docs/a.md:77 end",
+        id="an HTML comment in a line",
+    ),
+    pytest.param(
+        _EXAMPLE_ONLY + "\n<!--\nsee docs/a.md:77\n-->\nend",
+        _EXAMPLE_ONLY + "\nsee docs/a.md:77\nend",
+        id="an HTML comment over lines",
+    ),
+)
+
+
+@pytest.mark.parametrize(("example", "control"), _FENCED_EXAMPLES)
+def test_a_fenced_example_in_a_json_string_is_not_read_as_in_markdown(
+    tmp_path: Path, example: str, control: str
+) -> None:
+    """citation-resolver#CH-05, R2-8: the content rule of a Markdown document, applied to each
+    string value. The same text as Markdown is the second instrument: the two read the same
+    citations, and the control is read in both, so the quiet is the rule's."""
+    in_json = _units(tmp_path, json.dumps({"evidence": example}), "fenced.json")
+    in_markdown = _units(tmp_path, example + "\n", "fenced.md")
+    control_json = _units(tmp_path, json.dumps({"evidence": control}), "control.json")
+
+    assert _cited(in_json) == _cited(in_markdown) == []
+    assert _cited(control_json) == ["docs/a.md:77"]
+    assert {unit.json_path for unit in in_json.units} == {"$.evidence"}
+
+
+def test_the_text_around_a_fence_in_a_json_string_is_read_and_not_joined_across_it(
+    tmp_path: Path,
+) -> None:
+    """A fence takes out its own lines and no more: the sentence before it and the one after it
+    are read, each a claim of its own as they are in Markdown, never one claim that spans the
+    example."""
+    example = (
+        "See docs/a.md:3 for it:\n```\nsee docs/a.md:77\n```\nand see docs/a.md:4."
+    )
+
+    in_json = _units(tmp_path, json.dumps({"evidence": example}), "around.json")
+    in_markdown = _units(tmp_path, example + "\n", "around.md")
+
+    assert [(unit.json_path, unit.text) for unit in in_json.units] == [
+        ("$.evidence", "See docs/a.md:3 for it:"),
+        ("$.evidence", "and see docs/a.md:4."),
+    ]
+    assert _cited(in_json) == _cited(in_markdown) == ["docs/a.md:3", "docs/a.md:4"]
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"], ids=["backticks", "tildes"])
+def test_a_json_string_with_a_fence_that_never_closes_is_could_not_measure(
+    tmp_path: Path, fence: str
+) -> None:
+    """A fence that never closes would hide every line below it, so the Markdown reader refuses
+    the document, and a JSON string follows it: could not measure, naming the string's JSON path.
+    The same text as Markdown is refused too, and the closed fence is the control."""
+    open_text = f"Example:\n{fence}\nsee docs/a.md:77\n"
+    nested = json.dumps({"findings": [{"evidence": open_text}]})
+
+    with pytest.raises(CouldNotMeasure) as caught:
+        _units(tmp_path, nested, "open.json")
+    with pytest.raises(CouldNotMeasure):
+        _units(tmp_path, open_text, "open.md")
+
+    message = caught.value.render(tmp_path)
+    assert message.startswith("open.json: could not measure: ")
+    assert "$.findings[0].evidence" in message and "never closed" in message
+    assert caught.value.line is None
+    closed = _units(tmp_path, json.dumps({"evidence": open_text + fence}), "ok.json")
+    assert _cited(closed) == []
+
+
+def test_a_fenced_example_in_a_json_string_draws_no_finding_through_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The finding's own document through the CLI: the dead citation in the fenced example drew
+    `out-of-range`, exit 1. Now the run says what the same text as Markdown says, exit 2 and
+    nothing read; the control is the example with its fence taken away, which draws it again."""
+    repo = _Fixture(tmp_path / "repo")
+    example = _EXAMPLE_ONLY + "\n```\nsee docs/a.md:77\n```\nend"
+    _write(repo.root / "fenced.json", json.dumps({"evidence": example}))
+    _write(repo.root / "fenced.md", example + "\n")
+    _write(
+        repo.root / "bare.json",
+        json.dumps({"evidence": example.replace("```\n", "")}),
+    )
+
+    json_code, json_lines = _cli(capsys, "fenced.json", "--project", str(repo.root))
+    md_code, md_lines = _cli(capsys, "fenced.md", "--project", str(repo.root))
+    bare_code, bare_lines = _cli(capsys, "bare.json", "--project", str(repo.root))
+
+    assert (json_code, md_code) == (2, 2), (json_lines, md_lines)
+    assert (
+        _verdicts(json_lines)
+        == _verdicts(md_lines)
+        == [
+            "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
+            "0 left to the reader)"
+        ]
+    )
+    assert not any(" ERROR " in line for line in json_lines)
+    assert bare_code == 1, bare_lines
+    assert (
+        "bare.json#$.evidence: ERROR out-of-range: docs/a.md:77 -- "
+        "the file has 10 lines in the working tree"
+    ) in bare_lines
+
+
+def test_a_tasks_file_in_a_folder_the_system_refuses_is_a_usage_error_with_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """citation-resolver#CH-05, R2-9: the system refusing the `--tasks` write let its `OSError`
+    reach `main()`, which printed the raw message with an absolute path. Now it is refused as the
+    other `--tasks` refusals are: exit 2, `error: --tasks <path from the root>: ...`, the error's
+    type name and no message, and no file left behind. The test makes the folder read-only; where
+    the system ignores that (Windows, a superuser) it skips, and `pytest -rs` counts the skip."""
+    repo = _Fixture(tmp_path / "repo")
+    _document(repo.root, "See docs/a.md:3.", name="doc.md")
+    locked, writable = repo.root / "locked", repo.root / "writable"
+    locked.mkdir()
+    writable.mkdir()
+    locked.chmod(0o500)
+    try:
+        probe = locked / "probe"
+        try:
+            probe.touch()
+        except OSError:
+            pass
+        else:
+            probe.unlink()
+            pytest.skip(
+                "the system ignores a read-only folder: no write can be refused here"
+            )
+
+        code, lines = _cli(
+            capsys, "doc.md", "--project", str(repo.root), "--tasks", "locked/t.md"
+        )
+    finally:
+        locked.chmod(0o700)
+
+    assert code == 2, lines
+    assert lines == [
+        "error: --tasks locked/t.md: could not be written (PermissionError)"
+    ]
+    assert not (locked / "t.md").exists()
+    # The control: the same run into a folder that takes a file writes it.
+    code, lines = _cli(
+        capsys, "doc.md", "--project", str(repo.root), "--tasks", "writable/t.md"
+    )
+    assert code == 0 and (writable / "t.md").is_file(), lines
+
+
+def test_a_tasks_file_name_the_system_refuses_is_a_usage_error_not_a_raw_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same refusal on every system, with no read-only folder: a name longer than any file
+    system takes for one name. The folder exists and the file does not, so `--tasks` passes its own
+    checks and the system refuses at the write. The error's type is the system's, so the test
+    takes any `OSError`; what it holds fixed is that the line names the path from the root, the
+    type and nothing else."""
+    repo = _Fixture(tmp_path / "repo")
+    _document(repo.root, "See docs/a.md:3.", name="doc.md")
+    name = "t" * 300 + ".md"
+
+    code, lines = _cli(capsys, "doc.md", "--project", str(repo.root), "--tasks", name)
+
+    assert code == 2, lines
+    (line,) = lines
+    match = re.fullmatch(
+        rf"error: --tasks {name}: could not be written \((\w+)\)", line
+    )
+    assert match is not None, line
+    assert issubclass(getattr(builtins, match[1]), OSError)
+    assert str(repo.root) not in line and line.isascii()
+    assert not [path for path in repo.root.iterdir() if path.name.startswith("t")]

@@ -62,6 +62,8 @@ from lemmi_ai_kit.spec_tables import (
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
+    fences,
+    parse_document,
     read_document,
     shown,
     split_lines,
@@ -72,13 +74,14 @@ from lemmi_ai_kit.spec_tables import (
 # A document is read as claims: a sentence, a table row or a heading, each with the citations
 # the one grammar of `checks.py` finds in it. A unit that cites nothing is counted and is never
 # a finding. Markdown is read through `spec_tables.read_document`, so the kit has one
-# definition of a line; fenced lines and HTML comments are not content.
+# definition of a line; fenced lines and HTML comments are not content, and a JSON string is read
+# by the same rule.
 
 JSON_SUFFIX = ".json"
 
-JsonValue: TypeAlias = (
-    "str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]"
-)
+# A JSON object as `_json_value` reads it: every pair in the order written, so that a repeated
+# key is seen. A `dict` would keep only the last value of one.
+JsonValue: TypeAlias = "str | int | float | bool | None | list[JsonValue] | _Members"
 _BlockKind = Literal["paragraph", "list", "row", "heading"]
 
 
@@ -316,11 +319,22 @@ def _markdown_units(document: Document) -> list[ClaimUnit]:
     ]
 
 
+@dataclass(frozen=True)
+class _Members:
+    """A JSON object as written: each key with its value, in order, a repeated key kept."""
+
+    pairs: tuple[tuple[str, JsonValue], ...]
+
+
+def _members(pairs: list[tuple[str, JsonValue]]) -> _Members:
+    return _Members(tuple(pairs))
+
+
 def _json_value(document: Document) -> JsonValue:
     """The JSON the document holds; could not measure when it is none, or too much."""
     text = "\n".join(line.text for line in document.lines)
     try:
-        return cast("JsonValue", json.loads(text))
+        return cast("JsonValue", json.loads(text, object_pairs_hook=_members))
     except json.JSONDecodeError as error:
         raise CouldNotMeasure(
             document.path, error.lineno, f"the file is not valid JSON ({error.msg})"
@@ -341,10 +355,26 @@ def _member_path(where: str, key: str) -> str:
     return f'{where}["{key}"]'
 
 
-def _json_strings(root: JsonValue) -> Iterator[tuple[str, str]]:
+def _refuse_repeated_key(path: Path, where: str, members: _Members) -> None:
+    """Could not measure when one object holds a key twice. `json.loads` keeps the last value
+    of a repeated key, so a citation in an earlier value would be neither read nor counted, and
+    the run could pass over it without a trace."""
+    seen: set[str] = set()
+    for key, _ in members.pairs:
+        if key in seen:
+            raise CouldNotMeasure(
+                path,
+                None,
+                f"the JSON key {_member_path(where, key)} is written more than once, "
+                "so only its last value could be read",
+            )
+        seen.add(key)
+
+
+def _json_strings(path: Path, root: JsonValue) -> Iterator[tuple[str, str]]:
     """Every string value under `root` with its JSON path, in document order. A key is no
     value. The walk keeps its own stack, so a document `json.loads` accepts is read to the
-    end however deep it nests."""
+    end however deep it nests, and it refuses an object that repeats a key."""
     stack: list[tuple[str, JsonValue]] = [("$", root)]
     while stack:
         where, value = stack.pop()
@@ -355,18 +385,41 @@ def _json_strings(root: JsonValue) -> Iterator[tuple[str, str]]:
                 (f"{where}[{index}]", item)
                 for index, item in reversed(list(enumerate(value)))
             )
-        elif isinstance(value, dict):
+        elif isinstance(value, _Members):
+            _refuse_repeated_key(path, where, value)
             stack.extend(
-                (_member_path(where, key), item)
-                for key, item in reversed(value.items())
+                (_member_path(where, key), item) for key, item in reversed(value.pairs)
             )
+
+
+def _string_content(path: Path, where: str, value: str) -> list[str]:
+    """The text of a JSON string that is content, as a Markdown document's is: the lines inside
+    a code fence are not, and an HTML comment is blanked. A fence takes its lines out and so
+    ends the text before it, as it ends a block in Markdown: the result is one text for each run
+    of lines between fences. A fence that never closes makes the document could not measure, as
+    the Markdown reader has it, and the error names the JSON path of the string."""
+    inner = parse_document(path, value)
+    if any(fence.close_line is None for fence in fences(inner)):
+        raise CouldNotMeasure(
+            path, None, f"the string at {where} holds a code block that is never closed"
+        )
+    runs: list[list[str]] = [[]]
+    for line, text in zip(inner.lines, _content_lines(inner), strict=True):
+        if not line.fenced:
+            runs[-1].append(text)
+        elif runs[-1]:
+            runs.append([])
+    return ["\n".join(run) for run in runs]
 
 
 def _json_units(document: Document) -> list[ClaimUnit]:
     units: list[ClaimUnit] = []
-    for where, value in _json_strings(_json_value(document)):
-        text = _squash(value)
-        units.extend(_unit(sentence, None, where) for _, sentence in _sentences(text))
+    for where, value in _json_strings(document.path, _json_value(document)):
+        for content in _string_content(document.path, where, value):
+            text = _squash(content)
+            units.extend(
+                _unit(sentence, None, where) for _, sentence in _sentences(text)
+            )
     return units
 
 
@@ -375,7 +428,8 @@ def read_claim_units(path: Path) -> ClaimUnits:
 
     A file named `*.json` is read as JSON and anything else as Markdown, both through the
     strict reading of `spec_tables.read_document`: could not measure when it is absent, is not
-    UTF-8 text, or (Markdown) holds a code fence that never closes, or (JSON) is not JSON.
+    UTF-8 text, or (Markdown) holds a code fence that never closes, or (JSON) is not JSON,
+    repeats a key, or holds a string with a code fence that never closes.
     """
     is_json = path.suffix.lower() == JSON_SUFFIX
     document = read_document(path, markdown=not is_json)
@@ -1481,6 +1535,8 @@ _TASKS_TITLE = (
     "prose are left to the reader.",
     "- A host name and a port written with no scheme (`example.com:443`) reads as a file name: "
     "write a host as a URL.",
+    "- A line number written with a thousands separator (`docs/a.md:1,234`) is read as its first "
+    "group, line 1: write the number without one.",
     "- Quoted lines are copied as they are, so a line that holds a credential is quoted too: keep "
     "this file out of git, and rotate a credential that reaches a tracked file.",
     "- A document that quotes dead citations as examples keeps them in a code fence or an HTML "
@@ -1680,7 +1736,9 @@ def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
 def _write_tasks(report: Report, target: Path) -> Report:
     """Write the task file as UTF-8 with LF endings, by creating it: a file that appeared since
     the check is never replaced. The text is rendered before the file exists, so a render that
-    fails leaves no file, and a write that fails takes back the file it created."""
+    fails leaves no file, and a write that fails takes back the file it created. A write the
+    system refuses is refused as the other `--tasks` faults are, naming the error's type and
+    not its message, which holds the absolute path."""
     text = render_tasks(report)
     created = False
     try:
@@ -1692,11 +1750,16 @@ def _write_tasks(report: Report, target: Path) -> Report:
             f"--tasks {checks.ascii_safe(shown(target, report.root))} exists, "
             "and a file is never replaced"
         ) from None
-    except BaseException:
+    except BaseException as error:
         if created:
             with contextlib.suppress(OSError):
                 target.unlink()
-        raise
+        if not isinstance(error, OSError):
+            raise
+        raise FlagRefused(
+            f"--tasks {checks.ascii_safe(shown(target, report.root))}: could not be "
+            f"written ({type(error).__name__})"
+        ) from None
     return replace(report, written=shown(target, report.root))
 
 
