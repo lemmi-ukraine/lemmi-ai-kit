@@ -101,6 +101,11 @@ git clean -Xdf -- plugins/core plugins/research plugins/orchestration plugins/sk
 
 Gate on `!= 0`, not on `== 1`: exit 2 means the check could not measure and is **not** a pass.
 
+In PowerShell, assign a native command's output to a variable, read `$LASTEXITCODE` on
+the next line, and only then trim the output, above all for a gate: a pipe cut short
+by `Select-Object -First N` came back as exit 255, and the command's last line, its
+verdict, was missing.
+
 **Run every gate, not just `pytest`.** They are separate CI steps, so a green suite says
 nothing about the others — a formatting failure sat on `main` for five commits
 because the sessions touching it ran only the tests.
@@ -113,7 +118,16 @@ your change broke something**, and there is nothing for you to fix.
 **CI runs on Linux only — there is no OS matrix.** The review criteria below lead with
 whether a change works in a fresh repo on another OS, and CI does not test that. If you
 are on Windows or macOS, your local run is evidence CI cannot produce, so say so in the
-pull request.
+pull request. In a container, run the suite as an ordinary user, not as root, for
+instance with `runuser` after any root-only setup: root reads a mode-000 file and
+searches a mode-000 folder, so the mode-000 cases in `tests/test_spec_check.py` skip
+there, while CI's runner is an ordinary user. Compare the skip list with CI's before
+calling the Linux cases covered. A golden file captured on Windows can agree with itself
+there and fail on Linux: six goldens held UTF-8 decoded as cp1252, because a helper read a
+subprocess's output with `text=True` and no encoding. Decode such output with the encoding
+the program writes (`encoding="utf-8"`), never the locale's, wherever the text is compared or
+saved, capture goldens that way, and
+run a new golden test on Linux before pushing, since no Windows run can see this class.
 
 ### The commit hook
 
