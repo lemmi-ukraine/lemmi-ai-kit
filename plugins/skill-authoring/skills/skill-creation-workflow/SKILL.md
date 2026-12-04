@@ -217,12 +217,35 @@ lines or add unlinked files.
 Execute the new skill once on a small REAL input (not a toy) and harvest the friction. Reviews
 check the artifact against principles; a real run checks it against reality — it surfaces
 usage-shaped gaps static review structurally cannot (ambiguous frontmatter counter semantics,
-undefined verdicts for edge-case inputs, under-budgeted steps).
+undefined verdicts for edge-case inputs, under-budgeted steps). The agent that executes the run
+re-reads everything before it on each turn, so in one measured run its six turns grew from 143K to
+473K tokens and the run cost 2.07M, probe included, against 1.03M for that build's four reviews
+together: size a real run at about 2M tokens, and give that agent the answer to each stop in one
+message.
+
+Freeze what the run reads. Copy the real input into the project's
+`.specs/skill-{skill-name}/run/input/` as soon as it is chosen, at the session's start rather than
+when this phase is reached: once, the untracked `.specs/` of
+another project, chosen as the input, was mostly moved by that project's own sessions within
+minutes, with nothing of it in git. Optionally, run Phase 8 on a frozen copy of the build too,
+beside Phases 6 and 7, which keep fixing the live build; in the one build that did this, the run's
+friction went into the second fix round. When the skill ships a checker, put the run's report
+through the final checker as a regression check, on a real-world fixture that no planted test
+supplies: in that build it reproduced the run's export on every key but the one intended change.
+
+For a skill that works through a short protocol of turns with the person (an intake, then a
+confirmation), run a role-played tester over that protocol beside the reviews, one that answers as
+the person would: two such runs surfaced 12 usability findings that two reviews had not found, at
+about 230K tokens per run.
 
 Triage what the run surfaces with **n=1 discipline**:
 - Cheap, reversible doc-hardening that codifies a lesson the run confirmed → fix now
 - New execution modes, flipped cost defaults, added process → DEFER until the pattern recurs
   on a second run; record the deferral in the Phase 9 summary
+- Crediting a finding to a change in an existing skill: a single run of the changed skill shows at
+  most that it did not regress, so to credit a finding to the change, run the old copy blind on the
+  same frozen input too. Otherwise, and when the old copy finds the same, write "no regression, no
+  gain" (in one comparison both versions found the same contradiction in the spec).
 - Optionally persist the run as an eval case in `{skill}/evals/evals.json`
   (format documented in `skill-creator`'s `references/skill-patterns.md`, under Eval Methodology,
   where a workflow skill gets one case per way in, with `files` and `assertions`)

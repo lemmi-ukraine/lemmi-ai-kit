@@ -228,6 +228,12 @@ looks the same whether or not a comment was posted. This goes past agentskills.i
 "against the actual outputs"; the grader of the skill-creator it links reads "an execution
 transcript and outputs".
 
+**An eval prompt shows a skill's effect only when its right answer needs the skill's own rules and
+the run holds the project it asks about.** A prompt the base model already answers scores the same
+with and without the skill, and a prompt about a project can fail in both arms when each run starts in
+an empty folder: give the second kind a fixture under `files`, and add prompts only the skill
+answers.
+
 ## Pattern 6: Parameterized Skill (Claude Code)
 
 **Use when:** Same skill logic, different inputs each time.
@@ -345,6 +351,9 @@ Key techniques:
 - **Take the pass conditions from the standard itself.** An agent left to judge invents criteria
   nobody approved.
 - **Pin the copy to its source:** its location and its version or date, at the top of the copy.
+- **A shortened copy keeps the source's exceptions, or links the passage.** Compare the copy with
+  the notes taken from the source before it ships: one reference that cut a host rule to its main
+  case lost the exception that mattered, with no recorded decision.
 - **Re-read the live source on each run, and let it win.** On a divergence, apply the source and tell
   the person the copy is stale, so it gets refreshed. A copy nobody checks enforces a policy that has
   since changed. When the source ships in the same repository as the copy, a test that compares the
@@ -415,3 +424,4 @@ Key techniques:
 8. **`context: fork` with guidelines-only** — Forked skills need explicit tasks, not just reference content.
 9. **Consecutive hyphens in name** — Spec forbids `--` in skill names; use single hyphens.
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.
+11. **A cross-cutting pattern, or a ruling on a shared rule, written without opening the sibling skills** — it can teach the opposite of what they do; SKILL.md's composability checklist item says how to check.

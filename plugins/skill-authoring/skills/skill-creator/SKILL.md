@@ -355,7 +355,10 @@ Run this checklist before presenting the skill to the user:
 - [ ] No name collision with skills at higher precedence scopes
 
 **Composability:**
-- [ ] Works alongside existing skills without conflict
+- [ ] Works alongside existing skills without conflict: before ruling on a rule a sibling skill
+      shares, grep the sibling's text and cite the line (a ruling once contradicted the sibling's own
+      step, and a cold read caught it); before citing a house rule, grep the repository (one cited
+      to decline a reviewer's proposal did not exist: four files already did what it forbade)
 - [ ] Doesn't duplicate content from CLAUDE.md or AGENTS.md
 - [ ] If it's part of a pipeline, the pipeline connections are documented
 
