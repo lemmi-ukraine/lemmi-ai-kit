@@ -434,8 +434,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "a ref that moves) and checks that each pinned commit is held by a ref that is no "
             "backup, as lint --resolve-anchors judges an anchor. It proves that a citation "
             "resolves, never that the lines support the claim. It reads the bytes as they are "
-            "at the start of the run and sees the refs this clone has: remote-tracking refs as "
-            "of the last fetch, and backup refs only where they were made. A commit held only "
+            "at the start of the run; a file that changes during the run is not noticed. It sees "
+            "the refs this clone has: remote-tracking refs as of the last fetch, and backup refs "
+            "only where they were made, so a fresh clone reports a commit that only a backup ref "
+            "held elsewhere as unknown-commit. A commit held only "
             "by a tag, by another ref that is no backup, or by HEAD passes, and a backup kept "
             "under a name other than refs/backups/ or refs/scrub-backup/ reads as held. Aliases, "
             "symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
@@ -471,7 +473,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "read plain path:line citations at this commit instead of the working tree: use "
             "it when the document says which commit its citations are lines at. It must name "
-            "a commit, may not begin with '-', and gets the same pinned-commit check"
+            "a commit: a value that begins with '-', or is written as a path (with a "
+            "backslash, from a root or a drive letter, or with a '..' segment), is refused "
+            "before git is asked. It gets the same pinned-commit check"
         ),
     )
     cite_check_p.add_argument(
@@ -482,7 +486,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "the local clone a pinned GitHub URL of OWNER/REPO is read in (repeatable; "
             "OWNER/REPO is compared without case; DIR is relative to the project root or "
-            "absolute and must be a git repository). A URL with no clone is left to the reader"
+            "absolute and must be the top of a git work tree, or a bare repository). A URL "
+            "with no clone is left to the reader"
         ),
     )
     cite_check_p.add_argument(

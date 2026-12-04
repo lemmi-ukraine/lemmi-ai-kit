@@ -30,7 +30,10 @@ be measured is listed and makes the exit 2, unless a finding already makes it 1.
 line is ASCII with no control character and names paths from the project root. The document is
 data: a cited path is opened only as `workspace.guard` returns it, every git call is an argument
 list with no shell and a 10-second timeout, and a token from the document reaches git only as a
-validated commit id, as `<id>:<path>`, or after `--`. Each place and path is read once per run.
+validated commit id, as `<full id>:<path>`, or after `--`. A commit id is first resolved, once
+for each way it is written, to the commit's full id, which every read, tree listing, ref check
+and count then uses: one commit written in three lengths is classified once, read once per path
+and counted once. Each place and path is read once per run.
 The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails.
 
 Standard library only.
@@ -392,6 +395,8 @@ _GIT_TIMEOUT_SECONDS = 10
 # A note names this many backup refs and counts the rest.
 _MAX_REFS_NAMED = 3
 PROJECT_NAME = "the project"
+# A full object id: 40 hexadecimal digits, or 64 in a repository that hashes with SHA-256.
+_OBJECT_ID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 class _GitUnavailable(Exception):
@@ -408,7 +413,7 @@ class _GitAnswer:
 def _git(folder: Path, *args: str) -> _GitAnswer:
     """One git call in `folder`: an argument list and no shell, `MSYS_NO_PATHCONV` set so a
     Git-for-Windows shell never rewrites a slash, and a timeout. A token from a document
-    reaches git only as a validated commit id, as `<id>:<path>`, or after `--`."""
+    reaches git only as a validated commit id, as `<full id>:<path>`, or after `--`."""
     try:
         done = subprocess.run(
             ["git", *args],
@@ -448,10 +453,15 @@ class CommitState(Enum):
 
 @dataclass(frozen=True)
 class CommitCheck:
-    """One pinned commit's state and, unless it is held, the reason a report gives."""
+    """One pinned commit's state and, unless it is held, the reason a report gives.
+
+    `id` is the commit's full id when git named a commit by what was written, the id every read of
+    it is made at; it is `None` for an id that names no commit, and for a git that could not say.
+    """
 
     state: CommitState
     reason: str = ""
+    id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -478,17 +488,21 @@ def _backup_reason(refs: Sequence[str]) -> str:
 class _Repository:
     """One git repository a run reads: the project, or a `--clone`.
 
-    One classifier per repository, and one `classify` call per distinct pinned id, remembered
-    for the run, so the git calls grow with the commits a document cites and never with its
-    citations. `folder` is where git runs: the project root, which may sit below its
-    repository's top, or the top of a clone.
+    One classifier per repository, and one `classify` call per distinct commit, remembered for
+    the run, so the git calls grow with the commits a document cites and never with its citations
+    or with the lengths it writes one commit in. `folder` is where git runs: the project root,
+    which may sit below its repository's top, or the top of a clone.
     """
 
     def __init__(self, name: str, folder: Path) -> None:
         self.name = name
         self.folder = folder
         self._resolver = checks.AnchorResolver(folder)
-        self._commits: dict[str, CommitCheck] = {}
+        # What each spelling of an id was found to be, and what each commit's full id was found
+        # to be: a commit written in three lengths has three spellings and one id.
+        self._by_spelling: dict[str, CommitCheck] = {}
+        self._by_id: dict[str, CommitCheck] = {}
+        self._unavailable: str | None = None
         self._shallow: bool | None = None
         self._prefix_asked: _GitAnswer | str | None = None
 
@@ -542,25 +556,63 @@ class _Repository:
 
     def commit(self, token: str) -> CommitCheck:
         """What git says of the commit `token` names: a commit id a document wrote, or the
-        `--at` value once one that begins with `-` has been refused."""
-        found = self._commits.get(token)
+        `--at` value once one that is no revision has been refused.
+
+        A commit is one commit however it is written. Each distinct spelling is resolved once to
+        the commit's full id, and the commit is classified once for its id, so that `b4db935`,
+        `b4db935decdd` and its forty digits are counted, classified and read as one."""
+        found = self._by_spelling.get(token)
         if found is None:
-            found = self._commits[token] = self._classify(token)
+            found = self._by_spelling[token] = self._check(token)
         return found
 
-    def _classify(self, token: str) -> CommitCheck:
+    def _check(self, token: str) -> CommitCheck:
+        if self._unavailable is not None:
+            return CommitCheck(CommitState.NOT_CHECKED, self._unavailable)
+        try:
+            full = self._full_id(token)
+        except _GitUnavailable as error:
+            # Remembered, as the classifier remembers its own: a git that does not answer costs
+            # one timeout, not one for each spelling.
+            self._unavailable = str(error)
+            return CommitCheck(CommitState.NOT_CHECKED, self._unavailable)
+        if full is None:
+            return self._classify(token, None)
+        found = self._by_id.get(full)
+        if found is None:
+            found = self._by_id[full] = self._classify(full, full)
+        return found
+
+    def _full_id(self, token: str) -> str | None:
+        """The full id of the commit `token` names, or `None` when git names none by it. Git reads
+        `<id>^{commit}` as the commit even where `<id>` is also the start of a tree's id, so
+        what it prints here is the one id that every later call can name without ambiguity."""
+        answer = _git(
+            self.folder, "rev-parse", "--verify", "--quiet", f"{token}^{{commit}}"
+        )
+        if answer.code != 0:
+            return None
+        full = answer.out.decode("ascii", "replace").strip()
+        if _OBJECT_ID_RE.fullmatch(full) is None:
+            raise _GitUnavailable("git rev-parse printed no commit id")
+        return full
+
+    def _classify(self, token: str, commit: str | None) -> CommitCheck:
+        """The classifier's verdict on `token`: the full id `commit` when git named a commit by
+        it, else what was written, which is no commit."""
         verdict = self._resolver.classify(token)
         match verdict.state:
             case checks.AnchorState.HELD:
-                return CommitCheck(CommitState.HELD)
+                return CommitCheck(CommitState.HELD, id=commit)
             case checks.AnchorState.BACKUP_ONLY:
                 return CommitCheck(
-                    CommitState.ORPHANED, _backup_reason(verdict.backup_refs)
+                    CommitState.ORPHANED, _backup_reason(verdict.backup_refs), commit
                 )
             case checks.AnchorState.UNREFERENCED:
                 return CommitCheck(
                     CommitState.ORPHANED,
                     "held by no ref: the commit survives only until git prunes it",
+                    commit,
                 )
             case checks.AnchorState.UNRESOLVED:
                 return self._unresolved()
@@ -600,8 +652,16 @@ class _Repository:
         return self._shallow
 
     def surface(self) -> CommitSurface | None:
-        """The commits checked here and the refs they were judged by, or `None` when none was."""
-        checked = sum(1 for found in self._commits.values() if found.state in _DEFINITE)
+        """The commits checked here and the refs they were judged by, or `None` when none was.
+        A commit counts once, whatever lengths it was written in; an id that names no commit
+        counts once as written."""
+        checked = len(
+            {
+                found.id or spelling
+                for spelling, found in self._by_spelling.items()
+                if found.state in _DEFINITE
+            }
+        )
         if checked == 0:
             return None
         return CommitSurface(self.name, checked, self._resolver.census())
@@ -870,6 +930,13 @@ class Outcome(Enum):
 # --- the run --------------------------------------------------------------------------------
 
 WORKING_TREE_NAME = "the working tree"
+# Said of a path written with a backslash, which no system reads the same way: it is refused
+# whole, before anything is opened or asked, and the reason names the backslash, so that a
+# relative `docs\a.md` is not described as lying outside the project.
+_BACKSLASH_REASON = (
+    "a path written with a backslash is read differently on Windows and elsewhere; "
+    "write it with /; not opened"
+)
 
 
 @dataclass(frozen=True)
@@ -910,8 +977,9 @@ def _decode(data: bytes) -> _Read:
 @dataclass(frozen=True)
 class _Place:
     """Where a citation is read: the project's working tree (no repository), or one commit of a
-    repository. `commit` is what git is asked for; `named` is what the document, or `--at`,
-    called it."""
+    repository. `commit` is the id the document, or `--at`, wrote, and `named` is the same text
+    for a message; a file is asked of git at the commit's full id, which the repository gave for
+    `commit` when the gate resolved it."""
 
     repository: _Repository | None
     commit: str | None
@@ -962,6 +1030,23 @@ def _lines_text(count: int) -> str:
     return f"{count} line" if count == 1 else f"{count} lines"
 
 
+_NO_COMMIT = "that names no commit"
+_DRIVE_PREFIX_RE = re.compile(r"[A-Za-z]:")
+
+
+def _is_path_shaped(value: str) -> bool:
+    """Whether `value` is written as a path and not as a revision: it holds a backslash, begins
+    with a slash (`//host/share` too) or a drive letter, or holds a `..` segment. No revision is
+    written so, and the classifier looks for a value on disk, from the project root, as an object
+    in the project, so a path written so would be looked for outside the root."""
+    return (
+        "\\" in value
+        or value.startswith("/")
+        or _DRIVE_PREFIX_RE.match(value) is not None
+        or ".." in value.split("/")
+    )
+
+
 class _Run:
     """The repositories one run reads, the `--at` commit it was asked to read plain citations
     at, and every file it has read. Building it is the reading of those inputs: a fault is
@@ -1000,14 +1085,19 @@ class _Run:
             self._read_at(at)
 
     def _read_at(self, at: str) -> None:
-        """Check the `--at` commit as a pinned one. A value that begins with `-` is refused
-        before git is asked: the classifier carries its token inside `<token>^{commit}` with no
-        `--`. One git cannot find, or that is no commit, is an input fault, never a finding.
-        A commit git could not be asked about leaves every plain citation not checked."""
-        if not at or at.startswith("-"):
-            raise CouldNotMeasure(self.root, None, f"--at {at}: that names no commit")
+        """Check the `--at` commit as a pinned one. A value that is no revision is refused before
+        git is asked, and before the classifier can look for it on disk: one that begins with `-`
+        (the classifier carries its token inside `<token>^{commit}` with no `--`), and one
+        written as a path, which the classifier would look for relative to the project root and
+        so outside it. One git cannot find, or that is no commit, is an input fault, never a
+        finding, and is said to name no commit. A commit git could not be asked about leaves
+        every plain citation not checked."""
+        if not at or at.startswith("-") or _is_path_shaped(at):
+            raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
         found = self.project.commit(at)
-        if found.state in (CommitState.UNKNOWN, CommitState.SHALLOW):
+        if found.state is CommitState.UNKNOWN:
+            raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
+        if found.state is CommitState.SHALLOW:
             raise CouldNotMeasure(self.root, None, f"--at {at}: {found.reason}")
         if found.state is CommitState.ORPHANED:
             self.at_problem = Problem("orphaned", found.reason)
@@ -1114,7 +1204,11 @@ class _Run:
         """Step 2. A path is read only as relative to the root with no drive letter. In the
         working tree it passes `workspace.guard`, lexically and again after links resolve, and
         only the path the guard returns is opened; at a commit a `..` segment leaves the root,
-        and git is never asked for it."""
+        and git is never asked for it. A path written with a backslash is refused first, whatever
+        else it holds: Windows reads `\\` as a separator and another system as a letter of a name,
+        so no one reading of it is the document's, and nothing is opened or asked for it."""
+        if "\\" in path:
+            return Problem("outside-root", _BACKSLASH_REASON)
         if path.startswith("/") or ":" in path:
             return Problem(
                 "outside-root",
@@ -1163,7 +1257,9 @@ class _Run:
     # -- one file --------------------------------------------------------------------------
 
     def _file(self, place: _Place, path: str) -> _Read:
-        """Steps 4 and 5: the file as text, read once per place and path."""
+        """Steps 4 and 5: the file as text, read once per place and path. At a commit that is once
+        per commit and path, whatever length the id was written in: it is read at the commit's
+        full id."""
         if place.repository is None or place.commit is None:
             target = self._guard(path).path
             if target is None:  # the root check has refused such a path before this
@@ -1172,11 +1268,14 @@ class _Run:
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
             return self._reads[key]
-        key = ("blob", str(place.repository.folder), place.commit, path)
+        commit = place.repository.commit(place.commit).id
+        if commit is None:
+            # The gate lets a commit through only when git named it, which gave its id: reached
+            # only if git answered twice, differently. It is not a pass.
+            return _Unread(None, "git could not say which commit that id names")
+        key = ("blob", str(place.repository.folder), commit, path)
         if key not in self._reads:
-            self._reads[key] = self._read_blob(
-                place, place.repository, place.commit, path
-            )
+            self._reads[key] = self._read_blob(place, place.repository, commit, path)
         return self._reads[key]
 
     def _read_disk(self, place: _Place, path: str, target: Path) -> _Read:
@@ -1193,10 +1292,10 @@ class _Run:
     def _read_blob(
         self, place: _Place, repository: _Repository, commit: str, path: str
     ) -> _Read:
-        """The cited file at `commit`. Git names a path at a commit from the repository's top,
-        and a cited path is from the project root, which may be a folder below the top: the
-        object asked for is the root's own path in the repository and then the cited path, a
-        `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
+        """The cited file at `commit`, the commit's full id. Git names a path at a commit from the
+        repository's top, and a cited path is from the project root, which may be a folder below
+        the top: the object asked for is the root's own path in the repository and then the cited
+        path, a `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
         gets here: it is `outside-root`, and git is not asked)."""
         named = "/".join(part for part in path.split("/") if part != ".")
         try:
@@ -1248,14 +1347,18 @@ class _Run:
     def _tracked_names(self, place: _Place) -> list[str] | None:
         """The tracked paths of a place, from `git ls-files` or `git ls-tree`, once; `None`
         when git cannot say. Both run in the project root and list what is below it, each path
-        from it: a name that only the repository above the root carries is no name here."""
+        from it: a name that only the repository above the root carries is no name here. A tree
+        is listed at its commit's full id, once per commit."""
         if place.repository is None or place.commit is None:
             key = ("tracked", "disk")
             folder, args = self.root, ("ls-files", "-z")
         else:
-            key = ("tracked", str(place.repository.folder), place.commit)
+            commit = place.repository.commit(place.commit).id
+            if commit is None:
+                return None
+            key = ("tracked", str(place.repository.folder), commit)
             folder = place.repository.folder
-            args = ("ls-tree", "-r", "--name-only", "-z", place.commit)
+            args = ("ls-tree", "-r", "--name-only", "-z", commit)
         if key not in self._tracked:
             try:
                 answer = _git(folder, *args)
@@ -1371,8 +1474,9 @@ _TASKS_TITLE = (
     "- It reads the bytes as they are at the start of the run; a file that changes during the run "
     "is not noticed.",
     "- It sees the refs the clone has: remote-tracking refs as of the last fetch, and backup refs "
-    "only where they were made. A commit held only by a tag, by another ref that is no backup, or "
-    "by HEAD passes, and a backup kept under another name reads as held.",
+    "only where they were made, so a fresh clone reports a commit that only a backup ref held "
+    "elsewhere as `unknown-commit`. A commit held only by a tag, by another ref that is no backup, "
+    "or by HEAD passes, and a backup kept under another name reads as held.",
     "- Aliases, symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
     "prose are left to the reader.",
     "- A host name and a port written with no scheme (`example.com:443`) reads as a file name: "

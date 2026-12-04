@@ -38,11 +38,12 @@ the system refuses to make one, and a junction row runs where it is the Windows 
 attack; each skip is reported by `pytest -rs`.
 """
 
+import hashlib
 import json
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -815,6 +816,117 @@ def test_an_at_value_that_begins_with_a_dash_never_reaches_git(
     assert not [call for call in _git_calls(refused) if "pwned" in call]
 
 
+# citation-resolver#CH-04, R2-3: an `--at` value is no document token, but plan-critic's Step 2.9
+# takes it from the document under review, and the classifier looks for a value that no commit
+# answers to on disk, from the project root: a folder OUTSIDE the root was statted, and said to
+# be "an object in the project that is no commit".
+
+
+def _backslashed(path: str) -> str:
+    return path.replace("/", "\\")
+
+
+_PATH_SHAPED_AT = (
+    pytest.param("..", id="a parent folder"),
+    pytest.param("../outside", id="a folder outside, with a slash"),
+    pytest.param("a/../b", id="a parent segment inside"),
+    pytest.param(_backslashed("../outside"), id="a folder outside, with a backslash"),
+    pytest.param(_backslashed("outside/x"), id="a relative path with a backslash"),
+    pytest.param("/outside", id="a root"),
+    pytest.param("//host/share", id="a share"),
+    pytest.param(_backslashed("//host/share"), id="a share with backslashes"),
+    pytest.param("C:/outside", id="a drive"),
+    pytest.param("C:outside", id="a path relative to a drive"),
+    pytest.param(
+        "{absolute}", id="the outside folder, absolute as the system prints it"
+    ),
+    pytest.param("{posix}", id="the outside folder, absolute with slashes"),
+)
+
+
+@pytest.mark.parametrize("value", _PATH_SHAPED_AT)
+def test_an_at_value_written_as_a_path_is_refused_before_it_is_classified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """The value is refused as the one that begins with a dash is: exit 2, no finding, and no git
+    process at all, so the classifier, which would look for it on disk, never ran. The folder
+    exists, so a classifier that ran would have called it an object in the project. The control
+    is the run of a real revision, in which the same instrument sees git."""
+    repo = _Fixture(tmp_path / "repo")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    at = value.format(absolute=outside, posix=outside.as_posix())
+    refused, accepted = tmp_path / "refused.trace", tmp_path / "accepted.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(refused))
+    report = _check(tmp_path, repo.root, "See docs/a.md:1.", at=at)
+    monkeypatch.setenv("GIT_TRACE", str(accepted))
+    control = _check(tmp_path, repo.root, "See docs/a.md:1.", at="main")
+
+    assert report.unmeasured is not None
+    assert f"--at {at}: that names no commit" in report.unmeasured.what
+    assert report.findings == () and report.not_checked == ()
+    assert _git_calls(refused) == []
+    assert control.unmeasured is None and _git_calls(accepted)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "nosuchref",
+        "BLOB",
+        "TREE",
+        "docs/a.md",
+        "notes/u.md",
+        "main..HEAD",
+        "main...HEAD",
+        "HEAD~0..HEAD",
+    ],
+    ids=[
+        "no such ref",
+        "a blob id",
+        "a tree id",
+        "a path the commit holds",
+        "a path only the disk has",
+        "a range",
+        "a symmetric range",
+        "a range of one commit",
+    ],
+)
+def test_a_non_commit_at_value_is_said_to_name_no_commit(
+    tmp_path: Path, value: str
+) -> None:
+    """Whatever the value is that git does not read as a commit, an object, a path of the project
+    or a range, the run says it names no commit: not that it names an object in the project,
+    which a path or a folder is not. A range is no revision either, and no single commit: it is
+    left to git, whose `rev-parse --verify` refuses it, and is refused so."""
+    repo = _Fixture(tmp_path / "repo")
+    at = {"BLOB": repo.blob, "TREE": repo.tree}.get(value, value)
+
+    report = _check(tmp_path, repo.root, "See docs/a.md:1.", at=at)
+
+    assert report.unmeasured is not None
+    assert f"--at {at}: that names no commit" in report.unmeasured.what
+    assert "object in" not in report.unmeasured.what
+    assert report.findings == () and report.not_checked == ()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["main", "HEAD", "t1", "refs/heads/main", "main^{commit}", "HEAD@{0}", "short"],
+)
+def test_a_revision_is_not_taken_for_a_path(tmp_path: Path, value: str) -> None:
+    """The refusal is of the way a path is written, never of a revision: a branch, a tag, a ref with
+    slashes, a peeled name, a reflog name and an abbreviated id all name the commit they name."""
+    repo = _Fixture(tmp_path / "repo")
+    at = repo.a[:9] if value == "short" else value
+
+    report = _check(tmp_path, repo.root, "See docs/a.md:1.", at=at)
+
+    assert report.unmeasured is None, report.unmeasured
+    assert report.findings == ()
+
+
 @pytest.mark.parametrize("kind", ["not a repository", "absent"])
 def test_a_clone_that_is_no_git_repository_is_an_input_fault(
     tmp_path: Path, kind: str
@@ -900,21 +1012,265 @@ def test_git_is_asked_once_per_distinct_commit_however_often_it_is_cited(
     assert _git_calls(ten_trace) == _git_calls(one_trace)
 
 
+# citation-resolver#CH-04, R2-2 and R2-4: a commit is one commit however it is spelled. Each
+# distinct id a document writes, and the `--at` value, is resolved once to the commit's full id,
+# and that id keys every classification, every read, every tree listing and the count.
+
+
+def _contains_calls(calls: list[str]) -> list[str]:
+    """The calls that ask which refs hold a commit: one `--contains` per classification."""
+    return [call for call in calls if "--contains" in call]
+
+
+def test_one_commit_cited_with_three_spellings_is_one_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`b4db935`, `b4db935decdd` and its 40 digits name one commit: one classification, one read
+    per path and one commit in the count. The control is three DIFFERENT commits, which are
+    counted as three, so the count is not a constant that the spellings merely fit."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "docs" / "b.md", "b\n")
+    _git(repo.root, "add", "docs/b.md")
+    _git(repo.root, "commit", "-q", "-m", "b")
+    tip = _git(repo.root, "rev-parse", "HEAD")
+    spellings = [tip[:7], tip[:12], tip]
+    sentences = [f"See {s}:docs/a.md:{n}." for n, s in enumerate(spellings, 1)]
+    sentences += [f"Also {s}:docs/b.md:1." for s in spellings]
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(tmp_path, repo.root, *sentences)
+    calls = _git_calls(trace)
+    distinct = _check(
+        tmp_path,
+        repo.root,
+        *[f"See {c}:docs/a.md:1." for c in (repo.a, repo.tag_only, repo.backup_only)],
+    )
+
+    assert report.findings == () and report.not_checked == ()
+    assert [(s.repository, s.checked) for s in report.surfaces] == [("the project", 1)]
+    assert len(_contains_calls(calls)) == 1, calls
+    assert len([c for c in calls if c.startswith("cat-file blob")]) == 2, calls
+    assert [(s.repository, s.checked) for s in distinct.surfaces] == [
+        ("the project", 3)
+    ]
+
+
+def test_the_at_value_and_a_pinned_id_of_one_commit_are_one_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--at` names a commit by its abbreviation and the document pins it by its 40 digits: one
+    commit in the count, and `docs/a.md` is read once at it, by both citations."""
+    repo = _Fixture(tmp_path / "repo")
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(
+        tmp_path,
+        repo.root,
+        f"See {repo.a}:docs/a.md:1.",
+        "See docs/a.md:2.",
+        at=repo.a[:9],
+    )
+    calls = _git_calls(trace)
+
+    assert report.findings == () and report.not_checked == ()
+    assert [(s.repository, s.checked) for s in report.surfaces] == [("the project", 1)]
+    assert len(_contains_calls(calls)) == 1, calls
+    assert len([c for c in calls if c.startswith("cat-file blob")]) == 1, calls
+
+
+def test_every_read_and_tree_listing_names_the_full_commit_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path is read at the commit's 40 digits, never at the spelling the document wrote, in a
+    pinned citation and in one read at `--at`; so is the listing of a commit's tree that a bare
+    file name needs. The bare names are `ambiguous` findings, which is how the listing is asked
+    for; the reads and listings are the control that the trace sees them."""
+    repo = _Fixture(tmp_path / "repo")
+    short = repo.a[:9]
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(
+        tmp_path,
+        repo.root,
+        f"See {short}:docs/a.md:1.",
+        f"Bare {short}:a.md:1.",
+        "See docs/a.md:2.",
+        "Bare a.md:1.",
+        at=short,
+    )
+    calls = _git_calls(trace)
+
+    assert [f.kind for f in report.findings] == ["ambiguous", "ambiguous"]
+    named = [c for c in calls if c.startswith(("cat-file blob", "ls-tree"))]
+    assert [c.split()[0] for c in named].count("ls-tree") == 1, named
+    assert [c.split()[0] for c in named].count("cat-file") == 2, named
+    assert all(repo.a in c for c in named), named
+
+
+def _object_id(kind: str, content: bytes) -> str:
+    return hashlib.sha1(f"{kind} {len(content)}".encode() + b"\0" + content).hexdigest()
+
+
+def _prefix_collision_repo(root: Path) -> tuple[str, str]:
+    """A repository whose branch holds one commit, `f.txt` of one line, and whose object store also
+    holds a TREE whose id starts with the same seven digits as that commit's: the shortest id a
+    citation may carry then names two objects. Returns that prefix and the commit's full id.
+
+    The two ids are found by hashing candidates in memory, a commit message against a file name,
+    until two of them share seven digits, and only those two objects are written, where a
+    repository of 30,000 commits is built to meet one by chance (sixteen to the seventh power is
+    268 million). The search is deterministic, so every run builds the same pair: measured on
+    2026-12-03 it ends at the 17,253rd candidate of each, in about a tenth of a second."""
+    blob = b"line 1\n"
+    blob_id = _object_id("blob", blob)
+
+    def entry(name: bytes) -> bytes:
+        return b"100644 " + name + b"\0" + bytes.fromhex(blob_id)
+
+    top = entry(b"f.txt")
+    top_id = _object_id("tree", top)
+    stamp = "t <t@example.invalid> 1700000000 +0000"
+    trees: dict[str, bytes] = {}
+    commits: dict[str, bytes] = {}
+    for n in range(2_000_000):
+        tree = entry(f"g{n}.txt".encode())
+        commit = f"tree {top_id}\nauthor {stamp}\ncommitter {stamp}\n\nc{n}\n".encode()
+        tree_prefix = _object_id("tree", tree)[:7]
+        commit_prefix = _object_id("commit", commit)[:7]
+        trees[tree_prefix], commits[commit_prefix] = tree, commit
+        if tree_prefix in commits:
+            commit = commits[tree_prefix]
+            break
+        if commit_prefix in trees:
+            tree = trees[commit_prefix]
+            break
+    else:
+        raise AssertionError(
+            "no commit and tree share seven digits in two million tries"
+        )
+
+    root.mkdir(parents=True)
+    sha1 = subprocess.run(
+        ["git", "-C", str(root), "init", "-q", "--object-format=sha1"],
+        capture_output=True,
+        check=False,
+    )
+    if sha1.returncode != 0:  # a git without that option hashes with SHA-1 alone
+        _git(root, "init", "-q")
+    for kind, content in (
+        ("blob", blob),
+        ("tree", top),
+        ("tree", tree),
+        ("commit", commit),
+    ):
+        done = subprocess.run(
+            ["git", "-C", str(root), "hash-object", "-w", "-t", kind, "--stdin"],
+            input=content,
+            capture_output=True,
+            check=True,
+        )
+        assert done.stdout.decode().strip() == _object_id(kind, content)
+    commit_id = _object_id("commit", commit)
+    _git(root, "update-ref", "refs/heads/main", commit_id)
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    return commit_id[:7], commit_id
+
+
+def test_a_short_id_that_prefixes_a_commit_and_a_tree_is_read_at_the_commit(
+    tmp_path: Path,
+) -> None:
+    """citation-resolver#CH-04, R2-2. Git reads `<id>^{commit}` as the commit, so the commit is
+    found and held; but `<id>:<path>` takes the id as a tree-ish, finds two objects by it and
+    refuses to say which. Read at the id as written, the file of a commit the run had just
+    classified was `missing-file`, and under `--at` the run advised citing it as `wt:`. Read at
+    the full id, which the classification already gave, the same file resolves."""
+    root = tmp_path / "repo"
+    prefix, full = _prefix_collision_repo(root)
+    ambiguous = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "blob", f"{prefix}:f.txt"],
+        capture_output=True,
+        check=False,
+    )
+    peeled = _git(root, "rev-parse", "--verify", "--quiet", f"{prefix}^{{commit}}")
+    if ambiguous.returncode == 0 or peeled != full:
+        pytest.skip("this git does not read the short id as two objects")
+
+    pinned = _check(tmp_path, root, f"See {prefix}:f.txt:1.")
+    at = _check(tmp_path, root, "See f.txt:1.", at=prefix)
+    control = _check(tmp_path, root, f"See {full}:f.txt:1.")
+
+    assert (pinned.findings, pinned.not_checked) == ((), ())
+    assert _read(pinned) == [(_FORM.COMMIT_PINNED, ("line 1",))]
+    assert (at.findings, at.not_checked) == ((), ())
+    assert _read(at) == [(_FORM.PLAIN, ("line 1",))]
+    assert (control.findings, control.not_checked) == ((), ())
+
+
 # --- T4: each citation is resolved, refused, or left to the reader ----------------------------
 
 _FORM = checks.CitationForm
 _LINES = tuple(f"l{n}" for n in range(1, 11))
 
 
+def _contents(repo: _Fixture) -> dict[str, bytes]:
+    """What of a repository a test can change: every file outside `.git` by its path and bytes,
+    and every ref by its name and the commit it names."""
+    found = {
+        path.relative_to(repo.root).as_posix(): path.read_bytes()
+        for path in repo.root.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(repo.root).parts
+    }
+    refs = _git(repo.root, "for-each-ref", "--format=%(refname) %(objectname)")
+    found.update({f"ref {line}": b"" for line in refs.splitlines()})
+    return found
+
+
 @pytest.fixture(scope="module")
-def shared(tmp_path_factory: pytest.TempPathFactory) -> _Fixture:
-    """One fixture repository for the tests that only read it: building one costs a second."""
-    return _Fixture(tmp_path_factory.mktemp("shared") / "repo")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Fixture]:
+    """One fixture repository for the tests that only read it: building one costs a second.
+
+    A test that writes a document, or anything else, into it is no test that only reads it, and
+    its writing is then a precondition of whatever test runs after it. So the repository is
+    compared with itself when the module's tests are done, and a test that wrote into it fails
+    there, naming what changed; a test that needs a file of its own builds its own repository."""
+    repo = _Fixture(tmp_path_factory.mktemp("shared") / "repo")
+    before = _contents(repo)
+    yield repo
+    after = _contents(repo)
+    changed = sorted(
+        key for key in before.keys() | after.keys() if before.get(key) != after.get(key)
+    )
+    assert not changed, f"a test wrote into the shared repository: {changed}"
 
 
 @pytest.fixture(scope="module")
 def shared_clone(shared: _Fixture, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return shared.clone(tmp_path_factory.mktemp("shared-clone") / "clone")
+
+
+def test_the_check_of_the_shared_repository_sees_a_file_and_a_ref_written_into_one(
+    tmp_path: Path,
+) -> None:
+    """The check above proves nothing until it is seen to fire: it compares `_contents`, so this is
+    that function given a repository that is written into, a file and then a ref, and given
+    one that is only read, which it must find unchanged."""
+    repo = _Fixture(tmp_path / "repo")
+    untouched = _contents(repo)
+
+    _check(tmp_path, repo.root, "See docs/a.md:3.")
+    assert _contents(repo) == untouched
+
+    _write(repo.root / "doc.md", "a document\n")
+    with_a_file = _contents(repo)
+    _git(repo.root, "update-ref", "refs/heads/other", repo.a)
+    with_a_ref = _contents(repo)
+
+    assert with_a_file != untouched and "doc.md" in with_a_file
+    assert with_a_ref != with_a_file
+    assert f"ref refs/heads/other {repo.a}" in with_a_ref
 
 
 def _read(
@@ -1077,10 +1433,16 @@ def test_tc06_with_at_a_plain_citation_is_read_at_the_commit_never_in_the_tree(
     assert on_disk.findings == () and len(_read(on_disk)) == 1
 
 
+def _says_for(path: str) -> str:
+    """What the refusal of an absolute or relative `path` says: a path written with a backslash is
+    refused for that, first; one from a root or a drive letter, for leaving the project."""
+    return "backslash" if "\\" in path else "root or a drive"
+
+
 def test_tc07_a_path_outside_the_root_is_never_opened(tmp_path: Path) -> None:
     repo = _Fixture(tmp_path / "repo")
     outside = _write(tmp_path / "outside.md", "OUTSIDE-MARKER-7f3a\n")
-    inside = (repo.root / "docs" / "a.md").as_posix()
+    inside = repo.root / "docs" / "a.md"
     rows = [
         (f"{outside.as_posix()}:1", "root or a drive"),
         # The guard's first look: the path leaves the root before any link is followed.
@@ -1088,7 +1450,14 @@ def test_tc07_a_path_outside_the_root_is_never_opened(tmp_path: Path) -> None:
         ("C:/outside.md:1", "root or a drive"),
         # An absolute path is outside even where it points into the project: the rule is the
         # form, not where it happens to lead.
-        (f"{inside}:1", "root or a drive"),
+        (f"{inside.as_posix()}:1", "root or a drive"),
+        # citation-resolver#CH-04, R2-1: the form the system prints, which on Windows holds a
+        # drive letter and backslashes, and a relative path written with one. Each is ONE path,
+        # refused for its backslash; read as only the part after the last backslash it was the
+        # citation of a file of its own name at the project root.
+        (f"{outside}:1", _says_for(str(outside))),
+        (f"{inside}:1", _says_for(str(inside))),
+        (r"..\outside.md:1", "backslash"),
     ]
 
     for citation, said in rows:
@@ -1098,6 +1467,100 @@ def test_tc07_a_path_outside_the_root_is_never_opened(tmp_path: Path) -> None:
         assert (kind, cited) == ("outside-root", citation)
         assert said in reason, reason
         assert _read(report) == []
+
+
+def test_a_windows_form_path_is_never_read_as_the_file_at_the_root_that_bears_its_last_segment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """citation-resolver#CH-04, R2-1. Read as only the part after its last backslash, a path
+    written the way Windows prints it was a citation of the project's own `README.md`: the run
+    PASSED, exit 0, and the reading task quoted that file. Every form is held beside the control
+    that does cite the project's file, so the quiet is the refusal's and not the scan's."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "README.md", "the project's own first line\n")
+    elsewhere = _write(tmp_path / "elsewhere" / "README.md", "OUTSIDE-MARKER-7f3a\n")
+    unc = "\\\\server\\share\\README.md:1"
+    rows = [
+        f"{elsewhere}:1",
+        r"..\elsewhere\README.md:1",
+        r"..\README.md:1",
+        r"docs\README.md:1",
+        unc,
+    ]
+    sentences = [*(f"See {row}." for row in rows), "See README.md:1."]
+    document = _document(repo.root, *sentences, name="false-pass.md")
+
+    report = _check(tmp_path, repo.root, *sentences)
+    tasks = cite_check.render_tasks(report)
+    code, lines = _cli(capsys, document.name, "--project", str(repo.root))
+
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("outside-root", row) for row in rows
+    ]
+    assert _read(report) == [(_FORM.PLAIN, ("the project's own first line",))]
+    assert "OUTSIDE-MARKER-7f3a" not in tasks
+    assert tasks.count("the project's own first line") == 1
+    assert code == 1, lines
+    assert _verdicts(lines) == [
+        f"CITE-CHECK FAILED ({len(rows)} finding(s); "
+        f"support not checked: {len(sentences)} reading task(s))"
+    ]
+    # A name the grammar cannot read breaks the path off, and what follows it keeps its backslash.
+    variable = _check(tmp_path, repo.root, r"See %USERPROFILE%\README.md:1.")
+    assert [(f.kind, f.citation) for f in variable.findings] == [
+        ("outside-root", r"\README.md:1")
+    ]
+    assert _read(variable) == []
+
+
+def test_a_relative_path_written_with_a_backslash_is_refused_for_its_backslash(
+    shared: _Fixture, tmp_path: Path
+) -> None:
+    """The reason says what is wrong with the spelling and does not call a path inside the
+    project outside it: `docs\\a.md` names a file the project holds, written in a form that two
+    systems read two ways. The control beside it is the same file written with `/`."""
+    kind, cited, reason = _only(_check(tmp_path, shared.root, r"See docs\a.md:3."))
+    control = _check(tmp_path, shared.root, "See docs/a.md:3.")
+
+    assert (kind, cited) == ("outside-root", r"docs\a.md:3")
+    assert "a path written with a backslash is read differently" in reason
+    assert "write it with /" in reason
+    assert "leaves" not in reason and "outside" not in reason
+    assert control.findings == () and len(_read(control)) == 1
+
+
+def test_a_path_written_with_a_backslash_never_asks_git_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal comes before the read: at a commit, in a pinned citation and in a plain one
+    read at `--at`, git is asked about no file and no tree, and the path is in no git call. The
+    control is the same run with the path written with `/`, which does read at the commit."""
+    repo = _Fixture(tmp_path / "repo")
+    refused, accepted = tmp_path / "refused.trace", tmp_path / "accepted.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(refused))
+    report = _check(
+        tmp_path,
+        repo.root,
+        rf"See {repo.a}:docs\a.md:1.",
+        r"See docs\a.md:1.",
+        r"See wt:docs\a.md:1.",
+        at=repo.a,
+    )
+    monkeypatch.setenv("GIT_TRACE", str(accepted))
+    _check(tmp_path, repo.root, f"See {repo.a}:docs/a.md:1.", at=repo.a)
+
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("outside-root", rf"{repo.a}:docs\a.md:1"),
+        ("outside-root", r"docs\a.md:1"),
+        ("outside-root", r"wt:docs\a.md:1"),
+    ]
+    assert not [
+        call
+        for call in _git_calls(refused)
+        if call.startswith(("cat-file blob", "ls-tree")) or "a.md" in call
+    ]
+    assert [call for call in _git_calls(accepted) if call.startswith("cat-file blob")]
 
 
 def test_tc07_a_junction_that_leaves_the_root_is_outside_where_a_symbolic_link_is_refused(
@@ -1577,12 +2040,13 @@ def test_tc10_a_location_that_holds_a_control_character_is_never_printed(
 
 
 def test_tc11_a_pinned_url_with_no_clone_is_counted_as_left_to_the_reader(
-    shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    url = f"https://github.com/x/y/blob/{shared.a}/p.md#L1-L2"
-    _document(shared.root, "See docs/a.md:3.", f"See {url}.", name="doc11.md")
+    repo = _Fixture(tmp_path / "repo")
+    url = f"https://github.com/x/y/blob/{repo.a}/p.md#L1-L2"
+    _document(repo.root, "See docs/a.md:3.", f"See {url}.", name="doc11.md")
 
-    code, lines = _cli(capsys, "doc11.md", "--project", str(shared.root))
+    code, lines = _cli(capsys, "doc11.md", "--project", str(repo.root))
 
     assert code == 0, lines
     assert lines[1] == (
@@ -1596,14 +2060,14 @@ def test_tc11_a_pinned_url_with_no_clone_is_counted_as_left_to_the_reader(
 
 
 def test_the_citations_line_counts_each_form_and_refused_forms_are_neither_read_nor_left(
-    shared: _Fixture,
-    shared_clone: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    a = shared.a
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    a = repo.a
     _document(
-        shared.root,
+        repo.root,
         "See docs/a.md:1.",
         f"See {a}:docs/a.md:2.",
         "See wt:notes/u.md:3.",
@@ -1621,9 +2085,9 @@ def test_the_citations_line_counts_each_form_and_refused_forms_are_neither_read_
         capsys,
         "forms.md",
         "--project",
-        str(shared.root),
+        str(repo.root),
         "--clone",
-        f"o/r={shared_clone}",
+        f"o/r={clone}",
     )
 
     assert lines[0].endswith(
@@ -1644,13 +2108,14 @@ def test_the_citations_line_counts_each_form_and_refused_forms_are_neither_read_
 
 
 def test_a_finding_beats_a_run_that_read_nothing(
-    shared: _Fixture, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The first row that holds decides: a bare line is a finding, so exit 1, although no
     citation in a form cite-check reads was found."""
-    _document(shared.root, "See `:45` here.", name="bare.md")
+    repo = _Fixture(tmp_path / "repo")
+    _document(repo.root, "See `:45` here.", name="bare.md")
 
-    code, lines = _cli(capsys, "bare.md", "--project", str(shared.root))
+    code, lines = _cli(capsys, "bare.md", "--project", str(repo.root))
 
     assert code == 1
     assert _verdicts(lines) == [
@@ -1720,32 +2185,33 @@ def test_tc25_a_project_that_does_not_exist_is_refused_before_the_document_is_re
 
 @pytest.mark.parametrize("value", ["nonsense", "o/r=", "=dir", "a b/c=dir"])
 def test_a_malformed_clone_is_a_usage_error(
-    shared: _Fixture, capsys: pytest.CaptureFixture[str], value: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], value: str
 ) -> None:
-    _document(shared.root, "See docs/a.md:3.", name="doc.md")
+    repo = _Fixture(tmp_path / "repo")
+    _document(repo.root, "See docs/a.md:3.", name="doc.md")
 
-    code, lines = _cli(
-        capsys, "doc.md", "--project", str(shared.root), "--clone", value
-    )
+    code, lines = _cli(capsys, "doc.md", "--project", str(repo.root), "--clone", value)
 
     assert code == 2
     assert len(lines) == 1 and lines[0].startswith("error: --clone")
 
 
 def test_a_clone_named_twice_is_a_usage_error(
-    shared: _Fixture, shared_clone: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _document(shared.root, "See docs/a.md:3.", name="doc.md")
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    _document(repo.root, "See docs/a.md:3.", name="doc.md")
 
     code, lines = _cli(
         capsys,
         "doc.md",
         "--project",
-        str(shared.root),
+        str(repo.root),
         "--clone",
-        f"o/r={shared_clone}",
+        f"o/r={clone}",
         "--clone",
-        f"O/R={shared_clone}",
+        f"O/R={clone}",
     )
 
     assert code == 2
@@ -1757,19 +2223,20 @@ def test_a_clone_named_twice_is_a_usage_error(
     ["prose and a fence", "a url with no clone"],
 )
 def test_tc26_a_document_that_holds_no_citation_cite_check_reads_is_not_measured(
-    shared: _Fixture, capsys: pytest.CaptureFixture[str], case: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
+    repo = _Fixture(tmp_path / "repo")
     if case == "prose and a fence":
         sentences = ["Plain prose says nothing.", "Another sentence of prose."]
         text = "\n\n".join(sentences) + "\n\n```bash\ngit show 4be65a6:docs/a.md\n```\n"
         left = 0
     else:
-        url = f"https://github.com/x/y/blob/{shared.a}/p.md#L1-L2"
+        url = f"https://github.com/x/y/blob/{repo.a}/p.md#L1-L2"
         text = f"See {url}.\n"
         left = 1
-    _write(shared.root / "doc26.md", text)
+    _write(repo.root / "doc26.md", text)
 
-    code, lines = _cli(capsys, "doc26.md", "--project", str(shared.root))
+    code, lines = _cli(capsys, "doc26.md", "--project", str(repo.root))
 
     assert code == 2, lines
     assert _verdicts(lines) == [
@@ -1955,7 +2422,14 @@ def test_tc08_a_task_never_holds_a_line_of_a_file_outside_the_root(
 ) -> None:
     repo = _Fixture(tmp_path / "repo")
     outside = _write(tmp_path / "outside.md", "OUTSIDE-MARKER-7f3a\n")
-    rows = [f"{outside.as_posix()}:1", "../outside.md:1", "C:/outside.md:1"]
+    # The last two rows are the forms Windows prints (citation-resolver#CH-04, R2-1).
+    rows = [
+        f"{outside.as_posix()}:1",
+        "../outside.md:1",
+        "C:/outside.md:1",
+        f"{outside}:1",
+        r"..\outside.md:1",
+    ]
 
     report = _check(tmp_path, repo.root, *[f"See {citation}." for citation in rows])
     text = cite_check.render_tasks(report)
@@ -1963,7 +2437,7 @@ def test_tc08_a_task_never_holds_a_line_of_a_file_outside_the_root(
     assert "OUTSIDE-MARKER-7f3a" not in text
     for citation in rows:
         assert f"- Not resolved: {citation} (outside-root)" in text
-    assert len(_task_headings(text)) == 3
+    assert len(_task_headings(text)) == len(rows)
 
 
 def test_tc29_tasks_writes_one_task_per_claim_that_cites_something(
@@ -2721,17 +3195,24 @@ def test_without_git_a_clone_below_the_top_is_not_refused_and_its_citation_is_no
     assert not any("--clone" in line for line in lines)
 
 
-# design.md's eight limits, each as one phrase of the fact it states. `--help` and a task file's
-# title paragraph are two copies of that list, so a limit one of them lacks is a gap in it.
+# design.md's eight limits, each as the phrases of the fact it states: a limit that says two things
+# (what is read at the start of the run, and a file that changes after it; the refs this clone has,
+# and what a fresh clone makes of a commit only a backup held) is two phrases, and each must be
+# stated. `--help` and a task file's title paragraph are two copies of that list, so a limit one of
+# them lacks is a gap in it. Markdown's backticks are no part of a phrase.
 _LIMITS = (
-    "support the claim",
-    "start of the run",
-    "as of the last fetch",
-    "by HEAD passes",
-    "symbol anchors",
-    "example.com:443",
-    "credential",
-    "code fence",
+    ("support the claim",),
+    ("start of the run", "a file that changes during the run is not noticed"),
+    (
+        "as of the last fetch",
+        "a fresh clone reports a commit that only a backup ref held elsewhere as "
+        "unknown-commit",
+    ),
+    ("by HEAD passes",),
+    ("symbol anchors",),
+    ("example.com:443",),
+    ("credential",),
+    ("code fence",),
 )
 
 
@@ -2741,9 +3222,56 @@ def test_the_help_and_a_task_file_state_the_same_eight_limits(
     title = cite_check.render_tasks(_check(tmp_path, shared.root, "See docs/a.md:3."))
     with pytest.raises(SystemExit):
         main(["cite-check", "--help"])
-    help_text = " ".join(capsys.readouterr().out.split())
-    title_text = " ".join(title.split("\n## CT-")[0].split())
+    help_text = " ".join(capsys.readouterr().out.replace("`", "").split())
+    title_text = " ".join(title.split("\n## CT-")[0].replace("`", "").split())
+    phrases = [phrase for limit in _LIMITS for phrase in limit]
 
     assert len(_LIMITS) == 8
-    assert [limit for limit in _LIMITS if limit not in help_text] == []
-    assert [limit for limit in _LIMITS if limit not in title_text] == []
+    assert {
+        "help": [phrase for phrase in phrases if phrase not in help_text],
+        "title": [phrase for phrase in phrases if phrase not in title_text],
+    } == {"help": [], "title": []}
+
+
+def test_the_help_names_each_kind_of_folder_clone_takes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two copies of one fact: what DIR may be. The run is the instrument and the help is checked
+    against it: each kind of folder is given to `--clone`, and the help must name by a word of its
+    own every kind the run takes, the top of a work tree and a bare repository. The folder inside a
+    work tree is the control that the run refuses a kind, so what it takes is not everything."""
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    bare = tmp_path / "bare.git"
+    _git(repo.root, "clone", "-q", "--no-local", "--bare", str(repo.root), str(bare))
+    _document(
+        repo.root,
+        f"See https://github.com/o/r/blob/{repo.a}/docs/a.md#L1.",
+        name="d.md",
+    )
+    kinds = {
+        "the top of a work tree": (clone, "top"),
+        "a bare repository": (bare, "bare"),
+        "a folder inside a work tree": (clone / "docs", None),
+    }
+
+    taken: dict[str, str] = {}
+    for kind, (folder, word) in kinds.items():
+        code, lines = _cli(
+            capsys, "d.md", "--project", str(repo.root), "--clone", f"o/r={folder}"
+        )
+        assert (code == 0) == (word is not None), (kind, lines)
+        if word is not None:
+            taken[kind] = word
+    with pytest.raises(SystemExit):
+        main(["cite-check", "--help"])
+    clone_help = " ".join(capsys.readouterr().out.split()).split(
+        "--clone OWNER/REPO=DIR"
+    )[-1]
+
+    assert len(taken) == 2
+    assert [
+        kind
+        for kind, word in taken.items()
+        if not re.search(rf"\b{word}\b", clone_help)
+    ] == []

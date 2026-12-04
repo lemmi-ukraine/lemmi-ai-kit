@@ -1059,8 +1059,11 @@ class CitationForm(Enum):
     `SYMBOL_ANCHOR`: PATH `:` NAME.
 
     HEX is 7 to 40 lowercase hexadecimal digits and LINES is N or N `-` M in decimal. PATH is
-    segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/`, the last ending in
-    an extension; REF is such segments without `@` and `+`; NAME is an identifier.
+    segments of letters, digits, `_`, `.`, `-`, `@` and `+` joined by `/` or by `\\` as Windows
+    writes a path, the last ending in an extension, and it may start from a root, a share or a
+    drive (`/x.md`, `\\\\host\\share\\x.md`, `C:/x.md`): a path written with backslashes is one
+    path. REF is segments of the same letters without `@` and `+`, joined by `/`; NAME is an
+    identifier.
     """
 
     PLAIN = "plain"
@@ -1111,20 +1114,28 @@ _LINES = rf"{_LINE}(?:-{_LINE})?"
 _SEGMENT = r"[\w.@+-]+"
 # An extension is a `.`, a letter, then up to nine letters or digits. No list of extensions is
 # kept, which is why `Makefile:12` is no citation and `example.com:443` is one.
-_RELATIVE_PATH = rf"(?:{_SEGMENT}/)*[\w.@+-]*\.[^\W\d_][^\W_]{{0,9}}"
-# A path from a root or a drive (`/x.md`, `C:/x.md`, `C:\x.md`) parses, so that whoever
-# resolves it can refuse it by name; left unparsed, its tail would read as a relative path.
-_PATH = rf"(?:[A-Za-z]:[/\\]|/)?{_RELATIVE_PATH}"
+_EXTENSION = r"\.[^\W\d_][^\W_]{0,9}"
+# Segments are joined by `/`, or by `\` as Windows writes a path: a run of backslashes is one
+# joiner, so a path whose backslashes are doubled (`C:\\x\\a.md`, as Markdown source spells one)
+# is still ONE path. Read with `/` alone, `C:\x\a.md:3` was a citation of `a.md:3` only, a plain
+# one relative to the project root, and a path outside the project read as a file inside it.
+_JOINER = r"(?:/|\\+)"
+_RELATIVE_PATH = rf"(?:{_SEGMENT}{_JOINER})*[\w.@+-]*{_EXTENSION}"
+# A path from a root or a drive (`/x.md`, `\x.md`, `\\host\share\x.md`, `C:/x.md`, `C:\x.md`)
+# parses, so that whoever resolves it can refuse it by name; left unparsed, its tail would read
+# as a relative path.
+_PATH = rf"(?:[A-Za-z]:{_JOINER}|/|\\+)?{_RELATIVE_PATH}"
 _REF = r"[\w.-]+(?:/[\w.-]+)*"
 _NAME = r"[^\W\d]\w*"
 _HEX_RE = re.compile(_HEX)
-_RELATIVE_PATH_RE = re.compile(_RELATIVE_PATH)
+# A URL's path is joined by `/` alone: a backslash in it is no Windows path.
+_URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 
 # The alternatives are tried in this order at each place, so a line citation outranks the
 # symbol anchor its first two parts would also spell (`v1.x:docs/a.md:3`).
 _CITATION_RE = re.compile(
     rf"""
-    (?<![\w./-])                # never from inside a word, a number or a longer path
+    (?<![\w./\\-])              # never from inside a word, a number or a longer path
     (?:
         (?:
             (?![A-Za-z]:[/\\])  # one letter before `:/` or `:\` is a drive, never a REF
@@ -1147,7 +1158,7 @@ _TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:-]+")
 # dropped, and only it, and only after a star or a placeholder that a path character precedes:
 # the marks around a real path (`**docs/a.md:3**`, `<code>docs/a.md:3`) and a dotfile
 # (`**.gitignore:3**`) stay citations.
-_BARE_EXTENSION_RE = re.compile(r"\.[^\W\d_][^\W_]{0,9}")
+_BARE_EXTENSION_RE = re.compile(_EXTENSION)
 _PATTERN_HEAD_RE = re.compile(r"[\w.@+/-](?:\*+|<[^<>\s]+>)\Z")
 _PATTERN_HEAD_REACH = 200
 
@@ -1177,7 +1188,7 @@ def _url_citation(url: str, start: int) -> Citation | None:
         # A URL at a commit is read only in the exact pinned shape: with a query, or a path
         # the grammar does not read, it is left to the reader like another host's.
         if not pinned or (
-            github["query"] is None and _RELATIVE_PATH_RE.fullmatch(path) is not None
+            github["query"] is None and _URL_PATH_RE.fullmatch(path) is not None
         ):
             first = int(github["first"])
             return Citation(
@@ -1265,9 +1276,10 @@ def scan_citations(text: str) -> list[Citation]:
     """Every citation in `text`, in the order written.
 
     A token is looked for anywhere, inside or outside backticks and parentheses. The character
-    before it may not be a letter, a digit, `_`, `.`, `/` or `-`, and the one after it may not
-    be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
-    `localhost:8080` from reading as citations. URLs are read first and the text one covers is
+    before it may not be a letter, a digit, `_`, `.`, `/`, `\\` or `-`, and the one after it may
+    not be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
+    `localhost:8080` from reading as citations, and the part of a Windows path after its last
+    backslash from reading as a citation of its own. URLs are read first and the text one covers is
     not scanned again, so a path or a port inside a URL is never a citation of its own. A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a

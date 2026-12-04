@@ -23,6 +23,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from typing import NoReturn
@@ -1463,6 +1464,145 @@ def test_marks_around_a_real_path_leave_it_a_citation(
     found = checks.scan_citations(_HOLDING.format(wrapped))
 
     assert [c.text for c in found] == [expected]
+
+
+# citation-resolver#CH-04, R2-1: a path written with backslashes is ONE token, the whole path. `\` joins the segments of a path as `/` does, and a path may start from
+# a root or a drive of either kind. Read as the grammar used to read it, only the part after the
+# last backslash was a citation, a plain one relative to the project root: a document that cited
+# a file outside the project, written the way Windows prints it, was read as a citation of
+# whatever file at the root bore the last segment's name, and passed. Each row is written with
+# `/` and made a Windows form here, so that no source line holds a drive-letter path.
+
+
+def _windows_form(path: str) -> str:
+    return path.replace("/", _SEP)
+
+
+_BACKSLASH_PATHS = (
+    pytest.param(_windows_form("C:/work/x/a.md"), id="a drive"),
+    pytest.param(_windows_form("../x.md"), id="a parent segment"),
+    pytest.param(_windows_form("./docs/a.md"), id="the current folder"),
+    pytest.param(_windows_form("//server/share/x.md"), id="a share"),
+    pytest.param(_windows_form("docs/a.md"), id="a relative path"),
+    pytest.param(_windows_form("/x.md"), id="a root"),
+    pytest.param(_windows_form("C://work//x//a.md"), id="doubled backslashes"),
+    pytest.param("docs" + _SEP + "sub/a.md", id="both separators"),
+)
+
+
+@pytest.mark.parametrize("path", _BACKSLASH_PATHS)
+def test_a_path_written_with_backslashes_is_one_citation_of_the_whole_path(
+    path: str,
+) -> None:
+    """Held in the sentence the control is held in: one citation, its text the whole token, its
+    path the whole path, and the anchor probe's reading (`read_citation`, which takes a token
+    only when the grammar reads all of it) the same."""
+    token = f"{path}:3"
+    sentence = _HOLDING.format(token)
+
+    found = checks.scan_citations(sentence)
+
+    assert [c.text for c in found] == [token]
+    (citation,) = found
+    assert citation.form is checks.CitationForm.PLAIN
+    assert sentence[citation.start : citation.end] == token
+    assert (citation.path, citation.first_line, citation.last_line) == (path, 3, 3)
+    whole = checks.read_citation(token)
+    assert whole is not None and whole.path == path
+
+
+@pytest.mark.parametrize(
+    ("pin", "form"),
+    [
+        ("4be65a6", checks.CitationForm.COMMIT_PINNED),
+        ("wt", checks.CitationForm.WORKING_TREE),
+        ("main", checks.CitationForm.MOVING_REF),
+    ],
+)
+def test_a_pin_in_front_of_a_backslash_path_leaves_the_path_whole(
+    pin: str, form: checks.CitationForm
+) -> None:
+    path = _windows_form("docs/a.md")
+    token = f"{pin}:{path}:3"
+
+    found = checks.scan_citations(_HOLDING.format(token))
+
+    assert [(c.text, c.form, c.path) for c in found] == [(token, form, path)]
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        pytest.param(
+            "%USERPROFILE%" + _windows_form("/x.md"),
+            _windows_form("/x.md"),
+            id="after an environment variable",
+        ),
+        pytest.param(
+            _windows_form("C:/a(1)/x.md"),
+            _windows_form("/x.md"),
+            id="after a character the grammar does not read",
+        ),
+    ],
+)
+def test_a_windows_path_a_foreign_character_interrupts_is_read_from_its_last_backslash(
+    written: str, read: str
+) -> None:
+    """The part a `%` or a `(` breaks off is no citation of its own, and what follows it keeps the
+    backslash in front of it: the path is `\\x.md`, which the resolver refuses for the backslash,
+    and never `x.md`, a file that the project root may hold."""
+    found = checks.scan_citations(_HOLDING.format(f"{written}:3"))
+
+    assert [(c.text, c.path) for c in found] == [(f"{read}:3", read)]
+
+
+@pytest.mark.parametrize(
+    "path", ["C:/x/a.md", "../x.md", "docs/a.md", "/x.md"], ids=str
+)
+def test_the_control_a_path_written_with_slashes_is_read_whole_as_before(
+    path: str,
+) -> None:
+    """The rows above prove nothing until the scan is seen to read: the same four paths written
+    with `/` come back whole, so the backslash rows are quiet about nothing else."""
+    found = checks.scan_citations(_HOLDING.format(f"{path}:3"))
+
+    assert [(c.text, c.path) for c in found] == [(f"{path}:3", path)]
+
+
+def test_a_pinned_url_path_is_joined_by_slashes_only() -> None:
+    """A URL's path is no Windows path: a backslash in it is not a separator the grammar reads,
+    so the URL stays what it was, a line URL of another shape that is left to the reader, and
+    the same URL written with `/` is still the pinned URL it is."""
+    base = "https://github.com/o/r/blob/4be65a6"
+
+    slashed = checks.scan_citations(f"{base}/docs/a.md#L3")
+    backslashed = checks.scan_citations(f"{base}/docs{_SEP}a.md#L3")
+
+    assert [c.form for c in slashed] == [checks.CitationForm.PINNED_URL]
+    assert [c.form for c in backslashed] == [checks.CitationForm.OTHER_LINE_URL]
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        pytest.param(("a" + _SEP) * 8000 + ":", id="single-letter segments"),
+        pytest.param(_SEP * 10000 + ":", id="a run of backslashes"),
+        pytest.param(("a" + _SEP * 2) * 4000 + ":", id="doubled backslashes"),
+    ],
+)
+def test_a_hostile_run_of_backslashes_is_scanned_in_linear_time(hostile: str) -> None:
+    """A path may start only where no path character precedes it, and `\\` is one: a token that
+    could start after each backslash of a run is tried at every one of them, and the scan of a
+    run of n of them is quadratic. Measured on 2026-12-03 (Windows 11, Python 3.11) over these
+    three runs: 9.1, 9.2 and 6.6 seconds with that guard taken out of the pattern, and a few
+    milliseconds each with it, so a limit of one second is one that no machine's speed crosses
+    by accident. A citation after the run is the control that the scan did read."""
+    started = time.perf_counter()
+    found = checks.scan_citations(f"{hostile} docs/a.md:3")
+    elapsed = time.perf_counter() - started
+
+    assert [c.text for c in found] == ["docs/a.md:3"]
+    assert elapsed < 1.0, f"{elapsed:.1f} seconds"
 
 
 @pytest.fixture(scope="module")
