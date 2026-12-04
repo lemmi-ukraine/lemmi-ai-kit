@@ -6,7 +6,14 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **7**. v7 renames and removes no key and moves no count. It adds
+`schemaVersion`: **8**. v8 renames and removes no key and moves no count. It adds
+`sessions[].transcriptOmittedBytes`, the bytes of transcript lines the 120 KB cap left out of the
+session digest (0 under the cap; the operator's turns, kept in the section after the marker,
+are not counted), and the cut's marker now says how many lines and KB it left out:
+the operator's turns are kept in the section after it, but the agent's side of a long session's
+end is not, so a deep-dive that read a cut digest says it read part of the session.
+
+v7 renames and removes no key and moves no count. It adds
 `sessions[].knowledgeUse`, the reads of the kit's homes (module READMEs, skill files, rule files)
 per session, main thread and sub-agents apart, counted beside the classes (§
 `sessions[].knowledgeUse`, below). **A report that compares a window with one built by v6 must say
@@ -72,7 +79,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -237,6 +244,7 @@ taxonomies.
   "startTime": "<iso>", "endTime": "<iso>",
   "counts": { "userMsgs": 0, "assistantMsgs": 0, "toolUse": 0, "toolResult": 0, "thinking": 0 },
   "transcriptBytes": 0,          // size of sessions/<id>.md (use for "substantial session" ranking)
+  "transcriptOmittedBytes": 0,   // v8: bytes the 120 KB cap left out of that digest (0 = all of it)
   "toolsUsed": { "Read": 12, … },
   "errorsByCategory": { "edit-stale-read": 3, … },   // per-session error counts
   "userRejected": 0,             // v4 (additive) — per-session count of user-rejected results (see `errorTaxonomy`); kept out of errorsByCategory and NOT capped like the samples

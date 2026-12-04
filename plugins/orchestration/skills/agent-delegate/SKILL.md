@@ -7,9 +7,9 @@ description: >
   Delegate ONE scoped task to a named worker agent — codex, cursor-agent, grok, deep-reasoner
   (Opus subagent), fast-worker (Sonnet subagent), or cross-session (a peer Claude Code session the
   user drives) — using the standard brief contract, then verify and report the result. Use when the
-  user says "delegate this to codex", "ask grok", "have cursor do it", "get a second opinion from
-  codex/grok", "hand this to another session", or names a specific worker for a specific task. For
-  multi-subtask coordination across several workers, use /lemmi-ai-kit-orchestration:orchestrate instead.
+  user says "delegate this to codex", "ask grok", "get a second opinion", "hand this to another
+  session", or names a worker; and yourself before you hand one scoped piece to a sub-agent, so its
+  brief carries the worker preamble. For several workers, use /lemmi-ai-kit-orchestration:orchestrate.
 ---
 
 # Agent Delegate — one brief, one worker, verified — [pack prerequisites](../../README.md)

@@ -6062,6 +6062,37 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
 
 
+# The cut keeps the operator's turns in a section, but the agent's side after 120 KB is left out,
+# so the marker says how much and the session records it (schema 8): a deep-dive must know it saw
+# only part of a session (2026-12-03: 8 of 33 sessions cut, one showing 444 of 1,249 tool calls).
+def test_the_cut_says_how_much_it_left_out_and_the_session_records_it(tmp_path):
+    sess, lines = _digest_lines_of(tmp_path, _cap_crossing_rows())
+    markers = [ln for ln in lines if "truncated at 120 KB" in ln]
+    assert len(markers) == 1, markers
+    assert re.search(r"(\d+) lines after it \((\d+) KB\) are left out", markers[0]), markers[0]
+    assert "the operator's turns among them follow at the end" in markers[0]
+    assert sess["transcriptOmittedBytes"] > 0
+
+
+def test_a_session_under_the_cap_records_nothing_left_out(tmp_path):
+    rows = [_human("one typed message", source="typed"), _filler(0)]
+    sess, lines = _digest_lines_of(tmp_path, rows)
+    assert sess["transcriptOmittedBytes"] == 0
+    assert not any("truncated at 120 KB" in ln for ln in lines)
+
+
+def test_an_operator_turn_after_the_cut_is_kept_and_not_counted_as_left_out(tmp_path):
+    """The cold read of 2026-12-03: operator turns after the cut go to the section, so counting
+    them as left out overstated transcriptOmittedBytes. One more such turn must not move it."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    base, _ = _digest_lines_of(tmp_path / "a", _cap_crossing_rows())
+    more = [*_cap_crossing_rows(), _human("one more typed message after the cap", source="typed")]
+    extra, lines = _digest_lines_of(tmp_path / "b", more)
+    assert "USER: one more typed message after the cap" in lines
+    assert extra["transcriptOmittedBytes"] == base["transcriptOmittedBytes"] > 0
+
+
 # --- knowledge use (schema v7): home reads ------------------------------------------------------
 # The extractor counts, per session, the reads of the kit's homes (a module README, a skill file, a
 # rule file), on the main thread and in the sub-agents apart, beside the error classes. The first
@@ -6345,19 +6376,19 @@ def _keys_missing_from_block(text, heading, keys):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """knowledge-use-counts#TC-11: schemaVersion 7, every v6 key kept, knowledgeUse the one new
-    session key and homeReads its one key, and the schema reference's sessions[] block, its
-    knowledgeUse block and its version agree with the code."""
+    """knowledge-use-counts#TC-11: schemaVersion 7, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes) and homeReads its one key, and the schema
+    reference's sessions[] block, its knowledgeUse block and its version agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 7
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 8
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
     added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
-    assert added == {"knowledgeUse"}
+    assert added == {"knowledgeUse", "transcriptOmittedBytes"}  # v7, then v8
     assert set(agg) == set(ex.SCHEMA_KEYS["top"])
     assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
     use = _ku(agg)

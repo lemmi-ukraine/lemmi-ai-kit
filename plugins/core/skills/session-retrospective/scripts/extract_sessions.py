@@ -53,7 +53,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -70,6 +70,10 @@ SCHEMA_VERSION = 7
 # v7 renames and removes no key and moves no count. It adds sessions[].knowledgeUse: the reads of
 # the kit's homes, main thread and sub-agents apart, counted beside the classes (see the
 # knowledge-use comment below walk_subagents).
+# v8 renames and removes no key and moves no count. It adds sessions[].transcriptOmittedBytes, the
+# bytes of transcript lines the 120 KB cap left out of the session digest (0 under the cap), and
+# the cut's marker says how many lines and KB it left out: a deep-dive must know it read part of a
+# session.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -104,6 +108,7 @@ SCHEMA_KEYS = {
         "hookDenials",  # v4 (additive): TRUE count of results a PreToolUse hook blocked, main thread
         "environmentShapes",  # v5: environment shape -> count, main thread
         "knowledgeUse",  # v7: home reads, main thread and sub-agents apart
+        "transcriptOmittedBytes",  # v8: bytes the 120 KB cap left out of the digest
     ],
 }
 
@@ -892,6 +897,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
             "thinking": 0,
         },
         "transcriptBytes": 0,
+        "transcriptOmittedBytes": 0,
         "toolsUsed": defaultdict(int),
         "errorsByCategory": defaultdict(int),
         "behavior": {
@@ -939,20 +945,26 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     transcript = []
     transcript_bytes = 0
     truncated = False
+    omitted = [0, 0]  # lines and bytes the cap left out, for the marker and transcriptOmittedBytes
+    marker_at = []  # where the cut's marker sits, rewritten with the counts once they are known
     operator_tail = []  # operator turns the byte cap cut off: kept outside it, in a section
     left_out = []  # uuids of the repeated events iter_jsonl dropped, here and in the helpers
     uses, sub_uses = new_use_tally(), new_use_tally()  # v7: knowledgeUse tallies
 
-    def emit(line):
-        """Add a line to the capped transcript; False when the cap kept it out."""
+    def emit(line, operator=False):
+        """Add a line to the capped transcript; False when the cap kept it out. An operator turn
+        the cap keeps out goes to the section, so it is not counted as left out."""
         nonlocal transcript_bytes, truncated
-        if truncated:
-            return False
         line = _lf(line)
         b = len(line.encode("utf-8", "replace")) + 1
-        if transcript_bytes + b > TRANSCRIPT_BYTE_CAP:
+        if not truncated and transcript_bytes + b > TRANSCRIPT_BYTE_CAP:
+            marker_at.append(len(transcript))
             transcript.append("\n[...transcript truncated at 120 KB...]")
             truncated = True
+        if truncated:
+            if not operator:
+                omitted[0] += line.count("\n") + 1
+                omitted[1] += b
             return False
         transcript.append(line)
         transcript_bytes += b
@@ -962,7 +974,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
         """An operator turn goes where it happened; one the cap has already cut off is kept in
         `operator_tail` instead, so the byte cap never costs the operator's own words."""
         line = f"USER: {text[:PER_MESSAGE_TEXT_CAP]}"
-        if not emit(line):
+        if not emit(line, operator=True):
             operator_tail.append(_lf(line))
 
     for obj in iter_jsonl(jsonl_path, left_out):
@@ -1165,6 +1177,13 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     sess["environmentShapes"] = _shapes_in_order(sess["environmentShapes"])
 
     # write per-session transcript
+    sess["transcriptOmittedBytes"] = omitted[1]
+    if marker_at:
+        note = "; the operator's turns among them follow at the end" if operator_tail else ""
+        transcript[marker_at[0]] = (
+            f"\n[...transcript truncated at 120 KB: {omitted[0]} lines after it "
+            f"({omitted[1] // 1024} KB) are left out{note}...]"
+        )
     if sess["counts"]["userMsgs"] > 0:
         header = f"# Session {sid}\nTitle: {redact(sess['title'] or '(none)')}\nBranch: {sess['gitBranch']}\n{sess['startTime']} -> {sess['endTime']}\n\n"
         body = header + "\n".join(transcript)

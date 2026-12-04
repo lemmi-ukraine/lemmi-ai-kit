@@ -6,7 +6,7 @@ holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has 
 arm counts the entries of `.ai/learnings.md`, dates the last drain from `.ai/ai-changelog.md`, and
 prints one line when the buffer holds more than 25 entries, or holds any and the last drain is 7 or
 more days old. The retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
-file name starts with, and prints one line when that is 14 days or more ago, or there is none.
+`YYYY-MM-DD-retrospective.md` name holds, and prints one line when that is 14 days or more ago, or there is none.
 
 The hook is registered for every adopter of Core, so what these tests pin is mostly silence: no
 switch file, a switch that says false, input it cannot read, files it cannot read, a changelog that
@@ -466,6 +466,26 @@ _UNDATED_NAMES = [
 
 @pytest.mark.parametrize("name", _UNDATED_NAMES)
 def test_a_name_that_starts_with_no_real_date_is_ignored(
+    name: str, tmp_path: Path
+) -> None:
+    project = _project(tmp_path, entries=3, ledger=_drained(1), report_age=20)
+    _report(project, name)
+
+    assert _line(_decide(project)) == _expected_retro(20)
+
+
+# Dated names that are not this project's retrospective. A kit report a consumer project sent, filed
+# here under its own name, silenced this arm in every session after the 2026-12-02 install; the skill
+# itself writes `{date}-kit-report.md` beside a consumer's retrospective.
+_DATED_OTHER_NAMES = [
+    f"{_ago(0)}-from-a-consumer-project.md",
+    f"{_ago(0)}-kit-report.md",
+    f"{_ago(0)}-retrospective-notes.md",
+]
+
+
+@pytest.mark.parametrize("name", _DATED_OTHER_NAMES)
+def test_a_dated_name_that_is_not_a_retrospective_is_ignored(
     name: str, tmp_path: Path
 ) -> None:
     project = _project(tmp_path, entries=3, ledger=_drained(1), report_age=20)

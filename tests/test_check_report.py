@@ -47,7 +47,7 @@ def _git(root: Path, *args: str) -> None:
 
 
 def _entry(heading: str) -> str:
-    return f"{heading}\n\n### [SKILL-MODIFIED] a retrospective's proposals\n"
+    return f"{heading}\n\n### [SKILL-MODIFIED] a session retrospective's proposals\n"
 
 
 def _repo(tmp_path: Path, *, entry: _Entry, hypothesis: bool) -> Path:

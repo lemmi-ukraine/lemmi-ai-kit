@@ -6,11 +6,13 @@ in `SKILL.md` and all three were violated by the session that had just read them
 
 ```
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" \
-  --report .ai/retrospectives/{date}-retrospective.md [--check sections|workers|durability|all]
+  --report .ai/retrospectives/{date}-retrospective.md [--check sections|workers|durability|all] \
+  [--journal <path to a Workflow journal.jsonl> ... | --no-background-workers]
 ```
 
 Exit 0 = complete. Exit 1 prints one finding per line (stdout), summary to stderr. Exit 2 = bad
-invocation. Never present a report, or claim the retrospective is finished, under exit 1.
+invocation, or the worker check could not measure. Never present a report, or claim the
+retrospective is finished, under exit 1 or 2.
 
 ## `--check sections`
 
@@ -27,7 +29,21 @@ prose. A whole-file substring checker scores it clean and cannot pass the probe.
 
 ## `--check workers`
 
-Fails when any `.ai/dispatch/logs/*.out` has an mtime later than the report's.
+Fails when any `.ai/dispatch/logs/*.out` has an mtime later than the report's. A run that fans out
+through the Workflow tool writes no dispatch logs: pass each run's journal with `--journal PATH`
+(the workflow's transcript folder holds `journal.jsonl`). A journal written after the report is a
+finding, and so is a report whose `dispatched N == returned M + dropped K` line disagrees with the
+journals' started and returned counts. When every worker returned inside the session before the
+report was written, say so with `--no-background-workers`. A report that records a fan-out with no
+logs of the date, no journal and no such statement makes the check exit 2: it could not measure.
+The report records a fan-out when it says "dispatched" in any form (`**dispatched** 39` and
+`dispatched: 39` included), and every `dispatched N == returned M + dropped K` line it holds is
+summed against the journals, one line per wave.
+
+*Why the exit 2:* on 2026-12-03 a retrospective fanned out 39 Workflow agents, its report recorded
+`dispatched 39 == returned 16 + dropped 23`, and `--check workers` printed "0 finding(s) -- report is
+complete" because `.ai/dispatch/logs/` did not exist: it had read nothing. Cannot-measure is never a
+pass.
 
 *Why:* W2 — the Phase-4e operator-correction sweep, which classified all 366 candidate messages into
 24 CORRECTION / 18 PREFERENCE / 23 REDIRECTION with a grep-verified capture join per theme — was
@@ -42,7 +58,11 @@ Otherwise the moment the writing starts silently decides the corpus.
 ## `--check durability`
 
 Asserts the date's `.ai/ai-changelog.md` entry is reachable from `HEAD` — not merely present on
-disk — and, unless `--proposals-only` says the run applied nothing, that a companion hypothesis
+disk — and that it is this run's: a `### ` title under the date's `## ` heading names the
+session retrospective ("Record the session retrospective of <window>"; an entry about the
+`session-retrospective` skill does not count), because any same-day heading used to pass, so another session's entry of the same
+day stood in for this run's record. Unless `--proposals-only` says the run applied nothing, it also
+asserts that a companion hypothesis
 exists for the same date. A project that keeps P1/P2 as proposals registers them in the entry and
 has no prediction to make, so `check_report.py --check durability --proposals-only` drops the
 hypothesis requirement and only that one: the entry is still required and still has to be

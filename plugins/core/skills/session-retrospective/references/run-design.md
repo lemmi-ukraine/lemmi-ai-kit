@@ -21,10 +21,16 @@ after about 10.2M tokens.
   session and for every other live session on the account, and check again before each later
   wave. About 70 checkers started at once emptied a five-hour window about 8 minutes in, before
   any of them could finish.
-- **When that cannot be computed, say so.** With no usage reading, or in a project whose rules
-  say the usage window is not a gate, the width comes from the project's own wave rule, and the
+- **With no usage reading, the pilot is the measurement and the wave grows only as agents return.**
+  Start a few agents after the pilot and add one as each returns, never the whole wave at once,
+  and keep the total under the starting value in `orchestrate`'s `references/limit-recovery.md`,
+  which is a starting value and not a safe cap (a 6-agent wave of about 1.27 M tokens also died
+  that window; one window is shared with every live session on the account). In a project whose rules say the
+  usage window is not a gate, the width comes from the project's own wave rule. Either way the
   report states which rule sized each wave, with the usage reading and its age, or that there was
-  none.
+  none. On 2026-12-03 a 39-agent wave planned at about 4.7 M tokens, launched at once with no
+  reading while three other sessions worked, lost 23 agents to the limit after 3.5 M tokens and 18
+  minutes, all five of its analysis lenses among them.
 - **Measure a cheaper model's cost rather than assume it:** pilot it the same way. A re-run on a
   cheaper model, before batching, spent about 14.3M tokens for 26 verdicts.
 - **Checkpoint one line per item** (a session read, a pattern drafted, a candidate checked), and make

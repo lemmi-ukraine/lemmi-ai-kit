@@ -2,11 +2,11 @@
 name: skill-creation-workflow
 description: >
   End-to-end skill creation workflow with integrated domain research, structural review,
-  and content review. Orchestrates four pipeline skills: skill-researcher (deep topic
-  investigation), skill-creator (interactive building), skill-reviewer (structural
-  compliance), and skill-content-reviewer (substance verification). Produces
-  research-backed, fully-reviewed skills. Use when the user says "create a
-  research-backed skill", "new skill with research", or "build a well-researched skill".
+  and content review: skill-researcher, skill-creator, skill-reviewer (structural compliance)
+  and skill-content-reviewer (substance verification). Use when the user says "create a
+  research-backed skill", "new skill with research", or "build a well-researched skill", and
+  yourself, outside another workflow skill, before you create any new skill folder, so the research
+  and both reviews run as this pipeline defines them.
 argument-hint: "[skill topic or description]"
 metadata:
   type: workflow

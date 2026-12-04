@@ -22,6 +22,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   ([`initiative-planner` step 4](../../initiative-planner/SKILL.md)) and verifiers in sub-waves.**
   Builders that start first spend the window the verifiers needed, and work that nobody verified
   cannot ship.
+- **With no usage reading, grow the wave as agents return instead of starting it whole.** Run one
+  pilot of real size, then a few agents, and add one as each returns: a wave started at once spends
+  the window before any of it can return, and put optional lanes on a model the critical path does
+  not use. Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to 2026-12-03 (the
+  2026-12-03 retrospective), and that run's own 39-agent wave, started at once, lost 23 of them.
 - **Pass an explicit `model` on every sub-agent call.** A sub-agent inherits its parent's model when
   the call names none, so a wave started from a session on a large model runs every mechanical row
   on that model and drains its bucket.
@@ -63,6 +68,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   again when it wakes.** Its completion notice is what restarts the work: a session that ends its
   turn with nothing armed waits until someone types. A sub-agent is not restarted by a notice, so it
   stays in its turn instead ([runtime hazards](../../agent-delegate/references/runtime-hazards.md)).
+- **A scheduled continuation is set from the printed reset time plus a margin, never from an
+  estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
+  did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
+  moved (2026-12-03 retrospective).
 - **A waiter that watches for a line anchors its pattern to the start of a line, and you run the
   pattern once on the present state and once on a planted positive before you rely on it.** On the
   present state it must say no and on the planted positive yes: a pattern that cannot match waits

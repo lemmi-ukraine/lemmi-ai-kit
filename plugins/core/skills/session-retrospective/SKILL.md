@@ -370,7 +370,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    it. Otherwise say "now covered" or "untested on that build", not "the rule failed"; quote both.
 
 3. **Dispatched == returned.** Reconcile every fan-out worker BEFORE writing; one returning after the report is written is dropped in silence. State `dispatched N == returned M + dropped K`.
-4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them):
+4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them, and `--journal <path>` for each Workflow journal of the run's fan-outs, or `--no-background-workers` when every worker returned before the report was written):
    0 = complete, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
 
 ### Phase 6 — Generate Report

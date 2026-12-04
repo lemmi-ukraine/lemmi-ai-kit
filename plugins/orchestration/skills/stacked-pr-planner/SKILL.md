@@ -4,14 +4,14 @@ description: >
   Plan the branch/PR topology BEFORE the first commit of a multi-slice initiative. Classifies each
   deliverable by risk and review lane, assigns it to exactly one layer, and emits a checkable layer
   table with re-plan triggers. Prevents mixed-risk PRs where a migration is reviewed with the same
-  attention as a board-row edit. Use when the user says "plan the branches", "plan the stack",
-  "branch topology", "how should we split this into PRs", or before dispatching any epic whose work
-  spans production code plus docs or tooling.
+  attention as a board-row edit. Use before dispatching any epic whose work spans production code
+  plus docs or tooling.
 when_to_use: >
   "plan the branches", "plan the stack", "branch topology", "how should we split this into PRs",
   "which PR does this go in", "split this initiative", "what base should this branch fork from",
-  "create a branch for <feature>", "where does this commit belong", or the orchestrate plan step
-  reaching its branch-topology line.
+  "create a branch for <feature>", "where does this commit belong", the orchestrate plan step
+  reaching its branch-topology line, or before you ask the operator which branch, base or pull
+  request a piece of work lands on.
 metadata:
   type: task
 ---

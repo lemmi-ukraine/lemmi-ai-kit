@@ -9,8 +9,8 @@ description: >
   mechanical work on Sonnet/Haiku) and external CLI agents (codex, cursor-agent, grok) — run
   independent pieces in parallel, verify every result before merging, and synthesize. Use when
   the user says "orchestrate", "orchestrator mode", "act as tech lead", "delegate this",
-  "fan out to codex/cursor/grok", or hands over a large multi-part task and wants the main
-  (expensive) model to spend its tokens on judgment, not file editing. Scope is ONE session's
+  "fan out to codex/cursor/grok", or hands over a large multi-part task; and yourself, outside another workflow skill, before you
+  launch a Workflow or several sub-agents, so its wave sizing and limit recovery apply. Scope is ONE session's
   task — for work spanning several sessions, run initiative-planner first and orchestrate its
   sessions one at a time. Do NOT use for tasks where the judgment IS the work (one hard design
   call, one gnarly bug needing a single coherent thread) — keep those in one agent.

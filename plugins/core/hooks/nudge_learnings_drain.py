@@ -47,10 +47,12 @@ drain recorded the age arm stays quiet, and a buffer over the entry threshold st
 drain arm, a missing changelog is no drain recorded.
 
 The retrospective arm reads the names in `.ai/retrospectives/`, where `session-retrospective` writes
-`{date}-retrospective.md`. A name that starts with `YYYY-MM-DD` and is a real day dates a report, and
-the newest date wins. The modification time is never read, because a copy or a checkout gives every
-file one. A name that starts with no date is ignored, and a date after today counts as today. A
-folder that is missing, empty or without a dated name means no retrospective is recorded. A folder
+`{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a real day,
+dates a report, and the newest date wins. The modification time is never read, because a copy or a
+checkout gives every file one. Any other name is ignored, a dated one too: a kit report a consumer
+project sent, or the `{date}-kit-report.md` the skill writes beside a consumer's retrospective, is
+not this project's retrospective. A date after today counts as today. A folder that is missing,
+empty or without such a name means no retrospective is recorded. A folder
 that cannot be listed (the path is a file, for example) is a failure of this arm alone: it prints
 nothing, the drain arm is not affected, and the exit code stays 0.
 
@@ -107,8 +109,11 @@ DRAINED_FIELD = "Drained"
 # The buffer's count: the lines `lint learnings --list-entries` counts.
 ENTRY_RE = re.compile(r"^### ", re.MULTILINE)
 
-# The date a report's file name opens with. The hook's own: the lint holds no copy of it.
-REPORT_DAY_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
+# The name `session-retrospective` gives its report, and the date it opens with. Any other file in
+# the folder is not this project's retrospective: a kit report a consumer project sent, filed there
+# under its own name, silenced this arm in every session after the 2026-12-02 install. The hook's
+# own: the lint holds no copy of it.
+REPORT_DAY_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})-retrospective\.md")
 
 # Copied from the lint, so the changelog is read as the lint reads it; a test fails when one differs.
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
@@ -255,8 +260,8 @@ def last_drain(text: str) -> date | None:
 
 
 def _report_day(name: str) -> date | None:
-    """The day a file name starts with (`YYYY-MM-DD`), or None when it starts with no real day."""
-    match = REPORT_DAY_RE.match(name)
+    """The day a `YYYY-MM-DD-retrospective.md` name holds, or None for any other name or no real day."""
+    match = REPORT_DAY_RE.fullmatch(name)
     if match is None:
         return None
     try:
@@ -268,8 +273,8 @@ def _report_day(name: str) -> date | None:
 def newest_report(project_dir: str) -> date | None:
     """The date of the newest report in `.ai/retrospectives/`, or None when there is none.
 
-    The date is the one the file name starts with, never the modification time. A folder that is not
-    there, or that holds no dated name, is no report. A folder that cannot be listed raises: that is
+    The date is the one a `YYYY-MM-DD-retrospective.md` name holds, never the modification time. A
+    folder that is not there, or that holds no such name, is no report. A folder that cannot be listed raises: that is
     a failure of the arm, which its caller turns into silence, and is not the same as no report.
     """
     try:

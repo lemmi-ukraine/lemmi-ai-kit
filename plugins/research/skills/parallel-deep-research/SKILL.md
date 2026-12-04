@@ -5,9 +5,9 @@ description: >
   deduplicated source manifest that assigns each source to exactly one owner (via
   research-source-planner), fans out one sub-agent per owner that analyzes ONLY its assigned sources
   (via research-source-claim), then synthesizes a cited report. Use when the user wants a thorough
-  multi-source research report AND the sources divided across agents without overlap — "parallel deep
-  research", "research X with multiple agents", "deep research without duplicate work", "orchestrated
-  research". For a single-agent quick lookup, use the built-in deep-research instead.
+  multi-source report with the sources divided across agents — "parallel deep research", "research X
+  with multiple agents", "orchestrated research" — and yourself, outside another workflow skill, before you fan out any research or
+  analysis wave over outside sources. For a single-agent quick lookup, use the built-in deep-research.
 argument-hint: "<research question>"
 allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent, TodoWrite
 metadata:
