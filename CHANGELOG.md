@@ -66,6 +66,48 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/skills/session-retrospective/references/run-design.md`, `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, the five `SKILL.md` files
 - **Affected workflows:** every Workflow or multi-agent fan-out, and skill selection under the harness's workflow guidance.
 
+### INFRA-MODIFIED: Hand-off notes record their documents' digests, and the hand-off lint checks them
+- **What:** A hand-off note can record in its Durable anchors a `Digest:` line, `` - Digest: `<path>` `sha256:<hex>` ``, for each document its receiver must read and not change; the digest reads CRLF as LF, and the path is relative to the project root. `lint handoffs <note> --check-digests` lints the note, then recomputes them: exit 1 names a document that changed or a finding of the note's own lint, exit 2 a document that is missing or unreadable, and a note that records no Digest line exits 2, or 1 when the note has a failing finding. With `--resolve-anchors` as well, anchors git could not check make the run could not measure, exit 2, even when it has a finding. A Digest path is judged by its text, split on both `/` and `\`, the same on every platform, so no path's text can name a file outside the project root (a link inside the root is followed). `lint handoffs --print-digest PATH` prints the line to record, and refuses, with exit 2, a name the ASCII line cannot carry. The hand-off template, the delegated session's stub, parallel-session-safety's pick-up guidance and agent-delegate's step 3 say when to record a digest and when to run the check. Without the two flags, `lint` prints and exits as before on every target, except that the abbreviations `--p` and `--pr`, which argparse took as `--project`, are now ambiguous with `--print-digest`: spell the option out. A project whose `.ai/templates/handoff.md` differs from the kit's keeps its copy, and a forced scaffold writes the new template beside it as `.ai/templates/handoff.md.kit-new`.
+- **Why:** A recorded hand-off amended after its reader had started cost a repeated gate run and two late deviations, and nothing in the kit compared a note, or a document it names, with the bytes it was written against.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_digests.py`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `plugins/orchestration/skills/agent-delegate/assets/handoff-stub.md`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`, `plugins/orchestration/skills/agent-delegate/SKILL.md`
+- **Affected workflows:** writing and picking up a hand-off; applying or merging a delegate's returned work.
+
+### INFRA-MODIFIED: `spec-check` and `brief-check` judge a run against a file of accepted findings
+- **What:** A team can record the findings a workspace already carries in `accepted-findings.json`, in the tracked location beside its `AGENTS.md`. With `--baseline`, `spec-check` and `brief-check` fail only on findings the file does not accept: each accepted finding prints after `pre-existing:`, each entry of the run's scope that no finding matches prints as `stale`, and the scan line counts both. An entry matches a finding on the check, the workspace-relative file, the kind and the subject, never on the line or the severity, and a key found more times than it is accepted is new in full. `--write-baseline`, which only a person passes, replaces the run's own entries with its findings and keeps every other entry. Could not measure is never accepted: a file that cannot be read, a run that could not measure and a run that read nothing all stay exit 2, while no file at all means nothing is accepted. plan-critic's Step 2.8 and orchestrate's multi-service streams print `--baseline` and record `pre-existing:` and `stale` lines apart from the findings. Both checks take every option spelled out in full, so a shortened option such as `--write` is refused and never stands for `--write-baseline`; apart from that, without the two flags both checks run as before.
+- **Why:** Both checks exit 1 for any finding, so a ruling to block on them would block every change on findings a workspace already carries; with the file, a team accepts those once and the checks fail only on new ones.
+- **Files:** `plugins/core/src/lemmi_ai_kit/accepted_findings.py` (new), `plugins/core/src/lemmi_ai_kit/spec_check.py`, `plugins/core/src/lemmi_ai_kit/brief_check.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_accepted_findings.py` (new), `tests/test_flow_symbols.py`, `tests/test_printed_commands.py`, `plugins/core/skills/plan-critic/SKILL.md`, `plugins/orchestration/skills/orchestrate/references/multi-service-streams.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`
+- **Affected workflows:** multi-service specs: plan-critic's Step 2.8 and orchestrate's multi-service streams run both checks with `--baseline`.
+
+### INFRA-ADDED: cite-check resolves a document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as tasks
+- **What:**
+  - A new Core subcommand, `cite-check FILE`, reads a Markdown or JSON document, splits it into claim units and finds
+    every line citation with one grammar: `path:line`, `<commit>:path:line`, `wt:path:line`, and a commit-pinned
+    GitHub line URL, read in the local clone that `--clone OWNER/REPO=DIR` names. A citation in one of those forms
+    must resolve: one reading, the file where its form reads it, inside the project root, text, and every cited line
+    in range. `--at REV` reads the plain citations at a commit, for a document that pins them to one.
+  - A citation pinned to a moving ref (`main:path:N`), a line with no file before it (`:45`) and a path written with a
+    backslash are refused.
+    Symbol anchors, other hosts' line URLs and a GitHub URL with no clone are left to the reader and counted; an
+    alias a document defines for itself is not read.
+  - Each pinned commit, and the `--at` commit, is checked through the hand-off lint's own classifier: a commit that
+    only a backup ref (`refs/backups/`, `refs/scrub-backup/`) or no ref holds is `orphaned`, and the finding names the
+    ref.
+  - It prints what it read, each finding and one verdict line, and exits 0 when every citation it reads resolves and
+    at least one was read, 1 on a finding, and 2 when it could not measure. It never judges whether a line supports
+    its claim: `--tasks OUT` writes one reading task per claim that cites something, with the cited lines quoted and
+    a flag when they lack an identifier the claim names. Without `--tasks` it writes nothing.
+  - The hand-off lint reads its anchors through the same grammar, so an anchor written `path:a-b`,
+    `<commit>:path:a-b` or `wt:path:N` that names an existing file no longer draws a false "does not resolve" note.
+  - plan-critic gains Step 2.9, which runs the check over a document that cites lines and records each finding as a
+    Major that does not stop approval until the maintainers rule on blocking. branch-diff-review's Step 6 runs it over
+    a written report that cites lines, at the report's HEAD SHA, and has each finding fixed before the review closes.
+- **Why:** Analyses and reviews cite lines of files as their evidence, and no kit code opened a cited line. In one
+  analysis seven research agents and the main session each wrote a citation checker of their own, and the main
+  session's was blind to two citation forms until it was fired at planted examples. A rebuilt history also left cited
+  commits that still resolve but that no branch holds, which only the refs that hold a commit can tell.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py` (new), `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cite_check.py` (new), `tests/test_checks.py`, `tests/test_printed_commands.py`, `plugins/core/skills/plan-critic/SKILL.md`, `plugins/orchestration/skills/branch-diff-review/SKILL.md`, `docs/upstream-sync.toml`, `docs/working-on-the-kit.md`, Core's and Orchestration's `plugin.json` files.
+- **Affected workflows:** plan-critic (Step 2.9), branch-diff-review (Step 6), and every `lint handoffs --resolve-anchors` run.
+
 ### SKILL-MODIFIED: The session extractor counts reads of the kit's knowledge files
 - **What:**
   - session-retrospective's extractor writes a new per-session key, `knowledgeUse`, at schema version 7. Its
@@ -193,6 +235,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
   kit's copy), so copy the Glob sentences, the plan-critic bullet and the template lines in by hand.
 
 ## 2026-12-02
+
+### SKILL-MODIFIED: post-task-review's Step 0 gives its ratio as its two numbers give it
+- **What:** Step 0's rationale, which counts 738 runs of maintaining a dependency asset against 5 impact queries, gives the ratio as 147.6:1 (738 / 5) instead of 33:1.
+- **Why:** The figure did not follow from the two numbers beside it. The file stays at 499 lines.
+- **Files:** `plugins/core/skills/post-task-review/SKILL.md`, `docs/upstream-sync.toml`
+- **Affected workflows:** post-task-review's Step 0 (wording only).
+
+### INFRA-MODIFIED: The kit CLI exits 2 when a command stops on an unexpected error
+- **What:** A kit subcommand that raises an exception the CLI does not handle now exits 2, could not measure, instead of Python's status 1, which the kit uses for findings: after anything the command printed before it stopped, stdout gets one more line, `error: could not measure: unexpected <type>, traceback on stderr`, and stderr gets the traceback. An exit or an interrupt passes through as before.
+- **Why:** A crash must not read as a verdict: a skill that branches on the exit code would record it as findings. No such crash is recorded; the four error types the CLI already named keep their exit 2.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`, `tests/test_team_map_lookup.py`
+- **Affected workflows:** every skill that runs a kit subcommand and reads its exit code.
+
+### INFRA-MODIFIED: `spec-check` says it could not measure when it read nothing
+- **What:** A `spec-check` run that finds nothing now exits 2, could not measure, when it read no service repository in the workspace or, with `--spec`, no row in the design's Services table; its first line names the empty input. A run with findings prints them and exits 1 as before, however little it read.
+- **Why:** The check exited 0, "0 blocker(s), 0 major(s)", over a workspace holding no repository and no team-map row, and over a spec whose tables and diagrams were all empty and which held no task and no brief (measured on planted copies of the test fixture), while `service-index` already refused an empty workspace. Cannot-measure is never a pass.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_check.py`, `tests/test_spec_check.py`, `plugins/core/skills/spec-driven-dev/references/multi-service.md`, `docs/upstream-sync.toml`
+- **Affected workflows:** multi-service specs: plan-critic's Step 2.8 and orchestrate's multi-service streams record an exit 2 as unresolved.
 
 ### INFRA-MODIFIED: The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer
 - **What:**

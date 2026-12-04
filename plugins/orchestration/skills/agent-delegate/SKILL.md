@@ -107,6 +107,9 @@ The Process above changes in three places:
    not an error, and the exit code stays 0, so read the output. If git cannot answer, the run says
    NOT CHECKED and exits 2 (set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says):
    `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <file> --resolve-anchors --project "${KIT_PROJECT_ROOT}"`
+   Before you apply or merge its work, run the same command with `--check-digests` in place of `--resolve-anchors`:
+   exit 1 names a document the delegate built on that changed after it recorded the digest, or a finding of the note's
+   own lint; exit 2 one missing or unreadable, or a note that records none and has no finding. Read what changed before you apply.
    A delegate session is a model; delegated completion claims have been fabricated before. Never
    merge on a claim.
 

@@ -24,7 +24,7 @@ support CLI is for, and what a version bump has to touch.
 | `.agents/plugins/marketplace.json` | Codex marketplace catalog for the same packs |
 | `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/` | the five native packs — per-host manifests plus each pack's `skills/` tree |
 | `plugins/_template/` | the skeleton `new-pack` copies; its placeholders are filled from `pyproject.toml` at scaffold time |
-| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, and the multi-service checks and indexer |
+| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, the multi-service checks and indexer, and the citation check |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `profile`, `invocation` and `summary` |
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
@@ -67,15 +67,19 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `audit-skills` | audit a project's skills directory against the review checklist |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
-| `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`; exit 0 clean, 1 findings, 2 could not measure or no verdict |
-| `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other. Takes `--workspace DIR` (required), `--spec DIR` and `--flows FILE` (repeatable, needs `--spec`); exit 0 clean, 1 findings, 2 could not measure or no verdict |
+| `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |
+| `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`, and one of `--baseline` (judge the run by the accepted-findings file in the tracked location: a finding it accepts prints as `pre-existing:`) and `--write-baseline` (write this brief's findings into that file, a person's command); exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read; with `--write-baseline`, 0 written |
+| `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other. Takes `--workspace DIR` (required), `--spec DIR`, `--flows FILE` (repeatable, needs `--spec`), and one of `--baseline` and `--write-baseline`, as `brief-check` takes them, for the files the run reads; exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read, or every finding of a run over an empty input is accepted; with `--write-baseline`, 0 written |
 | `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it), `--write`, the only write: the team map and the overview into the tracked location's `.ai/team-map.md` and a pointer to that file into its `AGENTS.md`, and `--in-agents-md`, which keeps or returns to the old layout, both blocks in `AGENTS.md`; exit 0 every declared source read, 2 could not measure or refused |
 | `team-map` | print a workspace's team map, or one service's row, and the file it was read from, found as the multi-service checks find it. Writes nothing. Takes `--workspace DIR` (required) and `--service NAME`; exit 0 printed, 1 no such service, 2 could not measure |
 
 `brief-check`, `spec-check`, `service-index` and `team-map` read a team's workspace for
 multi-service specs. Every path they take is absolute, because a skill runs them under
 `uv run --directory` from the plugin's `src/` folder, where a relative path resolves inside
-the plugin. Only `service-index` writes, and only with `--write`.
+the plugin. `service-index` writes, and only with `--write`; `brief-check` and `spec-check`
+write one file, `accepted-findings.json` in the tracked location, and only with
+`--write-baseline`, which a person runs and commits through the tracked location's pull
+request, where the accepted findings are reviewed.
 
 `--help` on the command or any subcommand is the authority; the table above is a
 map, not a contract. Python 3.11 or newer is required, since the manifest is read
