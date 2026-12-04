@@ -1,20 +1,23 @@
 # Workspace mode
 
 For a team whose services live in several git repositories under one parent folder. It reads what
-each repository declares, writes one team map and one workspace overview into one tracked place, sets
-that place up as the one parent project, and writes nothing inside a service repository except a
-kit-setup run the team lead approves for a service never set up. SKILL.md's Workspace mode section
+each repository declares, writes one team map and one workspace overview into one file of one
+tracked place, `.ai/team-map.md`, and a short pointer to that file into the place's `AGENTS.md`,
+sets that place up as the one parent project, and writes nothing inside a service repository except
+a kit-setup run the team lead approves for a service never set up. SKILL.md's Workspace mode section
 sends you here; read this page whole before step 1.
 
 | Word | Meaning here |
 |---|---|
 | workspace | the parent folder that holds the team's service repositories; never a worker's sandbox, which stays its own repository |
-| tracked location | the one git repository that holds the team map and the specs: the workspace folder, or a specs repository directly inside it |
+| tracked location | the one git repository that holds the map file, the pointer and the specs: the workspace folder, or a specs repository directly inside it |
+| map file | `.ai/team-map.md` of the tracked location: the team map and the workspace overview, each in its marked block. No instruction file loads it, so a session reads it on demand |
+| pointer | the `team-map` block at the top of the tracked location's `AGENTS.md`: its `## Team map` heading, the spec location, the service names and one sentence that says where the table is. It holds no table |
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 
-Every write waits for the team lead's yes. Only the `service-index` command writes the team map and
-the overview, and it keeps every value the team wrote; every path it takes is absolute. The fields it
+Every write waits for the team lead's yes. Only the `service-index` command writes the map file and
+the pointer, and it keeps every value the team wrote; every path it takes is absolute. The fields it
 leaves empty are filled by the team lead, never from a guess and never from the parent's own
 `CLAUDE.md`.
 
@@ -22,9 +25,9 @@ leaves empty are filled by the team lead, never from a guess and never from the 
 
 ### 1. Choose the tracked location
 
-A team map that already exists records it on its `Spec location` line: use that and ask nothing.
-Otherwise, when the workspace folder is not a git repository, ask the team lead before anything is
-written:
+A team map that already exists, in a map file or in the `AGENTS.md` of the old layout, records it on
+its `Spec location` line: use that and ask nothing. Otherwise, when the workspace folder is not a git
+repository, ask the team lead before anything is written:
 
 - **Make the workspace folder a git repository** that ignores every service folder: show `git init`
   there and the `.gitignore` below, then do both on the answer. An existing `.gitignore` gets the
@@ -39,11 +42,12 @@ written:
 !/.ai/
 ```
 
-A new service folder is then ignored with no edit, while the specs and the kit's `.ai/` files stay
-tracked. Another top-level folder the team keeps there, such as `.claude/`, needs its own
-`!/<folder>/` line. A workspace folder that is already a git repository is the tracked location
-unless the team lead names a specs repository. Either way it must be the top folder of a git
-repository that does not ignore `.specs/`; step 2 checks both.
+A new service folder is then ignored with no edit, while the specs and the kit's `.ai/` files, the
+map file among them, stay tracked. Another top-level folder the team keeps there, such as `.claude/`,
+needs its own `!/<folder>/` line. A workspace folder that is already a git repository is the tracked
+location unless the team lead names a specs repository. Either way it must be the top folder of a git
+repository that does not ignore `.specs/`, nor `.ai/team-map.md` unless the team keeps the table in
+`AGENTS.md` with `--in-agents-md` (step 5); step 2 checks each.
 
 ### 2. Index, and show the proposal
 
@@ -54,15 +58,22 @@ nothing, and never runs or imports anything from a repository:
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>"
 ```
 
-Show the team lead what it printed: the two proposed blocks; every command a row would carry, because
-sessions will run it; each value it read, with its file and line; the fields left for the team, each
-with its row's owner (the Owner and Consumes cells, and the event and shared-library interfaces, of
-every service are always there, because no file declares them); and every source it could not read.
+Show the team lead what it printed: the proposed team map and overview, which `--write` puts into the
+map file, and the pointer `AGENTS.md` would hold, with the size each file would have; every command a
+row would carry, because sessions will run it; each value it read, with its file and line; the fields
+left for the team, each with its row's owner (the Owner and Consumes cells, and the event and
+shared-library interfaces, of every service are always there, because no file declares them); and
+every source it could not read. When the tracked location's `AGENTS.md` already holds the table,
+written before the map file existed, the run also says that the team map would move to the map file
+and `AGENTS.md` would keep the pointer: show that line, because step 5's `--write` makes the move.
 Exit 0 means every declared source was read. Exit 2 means it stopped (its last line says nothing was
 written) or a declared source could not be read: report each line as printed, and never present a
-stopped run as a proposal. If it stops because the location ignores `.specs/`, stop here: a spec
-written there would never be committed. Tell the team lead, offer the other choice of step 1, and go
-no further.
+stopped run as a proposal. If it stops because the location ignores `.specs/` or the map file's path,
+stop here: a spec or a team map written there would never be committed. Tell the team lead; on a
+first setup, offer the other choice of step 1, and go no further. When the team map already records
+its location and only the map file's path is ignored, name the two ways out instead: re-include
+`.ai/` in that repository's `.gitignore` (`!/.ai/` in the parent layout), or keep the table in
+`AGENTS.md` with `--in-agents-md` (step 5).
 
 ### 3. List what a parent `CLAUDE.md` changes, and ask once
 
@@ -84,7 +95,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 The tracked location becomes a full kit project: the kit's `AGENTS.md` rules, a `CLAUDE.md` whose
 `@AGENTS.md` import loads them, and `.ai/` with the spec templates and the learnings. The parent
-folder's own `CLAUDE.md` must then import the tracked location's `AGENTS.md`:
+folder's own `CLAUDE.md` must then import the tracked location's `AGENTS.md`, which holds the pointer
+to the team map:
 
 - **None there, tracked location the workspace folder:** the seeded `CLAUDE.md` already does.
 - **None there, tracked location a specs repository:** write one, showing it first, holding the one
@@ -102,30 +114,103 @@ folder's own `CLAUDE.md` must then import the tracked location's `AGENTS.md`:
 ```
 
 On a no, nothing in this step is written. Claude Code (v2.1.277 or later) then reads the tracked
-location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the session.
+location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the session. Claude Code also
+counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own `~/.claude/CLAUDE.md` does not
+count): if you keep one at or above the tracked location, your sessions stop reading `AGENTS.md`,
+the pointer to the team map included, unless you set **Project instructions** to
+`claude-md-and-agents-md`.
 
-### 5. Write the blocks
+### 5. Write the map file and the pointer
 
-On the team lead's yes to step 2's proposal, run the same command with `--write`:
+Before anything is written, settle two things with the team lead. Before a `--write` first writes a
+map file, have them tell every member of the team to update the kit (Update the kit first, below).
+And the plain command below also moves a table that an earlier run wrote into `AGENTS.md` (below):
+when the tracked location's `AGENTS.md` holds the table, print the same command with
+`--in-agents-md` beside it, as the way to keep the old layout (the same option is the way back to
+it, below), and let the team lead choose. Then, on the team lead's yes to step 2's proposal, run the
+chosen command, the plain `--write` when there is no choice to make:
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --write
 ```
 
-It puts the `team-map` and `workspace-overview` blocks first in the tracked location's `AGENTS.md`,
-under its title and ahead of the kit's rules, so the generic rules are what comes last if the file is
-ever cut. A block already there is replaced where it stands, and every byte outside the blocks and
-every value the team wrote in the team map is kept, the table's header too: a team that reorders
-its columns or adds one keeps them, and a row the indexer fills is written in that header's order
-with the team's added cells. The overview is generated from the team map's
-rows, one line per service with what it produces and who consumes it, so an edit inside it is
-overwritten: the team's own edits belong in the team map. When step 4 was declined and the file does
-not exist, it creates the file with a short header and the two blocks only. It refuses a block with
-broken markers, and a result of 32,768 bytes or more, printing the size; otherwise it prints the
-file's size after writing. Read the last line: `bytes after writing` says it wrote, even when exit 2
-reports a source it could not read; `not written` or `nothing written` says it did not. Then give the
-team lead the fields still to fill. They write them into the block's cells by hand, and a later run
-keeps them.
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --write --in-agents-md
+```
+
+The run writes the map file first and then `AGENTS.md`. The map file, `.ai/team-map.md` of the
+tracked location, holds a short header, the `team-map` block with the table and the
+`workspace-overview` block. A block already there is replaced where it stands, and every value the
+team wrote in the team map is kept, the table's header too: a team that reorders its columns or
+adds one keeps them, and a row the indexer fills is written in that header's order with the team's
+added cells. The overview is generated from the team map's rows, one line per service with what it
+produces and who consumes it, so an edit inside it is overwritten: the team's own edits belong in
+the team map. `AGENTS.md` gets the pointer where the team map block stood, or, on a first write,
+first under its title and ahead of the kit's rules, so the generic rules are what comes last if the
+file is ever cut; the overview's block is taken out, and every byte outside the kit's blocks is
+kept. When step 4 was declined and `AGENTS.md` does not exist, the run creates it with a short
+header and the pointer only. The trade-off in one sentence: only the pointer loads in every
+session, and a session reads the map on demand.
+
+The run refuses a block with broken markers in either file, a table it cannot read, a tracked
+location whose repository ignores the map file's path, a row the team wrote for a service whose name
+holds a pipe (the pointer's line naming it would read as a table), and an `AGENTS.md` of 32,768
+bytes or more, and then writes neither file. Its dry run stops the same way on each of these but the
+size check, which runs only with `--write`: the dry run prints the would-be size instead. The size
+check is on `AGENTS.md`, the file every session loads, and not on the map file; its refusal prints
+the size and how many bytes to cut. Otherwise the run prints each file's size after writing, the map
+file's first and `AGENTS.md`'s last. Read the last line: `bytes after writing` says it wrote, even
+when exit 2 reports a source it could not read; `not written` or `nothing written` says it did not;
+`only what the lines above name was written` says it stopped partway and names what it did. Stopped
+between the two files, running the same command again finishes the pair: a way back needs
+`--in-agents-md` again, because a run without it moves the table out once more. A way back stopped
+only at an emptied `.ai/` it could not remove has done both files: delete that folder by hand. Then
+give the team lead the fields still to fill. They write them into the table's cells in the map file
+by hand, and a later run keeps them.
+
+**A created `.ai/`.** A tracked location with no `.ai/` folder, as when step 4 was declined, gets
+one: once every check has passed, and only when the run writes the map file, the run makes it and
+prints `created .ai`. A refused run creates nothing, and a `.ai` that is a file, or that leads
+outside the workspace, stops the run with exit 2. One side effect: in the parent layout, a service
+with no `.ai/` of its own then reports the workspace as its project root to a kit command run
+without `--project`, because the kit's checks look for the nearest `.ai/` before the nearest
+`.git`. Every command the kit prints names `--project`, so no printed command is affected.
+
+**The move.** A team map an earlier run wrote into `AGENTS.md`, before the map file existed, is the
+team's table, and `--write` without `--in-agents-md` moves it: the table goes into the map file,
+the pointer takes its block's place, and step 2's dry run said so first. A map file beside such a
+table in one folder, one holding every row of the other with every non-empty cell unchanged, is a
+move that stopped halfway: the run reads the fuller copy and finishes it. Any other pair, and any
+two team maps in two places, is could not measure naming both: nothing is written, and the team
+keeps one by deleting the other.
+
+**The old layout, and the way back.** `--in-agents-md` keeps the table and the overview in
+`AGENTS.md`, or returns them there. With a map file it is the way back: both blocks go into
+`AGENTS.md` in the pointer's place, under the same size check, and then the map file is removed,
+and its `.ai/` folder with it when nothing else is in it (`removed .ai`). A map file that holds
+anything besides its header and its two blocks, notes the team keeps there for one, would go with
+it: the way back then stops with exit 2, its dry run too, naming the first such line, and writes
+nothing until the team moves that text out.
+With no map file it writes the old layout as before, both blocks in `AGENTS.md`; without `--write`
+it prints that old-layout proposal and its would-be size, with no size check. A later run stays on
+the old layout only when it is given the option again, because a `--write` without the option moves
+the table once more.
+
+**Update the kit first.** Before a `--write` first writes a map file, tell the team lead to have every
+member of the team update the kit. A kit that predates the map file cannot read a moved map: its
+`service-index`, `spec-check` and `brief-check` stop with exit 2 and
+`could not measure: no table under the team-map block`, and write nothing, because the pointer
+keeps the block id `team-map` and holds no table.
+
+**Reading the map on demand.** The lookup prints the table's header and rows, or with `--service`
+that service's row, and the file it read, and writes nothing. Exit 0 means it printed; exit 1 means
+the map has no row for that service, and the line lists the services it has; exit 2 means it found no
+map, or could not read the one it found, and the line says which files and why:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>
+```
 
 ### 6. Services stay as they are
 
@@ -153,9 +238,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 Code session started in a service (it loads the parent's `CLAUDE.md`), gets the kit's rules,
 templates and learnings once. The kit's checks look for the nearest `.ai/` before the nearest `.git`,
 so a service with no `.ai/` of its own resolves to the parent as its kit project. A Codex worker
-started inside a service reads only that service's files, so its brief carries what it needs. Run
-workspace mode again when a service is added: step 1 takes the location from the team map, and the
-merge rule below keeps what the team wrote.
+started inside a service reads only that service's files, so its brief carries its row of the team
+map and the line that prints the lookup. Run workspace mode again when a service is added: step 1
+takes the location from the team map, and the merge rule below keeps what the team wrote.
 
 ## What the indexer reads
 
@@ -185,6 +270,11 @@ character, a pipe or a backtick; a value holding a control character is listed a
 `<path:line>: unprintable value`, never printed raw. A file it cannot read, such as an OpenAPI
 document in flow style, is reported as could not measure with its name, and its interfaces are listed.
 
+`service-index` with `--write` copies values, such as a service's test command, from each service's
+own repository into the team map and the overview in the map file. It withholds a value with an
+unprintable or non-ASCII character, a pipe or a backtick, but does not look for secrets: read both
+blocks before you commit them.
+
 **Evidence, listed and never written.** Under each service's event interfaces the indexer lists its
 AsyncAPI documents (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x
 operation as `<path:line>: sends <channel> (AsyncAPI <version>)`, or `receives`, and each 2.x channel
@@ -201,12 +291,13 @@ the workspace is listed as `path-outside-workspace` and never opened. A `package
 Language or Test command read cannot parse still exits 2, as it did before. These lines count in the
 `listed for the team` total.
 
-**The merge rule.** Rows are keyed by Service. A value the indexer reads fills an empty cell. When a
-cell already holds a different value, the team's stays, because the team map is the master, and the
-run reports the difference. A new repository gets a new row. A row whose folder is gone is kept and
-reported as `row-without-folder`, never deleted. The cost: a value the indexer wrote earlier looks
-like the team's on the next run, so a changed declaration, a version bump, is reported and not
-written; the team accepts it by clearing the cell.
+**The merge rule.** The table it merges into is the map file's, or the old table in `AGENTS.md` until
+the first `--write` moves it. Rows are keyed by Service. A value the indexer reads fills an empty
+cell. When a cell already holds a different value, the team's stays, because the team map is the
+master, and the run reports the difference. A new repository gets a new row. A row whose folder is
+gone is kept and reported as `row-without-folder`, never deleted. The cost: a value the indexer wrote
+earlier looks like the team's on the next run, so a changed declaration, a version bump, is reported
+and not written; the team accepts it by clearing the cell.
 
 ## Instruction files another tool wrote
 
@@ -217,38 +308,46 @@ imports `AGENTS.md`, and in Claude Code "imported files load together with the C
 them", so a section held by both files is read twice. In a tracked location, keep the other tool's
 section out of the parent's `AGENTS.md` and `CLAUDE.md`. Codex "stops adding files once the combined
 size reaches the limit defined by `project_doc_max_bytes` (32 KiB by default)", and the kit's rules
-already take most of it: the room left for the team map and the overview is 32,768 bytes less the size
-of the scaffolded `AGENTS.md`, and step 5 prints the file's size after every run. Both quotes come from
-the pages under [What the hosts load](#what-the-hosts-load), read on 2026-12-01. A file the scaffold
-keeps without the kit's sections is listed in its report, and SKILL.md's "Instruction files without the
-kit's sections" offers what it lacks.
+already take most of it: the room left for the pointer and the team's own rules is 32,768 bytes less
+the size of the scaffolded `AGENTS.md`, and step 5 prints that file's size after every run. Both
+quotes come from the pages under [What the hosts load](#what-the-hosts-load), read on 2026-12-01. A
+file the scaffold keeps without the kit's sections is listed in its report, and SKILL.md's
+"Instruction files without the kit's sections" offers what it lacks.
 
 ## What the hosts load
 
-Quoted from each host's documentation as read on 2026-12-01. Hosts change, so read the page again
-before you rely on a quote.
+Quoted from each host's documentation as read on 2026-12-01; the second Claude Code bullet was read
+again on 2026-12-02. Hosts change, so read the page again before you rely on a quote.
 
 - **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
   "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
-  syntax." So a session in the workspace folder, or in a service below it, gets the team map through
-  the parent's `CLAUDE.md` and its import.
-- **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no `CLAUDE.md`
-  in your working directory or above it." Under a parent `CLAUDE.md` a service's own `AGENTS.md` is
-  therefore not read by default, which step 3 lists. The page's remedy is step 6's one-line file:
-  "you can still keep it as the one file every tool shares by putting an `@AGENTS.md` import in a
-  `CLAUDE.md` next to it."
+  syntax." So a session in the workspace folder, or in a service below it, gets the pointer to the
+  team map through the parent's `CLAUDE.md` and its import, and reads the table on demand.
+- **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
+  `CLAUDE.md` in your working directory or above it", and the files that count for that check are "a
+  `CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` in your working directory or any directory
+  above it". Under a parent `CLAUDE.md` a service's own `AGENTS.md` is therefore not read by
+  default, which step 3 lists. The page's remedy is step 6's one-line file: "you can still keep it
+  as the one file every tool shares by putting an `@AGENTS.md` import in a `CLAUDE.md` next to it."
+  It also warns: "Because `CLAUDE.local.md` counts, adding one to keep your own uncommitted
+  instructions in a project that relies on `AGENTS.md` stops Claude from reading `AGENTS.md` for
+  you." That is step 4's declined path. The page's way out, setting **Project instructions** to
+  `claude-md-and-agents-md`, is each person's own: Claude Code "ignores it in project and local
+  settings files".
 - **Claude Code, same page, on cost and derived content:** "imported files load together with the
-  CLAUDE.md that imports them", so the team map and the overview cost context in every session under
-  the workspace folder, and the page's target is "under 200 lines per CLAUDE.md file". It says to
-  keep "facts Claude should hold in every session: build commands, conventions, project layout", and
-  also: "The `/doctor` checkup proposes trims for a checked-in CLAUDE.md: it cuts content Claude can
-  derive from the codebase, such as directory layouts, dependency lists, and architecture overviews,
-  and keeps pitfalls, rationale, and conventions that differ from tool defaults." No sentence names a
-  generated map of several repositories. The overview is derived from the team map, so it is the part
-  such a trim would take; the team map still holds every fact it shows, and a block the team deletes
-  is written again by the next `--write`. One short line per service, and step 5's size check, bound
-  its cost.
+  CLAUDE.md that imports them", so the pointer costs context in every session under the workspace
+  folder, and the page's target is "under 200 lines per CLAUDE.md file". The table and the overview
+  sit in the map file instead, which nothing imports: only the pointer loads, and a session reads
+  the map on demand. The page says to keep "facts Claude should hold in every session: build
+  commands, conventions, project layout", and also: "The `/doctor` checkup proposes trims for a
+  checked-in CLAUDE.md: it cuts content Claude can derive from the codebase, such as directory
+  layouts, dependency lists, and architecture overviews, and keeps pitfalls, rationale, and
+  conventions that differ from tool defaults." No sentence names a generated map of several
+  repositories. The pointer's `Services:` line is derived from the folders, so it is the part such a
+  trim would take; the table in the map file still holds every fact, and a block the team deletes is
+  written again by the next `--write`. One name per service, and step 5's size check, bound the
+  pointer's cost.
 - **Codex** ("Custom instructions with AGENTS.md",
   <https://learn.chatgpt.com/docs/agent-configuration/agents-md>): "Starting at the project root
   (typically the Git root), Codex walks down to your current working directory." and "If Codex
@@ -256,6 +355,14 @@ before you rely on a quote.
   so a Codex session inside it reads that service's `AGENTS.md` and no file of the parent; the page
   says nothing about folders above the project root, and nothing about derived content. So a Codex
   spec author starts inside the tracked location, and a brief for a Codex worker carries its
-  service's team-map row. "Codex skips empty files and stops adding files once the combined size
-  reaches the limit defined by `project_doc_max_bytes` (32 KiB by default)." is why step 5 refuses
-  32,768 bytes or more.
+  service's team-map row and the line that prints the lookup; the row stays because nothing here shows
+  that a Codex worker inside a service can run the kit's commands. "Codex skips empty files and stops
+  adding files once the combined size reaches the limit defined by `project_doc_max_bytes` (32 KiB by
+  default)." is why step 5 refuses an `AGENTS.md` of 32,768 bytes or more: the refusal guards the
+  pointer and the team's own rules.
+
+**The map file loads in neither host by itself.** The quotes above name what each host loads:
+CLAUDE.md files and what they import for Claude Code, `AGENTS.md` files for Codex. None names a file
+under `.ai/` or one called `team-map.md`, and no file the kit writes or seeds imports
+`.ai/team-map.md`: not the pointer, not the `workspace-import` block, not the seeded `CLAUDE.md`. Add
+no such import by hand, because it would put the whole table back into every session.

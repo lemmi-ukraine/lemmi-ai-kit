@@ -1,24 +1,13 @@
 # AGENTS.md
 
-This file holds the workspace's team map and overview, written by kit-setup's workspace mode.
+This file holds the pointer to the workspace's team map, written by kit-setup's workspace mode.
 
-<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
+<!-- lemmi-ai-kit:begin team-map (service-index writes this pointer; the table is in .ai/team-map.md) -->
 ## Team map
 
 Spec location: the workspace folder, `.specs/`
 
-| Service | Owner | Language | Rules file | Test command | Produces | Consumes |
-|---|---|---|---|---|---|---|
-| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - |
-| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 |
-| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 |
-| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - |
-<!-- lemmi-ai-kit:end team-map -->
+Services: orders, billing, shipping, payments
 
-<!-- lemmi-ai-kit:begin workspace-overview (generated from the team map by service-index; edits are overwritten) -->
-## Workspace overview
-- **orders** (Python): produces orders-events@v1, consumed by billing, shipping. Rules orders/AGENTS.md; tests `uv run pytest`.
-- **billing** (C#): produces billing-api@v1, consumed by shipping. Rules billing/AGENTS.md; tests `dotnet test`.
-- **shipping** (Go): produces no interface. Rules shipping/AGENTS.md; tests `go test ./...`.
-- **payments** (Python): produces payments-api@v1, consumed by no service. Rules payments/AGENTS.md; tests `uv run pytest`.
-<!-- lemmi-ai-kit:end workspace-overview -->
+Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify or plan a task under the workspace, read the whole table there, or print it with the kit's `team-map` command.
+<!-- lemmi-ai-kit:end team-map -->

@@ -1,6 +1,7 @@
 """`service-index`, the indexer behind kit-setup's workspace mode: it proposes the workspace's
 team map and overview from what each service repository declares, and with `--write` puts the
-two blocks into the tracked location's `AGENTS.md`, which is the only file it ever writes.
+two blocks into the tracked location's map file, `.ai/team-map.md`, which no instruction file
+loads, and a pointer to it into the tracked location's `AGENTS.md`: the only files it writes.
 
 **The walk.** Every child git repository of the workspace is a service, except the tracked
 location when that is a child (the specs repository, which gets no row). Each service is walked
@@ -82,15 +83,40 @@ row whose folder is gone is kept and reported as `row-without-folder`, never del
 cell of which changed keeps its line byte for byte.
 
 **The run.** `--tracked-location` is required until the team map records the spec location (the
-folder whose `AGENTS.md` holds the team map); it must be the workspace folder or a folder
-directly inside it, the top folder of a git repository, and a repository that does not ignore
-`.specs/`, and a location that differs from the recorded one is refused, naming both. Without
-`--write` the run prints the merged team map and the overview, the values read with their
-sources, the fields the team must fill or confirm (with each row's owner), every source it could
-not read and the size the file would have; with `--write` it writes the two blocks (and, for a
-new file, a two-line header) and prints the size on disk. It refuses a result of 32,768 bytes or
-more, the agents' file-size limit, printing the size. Printed paths are relative to the workspace
-folder, and every printed line is ASCII with no control character.
+folder holding the map file, or the `AGENTS.md` that holds the table in the old layout); it must
+be the workspace folder or a folder directly inside it, the top folder of a git repository, and
+a repository that ignores neither `.specs/` nor, for a run that writes the map file (any run
+without `--in-agents-md`), the map file's path, and a location that differs
+from the recorded one is refused, naming both. The team's table is read where
+`workspace.search_team_map` finds it. Without `--write` the run prints the merged team map, the
+overview and the pointer, the values read with their sources, the fields the team must fill or
+confirm (with each row's owner), every source it could not read and the size each file would
+have. With `--write` it writes the map file under its header, after making `.ai/` when the
+folder is missing, then `AGENTS.md`, where the pointer stands in the team map's place and the
+overview's block is taken out (a new file gets a two-line header), and prints each size on disk,
+the map file's first and `AGENTS.md`'s last. It refuses an `AGENTS.md` of 32,768 bytes or more,
+the agents' file-size limit, and then writes neither file, printing the size and the bytes over
+32,767, the bytes to cut. Printed paths are relative to the workspace folder, and every printed
+line is ASCII with no control character.
+
+**The move.** A table in the tracked `AGENTS.md`, written before the map file existed, is the
+team's table: the first `--write` moves it into the map file, the pointer taking its block's
+place, and says so naming both files, as the dry run does before it. A map file beside such a
+table, one holding every row of the other with every non-empty cell unchanged, is a move that
+stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
+copies in two folders, is could not measure, and nothing is written.
+
+**The way back.** `--in-agents-md` keeps or returns to the old layout, with no map file and
+no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
+would-be size; with `--write` it writes both blocks into `AGENTS.md`, the table where the
+pointer stood, under the same size check, and then removes the map file, if there is one,
+saying so. A map file that holds anything besides its header and its two blocks, text only the
+team wrote, would go with it: the run stops before writing, its dry run too, naming the first
+such line. Once the map file is removed, its `.ai/` folder goes too when nothing else is in it,
+and the run says so. It never makes `.ai/`, and never probes the map file's path. A later run keeps the
+old layout only when given the option again; a plain `--write` moves the table once more. A
+pair left by a way back that stopped before the removal is finished by the next run with the
+option, or moved again from the fuller copy without it.
 
 Exit 0 when every declared source was read: the values left for the team are listed, not
 findings. Exit 2 when a declared source could not be read (the blocks are still written with
@@ -214,18 +240,45 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
+# The map file, `<tracked location>/.ai/team-map.md`, opens with this header; its two blocks
+# follow with the markers above. No instruction file loads it.
+MAP_HEADER = (
+    "# Team map",
+    "",
+    "This file is the workspace's team map and overview. service-index writes it and keeps "
+    "every value the team wrote in the table; no instruction file loads it: sessions read it "
+    "on demand, or print a row with the kit's team-map command.",
+)
+# The tracked location's `AGENTS.md` keeps a `team-map` block that holds no table: the pointer.
+# Keeping the id keeps a session's check for a loaded `## Team map` heading true, and a kit
+# older than the map file stops at it with could not measure instead of writing a second table.
+POINTER_BEGIN = (
+    "<!-- lemmi-ai-kit:begin team-map (service-index writes this pointer; the table is in "
+    ".ai/team-map.md) -->"
+)
+POINTER_SENTENCE = (
+    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "or plan a task under the workspace, read the whole table there, or print it with the "
+    "kit's `team-map` command."
+)
 OVERVIEW_BEGIN = (
     "<!-- lemmi-ai-kit:begin workspace-overview (generated from the team map by "
     "service-index; edits are overwritten) -->"
 )
 OVERVIEW_END = "<!-- lemmi-ai-kit:end workspace-overview -->"
+# The opening of an `AGENTS.md` the run creates, which holds the pointer, or the table in the
+# old layout: so it says nothing only one layout makes true.
 HEADER = (
     "# AGENTS.md",
     "",
-    "This file holds the workspace's team map and overview, written by kit-setup's "
+    "This file holds the workspace's team map or a pointer to it, written by kit-setup's "
     "workspace mode.",
 )
 STOPPED = "--- service-index: stopped; nothing written ---"
+# The last line of a run stopped partway through its writes, which the next run finishes.
+STOPPED_PARTWAY = (
+    "--- service-index: stopped; only what the lines above name was written ---"
+)
 
 
 # --- what one repository declares ------------------------------------------------------------
@@ -2156,6 +2209,24 @@ def team_map_block(
     ]
 
 
+def pointer_block(location: str, services: Sequence[str]) -> list[str]:
+    """The pointer, begin marker to end marker: the `## Team map` heading, the map's Spec
+    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE`. It holds
+    no table and no absolute path: the file is shared through git, and each reader knows its
+    own kit folder."""
+    return [
+        POINTER_BEGIN,
+        "## Team map",
+        "",
+        location,
+        "",
+        f"Services: {', '.join(dict.fromkeys(services))}",
+        "",
+        POINTER_SENTENCE,
+        TEAM_MAP_END,
+    ]
+
+
 def _interface_name(value: str) -> str:
     return value.split("@", 1)[0].strip()
 
@@ -2258,10 +2329,12 @@ def _same_folder(printed: str, folder: Path) -> bool:
         return False
 
 
-def _usable(workspace_folder: Path, tracked: Path) -> None:
+def _usable(workspace_folder: Path, tracked: Path, map_file: bool) -> None:
     """The tracked location's rules: the workspace folder or a folder directly inside it, the
     top folder of a git repository (`git rev-parse --show-toplevel`), and a repository that
-    does not ignore `.specs/` (`git check-ignore` of a path under it exits 1). The ignore
+    does not ignore `.specs/` (`git check-ignore` of a path under it exits 1), so a spec written
+    there is shared. For a run that would write the map file (`map_file`), the same for the map
+    file's path, and its `.ai`, when there is one, a folder inside the workspace. The ignore
     rules are read with `--no-index`, which reads no index, so no index hook of the repository
     runs; for a path no repository tracks, that answer is the same."""
     place = _place(workspace_folder, tracked)
@@ -2296,6 +2369,18 @@ def _usable(workspace_folder: Path, tracked: Path) -> None:
         )
     if ignored.returncode != 1:
         raise _Stop(f"git could not say whether {place} ignores .specs/")
+    if not map_file:
+        return
+    workspace.missing_folder(workspace_folder, tracked / workspace.MAP_FOLDER)
+    ignored = _git(tracked, "check-ignore", "--no-index", "-q", workspace.MAP_FILE)
+    if ignored.returncode == 0:
+        raise _Stop(
+            f"the tracked location {place} ignores {workspace.MAP_FILE}, so the team map "
+            "written there would never be committed; re-include it in that repository's "
+            ".gitignore, or keep the table in AGENTS.md with --in-agents-md"
+        )
+    if ignored.returncode != 1:
+        raise _Stop(f"git could not say whether {place} ignores {workspace.MAP_FILE}")
 
 
 def _tracked(
@@ -2314,7 +2399,7 @@ def _tracked(
     if given is None:
         raise _Stop(
             "--tracked-location is required until the team map records the spec location: "
-            "no AGENTS.md searched holds a team-map block"
+            "no map file or AGENTS.md searched holds a team-map block"
         )
     return given
 
@@ -2359,19 +2444,37 @@ class _Prepared:
     workspace: Path
     tracked: Path
     agents: Path
+    map_file: Path  # the tracked location's `.ai/team-map.md`
     rows: tuple[TeamMapRow, ...]
     scan: workspace.WorkspaceScan
     columns: tuple[str, ...]  # the team map's header, or the kit's when there is no map
+    found: workspace.TeamMapSearch  # where the search found the team's table
 
 
-def _prepare(workspace_folder: Path, tracked_location: Path | None) -> _Prepared:
+def _prepare(
+    workspace_folder: Path, tracked_location: Path | None, in_agents_md: bool
+) -> _Prepared:
     folder, given = _arguments(workspace_folder, tracked_location)
-    existing = workspace.existing_team_map(folder)
+    found = workspace.search_team_map(folder)
+    existing = found.block
     tracked = _tracked(folder, given, existing)
-    _usable(folder, tracked)
+    _usable(folder, tracked, map_file=not in_agents_md)
+    if in_agents_md and found.map_file is not None:
+        kept = _team_text(folder, found.map_file.path)
+        if kept is not None:
+            raise _Stop(
+                f"{shown(found.map_file.path, folder)}:{kept} holds text outside its header "
+                "and its two blocks, which the way back would remove with the file; move that "
+                "text out of the map file, then run again"
+            )
     agents = tracked / RULES_FILE
-    if len(workspace.marked_blocks(folder, agents, workspace.OVERVIEW)) > 1:
-        raise CouldNotMeasure(agents, None, f"two {workspace.OVERVIEW} blocks")
+    map_file = workspace.map_path(tracked)
+    for path in (map_file, agents):
+        overviews = workspace.marked_blocks(folder, path, workspace.OVERVIEW)
+        if len(overviews) > 1:
+            raise CouldNotMeasure(
+                path, overviews[1].begin_line, f"two {workspace.OVERVIEW} blocks"
+            )
     scan = workspace.scan_workspace(folder, tracked)
     if not scan.repositories:
         raise _Stop(
@@ -2384,7 +2487,46 @@ def _prepare(workspace_folder: Path, tracked_location: Path | None) -> _Prepared
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
-    return _Prepared(folder, tracked, agents, rows, scan, columns)
+    return _Prepared(folder, tracked, agents, map_file, rows, scan, columns, found)
+
+
+def _held_pipe(prepared: _Prepared, service: str) -> str:
+    """The stop for a service whose name holds a pipe, which only a row the team wrote can: in
+    the pointer's `Services:` line, any line with a pipe reads as a table, and every later run
+    would stop at the pointer. Names the row's file and line."""
+    rows = [row for row in prepared.rows if row.service == service]
+    block = prepared.found.block
+    where = (
+        _where(block.path, rows[0].line, prepared.workspace)
+        if rows and block is not None
+        else "the team map"
+    )
+    return (
+        f"{where}: the service {service} holds a pipe, and a line with a pipe in the pointer "
+        "reads as a table; rename the service, or keep the old layout with --in-agents-md"
+    )
+
+
+def _team_text(folder: Path, map_file: Path) -> int | None:
+    """The number of the first line of the map file that the way back would remove with the
+    file and that the kit never wrote: a line outside its `team-map` and `workspace-overview`
+    blocks that is neither blank nor a line of `MAP_HEADER`. None when it holds nothing else.
+    The map file is new with this layout, so `MAP_HEADER` is the only header one can hold; a
+    changed header must keep the old one's lines here, or every older map file reads as the
+    team's text."""
+    opened = workspace.guard(folder, map_file).path
+    if opened is None:
+        raise CouldNotMeasure(map_file, None, workspace.NOT_OPENED)
+    document = read_document(map_file, opened)
+    inside: set[int] = set()
+    for block in (workspace.TEAM_MAP, workspace.OVERVIEW):
+        for found in workspace.blocks_in(document, block):
+            inside.update(range(found.begin_line, found.end_line + 1))
+    header = set(MAP_HEADER)
+    for line in document.lines:
+        if line.number not in inside and line.text.strip() and line.text not in header:
+            return line.number
+    return None
 
 
 def _printable(line: str) -> str:
@@ -2401,13 +2543,55 @@ def _section(title: str, lines: Sequence[str]) -> list[str]:
     return [f"{title}: {len(lines)}", *lines]
 
 
+@dataclass(frozen=True)
+class _Composed:
+    """What a run would write: `AGENTS.md`'s bytes, and the map file's, None in the old layout,
+    which writes no map file."""
+
+    agents: bytes
+    map_file: bytes | None
+
+
+def _composed(
+    prepared: _Prepared,
+    team: Sequence[str],
+    overview: Sequence[str],
+    pointer: Sequence[str] | None,
+) -> _Composed:
+    """With a `pointer`, the map file with the two blocks under `MAP_HEADER`, and `AGENTS.md`
+    with the pointer in the team map's place and the overview's block taken out. With none,
+    the old layout: both blocks in `AGENTS.md`, the table where the pointer stood when it holds
+    one. Every other byte is kept."""
+    root = prepared.workspace
+    blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
+    if pointer is None:
+        return _Composed(
+            workspace.placed_blocks(root, prepared.agents, blocks, HEADER), None
+        )
+    return _Composed(
+        workspace.placed_blocks(
+            root,
+            prepared.agents,
+            ((workspace.TEAM_MAP, pointer),),
+            HEADER,
+            remove=(workspace.OVERVIEW,),
+        ),
+        workspace.placed_blocks(root, prepared.map_file, blocks, MAP_HEADER),
+    )
+
+
 def run(
-    workspace_folder: Path, tracked_location: Path | None = None, write: bool = False
+    workspace_folder: Path,
+    tracked_location: Path | None = None,
+    write: bool = False,
+    in_agents_md: bool = False,
 ) -> Report:
-    """Index the workspace, merge into the team map, and with `write` put the two blocks into
-    the tracked location's `AGENTS.md`. Every path must be absolute."""
+    """Index the workspace, merge into the team map, and with `write` put the table and the
+    overview into the tracked location's map file and the pointer into its `AGENTS.md`. With
+    `in_agents_md`, the old layout: both blocks in `AGENTS.md`, and with `write` a map file
+    removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
     try:
-        prepared = _prepare(workspace_folder, tracked_location)
+        prepared = _prepare(workspace_folder, tracked_location, in_agents_md)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(Path(os.path.normpath(workspace_folder))))
     except _Stop as stop:
@@ -2422,16 +2606,24 @@ def run(
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
     merged = merge(prepared.rows, indexes, prepared.columns)
+    if not in_agents_md:
+        held = next((row.service for row in merged.rows if "|" in row.service), None)
+        if held is not None:
+            return _stopped(f"could not measure: {_held_pipe(prepared, held)}")
     location = spec_location(root, prepared.tracked)
     team = team_map_block(merged.rows, location, merged.columns)
     overview = overview_block(merged.rows)
-    blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
+    pointer = None
+    if not in_agents_md:
+        pointer = pointer_block(location, [row.service for row in merged.rows])
     try:
-        data = workspace.placed_blocks(root, prepared.agents, blocks, HEADER)
+        composed = _composed(prepared, team, overview, pointer)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(root))
     unread = [problem for index in indexes for problem in index.unread] + unread
     lines = [*team, "", *overview, ""]
+    if pointer is not None:
+        lines += [*pointer, ""]
     lines += _section("values read", _values_read(indexes, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
@@ -2440,28 +2632,129 @@ def run(
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
     lines += _warnings(prepared)
     lines += _surface(indexes)
-    refused = False
-    agents = shown(prepared.agents, root)
+    refused = write and len(composed.agents) >= SIZE_LIMIT
     if not write:
-        lines.append(f"{agents}: would be {len(data)} bytes")
-    elif len(data) >= SIZE_LIMIT:
-        refused = True
-        lines.append(
-            f"{agents}: not written: it would be {len(data)} bytes, at or over the "
-            f"{SIZE_LIMIT}-byte limit"
-        )
+        lines += _proposed(prepared, composed)
+    elif refused:
+        lines += _refused(prepared, composed)
     else:
-        try:
-            size = workspace.write_file(root, prepared.agents, data)
-        except CouldNotMeasure as problem:
-            return _stopped(problem.render(root))
-        lines.append(f"{agents}: {size} bytes after writing")
+        done, problem = _written(prepared, composed)
+        if problem is not None:
+            return _stopped(problem.render(root), done)
+        lines += done
     code = 2 if unread or refused else 0
     return Report(tuple(_printable(line) for line in lines), code)
 
 
-def _stopped(line: str) -> Report:
-    return Report((_printable(line), STOPPED), 2)
+def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:
+    """The line naming a move between the two files: of a table found in `AGENTS.md`, the old
+    layout or the old half of a move that stopped halfway, into the map file; or, on the way
+    back, of the map file's table into `AGENTS.md`. None when the run moves nothing."""
+    root = prepared.workspace
+    agents, map_file = shown(prepared.agents, root), shown(prepared.map_file, root)
+    if composed.map_file is None:
+        if prepared.found.map_file is None:
+            return []
+        if finished:
+            return [
+                f"{map_file}: the team map moved back to {agents}; {map_file} removed"
+            ]
+        return [
+            f"{map_file}: the team map would move back to {agents}, and {map_file} be "
+            "removed, with its folder when nothing else is in it"
+        ]
+    if prepared.found.old_table is None:
+        return []
+    if finished:
+        return [
+            f"{agents}: the team map moved to {map_file}; {agents} keeps the pointer"
+        ]
+    return [
+        f"{agents}: the team map would move to {map_file}; {agents} would keep the pointer"
+    ]
+
+
+def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
+    """The dry run's size lines, the map file's first, if the run writes one, and `AGENTS.md`'s
+    last, with the move between them when the run would make one."""
+    root = prepared.workspace
+    lines: list[str] = []
+    if composed.map_file is not None:
+        size = len(composed.map_file)
+        lines.append(f"{shown(prepared.map_file, root)}: would be {size} bytes")
+    lines += _moving(prepared, composed, finished=False)
+    lines.append(
+        f"{shown(prepared.agents, root)}: would be {len(composed.agents)} bytes"
+    )
+    return lines
+
+
+def _refused(prepared: _Prepared, composed: _Composed) -> list[str]:
+    """A refused write's lines: nothing is written or removed, and the `AGENTS.md` line, the
+    last, gives its would-be size first and then the bytes over 32,767, the bytes to cut."""
+    root = prepared.workspace
+    lines: list[str] = []
+    if composed.map_file is not None:
+        lines.append(
+            f"{shown(prepared.map_file, root)}: not written: it would be "
+            f"{len(composed.map_file)} bytes"
+        )
+    size = len(composed.agents)
+    over = size - (SIZE_LIMIT - 1)
+    lines.append(
+        f"{shown(prepared.agents, root)}: not written: it would be {size} bytes, at or "
+        f"over the {SIZE_LIMIT}-byte limit; {over} {'byte' if over == 1 else 'bytes'} over"
+    )
+    return lines
+
+
+def _written(
+    prepared: _Prepared, composed: _Composed
+) -> tuple[list[str], CouldNotMeasure | None]:
+    """Write the map file, after making its folder when it is missing, then `AGENTS.md`; on the
+    way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
+    it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
+    back stopped at the folder has done both files, and its lines say so before the reason. The
+    lines of what was done, the move when there was one, `AGENTS.md`'s last; and what stopped
+    it, if anything did."""
+    root = prepared.workspace
+    done: list[str] = []
+    try:
+        if composed.map_file is not None:
+            folder = prepared.map_file.parent
+            if workspace.make_folder(root, folder):
+                done.append(f"created {shown(folder, root)}")
+            size = workspace.write_file(root, prepared.map_file, composed.map_file)
+            done.append(f"{shown(prepared.map_file, root)}: {size} bytes after writing")
+        size = workspace.write_file(root, prepared.agents, composed.agents)
+    except CouldNotMeasure as problem:
+        return done, problem
+    agents = f"{shown(prepared.agents, root)}: {size} bytes after writing"
+    emptied: list[str] = []
+    if composed.map_file is None and prepared.found.map_file is not None:
+        try:
+            workspace.remove_file(root, prepared.map_file)
+        except CouldNotMeasure as problem:
+            return [*done, agents], problem
+    moved = _moving(prepared, composed, finished=True)
+    if composed.map_file is None and prepared.found.map_file is not None:
+        # Both files are done: a folder the system will not remove is said after them.
+        folder = prepared.map_file.parent
+        try:
+            if workspace.remove_empty_folder(root, folder):
+                emptied.append(
+                    f"removed {shown(folder, root)}, which the map file left empty"
+                )
+        except CouldNotMeasure as problem:
+            return [*done, *moved, agents], problem
+    return [*done, *moved, *emptied, agents], None
+
+
+def _stopped(line: str, done: Sequence[str] = ()) -> Report:
+    """A run that cannot go on: `line` says why, after the lines of whatever it had already
+    written; nothing written, or a write the next run finishes."""
+    last = STOPPED_PARTWAY if done else STOPPED
+    return Report((*(_printable(item) for item in done), _printable(line), last), 2)
 
 
 def _values_read(indexes: Sequence[RepositoryIndex], root: Path) -> list[str]:

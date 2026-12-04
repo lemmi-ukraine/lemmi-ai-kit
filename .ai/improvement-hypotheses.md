@@ -17,6 +17,14 @@
 
 ## 2026-12-03
 
+### [INFRA-MODIFIED] Sessions under a workspace still read the team map before they classify a cross-service task, once it leaves AGENTS.md
+- **Category:** Quality
+- **Hypothesis:** By keeping the `## Team map` heading in the pointer and telling a session to print the whole table before it classifies, we expect a Claude Code session started under a workspace to run the `team-map` lookup, or read `.ai/team-map.md`, before it classifies a task whose files lie in two or more repositories, in at least 4 of the first 5 such tasks observed, or of those seen in 8 weeks, whichever comes first, because the kept heading still turns on spec-driven-dev's multi-service reference, whose first step is that lookup.
+- **Signal:** Each observed session's transcript, read at validation: whether a `team-map` command or a read of `.ai/team-map.md` comes before the session's size and classification output, counted per task. CONFIRMED at 4 of the first 5 tasks; REFUTED once 2 of them classify before any lookup. A dated validation note names each task by its slug and date only, never a transcript path or a session id, because this repository is public.
+- **Risk:** It relies on a session electing to run the lookup, the mechanism the `ai-improvement-tracker` skill names behind its REFUTED verdicts. No team runs workspace mode yet, so the first observations are the operator's walkthrough (two sessions, the first team's multi-service specs after it) and the entry may sit DORMANT; a session that plans without looking is the failure this change trades for room, and the way back (`--in-agents-md`) is the remedy.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-03 — The team map is looked up on demand instead of loaded in every session
+
 ### [SKILL-MODIFIED] Half of what plan-critic's new Non-coverage question raises is a real gap
 - **Category:** Quality
 - **Hypothesis:** By asking, report-only, whether each Non-Coverage row's reason holds on every path that carries the value or error onward, we expect at least half of the findings this question raises in the next five real plan-critic reviews where it can fire to be judged real gaps, because a deferral's reason is written for the case its row names, and the paths that carry the value further are not read when the row is written.
