@@ -287,8 +287,17 @@ next heading of the same or a higher level):
 - **It already has a `skills-index` block:** Step 5 refreshes it; offer nothing here.
 - **Its `## Skills` section is the kit's own rendering**, which its first paragraph
   shows by opening with the printed block's first sentence, *This is a catalog, not an
-  installation record.* That text is the kit's, not the user's, so offer the block in
-  its place.
+  installation record.* Offer the block in its place, but first show each list item
+  there that names a skill the block does not: a project adds its own skills to this
+  section, and `audit-skills` reports a project-local skill missing from it as MAJOR
+  registration drift. Compare names as `audit-skills` reads them (an item's first word,
+  backticks and a leading `/` removed, the part after its last colon), not whole lines:
+  an older kit catalog words a line differently for a skill the kit still ships, and
+  that line is replaced, not carried. Carry the shown items over, unless the user drops
+  one, below the block's end marker and above the next level-2 heading: `audit-skills`
+  reads the section on to that heading, so it still counts them, and Step 5 regenerates
+  only the text between the markers, so it never removes them. Show the replacement and
+  the carried items as one diff.
 - **It has any other `## Skills` section:** show that section beside the block and let
   the user pick: keep it and write nothing, replace it with the block, or add the block
   after it. Nothing of theirs is deleted unless they pick replace.
@@ -301,7 +310,11 @@ endings: the printed block has LF line endings only.
 
 Existing file content is never discarded: show which marked blocks would be
 added or changed as a diff, apply only what the user approves, and fold in —
-never delete — their existing content.
+never delete — their existing content. Outside the marked blocks, a write
+replaces only text the kit seeded (the stubs and the empty-state line Step 3
+fills, and the kit's own rendering of a kept `CLAUDE.md`'s `## Skills`
+section, with the project's items carried over) or a `## Skills` section the
+user picked to replace.
 
 ## Step 5 — Refresh mode
 

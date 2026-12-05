@@ -456,7 +456,7 @@ with a pointer under the id `team-map` in the tracked location's `AGENTS.md`, an
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
 still plain markdown you may edit; content **outside** every block is never
-touched at all.
+touched by a refresh.
 
 To re-run detection later — you changed package manager, added CI, renamed your
 test command:
@@ -476,8 +476,8 @@ and the overview.
 Worth knowing before you rely on it: **the marker mechanism is instructions to
 the agent, not a deterministic transform.** `kit-setup` is a skill — a document
 telling the agent to write marked blocks, to show a diff before applying, to fold
-in rather than delete, and to never touch anything outside markers. There is no
-code that parses markers and mechanically splices content.
+in rather than delete, and to touch nothing outside markers on a refresh. There
+is no code that parses markers and mechanically splices content.
 
 In practice this means the seam is as reliable as the agent following the skill,
 which is good but is not the same as a guarantee. Two things follow:

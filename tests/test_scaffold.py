@@ -466,7 +466,22 @@ def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
     assert main(["scaffold", str(fresh), "--print-skills-index"]) == 0
     printed = capsys.readouterr().out.splitlines()[1:-1]
 
-    section = written[written.index("\n## Skills\n") + 1 :].rstrip("\n").split("\n")
+    lines = written.split("\n")
+    start = lines.index("## Skills")
+    # The section runs to the next heading of level 1 or 2, else to the end of the file, so a
+    # heading added after it is not part of the index. The cut is written here, not taken
+    # from `scaffold.skills_section`, so the oracle does not share the code's provenance.
+    end = next(
+        (
+            n
+            for n in range(start + 1, len(lines))
+            if lines[n].split(" ")[0] in ("#", "##")
+        ),
+        len(lines),
+    )
+    section = lines[start:end]
+    while section and not section[-1]:
+        section.pop()
     assert printed == section
     assert any("\u2014" in line for line in printed), "the index lost its em dashes"
 
