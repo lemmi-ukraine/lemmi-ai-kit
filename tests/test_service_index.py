@@ -2461,6 +2461,27 @@ def test_an_asyncapi_2_channel_is_listed_with_no_direction(
     ]
 
 
+def test_a_quoted_asyncapi_2_channel_key_is_read_without_its_quoting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-setup-walkthrough-gaps item 6: a double-quoted key is read with its escapes
+    decoded, as YAML reads it; the name printed as `smart\\/lights` when the escape was kept.
+    The plain channel beside it is the control: a key with nothing to decode is unchanged."""
+    text = (
+        "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
+        '  "smart\\/lights":\n    publish:\n      message: {}\n'
+        "  plain:\n    subscribe:\n      message: {}\n"
+    )
+    plant = proposal(tmp_path / "plant", capsys, {"repo": {"asyncapi.yaml": text}})
+    stated = "(AsyncAPI 2.x: direction not stated)"
+    smart = line_in(text, "smart")
+    plain = line_in(text, "plain:")
+    assert under(plant, "repo", EVENTS) == [
+        f"  repo/asyncapi.yaml:{smart}: channel smart/lights {stated}",
+        f"  repo/asyncapi.yaml:{plain}: channel plain {stated}",
+    ]
+
+
 def test_an_asyncapi_document_the_reader_cannot_read_is_named_and_changes_no_exit_code(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3041,6 +3062,28 @@ def test_dotnet_names_and_package_references_are_read_by_local_name(
         f"  app/App.csproj:{contracts}: depends on "
         "Example.Contracts (declared by contracts at contracts/Contracts.csproj:3)",
         f"  app/App.csproj:{lib}: depends on Lib (declared by lib at lib/src/Lib.csproj)",
+    ]
+
+
+def test_a_package_id_written_as_an_msbuild_property_falls_back_to_the_file_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-setup-walkthrough-gaps item 7: `$(AssemblyName)` in a PackageId is an MSBuild
+    property nothing here resolves, so the project is named by its file, as MSBuild names it
+    by default, and a reference to that name still finds it."""
+    app = csproj_text('<PackageReference Include="Lib" Version="1.0.0" />')
+    run = proposal(
+        tmp_path,
+        capsys,
+        {
+            "lib": {"Lib.csproj": csproj_text(package_id="$(AssemblyName)")},
+            "app": {"App.csproj": app},
+        },
+    )
+    assert run.code == 0, run.out
+    reference = line_in(app, 'Include="Lib"')
+    assert under(run, "app", LIBRARIES) == [
+        f"  app/App.csproj:{reference}: depends on Lib (declared by lib at lib/Lib.csproj)"
     ]
 
 

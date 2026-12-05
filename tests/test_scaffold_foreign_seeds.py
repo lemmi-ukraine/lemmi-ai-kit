@@ -878,3 +878,27 @@ def test_a_line_of_comment_openers_that_never_close_is_read_in_linear_time() -> 
 
     assert diagnosis == NO_IMPORT
     assert elapsed < _BOUND_SECONDS, f"read in {elapsed:.1f} s"
+
+
+def test_openers_after_a_lines_last_comment_closer_are_read_in_linear_time() -> None:
+    """kit-setup-walkthrough-gaps item 8: a line holding a `-->` tried each opener after it as
+    a closed comment, rescanning to the line's end every time. Those openers cannot close, so
+    they are read as text, and the line stays linear."""
+    content = ("# Notes\n\n<!-- a --> " + "<!-- " * _OPENERS + "\n").encode()
+
+    start = time.perf_counter()
+    diagnosis = scaffold.diagnose_claude_md(content)
+    elapsed = time.perf_counter() - start
+
+    assert diagnosis == NO_IMPORT
+    assert elapsed < _BOUND_SECONDS, f"read in {elapsed:.1f} s"
+
+
+def test_a_closer_that_shares_its_dashes_with_a_later_opener_still_closes() -> None:
+    """The linear read above changes only the `<` of an opener no closer can follow, so a
+    `-->` inside `<!-->` still ends the comment before it and the import it hides stays
+    hidden. The control: the same import outside a comment is seen."""
+    assert (
+        scaffold.diagnose_claude_md(b"# Notes\n\n<!-- @AGENTS.md <!-->\n") == NO_IMPORT
+    )
+    assert scaffold.diagnose_claude_md(b"# Notes\n\n@AGENTS.md\n") != NO_IMPORT

@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-05
+
+### INFRA-MODIFIED: Three edge cases in `service-index` and the CLAUDE.md check
+- **What:** `service-index` reads a double-quoted YAML key the way YAML does, with its escapes decoded (an AsyncAPI 2.x channel written `"smart\/lights"` is now `smart/lights`, not `smart\/lights`). A `.csproj` whose `PackageId` holds an MSBuild property, such as `$(AssemblyName)`, is named by its file, MSBuild's own default, so a reference to that name finds it again. The CLAUDE.md check that `scaffold` and `kit-setup` run now reads a line holding a `-->` followed by thousands of unclosed `<!--` openers in linear time: those openers cannot close, so they are read as text.
+- **Why:** Three defects that a kit-setup walk-through and a cold read found on 2026-12-01, outside the change they were reviewing. The masking case was the one quadratic shape its earlier fix left, and the code comment said so.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/src/lemmi_ai_kit/scaffold.py`, `tests/test_service_index.py`, `tests/test_scaffold_foreign_seeds.py`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup` workspace mode (the team map `service-index` writes), and the check of a kept CLAUDE.md
+
 ## 2026-12-04
 
 ### CONSOLIDATION: Drain the learnings buffer after the 2026-12-03 retrospective (124 entries processed)

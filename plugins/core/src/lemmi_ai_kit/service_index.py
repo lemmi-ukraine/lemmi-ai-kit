@@ -228,6 +228,8 @@ NPM, PYPI, GO_MODULE, NUGET = "npm", "pypi", "go-module", "nuget"
 PYPROJECT = "pyproject.toml"
 GO_MOD = "go.mod"
 CSPROJ_SUFFIX = ".csproj"
+# How an MSBuild property reference starts, as in `$(AssemblyName)`: nothing here resolves one.
+MSBUILD_PROPERTY = "$("
 # The `package.json` sections whose keys are dependencies. `DEPENDENCY_KEYS` stays as it is: it
 # decides TypeScript detection, which these three would change.
 LIBRARY_KEYS = ("dependencies", "devDependencies", "peerDependencies")
@@ -1330,7 +1332,17 @@ def _yaml_blank(text: str) -> bool:
 
 
 def _unquoted(key: str) -> str:
-    if len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
+    """A YAML key as written, unquoted: a double-quoted key with its escapes decoded (the JSON
+    escapes, `\\/` among them; a key JSON cannot decode is kept as written). A single-quoted
+    key holding a doubled quote never gets here: `YAML_KEY_RE` does not match it, and the
+    reader names that line as not read."""
+    if len(key) >= 2 and key[0] == key[-1] == '"':
+        try:
+            decoded: object = json.loads(key)
+        except json.JSONDecodeError:
+            return key[1:-1]
+        return decoded if isinstance(decoded, str) else key[1:-1]
+    if len(key) >= 2 and key[0] == key[-1] == "'":
         return key[1:-1]
     return key.strip()
 
@@ -1959,7 +1971,10 @@ def _dotnet_manifest(document: Document) -> _Manifest:
             document.path, named[1].line, "a second PackageId element"
         )
     stem = document.path.name.removesuffix(CSPROJ_SUFFIX)
-    declared = named[0] if named else (_Mention(stem, None) if stem else None)
+    # A PackageId that holds an MSBuild property names nothing this reader resolves: the
+    # file name stands in, as it does in MSBuild's own default for a PackageId.
+    resolved = [item for item in named if MSBUILD_PROPERTY not in item.name]
+    declared = resolved[0] if resolved else (_Mention(stem, None) if stem else None)
     return _Manifest(declared, tuple(project.packages), tuple(project.projects))
 
 

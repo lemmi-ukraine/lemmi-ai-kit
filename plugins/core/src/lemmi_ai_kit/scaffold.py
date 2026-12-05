@@ -124,7 +124,8 @@ _HIDDEN_OR_OPENING_RE = re.compile(_HIDDEN_ON_ITS_LINE + r"|(?P<opening><!--.*)"
 # The two above without the closed comment, for a line that holds no `-->`, where no comment
 # can close: tried there, the closed comment rescans the line to its end from each opener
 # (40,000 unclosed openers on one line took 50 s). A line that also holds a `-->` keeps it,
-# so thousands of openers after that line's last `-->` would still cost that much.
+# and when it opens no comment, each opener past its last `-->` is made text first
+# (`_closable_openers_only`), so thousands of those cost nothing either.
 _SPAN_ONLY_RE = re.compile(_CODE_SPAN)
 _SPAN_OR_OPENING_RE = re.compile(_CODE_SPAN + r"|(?P<opening><!--.*)")
 # Stands in for each character that is hidden. It is not whitespace, so a token cannot start
@@ -397,6 +398,22 @@ def _closes_fence(line: str, fence: str) -> bool:
     return run[0] == fence[0] and len(run) >= len(fence)
 
 
+# Stands in for the `<` of an opener that nothing on its line can close.
+_NOT_AN_OPENER = "\x00!--"
+
+
+def _closable_openers_only(line: str) -> str:
+    """`line` with each `<!--` that no `-->` after it can close made into text.
+
+    A closed comment needs a `-->` that starts at least four characters after its opener, so
+    an opener from three characters before the line's last `-->` on can only be text on a
+    line that opens no comment; tried as a closed comment, each one rescanned the line to its
+    end. Only the `<` changes, so no closer is cut, as in `<!-->`, and every position stays
+    where it was: the caller masks the original line at the positions found here."""
+    cut = max(line.rfind(_COMMENT_CLOSE) - 3, 0)
+    return line[:cut] + line[cut:].replace("<!--", _NOT_AN_OPENER)
+
+
 def _mask_inline(line: str, *, may_open_comment: bool) -> tuple[str, bool]:
     """`line` with its code spans and HTML comments masked, and whether a comment stays open.
 
@@ -404,17 +421,22 @@ def _mask_inline(line: str, *, may_open_comment: bool) -> tuple[str, bool]:
     and a code span inside a comment is part of the comment. A comment with no `-->` on its
     line stays open when `may_open_comment` says a later line closes it; an opener that
     nothing closes is text and hides nothing. A line with no `-->` is read without the closed
-    comment, which cannot match there, so its cost stays linear.
+    comment, which cannot match there, so its cost stays linear; on a line that opens no
+    comment, an opener past the line's last `-->` is read as the text it is, for the same reason.
     """
     closes = _COMMENT_CLOSE in line
+    searched = line
     if may_open_comment:
         pattern = _HIDDEN_OR_OPENING_RE if closes else _SPAN_OR_OPENING_RE
+    elif closes:
+        pattern = _HIDDEN_ON_ITS_LINE_RE
+        searched = _closable_openers_only(line)
     else:
-        pattern = _HIDDEN_ON_ITS_LINE_RE if closes else _SPAN_ONLY_RE
+        pattern = _SPAN_ONLY_RE
     pieces: list[str] = []
     end = 0
     opens_comment = False
-    for match in pattern.finditer(line):
+    for match in pattern.finditer(searched):
         pieces.append(line[end : match.start()])
         pieces.append(_MASKED * len(match.group()))
         end = match.end()
