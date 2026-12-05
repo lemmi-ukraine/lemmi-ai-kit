@@ -1257,15 +1257,26 @@ def test_an_anchor_alias_tag_flow_or_block_value_on_title_or_version_is_unread(
 
 
 @pytest.mark.parametrize(
-    "escape", ["\\q", "\\UFFFFFFFF"], ids=["unknown-escape", "no-such-character"]
+    "escape",
+    ["\\q", "\\UFFFFFFFF", "\\x+1", "\\x 4", "\\u00_4", "\\x\u0664\u0661"],
+    ids=[
+        "unknown-escape",
+        "no-such-character",
+        "sign-in-digits",
+        "space-in-digits",
+        "underscore-in-digits",
+        "non-ascii-digits",
+    ],
 )
 def test_a_title_holding_an_escape_that_does_not_decode_is_unread(
     tmp_path: Path, escape: str
 ) -> None:
     """index-and-masking-edge-cases item 6: with keys now decoded by the same function, a
-    double-quoted title holding an escape the YAML table does not know, or one whose digits
-    name no character, is still could not measure, against a control whose escape decodes.
-    `\\UFFFFFFFF` stopped the whole run with an OverflowError before."""
+    double-quoted title holding an escape the YAML table does not know, one whose digits
+    name no character, or one whose digits are not all ASCII hex digits is could not
+    measure, against a control whose escape decodes. Before, `int` read such digits anyway
+    (`\\x+1` as 1, the Arabic-Indic digits four and one as 0x41), and on Python 3.11 and
+    3.12 `\\UFFFFFFFF` stopped the whole run with an OverflowError."""
     control = one_repository(
         tmp_path / "control", {"openapi.yaml": _openapi('"orders\\x41pi"', "v1")}
     )
@@ -2521,25 +2532,35 @@ def test_a_quoted_asyncapi_2_channel_key_is_decoded_by_the_yaml_escape_table(
     ]
 
 
+@pytest.mark.parametrize(
+    "escape",
+    ["\\q", "\\UFFFFFFFF", "\\x+1", "\\x 4", "\\u00_4"],
+    ids=[
+        "unknown-escape",
+        "no-such-character",
+        "sign-in-digits",
+        "space-in-digits",
+        "underscore-in-digits",
+    ],
+)
 def test_a_quoted_asyncapi_2_channel_key_whose_escape_does_not_decode_is_listed_as_written(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], escape: str
 ) -> None:
     """index-and-masking-edge-cases item 6: a double-quoted key holding an escape the YAML
-    table does not know, `\\q`, or one whose digits name no character, `\\UFFFFFFFF`, is
+    table does not know, `\\q`, one whose digits name no character, `\\UFFFFFFFF`, or one
+    whose digits are not all hex digits, such as `\\x+1`, which `int` alone reads as 1, is
     listed as written: its backslashes kept and nothing in it decoded, not even the `\\/`
-    beside the `\\q`. On the second, `chr` raises OverflowError, not ValueError."""
+    before the escape. On `\\UFFFFFFFF`, `chr` raises OverflowError on Python 3.11 and 3.12
+    and ValueError on 3.13."""
     text = (
         "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
-        '  "smart\\/lights\\q":\n    publish:\n      message: {}\n'
-        '  "far\\UFFFFFFFF":\n    subscribe:\n      message: {}\n'
+        f'  "smart\\/lights{escape}":\n    publish:\n      message: {{}}\n'
     )
     plant = proposal(tmp_path / "plant", capsys, {"repo": {"asyncapi.yaml": text}})
-    stated = "(AsyncAPI 2.x: direction not stated)"
     smart = line_in(text, "smart")
-    far = line_in(text, "far")
     assert under(plant, "repo", EVENTS) == [
-        f"  repo/asyncapi.yaml:{smart}: channel smart\\/lights\\q {stated}",
-        f"  repo/asyncapi.yaml:{far}: channel far\\UFFFFFFFF {stated}",
+        f"  repo/asyncapi.yaml:{smart}: channel smart\\/lights{escape} "
+        "(AsyncAPI 2.x: direction not stated)"
     ]
 
 

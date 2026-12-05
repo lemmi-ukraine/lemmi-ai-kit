@@ -133,6 +133,7 @@ import itertools
 import json
 import os
 import re
+import string
 import subprocess
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -1149,6 +1150,9 @@ YAML_ESCAPES = {
     "P": "\u2029",
 }
 YAML_HEX_WIDTHS = {"x": 2, "u": 4, "U": 8}
+# What may follow `\x`, `\u` and `\U`: YAML's hex digits, which are ASCII. `int(digits, 16)` on
+# its own also takes a sign, whitespace, underscores and non-ASCII digits, so `\x+1` would decode.
+YAML_HEX_DIGITS = frozenset(string.hexdigits)
 # The keys the reader reads, at the top level and inside `info`.
 TOP_KEYS = ("openapi", "swagger", "info")
 INFO_KEYS = ("title", "version")
@@ -1315,8 +1319,8 @@ def _yaml_blank(text: str) -> bool:
 def _yaml_unescaped(text: str) -> str | None:
     """`text`, the inside of a double-quoted YAML scalar, with its escapes decoded by YAML's
     table: `YAML_ESCAPES`, and `\\x`, `\\u` and `\\U` before two, four and eight hex digits.
-    None when it holds an escape the table does not know, or one whose digits name no
-    character."""
+    None when it holds an escape the table does not know, one not followed by its count of
+    hex digits, or one whose digits name no character."""
     kept: list[str] = []
     index = 0
     while index < len(text):
@@ -1332,13 +1336,14 @@ def _yaml_unescaped(text: str) -> str | None:
             continue
         width = YAML_HEX_WIDTHS.get(code, 0)
         digits = text[index + 2 : index + 2 + width]
-        if not width or len(digits) != width:
+        if not width or len(digits) != width or not YAML_HEX_DIGITS.issuperset(digits):
             return None
         try:
             kept.append(chr(int(digits, 16)))
         except (ValueError, OverflowError):
-            # From 0x80000000 on, which eight hex digits reach, `chr` raises OverflowError, not
-            # ValueError: left uncaught, a `\UFFFFFFFF` would stop the whole run.
+            # Past 0x10FFFF `chr` raises ValueError, except on Python 3.11 and 3.12, where from
+            # 0x80000000 on, which eight hex digits reach, it raises OverflowError: left
+            # uncaught there, a `\UFFFFFFFF` would stop the whole run.
             return None
         index += 2 + width
     return "".join(kept)
