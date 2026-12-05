@@ -17,7 +17,10 @@ Nothing here writes to the repository, and no environment variable is set: the c
 The CLI is looked up in absolute PATH folders only (`find_cli`): this script runs from the
 repository's root, and `shutil.which` would search that folder too, so a `claude.cmd` that an
 untrusted repository holds would start with the launcher's arguments. A `--cli` whose first
-word has a folder part is used as given.
+word has a folder part is used as given. On Windows, a `--cli` that names a JavaScript CLI's
+`.cmd` shim can still start a bare `node` that the shim's own lookup finds in the working
+folder, unless NoDefaultCurrentDirectoryInExePath is set, as Claude Code sets it; current
+Claude Code releases ship a native binary, so the default CLI does not take that path.
 
 Modes
 -----
@@ -248,11 +251,19 @@ def find_cli(name: str) -> str | None:
     return None
 
 
+def not_found(name: str) -> str:
+    """What to say when `find_cli` found nothing, naming only the search it made: a name with a
+    folder part is used as given and never looked up in PATH."""
+    if os.path.dirname(name):
+        return f"{name!r} was not found"
+    return f"{name!r} was not found in an absolute PATH folder"
+
+
 def run_session(cli: list[str], args: list[str]) -> int:
     """Start the session with standard input cut off, and report whether the CLI succeeded."""
     found = find_cli(cli[0])
     if found is None:
-        return refuse(f"{cli[0]!r} was not found in an absolute PATH folder")
+        return refuse(not_found(cli[0]))
     sys.stderr.write(f"launch: {render(cli, args)}\n")
     try:
         done = subprocess.run(
@@ -273,13 +284,7 @@ def check_flags(cli: list[str], args: list[str]) -> int:
     print(f"CHECK  {shlex.join([*cli, *args])}")
     found = find_cli(cli[0])
     if found is None:
-        return report(
-            Verdict(
-                EXIT_UNKNOWN,
-                LABEL_CANNOT,
-                f"{cli[0]!r} was not found in an absolute PATH folder",
-            )
-        )
+        return report(Verdict(EXIT_UNKNOWN, LABEL_CANNOT, not_found(cli[0])))
     try:
         done = subprocess.run(
             [found, *cli[1:], *args],

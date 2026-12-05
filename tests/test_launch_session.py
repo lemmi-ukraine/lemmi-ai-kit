@@ -490,24 +490,53 @@ def test_a_cli_the_repository_holds_is_never_run(
     """launch-session-which-from-cwd: the launcher runs from the repository's root, so a CLI
     planted there is reachable through the current folder (Windows) and a relative PATH entry
     (every system). The lookup searches absolute PATH folders only: the plant never runs, and
-    the run says the CLI was not found. The same plant in an absolute PATH folder runs (the
-    control)."""
-    marker = tmp_path / "planted-cli-ran.txt"
-    _plant_cli(kit.repo, "planted-cli", marker)
+    the run says the CLI was not found. The CLI is planted twice, at the root behind `.` and in
+    a subfolder behind that folder's relative name, so a lookup that skipped only `.` would
+    still run one. Each plant runs from an absolute PATH folder (the controls)."""
+    # Each relative PATH entry, mapped to the marker the CLI planted behind it writes.
+    plants = {
+        os.curdir: tmp_path / "planted-at-the-root-ran.txt",
+        "tools": tmp_path / "planted-in-a-subfolder-ran.txt",
+    }
+    for relative, marker in plants.items():
+        _plant_cli(kit.repo / relative, "planted-cli", marker)
     empty = tmp_path / "empty-path"
     empty.mkdir()
-    monkeypatch.setenv("PATH", os.pathsep.join([str(empty), os.curdir]))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(empty), *plants]))
 
     outcome = _launch(kit, *args, cli="planted-cli")
-    assert not marker.exists(), "the CLI planted in the repository ran"
+    ran = [relative for relative, marker in plants.items() if marker.exists()]
+    assert ran == [], f"a CLI planted in the repository ran, behind {ran}"
     assert outcome.code == 2, (outcome.code, outcome.out, outcome.err)
     assert says in outcome.out + outcome.err, (outcome.out, outcome.err)
 
-    monkeypatch.setenv("PATH", str(kit.repo))
-    _launch(kit, *args, cli="planted-cli")
-    assert marker.is_file(), (
-        "the control: the same plant in an absolute PATH folder runs"
-    )
+    for relative, marker in plants.items():
+        monkeypatch.setenv("PATH", str(kit.repo / relative))
+        _launch(kit, *args, cli="planted-cli")
+        assert marker.is_file(), (
+            f"the control: the plant behind {relative!r} runs from an absolute PATH folder"
+        )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [pytest.param(("run", _BRIEF), id="run"), pytest.param(("check",), id="check")],
+)
+def test_a_missing_cli_with_a_folder_part_names_no_path_search(
+    kit: Kit, args: tuple[str, ...]
+) -> None:
+    """A `--cli` whose first word has a folder part is used as given and never looked up in
+    PATH, so its refusal names no PATH search. A bare name's refusal still names the absolute
+    PATH folders it was looked up in (the control)."""
+    given = _launch(kit, *args, cli="./bin/x")
+    said = given.out + given.err
+    assert given.code == 2, (given.code, given.out, given.err)
+    assert "'./bin/x' was not found" in said, said
+    assert "absolute PATH" not in said, said
+
+    bare = _launch(kit, *args, cli="no-such-cli-for-the-control")
+    assert bare.code == 2, (bare.code, bare.out, bare.err)
+    assert "absolute PATH" in bare.out + bare.err, (bare.out, bare.err)
 
 
 def _classify() -> Callable[[str], tuple[int, str, str]]:

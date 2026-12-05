@@ -34,8 +34,8 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-04
 
-### SECURITY: The session launcher never runs a CLI the working folder holds
-- **What:** `orchestrate`'s `scripts/launch_session.py` now finds a bare CLI name (`claude` by default, or the first word of `--cli`) in absolute PATH folders only, at both places it starts the CLI (`run` and `check`); a first word with a folder part is still used as given. It used `shutil.which`, which searches the current folder first on Windows and an empty or relative PATH entry everywhere.
+### SECURITY: The session launcher no longer finds its CLI through the working folder
+- **What:** `orchestrate`'s `scripts/launch_session.py` now finds a bare CLI name (`claude` by default, or the first word of `--cli`) in absolute PATH folders only, at both places it starts the CLI (`run` and `check`). A `--cli` whose first word has a folder part is used as given, so a relative folder part (`./bin/claude`) does read the working folder, by the operator's choice. It used `shutil.which`, which searches the current folder first on Windows and an empty or relative PATH entry everywhere.
 - **Why:** The launcher runs from the root of the repository being orchestrated, so a `claude.cmd` planted in a repository the operator does not trust would have started with the launcher's arguments. The code index's `find_uv` closed the same hole earlier; this is its sibling.
 - **Files:** `plugins/orchestration/skills/orchestrate/scripts/launch_session.py`, `tests/test_launch_session.py`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** headless sessions started through `orchestrate`; nothing changes where the CLI is installed in a PATH folder
