@@ -16,6 +16,10 @@ even a CLI that accepted the sentinel would have nothing to run.
 THE SURFACE, in numbers the tests assert: 1 script, copied out and run; 3 modes (print, run,
 check); 12 refusals (9 of a path that is missing or not relative, or of a missing argument, and
 3 of the absolute spelling of a file that exists); 11 planted CLI answers for the check;
+2 plants of a CLI in the repository, behind the relative PATH entries `.` and `tools`, that run
+and check, given its bare name, must not start, each with a control that starts it from an
+absolute PATH folder; a missing `--cli` with a folder part, whose not-found message in run and
+check must name no PATH search, beside a bare-name control whose message names one;
 2 files read for wording (`orchestrate/SKILL.md` and the plan template), judged in 6 scopes by 9
 claims and 11 phrases (a claim holds when every phrase is in its scope, lower-cased, whitespace
 collapsed). Each phrase is fired at a planted removal. The text that came before is embedded and
@@ -231,7 +235,7 @@ def test_the_behaviour_surface_is_stated_in_numbers(kit: Kit) -> None:
     assert kit.launcher.read_bytes() == _SCRIPT.read_bytes(), (
         "the copy is not the shipped script"
     )
-    assert (len(_REFUSED), len(_ABSOLUTE), len(_ANSWERS)) == (9, 3, 11)
+    assert (len(_REFUSED), len(_ABSOLUTE), len(_ANSWERS), len(_PLANTS)) == (9, 3, 11, 2)
     help_text = subprocess.run(
         [sys.executable, "-B", "-I", str(kit.launcher), "--help"],
         capture_output=True,
@@ -473,6 +477,14 @@ def _plant_cli(folder: Path, name: str, marker: Path) -> None:
         shim.chmod(0o755)
 
 
+# Each relative PATH entry a CLI is planted behind in the repository, mapped to the file that plant
+# writes when it runs: `.` is the repository's root, and `tools` a folder in it.
+_PLANTS = {
+    os.curdir: "planted-at-the-root-ran.txt",
+    "tools": "planted-in-a-subfolder-ran.txt",
+}
+
+
 @pytest.mark.parametrize(
     ("args", "says"),
     [
@@ -493,11 +505,7 @@ def test_a_cli_the_repository_holds_is_never_run(
     the run says the CLI was not found. The CLI is planted twice, at the root behind `.` and in
     a subfolder behind that folder's relative name, so a lookup that skipped only `.` would
     still run one. Each plant runs from an absolute PATH folder (the controls)."""
-    # Each relative PATH entry, mapped to the marker the CLI planted behind it writes.
-    plants = {
-        os.curdir: tmp_path / "planted-at-the-root-ran.txt",
-        "tools": tmp_path / "planted-in-a-subfolder-ran.txt",
-    }
+    plants = {relative: tmp_path / name for relative, name in _PLANTS.items()}
     for relative, marker in plants.items():
         _plant_cli(kit.repo / relative, "planted-cli", marker)
     empty = tmp_path / "empty-path"

@@ -14,13 +14,15 @@ script enforces cannot be forgotten the way a paragraph can.
 Nothing here writes to the repository, and no environment variable is set: the cap on how long a
 `-p` run waits for background work belongs in the settings `env`, never in front of a command.
 
-The CLI is looked up in absolute PATH folders only (`find_cli`): this script runs from the
-repository's root, and `shutil.which` would search that folder too, so a `claude.cmd` that an
-untrusted repository holds would start with the launcher's arguments. A `--cli` whose first
-word has a folder part is used as given. On Windows, a `--cli` that names a JavaScript CLI's
-`.cmd` shim can still start a bare `node` that the shim's own lookup finds in the working
-folder, unless NoDefaultCurrentDirectoryInExePath is set, as Claude Code sets it; current
-Claude Code releases ship a native binary, so the default CLI does not take that path.
+In the run and check modes the CLI is looked up in absolute PATH folders only (`find_cli`):
+this script runs from the repository's root, and `shutil.which` would search that folder too,
+so a `claude.cmd` that an untrusted repository holds would start with the launcher's arguments.
+A `--cli` whose first word has a folder part is used as given. On Windows, a `--cli` that names
+a JavaScript CLI's `.cmd` shim can still start a bare `node` that the shim's own lookup finds in
+the working folder, unless NoDefaultCurrentDirectoryInExePath is set, as Claude Code sets it;
+current Claude Code releases ship a native binary, so the default CLI does not take that path.
+The print mode looks nothing up: it writes the `--cli` words as given, `claude` by default, and
+whichever shell runs the printed line resolves that name by its own rules.
 
 Modes
 -----
@@ -222,7 +224,7 @@ def invalid_input(mode: str, brief: str | None, rules_file: str | None) -> str |
 
 
 def find_cli(name: str) -> str | None:
-    """The program `name` names, never one the working folder holds.
+    """The program `name` names; a bare name is never found through the working folder.
 
     A name with a folder part (`./bin/claude`, an absolute path) is the operator's explicit
     choice and is used as given. A bare name is looked up in the absolute PATH folders only:
