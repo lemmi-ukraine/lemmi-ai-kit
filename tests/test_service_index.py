@@ -1256,6 +1256,27 @@ def test_an_anchor_alias_tag_flow_or_block_value_on_title_or_version_is_unread(
     assert listed(index) == [f"openapi.yaml:{line}: {INTERFACE_UNNAMED}"]
 
 
+@pytest.mark.parametrize(
+    "escape", ["\\q", "\\UFFFFFFFF"], ids=["unknown-escape", "no-such-character"]
+)
+def test_a_title_holding_an_escape_that_does_not_decode_is_unread(
+    tmp_path: Path, escape: str
+) -> None:
+    """index-and-masking-edge-cases item 6: with keys now decoded by the same function, a
+    double-quoted title holding an escape the YAML table does not know, or one whose digits
+    name no character, is still could not measure, against a control whose escape decodes.
+    `\\UFFFFFFFF` stopped the whole run with an OverflowError before."""
+    control = one_repository(
+        tmp_path / "control", {"openapi.yaml": _openapi('"orders\\x41pi"', "v1")}
+    )
+    assert control.cell("Produces") == "ordersApi@v1"
+    text = _openapi(f'"orders{escape}"', "v1")
+    index = one_repository(tmp_path / "plant", {"openapi.yaml": text})
+    assert index.cell("Produces") == "-"
+    assert unread_paths(index) == ["openapi.yaml"]
+    assert listed(index) == [f"openapi.yaml:3: {INTERFACE_UNNAMED}"]
+
+
 def test_write_writes_the_blocks_names_the_unread_source_and_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2479,6 +2500,46 @@ def test_a_quoted_asyncapi_2_channel_key_is_read_without_its_quoting(
     assert under(plant, "repo", EVENTS) == [
         f"  repo/asyncapi.yaml:{smart}: channel smart/lights {stated}",
         f"  repo/asyncapi.yaml:{plain}: channel plain {stated}",
+    ]
+
+
+def test_a_quoted_asyncapi_2_channel_key_is_decoded_by_the_yaml_escape_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """index-and-masking-edge-cases item 6: a double-quoted key is decoded by the table a
+    double-quoted value is read with, so `\\x21`, an escape JSON lacks, is decoded beside the
+    `\\/`; the key printed as `smart\\/lights\\x21` when keys were decoded by JSON's rules."""
+    text = (
+        "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
+        '  "smart\\/lights\\x21":\n    publish:\n      message: {}\n'
+    )
+    plant = proposal(tmp_path / "plant", capsys, {"repo": {"asyncapi.yaml": text}})
+    smart = line_in(text, "smart")
+    assert under(plant, "repo", EVENTS) == [
+        f"  repo/asyncapi.yaml:{smart}: channel smart/lights! "
+        "(AsyncAPI 2.x: direction not stated)"
+    ]
+
+
+def test_a_quoted_asyncapi_2_channel_key_whose_escape_does_not_decode_is_listed_as_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """index-and-masking-edge-cases item 6: a double-quoted key holding an escape the YAML
+    table does not know, `\\q`, or one whose digits name no character, `\\UFFFFFFFF`, is
+    listed as written: its backslashes kept and nothing in it decoded, not even the `\\/`
+    beside the `\\q`. On the second, `chr` raises OverflowError, not ValueError."""
+    text = (
+        "asyncapi: 2.6.0\ninfo:\n  title: t\n  version: 1.0.0\nchannels:\n"
+        '  "smart\\/lights\\q":\n    publish:\n      message: {}\n'
+        '  "far\\UFFFFFFFF":\n    subscribe:\n      message: {}\n'
+    )
+    plant = proposal(tmp_path / "plant", capsys, {"repo": {"asyncapi.yaml": text}})
+    stated = "(AsyncAPI 2.x: direction not stated)"
+    smart = line_in(text, "smart")
+    far = line_in(text, "far")
+    assert under(plant, "repo", EVENTS) == [
+        f"  repo/asyncapi.yaml:{smart}: channel smart\\/lights\\q {stated}",
+        f"  repo/asyncapi.yaml:{far}: channel far\\UFFFFFFFF {stated}",
     ]
 
 
