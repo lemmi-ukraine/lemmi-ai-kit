@@ -72,7 +72,7 @@ flowchart LR
         spec[spec-driven-dev] ~~~ testplan[test-planner] ~~~ critic[plan-critic]
     end
     subgraph build["3 · Implement"]
-        conv[convention skills]
+        conv[coding conventions]
     end
     subgraph review["4 · Review the result"]
         direction TB
@@ -89,7 +89,8 @@ flowchart LR
 ```
 
 All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
-with Orchestration; the convention skills come with Core and the Python pack.
+with Orchestration. The coding conventions are skills too, from Core and the Python pack, and
+they load by themselves.
 
 The skills stay in the plugin, and what they write stays in your repository:
 
@@ -165,7 +166,7 @@ small changes do not need the full lifecycle.
 
 - **Skill:** Core · [requirements-review](plugins/core/skills/requirements-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>`
-- **You get:** findings on requirements others wrote, and questions ready for you to post
+- **You get:** Findings on requirements others wrote, and questions ready for you to post
 
 <details><summary>What it produces</summary>
 
@@ -177,7 +178,7 @@ Findings anchored in the sources and addressed to the role that can answer them,
 
 - **Skill:** Core · [test-case-review](plugins/core/skills/test-case-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:test-case-review <test cases and their requirements>`
-- **You get:** a coverage matrix and findings you decide, with comments ready to post
+- **You get:** A coverage matrix and findings you decide, with comments ready to post
 
 <details><summary>What it produces</summary>
 
@@ -189,7 +190,7 @@ A blind coverage baseline from the requirements, a coverage matrix, findings on 
 
 - **Skill:** Core · [release-readiness](plugins/core/skills/release-readiness/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:release-readiness <build, version or commit range>`
-- **You get:** an outcome for the candidate, computed against your written release standard
+- **You get:** An outcome for the candidate, computed against your written release standard
 
 <details><summary>What it produces</summary>
 
@@ -201,7 +202,7 @@ An outcome computed against your written release standard from results on the ca
 
 - **Skill:** Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:spec-driven-dev <the change>`
-- **You get:** a spec sized to the change, with approval gates and a test plan
+- **You get:** A spec sized to the change, with approval gates and a test plan
 
 <details><summary>What it produces</summary>
 
@@ -309,7 +310,7 @@ remain subject to your authorization.
 
 - **Your question:** “What does this AI API support now?”
 - **Skill:** Core · [ai-docs-lookup](plugins/core/skills/ai-docs-lookup/SKILL.md)
-- **You type:** your question, as usual; this skill loads by itself
+- **You type:** Your question, as usual; this skill loads by itself
 - **You get:** Current official documentation checked against the question
 
 **Research workflows:** parallel research uses [research-source-planner](plugins/research/skills/research-source-planner/SKILL.md)
@@ -339,7 +340,7 @@ stay in the plugin. [What each language gets](plugins/core/README.md#flow-mappin
 
 - **Skill:** Skill Authoring · [skill-creation-workflow](plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md)
 - **You type:** `/lemmi-ai-kit-skill-authoring:skill-creation-workflow <skill idea>`
-- **You get:** a researched, reviewed new skill, trialled for real when it is non-trivial
+- **You get:** A researched, reviewed new skill, trialled for real when it is non-trivial
 
 <details><summary>What it produces</summary>
 
