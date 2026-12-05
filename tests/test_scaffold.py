@@ -1,5 +1,8 @@
 """Scaffold behavior: placement, idempotency, force/reseed semantics, rendering."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -422,14 +425,6 @@ _INDEX_BEGIN = "<!-- lemmi-ai-kit:begin skills-index "
 _INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
 
 
-def _tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
-
-
 def _kept_claude_md(tmp_path: Path) -> Path:
     project = tmp_path / "project"
     project.mkdir()
@@ -443,7 +438,7 @@ def test_print_skills_index_prints_one_marked_block_and_writes_nothing(
     """kit-setup-walkthrough-gaps#TC-01: one begin and one end marker around the rendered
     `## Skills` section, exit 0, and the project folder byte for byte as it was."""
     project = _kept_claude_md(tmp_path)
-    before = _tree(project)
+    before = _snapshot(project)
 
     exit_code = main(["scaffold", str(project), "--print-skills-index"])
     out = capsys.readouterr().out
@@ -454,7 +449,7 @@ def test_print_skills_index_prints_one_marked_block_and_writes_nothing(
     assert lines[0].startswith(_INDEX_BEGIN)
     assert lines[1] == "## Skills"
     assert lines[-1] == _INDEX_END
-    assert _tree(project) == before
+    assert _snapshot(project) == before
 
 
 def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
@@ -483,11 +478,82 @@ def test_print_skills_index_beside_another_scaffold_mode_is_refused(
     """kit-setup-walkthrough-gaps#TC-03: the print mode writes nothing, so a flag of another
     mode beside it is a bad combination: exit 2, both named, the folder untouched."""
     project = _kept_claude_md(tmp_path)
-    before = _tree(project)
+    before = _snapshot(project)
 
     exit_code = main(["scaffold", str(project), "--print-skills-index", flag])
     out = capsys.readouterr().out
 
     assert exit_code == 2, out
     assert "--print-skills-index" in out and flag in out, out
-    assert _tree(project) == before
+    assert _snapshot(project) == before
+
+
+@pytest.mark.parametrize("name", ["no-such-folder", "CLAUDE.md"])
+def test_print_skills_index_refuses_a_target_that_is_not_a_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """A missing target, or a file, is refused in the print mode as plain `scaffold` refuses
+    it: exit 2, the same message, and no block printed, so a mistyped target is no pass."""
+    project = _kept_claude_md(tmp_path)
+    target = project / name
+    before = _snapshot(tmp_path)
+
+    assert main(["scaffold", str(target)]) == 2
+    plain = capsys.readouterr().out
+    exit_code = main(["scaffold", str(target), "--print-skills-index"])
+    out = capsys.readouterr().out
+
+    assert exit_code == 2, out
+    assert out == plain
+    assert out.startswith("error: target is not a directory: "), out
+    assert _INDEX_BEGIN not in out
+    assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("next_heading", ["## Other", "# Other"])
+def test_the_skills_section_ends_at_the_next_heading_of_its_level_or_higher(
+    next_heading: str,
+) -> None:
+    """The cut keeps a `###` heading inside the section and stops at the next `##` or `#`
+    heading. The template's `## Skills` is its last section, so a rendered CLAUDE.md never
+    reaches this branch: only a text like this one does."""
+    rendered = (
+        "# CLAUDE.md\n@AGENTS.md\n\n## Skills\n\nThe index.\n\n### Sub\n- a skill\n\n"
+        f"{next_heading}\n\nNot the index.\n"
+    )
+
+    assert scaffold.skills_section(rendered) == (
+        "## Skills\n\nThe index.\n\n### Sub\n- a skill"
+    )
+
+
+def test_print_skills_index_writes_utf8_bytes_under_a_cp1252_console(
+    tmp_path: Path,
+) -> None:
+    """The block goes out as UTF-8 bytes, not encoded for the console. In a process whose
+    stdout encoding is cp1252, as a redirected stdout on Windows has, the em dashes still
+    arrive as UTF-8; capsys captures in UTF-8, so only a real process can show it."""
+    project = _kept_claude_md(tmp_path)
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "lemmi_ai_kit",
+            "scaffold",
+            str(project),
+            "--print-skills-index",
+        ],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    out = done.stdout
+    assert done.returncode == 0, out + done.stderr
+    assert b"\xe2\x80\x94" in out, "the em dashes did not arrive as UTF-8"
+    assert out.decode("utf-8").startswith(_INDEX_BEGIN)

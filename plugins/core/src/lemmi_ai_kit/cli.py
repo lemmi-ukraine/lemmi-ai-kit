@@ -1217,7 +1217,8 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
 def _print_skills_index(args: argparse.Namespace) -> int:
     """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
     written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
-    redirect or a capture carries it byte for byte, em dashes included."""
+    redirect or a capture carries it byte for byte, em dashes included. The target is not
+    read, but `_cmd_scaffold` has refused one that is not a directory, as in every mode."""
     force: bool = args.force
     reseed: bool = args.reseed
     dry_run: bool = args.dry_run
@@ -1234,12 +1235,14 @@ def _print_skills_index(args: argparse.Namespace) -> int:
 
 
 def _cmd_scaffold(args: argparse.Namespace) -> int:
-    if args.print_skills_index:
-        return _print_skills_index(args)
+    # Before the print mode too: a missing or mistyped target is refused there as well,
+    # rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
         print(f"error: target is not a directory: {target}")
         return 2
+    if args.print_skills_index:
+        return _print_skills_index(args)
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     report = scaffold.scaffold(

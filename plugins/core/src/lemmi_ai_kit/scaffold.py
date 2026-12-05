@@ -288,15 +288,16 @@ SKILLS_INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
 _SKILLS_HEADING = "## Skills"
 
 
-def render_skills_index(manifest: Manifest) -> str:
-    """The rendered CLAUDE.md's `## Skills` section, between the `skills-index` markers.
+def skills_section(rendered: str) -> str:
+    """The `## Skills` section of a rendered CLAUDE.md, joined with LF, its trailing blank
+    lines dropped.
 
-    It is cut from `render_claude_md`'s own output, so the block a kept CLAUDE.md is offered
-    and the section a fresh scaffold writes cannot drift apart. A section runs from its
-    heading to the next heading of the same or a higher level, else to the end. A template
-    with no such heading raises before anything is printed: the CLI reports could not measure.
+    A section runs from its heading to the next heading of the same or a higher level (a line
+    that starts `# ` or `## `), else to the end, so a `###` heading inside it stays in it. A
+    text with no such heading raises before anything is printed: the CLI reports could not
+    measure.
     """
-    lines = render_claude_md(manifest).splitlines()
+    lines = rendered.splitlines()
     if _SKILLS_HEADING not in lines:
         raise ValueError(f"the CLAUDE.md template has no {_SKILLS_HEADING!r} heading")
     start = lines.index(_SKILLS_HEADING)
@@ -308,7 +309,16 @@ def render_skills_index(manifest: Manifest) -> str:
         ),
         len(lines),
     )
-    section = "\n".join(lines[start:end]).rstrip("\n")
+    return "\n".join(lines[start:end]).rstrip("\n")
+
+
+def render_skills_index(manifest: Manifest) -> str:
+    """The rendered CLAUDE.md's `## Skills` section, between the `skills-index` markers.
+
+    It is cut from `render_claude_md`'s own output, so the block a kept CLAUDE.md is offered
+    and the section a fresh scaffold writes cannot drift apart.
+    """
+    section = skills_section(render_claude_md(manifest))
     return f"{SKILLS_INDEX_BEGIN}\n{section}\n{SKILLS_INDEX_END}\n"
 
 

@@ -264,21 +264,38 @@ Makefile `test` target, written `make test`, counts as found only under Step 1's
 rule: it succeeded here, or CI runs it verbatim.
 `service-index` reads that line to fill a workspace's team map. Where Step 1
 established no test command, write no `Test command:` line; without one,
-`service-index` falls back to the root `package.json` script or `Makefile` target
-as written.
+`service-index` falls back to a `Test command:` line in the root `README.md`, then
+the root `package.json`'s `scripts.test`, written `<manager> test` when exactly one
+lock file names the manager and listed for the team otherwise, then a root
+`Makefile` `test` target, written `make test`. The first of these that holds an
+entry decides.
 
 **CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
 them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer the kit's
-skill index as a marked `skills-index` block instead. Print it, never type it:
+skill index as a marked `skills-index` block instead, unless that `CLAUDE.md` is the
+same file as `AGENTS.md` (a symlink or a hard link, which Step 0 accepts): then offer
+nothing and say why, since the block would land in `AGENTS.md`, which Codex reads too.
+Print the block, never type it:
 
 ```bash
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "$(pwd)" --print-skills-index
 ```
 
-If the kept file already has a `skills-index` block, Step 5 refreshes it instead.
-Otherwise show a diff that replaces the file's `## Skills` section with the block
-when it has one (a file the kit seeded on an earlier run does), or appends the
-block when it has none, and write it only on a yes.
+Take the first case that fits the kept file (a section runs from its heading to the
+next heading of the same or a higher level):
+
+- **It already has a `skills-index` block:** Step 5 refreshes it; offer nothing here.
+- **Its `## Skills` section is the kit's own rendering**, which its first paragraph
+  shows by opening with the printed block's first sentence, *This is a catalog, not an
+  installation record.* That text is the kit's, not the user's, so offer the block in
+  its place.
+- **It has any other `## Skills` section:** show that section beside the block and let
+  the user pick: keep it and write nothing, replace it with the block, or add the block
+  after it. Nothing of theirs is deleted unless they pick replace.
+- **It has no `## Skills` section:** offer to append the block at the end of the file.
+
+Show every write as a diff and make it only on a yes, keeping the file's own line
+endings: the printed block has LF line endings only.
 
 ## Step 4 — Write safely
 
