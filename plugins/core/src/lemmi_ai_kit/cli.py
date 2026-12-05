@@ -988,8 +988,9 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
 
     threshold: str = args.fail_on
     # The threshold first: a finding at it is a measured result even when no skill folder
-    # was found (the registration check reads CLAUDE.md's index without one), so it exits
-    # 1. Only a gate with no skill folder and no finding at the threshold exits 2.
+    # was found (in an empty skills folder the registration check still reads CLAUDE.md's
+    # index; a missing one runs no check), so it exits 1. Only a gate with no skill folder
+    # and no finding at the threshold exits 2.
     failed = _fails_threshold(findings, threshold)
     if threshold != "none" and scanned == 0 and not failed:
         print(
