@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from lemmi_ai_kit import scaffold
+from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
 
@@ -413,3 +414,80 @@ def test_a_second_run_writes_a_missing_overview_template_and_keeps_an_edited_tas
     assert (tmp_path / _TASKS).read_bytes() == edited
     # Nothing else moved: the tree is the fresh one with the project's edit in it.
     assert _snapshot(tmp_path) == {**fresh, _TASKS: edited}
+
+
+# --- kit-setup-walkthrough-gaps: the skill index for a CLAUDE.md the scaffold kept ---------
+
+_INDEX_BEGIN = "<!-- lemmi-ai-kit:begin skills-index "
+_INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _kept_claude_md(tmp_path: Path) -> Path:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "CLAUDE.md").write_text("# Notes\n\nOur own text.\n", encoding="utf-8")
+    return project
+
+
+def test_print_skills_index_prints_one_marked_block_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-setup-walkthrough-gaps#TC-01: one begin and one end marker around the rendered
+    `## Skills` section, exit 0, and the project folder byte for byte as it was."""
+    project = _kept_claude_md(tmp_path)
+    before = _tree(project)
+
+    exit_code = main(["scaffold", str(project), "--print-skills-index"])
+    out = capsys.readouterr().out
+
+    assert exit_code == 0, out
+    assert (out.count(_INDEX_BEGIN), out.count(_INDEX_END)) == (1, 1), out
+    lines = out.splitlines()
+    assert lines[0].startswith(_INDEX_BEGIN)
+    assert lines[1] == "## Skills"
+    assert lines[-1] == _INDEX_END
+    assert _tree(project) == before
+
+
+def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-setup-walkthrough-gaps#TC-02: the section inside the block equals the `## Skills`
+    section of the CLAUDE.md that `scaffold` writes into an empty folder, em dashes and all."""
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    assert main(["scaffold", str(fresh)]) == 0
+    written = (fresh / "CLAUDE.md").read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    assert main(["scaffold", str(fresh), "--print-skills-index"]) == 0
+    printed = capsys.readouterr().out.splitlines()[1:-1]
+
+    section = written[written.index("\n## Skills\n") + 1 :].rstrip("\n").split("\n")
+    assert printed == section
+    assert any("\u2014" in line for line in printed), "the index lost its em dashes"
+
+
+@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run"])
+def test_print_skills_index_beside_another_scaffold_mode_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    """kit-setup-walkthrough-gaps#TC-03: the print mode writes nothing, so a flag of another
+    mode beside it is a bad combination: exit 2, both named, the folder untouched."""
+    project = _kept_claude_md(tmp_path)
+    before = _tree(project)
+
+    exit_code = main(["scaffold", str(project), "--print-skills-index", flag])
+    out = capsys.readouterr().out
+
+    assert exit_code == 2, out
+    assert "--print-skills-index" in out and flag in out, out
+    assert _tree(project) == before
