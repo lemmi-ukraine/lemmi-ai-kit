@@ -32,6 +32,14 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-06
+
+### INFRA-MODIFIED: The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+- **What:** `service-index`'s pointer sentence names the map file with the folder its path starts from: "`.ai/team-map.md` in the workspace folder" in the parent layout, and "`.ai/team-map.md` in the specs repository `<name>`, `<name>/.ai/team-map.md` from the workspace folder" in the specs layout (474 and 547 bytes in the kit's three-service fixture, within the 720-byte room). When line 3 of the tracked `AGENTS.md` is the line kits on `main` wrote from 2026-12-02 to 2026-12-04 ("This file holds the workspace's team map and overview, ..."), the dry run and every write that writes the pointer print one line naming that line for the team lead to edit by hand; the run never rewrites it, and a refused write or the old layout prints none. In the tests, `snapshot()` records every folder and link besides every file, so the refusal rows see a folder left behind or removed, and the move of an old team map runs in both layouts, with `.ai/` made and missing.
+- **Why:** Four Minor findings of the team-map lookup's review (2026-12-03), left for later. In the specs layout the old pointer's path resolved against the wrong folder for a session rooted in the workspace folder, which reaches `specs/AGENTS.md` through the parent `CLAUDE.md`'s import, while a Codex spec author starts inside the specs repository, so the sentence names both. The older line 3 stayed untrue in a file every session loads. Five planted defects that passed the old suite fail it now: a refused run that makes or removes a folder, a move that reports the parent layout's paths in the specs layout or makes `.ai/` without saying so, and a dropped guard on the tracked folder's name. A workspace's next `--write` rewrites the pointer's one line; a teammate on an older kit writes the old sentence back until they update.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `tests/test_service_index.py`, `tests/test_team_map_lookup.py`, `tests/test_spec_check.py`, `tests/fixtures/three-service/AGENTS.md`
+- **Affected workflows:** kit-setup's workspace mode (`service-index`); every session that loads a workspace's tracked `AGENTS.md`; spec-driven-dev's multi-service step, which reads the team map
+
 ## 2026-12-05
 
 ### SKILL-MODIFIED: kit-setup can offer the skill index, and four steps an agent could not follow are fixed
