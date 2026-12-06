@@ -62,30 +62,18 @@ comes up. Small changes skip the spec, and the [cards below](#choose-a-workflow)
 workflow, including the ones this picture leaves out.
 
 ```mermaid
-flowchart LR
-    subgraph shape["1 · Shape the idea"]
-        direction TB
-        brief[product-brief] ~~~ reqs[requirements-review]
+flowchart TB
+    subgraph first[" "]
+        direction LR
+        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"]
     end
-    subgraph plan["2 · Plan and verify"]
-        direction TB
-        spec[spec-driven-dev] ~~~ testplan[test-planner] ~~~ critic[plan-critic]
+    subgraph second[" "]
+        direction LR
+        review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
     end
-    subgraph build["3 · Implement"]
-        conv[coding conventions]
-    end
-    subgraph review["4 · Review the result"]
-        direction TB
-        ptr[post-task-review] ~~~ bdr[branch-diff-review] ~~~ prc[pr-review-concise]
-    end
-    subgraph learn["5 · Capture learnings"]
-        tl[task-learnings]
-    end
-    subgraph rules["6 · Improve project rules"]
-        lc[learning-consolidator]
-    end
-    shape --> plan --> build --> review --> learn --> rules
-    rules -. next task .-> plan
+    first --> second
+    style first fill:none,stroke:none
+    style second fill:none,stroke:none
 ```
 
 All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
@@ -95,10 +83,11 @@ they load by themselves.
 The skills stay in the plugin, and what they write stays in your repository:
 
 ```mermaid
-flowchart LR
+flowchart RL
     subgraph plugin["The plugin · updated by your plugin manager"]
-        direction TB
-        skills[Skills] ~~~ cli[Checks and the support CLI] ~~~ hooks[Hooks]
+        skills[Skills]
+        cli[Checks and the support CLI]
+        hooks[Hooks]
     end
     subgraph repo["Your repository"]
         agents["AGENTS.md and CLAUDE.md · yours; your rules win"]
