@@ -210,6 +210,29 @@ Specs sized to the change, approval gates and a verification plan; [test-planner
 
 </details>
 
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["sizing, which you can override"] -- "small: build it directly" --> f["build"]
+    a -- "medium: you answer any blocking questions" --> b["spec, tasks, test plan"]
+    b -- "you approve" --> f
+    a -- "large: you answer any blocking questions" --> c["requirements"]
+    c -- "you approve" --> d["design"]
+    d -- "you approve" --> e["tasks and verification plan, in parallel"]
+    e -- "you approve each" --> f
+    f -- "scope or design change: you agree" --> f
+    f --> g["post-task-review"]
+```
+
+Before each approval the agent runs `plan-critic` and shows the spec's overview first. Expect the
+parallel drafts to bring design changes, which you settle before the build; during the build, a
+scope or design change waits for you and a detail is only logged. With the Orchestration pack,
+`initiative-cleanup` later keeps or deletes a shipped spec once you approve, by the team's
+recorded choice, deleting it when none is recorded.
+
+</details>
+
 #### Coordinate work across several sessions
 
 - **Skill:** Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md)
