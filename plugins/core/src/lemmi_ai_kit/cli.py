@@ -8,8 +8,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   project, with the CLAUDE.md skill index rendered from the shipped catalog.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files.
-- `audit-skills` — audit a project's `.claude/skills/` against the mechanical
-  subset of the skill-review checklist.
+- `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
+  its bundled skills when that folder is absent) against the mechanical subset of
+  the skill-review checklist; under `--fail-on`, a finding at the threshold exits 1,
+  and otherwise a run that found no skill folder to audit exits 2.
 - `publish-check` — the pre-publish guard: refuse to publish while the plugin
   payload carries files git does not track, or has changed since its version was
   set. Maintainer-facing, not adopter-facing.
@@ -223,11 +225,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     audit_p = sub.add_parser(
         "audit-skills",
-        help="audit a project's .claude/skills/ against the review checklist",
+        help=(
+            "audit a project's .claude/skills/ (in a checkout of this kit, its bundled "
+            "skills when that folder is absent) against the review checklist"
+        ),
         description=(
             "The mechanical subset of the skill-review checklist. Findings are review "
             "input, not process failures, so the default exit code is 0 -- use --fail-on "
-            "to gate on a severity."
+            "to gate on a severity. Under --fail-on, a finding at that severity or worse "
+            "exits 1, even when no skill folder was found; a run that found no skill "
+            "folder and no such finding exits 2: it could not measure the fleet, which "
+            "is never a pass."
         ),
     )
     audit_p.add_argument(
@@ -255,7 +263,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on",
         choices=("none", "blocker", "major", "minor"),
         default="none",
-        help="exit 1 when a finding at this severity or worse is present (default: none)",
+        help=(
+            "exit 1 when a finding at this severity or worse is present, otherwise 2 "
+            "when no skill folder was found to audit (default: none)"
+        ),
     )
 
     publish_p = sub.add_parser(
@@ -941,6 +952,11 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
         else:
             skills_dirs = (skills_dir,)
 
+    # Counted with the walk checks.audit_skills itself reads, one folder per skill.
+    # Under --fail-on a run that scanned none, and found nothing at the threshold, could
+    # not measure the fleet, so it exits 2 instead of reporting a clean audit of nothing.
+    scanned = sum(len(checks.skill_folders(folder)) for folder in skills_dirs)
+
     findings = [
         finding
         for skills_dir in skills_dirs
@@ -981,7 +997,20 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(f"  - {finding.skill}: {finding.message}"))
 
     threshold: str = args.fail_on
+    # The threshold first: a finding at it is a measured result even when no skill folder
+    # was found (in an empty skills folder the registration check still reads CLAUDE.md's
+    # index; a missing one runs no check), so it exits 1. Only a gate with no skill folder
+    # and no finding at the threshold exits 2.
     failed = _fails_threshold(findings, threshold)
+    if threshold != "none" and scanned == 0 and not failed:
+        print(
+            checks.ascii_safe(
+                f"\n{counted} finding(s). exit 2 (--fail-on {threshold}): found no "
+                "skill folder to audit under the folders named above, so the gate "
+                "could not measure the fleet."
+            )
+        )
+        return 2
     verdict = (
         f"exit 1 (--fail-on {threshold})"
         if failed

@@ -14,6 +14,16 @@ script enforces cannot be forgotten the way a paragraph can.
 Nothing here writes to the repository, and no environment variable is set: the cap on how long a
 `-p` run waits for background work belongs in the settings `env`, never in front of a command.
 
+In the run and check modes the CLI is looked up in absolute PATH folders only (`find_cli`):
+this script runs from the repository's root, and `shutil.which` would search that folder too,
+so a `claude.cmd` that an untrusted repository holds would start with the launcher's arguments.
+A `--cli` whose first word has a folder part is used as given. On Windows, a `--cli` that names
+a JavaScript CLI's `.cmd` shim can still start a bare `node` that the shim's own lookup finds in
+the working folder, unless NoDefaultCurrentDirectoryInExePath is set, as Claude Code sets it;
+current Claude Code releases ship a native binary, so the default CLI does not take that path.
+The print mode looks nothing up: it writes the `--cli` words as given, `claude` by default, and
+whichever shell runs the printed line resolves that name by its own rules.
+
 Modes
 -----
   print BRIEF   print shows the exact command and starts nothing. It is one line, quoted for a
@@ -49,6 +59,7 @@ does not know). CANNOT MEASURE is exit 2, never a pass.
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import shutil
 import subprocess
@@ -60,6 +71,7 @@ from typing import NamedTuple
 SENTINEL = "--zzz-sentinel"
 NULL_STDIN = "< /dev/null"
 DEFAULT_CLI = "claude"
+DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
 PROMPT = "Read {brief} and follow it: it is your whole task."
 
 EXIT_OK = 0
@@ -211,11 +223,49 @@ def invalid_input(mode: str, brief: str | None, rules_file: str | None) -> str |
     return None
 
 
+def find_cli(name: str) -> str | None:
+    """The program `name` names; a bare name is never found through the working folder.
+
+    A name with a folder part (`./bin/claude`, an absolute path) is the operator's explicit
+    choice and is used as given. A bare name is looked up in the absolute PATH folders only:
+    `shutil.which` searches the current folder first on Windows (always before Python 3.12, and
+    from 3.12 unless NoDefaultCurrentDirectoryInExePath is set) and an empty or relative PATH
+    entry everywhere, and this script runs from the repository's root, so a `claude.cmd` that
+    repository holds would start with the launcher's arguments. Each absolute folder is searched
+    alone, with the PATHEXT endings on Windows. It is the code index's `find_uv` written again,
+    not imported: this script imports only the standard library, and a pack is copied alone."""
+    if os.path.dirname(name):
+        return shutil.which(name)
+    endings = [""]
+    if os.name == "nt":
+        pathext = os.environ.get("PATHEXT") or DEFAULT_PATHEXT
+        endings = [ending for ending in pathext.split(os.pathsep) if ending]
+        if any(name.lower().endswith(ending.lower()) for ending in endings):
+            endings = ["", *endings]
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = entry.strip().strip('"')
+        if not folder or not os.path.isabs(folder):
+            continue
+        for ending in endings:
+            candidate = os.path.join(folder, f"{name}{ending}")
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+
+def not_found(name: str) -> str:
+    """What to say when `find_cli` found nothing, naming only the search it made: a name with a
+    folder part is used as given and never looked up in PATH."""
+    if os.path.dirname(name):
+        return f"{name!r} was not found"
+    return f"{name!r} was not found in an absolute PATH folder"
+
+
 def run_session(cli: list[str], args: list[str]) -> int:
     """Start the session with standard input cut off, and report whether the CLI succeeded."""
-    found = shutil.which(cli[0])
+    found = find_cli(cli[0])
     if found is None:
-        return refuse(f"{cli[0]!r} was not found on PATH")
+        return refuse(not_found(cli[0]))
     sys.stderr.write(f"launch: {render(cli, args)}\n")
     try:
         done = subprocess.run(
@@ -234,11 +284,9 @@ def check_flags(cli: list[str], args: list[str]) -> int:
     is no prompt, and standard input is cut off, so even a CLI that accepted the sentinel would
     have nothing to run."""
     print(f"CHECK  {shlex.join([*cli, *args])}")
-    found = shutil.which(cli[0])
+    found = find_cli(cli[0])
     if found is None:
-        return report(
-            Verdict(EXIT_UNKNOWN, LABEL_CANNOT, f"{cli[0]!r} was not found on PATH")
-        )
+        return report(Verdict(EXIT_UNKNOWN, LABEL_CANNOT, not_found(cli[0])))
     try:
         done = subprocess.run(
             [found, *cli[1:], *args],
