@@ -152,11 +152,12 @@ which check owns which part.
   tag that reads as one is recorded by its revision. The forms are year first (`2026-12-03`,
   `2026/12/03`, `2026.12.03`), year last (`03.12.2026`, `12/03/2026`), the short form with
   slashes (`12/03/26`), eight digits (`20261203`) and a month's name (`Dec-3-2026`,
-  `3 December 2026`). Laid out as a full date, with `-` or `/` and two digits in each of its
-  month and day fields, a value is a date whatever its numbers, so `2026-13-45` and `13/45/26`
-  are refused. In any other layout the numbers must read as a month and a day, so a version such
-  as `2026.12.0` and a tag such as `2026-49-1` are no date, and eight digits followed by a hex
-  letter are a commit id.
+  `3 December 2026`). Laid out as a full date (year first or year last with `-` or `/`, or the
+  short form with slashes) with two digits in each of its month and day fields, a value is a date
+  whatever its numbers, so `2026-13-45` and `13/45/26` are refused. In any other numeric layout
+  the numbers must read as a month and a day, so a version such as `2026.12.0` and a tag such as
+  `2026-49-1` are no date, and eight digits followed by a hex letter are a commit id; a month's
+  name makes a date whatever its day.
 - **R8. The Items section.** As The Items section says: the table, or `- not obtained` only while no
   `items` source is read `full`, `short` or `beyond-retention`.
 - **R9. The Runs table.** As The Runs table and Reads and counts say: the Binding against the Build
@@ -412,8 +413,8 @@ export: .specs/orders-releases/reviews/release-readiness-2026-12-04-export.json
   only when that count is above zero. Ids and keys in a list are in report order, or vocabulary
   order for keys, and are joined by `, `.
 - One `unknown:` line per reason that has rows, in vocabulary order, then one
-  `unknown: state not read` line when a Criteria row counts as `unknown` with no Reason (The
-  derived lines); or, when there is neither, the single line `unknown: none`.
+  `unknown: state not read` line when a Criteria row counts as `unknown` while its State is not
+  `unknown` (The derived lines); or, when there is neither, the single line `unknown: none`.
   One `waiver not valid:`, `not waived:` or `waiver not named:` line per case, and
   none when there is none. One `signal:` line per raised signal, in vocabulary order, then the
   `gaps no criterion cites` line once, `none` when it lists no row. One `declined:` line per
@@ -1079,8 +1080,8 @@ store would have returned it, because C12 holds the two to one count.
 - That report with a team vocabulary adding the criterion state `accepted` and the trigger state
   `cleared`, EC-1 `accepted` and a freeze EC-2 `cleared` on `range` beside a late CH-1: the outcome
   `not-assessed (EC-1, EC-2 unknown)` and the criteria line counting both unknown; `met` and
-  `not-fired` with no late change: exit 0. With only `accepted` added to the vocabulary: the line
-  `unknown: none`. With EC-1 `accepted`, its `before-release` entry, the Recheck and the Outcome:
+  `not-fired` with no late change: exit 0. With only `accepted` added to the vocabulary and EC-1
+  `met`: the line `unknown: none`. With EC-1 `accepted`, its `before-release` entry, the Recheck and the Outcome:
   exit 0 at the gate, the outcome `not-assessed (EC-1 unknown)`, the line
   `unknown: state not read 1 (EC-1): <action>` and no `unknown: none`, and an export `unknowns`
   entry whose `reason` is `null`; with an EC-2 `unknown` for `tier-not-run` beside it, its Notes,

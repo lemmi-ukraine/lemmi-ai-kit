@@ -317,10 +317,12 @@ CONTINUATION_RE = re.compile(r"^(?:  |\t)")
 DELIMITER_CELL_RE = re.compile(r"^[-:]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?!\d)")
-# The common forms a date takes at the start of a Cut-off. Laid out as a full date, with -
-# or / and two digits in each of its month and day fields, it is a date whatever its
-# numbers, so 2026-13-45 is refused. Any other match is a date only when its numbers read
-# as a month and a day, so a version such as 2026.12.0 and a tag such as 2026-49-1 are not.
+# The common forms a date takes at the start of a Cut-off. Laid out as a full date (year
+# first or year last with - or /, or the short form with slashes) with two digits in each of
+# its month and day fields, it is a date whatever its numbers, so 2026-13-45 is refused. Any
+# other numeric match is a date only when its numbers read as a month and a day, so a version
+# such as 2026.12.0 and a tag such as 2026-49-1 are not; a month's name makes a date whatever
+# its day.
 FULL_DATE_SEPARATORS = ("-", "/")
 FULL_DATE_FIELD_DIGITS = 2
 YEAR_FIRST_RE = re.compile(r"^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)")
@@ -722,8 +724,9 @@ def laid_out_as_a_full_date(separator: str, one: str, two: str) -> bool:
 def starts_with_a_date(text: str) -> bool:
     """A value that starts with a date in a common form: year first, year last, the short
     form with slashes, eight digits, or a month's name. One laid out as a full date with
-    - or / is a date whatever its numbers; any other is a date only when its numbers read
-    as a month and a day."""
+    two-digit month and day fields is a date whatever its numbers, and one with a month's
+    name whatever its day; any other is a date only when its numbers read as a month and
+    a day."""
     first = YEAR_FIRST_RE.match(text)
     if first is not None:
         if laid_out_as_a_full_date(first.group(2), first.group(3), first.group(4)):

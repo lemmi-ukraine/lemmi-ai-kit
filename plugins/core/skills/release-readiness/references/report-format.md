@@ -494,7 +494,9 @@ release owner alone. A key a team adds to `waiver_rules` names no role, so the c
 | `tier-not-run` | The run tier the criterion reads has no run at all; runs of other tiers do not stand in for it, and a run of this tier on another build gives `not-on-candidate` | run the tier on the candidate |
 
 The Action column is each reason's `action` in the vocabulary file; the checker prints it with
-every unknown row, so the person reads what to do beside why the row is unknown.
+every unknown row that has a Reason, so the person reads what to do beside why the row is unknown.
+A row counted as unknown while its State is not `unknown` has no Reason: it is printed on the line
+`unknown: state not read`, with that line's own action.
 
 ## The Evidence cell
 
@@ -706,7 +708,7 @@ The first table in `## Ranges`, its header exactly `Repository`, `Base`, `Head`,
 | `Repository` | The repository's name; unique, without whitespace or `@` |
 | `Base` | The previous release's revision, as the code host gives it; or `unknown` |
 | `Head` | The candidate's revision; or `unknown` |
-| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date, with `-` or `/` and two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date |
+| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date (year first or year last with `-` or `/`, or the short form with slashes) with two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other numeric layout is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date; a month's name makes a date whatever its day. A tag that reads as a date is recorded by its revision |
 | `Changes` | How many changes the range command printed for `<Base>..<Head>`, in digits; `unknown` exactly when the Base or the Head is `unknown` |
 
 In Base, Head and Cut-off, the checker reads `unknown` and `none`, whatever their case, as
@@ -730,8 +732,8 @@ membership then rests on one source, and the checker says so.
 
 The Runs and Sources tables share two cells. A pull is a run, a source whose Use is a pull in the
 vocabulary file, or a source whose Reference is a `query:`, whatever its Use; any other source is a
-document. A list of records given as a paste, a file or a page is recorded with the Use of the pull
-it stands for.
+document. A list of records a criterion rests on, pasted, exported to a file or copied from a page,
+is recorded with the Use of the pull it stands for.
 
 | Cell | Value |
 | --- | --- |
@@ -1080,7 +1082,7 @@ Rules across entries (R16 and R23 in [checker.md](checker.md)):
 | `link` | Link a case to the item it verifies |
 | `move-level` | Move a check to the level that owns it |
 | `automate` | Automate a manual case, citing why from the data read: a journey step, a defect area, a case skipped again |
-| `record` | Make the runs record what an assessment reads and their records leave out: the environment, a result per case, every attempt, the candidate's identity |
+| `record` | Make the runs record what an assessment reads that their records leave out: the environment, a result per case, every attempt, the candidate's identity |
 
 <!-- vocabulary: destinations -->
 | Key | Written as | Becomes |

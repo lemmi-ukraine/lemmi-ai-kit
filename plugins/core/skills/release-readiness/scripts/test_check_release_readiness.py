@@ -2177,7 +2177,7 @@ _TIER_NOT_RUN_ENTRY = """### FU-2 | before-release | blocker | Run the nightly t
 def test_a_state_a_team_adds_is_listed_among_the_unknowns(tmp_path, capsys):
     """A Criteria row that counts as unknown for a State a team added has no Reason, so
     it is printed on a line of its own after the reason lines and exported with the
-    reason null; unknown: none is printed only when no row is unknown."""
+    reason null; unknown: none is printed only when neither kind of unknown line has a row."""
     states = _team_keys(tmp_path, "states.json", criterion_states=["accepted"])
     code, out = _check(
         capsys, _write(tmp_path, _minimal()), "structure", "--vocabulary", states
