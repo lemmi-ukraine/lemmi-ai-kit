@@ -3326,6 +3326,18 @@ def claude_md_skill_names(path: Path) -> set[str] | None:
     return names
 
 
+def skill_folders(skills_dir: Path) -> list[Path]:
+    """The folders `audit_skills` reads as skills, one per skill, sorted; `[]` when
+    `skills_dir` is not a directory.
+
+    The one walk of a skills directory: `audit-skills --fail-on` counts this list to tell
+    an audit of nothing from a clean one, so a folder the audit skips is never counted.
+    """
+    if not skills_dir.is_dir():
+        return []
+    return sorted(p for p in skills_dir.iterdir() if p.is_dir())
+
+
 def audit_skills(
     skills_dir: Path,
     claude_md: Path | None = None,
@@ -3363,7 +3375,7 @@ def audit_skills(
 
     on_disk: dict[str, Frontmatter] = {}
     budget = 0
-    for skill_dir in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
+    for skill_dir in skill_folders(skills_dir):
         name = skill_dir.name
         if not has_skill_md(skill_dir):
             findings.append(

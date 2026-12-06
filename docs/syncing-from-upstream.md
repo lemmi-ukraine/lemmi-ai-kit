@@ -323,9 +323,11 @@ and gating on them makes the suite brittle. Re-measure from this checkout with:
 uv run python -m lemmi_ai_kit audit-skills --fail-on major
 ```
 
-That command audits the bundled pack roots (`plugins/core/skills` and
-`plugins/python/skills`) when no project-local `.claude/skills/` directory exists. If
-you need to audit one pack directly, pass its root explicitly, for example:
+That command audits every registered pack's `skills/` root (`plugins/<pack>/skills`) when
+no project-local `.claude/skills/` directory exists. Under `--fail-on`, a run that found
+no skill folder to audit exits 2 (could not measure), unless a finding at the threshold
+has already made it exit 1. If you need to audit one pack directly, pass its root
+explicitly, for example:
 
 ```sh
 uv run python -m lemmi_ai_kit audit-skills --skills-dir plugins/core/skills --fail-on major
