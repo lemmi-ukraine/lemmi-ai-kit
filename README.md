@@ -5,6 +5,7 @@ copied into your repository.**
 
 [![CI](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml/badge.svg)](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/lemmi-ukraine/lemmi-ai-kit)](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/latest)
 
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
@@ -16,7 +17,356 @@ your project depends on — plus the files that hold your team's own conventions
 Your project receives no copied kit skills. Your conventions stay yours, in files
 you own, and they take precedence over the kit's.
 
-[Choose packs](#what-you-get) · [Find a workflow](#choose-a-workflow) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
+**Who it is for:** developers and teams using Claude Code or Codex who want their agent to
+agree on a plan before building, review what it built, and keep the lessons.
+
+[See it work](#see-it-work) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
+
+## See it work
+
+Ask for a change of medium size:
+
+```text
+/lemmi-ai-kit-core:spec-driven-dev add a CSV export of invoices
+```
+
+1. The agent sizes the change and writes its plan to `.specs/<task>/`: an overview, the
+   spec, the tasks and a test plan. Then it stops until you approve.
+2. It builds the tasks, with the convention skills of your packs loaded by themselves.
+3. [`post-task-review`](#review-your-own-finished-work) checks the result, updates the docs
+   it affects, saves what it learned to `.ai/learnings.md`, and works out from git whether
+   the work is safe to close.
+4. Later, [`learning-consolidator`](#turn-accumulated-lessons-into-durable-rules) turns those
+   lessons into project rules, with your approval, so the next task starts with them.
+
+## Quick start
+
+1. Install Core: paste [the install prompt](#paste-this-prompt) into your agent, or in Claude
+   Code run:
+
+   ```sh
+   claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
+   claude plugin install lemmi-ai-kit-core@lemmi
+   ```
+
+   For [Codex](#codex) and the other packs, see [Install](#install).
+2. In a new session in your project, run `/lemmi-ai-kit-core:kit-setup`. It writes your
+   `AGENTS.md`, `CLAUDE.md` and `.ai/` files from what it finds in the project.
+3. Start a task with `/lemmi-ai-kit-core:spec-driven-dev <what you want built>`, or pick
+   another workflow [below](#choose-a-workflow).
+
+## How it works
+
+Each stage of the work has a skill: you start it, or the agent loads it when the stage
+comes up. Small changes skip the spec, and the [cards below](#choose-a-workflow) cover every
+workflow, including the ones this picture leaves out.
+
+```mermaid
+flowchart LR
+    subgraph shape["1 · Shape the idea"]
+        direction TB
+        brief[product-brief] ~~~ reqs[requirements-review]
+    end
+    subgraph plan["2 · Plan and verify"]
+        direction TB
+        spec[spec-driven-dev] ~~~ testplan[test-planner] ~~~ critic[plan-critic]
+    end
+    subgraph build["3 · Implement"]
+        conv[coding conventions]
+    end
+    subgraph review["4 · Review the result"]
+        direction TB
+        ptr[post-task-review] ~~~ bdr[branch-diff-review] ~~~ prc[pr-review-concise]
+    end
+    subgraph learn["5 · Capture learnings"]
+        tl[task-learnings]
+    end
+    subgraph rules["6 · Improve project rules"]
+        lc[learning-consolidator]
+    end
+    shape --> plan --> build --> review --> learn --> rules
+    rules -. next task .-> plan
+```
+
+All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
+with Orchestration. The coding conventions are skills too, from Core and the Python pack, and
+they load by themselves.
+
+The skills stay in the plugin, and what they write stays in your repository:
+
+```mermaid
+flowchart LR
+    subgraph plugin["The plugin · updated by your plugin manager"]
+        direction TB
+        skills[Skills] ~~~ cli[Checks and the support CLI] ~~~ hooks[Hooks]
+    end
+    subgraph repo["Your repository"]
+        agents["AGENTS.md and CLAUDE.md · yours; your rules win"]
+        templates[".ai/templates/ · copies the kit manages"]
+        logs[".ai/ logs and registers · yours"]
+        specs[".specs/ · the plans the workflows write"]
+    end
+    plugin -- "kit-setup seeds" --> agents
+    plugin -- "kit-setup refreshes when asked" --> templates
+    plugin -- "workflows add as you work" --> logs
+    plugin -- "workflows write" --> specs
+```
+
+## Choose a workflow
+
+Pick the outcome you need below; linked names open the full skill instructions.
+In Claude Code, use `/lemmi-ai-kit-<pack>:<skill>`. In Codex, ask for the installed
+skill by its full name, for example:
+
+```text
+Use lemmi-ai-kit-core:spec-driven-dev to plan account deletion.
+Use lemmi-ai-kit-orchestration:pr-review-concise to review <PR URL>.
+Use lemmi-ai-kit-research:parallel-deep-research to compare PostgreSQL and SQLite
+for a desktop app. Prefer official sources and verify the central claims.
+```
+
+These are separate requests, not a script. Start only the workflow you need;
+small changes do not need the full lifecycle.
+
+| I want to… | Skill | Pack |
+|---|---|---|
+| [Turn an idea into a team task](#turn-an-idea-into-a-team-task) | `product-brief` | Core |
+| [Check requirements others wrote before building on them](#check-requirements-others-wrote-before-building-on-them) | `requirements-review` | Core |
+| [Check test cases others wrote against their requirements](#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | Core |
+| [Decide whether a release candidate may go out](#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | Core |
+| [Agree what to build before coding](#agree-what-to-build-before-coding) | `spec-driven-dev` | Core |
+| [Coordinate work across several sessions](#coordinate-work-across-several-sessions) | `initiative-planner` | Orchestration |
+| [Split one session's work among agents](#split-one-sessions-work-among-agents) | `orchestrate` | Orchestration |
+| [Decide how to divide dependent PRs](#decide-how-to-divide-dependent-prs) | `stacked-pr-planner` | Orchestration |
+| [Finish an initiative](#finish-an-initiative) | `initiative-cleanup` | Orchestration |
+| [Review your own finished work](#review-your-own-finished-work) | `post-task-review` | Core |
+| [Review a branch before its pull request](#review-a-branch-before-its-pull-request) | `branch-diff-review` | Orchestration |
+| [Review a pull request](#review-a-pull-request) | `pr-review-concise` | Orchestration |
+| [Investigate a change in depth](#investigate-a-change-in-depth) | `scout-review` | Orchestration |
+| [Fix what reviewers asked for](#fix-what-reviewers-asked-for) | `pr-comment-resolver` | Orchestration |
+| [Research a question across sources](#research-a-question-across-sources) | `parallel-deep-research` | Research |
+| [Map how a subsystem behaves](#map-how-a-subsystem-behaves) | `flow-mapping` | Core |
+| [Find out why something failed](#find-out-why-something-failed) | `analyze-logs` | Core |
+| [Test whether a metric tracks what users see](#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Core |
+| [Check what an AI API supports today](#check-what-an-ai-api-supports-today) | `ai-docs-lookup` | Core |
+| [Understand recurring agent mistakes](#understand-recurring-agent-mistakes) | `session-retrospective` | Core |
+| [Turn accumulated lessons into durable rules](#turn-accumulated-lessons-into-durable-rules) | `learning-consolidator` | Core |
+| [Build a skill from domain research](#build-a-skill-from-domain-research) | `skill-creation-workflow` | Skill Authoring |
+| [Create a scoped skill or audit an existing one](#create-a-scoped-skill-or-audit-an-existing-one) | `skill-creator` | Skill Authoring |
+
+### Plan and deliver
+
+#### Turn an idea into a team task
+
+- **Skill:** Core · [product-brief](plugins/core/skills/product-brief/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:product-brief <your idea>`
+- **You get:** A codebase-grounded brief with challenged assumptions and UX copy
+
+#### Check requirements others wrote before building on them
+
+- **Skill:** Core · [requirements-review](plugins/core/skills/requirements-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>`
+- **You get:** Findings on requirements others wrote, and questions ready for you to post
+
+<details><summary>What it produces</summary>
+
+Findings anchored in the sources and addressed to the role that can answer them, an optional blind scenario probe, your decision on each finding, and copy-ready questions you post
+
+</details>
+
+#### Check test cases others wrote against their requirements
+
+- **Skill:** Core · [test-case-review](plugins/core/skills/test-case-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:test-case-review <test cases and their requirements>`
+- **You get:** A coverage matrix and findings you decide, with comments ready to post
+
+<details><summary>What it produces</summary>
+
+A blind coverage baseline from the requirements, a coverage matrix, findings on the cases and the suite that you decide, and copy-ready comments you post; nothing changes in your test tool
+
+</details>
+
+#### Decide whether a release candidate may go out
+
+- **Skill:** Core · [release-readiness](plugins/core/skills/release-readiness/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:release-readiness <build, version or commit range>`
+- **You get:** An outcome for the candidate, computed against your written release standard
+
+<details><summary>What it produces</summary>
+
+An outcome computed against your written release standard from results on the candidate's own build, what is under-verified, and a follow-up plan a named person decides; nothing is approved or posted for you
+
+</details>
+
+#### Agree what to build before coding
+
+- **Skill:** Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:spec-driven-dev <the change>`
+- **You get:** A spec sized to the change, with approval gates and a test plan
+
+<details><summary>What it produces</summary>
+
+Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases
+
+</details>
+
+#### Coordinate work across several sessions
+
+- **Skill:** Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:initiative-planner <the initiative>`
+- **You get:** A charter, branch topology, execution plan and roadmap; hand-off notes between sessions can pin, by digest, the documents they rely on
+
+#### Split one session's work among agents
+
+- **Skill:** Orchestration · [orchestrate](plugins/orchestration/skills/orchestrate/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:orchestrate <the task>`
+- **You get:** Scoped assignments and verified results; use [agent-delegate](plugins/orchestration/skills/agent-delegate/SKILL.md) for one named worker
+
+#### Decide how to divide dependent PRs
+
+- **Skill:** Orchestration · [stacked-pr-planner](plugins/orchestration/skills/stacked-pr-planner/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:stacked-pr-planner <the work>`
+- **You get:** A layer table assigning each deliverable its branch, risk and review lane
+
+#### Finish an initiative
+
+- **Skill:** Orchestration · [initiative-cleanup](plugins/orchestration/skills/initiative-cleanup/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:initiative-cleanup <the initiative>`
+- **You get:** A reconciled roadmap, retired specs and forward plan; destructive cleanup requires approval
+
+For everyday Git work, Core provides [branch-switch](plugins/core/skills/branch-switch/SKILL.md)
+for preserving local changes while switching and [commit-message](plugins/core/skills/commit-message/SKILL.md)
+for a conventional message from the staged diff. Publishing and destructive actions
+remain subject to your authorization.
+
+### Review and resolve
+
+#### Review your own finished work
+
+- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off
+- **Skill:** Core · [post-task-review](plugins/core/skills/post-task-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:post-task-review`
+- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
+
+#### Review a branch before its pull request
+
+- **When:** Committed work before a PR exists
+- **Skill:** Orchestration · [branch-diff-review](plugins/orchestration/skills/branch-diff-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:branch-diff-review <branch> against <base>`
+- **You get:** A durable findings document against a base ref; excludes uncommitted changes; its line citations are checked
+
+#### Review a pull request
+
+- **When:** An existing PR or stack
+- **Skill:** Orchestration · [pr-review-concise](plugins/orchestration/skills/pr-review-concise/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:pr-review-concise <PR URL>`
+- **You get:** Short, actionable inline findings; posting requires authorization
+
+#### Investigate a change in depth
+
+- **When:** A change needing deeper investigation
+- **Skill:** Orchestration · [scout-review](plugins/orchestration/skills/scout-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:scout-review <branch, PR or diff>`
+- **You get:** Parallel reviewers trace leads beyond the diff and try to disprove findings before reporting
+
+#### Fix what reviewers asked for
+
+- **When:** Review comments that need fixing
+- **Skill:** Orchestration · [pr-comment-resolver](plugins/orchestration/skills/pr-comment-resolver/SKILL.md)
+- **You type:** `/lemmi-ai-kit-orchestration:pr-comment-resolver <PR URL>`
+- **You get:** Evidence-backed verdicts and fixes in the owning branch; force-pushes require authorization
+
+### Research and diagnose
+
+#### Research a question across sources
+
+- **Your question:** “What do the sources support?”
+- **Skill:** Research · [parallel-deep-research](plugins/research/skills/parallel-deep-research/SKILL.md)
+- **You type:** `/lemmi-ai-kit-research:parallel-deep-research <your question>`
+- **You get:** A cited report and source manifest, with one owner per source
+
+#### Map how a subsystem behaves
+
+- **Your question:** “How does this subsystem behave?”
+- **Skill:** Core · [flow-mapping](plugins/core/skills/flow-mapping/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:flow-mapping <subsystem>`
+- **You get:** Runtime scenarios, callers, invariants, cross-flow links and a risk register when findings exist
+
+#### Find out why something failed
+
+- **Your question:** “Why did this fail?”
+- **Skill:** Core · [analyze-logs](plugins/core/skills/analyze-logs/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:analyze-logs <log file>`
+- **You get:** Reconstructed event sequences and findings checked against the code
+
+#### Test whether a metric tracks what users see
+
+- **Your question:** “Does this score track user outcomes?”
+- **Skill:** Core · [metric-validity-check](plugins/core/skills/metric-validity-check/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:metric-validity-check <metric>`
+- **You get:** Outcome linkage, a separation test and an explicit verdict on what the metric supports
+
+#### Check what an AI API supports today
+
+- **Your question:** “What does this AI API support now?”
+- **Skill:** Core · [ai-docs-lookup](plugins/core/skills/ai-docs-lookup/SKILL.md)
+- **You type:** Your question, as usual; this skill loads by itself
+- **You get:** Current official documentation checked against the question
+
+**Research workflows:** parallel research uses [research-source-planner](plugins/research/skills/research-source-planner/SKILL.md)
+to curate and assign sources, then [research-source-claim](plugins/research/skills/research-source-claim/SKILL.md)
+for each worker. For separate sessions, give each the same manifest and its owner ID.
+Additional claim verification is opt-in; source ownership alone does not prove
+correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
+
+**Flow mapping:** documents and project overrides stay in your repository; validators
+stay in the plugin. [What each language gets](plugins/core/README.md#flow-mapping).
+
+### Improve the process and create skills
+
+#### Understand recurring agent mistakes
+
+- **Skill:** Core · [session-retrospective](plugins/core/skills/session-retrospective/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **You get:** A behavioral report grounded in Claude Code session history
+
+#### Turn accumulated lessons into durable rules
+
+- **Skill:** Core · [learning-consolidator](plugins/core/skills/learning-consolidator/SKILL.md)
+- **You type:** `/lemmi-ai-kit-core:learning-consolidator`
+- **You get:** Reviewed promotions into rules, skills and module docs, with approval before edits
+
+#### Build a skill from domain research
+
+- **Skill:** Skill Authoring · [skill-creation-workflow](plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md)
+- **You type:** `/lemmi-ai-kit-skill-authoring:skill-creation-workflow <skill idea>`
+- **You get:** A researched, reviewed new skill, trialled for real when it is non-trivial
+
+<details><summary>What it produces</summary>
+
+A research brief, skill files, structural/content reviews and a real trial for non-trivial skills; Research pack optional
+
+</details>
+
+#### Create a scoped skill or audit an existing one
+
+- **Skill:** Skill Authoring · [skill-creator](plugins/skill-authoring/skills/skill-creator/SKILL.md) / [skill-reviewer](plugins/skill-authoring/skills/skill-reviewer/SKILL.md)
+- **You type:** `/lemmi-ai-kit-skill-authoring:skill-creator`, or `/lemmi-ai-kit-skill-authoring:skill-reviewer <skill>` to audit one
+- **You get:** Guided authoring or an audit of structure, portability and workflow placement
+
+<details>
+<summary><strong>Automatic and internal skills — what runs inside these workflows</strong></summary>
+
+These support the entry points above; some intentionally do not appear in the slash menu.
+
+| Area | Supporting skills |
+|---|---|
+| Planning and implementation | Core's [plan-critic](plugins/core/skills/plan-critic/SKILL.md) challenges specs and checks the line citations in them; [vertical-slice](plugins/core/skills/vertical-slice/SKILL.md) guides Python backend structure. Python adds [python-conventions](plugins/python/skills/python-conventions/SKILL.md) and [test-conventions](plugins/python/skills/test-conventions/SKILL.md). |
+| Learning loop | Core's [task-learnings](plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. [hypothesis-validator](plugins/core/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](plugins/core/skills/consolidation-critic/SKILL.md) audits promoted rules. |
+| Shared working trees | Orchestration's [parallel-session-safety](plugins/orchestration/skills/parallel-session-safety/SKILL.md) governs ownership, exclusive resources and verification across sessions. |
+| Skill authoring | [skill-researcher](plugins/skill-authoring/skills/skill-researcher/SKILL.md) supplies domain research; [skill-content-reviewer](plugins/skill-authoring/skills/skill-content-reviewer/SKILL.md) checks substance alongside the structural audit. |
+
+</details>
 
 ## What you get
 
@@ -36,109 +386,6 @@ refresh Core before Orchestration or Skill Authoring. Core also bundles the
 [FFF file-search MCP](plugins/core/README.md#fff-file-search) for both hosts,
 using uv with no separate FFF installation.
 
-## Choose a workflow
-
-Pick the outcome you need below; linked names open the full skill instructions.
-In Claude Code, use `/lemmi-ai-kit-<pack>:<skill>`. In Codex, ask for the installed
-skill by its full name, for example:
-
-```text
-Use lemmi-ai-kit-core:spec-driven-dev to plan account deletion.
-Use lemmi-ai-kit-orchestration:pr-review-concise to review <PR URL>.
-Use lemmi-ai-kit-research:parallel-deep-research to compare PostgreSQL and SQLite
-for a desktop app. Prefer official sources and verify the central claims.
-```
-
-These are separate requests, not a script. Start only the workflow you need;
-small changes do not need the full lifecycle.
-
-```mermaid
-flowchart LR
-    Idea[Shape the idea] --> Spec[Plan and verify]
-    Spec --> Build[Implement]
-    Build --> Review[Review the result]
-    Review --> Learn[Capture learnings]
-    Learn --> Rules[Improve project rules]
-    Rules -. Next task .-> Spec
-```
-
-### Plan and deliver
-
-| When you need to… | Start with | What it produces |
-|---|---|---|
-| Turn an idea into a team task | Core · [product-brief](plugins/core/skills/product-brief/SKILL.md) | A codebase-grounded brief with challenged assumptions and UX copy |
-| Check requirements others wrote before building on them | Core · [requirements-review](plugins/core/skills/requirements-review/SKILL.md) | Findings anchored in the sources and addressed to the role that can answer them, an optional blind scenario probe, your decision on each finding, and copy-ready questions you post |
-| Check test cases others wrote against their requirements | Core · [test-case-review](plugins/core/skills/test-case-review/SKILL.md) | A blind coverage baseline from the requirements, a coverage matrix, findings on the cases and the suite that you decide, and copy-ready comments you post; nothing changes in your test tool |
-| Decide whether a release candidate may go out | Core · [release-readiness](plugins/core/skills/release-readiness/SKILL.md) | An outcome computed against your written release standard from results on the candidate's own build, what is under-verified, and a follow-up plan a named person decides; nothing is approved or posted for you |
-| Agree what to build before coding | Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md) | Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases |
-| Coordinate work across several sessions | Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md) | A charter, branch topology, execution plan and roadmap |
-| Split one session's work among agents | Orchestration · [orchestrate](plugins/orchestration/skills/orchestrate/SKILL.md) | Scoped assignments and verified results; use [agent-delegate](plugins/orchestration/skills/agent-delegate/SKILL.md) for one named worker |
-| Decide how to divide dependent PRs | Orchestration · [stacked-pr-planner](plugins/orchestration/skills/stacked-pr-planner/SKILL.md) | A layer table assigning each deliverable its branch, risk and review lane |
-| Finish an initiative | Orchestration · [initiative-cleanup](plugins/orchestration/skills/initiative-cleanup/SKILL.md) | A reconciled roadmap, retired specs and forward plan; destructive cleanup requires approval |
-
-For everyday Git work, Core provides [branch-switch](plugins/core/skills/branch-switch/SKILL.md)
-for preserving local changes while switching and [commit-message](plugins/core/skills/commit-message/SKILL.md)
-for a conventional message from the staged diff. Publishing and destructive actions
-remain subject to your authorization.
-
-### Review and resolve
-
-| What you are reviewing | Start with | Result / boundary |
-|---|---|---|
-| Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off | Core · [post-task-review](plugins/core/skills/post-task-review/SKILL.md) | Code and convention review, documentation impact and captured learnings |
-| Committed work before a PR exists | Orchestration · [branch-diff-review](plugins/orchestration/skills/branch-diff-review/SKILL.md) | A durable findings document against a base ref; excludes uncommitted changes |
-| An existing PR or stack | Orchestration · [pr-review-concise](plugins/orchestration/skills/pr-review-concise/SKILL.md) | Short, actionable inline findings; posting requires authorization |
-| A change needing deeper investigation | Orchestration · [scout-review](plugins/orchestration/skills/scout-review/SKILL.md) | Parallel reviewers trace leads beyond the diff and try to disprove findings before reporting |
-| Review comments that need fixing | Orchestration · [pr-comment-resolver](plugins/orchestration/skills/pr-comment-resolver/SKILL.md) | Evidence-backed verdicts and fixes in the owning branch; force-pushes require authorization |
-
-### Research and diagnose
-
-| Your question | Start with | What it produces |
-|---|---|---|
-| “What do the sources support?” | Research · [parallel-deep-research](plugins/research/skills/parallel-deep-research/SKILL.md) | A cited report and source manifest, with one owner per source |
-| “How does this subsystem behave?” | Core · [flow-mapping](plugins/core/skills/flow-mapping/SKILL.md) | Runtime scenarios, callers, invariants, cross-flow links and a risk register when findings exist |
-| “Why did this fail?” | Core · [analyze-logs](plugins/core/skills/analyze-logs/SKILL.md) | Reconstructed event sequences and findings checked against the code |
-| “Does this score track user outcomes?” | Core · [metric-validity-check](plugins/core/skills/metric-validity-check/SKILL.md) | Outcome linkage, a separation test and an explicit verdict on what the metric supports |
-| “What does this AI API support now?” | Core · [ai-docs-lookup](plugins/core/skills/ai-docs-lookup/SKILL.md) | Current official documentation checked against the question |
-
-**Research workflows:** parallel research uses [research-source-planner](plugins/research/skills/research-source-planner/SKILL.md)
-to curate and assign sources, then [research-source-claim](plugins/research/skills/research-source-claim/SKILL.md)
-for each worker. For separate sessions, give each the same manifest and its owner ID.
-Additional claim verification is opt-in; source ownership alone does not prove
-correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
-
-**Flow mapping:** documents and project overrides stay in your repository; validators
-stay in the plugin. Python gets symbol and comment-token checks. C#, Go and TypeScript
-get symbol checks, read by parsers that uv fetches on the first run
-([details](plugins/core/README.md#flow-mapping)). A symbol that depends on code no
-parser reads, another language included, is reported NOT CHECKED with exit 2, never
-passed, and so, while any code is unread, is a diagram word that resolves nowhere. A
-structural pass does not prove runtime claims. Optional comment cleanup and parallel
-work require Orchestration.
-
-### Improve the process and create skills
-
-| When you need to… | Start with | What it produces |
-|---|---|---|
-| Understand recurring agent mistakes | Core · [session-retrospective](plugins/core/skills/session-retrospective/SKILL.md) | A behavioral report grounded in Claude Code session history |
-| Turn accumulated lessons into durable rules | Core · [learning-consolidator](plugins/core/skills/learning-consolidator/SKILL.md) | Reviewed promotions into rules, skills and module docs, with approval before edits |
-| Build a skill from domain research | Skill Authoring · [skill-creation-workflow](plugins/skill-authoring/skills/skill-creation-workflow/SKILL.md) | A research brief, skill files, structural/content reviews and a real trial for non-trivial skills; Research pack optional |
-| Create a scoped skill or audit an existing one | Skill Authoring · [skill-creator](plugins/skill-authoring/skills/skill-creator/SKILL.md) / [skill-reviewer](plugins/skill-authoring/skills/skill-reviewer/SKILL.md) | Guided authoring or an audit of structure, portability and workflow placement |
-
-<details>
-<summary><strong>Automatic and internal skills — what runs inside these workflows</strong></summary>
-
-These support the entry points above; some intentionally do not appear in the slash menu.
-
-| Area | Supporting skills |
-|---|---|
-| Planning and implementation | Core's [plan-critic](plugins/core/skills/plan-critic/SKILL.md) challenges specs; [vertical-slice](plugins/core/skills/vertical-slice/SKILL.md) guides Python backend structure. Python adds [python-conventions](plugins/python/skills/python-conventions/SKILL.md) and [test-conventions](plugins/python/skills/test-conventions/SKILL.md). |
-| Learning loop | Core's [task-learnings](plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. [hypothesis-validator](plugins/core/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](plugins/core/skills/consolidation-critic/SKILL.md) audits promoted rules. |
-| Shared working trees | Orchestration's [parallel-session-safety](plugins/orchestration/skills/parallel-session-safety/SKILL.md) governs ownership, exclusive resources and verification across sessions. |
-| Skill authoring | [skill-researcher](plugins/skill-authoring/skills/skill-researcher/SKILL.md) supplies domain research; [skill-content-reviewer](plugins/skill-authoring/skills/skill-content-reviewer/SKILL.md) checks substance alongside the structural audit. |
-
-</details>
-
 ## Install
 
 Installation is an **agent task**. Open your project in Claude Code or Codex and
@@ -147,6 +394,12 @@ Git and uv available. The agent may need the client's normal permission approval
 to install plugins or edit project settings.
 
 ### Paste this prompt
+
+The prompt installs Core, and the Python pack if your project uses Python, then runs
+`kit-setup`. Open it to copy it.
+
+<details>
+<summary>Show the install prompt</summary>
 
 <!-- agent-install-prompt:begin -->
 ```text
@@ -182,6 +435,8 @@ new tools. Do not commit, push or deploy.
 ```
 <!-- agent-install-prompt:end -->
 
+</details>
+
 For all capabilities, append: **"Install all five kit packs."** For a smaller set,
 name which optional packs to add, such as Research or Orchestration; the agent
 should honor their Core prerequisites. No new configuration format is needed.
@@ -209,11 +464,8 @@ should honor their Core prerequisites. No new configuration format is needed.
 The [setup file table](#set-up-a-project) explains ownership. The commands below are
 the manual equivalent and are useful when diagnosing an agent installation.
 
-**Measured trials:** four agent sessions completed installation and setup in
-2m 50s–7m 12s on an authenticated warm host. File and plugin checks passed in all
-four; manual review found one minor error in generated project notes. See the
-[test conditions, exact results and limits](docs/research/2026-09-14-agent-installation.md)
-before treating these times as an expectation for your project.
+**Measured trials:** agent-led installation has been timed; see
+[how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is).
 
 ### Claude Code
 
@@ -262,14 +514,13 @@ marketplace in Codex's plugin directory.
 ### How far these have been proven
 
 [`lemmi-ukraine/lemmi-ai-kit`](https://github.com/lemmi-ukraine/lemmi-ai-kit)
-is public, uses `main` as its default branch, and has a published `1.0.0` release.
+is public, uses `main` as its default branch, and publishes its [releases](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases).
 The exact public-repository marketplace commands above were verified from clean
 temporary client configurations with Claude Code 2.1.278 and Codex 0.155.1 on
 2026-09-21.
 Earlier five-pack installation trials also matched installed payloads to source;
 fresh Claude installs resolved dependent packs to Core. See the
-[v1.0.0 release](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.0.0)
-and the [installation trial record](docs/research/2026-09-14-agent-installation.md).
+[installation trial record](docs/research/2026-09-14-agent-installation.md).
 
 ## Set up a project
 
@@ -298,13 +549,9 @@ the file, so where your rules and the kit's disagree, yours win. That seam is wh
 nobody needs to fork this — the [adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
 walks through it, including what to do when you already have conventions written.
 
-**Where the checks look.** The kit's skills always tell its checks (the lint of the `.ai/`
-files and the skill audit) which project to read, with `--project <path>`. Run by hand
-without it, the checks look up from the folder they run in: first for the nearest folder
-holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder, or the
-`.git` file of a worktree or a submodule). With no such folder they stop with exit 2. If
-one is found but it is not your project, such as a home folder kept in Git, they check that
-folder instead, so pass `--project <path>` whenever you run them from outside the project.
+**Where the checks look.** Run by hand, the kit's checks find your project from the folder
+they run in; pass `--project <path>` when you run them from anywhere else
+([details](docs/adoption-guide.md#where-the-checks-look)).
 
 ### A team with several service repositories
 
@@ -385,12 +632,17 @@ the practice on its own merits rather than on ours.
 | Report a bug, propose a skill, or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
 | Work on the kit itself rather than use it | [Working on the kit](docs/working-on-the-kit.md) — the repository layout, the support CLI, and what a version bump has to touch |
 | Report a vulnerability, or understand what a skill can do on your machine | [SECURITY.md](SECURITY.md) |
+| See what changed in each release | [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) |
 
 **Read the threat model before you install.** A skill is instructions an agent
 follows, and some of them run shell commands in your repository with your agent's
 permissions. There is no sandbox between a skill and your working tree. That is the
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
+
+Core also registers three command hooks. One stops entries being removed from
+`.ai/learnings.md` unless a consolidation plan was approved that day; the other two do
+nothing until a project switches them on. [What each hook does](plugins/core/README.md#hooks).
 
 ## License
 
