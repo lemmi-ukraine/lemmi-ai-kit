@@ -284,12 +284,13 @@ names no owner, so an operation never says that the service owns a contract. Und
 interfaces it lists each dependency on a package another repository of the workspace declares as its
 own name (`package.json` `name`, `pyproject.toml` `[project] name`, `go.mod` `module`, a `.csproj`
 `PackageId`, else its file name), as `<path:line>: depends on <package> (declared by <service> at
-<path:line>)`; a package no repository of the workspace declares is not listed. Reading them for this
-evidence never changes the exit code: one it cannot read, such as an AsyncAPI document in flow style
-or a `.csproj` holding a `<!DOCTYPE`, is named as not read, and a `ProjectReference` that leads out of
-the workspace is listed as `path-outside-workspace` and never opened. A `package.json` that the
-Language or Test command read cannot parse still exits 2, as it did before. These lines count in the
-`listed for the team` total.
+<path:line>)`; a package no repository of the workspace declares is not listed. A `PackageId`
+holding an MSBuild property, such as `$(AssemblyName)`, counts as none, so the file name stands in.
+Reading them for this evidence never changes the exit code: one it cannot read, such as an AsyncAPI
+document in flow style or a `.csproj` holding a `<!DOCTYPE`, is named as not read, and a
+`ProjectReference` that leads out of the workspace is listed as `path-outside-workspace` and never
+opened. A `package.json` that the Language or Test command read cannot parse still exits 2, as it
+did before. These lines count in the `listed for the team` total.
 
 **The merge rule.** The table it merges into is the map file's, or the old table in `AGENTS.md` until
 the first `--write` moves it. Rows are keyed by Service. A value the indexer reads fills an empty

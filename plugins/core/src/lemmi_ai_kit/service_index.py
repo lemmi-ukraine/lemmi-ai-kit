@@ -56,8 +56,9 @@ never that it owns the contract. Under its `fill shared-library contracts` line 
 dependency on a package that ANOTHER repository of the workspace declares, as `<path:line>:
 depends on <package> (declared by <repository> at <path:line>)`. A repository declares the
 `name` of a `package.json`, the `[project] name` of a `pyproject.toml` (compared after PEP 503
-normalisation), the `module` of a `go.mod`, and the `PackageId` of a `.csproj`, else its file
-name. It depends on the keys of `dependencies`, `devDependencies` and `peerDependencies`, on the
+normalisation), the `module` of a `go.mod`, and the `PackageId` of a `.csproj` (one holding an
+MSBuild property, such as `$(AssemblyName)`, counts as none), else its file name. It depends
+on the keys of `dependencies`, `devDependencies` and `peerDependencies`, on the
 PEP 621 `[project] dependencies`, on the `require` lines of a `go.mod`, and on the
 `PackageReference` and `ProjectReference` of a `.csproj`; a name is compared only within its
 own ecosystem, and a dependency no other repository declares is not listed. These readers run
@@ -132,6 +133,7 @@ import itertools
 import json
 import os
 import re
+import string
 import subprocess
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -228,6 +230,8 @@ NPM, PYPI, GO_MODULE, NUGET = "npm", "pypi", "go-module", "nuget"
 PYPROJECT = "pyproject.toml"
 GO_MOD = "go.mod"
 CSPROJ_SUFFIX = ".csproj"
+# How an MSBuild property reference starts, as in `$(AssemblyName)`: nothing here resolves one.
+MSBUILD_PROPERTY = "$("
 # The `package.json` sections whose keys are dependencies. `DEPENDENCY_KEYS` stays as it is: it
 # decides TypeScript detection, which these three would change.
 LIBRARY_KEYS = ("dependencies", "devDependencies", "peerDependencies")
@@ -1146,6 +1150,9 @@ YAML_ESCAPES = {
     "P": "\u2029",
 }
 YAML_HEX_WIDTHS = {"x": 2, "u": 4, "U": 8}
+# What may follow `\x`, `\u` and `\U`: YAML's hex digits, which are ASCII. `int(digits, 16)` on
+# its own also takes a sign, whitespace, underscores and non-ASCII digits, so `\x+1` would decode.
+YAML_HEX_DIGITS = frozenset(string.hexdigits)
 # The keys the reader reads, at the top level and inside `info`.
 TOP_KEYS = ("openapi", "swagger", "info")
 INFO_KEYS = ("title", "version")
@@ -1252,32 +1259,12 @@ class _YamlReader:
         return YAML_COMMENT_RE.sub("", text).rstrip()
 
     def _unescaped(self, line: SourceLine, text: str) -> str:
-        kept: list[str] = []
-        index = 0
-        while index < len(text):
-            char = text[index]
-            if char != "\\":
-                kept.append(char)
-                index += 1
-                continue
-            code = text[index + 1 : index + 2]
-            if code in YAML_ESCAPES:
-                kept.append(YAML_ESCAPES[code])
-                index += 2
-                continue
-            width = YAML_HEX_WIDTHS.get(code, 0)
-            digits = text[index + 2 : index + 2 + width]
-            try:
-                if not width or len(digits) != width:
-                    raise ValueError(code)
-                kept.append(chr(int(digits, 16)))
-            except ValueError:
-                raise self.broken(
-                    line,
-                    "a double-quoted value holds an escape the reader does not read",
-                ) from None
-            index += 2 + width
-        return "".join(kept)
+        decoded = _yaml_unescaped(text)
+        if decoded is None:
+            raise self.broken(
+                line, "a double-quoted value holds an escape the reader does not read"
+            )
+        return decoded
 
     def _info(self, line: SourceLine, value: str | None, start: int, end: int) -> _Info:
         if value is not None and value and not value.startswith("#"):
@@ -1329,8 +1316,50 @@ def _yaml_blank(text: str) -> bool:
     return not stripped or stripped.startswith("#")
 
 
+def _yaml_unescaped(text: str) -> str | None:
+    """`text`, the inside of a double-quoted YAML scalar, with its escapes decoded by YAML's
+    table: `YAML_ESCAPES`, and `\\x`, `\\u` and `\\U` before two, four and eight hex digits.
+    None when it holds an escape the table does not know, one not followed by its count of
+    hex digits, or one whose digits name no character."""
+    kept: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char != "\\":
+            kept.append(char)
+            index += 1
+            continue
+        code = text[index + 1 : index + 2]
+        if code in YAML_ESCAPES:
+            kept.append(YAML_ESCAPES[code])
+            index += 2
+            continue
+        width = YAML_HEX_WIDTHS.get(code, 0)
+        digits = text[index + 2 : index + 2 + width]
+        if not width or len(digits) != width or not YAML_HEX_DIGITS.issuperset(digits):
+            return None
+        try:
+            kept.append(chr(int(digits, 16)))
+        except (ValueError, OverflowError):
+            # Past 0x10FFFF `chr` raises ValueError, except on Python 3.11 and 3.12, where from
+            # 0x80000000 on, which eight hex digits reach, it raises OverflowError: left
+            # uncaught there, a `\UFFFFFFFF` would stop the whole run.
+            return None
+        index += 2 + width
+    return "".join(kept)
+
+
 def _unquoted(key: str) -> str:
-    if len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
+    """A YAML key as written, unquoted. A double-quoted key has its escapes decoded by
+    `_yaml_unescaped`, as a double-quoted value has, and is kept as written, nothing in it
+    decoded, when one of them does not decode. A single-quoted key holding a doubled quote
+    never gets here: `YAML_KEY_RE` does not match it, and the reader names that line as not
+    read."""
+    if len(key) >= 2 and key[0] == key[-1] == '"':
+        written = key[1:-1]
+        decoded = _yaml_unescaped(written)
+        return written if decoded is None else decoded
+    if len(key) >= 2 and key[0] == key[-1] == "'":
         return key[1:-1]
     return key.strip()
 
@@ -1959,7 +1988,12 @@ def _dotnet_manifest(document: Document) -> _Manifest:
             document.path, named[1].line, "a second PackageId element"
         )
     stem = document.path.name.removesuffix(CSPROJ_SUFFIX)
-    declared = named[0] if named else (_Mention(stem, None) if stem else None)
+    # A PackageId that holds an MSBuild property names nothing this reader resolves, so the
+    # file name stands in. That is exactly MSBuild's default for a PackageId of
+    # `$(AssemblyName)` when the project sets no AssemblyName, which then defaults to the
+    # file name; for any other property it is a best guess.
+    resolved = [item for item in named if MSBUILD_PROPERTY not in item.name]
+    declared = resolved[0] if resolved else (_Mention(stem, None) if stem else None)
     return _Manifest(declared, tuple(project.packages), tuple(project.projects))
 
 
