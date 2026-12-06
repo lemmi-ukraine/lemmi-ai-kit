@@ -515,6 +515,27 @@ def test_an_unusable_tracked_location_exits_2_and_writes_nothing(
         assert any(f"{given} is a relative path" in line for line in run.lines), run.out
 
 
+def test_a_specs_repository_named_with_a_backtick_is_refused_before_any_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-17 (NFR-03): the pointer names the specs repository by its
+    folder name inside code spans, so a name that would break them is refused before any
+    pointer is built. A specs repository named with a backtick, given as the tracked location,
+    stops the write with exit 2 on the line saying its name cannot be written, and the tree
+    stays as it was. The guard is `_usable`'s `_cell_safe` check; a mutant that drops it is
+    this case's red."""
+    ws = copy_four_language(tmp_path)
+    tracked = ws / "sp`ecs"
+    tracked.mkdir()
+    git_init(tracked)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 2, run.out
+    stop = stop_line(run)
+    assert "sp`ecs" in stop and stop.endswith("its name cannot be written"), stop
+    assert snapshot(ws) == before
+
+
 def test_a_recorded_location_is_used_and_a_different_one_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

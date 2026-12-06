@@ -265,8 +265,10 @@ POINTER_BEGIN = (
     "<!-- lemmi-ai-kit:begin team-map (service-index writes this pointer; the table is in "
     ".ai/team-map.md) -->"
 )
+# Its one slot takes `map_location`'s text, filled with `str.replace`, never `str.format`, so a
+# brace the sentence may hold later cannot break it.
 POINTER_SENTENCE = (
-    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "Their team map, which no instruction file loads, is {map_location}: before you classify "
     "or plan a task under the workspace, read the whole table there, or print it with the "
     "kit's `team-map` command."
 )
@@ -2237,6 +2239,21 @@ def spec_location(workspace_folder: Path, tracked: Path) -> str:
     return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
 
 
+def map_location(workspace_folder: Path, tracked: Path) -> str:
+    """The map file as the pointer's sentence names it, as `spec_location` names the spec
+    folder: in the parent layout from the workspace folder; in the specs layout from both
+    starting folders, inside the specs repository, where a Codex spec author starts, and from
+    the workspace folder, where a Claude Code session starts through the parent `CLAUDE.md`'s
+    import. The name holds no pipe and no backtick: `_usable` refuses one first."""
+    if workspace.same_path(tracked, workspace_folder):
+        return f"`{workspace.MAP_FILE}` in the workspace folder"
+    name = tracked.name
+    return (
+        f"`{workspace.MAP_FILE}` in the specs repository `{name}`, "
+        f"`{name}/{workspace.MAP_FILE}` from the workspace folder"
+    )
+
+
 def team_map_block(
     rows: Sequence[MapRow], location: str, columns: Sequence[str] = TEAM_MAP_COLUMNS
 ) -> list[str]:
@@ -2256,11 +2273,14 @@ def team_map_block(
     ]
 
 
-def pointer_block(location: str, services: Sequence[str]) -> list[str]:
+def pointer_block(
+    location: str, map_location: str, services: Sequence[str]
+) -> list[str]:
     """The pointer, begin marker to end marker: the `## Team map` heading, the map's Spec
-    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE`. It holds
-    no table and no absolute path: the file is shared through git, and each reader knows its
-    own kit folder."""
+    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE` with
+    `map_location`, the map file as `map_location()` names it, in its slot. It holds no table
+    and no absolute path: the file is shared through git, and each reader knows its own kit
+    folder."""
     return [
         POINTER_BEGIN,
         "## Team map",
@@ -2269,7 +2289,7 @@ def pointer_block(location: str, services: Sequence[str]) -> list[str]:
         "",
         f"Services: {', '.join(dict.fromkeys(services))}",
         "",
-        POINTER_SENTENCE,
+        POINTER_SENTENCE.replace("{map_location}", map_location),
         TEAM_MAP_END,
     ]
 
@@ -2662,7 +2682,11 @@ def run(
     overview = overview_block(merged.rows)
     pointer = None
     if not in_agents_md:
-        pointer = pointer_block(location, [row.service for row in merged.rows])
+        pointer = pointer_block(
+            location,
+            map_location(root, prepared.tracked),
+            [row.service for row in merged.rows],
+        )
     try:
         composed = _composed(prepared, team, overview, pointer)
     except CouldNotMeasure as problem:
