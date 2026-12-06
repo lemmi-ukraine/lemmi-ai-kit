@@ -171,7 +171,9 @@ def test_scaffold_dry_run_with_force_names_both_files_and_writes_neither(
 #
 # This repo has no `.claude/skills/`, so `audit-skills --fail-on major` used to print
 # "nothing to audit" and exit 0 -- a gate that cannot fail, which is worse than no gate
-# because it gets trusted. The three tests below pin both directions of the fallback.
+# because it gets trusted. The tests below pin both directions of the fallback, and
+# that a gate which found no skill to audit exits 2 (could not measure), never 0,
+# unless a finding at the threshold already exits 1.
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _NOTHING_TO_AUDIT = "nothing to audit"
@@ -211,7 +213,8 @@ def test_audit_skills_does_not_hijack_an_adopter_project(
 def test_audit_skills_without_the_fallback_would_scan_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The regression this guards: disable the fallback and the gate goes vacuous again."""
+    """The regression this guards: disable the fallback and the gate scans nothing,
+    which must read as could not measure (exit 2), never as a clean audit."""
 
     def no_bundled_tree(_root: Path) -> tuple[Path, ...]:
         return ()
@@ -224,7 +227,94 @@ def test_audit_skills_without_the_fallback_would_scan_nothing(
     out = capsys.readouterr().out
 
     assert _NOTHING_TO_AUDIT in out
-    assert exit_code == 0, "a vacuous scan exits 0 -- which is exactly the defect"
+    assert exit_code == 2, "a gate that scanned nothing must exit 2, never 0"
+
+
+def test_audit_skills_gate_exits_2_only_when_it_found_no_skill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Under --fail-on, an empty .claude/skills/ exits 2: the gate measured nothing. The
+    controls: without --fail-on the same run is report-only and exits 0, and one planted
+    skill folder (without its SKILL.md, a BLOCKER finding) makes the gate measure again."""
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    report_only = ["audit-skills", "--project", str(tmp_path)]
+    gate = [*report_only, "--fail-on", "major"]
+
+    assert main(report_only) == 0
+    capsys.readouterr()
+
+    assert main(gate) == 2
+    assert "exit 2 (--fail-on major)" in capsys.readouterr().out
+
+    (skills / "planted").mkdir()
+    assert main(gate) == 1
+
+
+def test_audit_skills_gate_exits_1_on_a_finding_with_no_skill_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A finding at the threshold exits 1 before an empty scan can exit 2. The plant: an
+    empty .claude/skills/ and a CLAUDE.md index listing a skill that is neither on disk
+    nor shipped, a ghost listing (MAJOR) the registration check measures with no skill
+    folder present. The control: under --fail-on blocker that MAJOR is below the
+    threshold, no skill folder was found, and the run exits 2."""
+    ghost = "ghost-skill-never-written"
+    shipped = checks.shipped_skill_names()
+    assert shipped is not None, "the bundled catalog must be readable to plant a ghost"
+    assert ghost not in shipped
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    claude_md = tmp_path / "CLAUDE.md"
+    claude_md.write_text(
+        f"# CLAUDE.md\n\n## Skills\n\n- `{ghost}` -- listed, never written\n",
+        encoding="utf-8",
+    )
+    planted = checks.audit_skills(skills, claude_md=claude_md, shipped=shipped)
+    counted = [
+        (finding.severity, finding.skill)
+        for finding in planted
+        if finding.severity not in ("NOTE", "INFO")
+    ]
+    assert counted == [("MAJOR", ghost)], "the plant must be one MAJOR and no more"
+    gate = ["audit-skills", "--project", str(tmp_path), "--fail-on"]
+
+    assert main([*gate, "major"]) == 1
+    assert "exit 1 (--fail-on major)" in capsys.readouterr().out
+
+    assert main([*gate, "blocker"]) == 2
+    assert "exit 2 (--fail-on blocker)" in capsys.readouterr().out
+
+
+def test_audit_skills_counts_the_folders_the_audit_walks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The gate's count of skill folders and the audit's walk are one function, so a
+    folder the audit skips is never counted as scanned. The control: a lone `.hidden/`
+    folder is a skill with no SKILL.md, a BLOCKER, and exits 1. Then the walk skips dot
+    folders, as a later audit rule might: nothing is audited, so nothing may be counted,
+    and the run exits 2. Two walks would count the folder the audit never read and exit
+    0 on an audit of nothing."""
+    (tmp_path / ".claude" / "skills" / ".hidden").mkdir(parents=True)
+    gate = ["audit-skills", "--project", str(tmp_path), "--fail-on", "major"]
+
+    assert main(gate) == 1
+    capsys.readouterr()
+
+    walk = checks.skill_folders
+
+    def skip_dot_folders(skills_dir: Path) -> list[Path]:
+        return [
+            folder for folder in walk(skills_dir) if not folder.name.startswith(".")
+        ]
+
+    # Replaced to prove the guard bites: a folder the walk skips must be skipped by
+    # the audit and by the count alike.
+    monkeypatch.setattr(checks, "skill_folders", skip_dot_folders)
+    assert main(gate) == 2
+    assert "exit 2 (--fail-on major)" in capsys.readouterr().out
 
 
 def test_an_unexpected_exception_exits_2_never_1(

@@ -42,6 +42,8 @@ You have two modes:
 > `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`
 > (`KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says) and fold its findings in;
 > the tables below define the severities. Add `--fail-on major` to make it gate rather than report.
+> Under `--fail-on`, a run that found no skill folder to audit exits 2 (it could not measure, which
+> is never a pass), unless a finding at the threshold has already made it exit 1.
 >
 > **The audit only scans the directory it is pointed at.** By default that is the project's
 > `.claude/skills/`, so a skill living anywhere else — a shareable kit, a scaffold, a vendored
