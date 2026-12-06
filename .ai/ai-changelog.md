@@ -18,7 +18,7 @@
 - **Files:** `AGENTS.md`, `plugins/orchestration/skills/orchestrate/references/operator-questions.md`, `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `docs/upstream-sync.toml`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `plugins/skill-authoring/.claude-plugin/plugin.json`, `plugins/skill-authoring/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** every question an agent asks the operator: `orchestrate`'s operator questions, and skills written with `skill-creator`'s intake pattern
 - **Closes:** for the report-only check on the question tool registered on 2026-12-03 ("Registered, not built"): measured and declined, because it did not separate the questions that failed from the rest. The Workflow-tool reminder and the seed-template rule in that bullet stay registered.
-- **Hypothesis:** no new entry. The PENDING "Decision questions come back understood" (2026-12-04) measures this outcome, and the rule was widened inside its window; a second entry on the same answers would count them twice.
+- **Hypothesis:** no new entry. The PENDING "Decision questions come back understood" (2026-12-03) measures this outcome, and the rule was widened inside its window; a second entry on the same answers would count them twice.
 
 ## 2026-12-05
 
