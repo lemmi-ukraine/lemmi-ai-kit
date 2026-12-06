@@ -203,6 +203,11 @@ Be aware of what has and has not been proven:
   Orchestration and Skill Authoring with their declared Core dependency. A native
   Codex configuration override selected Research alone without changing the saved
   enabled set. The Git-based release still requires publishing the source changes.
+- **Measured trials — agent-led installation.** Four agent sessions completed installation and
+  setup in 2m 50s–7m 12s on an authenticated warm host. File and plugin checks passed in all
+  four; manual review found one minor error in generated project notes. See the
+  [test conditions, exact results and limits](research/2026-09-14-agent-installation.md) before
+  treating these times as an expectation for your project.
 
 ### Check that it worked
 
@@ -290,6 +295,16 @@ filling in your real commands and conventions is the agent's half of the job.
 > **Needs Python 3.11 or newer** (it reads TOML with `tomllib`). The `uv run`
 > command above selects a Python interpreter. You do not need to run the helper
 > yourself when using `kit-setup`; the skill selects a working interpreter.
+
+### Where the checks look
+
+The kit's skills always tell its checks (the lint of the `.ai/`
+files and the skill audit) which project to read, with `--project <path>`. Run by hand
+without it, the checks look up from the folder they run in: first for the nearest folder
+holding `.ai/`, then, if there is none, for the nearest holding `.git` (a folder, or the
+`.git` file of a worktree or a submodule). With no such folder they stop with exit 2. If
+one is found but it is not your project, such as a home folder kept in Git, they check that
+folder instead, so pass `--project <path>` whenever you run them from outside the project.
 
 ### Several service repositories: workspace mode
 

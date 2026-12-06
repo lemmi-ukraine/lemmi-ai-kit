@@ -52,6 +52,10 @@ parsers. `uv` is looked for in the absolute folders on the PATH only, never in t
 current folder or a relative PATH entry, so a `uv` in the analysed repository is not
 found through either.
 
+Python gets symbol and comment-token checks. C#, Go and TypeScript get symbol checks, read by
+parsers that `uv` fetches on the first run. A structural pass does not prove runtime claims.
+Optional comment cleanup and parallel work require Orchestration.
+
 ## Hooks
 
 Core registers three command hooks in [hooks/hooks.json](hooks/hooks.json): two on `PreToolUse` and
