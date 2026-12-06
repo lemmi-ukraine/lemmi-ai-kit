@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-06
+
+### RULE-MODIFIED: The question rule covers every name the operator may not know, and the orchestrate rule agrees with it
+- **What:** The question rule in `AGENTS.md` now asks each decision question to define, in one plain sentence, every id or name the operator may not know (a package, a project, a version), not only every id. `orchestrate`'s `references/operator-questions.md` said to ask one question per turn; it now carries the `AGENTS.md` wording: at most three questions a dialog, in one call, each standalone, leading with what goes wrong, with the build list posted in text before the dialog. `skill-creator`'s `references/skill-patterns.md` says a blocking question in the middle of the work follows that rule instead of staying one per turn, and `docs/upstream-sync.toml` records the edit as a local override.
+- **Why:** 7 answers in 5 sessions said a decision question was not understood (2026-12-03). An id detector run over the 255 dialog questions of that window flagged 3 of the 8 questions answered "not understood" and 149 of the 247 others (one-sided Fisher p 0.95), and over half of its flags were wrong; a second, simpler count agreed (ids in 5 of 8 against 193 of 247). 4 of the 8 instead named a package, a project or a version they never explained, which "every id" did not cover.
+- **Files:** `AGENTS.md`, `plugins/orchestration/skills/orchestrate/references/operator-questions.md`, `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `docs/upstream-sync.toml`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `plugins/skill-authoring/.claude-plugin/plugin.json`, `plugins/skill-authoring/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every question an agent asks the operator: `orchestrate`'s operator questions, and skills written with `skill-creator`'s intake pattern
+- **Closes:** for the report-only check on the question tool registered on 2026-12-03 ("Registered, not built"): measured and declined, because it did not separate the questions that failed from the rest. The Workflow-tool reminder and the seed-template rule in that bullet stay registered.
+- **Hypothesis:** no new entry. The PENDING "Decision questions come back understood" (2026-12-04) measures this outcome, and the rule was widened inside its window; a second entry on the same answers would count them twice.
+
 ## 2026-12-05
 
 ### SKILL-MODIFIED: kit-setup can offer the skill index, and four steps an agent could not follow are fixed
