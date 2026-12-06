@@ -279,6 +279,50 @@ def render_claude_md(manifest: Manifest) -> str:
     return template
 
 
+# The block a CLAUDE.md the scaffold kept is offered (kit-setup Step 3). Not one of
+# `_KIT_BLOCK_IDS`: those anchor the kit's sections in an AGENTS.md.
+SKILLS_INDEX_BEGIN = (
+    "<!-- lemmi-ai-kit:begin skills-index (generated from the kit's catalog; "
+    "kit-setup refresh updates this block) -->"
+)
+SKILLS_INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
+_SKILLS_HEADING = "## Skills"
+
+
+def skills_section(rendered: str) -> str:
+    """The `## Skills` section of a rendered CLAUDE.md, joined with LF, its trailing blank
+    lines dropped.
+
+    A section runs from its heading to the next heading of the same or a higher level (a line
+    that starts `# ` or `## `), else to the end, so a `###` heading inside it stays in it. A
+    text with no such heading raises before anything is printed: the CLI reports could not
+    measure.
+    """
+    lines = rendered.splitlines()
+    if _SKILLS_HEADING not in lines:
+        raise ValueError(f"the CLAUDE.md template has no {_SKILLS_HEADING!r} heading")
+    start = lines.index(_SKILLS_HEADING)
+    end = next(
+        (
+            number
+            for number in range(start + 1, len(lines))
+            if lines[number].startswith(("# ", "## "))
+        ),
+        len(lines),
+    )
+    return "\n".join(lines[start:end]).rstrip("\n")
+
+
+def render_skills_index(manifest: Manifest) -> str:
+    """The rendered CLAUDE.md's `## Skills` section, between the `skills-index` markers.
+
+    It is cut from `render_claude_md`'s own output, so the block a kept CLAUDE.md is offered
+    and the section a fresh scaffold writes cannot drift apart.
+    """
+    section = skills_section(render_claude_md(manifest))
+    return f"{SKILLS_INDEX_BEGIN}\n{section}\n{SKILLS_INDEX_END}\n"
+
+
 def _walk_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*") if p.is_file())
 

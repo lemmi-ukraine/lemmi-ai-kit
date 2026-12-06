@@ -187,7 +187,12 @@ still carries the old prefixes, and re-running scaffolding will not touch it: se
 files are never overwritten, so it reports the file kept and changes nothing. Do
 **not** reach for `--reseed` to force it — that resets seed files to their
 templates, and it will take a customized `AGENTS.md` and a non-empty `.ai/` log with
-it. A find-and-replace is the fix.
+it. To re-render only the index, run `/lemmi-ai-kit-core:kit-setup`. For a `CLAUDE.md`
+it kept, it offers the kit's current skill index as one marked block, shows the change
+as a diff, and writes only on your yes; a `## Skills` section it does not recognise as
+its own rendering stays unless you pick replace.
+`scaffold <your project> --print-skills-index` prints the same block and writes
+nothing. A find-and-replace of the old prefix works too.
 
 [Migrating from 0.1.0](migrating-from-0.1.0.md) covers the original single
 plugin, including four renamed skills and one removed skill. Then use

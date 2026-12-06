@@ -142,6 +142,10 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
     # A guard that could not name what it looks for could not be shown to work at all,
     # which is the same reason test_assets.py is allowlisted for its own literals.
     "tests/test_commit_message_hygiene.py": ("source-project reference",),
+    # Sets the console encoding of a child process to cp1252 as a test input, the opposite
+    # of a workaround: it proves `scaffold --print-skills-index` writes UTF-8 bytes on a
+    # console that is not UTF-8, which an in-process capture cannot show.
+    "tests/test_scaffold.py": ("machine-specific console workaround",),
 }
 
 # The text types the scan reads: by suffix, and by name for a file that has none.

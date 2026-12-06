@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import sys
 import tomllib
 import traceback
 from dataclasses import dataclass
@@ -112,6 +113,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="report what would change without writing",
+    )
+    scaffold_p.add_argument(
+        "--print-skills-index",
+        action="store_true",
+        help=(
+            "print the kit's skill index as one marked skills-index block, in UTF-8, "
+            "for a CLAUDE.md the scaffold kept, and write nothing (not with --force, "
+            "--reseed or --dry-run)"
+        ),
     )
 
     sub.add_parser("list", help="list the skills shipped by the plugin")
@@ -1233,11 +1243,35 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
             print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
 
 
+def _print_skills_index(args: argparse.Namespace) -> int:
+    """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
+    written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
+    redirect or a capture carries it byte for byte, em dashes included. The target is not
+    read, but `_cmd_scaffold` has refused one that is not a directory, as in every mode."""
+    force: bool = args.force
+    reseed: bool = args.reseed
+    dry_run: bool = args.dry_run
+    if force or reseed or dry_run:
+        raise _UsageError(
+            "--print-skills-index writes nothing, so it cannot be combined with "
+            "--force, --reseed or --dry-run"
+        )
+    block = scaffold.render_skills_index(load_manifest())
+    sys.stdout.flush()
+    sys.stdout.buffer.write(block.encode("utf-8"))
+    sys.stdout.buffer.flush()
+    return 0
+
+
 def _cmd_scaffold(args: argparse.Namespace) -> int:
+    # Before the print mode too: a missing or mistyped target is refused there as well,
+    # rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
         print(f"error: target is not a directory: {target}")
         return 2
+    if args.print_skills_index:
+        return _print_skills_index(args)
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     report = scaffold.scaffold(

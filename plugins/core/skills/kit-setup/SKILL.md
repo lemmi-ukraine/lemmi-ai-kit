@@ -47,12 +47,23 @@ way round:
 # PLUGIN_ROOT set -> Codex. Otherwise Claude Code. NOT the reverse: Codex sets both.
 if [ -n "${PLUGIN_ROOT:-}" ]; then KIT_HOST=codex; else KIT_HOST=claude; fi
 KIT_PLUGIN_ROOT="${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
+[ -d "${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit" ] || { echo "STOP: not the plugin folder: '${KIT_PLUGIN_ROOT}'"; false; }
 ```
 
 `KIT_PLUGIN_ROOT`, not `PLUGIN_ROOT`: assigning to `PLUGIN_ROOT` overwrites the
 discriminator's own input, so every later command in that shell would read
 Codex. The host matters in Step 2, where the two clients disagree about
 something that is a hard error rather than a preference.
+
+**A `KIT_PLUGIN_ROOT` that is not the plugin's folder stops here.** Empty, or a folder
+where `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/` does not exist, it would make every later
+path wrong. Take the folder
+two levels above this skill's own folder, `${CLAUDE_SKILL_DIR}/../..`, when the host has
+filled that path in (it is the folder that holds `src/`), else ask the user for the
+plugin's folder; set `KIT_PLUGIN_ROOT` to it and run the check again. A shell that keeps
+no variables between calls, as Claude Code's Bash tool does, has lost `KIT_PLUGIN_ROOT`
+by the next call: start every later call that reads it with the assignment and the check
+again, joined to the command with `&&`, so a failed check stops the command.
 
 ### Scaffold
 
@@ -157,7 +168,9 @@ than inventing content:
   ground truth for what actually runs). Commands must be copy-pasteable from the
   repo root. Verify the cheap ones actually work before writing them down (e.g.
   run the lint command with `--help` or on a single file) — never publish a
-  command you haven't seen succeed or found verbatim in CI.
+  command you haven't seen succeed or found verbatim in CI. A `package.json` test
+  script or a Makefile `test` target is a candidate under this rule like any
+  other: declared is not run.
 - **Structure + conventions:** top-level layout (src/tests/apps/packages),
   monorepo or single package, existing docs (`README.md`, `CONTRIBUTING.md`,
   existing `AGENTS.md`/`CLAUDE.md`/`.cursorrules`) worth folding in.
@@ -222,8 +235,11 @@ later:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-In **AGENTS.md**, replace each `> TODO(project)` stub with a marked block,
-keeping all other content verbatim. After Step 0's append
+In **AGENTS.md**, replace each `TODO(project)` stub with a marked block,
+keeping all other content verbatim: each `> TODO(project)` blockquote, and the
+inline `TODO(project): ...` sentence in checklist item 4, which the block replaces
+whole, its begin marker, content and end marker each on a line of its own, indented
+under the item (kit-setup's markers always stand alone on their lines). After Step 0's append
 ([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
 the appended stubs are filled the same way, as in a seeded file:
 
@@ -234,22 +250,71 @@ the appended stubs are filled the same way, as in a seeded file:
 | `restart` | checklist item 4 TODO | Rebuild/restart command, or "not needed — no long-lived services" |
 | `project-rules` | nothing — it APPENDS under the existing `### Project rules` heading | Rules mined from existing docs (`CONTRIBUTING.md`, a house style, review decisions), each with its reason. That section is no longer a stub: it explains itself and states its own empty state, so leaving it untouched is a legitimate outcome. Replace the italic empty-state line only when you have a real rule to put there |
 
+When Step 1 established only some of its commands, the `commands` block lists
+those and keeps one `TODO(project):` line for each of the others (dependency sync,
+lint, format, type-check, test, run): `TODO(project): lint not found`, or, for a
+candidate Step 1 found but could not verify,
+`TODO(project): test not verified: make test`, so a reader and a later refresh
+both see the gap.
+
 In the `commands` block, give the test command a line of its own,
 `Test command: <command>`, with the command exactly as Step 1 found it. A
-`package.json` test script counts as found, written `npm test` (or the lockfile's
-manager), and so does a Makefile `test` target, written `make test`.
+`package.json` test script, written `npm test` (or the lockfile's manager), or a
+Makefile `test` target, written `make test`, counts as found only under Step 1's
+rule: it succeeded here, or CI runs it verbatim.
 `service-index` reads that line to fill a workspace's team map. Where Step 1
-found no test command, write no line.
+established no test command, write no `Test command:` line; without one,
+`service-index` falls back to a `Test command:` line in the root `README.md`, then
+the root `package.json`'s `scripts.test`, written `<manager> test` when exactly one
+lock file names the manager and listed for the team otherwise, then a root
+`Makefile` `test` target, written `make test`. The first of these that holds an
+entry decides.
 
 **CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
-them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer to merge
-the kit's skill index into it as a marked `skills-index` block instead.
+them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer the kit's
+skill index as a marked `skills-index` block instead, unless that `CLAUDE.md` is the
+same file as `AGENTS.md` (a symlink or a hard link, which Step 0 accepts): then offer
+nothing and say why, since the block would land in `AGENTS.md`, which Codex reads too.
+Print the block, never type it:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "$(pwd)" --print-skills-index
+```
+
+Take the first case that fits the kept file (a section runs from its heading to the
+next heading of the same or a higher level):
+
+- **It already has a `skills-index` block:** Step 5 refreshes it; offer nothing here.
+- **Its `## Skills` section is the kit's own rendering**, which its first paragraph
+  shows by opening with the printed block's first sentence, *This is a catalog, not an
+  installation record.* Offer the block in its place, but first show each list item
+  there that names a skill the block does not: a project adds its own skills to this
+  section, and `audit-skills` reports a project-local skill missing from it as MAJOR
+  registration drift. Compare names as `audit-skills` reads them (an item's first word,
+  backticks and a leading `/` removed, the part after its last colon), not whole lines:
+  an older kit catalog words a line differently for a skill the kit still ships, and
+  that line is replaced, not carried. Carry the shown items over, unless the user drops
+  one, below the block's end marker and above the next level-2 heading: `audit-skills`
+  reads the section on to that heading, so it still counts them, and Step 5 regenerates
+  only the text between the markers, so it never removes them. Show the replacement and
+  the carried items as one diff.
+- **It has any other `## Skills` section:** show that section beside the block and let
+  the user pick: keep it and write nothing, replace it with the block, or add the block
+  after it. Nothing of theirs is deleted unless they pick replace.
+- **It has no `## Skills` section:** offer to append the block at the end of the file.
+
+Show every write as a diff and make it only on a yes, keeping the file's own line
+endings: the printed block has LF line endings only.
 
 ## Step 4 — Write safely
 
 Existing file content is never discarded: show which marked blocks would be
 added or changed as a diff, apply only what the user approves, and fold in —
-never delete — their existing content.
+never delete — their existing content. Outside the marked blocks, a write
+replaces only text the kit seeded (the stubs and the empty-state line Step 3
+fills, and the kit's own rendering of a kept `CLAUDE.md`'s `## Skills`
+section, with the project's items carried over) or a `## Skills` section the
+user picked to replace.
 
 ## Step 5 — Refresh mode
 
@@ -257,7 +322,9 @@ On `refresh`: re-run detection, then for each marked block compare the freshly
 generated content against what is in the file. Unchanged → skip. Changed → show
 a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
-user pick keep/replace/merge per block. Never touch anything outside markers.
+user pick keep/replace/merge per block. Never touch anything outside markers. A
+`skills-index` block in `CLAUDE.md` is regenerated with the
+`scaffold --print-skills-index` command Step 3 names.
 
 The `team-map`, `workspace-overview` and `workspace-import` blocks belong to
 workspace mode, and so does the map file, `.ai/team-map.md`, so refresh leaves

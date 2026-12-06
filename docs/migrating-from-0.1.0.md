@@ -104,7 +104,7 @@ Moving the plugin touches nothing inside your repository, and that is the
 problem. Your `CLAUDE.md` was rendered when you first ran `kit-setup`, and its
 skill index still says `/lemmi-ai-kit:<name>` on every line you would type.
 
-**Nothing fixes that for you.** Re-running the scaffold reports `CLAUDE.md` as
+**The scaffold does not fix that.** Re-running it reports `CLAUDE.md` as
 *kept* and changes nothing: it is a project-owned seed file, and seed files are
 never overwritten. That is correct behaviour — it is what stops the kit eating
 your edits — but it means the stale prefixes survive a re-run, silently.
@@ -113,9 +113,16 @@ your edits — but it means the stale prefixes survive a re-run, silently.
 prefixes. It also overwrites *every* seed file, and `AGENTS.md` and the `.ai/`
 state logs are seed files too: run against a project with a filled-in `AGENTS.md`
 and an intake file that has entries in it, `--reseed` replaces all three with
-empty templates. There is no flag that means "only re-render the index".
+empty templates.
 
-For the first split, the find-and-replace in your own `CLAUDE.md` was:
+**Re-render only the index instead.** Run `/lemmi-ai-kit-core:kit-setup`: for a
+`CLAUDE.md` the scaffold kept, it offers the kit's current skill index as one marked
+block and writes it only on your yes, after showing the change as a diff. Your
+`## Skills` section, rendered by 0.1.0, is shown beside the block, and it stays
+unless you pick replace. `scaffold <your project> --print-skills-index` prints the
+same block and writes nothing.
+
+To edit the file by hand instead, the find-and-replace for the first split was:
 
 ```
 /lemmi-ai-kit:   ->   /lemmi-ai-kit-core:
