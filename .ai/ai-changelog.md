@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-06
+
+### SKILL-MODIFIED: release-readiness refuses a Cut-off laid out as an impossible date, and lists every row it counts unknown
+- **What:** R7 reads a Cut-off laid out as a full date (year first or year last with `-` or `/`, or the short form with slashes) with two-digit month and day fields as a date whatever its numbers: `2026-13-45`, and a tag laid out exactly like a date such as `2026-49-12`, now fail R7 where they passed, and the fix is to record the cut-off revision. Dotted versions such as `2026.12.0` and tags with a one-digit field such as `2026-49-1` still pass. A Criteria row counted as unknown while its State is not `unknown` (a State a team added, a State its Kind does not take, a row whose Kind is not read) is printed on a new line, `unknown: state not read <n> (<ids>): <action>`; `unknown: none` is printed only when no unknown line has a row, and the export's `unknowns` may now hold an entry whose `reason` is `null`. The debt type `record` joins `debt_types`, for evidence the runs did not record. The references say a list of records a criterion rests on, pasted, exported to a file or copied from a page, takes the Use of the pull it stands for.
+- **Why:** R7 accepted `2026-13-45` as a Cut-off, and the checker printed `unknown: none` beside an outcome that counted a row as unknown; the skill's build verifier showed both with planted reports, and no real run has met either. The build's other follow-ups were decided without code: a carried binding for earlier-build evidence and a grouped form for entries with one cause wait for a real run that needs them, and a totals Read value and a kit-seeded interface register were declined.
+- **Files:** `plugins/core/skills/release-readiness/scripts/check_release_readiness.py`, `plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py`, `plugins/core/skills/release-readiness/scripts/vocabulary.json`, `plugins/core/skills/release-readiness/references/checker.md`, `plugins/core/skills/release-readiness/references/report-format.md`, `plugins/core/skills/release-readiness/references/decision.md`, `plugins/core/skills/release-readiness/references/evidence.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** `release-readiness`: a report whose Cut-off is laid out as a full date with impossible numbers now fails R7; a reader of the export may meet an `unknowns` entry whose `reason` is `null`
+- **Route:** the changed skill had one `skill-reviewer` pass (8.25 of 10) and one `skill-content-reviewer` pass (adequate) and one independent read of the diff; it had no real run, because a team's release data cannot be reached until the operator signs in to the code host, so no finding can be credited to a run yet.
+
 ## 2026-12-05
 
 ### SKILL-MODIFIED: kit-setup can offer the skill index, and four steps an agent could not follow are fixed

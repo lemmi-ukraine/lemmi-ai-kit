@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-06
+
+### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown
+- **Category:** Quality
+- **Hypothesis:** By listing every Criteria row the checker counts as unknown with no Reason on its own `unknown:` line and in the export's `unknowns`, we expect no release-readiness report of a real run to show `unknown: none`, or an empty `unknowns`, beside an outcome that names unknown rows, because the only other way a row reaches unknown is the State `unknown`, which needs a Reason and so already has a line.
+- **Signal:** The first 3 real release-readiness runs made on a build that carries this change, with their reports kept under `.specs/`, or 2027-03-31, whichever comes first: for each report, every id in the outcome's unknown list must appear on an `unknown:` line and in the export's `unknowns`. Confirm at 0 reports that disagree with at least 2 runs read; refute at 1 or more. Also count Cut-offs that R7 newly refuses and that the team says are tags: refute the date half at 1 or more. Baseline: 0 real runs have met either case; the one real run (2026-12-02) had a Cut-off of `unknown`.
+- **Risk:** The first real run waits on the operator's sign-in to the code host, so the window may close with no run (INCONCLUSIVE). A criterion Kind a team adds is still read like the kit's own (a known defect outside this change, filed as a follow-up), so such a row passes on its State instead of counting as unknown, and this signal cannot see it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: release-readiness refuses a Cut-off laid out as an impossible date, and lists every row it counts unknown
+
 ## 2026-12-04
 
 ### [SKILL-MODIFIED] A plan-critic run's record quotes each fix and states its post-fix diff
