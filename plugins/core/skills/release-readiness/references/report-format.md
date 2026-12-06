@@ -444,7 +444,7 @@ while the header's Standard row is not read `full`.
 | `Kind` | A `criterion_kinds` key |
 | `Criterion` | The standard's own id for it and a short label in the report's words; not empty. The standard is recorded by reference, so this is a label, never a copy |
 | `Waiver rule` | A `waiver_rules` key; or `by` and every approving role the standard requires for it at this release's risk level ([intake.md](intake.md), The standard, read live), joined by ` + `, optionally followed by `; separate`. The checker judges a waiver's approvers against this cell alone, so a role left out of it is never required |
-| `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means |
+| `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
 | `Reason` | An `unknown_reasons` key when the State is `unknown`; empty otherwise |
 | `Waiver` | Empty; or `WV-` ids separated by commas, none twice, each a Waivers row whose Covers names this row. Only when the State is `not-met`, `fired` or `unknown` |
 | `Evidence` | The Evidence cell (below). Required, except for the State `unknown` with the Reason `input-not-provided`, `parameter-undefined` or `tier-not-run` |
@@ -706,7 +706,7 @@ The first table in `## Ranges`, its header exactly `Repository`, `Base`, `Head`,
 | `Repository` | The repository's name; unique, without whitespace or `@` |
 | `Base` | The previous release's revision, as the code host gives it; or `unknown` |
 | `Head` | The candidate's revision; or `unknown` |
-| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. A version such as `2026.12.0`, whose numbers are no month and day, is no date |
+| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date, with `-` or `/` and two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date |
 | `Changes` | How many changes the range command printed for `<Base>..<Head>`, in digits; `unknown` exactly when the Base or the Head is `unknown` |
 
 In Base, Head and Cut-off, the checker reads `unknown` and `none`, whatever their case, as
@@ -730,7 +730,8 @@ membership then rests on one source, and the checker says so.
 
 The Runs and Sources tables share two cells. A pull is a run, a source whose Use is a pull in the
 vocabulary file, or a source whose Reference is a `query:`, whatever its Use; any other source is a
-document.
+document. A list of records given as a paste, a file or a page is recorded with the Use of the pull
+it stands for.
 
 | Cell | Value |
 | --- | --- |
@@ -1079,6 +1080,7 @@ Rules across entries (R16 and R23 in [checker.md](checker.md)):
 | `link` | Link a case to the item it verifies |
 | `move-level` | Move a check to the level that owns it |
 | `automate` | Automate a manual case, citing why from the data read: a journey step, a defect area, a case skipped again |
+| `record` | Make the runs record what an assessment reads and their records leave out: the environment, a result per case, every attempt, the candidate's identity |
 
 <!-- vocabulary: destinations -->
 | Key | Written as | Becomes |

@@ -317,8 +317,12 @@ CONTINUATION_RE = re.compile(r"^(?:  |\t)")
 DELIMITER_CELL_RE = re.compile(r"^[-:]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?!\d)")
-# S5-D43: the common forms a date takes at the start of a Cut-off. The numbers are then
-# judged as a month and a day, so a version such as 2026.12.0 reads as no date.
+# The common forms a date takes at the start of a Cut-off. Laid out as a full date, with -
+# or / and two digits in each of its month and day fields, it is a date whatever its
+# numbers, so 2026-13-45 is refused. Any other match is a date only when its numbers read
+# as a month and a day, so a version such as 2026.12.0 and a tag such as 2026-49-1 are not.
+FULL_DATE_SEPARATORS = ("-", "/")
+FULL_DATE_FIELD_DIGITS = 2
 YEAR_FIRST_RE = re.compile(r"^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)")
 YEAR_LAST_RE = re.compile(r"^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?!\d)")
 SHORT_SLASHED_RE = re.compile(r"^(\d{1,2})(/)(\d{1,2})/(\d{2})(?!\d)")
@@ -706,14 +710,29 @@ def could_be_month_and_day(month: int, day: int) -> bool:
     return 1 <= month <= MONTHS_IN_A_YEAR and 1 <= day <= LONGEST_MONTH
 
 
+def laid_out_as_a_full_date(separator: str, one: str, two: str) -> bool:
+    """Written with - or / and two digits in each of the two short fields."""
+    return (
+        separator in FULL_DATE_SEPARATORS
+        and len(one) == FULL_DATE_FIELD_DIGITS
+        and len(two) == FULL_DATE_FIELD_DIGITS
+    )
+
+
 def starts_with_a_date(text: str) -> bool:
-    """A value that starts with a date in a common form (S5-D43): year first, year last,
-    the short form with slashes, eight digits, or a month's name."""
+    """A value that starts with a date in a common form: year first, year last, the short
+    form with slashes, eight digits, or a month's name. One laid out as a full date with
+    - or / is a date whatever its numbers; any other is a date only when its numbers read
+    as a month and a day."""
     first = YEAR_FIRST_RE.match(text)
     if first is not None:
+        if laid_out_as_a_full_date(first.group(2), first.group(3), first.group(4)):
+            return True
         return could_be_month_and_day(int(first.group(3)), int(first.group(4)))
     last = YEAR_LAST_RE.match(text) or SHORT_SLASHED_RE.match(text)
     if last is not None:
+        if laid_out_as_a_full_date(last.group(2), last.group(1), last.group(3)):
+            return True
         one, two = int(last.group(1)), int(last.group(3))
         return could_be_month_and_day(one, two) or could_be_month_and_day(two, one)
     compact = COMPACT_DATE_RE.match(text)
@@ -3107,6 +3126,25 @@ def unknown_groups(ctx: Ctx, rep: Report) -> dict[str, list[str]]:
     return grouped(pairs, ctx.keys("unknown_reasons"))
 
 
+# A Criteria row the derivation counts as unknown while its State cell is not unknown has
+# no Reason to print it under: its State is a key a team added, a State its Kind does not
+# take, or its Kind is not read. Such rows are printed on one line of their own.
+STATE_NOT_READ = "state not read"
+STATE_NOT_READ_ACTION = (
+    "write the row met or not-met, fired or not-fired for a trigger, "
+    "or unknown with its reason"
+)
+
+
+def state_not_read_rows(ctx: Ctx, rep: Report) -> list[str]:
+    """The Criteria rows that count as unknown while their State cell is not unknown."""
+    return [
+        row.id
+        for row in rep.rows(S_CRITERIA)
+        if criterion_state(ctx, row) == UNKNOWN and row["State"] != UNKNOWN
+    ]
+
+
 def item_classes(rep: Report) -> dict[str, list[str]]:
     """Each Items row with a matched change, weak only, or without a change."""
     classes: dict[str, list[str]] = {MATCHED: [], WEAK: [], NONE_WORD: []}
@@ -3352,7 +3390,13 @@ def summary_lines(ctx: Ctx, rep: Report, d: Derived, outcome_text: str) -> list[
         out.append(
             f"unknown: {reason} {len(ids)} ({', '.join(ids)}): {ctx.vocabulary.actions[reason]}"
         )
-    if not unknowns:
+    not_read = state_not_read_rows(ctx, rep)
+    if not_read:
+        out.append(
+            f"unknown: {STATE_NOT_READ} {len(not_read)} ({', '.join(not_read)}): "
+            f"{STATE_NOT_READ_ACTION}"
+        )
+    if not unknowns and not not_read:
         out.append("unknown: none")
     out.extend(waiver_lines(ctx, rep, d))
     out.extend(change_lines(ctx, rep))
@@ -3705,7 +3749,16 @@ def build_export(
         block = rep.decision.get(name)
         return null(block.value) if block is not None else None
 
-    unknowns = unknown_groups(ctx, rep)
+    unknowns: list[dict[str, object]] = [
+        {"reason": k, "action": ctx.vocabulary.actions[k], "rows": v}
+        for k, v in unknown_groups(ctx, rep).items()
+        if v
+    ]
+    not_read = state_not_read_rows(ctx, rep)
+    if not_read:
+        unknowns.append(
+            {"reason": None, "action": STATE_NOT_READ_ACTION, "rows": not_read}
+        )
     export: dict[str, object] = {
         "format": EXPORT_FORMAT,
         "report": report_path,
@@ -3748,11 +3801,7 @@ def build_export(
             "waived": [{"criterion": c, "waivers": ws} for c, ws in outcome.waived],
             "subjects": outcome.subjects,
         },
-        "unknowns": [
-            {"reason": k, "action": ctx.vocabulary.actions[k], "rows": v}
-            for k, v in unknowns.items()
-            if v
-        ],
+        "unknowns": unknowns,
         "waivers": [
             {
                 "id": w.id,

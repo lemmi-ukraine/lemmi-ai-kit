@@ -172,8 +172,9 @@ that, its zero is "could not see", never "nothing there", and every row resting 
 `unknown`, `control-not-returned`
 ([A zero with no denominator](../../post-task-review/references/reading-gate-output.md#6-a-zero-with-no-denominator-cannot-be-distinguished-from-a-gate-that-never-ran)).
 For that reason a query is recorded as a pull: its `query:` row is read as a pull whatever its
-Use, so its Count and its Control are required (R10), and a pasted query result a criterion rests
-on takes the Use of the pull it stands for.
+Use, so its Count and its Control are required (R10), and a list of records a criterion rests on,
+pasted, exported to a file or read from a saved view, takes the Use of the pull it stands for,
+since under a document's Use its zero would count with no control.
 
 ## Defects
 
@@ -208,10 +209,10 @@ on takes the Use of the pull it stands for.
 
 ## The plan is not evidence
 
-test-planner's plan is deleted once the work ships, and the tests are the truth
-([State Contract](../../test-planner/SKILL.md#state-contract)). Read the durable traces the team's
-tools hold, never the plan, and ask at intake where the lighter levels left theirs. Each
-verification method reaches release time as something different
+test-planner's plan is a build-time document, kept or deleted as the team records, and the tests
+are the truth ([State Contract](../../test-planner/SKILL.md#state-contract)). Read the durable
+traces the team's tools hold, never the plan, and ask at intake where the lighter levels left
+theirs. Each verification method reaches release time as something different
 ([Step 5](../../test-planner/SKILL.md#step-5--assign-a-verification-method-not-just-a-level)):
 
 - `automated`: results in a run, bound to the candidate.
