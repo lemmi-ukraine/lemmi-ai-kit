@@ -4549,15 +4549,17 @@ def old_layout(
     before: Sequence[str] = (),
     between: Sequence[str] = (),
     after: Sequence[str] = (),
+    location: str = PARENT_LOCATION,
 ) -> str:
     """A literal old-layout `AGENTS.md`, written with `service_index`'s markers and no code under
-    test: the title, `before`, the `team-map` block holding the table, `between`, a
-    `workspace-overview` block with one stale line, and `after`, a blank line between parts."""
+    test: the title, `before`, the `team-map` block holding the table under the Spec location
+    line `location`, `between`, a `workspace-overview` block with one stale line, and `after`, a
+    blank line between parts."""
     team = [
         service_index.TEAM_MAP_BEGIN,
         "## Team map",
         "",
-        PARENT_LOCATION,
+        location,
         "",
         header,
         delimiter,
@@ -4574,8 +4576,9 @@ def old_layout(
     return "\n\n".join("\n".join(part) for part in parts if part) + "\n"
 
 
-def team_layout() -> str:
-    """TC-28's old layout: its table with team text before, between and after the blocks."""
+def team_layout(location: str = PARENT_LOCATION) -> str:
+    """TC-28's old layout: its table with team text before, between and after the blocks,
+    under the Spec location line `location`."""
     return old_layout(
         TEAM_ROWS,
         header=TEAM_HEADER,
@@ -4583,6 +4586,7 @@ def team_layout() -> str:
         before=["Team text before the blocks."],
         between=["Team text between the blocks."],
         after=["Team text after the blocks."],
+        location=location,
     )
 
 
@@ -4591,12 +4595,16 @@ def names_path(line: str, path: str) -> bool:
     return re.search(rf"(?<![\w/.-]){re.escape(path)}", line) is not None
 
 
-def move_lines(run: Run) -> list[str]:
-    """The printed lines that name both `AGENTS.md` and the map file: the move."""
+def move_lines(
+    run: Run, agents: str = "AGENTS.md", map_file: str = MAP_FILE.as_posix()
+) -> list[str]:
+    """The printed lines that name both `agents` and `map_file`, the two files as the run shows
+    them (the parent layout's by default): the move. Each is named whole, so the parent's
+    `AGENTS.md` is not found inside the specs layout's `specs/AGENTS.md`."""
     return [
         line
         for line in run.lines
-        if names_path(line, "AGENTS.md") and names_path(line, MAP_FILE.as_posix())
+        if names_path(line, agents) and names_path(line, map_file)
     ]
 
 
@@ -4660,17 +4668,29 @@ def test_the_dry_run_shows_the_move_of_an_old_layout_and_writes_nothing(
     assert move_lines(run), run.out
 
 
+@pytest.mark.parametrize("folder", ["made", "missing"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
 def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, folder: str
 ) -> None:
     """team-map-on-demand-lookup#TC-28 (UC-02 steps 2 to 5, NFR-03): the team's header and
     column order, an unchanged row's bytes, a filled row rewritten in the header's order with
     its list cell joined by a comma and a space, a new row after the old ones, and a row whose
     folder is gone kept and listed. In `AGENTS.md` the pointer stands where the old block stood
-    and the overview goes with the blank line before it; every other byte stays."""
-    ws, _ = fl_with_map_folder(tmp_path)
-    agents = ws / "AGENTS.md"
-    text = team_layout()
+    and the overview goes with the blank line before it; every other byte stays. Run in both
+    layouts with the tracked location's `.ai/` made and missing
+    (team-map-lookup-follow-ups#TC-15, AC-11): one move line names the row's two files, a
+    `created` line names `.ai/` exactly when it was missing, the specs rows leave nothing at
+    the workspace level, and `AGENTS.md`'s size line is the last."""
+    if folder == "made":
+        ws, tracked = fl_with_map_folder(tmp_path, layout)
+    else:
+        ws = copy_four_language(tmp_path)
+        tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
+        assert not (tracked / ".ai").exists()
+    location = PARENT_LOCATION if layout == "parent" else SPECS_LOCATION
+    agents = tracked / "AGENTS.md"
+    text = team_layout(location)
     write(agents, text)
     before = text[: text.index(service_index.TEAM_MAP_BEGIN)]
     between = text[
@@ -4681,19 +4701,35 @@ def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
     assert run.code == 0, run.out
     table = [
         line
-        for line in block_lines(written(map_of(ws)), workspace.TEAM_MAP)
+        for line in block_lines(written(map_of(tracked)), workspace.TEAM_MAP)
         if line.startswith("|")
     ]
     assert table[0] == TEAM_HEADER
     orders, _, shipping, ledger = TEAM_ROWS
     assert table[2:] == [orders, TEAM_BILLING, shipping, ledger, TEAM_PORTAL], table
     assert "row-without-folder: ledger (its row is kept)" in run.lines, run.out
-    pointer = "\n".join(pointer_lines(written(agents)))
+    pointer = pointer_lines(written(agents))
+    assert [line for line in pointer if line.strip()][1:3] == ["## Team map", location]
     # The overview's own line end, and the blank line before it, go with it.
-    expected = before + pointer + between.removesuffix("\n") + after.removeprefix("\n")
+    expected = (
+        before
+        + "\n".join(pointer)
+        + between.removesuffix("\n")
+        + after.removeprefix("\n")
+    )
     assert written(agents) == expected
     assert "- a stale line" not in written(agents)
-    assert move_lines(run), run.out
+    shown_agents = agents.relative_to(ws).as_posix()
+    shown_map = map_of(tracked).relative_to(ws).as_posix()
+    assert len(move_lines(run, shown_agents, shown_map)) == 1, run.out
+    shown_folder = (tracked / ".ai").relative_to(ws).as_posix()
+    made = [line for line in run.lines if line.startswith("created ")]
+    assert made == ([f"created {shown_folder}"] if folder == "missing" else []), run.out
+    if layout == "specs":
+        assert not (ws / "AGENTS.md").exists() and not (ws / MAP_FILE).exists()
+    assert (
+        run.lines[-1] == f"{shown_agents}: {agents.stat().st_size} bytes after writing"
+    ), run.out
 
 
 def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_rewrite(
