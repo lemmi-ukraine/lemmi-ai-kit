@@ -184,7 +184,7 @@ move that stopped halfway: the run reads the fuller copy and finishes it. Any ot
 two team maps in two places, is could not measure naming both: nothing is written, and the team
 keeps one by deleting the other. When the run names line 3 of `AGENTS.md` as an older kit's line
 saying the file holds the team map and overview, tell the team lead to edit that line by hand once
-the move is written, because the run never rewrites a line outside its blocks.
+the run has written the pointer, because the run never rewrites a line outside its blocks.
 
 **The old layout, and the way back.** `--in-agents-md` keeps the table and the overview in
 `AGENTS.md`, or returns them there. With a map file it is the way back: both blocks go into

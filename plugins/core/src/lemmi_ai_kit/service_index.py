@@ -106,10 +106,10 @@ place, and says so naming both files, as the dry run does before it. A map file 
 table, one holding every row of the other with every non-empty cell unchanged, is a move that
 stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
 copies in two folders, is could not measure, and nothing is written. An `AGENTS.md` an older
-kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: the dry
-run and every write that writes the pointer name that line before the `AGENTS.md` size line,
-for the team to edit by hand once the move is written, because the run never rewrites a line
-outside its blocks.
+kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: a dry
+run and every write that compose the pointer name that line before the `AGENTS.md` size line,
+for the team to edit by hand once the run has written the pointer, because the run never
+rewrites a line outside its blocks.
 
 **The way back.** `--in-agents-md` keeps or returns to the old layout, with no map file and
 no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
@@ -2757,18 +2757,21 @@ def _older_header(
     prepared: _Prepared, composed: _Composed, finished: bool
 ) -> list[str]:
     """The line naming line 3 of `AGENTS.md` when it is `OLDER_HEADER_LINE`, which says the file
-    holds the team map, untrue once the pointer stands there: the team edits it by hand. None
-    in the old layout, which makes the line true, and when line 3 says anything else. It names
-    no map file, so it never reads as the move."""
+    holds the team map, untrue once the pointer stands there: the team edits it by hand. It says
+    the file holds the pointer after a write, and in a dry run that finds the pointer already
+    beside its map file (`found.pointer`); any other dry run says the file would hold it once
+    written, naming no move, because in a file edited by hand none may be pending. None in the
+    old layout, which makes the line true, and when line 3 says anything else. It names no map
+    file, so it never reads as the move."""
     if composed.map_file is None or not _says_older_header(composed.agents):
         return []
     said = (
         f"{shown(prepared.agents, prepared.workspace)}:3 is an older kit's line that says "
         "this file holds the team map and overview"
     )
-    if not finished and prepared.found.old_table is not None:
+    if not finished and prepared.found.pointer is None:
         return [
-            f"{said}; after the move it would hold the pointer, not the team map: edit that "
+            f"{said}; once written it would hold the pointer, not the team map: edit that "
             "line by hand after the write, the run never rewrites a line outside its blocks"
         ]
     return [

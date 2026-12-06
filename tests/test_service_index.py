@@ -287,20 +287,44 @@ def test_the_snapshot_sees_a_folder_made_or_removed_a_link_swapped_and_a_byte_ch
         assert (first["swap"], second["swap/"]) == ("link", "folder"), (first, second)
 
 
-@pytest.mark.parametrize("row", list("fgh"))
+def _made_unlistable(folder: Path) -> bool:
+    """Mode 000, and whether the system now refuses to list it: not on Windows, nor as root."""
+    folder.chmod(0)
+    try:
+        os.listdir(folder)
+    except PermissionError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("row", list("fghi"))
 def test_the_snapshot_keeps_its_guard_and_skip_and_never_enters_a_link(
     tmp_path: Path, row: str
 ) -> None:
     """team-map-lookup-follow-ups#TC-12 (D-05, R-03): a tree holding an empty folder and no
     file still fails the guard that a snapshot holds a file (f); a folder made under `skip`
     reads equal (g), where TC-11 (b) shows the same folder outside it differs; a link to a
-    folder that holds a file is recorded as a link, with no entry below it (h)."""
+    folder that holds a file is recorded as a link, with no entry below it (h); a folder the
+    snapshot cannot list stops it with the system's error, never a reading that leaves the
+    folder's contents out (i, CR-05)."""
     if row == "f":
         (tmp_path / "tree" / "empty").mkdir(parents=True)
         with pytest.raises(AssertionError, match="holds no file"):
             snapshot(tmp_path / "tree")
         return
     tree = snapshot_tree(tmp_path, linked_file=row == "h")
+    if row == "i":
+        blocked = tree / "gone"
+        try:
+            if not _made_unlistable(blocked):
+                pytest.skip(
+                    "a mode-000 folder can still be listed here: counted, never a pass"
+                )
+            with pytest.raises(PermissionError):
+                snapshot(tree)
+        finally:
+            blocked.chmod(stat.S_IRWXU)
+        return
     if row == "g":
         first = snapshot(tree, skip=tree / "gone")
         (tree / "gone" / "new").mkdir()
@@ -4131,10 +4155,12 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     """team-map-on-demand-lookup#TC-04 (R2): FL has no `.ai/` at the workspace level. A run that
     writes the map file makes it and says so in its own line, named as every printed path is;
     a refused run (c, d), a `.ai` that is no folder or leads outside (e, f) and a dry run (g)
-    make nothing and change nothing."""
+    make nothing and change nothing; in row f that includes the folder the link leads to, which
+    the snapshot never enters (team-map-lookup-follow-ups#CR-04)."""
     ws = copy_four_language(tmp_path)
     tracked = specs_layout(ws) if row == "b" else parent_layout(ws)
     folder = tracked / ".ai"
+    outside = tmp_path / "outside"
     assert not folder.exists()
     flags = ["--tracked-location", str(tracked), "--write"]
     if row == "c":
@@ -4144,7 +4170,6 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     elif row == "e":
         write(folder, "not a folder\n")
     elif row == "f":
-        outside = tmp_path / "outside"
         outside.mkdir()
         _link_to(folder, outside)
     elif row == "g":
@@ -4178,6 +4203,7 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     else:
         assert workspace.is_link(folder)
         assert stop_line(run).startswith(".ai: could not measure: "), run.out
+        assert list(outside.iterdir()) == []
 
 
 def test_the_pointer_takes_the_place_of_an_overview_with_no_team_map_beside_it(
@@ -4782,9 +4808,10 @@ def test_an_older_kits_line_3_is_named_once_before_the_size_line_and_kept(
     the line an older kit wrote there, saying the file holds the team map. The dry run (a), a
     write (b), a write of a file with CRLF endings and a byte order mark (c) and a write in the
     specs layout (d) each print one line that starts with the file's path and line 3 and says
-    to edit it by hand, before the `AGENTS.md` size line, the last; one move line, so that line
-    names no map file. The dry run writes nothing; each write keeps line 3's bytes, its line
-    ending included. Red-first on the run that names no line 3."""
+    to edit it by hand, after the one move line, so that line names no map file, and right
+    before the `AGENTS.md` size line, the last. Only the dry run, its move still pending, says
+    what the file would hold (CR-01, CR-03). The dry run writes nothing; each write keeps line
+    3's bytes, its line ending included. Red-first on the run that names no line 3."""
     layout = "specs" if row == "d" else "parent"
     ws, tracked = fl_with_map_folder(tmp_path, layout)
     location = SPECS_LOCATION if row == "d" else PARENT_LOCATION
@@ -4801,12 +4828,16 @@ def test_an_older_kits_line_3_is_named_once_before_the_size_line_and_kept(
     shown_agents = agents.relative_to(ws).as_posix()
     named = [line for line in run.lines if line.startswith(f"{shown_agents}:3 ")]
     assert len(named) == 1 and "by hand" in named[0], run.out
+    assert ("would" in named[0]) == (row == "a"), named[0]
     if row == "d":
         assert not [line for line in run.lines if line.startswith("AGENTS.md:3")]
     assert run.lines[-1] == size_line(run.lines, shown_agents), run.out
-    assert run.lines.index(named[0]) < len(run.lines) - 1, run.out
     shown_map = map_of(tracked).relative_to(ws).as_posix()
-    assert len(move_lines(run, shown_agents, shown_map)) == 1, run.out
+    moved = move_lines(run, shown_agents, shown_map)
+    assert len(moved) == 1, run.out
+    assert (
+        run.lines.index(moved[0]) < run.lines.index(named[0]) == len(run.lines) - 2
+    ), run.out
     if row == "a":
         assert snapshot(ws) == before
     else:
@@ -4837,24 +4868,28 @@ def test_a_refused_write_names_only_the_refusal_not_an_older_line_3(
     assert names_line_3(run) == [], run.out
 
 
+@pytest.mark.parametrize("row", list("ab"))
 def test_a_write_after_the_move_still_names_an_older_line_3(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
 ) -> None:
     """team-map-lookup-follow-ups#TC-09 (AC-05): TC-07 (b)'s state, reached here by its first
-    write, which moves the table. A second write, with no move left to make, still names line
-    3 once, before the `AGENTS.md` size line, and line 3 keeps its bytes. Red-first on the run
-    that names no line 3."""
+    write, which moves the table. A second write (a), with no move left to make, and a dry run
+    (b), the state CH-01 added (CR-01), each still name line 3 once, saying the file holds the
+    pointer, never that it would, right before the `AGENTS.md` size line, the last (CR-03),
+    and line 3 keeps its bytes. Red-first on the run that names no line 3."""
     ws, _ = fl_with_map_folder(tmp_path)
     agents = ws / "AGENTS.md"
     write(agents, old_layout(before=[OLDER]))
     planted = line_bytes(agents, 3)
     assert si(capsys, ws, "--write").code == 0
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, *(["--write"] if row == "a" else []))
     assert run.code == 0, run.out
     assert move_lines(run) == [], run.out
     named = [line for line in run.lines if line.startswith("AGENTS.md:3 ")]
     assert len(named) == 1 and "by hand" in named[0], run.out
+    assert "would" not in named[0], named[0]
     assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
+    assert run.lines.index(named[0]) == len(run.lines) - 2, run.out
     assert line_bytes(agents, 3) == planted
 
 
@@ -4889,6 +4924,28 @@ def test_no_other_line_3_and_no_kept_old_layout_is_named(
         )
     else:
         assert len(move_lines(run)) == 1, run.out
+
+
+def test_a_dry_run_of_a_hand_edited_file_names_an_older_line_3_as_still_to_come(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#CR-02: an older kit's `AGENTS.md`, the older line on line 3,
+    its `team-map` block deleted by hand and its overview block kept, so the file holds no
+    table to move and no pointer. The dry run names line 3 once, saying the file would hold
+    the pointer once written, and writes no pointer. Red-first on the run that chose the
+    wording by the table it moves, which said the file holds the pointer."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    text = old_layout(before=[OLDER])
+    team_map = text.index(service_index.TEAM_MAP_BEGIN)
+    write(agents, text[:team_map] + text[text.index(OVERVIEW_BEGIN) :])
+    assert service_index.POINTER_BEGIN not in written(agents)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    named = names_line_3(run)
+    assert len(named) == 1, run.out
+    assert "once written it would hold the pointer" in named[0], named[0]
+    assert service_index.POINTER_BEGIN not in written(agents)
 
 
 def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_rewrite(
