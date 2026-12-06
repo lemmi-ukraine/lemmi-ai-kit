@@ -105,7 +105,11 @@ team's table: the first `--write` moves it into the map file, the pointer taking
 place, and says so naming both files, as the dry run does before it. A map file beside such a
 table, one holding every row of the other with every non-empty cell unchanged, is a move that
 stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
-copies in two folders, is could not measure, and nothing is written.
+copies in two folders, is could not measure, and nothing is written. An `AGENTS.md` an older
+kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: the dry
+run and every write that writes the pointer name that line before the `AGENTS.md` size line,
+for the team to edit by hand once the move is written, because the run never rewrites a line
+outside its blocks.
 
 **The way back.** `--in-agents-md` keeps or returns to the old layout, with no map file and
 no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
@@ -157,6 +161,7 @@ from lemmi_ai_kit.spec_tables import (
     read_team_map_table,
     sections,
     shown,
+    split_lines,
     split_values,
 )
 
@@ -277,6 +282,14 @@ HEADER = (
     "",
     "This file holds the workspace's team map or a pointer to it, written by kit-setup's "
     "workspace mode.",
+)
+# The third line kits on `main` from `1b06286` (PR #26) until `859fa87` (PR #28) wrote into an
+# `AGENTS.md` they created. Once the pointer stands there it is untrue, and the run never
+# rewrites a line outside its blocks: while line 3 still says it, the run names the line for
+# the team to edit by hand.
+OLDER_HEADER_LINE = (
+    "This file holds the workspace's team map and overview, written by kit-setup's workspace "
+    "mode."
 )
 STOPPED = "--- service-index: stopped; nothing written ---"
 # The last line of a run stopped partway through its writes, which the next run finishes.
@@ -2708,15 +2721,49 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
     ]
 
 
+def _says_older_header(agents: bytes) -> bool:
+    """Whether line 3 of `agents`, a composed `AGENTS.md`, is `OLDER_HEADER_LINE`, in any line
+    ending, with a byte order mark dropped. A byte that does not decode makes its line no
+    match, so the check never stops a run."""
+    lines = split_lines(agents.decode("utf-8-sig", errors="replace"))
+    return len(lines) >= 3 and lines[2] == OLDER_HEADER_LINE
+
+
+def _older_header(
+    prepared: _Prepared, composed: _Composed, finished: bool
+) -> list[str]:
+    """The line naming line 3 of `AGENTS.md` when it is `OLDER_HEADER_LINE`, which says the file
+    holds the team map, untrue once the pointer stands there: the team edits it by hand. None
+    in the old layout, which makes the line true, and when line 3 says anything else. It names
+    no map file, so it never reads as the move."""
+    if composed.map_file is None or not _says_older_header(composed.agents):
+        return []
+    said = (
+        f"{shown(prepared.agents, prepared.workspace)}:3 is an older kit's line that says "
+        "this file holds the team map and overview"
+    )
+    if not finished and prepared.found.old_table is not None:
+        return [
+            f"{said}; after the move it would hold the pointer, not the team map: edit that "
+            "line by hand after the write, the run never rewrites a line outside its blocks"
+        ]
+    return [
+        f"{said}; the file holds the pointer, not the team map: edit that line by hand, the "
+        "run never rewrites a line outside its blocks"
+    ]
+
+
 def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
     """The dry run's size lines, the map file's first, if the run writes one, and `AGENTS.md`'s
-    last, with the move between them when the run would make one."""
+    last, with the move between them when the run would make one, and after it the line
+    naming an older kit's line 3 of `AGENTS.md` when that line is still there."""
     root = prepared.workspace
     lines: list[str] = []
     if composed.map_file is not None:
         size = len(composed.map_file)
         lines.append(f"{shown(prepared.map_file, root)}: would be {size} bytes")
     lines += _moving(prepared, composed, finished=False)
+    lines += _older_header(prepared, composed, finished=False)
     lines.append(
         f"{shown(prepared.agents, root)}: would be {len(composed.agents)} bytes"
     )
@@ -2749,7 +2796,8 @@ def _written(
     way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
     it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
     back stopped at the folder has done both files, and its lines say so before the reason. The
-    lines of what was done, the move when there was one, `AGENTS.md`'s last; and what stopped
+    lines of what was done, the move when there was one, then the line naming an older kit's
+    line 3 of `AGENTS.md` when that line is still there, `AGENTS.md`'s last; and what stopped
     it, if anything did."""
     root = prepared.workspace
     done: list[str] = []
@@ -2771,6 +2819,7 @@ def _written(
         except CouldNotMeasure as problem:
             return [*done, agents], problem
     moved = _moving(prepared, composed, finished=True)
+    older = _older_header(prepared, composed, finished=True)
     if composed.map_file is None and prepared.found.map_file is not None:
         # Both files are done: a folder the system will not remove is said after them.
         folder = prepared.map_file.parent
@@ -2781,7 +2830,7 @@ def _written(
                 )
         except CouldNotMeasure as problem:
             return [*done, *moved, agents], problem
-    return [*done, *moved, *emptied, agents], None
+    return [*done, *moved, *older, *emptied, agents], None
 
 
 def _stopped(line: str, done: Sequence[str] = ()) -> Report:

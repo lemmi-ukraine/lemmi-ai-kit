@@ -4732,6 +4732,144 @@ def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
     ), run.out
 
 
+# The line kits on `main` from 1b06286 (PR #26) until 859fa87 (PR #28) wrote on line 3 of an
+# `AGENTS.md` they created (c7b9111's service_index.py, lines 171-172): plant data, a literal
+# written once here, so a case that expects the run to name it imports nothing new to say so.
+OLDER = (
+    "This file holds the workspace's team map and overview, written by kit-setup's workspace "
+    "mode."
+)
+
+
+def names_line_3(run: Run, agents: str = "AGENTS.md") -> list[str]:
+    """The printed lines that name line 3 of `agents`, the file as the run shows it: named
+    whole, as `names_path` names a path, and never as the start of line 30."""
+    found = rf"(?<![\w/.-]){re.escape(agents)}:3(?![0-9])"
+    return [line for line in run.lines if re.search(found, line) is not None]
+
+
+def line_bytes(path: Path, number: int) -> bytes:
+    """Line `number` of `path`, its line ending included."""
+    return path.read_bytes().splitlines(keepends=True)[number - 1]
+
+
+@pytest.mark.parametrize("row", list("abcd"))
+def test_an_older_kits_line_3_is_named_once_before_the_size_line_and_kept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-07 (AC-04, NFR-02): line 3 of the tracked `AGENTS.md` is
+    the line an older kit wrote there, saying the file holds the team map. The dry run (a), a
+    write (b), a write of a file with CRLF endings and a byte order mark (c) and a write in the
+    specs layout (d) each print one line that starts with the file's path and line 3 and says
+    to edit it by hand, before the `AGENTS.md` size line, the last; one move line, so that line
+    names no map file. The dry run writes nothing; each write keeps line 3's bytes, its line
+    ending included. Red-first on the run that names no line 3."""
+    layout = "specs" if row == "d" else "parent"
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    location = SPECS_LOCATION if row == "d" else PARENT_LOCATION
+    agents = tracked / "AGENTS.md"
+    plant = old_layout(before=[OLDER], location=location)
+    if row == "c":
+        agents.write_bytes(BYTE_ORDER_MARK + plant.replace("\n", "\r\n").encode())
+    else:
+        write(agents, plant)
+    planted = line_bytes(agents, 3)
+    before = snapshot(ws)
+    run = si(capsys, ws, *([] if row == "a" else ["--write"]))
+    assert run.code == 0, run.out
+    shown_agents = agents.relative_to(ws).as_posix()
+    named = [line for line in run.lines if line.startswith(f"{shown_agents}:3 ")]
+    assert len(named) == 1 and "by hand" in named[0], run.out
+    if row == "d":
+        assert not [line for line in run.lines if line.startswith("AGENTS.md:3")]
+    assert run.lines[-1] == size_line(run.lines, shown_agents), run.out
+    assert run.lines.index(named[0]) < len(run.lines) - 1, run.out
+    shown_map = map_of(tracked).relative_to(ws).as_posix()
+    assert len(move_lines(run, shown_agents, shown_map)) == 1, run.out
+    if row == "a":
+        assert snapshot(ws) == before
+    else:
+        assert line_bytes(agents, 3) == planted
+
+
+def test_a_refused_write_names_only_the_refusal_not_an_older_line_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-08 (AC-13): TC-07 (b)'s plant, with team text after the
+    blocks sized from a first dry run's would-be size, so that the composed `AGENTS.md` is
+    32,768 bytes. The write is refused with its one byte over, the tree stays as it was, and
+    no printed line names line 3: a refused write reports only the refusal."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, old_layout(before=[OLDER], after=["x"]))
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    would_be = size_in(size_line(dry.lines, "AGENTS.md"))
+    filler = "x" * (1 + service_index.SIZE_LIMIT - would_be)
+    write(agents, old_layout(before=[OLDER], after=[filler]))
+    before = snapshot(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    line = size_line(run.lines, "AGENTS.md")
+    assert (size_in(line), over_in(line)) == (service_index.SIZE_LIMIT, 1), line
+    assert snapshot(ws) == before
+    assert names_line_3(run) == [], run.out
+
+
+def test_a_write_after_the_move_still_names_an_older_line_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-09 (AC-05): TC-07 (b)'s state, reached here by its first
+    write, which moves the table. A second write, with no move left to make, still names line
+    3 once, before the `AGENTS.md` size line, and line 3 keeps its bytes. Red-first on the run
+    that names no line 3."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, old_layout(before=[OLDER]))
+    planted = line_bytes(agents, 3)
+    assert si(capsys, ws, "--write").code == 0
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert move_lines(run) == [], run.out
+    named = [line for line in run.lines if line.startswith("AGENTS.md:3 ")]
+    assert len(named) == 1 and "by hand" in named[0], run.out
+    assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
+    assert line_bytes(agents, 3) == planted
+
+
+@pytest.mark.parametrize("row", list("abcde"))
+def test_no_other_line_3_and_no_kept_old_layout_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-10 (AC-06, AC-07): no printed line names line 3 of
+    `AGENTS.md` when line 3 holds today's header line (a), the team's own text (b), the older
+    line with its last character changed (c), or team text with the older line on line 5
+    instead (d), each through a write that moves the table, so the run reached the check; nor
+    when `--in-agents-md` keeps the old layout, which makes the older line true (e). The
+    planted positive is TC-07 (b), the same setup with the older line on line 3."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    plants = {
+        "a": old_layout(before=[service_index.HEADER[2]]),
+        "b": team_layout(),
+        "c": old_layout(before=[f"{OLDER[:-1]}!"]),
+        "d": old_layout(before=["Team text.", "", OLDER]),
+        "e": old_layout(before=[OLDER]),
+    }
+    write(agents, plants[row])
+    run = si(capsys, ws, "--write", *(["--in-agents-md"] if row == "e" else []))
+    assert run.code == 0, run.out
+    assert names_line_3(run) == [], run.out
+    if row == "e":
+        assert not map_of(ws).exists()
+        assert sorted(rows_of(written(agents))) == sorted(SERVICES)
+        assert (
+            run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+        )
+    else:
+        assert len(move_lines(run)) == 1, run.out
+
+
 def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_rewrite(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
