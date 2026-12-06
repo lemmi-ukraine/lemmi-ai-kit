@@ -206,17 +206,109 @@ def write(path: Path, content: str | bytes) -> None:
         path.write_text(content, encoding="utf-8", newline="\n")
 
 
+def _walk_failed(error: OSError) -> None:
+    """A folder the snapshot cannot list stops it, so a reading never silently drops part of
+    the tree (`os.walk` ignores such an error unless told otherwise)."""
+    raise error
+
+
 def snapshot(folder: Path, skip: Path | None = None) -> dict[str, str]:
-    """Every file under `folder` (`.git/` included) by path and SHA-256, `skip` left out."""
+    """Everything under `folder` (`.git/` included), `skip` left out: each file by path and
+    SHA-256, each folder as `<path>/` with the value `folder`, and each link
+    (`workspace.is_link`: a symlink or a Windows junction) by path with the value `link`, never
+    entered. The walk prunes links itself, because `os.walk` and `rglob` both enter a Windows
+    junction (team-map-lookup-follow-ups#D-05)."""
     found: dict[str, str] = {}
-    for path in sorted(folder.rglob("*")):
-        if skip is not None and (path == skip or skip in path.parents):
-            continue
-        if path.is_file():
+    files = 0
+    for top, folders, names in os.walk(folder, followlinks=False, onerror=_walk_failed):
+        entered: list[str] = []
+        for name in [*folders, *names]:
+            path = Path(top, name)
+            if skip is not None and (path == skip or skip in path.parents):
+                continue
             relative = path.relative_to(folder).as_posix()
-            found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert found, f"the snapshot of {folder} holds no file"
-    return found
+            if workspace.is_link(path):
+                found[relative] = "link"
+            elif name in folders:
+                found[f"{relative}/"] = "folder"
+                entered.append(name)
+            else:
+                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                files += 1
+        folders[:] = entered
+    assert files, f"the snapshot of {folder} holds no file"
+    return dict(sorted(found.items()))
+
+
+def snapshot_tree(tmp_path: Path, linked_file: bool = False) -> Path:
+    """The tree the snapshot's own cases read: a file `f.txt`, an empty folder `gone/` and
+    `swap`, a link to a folder outside the tree, empty unless `linked_file`."""
+    tree, outside = tmp_path / "tree", tmp_path / "outside"
+    outside.mkdir()
+    if linked_file:
+        write(outside / "inside.txt", "inside\n")
+    write(tree / "f.txt", "one\n")
+    (tree / "gone").mkdir()
+    _link_to(tree / "swap", outside)
+    return tree
+
+
+@pytest.mark.parametrize("change", list("abcde"))
+def test_the_snapshot_sees_a_folder_made_or_removed_a_link_swapped_and_a_byte_changed(
+    tmp_path: Path, change: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-11 (AC-08): the tree read, changed, read again. Nothing
+    changed (a) reads equal; an empty folder made (b), an empty folder removed (c), the link
+    replaced by a real folder of its name (d) and one byte of the file changed (e) each read
+    different, and only in the changed name's entries. Red-first on the snapshot that hashed
+    files only, which read (b) to (d) equal."""
+    tree = snapshot_tree(tmp_path)
+    first = snapshot(tree)
+    expected: set[str] = set()
+    if change == "b":
+        (tree / "new").mkdir()
+        expected = {"new/"}
+    elif change == "c":
+        (tree / "gone").rmdir()
+        expected = {"gone/"}
+    elif change == "d":
+        (tree / "swap").unlink()  # the link itself, never its target
+        (tree / "swap").mkdir()
+        expected = {"swap", "swap/"}
+    elif change == "e":
+        write(tree / "f.txt", "One\n")
+        expected = {"f.txt"}
+    second = snapshot(tree)
+    changed = {
+        key for key in first.keys() | second.keys() if first.get(key) != second.get(key)
+    }
+    assert changed == expected, (first, second)
+    if change == "d":
+        assert (first["swap"], second["swap/"]) == ("link", "folder"), (first, second)
+
+
+@pytest.mark.parametrize("row", list("fgh"))
+def test_the_snapshot_keeps_its_guard_and_skip_and_never_enters_a_link(
+    tmp_path: Path, row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-12 (D-05, R-03): a tree holding an empty folder and no
+    file still fails the guard that a snapshot holds a file (f); a folder made under `skip`
+    reads equal (g), where TC-11 (b) shows the same folder outside it differs; a link to a
+    folder that holds a file is recorded as a link, with no entry below it (h)."""
+    if row == "f":
+        (tmp_path / "tree" / "empty").mkdir(parents=True)
+        with pytest.raises(AssertionError, match="holds no file"):
+            snapshot(tmp_path / "tree")
+        return
+    tree = snapshot_tree(tmp_path, linked_file=row == "h")
+    if row == "g":
+        first = snapshot(tree, skip=tree / "gone")
+        (tree / "gone" / "new").mkdir()
+        assert snapshot(tree, skip=tree / "gone") == first
+        return
+    found = snapshot(tree)
+    assert found.get("swap") == "link", found
+    assert not [key for key in found if key.startswith("swap/")], found
 
 
 def set_cell(path: Path, service: str, column: str, value: str) -> None:
@@ -1592,7 +1684,8 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """multi-service-specs#TC-446: the two files of the tracked location, the map file and
-    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5)."""
+    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5), besides the map file's
+    folder `.ai/`, which the run makes (team-map-on-demand-lookup#TC-04 rows a, b)."""
     ws = copy_four_language(tmp_path)
     tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
     before = snapshot(ws, skip=tracked / ".git")
@@ -1601,9 +1694,12 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     after = snapshot(ws, skip=tracked / ".git")
     agents = (tracked / "AGENTS.md").relative_to(ws).as_posix()
     team_map = map_of(tracked).relative_to(ws).as_posix()
-    assert set(after) - set(before) == {agents, team_map}
+    made = f"{map_of(tracked).parent.relative_to(ws).as_posix()}/"
+    assert set(after) - set(before) == {agents, team_map, made}
     unchanged = {
-        path: digest for path, digest in after.items() if path not in (agents, team_map)
+        path: digest
+        for path, digest in after.items()
+        if path not in (agents, team_map, made)
     }
     assert unchanged == before
     assert len(rows_of(written(map_of(tracked)))) == len(SERVICES)
@@ -1881,7 +1977,8 @@ def _filled_copy(tmp_path: Path, filler: int) -> Path:
 def test_write_refuses_at_32768_bytes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-455"""
+    """multi-service-specs#TC-455; a refused run leaves the whole tree as it was, every file,
+    folder and link (team-map-lookup-follow-ups#TC-13 row d, no `.ai/`)."""
     first = _filled_copy(tmp_path / "f0", 1000)
     run = si(capsys, first, "--tracked-location", str(first), "--write")
     assert run.code == 0, run.out
@@ -1891,6 +1988,7 @@ def test_write_refuses_at_32768_bytes(
     for offset, code, printed in ((0, 0, 32767), (1, 2, 32768), (2, 2, 32769)):
         ws = _filled_copy(tmp_path / f"f{offset + 1}", filler + offset)
         before = (ws / "AGENTS.md").read_bytes()
+        tree = snapshot(ws)
         run = si(capsys, ws, "--tracked-location", str(ws), "--write")
         assert run.code == code, run.out
         assert _printed_size(run) == printed
@@ -1898,6 +1996,7 @@ def test_write_refuses_at_32768_bytes(
             assert (ws / "AGENTS.md").stat().st_size == 32767
         else:
             assert (ws / "AGENTS.md").read_bytes() == before
+            assert snapshot(ws) == tree
 
 
 # --- C-421: the block writer -----------------------------------------------------------------
@@ -4284,8 +4383,9 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-map-on-demand-lookup#TC-16: multi-service-specs#TC-455's three sizes, each read from
-    the line that names `AGENTS.md` (R14). At 32,768 and 32,769 neither file is written and the
-    line gives the bytes to cut, 1 and 2 (R8)."""
+    the line that names `AGENTS.md` (R14). At 32,768 and 32,769 neither file is written, the
+    whole tree stays as it was, the empty `.ai/` included (team-map-lookup-follow-ups#TC-13
+    row c), and the line gives the bytes to cut, 1 and 2 (R8)."""
     first = _filled_copy(tmp_path / "f0", 1000)
     (first / ".ai").mkdir()
     run = si(capsys, first, "--tracked-location", str(first), "--write")
@@ -4297,6 +4397,7 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
         ws = _filled_copy(tmp_path / f"f{offset + 1}", filler + offset)
         (ws / ".ai").mkdir()
         before = (ws / "AGENTS.md").read_bytes()
+        tree = snapshot(ws)
         run = si(capsys, ws, "--tracked-location", str(ws), "--write")
         line = size_line(run.lines, "AGENTS.md")
         assert size_in(line) == service_index.SIZE_LIMIT - 1 + offset, line
@@ -4307,6 +4408,7 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
         assert run.code == 2, run.out
         assert (ws / "AGENTS.md").read_bytes() == before
         assert not map_of(ws).exists()
+        assert snapshot(ws) == tree
         assert over_in(line) == offset, line
 
 

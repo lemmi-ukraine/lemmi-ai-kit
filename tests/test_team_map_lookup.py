@@ -961,18 +961,22 @@ def test_a_file_past_the_room_is_still_refused_with_the_bytes_over(
 ) -> None:
     """team-map-on-demand-lookup#TC-15 (requirements, Dependencies and Constraints: the 32,700
     case): with only the pointer to add the write still refuses, so the size check still
-    guards, and neither file is written. The line gives the would-be size n first, then the
-    bytes over, n less 32,767 (R8); on the landing base all but that figure already holds."""
+    guards, and neither file is written, nor anything else in the tree, the empty `.ai/`
+    included (team-map-lookup-follow-ups#TC-13 row b). The line gives the would-be size n
+    first, then the bytes over, n less 32,767 (R8); on the landing base all but that figure
+    already holds."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     (ws / ".ai").mkdir()
     agents = ws / "AGENTS.md"
     padded(agents, PAST_THE_ROOM)
     before = agents.read_bytes()
+    tree = snapshot(ws)
     run = indexed_run(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 2, run.out
     assert agents.read_bytes() == before
     assert not (ws / MAP_FILE).exists()
+    assert snapshot(ws) == tree
     line = size_line(run.lines, "AGENTS.md")
     would_be = size_in(line)
     assert would_be >= service_index.SIZE_LIMIT, line
@@ -984,9 +988,10 @@ def test_the_way_back_over_the_limit_is_refused_and_changes_nothing(
 ) -> None:
     """team-map-on-demand-lookup#TC-14 (UC-03 E1; R8): on the workspace TC-13 wrote, the way
     back would put today's two blocks into `AGENTS.md` and cross the limit, so it is refused,
-    both files as they were; the line gives the would-be size, then the bytes to cut. The
-    exit 2 is the refusal's, not argparse's: stderr holds no refusal of the option. It shows,
-    in this tree, that today's layout crosses the limit at TC-13's padding."""
+    both files as they were, and the whole tree with them (team-map-lookup-follow-ups#TC-13
+    row a, `.ai/` holding the map); the line gives the would-be size, then the bytes to cut.
+    The exit 2 is the refusal's, not argparse's: stderr holds no refusal of the option. It
+    shows, in this tree, that today's layout crosses the limit at TC-13's padding."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     (ws / ".ai").mkdir()
@@ -995,10 +1000,12 @@ def test_the_way_back_over_the_limit_is_refused_and_changes_nothing(
     assert indexed_run(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
     files = (agents, ws / MAP_FILE)
     before = [path.read_bytes() for path in files]
+    tree = snapshot(ws)
     run = indexed_run(capsys, ws, "--write", "--in-agents-md")
     assert "unrecognized arguments" not in run.err, run.err
     assert run.code == 2, run.out
     assert [path.read_bytes() for path in files] == before
+    assert snapshot(ws) == tree
     line = size_line(run.lines, "AGENTS.md")
     would_be = size_in(line)
     assert would_be >= service_index.SIZE_LIMIT, line
