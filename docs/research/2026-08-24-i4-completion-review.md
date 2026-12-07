@@ -82,7 +82,7 @@ identifiers.
 | **D18** `docs/adoption-guide.md` | **landed, but carries three false claims** | Tracked, 643 lines, commit `7c1c237`. **See §2 — this is the finding of this review** |
 | **D19** `CONTRIBUTING.md` pack section | **landed** | `CONTRIBUTING.md:181` "Contributing a pack", with the naming rule at `:217` and the harm-remedy at `:277`. Commit `845c0e7` |
 | **D20** `docs/migrating-from-0.1.0.md` | **landed** | Tracked, 158 lines. Carries the unverified-shorthand caveat at `:65` |
-| **D21** W3.4 authoring proof | **OPEN — the document failed its own falsifier** | `docs/research/2026-08-24-i4-pack-authoring-proof.md`. 0 of 10 cold, ~7 of 10 realistic with 3 rows blocked, and the record argues against its own charitable number: the environment auto-injects project memory, so the subagent could not be starved of context. Its own §"Verdict" asks for a re-run elsewhere. **Not settled** |
+| **D21** W3.4 authoring proof | **RETIRED 2026-12-07 — not re-run; the first run is the last measurement** | `docs/research/2026-08-24-i4-pack-authoring-proof.md`. 0 of 10 cold, ~7 of 10 realistic with 3 rows blocked, and the record argues against its own charitable number: the environment auto-injects project memory, so the subagent could not be starved of context. Its own §"Verdict" asks for a re-run elsewhere. Retired rather than re-run, measured on `53877b4`: the guide it scored (`b764eac`, 146 lines) is 234 lines after `2059e62`, `584e011` and `c6e5185`, and the pack model under it changed on 2026-09-14 (two marketplace packs to five; `pack_for_profile()` maps nothing, `manifest.py:118-122`); its ten steps no longer cover what verification needs (a pack `README.md`, which `new-pack` does not write, `tests/test_pack_isolation.py:84-87`; the new files committed and Core re-stamped before `publish-check` passes, read, not run); the brief's rule to write nothing into the repository meets `new-pack`'s need for a git checkout (`error: not inside a git checkout`, exit 2, reproduced), so a pasted run would stop where the first one did; and no record re-ran it in the 105 days since the brief. This retires the check and does not answer its question; the guide's known gaps are filed as the task `new-pack-registration-steps`. **Not settled** |
 | **D22** completion review, forward plan, partition | **this document** | — |
 
 **Rows in the brief's I4 summary that the tree confirms.** R-1's verdict is absent and the tree
@@ -240,7 +240,7 @@ Ordered by whether the flip on **2026-08-29** makes it more expensive.
 
 | Item | Why deferred | Owner |
 |---|---|---|
-| **D21 re-run** | The proof needs an author with no memory of this project, and this environment auto-injects it. Not solvable by trying harder here — it needs a different machine or a different account | Unowned. This is the one I4 deliverable that is genuinely **not settled**, and the initiative should not be reported as complete without saying so |
+| **D21 re-run** | The proof needs an author with no memory of this project, and this environment auto-injects it. Not solvable by trying harder here — it needs a different machine or a different account | Retired 2026-12-07 without a run (see the D21 row); owner: none. It is still the one I4 deliverable that is genuinely **not settled**, and the initiative should not be reported as complete without saying so |
 | **V1-F2, the wheel** | No adopter path reaches it. But it emits a silently green audit (§3), so the fix should also make `audit-skills` refuse to report success when it found no tree to audit | Packaging. Two candidate fixes: `force-include` the skill trees, or make the wheel refuse to build without them |
 | **`plugins/_template/` scan gap** (§3) | Latent; nothing wrong in the four files today | Whoever owns `tests/test_assets.py` and `tests/test_readme_counts.py` |
 | **I2 extraction debt, 56 of 92 lines** | Has an adjudicated worklist already | Its own initiative. `status` stays `"unreviewed"` until the 92 are closed |
@@ -250,7 +250,7 @@ Ordered by whether the flip on **2026-08-29** makes it more expensive.
 
 D1 (R-1's verdict) and D21 (R-2's proof) are the initiative's two Research rows and its two declared
 falsifiers. One was never delivered and the tree moved without it; the other was delivered and
-**failed**. A completion report that lists twenty of twenty-three identifiers as landed and stops
+**failed**, and on 2026-12-07 it was retired without a re-run (see the D21 row). A completion report that lists twenty of twenty-three identifiers as landed and stops
 there would be describing an initiative that tested itself. It did not: it shipped the work and its
 own two tests of that work are, respectively, absent and negative.
 
