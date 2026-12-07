@@ -45,11 +45,16 @@ reason the person gives for a decline is written as that finding's `Private note
 Sources and cases move while a review waits, and an author's time is wasted by a comment about text
 they have already changed. Re-check every source row as requirements-review does
 ([Re-check the sources](../../requirements-review/references/gate.md#re-check-the-sources-step-7)),
-and every case an approved finding cites in `Case`, `Quote` or `Location`:
+with this skill's script in place of the one its command names: a `file:` source is hashed with
+`--hash <file>` over the whole file, even when only part of it was read (its Notes cell says which
+part), and the re-check computes both forms of the file as it is now, `--hash <file>` and the file
+piped to `--hash -`, and reads the source as unchanged when the recorded marker equals either
+([The hash](checker.md#the-hash)). Re-check every case an approved finding cites in `Case`,
+`Quote` or `Location` as follows:
 
-1. **Read its stamp again, and hash its body again** with `--hash -`, as at Step 4. A fresh read that
-   fails or cannot be attempted is `read-failed`, with the reason: the case may have changed, so never
-   call it unchanged.
+1. **Read its stamp again, and hash its body again,** piped to `--hash -` as at Step 4. A fresh read
+   that fails or cannot be attempted is `read-failed`, with the reason: the case may have changed, so
+   never call it unchanged.
 2. **Same stamp and same hash:** look for each quote from it again. All found: `unchanged`. A quote
    missing from an unchanged case was never its text: fix it and record it under Corrections, which
    clears that finding's decision, or ask the person to decline it.
@@ -191,18 +196,20 @@ share decides it. It is never posted and never a stage gate.
 ## Resume
 
 Resume from the files present and the checker's exit code, never from memory, and read the markers
-of sources and cited cases again before going past any stop.
+of sources and cited cases again before going past any stop, a `file:` source's against both forms
+of the file as [The hash](checker.md#the-hash) says.
 
 | Files in `reviews/` for the latest review of these cases | Resume at |
 |---|---|
 | None | Step 1. The registers and Step 1's answers lived only in the session until the draft: collect again and re-confirm the answers before the baseline launch, with the case bodies still closed, and on a re-review the earlier report still unread. First ask whether a reader a person runs, launched before the session ended, is still running, and wait for it rather than launch a second |
-| A report draft whose Baseline names a `Reader` but no valid `State`, beside a saved `case-baseline-<YYYY-MM-DD>.md` of this review | Step 5, at its stop: the reader's result was verified and saved, so it is neither lost nor relaunched. Put each hit the draft's `Leak check` lists, and any case that stays unread, to the person again and wait for the rulings; then write the `State` and go on to the matrix |
+| A report draft whose Baseline names a `Reader` but no valid `State`, beside a saved `case-baseline-<YYYY-MM-DD>.md` of this review | Step 5, at its stop: the reader's result was verified and saved, so it is neither lost nor relaunched. Put each hit the draft's `Leak check` lists, with its words read again from its case as [The leak check](coverage.md#the-leak-check) says, and any case that stays unread, to the person again and wait for the rulings; then write the `State` and go on to the matrix |
 | A report draft whose Baseline names a `Reader` but no valid `State`, with no such file | The reader's result was not verified. A reader a person runs: ask for its result to be pasted back, and wait. A sub-agent's result that was lost: record `did-not-run` (result lost before verification), or relaunch it with the text inline and no folder path, told nothing about the draft, noting in `Reader` that the draft was reachable and giving the leak check the draft's ids in `earlier-ids.txt`. Then Step 5 |
 | A report draft with a valid `State` and no `## Coverage` section | Step 5, from the matrix: the rulings were made. Build the matrix and the backward pass, and run the control, where the state keeps conditions; then Step 6. Structure mode is not run on the draft, which has no Coverage section until then |
 | A report that structure mode does not pass | Step 6: fix the report |
-| A report that passes, with a decision empty | Re-read the markers, tell the person what moved, and stop (Step 7) |
+| A report that passes, with a decision empty | Re-read the markers ([The hash](checker.md#the-hash) for a `file:` source), tell the person what moved, and stop (Step 7) |
+| A report with at least one approved finding and an `Answer` on every approved finding, whose structure-mode `state:` line reads `undecided 0`, `open 0` and `answered` 1 or more | Closed: the answers were written after the export, so the report is newer than it by design. Run gate mode. On exit 0, report the review closed and its export current, because an `Answer` is never exported, and neither send it to Step 8 nor ask for a `Choice`: a re-review is a new iteration ([Re-review in suite.md](suite.md#re-review)). On exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8 handles its gate run: a missing Recheck item is that row's re-check, an undecided id goes back to the person, and C3, C8 or C9 stops you as it does there |
 | A report with every decision made, and no export or an export older than the report | Step 8: the gate never removes an earlier export, so one older than its report is stale |
-| An export newer than its report | Show it. Export again only when the person asks, after a fresh re-check |
+| An export newer than its report | Run gate mode on the report as it stands. On exit 0, show the export it writes, with the Recheck's `Checked` date when the report has one, since its rows were last read then; on exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8 handles its gate run. After an exit 0, run Step 8 again only when the person asks |
 
 Take the first row that fits, from the top. The cost of keeping the reader blind is that nothing is
 on disk until the draft (written at launch when the reader is a colleague), so a session that ends

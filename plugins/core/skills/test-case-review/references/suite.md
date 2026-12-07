@@ -171,11 +171,12 @@ a fixed point is not raised again, an unfixed one is carried once, and the loop 
   when the owner answered its question as deliberate, the route above.
 - **Scope by markers.** Read every case in scope again, because its hash needs its body. Review again
   only the cases whose stamp or hash changed, their chain and duplicate neighbours, and the cases
-  covering a condition whose source changed; a case whose stamp stands while its hash moved is
-  reviewed again, because a shared step expanded into the body can change a case without touching
-  its stamp, and so is a case whose Notes name shared text that is a source row whose marker moved
-  ([intake.md](intake.md), The case register). The rest are `unchanged`: read and hashed, not
-  reviewed again.
+  covering a condition whose source changed (a `file:` source's recorded marker is compared with
+  both forms of the current file, as [The hash](checker.md#the-hash) says); a case whose stamp
+  stands while its hash moved is reviewed again, because a shared step expanded into the body can
+  change a case without touching its stamp, and so is a case whose Notes name shared text that is a
+  source row whose marker moved ([intake.md](intake.md), The case register). The rest are
+  `unchanged`: read and hashed, not reviewed again.
 - **A fresh blind baseline, every iteration.** The earlier report and the comments posted from it
   are forbidden input to the reader, who is told nothing about a report on disk: say in `Reader`
   that one was reachable, and prefer a fresh session started outside the project to a sub-agent

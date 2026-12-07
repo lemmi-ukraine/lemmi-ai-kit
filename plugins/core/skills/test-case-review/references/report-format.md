@@ -490,7 +490,7 @@ text.
 | `Kind` | A `case_kinds` key |
 | `Status` | A `case_statuses` key: `active`, or the parked bucket the case sits in |
 | `Version read` | The tool's stamp, `rev:<value>` or `updated:<value>`; or `none` |
-| `Hash` | `hash:` and 12 lowercase hex characters, from the checker's `--hash` over the case body as read; or `none`. `hash:` when Read is `full`, `partial` or `unchanged`; `none` when it is `listed` or `could-not-read` |
+| `Hash` | `hash:` and 12 lowercase hex characters, from the checker's `--hash -` with the case body as read piped to it; or `none`. `hash:` when Read is `full`, `partial` or `unchanged`; `none` when it is `listed` or `could-not-read` |
 | `Read` | A `case_reads` key; `unchanged` only when `Iteration` is 2 or more |
 | `Notes` | Free text; required when Read is `partial`, `listed` or `could-not-read` |
 
@@ -505,7 +505,7 @@ table.
 | `Reader` | Who derived the baseline, by kind and never by name, with the model family; whether the cases were reachable; any context the host attached, which the leak check cannot see; when one message was relaunched after a usage limit, both launches and which one returned | Always |
 | `Independence` | An `independence` key | `built` |
 | `Why not` | Why it did not run, or did not measure | `not-measured`, `did-not-run` |
-| `Leak check` | A `leak_results` key, then a comma and detail, required after `explained` and optional otherwise; after `explained` the detail names each hit and the derivation from the reader's input that explains it, and after `not-run` why it did not run or could not | `built`, `not-blinded` |
+| `Leak check` | A `leak_results` key, then a comma and detail, required after `explained` and optional otherwise; after `explained` the detail names each hit by signal, location and `RC-` id, never by its words, and the derivation from the reader's input that explains it, and after `not-run` why it did not run or could not | `built`, `not-blinded` |
 | `Requirement ids` | The harvested requirement ids, entries separated by `;`, each `S-<n> <place>`: an `S-` id of the register and the place, not empty; the place may name an id of that source and a part of it (`S-1 UC-01 main flow`); no entry twice | `built`, `not-blinded`, `all-rejected` |
 | `Discarded` | `none`, or one entry per line: `D-<n> <reason>: <detail>`, the reason a `discard_reasons` key and the detail not empty | `built`, `not-blinded`, `all-rejected` |
 
