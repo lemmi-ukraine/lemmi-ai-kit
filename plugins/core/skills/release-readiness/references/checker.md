@@ -366,9 +366,9 @@ unknown: parameter-undefined 1 (EC-3): define the parameter in the profile, or i
 unknown: not-on-candidate 1 (AR-4): run again on the candidate, or record the build the run used
 waivers: read 2; valid 1 (WV-1); not valid 1 (WV-2); waived rows 1 (EC-5 by WV-1)
 waiver not valid: WV-2 (EC-2): incomplete (Condition, Record, Expiry); wrong-approver (QA lead)
-changes: 6 (shop-api 6 in r118..r152); verified 2, partial 2, not verified 1, unknown 1, reverted 0
+changes: 6 (lending-api 6 in r118..r152); verified 2, partial 2, not verified 1, unknown 1, reverted 0
 late changes: after the cut-off 0, exception confirmed 1 (CH-6), unknown 0
-membership: matched 4, weak 1 (CH-5), without an item 1 (CH-4); items 6 of 6 (S-5): with a matched change 4, weak only 1 (ORD-105), without a change 1 (ORD-104)
+membership: matched 4, weak 1 (CH-5), without an item 1 (CH-4); items 6 of 6 (S-5): with a matched change 4, weak only 1 (LIB-105), without a change 1 (LIB-104)
 areas: touched 3 (exercised 1, not exercised 1, unknown 1); reached 1 (exercised 1, not exercised 0, unknown 0); suggested 0; declared, not found 1
 impact: declared and touched 1 (AR-1); touched, not declared 2 (AR-3, AR-4); declared, reached 0; declared, not found 1 (AR-2); declaration unknown 0
 journeys: S-4; steps touched 0 (exercised 0, not exercised 0, unknown 0); steps reached 1 (exercised 1, not exercised 0, unknown 0)
@@ -382,7 +382,7 @@ signal: recurring-waiver: EC-5 was waived for the previous release too (S-8); th
 gaps no criterion cites (report-only, never move the outcome): AR-3, AR-4
 follow-up: before-release 3, after-release 2, later 1; undecided 6, approved 0, declined 0
 decision: pending (release owner)
-not checked: the billing team's own regression runs for the shared store: not reachable from this session; FU-1 asks for them
+not checked: the notices team's own regression runs for the shared store: not reachable from this session; FU-1 asks for them
 not checked: RUN-3 (run-5520): short, 180 of 240
 not checked: RUN-3 (run-5520): attempts not visible
 problems: 0
@@ -397,7 +397,7 @@ mode: gate
 outcome: no-go (EC-2, EC-6 decide; unknown: EC-3; waived: EC-5 by WV-1)
 follow-up: before-release 3, after-release 2, later 1; undecided 0, approved 5, declined 1
 declined: FU-2; EC-6 still decides
-export: .specs/orders-releases/reviews/release-readiness-2026-12-04-export.json
+export: .specs/lending-releases/reviews/release-readiness-2026-12-04-export.json
 ```
 
 `declined:` follows the `follow-up:` line, and `export:` is the last line, after `problems: 0`.
@@ -581,15 +581,15 @@ A signal never enters the list: its own line travels with every outcome.
 
 Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
 the gate run under What it prints, run from the project root with the report at
-`.specs/orders-releases/reviews/release-readiness-2026-12-04.md`.
+`.specs/lending-releases/reviews/release-readiness-2026-12-04.md`.
 
 ```json
 {
   "format": 1,
-  "report": ".specs/orders-releases/reviews/release-readiness-2026-12-04.md",
+  "report": ".specs/lending-releases/reviews/release-readiness-2026-12-04.md",
   "candidate": "B-311",
   "release": "4.12.0",
-  "slug": "orders-releases",
+  "slug": "lending-releases",
   "date": "2026-12-04",
   "recheck": {"checked": "2026-12-04 15:20", "candidate": "unchanged", "choice": null, "read_failed": []},
   "standard": {
@@ -644,8 +644,8 @@ the gate run under What it prints, run from the project root with the report at
   "membership": {
     "changes_without_item": ["CH-4"],
     "weak": ["CH-5"],
-    "items_without_change": ["ORD-104"],
-    "items_weak_only": ["ORD-105"],
+    "items_without_change": ["LIB-104"],
+    "items_weak_only": ["LIB-105"],
     "after_cut_off": [],
     "exception_confirmed": ["CH-6"],
     "late_unknown": []
@@ -666,7 +666,7 @@ the gate run under What it prints, run from the project root with the report at
   ],
   "uncited_gaps": ["AR-3", "AR-4"],
   "not_checked": [
-    "the billing team's own regression runs for the shared store: not reachable from this session; FU-1 asks for them",
+    "the notices team's own regression runs for the shared store: not reachable from this session; FU-1 asks for them",
     "RUN-3 (run-5520): short, 180 of 240",
     "RUN-3 (run-5520): attempts not visible"
   ],
@@ -685,8 +685,8 @@ the gate run under What it prints, run from the project root with the report at
               "priority": "blocker",
               "title": "Verify CH-2 to CH-5 on B-311",
               "subject": ["EC-2", "CH-2", "CH-3", "CH-4", "CH-5"],
-              "gap": "CH-3's partial-refund case stops at the refund screen and never checks the ledger entry;\nCH-4's index migration ran in no case; CH-2's cases ran only on B-305; the export of RUN-3\nstopped before CH-5's cases.",
-              "action": "Extend the partial-refund case to the ledger entry and run it on B-311; ask the\nbilling team's QA to run their store regression on B-311; run CH-2's cases on B-311; export\nRUN-3 in full.",
+              "gap": "CH-3's partial-renewal case stops at the renewal screen and never checks the new due date;\nCH-4's index migration ran in no case; CH-2's cases ran only on B-305; the export of RUN-3\nstopped before CH-5's cases.",
+              "action": "Extend the partial-renewal case to the new due date and run it on B-311; ask the\nnotices team's QA to run their store regression on B-311; run CH-2's cases on B-311; export\nRUN-3 in full.",
               "closes_when": "each of CH-2 to CH-5 has a passed result on B-311 in a complete run.",
               "debt": null,
               "owner": "QA engineer",
@@ -729,7 +729,7 @@ the gate run under What it prints, run from the project root with the report at
             {
               "id": "FU-4",
               "priority": "major",
-              "title": "Confirm the order-total case in the post-deploy check",
+              "title": "Confirm the loan-title case in the post-deploy check",
               "subject": ["WV-1", "EC-5"],
               "gap": "EC-5 is waived on the condition that the case passes in the post-deploy check, and the\nwaiver expires with B-311.",
               "action": "Run the case in the post-deploy check; if it fails, the QA lead decides EC-5 again.",
@@ -742,21 +742,21 @@ the gate run under What it prints, run from the project root with the report at
           ]
         },
         {
-          "destination": "ticket:ORD-104",
+          "destination": "ticket:LIB-104",
           "kind": "ticket",
-          "value": "ORD-104",
+          "value": "LIB-104",
           "entries": [
             {
               "id": "FU-5",
               "priority": "minor",
-              "title": "Settle ORD-104, whose change is not in the candidate",
-              "subject": ["item:ORD-104", "AR-2"],
-              "gap": "ORD-104 carries the release field, and no change in the range carries its key; the\nsummary declares the checkout screen, which no member change touches or reaches.",
+              "title": "Settle LIB-104, whose change is not in the candidate",
+              "subject": ["item:LIB-104", "AR-2"],
+              "gap": "LIB-104 carries the release field, and no change in the range carries its key; the\nsummary declares the holds screen, which no member change touches or reaches.",
               "action": "Ask the item's owner whether its change ships later or its release field is wrong.",
               "closes_when": "the item's release field names the release its change ships in.",
               "debt": null,
               "owner": "release owner",
-              "destination": "ticket:ORD-104",
+              "destination": "ticket:LIB-104",
               "note": null
             }
           ]
@@ -777,7 +777,7 @@ the gate run under What it prints, run from the project root with the report at
               "priority": "minor",
               "title": "Give the reasonless skips of the team regression a reason",
               "subject": ["RUN-2", "AR-1"],
-              "gap": "Skips with no reason in the team regression, some of them inside the orders API.",
+              "gap": "Skips with no reason in the team regression, some of them inside the lending API.",
               "action": "Record a reason for each, or fix the case so that it runs.",
               "closes_when": "the tier's next run on a candidate holds no skip without a reason.",
               "debt": "update",
@@ -791,7 +791,7 @@ the gate run under What it prints, run from the project root with the report at
     }
   ],
   "declined": [
-    {"id": "FU-2", "bucket": "before-release", "title": "Run the refund flag's off configuration on B-311", "still_decides": "EC-6"}
+    {"id": "FU-2", "bucket": "before-release", "title": "Run the renewal flag's off configuration on B-311", "still_decides": "EC-6"}
   ],
   "decision": {
     "state": "pending",
@@ -920,7 +920,7 @@ store would have returned it, because C12 holds the two to one count.
 - The same with FU-6's decision emptied: exit 1, `Follow-up: undecided: FU-6`.
 - `Follow-ups declared: 6` with FU-6 deleted: exit 2, C5.
 - A heading `### FU-7 - later - minor` added before `## Corrections`: exit 2, C6.
-- CH-6's row deleted: exit 2, C8. ORD-104's row deleted from the Items table: exit 2, C9. A WV-3
+- CH-6's row deleted: exit 2, C8. LIB-104's row deleted from the Items table: exit 2, C9. A WV-3
   row added with S-7 left at `2 of 2`: exit 2, C12.
 - FU-3 deleted and `Follow-ups declared: 5`: exit 1, with exactly one problem, R23 naming EC-3.
 - EC-2's State changed to `met` and its Waiver emptied: exit 1, with exactly three problems: R21 on
@@ -942,7 +942,7 @@ store would have returned it, because C12 holds the two to one count.
 - EC-3's Reason changed to `tier-not-run`, its Notes naming the tier: exit 0, the line
   `unknown: tier-not-run 1 (EC-3): run the tier on the candidate`; with its Notes emptied, exit 1
   with exactly one problem, `EC-3: Notes is empty`.
-- WV-2 completed (Condition `the ledger case passes on B-311`, Approver `QA lead`, Record
+- WV-2 completed (Condition `the due-date case passes on B-311`, Approver `QA lead`, Record
   `ticket:REL-412, comment of 2026-12-04`, Expiry `this-candidate`): exit 1, the provisional outcome
   `no-go (EC-6 decides; unknown: EC-3; waived: EC-2 by WV-2, EC-5 by WV-1)`, with exactly three
   problems: R3, R23 on FU-1, and R23 on WV-2, which waives EC-2 and is in no `after-release`
@@ -1004,8 +1004,8 @@ store would have returned it, because C12 holds the two to one count.
   and R23 (`standard` in no `before-release` entry); then, with an entry whose Subject is
   `standard` added as `before-release`, the R23 problem goes.
 - The Ranges row's Base and Changes changed to `unknown`: C8 not judged; the outcome
-  `not-assessed (membership not established: shop-api; not met: EC-2, EC-6; unknown: EC-3; waived:
-  EC-5 by WV-1)`, with R3, R21 on EC-7 (`range`) and R23 (`membership`).
+  `not-assessed (membership not established: lending-api; not met: EC-2, EC-6; unknown: EC-3;
+  waived: EC-5 by WV-1)`, with R3, R21 on EC-7 (`range`) and R23 (`membership`).
 - AR-5's Declared changed to `yes`, and an AR-6 row added, `suggested` and declared `no`: exit 0,
   the impact line `declared and touched 1 (AR-1); touched, not declared 2 (AR-3, AR-4); declared,
   reached 1 (AR-5); declared, not found 1 (AR-2); declaration unknown 0`, AR-6 in no list. With S-3
@@ -1076,17 +1076,17 @@ store would have returned it, because C12 holds the two to one count.
 - The example with a valid WV-3 over EC-6 added by hand, FU-2 made its `after-release` entry and the
   Outcome copied, S-7 left at `2 of 2`: exit 2, C12, in both modes; with S-7 `3 of 3`: exit 0 and
   `no-go (EC-2 decides; unknown: EC-3; waived: EC-5 by WV-1, EC-6 by WV-3)`. A no-test label
-  added instead (Record `S-5, label on ORD-104`): exit 0, no C12. Waivers `- none`: exit 2, C12.
+  added instead (Record `S-5, label on LIB-104`): exit 0, no C12. Waivers `- none`: exit 2, C12.
 - The example with S-6 written `query:blocking-defects-open`, Use `other`, Count and Control
   empty: exit 1, with exactly three problems, R10 twice on S-6 and R21 on EC-4 (`S-6: control
   not given`); a `paste:` row the same way: exit 0, since a paste may be a document. An S-9
   `query:earlier-waivers` with the Use `history`, `4 of 4` and `returned`, and again a
-  `query:deployments-orders` with the Use `deployment`, `1 of 1` and `returned`: exit 0; with its
+  `query:deployments-lending` with the Use `deployment`, `1 of 1` and `returned`: exit 0; with its
   Count and Control empty, exactly two problems, R10 twice on S-9.
 - The example with a team vocabulary adding the Waiver rule key `waivable`, EC-6's rule `waivable`
   and a WV-3 over EC-6 approved by `intern`: the line `waiver not valid: WV-3 (EC-6):
   rule-undefined`; with the rule `by intern`: EC-6 waived by WV-3.
-- The example with EC-2 naming a WV-3 whose Record is `S-5, label on ORD-104` and whose Covers is
+- The example with EC-2 naming a WV-3 whose Record is `S-5, label on LIB-104` and whose Covers is
   `EC-2` alone: exactly one problem, R12 on WV-3, and the outcome unchanged; the Record naming
   `S-9`: R12 too; Covers `EC-2; CH-4`: exit 0, the label valid, and `not waived: EC-2: CH-2, CH-3,
   CH-5 in the scope of no valid waiver`.
