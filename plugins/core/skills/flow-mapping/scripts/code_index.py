@@ -54,10 +54,10 @@ PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
     "TypeScript",
     "JavaScript",
 )
-# The Language sources in the order that decides between them: a file-name pattern and the
-# language it names. A `package.json` names TypeScript instead of JavaScript when a
-# `tsconfig.json` sits beside it or it lists `typescript` among its dependencies or dev
-# dependencies. A copy of the service indexer's table, held equal to it by a test.
+# The Language sources: a file-name pattern and the language it names. A `package.json` names
+# TypeScript instead of JavaScript when a `tsconfig.json` sits beside it or it lists `typescript`
+# among its dependencies or dev dependencies. A copy of the service indexer's table, held equal
+# to it by a test; this index reads every hit, so the table's order decides nothing here.
 LANGUAGE_SOURCES: tuple[tuple[str, str], ...] = (
     ("pyproject.toml", PYTHON),
     ("setup.cfg", PYTHON),
