@@ -1,8 +1,10 @@
 # Checker — the contract of scripts/check_case_review.py
 
 Read Invocation, Exit codes, What it prints, The verdict and The export file at Steps 6 and 8, The
-leak check at Step 5, and The hash at Steps 1 and 2 for a file source, 4 for a case body and 8 for
-both again; the other sections are the implementer's contract.
+leak check at Step 5, and The hash at Steps 1 and 2 for a `file:` source, which `--hash <file>` of
+this script hashes whole even when only part of it was read, at Step 4 for a case body, piped to
+`--hash -`, and at Step 8 and on resume for both again; the other sections are the implementer's
+contract.
 
 Contents:
 
@@ -31,8 +33,9 @@ say otherwise.
 
 ## Invocation
 
-Run it from the project root, with every path relative to it, so that no folder of the machine,
-such as a home folder that names a person, reaches the export:
+The script needs Python 3.11 or newer. Run it from the project root, with every path relative to
+it, so that no folder of the machine, such as a home folder that names a person, reaches the
+export:
 
 ```text
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
@@ -48,12 +51,16 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py"
   mode, refused in structure mode, and may not name the report itself.
 - `--hash` takes one path, or `-` for standard input, and no other option or report (The hash).
 - `--leak-check` reads one JSON object from standard input or from the file `--input` names, or
-  the plain text files of the folder `--input-dir` names, and takes no other option or report (The
-  leak check). `--input` and `--input-dir` go with `--leak-check` only, and never together. The
-  input holds case text and the skill keeps no copies: through standard input it reaches no file;
-  the folder, the route the skill uses, is made new and empty outside the project and the spec
-  folder, read by one run, and deleted at once ([coverage.md](coverage.md#the-leak-check) tells
-  how it is written without typing a case body again).
+  the plain text files of the folder `--input-dir` names, and takes no other option but
+  `--show-text`, and no report (The leak check). `--input` and `--input-dir` go with `--leak-check`
+  only, and never together. The input holds case text and the skill keeps no copies: through
+  standard input it reaches no file; the folder, the route the skill uses, is made new and empty
+  outside the project and the spec folder, read by one run, and deleted at once
+  ([coverage.md](coverage.md#the-leak-check) tells how it is written without typing a case body
+  again).
+- `--show-text` goes with `--leak-check` only. A sequence or value line then shows the words it
+  found in place of where they stand in the case, so its output holds case text; the skill runs
+  the check without it.
 - `--vocabulary <path>` names a vocabulary file in place of the header's and the shipped one; the
   tests use it to plant broken vocabularies. It goes with `--mode` only.
 
@@ -269,9 +276,10 @@ Exit 2 takes precedence over exit 1. Its conditions:
 - **C1.** The invocation is wrong: no report path, no mode or an unknown one, `--export` missing in
   gate mode or given in structure mode, `--export` naming the report itself, `--hash` or
   `--leak-check` given with another option or a report (`--leak-check` takes `--input` or
-  `--input-dir`), `--input` or `--input-dir` without `--leak-check`, the two together,
-  `--vocabulary` without `--mode`, or an option that takes a value given twice (a second
-  `--input`, say), whose last value would otherwise win silently.
+  `--input-dir`, and `--show-text`), `--input`, `--input-dir` or `--show-text` without
+  `--leak-check`, `--input` and `--input-dir` together, `--vocabulary` without `--mode`, or an
+  option that takes a value given twice (a second `--input`, say), whose last value would
+  otherwise win silently.
 - **C2.** The report cannot be read: it is missing, is not a file, or is not UTF-8. With `--hash`,
   the file it names cannot be read, or `-` finds nothing on standard input once the trailing
   newlines are removed. With `--leak-check --input`, the file it names cannot be read; with
@@ -391,8 +399,11 @@ export: .specs/order-cancellation/reviews/test-case-review-2026-12-03-export.jso
   line (in gate mode also `export: not written`) after C2 or C3. A C3 line names where the
   vocabulary came from: `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary are read, the scan surface:
-  `read: <report>, <n> lines; vocabulary: <path>, from <origin>`, the origin being `--vocabulary`,
-  `the Review header` or `the file beside the script`.
+  `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
+  `the Review header`, with the file named by the path as given, or `the file beside the script`,
+  with the file named `vocabulary.json` alone, because its full path names the machine's folders.
+  A C3 line names a file that failed by the path the checker opened, the shipped file's full path
+  included.
 
 The skill quotes these lines as printed and never recounts them.
 
@@ -789,7 +800,10 @@ beside these is ignored, while every entry of `cases/` must be a case file. A fo
 layout is C10, as a malformed object is.
 
 Words are the runs of letters and digits in a text, lowercased; tokens are the runs of characters
-other than whitespace, with the punctuation `. , ; : ! ? ( ) [ ] { } " '` stripped from both ends.
+other than whitespace, with the punctuation `. , ; : ! ? ( ) [ ] { } " '` stripped from both ends,
+and a run made only of that punctuation is no token. Both are numbered from 1 within the title or
+the body that holds them: in the body "Re-check: shelf 598.20." the value is token 3, `598.20`,
+while `598` is word 4, because `re` and `check` are words 1 and 2 and `shelf` word 3.
 A signal leaks when it shows in `baseline` and does not show in `reader_input`: whatever also stands
 in the reader's own input is no leak. The signals, with their starting values, not calibrated:
 
@@ -800,10 +814,12 @@ in the reader's own input is no leak. The signals, with their starting values, n
    word sequence. Title and body are read separately, so a sequence never spans the two. Sequences
    that leak from one title or body at consecutive word positions are one hit, one copied phrase
    for the person to rule: its line counts the words from the first sequence's first word to the
-   last one's last word and shows them, or past 12 words shows the first 6 and the last 6 with
-   `...` between.
+   last one's last word, and locates them by the part that holds them, `title` or `body`, and
+   their numbers, `words <first> to <last>`, both ends included. With `--show-text` it shows the
+   words instead, or past 12 words the first 6 and the last 6 with `...` between.
 4. **A value:** a token of a case's title or body that holds a digit and is at least 4 characters
-   long, found as a token.
+   long, found as a token. Its line locates it by its part and its number, `token <n>`, or with
+   `--show-text` shows the token.
 5. **A review id:** a token of the form `RC-<n>` or `BC-<n>`.
 6. **An earlier id:** a token equal to one of `earlier_ids`.
 
@@ -811,13 +827,13 @@ Standard output: first `leak check (partial by design): clean` or
 `leak check (partial by design): leak`; then one line per leaking signal, grouped in the order of the
 list above and, within a group, in the order of `cases`, each distinct signal once, from the first
 case that holds it; a text already reported in an earlier group (a case id that is also a value or
-an earlier id) is not reported again:
+an earlier id) is not reported again. No line copies a sequence or a value from a case:
 
 ```text
 leak: case id QA-302
 leak: title of QA-302
-leak: 6-word sequence from QA-305: the customer receives the confirmation email
-leak: value 25.00 from QA-302
+leak: 6-word sequence from QA-305: body, words 3 to 8
+leak: value from QA-302: body, token 7
 leak: review id RC-3
 leak: earlier report id F-3
 ```
@@ -835,16 +851,25 @@ Baseline's `Leak check` field, with the scan surface as its detail where it help
 A phrase of nine words that QA-305's body holds and the reply copies is one hit, not four:
 
 ```text
-leak: 9-word sequence from QA-305: the customer receives the confirmation email within five minutes
+leak: 9-word sequence from QA-305: body, words 3 to 11
+```
+
+With `--show-text`, a sequence or value line shows what it locates, and every other line stays as
+it is. For the six signals above, those two lines then read:
+
+```text
+leak: 6-word sequence from QA-305: the customer receives the confirmation email
+leak: value 25.00 from QA-302
 ```
 
 The checker skips no hit, because a rule for skipping would hide a real leak: it cannot tell a
 signal that leaked from one the reader derived from its own input, such as the boundary just past a
-limit the input states. The person rules each hit, shown with its likely origin. When every hit is
-a derivation from the reader's input and the person confirms each, the field is `explained`, with
-each hit and its derivation as the detail, and the state stays `built`. A check that could not run
-(the input could not be built, or one rerun after fixing what the line named still exited 2) is
-`not-run`, and the state is
+limit the input states. The person rules each hit, shown with its likely origin, the hit's words
+read in the case at the place its line names ([coverage.md](coverage.md#the-leak-check)). When
+every hit is a derivation from the reader's input and the person confirms each, the field is
+`explained`, with each hit and its derivation as the detail, and the state stays `built`. A check
+that could not run (the input could not be built, or one rerun after fixing what the line named
+still exited 2) is `not-run`, and the state is
 `not-blinded`, as for `leak`. So is a reader the person knowingly let see the cases: the check has
 nothing to show there, and the `not-run` detail says so.
 
@@ -862,6 +887,15 @@ removed is C2, because an empty pipe more often means a failed read than an empt
 Compute a `file:` source's marker with `--hash <file>`, and a case's `Hash` from the case body
 exactly as the tool returned it, piped to `--hash -`, never written to a file and never reckoned by
 hand.
+
+A recorded `file:` marker reads as unchanged when it equals either form of the file as it is now,
+`--hash <file>` or the file piped to `--hash -`, at Step 8, at every resume, and when a re-review
+compares the earlier report's markers, because a review may have recorded its sources piped; only
+a marker that equals neither has moved. A marker recorded over part of a file equals neither, so
+that source reads as changed once, and the whole-file marker takes its place: in its Recheck item
+at Step 8, and in the re-review's own Sources row. When its Notes say only part of the file was
+read, tell the person the old marker may have covered only that part, so the change it shows may
+lie outside what the review read.
 
 ## The vocabulary file
 
@@ -968,12 +1002,16 @@ known, made from the examples in report-format.md:
   but line ends: exit 2 (C2);
 - `--leak-check` on a clean input: exit 0; with each signal of the list above planted in `baseline`:
   exit 1, naming it; with the same signal also in `reader_input`: exit 0; the same object given
-  through `--input`, and as the files of an `--input-dir` folder: the same lines; an `--input` file
-  that is missing or is a folder: exit 2 (C2); a folder without `reader-input.txt` or `reply.txt`,
-  with `cases/` missing or empty, or with each other departure C10 lists: exit 2 (C10); a blank
-  `reply.txt`: exit 2 (C11); a folder that is missing: exit 2 (C2); case files read in the order of
-  their `RC-` numbers; a phrase of nine words copied from one body: one hit, not four; one past 12
-  words: its first 6 and last 6; two phrases apart: two hits.
+  through `--input`, and as the files of an `--input-dir` folder: the same lines, with and without
+  `--show-text`; an `--input` file that is missing or is a folder: exit 2 (C2); a folder without
+  `reader-input.txt` or `reply.txt`, with `cases/` missing or empty, or with each other departure
+  C10 lists: exit 2 (C10); a blank `reply.txt`: exit 2 (C11); a folder that is missing: exit 2
+  (C2); case files read in the order of their `RC-` numbers; a phrase of nine words copied from one
+  body: one hit, not four, at words 3 to 11 and with none of its words in the line; a phrase that
+  starts a body, one that ends it, one in a title and two apart, and a value in a title and in a
+  body: each at its part and its number, counted in words for a phrase and in tokens for a value;
+  with `--show-text`, the same hits as their words, one past 12 words as its first 6 and last 6;
+  and `--show-text` without `--leak-check`: exit 2 (C1).
 
 A check never shown to fail has not been shown to work.
 

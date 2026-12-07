@@ -130,6 +130,20 @@ def _decide(text, decisions):
     return "".join(out)
 
 
+def _answer(text, answers):
+    """Write an Answer after each named finding's approve decision."""
+    chunks = re.split(r"(?m)^(?=### [FP]-\d)", text)
+    out = [chunks[0]]
+    approve = "- **Decision:** approve\n"
+    for chunk in chunks[1:]:
+        finding_id = chunk.split(" ", 2)[1]
+        if finding_id in answers:
+            line = f"{approve}- **Answer:** {answers[finding_id]}\n"
+            chunk = _plant(chunk, approve, line)
+        out.append(chunk)
+    return "".join(out)
+
+
 def _example():
     return _reference(_FORMAT, "markdown", "# Test case review")
 
@@ -285,6 +299,22 @@ def test_an_undecided_finding_fails_the_gate_and_is_named(tmp_path, capsys):
     assert out.rstrip().endswith("export: not written") and not export_path.exists()
     code, out = _check(capsys, _write(tmp_path, text))
     assert code == 0, "structure mode allows empty decisions"
+
+
+def test_structure_mode_counts_an_answered_finding_apart_from_an_open_one(
+    tmp_path, capsys
+):
+    """test-case-review-follow-ups#AC-09: the closed Resume row reads structure mode's
+    state line, so an approved finding with an Answer counts as answered, one without it
+    as open, and a declined one as declined."""
+    answered = {"F-1": "applied 2026-12-06", "F-2": "applied 2026-12-06"}
+    text = _answer(_gate_example(), answered)
+    code, out = _check(capsys, _write(tmp_path, text))
+    assert code == 0, out
+    assert "state: undecided 0, declined 4, open 1, answered 2" in out.split("\n"), out
+    # The control: the same decisions without the Answers leave all three approved open.
+    code, out = _check(capsys, _write(tmp_path, _gate_example(), "control.md"))
+    assert "state: undecided 0, declined 4, open 3, answered 0" in out.split("\n"), out
 
 
 def test_the_contracts_planted_reports_give_their_known_answers(tmp_path, capsys):
@@ -1623,6 +1653,33 @@ def test_a_wrong_invocation_is_cannot_measure(capsys, argv):
     assert out.count("\n") == 1, "nothing more is printed after C1"
 
 
+@pytest.mark.parametrize(
+    ("argv", "named"),
+    [
+        (["--mode", "structure", "--show-text", "report.md"], ["--leak-check"]),
+        (
+            ["--mode", "gate", "--export", "out.json", "--show-text", "report.md"],
+            ["--leak-check"],
+        ),
+        (["--hash", "case.txt", "--show-text"], []),
+    ],
+    ids=[
+        "show-text-in-structure-mode",
+        "show-text-in-gate-mode",
+        "show-text-with-hash",
+    ],
+)
+def test_show_text_without_the_leak_check_is_cannot_measure(capsys, argv, named):
+    """test-case-review-follow-ups#AC-13: --show-text goes with --leak-check only, and its
+    C1 line names both; given with --hash, which takes no other option, it is still C1 and
+    the line names it. Without the flag, these rows would be C2 for a missing file."""
+    code = checker.main(argv, stdin=io.BytesIO(b""))
+    out = capsys.readouterr().out
+    assert code == 2 and out.startswith("cannot measure: C1"), out
+    assert out.count("\n") == 1, "nothing more is printed after C1"
+    assert [name for name in ["--show-text", *named] if name not in out] == [], out
+
+
 def _vocabulary_copy(tmp_path, change):
     data = json.loads(_VOCABULARY.read_text(encoding="utf-8"))
     change(data["vocabularies"])
@@ -1802,7 +1859,25 @@ def test_the_review_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
     )
     captured = capsys.readouterr()
     assert code == 0, captured.out
-    assert captured.err.rstrip().endswith("from --vocabulary"), captured.err
+    scan = "vocabulary: team/vocabulary.json, from --vocabulary"
+    assert captured.err.rstrip().endswith(scan), captured.err
+
+
+def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
+    tmp_path, capsys, monkeypatch
+):
+    """test-case-review-follow-ups#AC-14: the vocabulary beside the script is named
+    vocabulary.json, never by its full path, which names the machine's folders. The report
+    is given relative to the working directory, an input the checker reads; chdir sets that
+    process state and replaces no function."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, _example())
+    code = checker.main(["--mode", "structure", "report.md"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert captured.err.rstrip().endswith(scan), captured.err
+    assert str(_SCRIPTS) not in captured.err, captured.err
 
 
 @pytest.mark.parametrize(
@@ -2003,11 +2078,11 @@ def test_hash_from_standard_input_drops_a_leading_byte_order_mark(tmp_path, caps
     )
 
 
-def _leak(capsys, payload):
+def _leak(capsys, payload, *extra):
     data = (
         payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     )
-    code = checker.main(["--leak-check"], stdin=io.BytesIO(data))
+    code = checker.main(["--leak-check", *extra], stdin=io.BytesIO(data))
     return code, capsys.readouterr().out
 
 
@@ -2065,34 +2140,52 @@ def test_the_leak_lines_are_the_ones_checker_md_shows(capsys):
     assert lines[-2].startswith(
         "scanned: baseline 30 words; reader input 5 words; cases 3 (titles 3, bodies 2)"
     )
+    # --show-text changes the sequence and value lines alone, to checker.md's words.
+    code, out = _leak(capsys, _leak_input(baseline), "--show-text")
+    shown = out.split("\n")
+    assert code == 1 and shown[:3] + shown[5:] == lines[:3] + lines[5:], out
+    assert "\n".join(shown[3:5]) + "\n" == _reference(
+        _CONTRACT, "text", "leak: 6-word sequence"
+    )
 
 
 @pytest.mark.parametrize(
-    ("baseline", "signal", "line"),
+    ("baseline", "signal", "line", "extra"),
     [
-        ("The reader mentions QA-302 here.", "QA-302", "leak: case id QA-302"),
+        ("The reader mentions QA-302 here.", "QA-302", "leak: case id QA-302", ()),
         (
             "It says refund amount equals the order total somewhere.",
             "Refund amount equals the order total",
             "leak: title of QA-302",
+            (),
         ),
         (
             "Then the customer receives the confirmation email again.",
             "the customer receives the confirmation email",
             "leak: 6-word sequence from QA-305: the customer receives the confirmation email",
+            ("--show-text",),
         ),
-        ("An amount of 25.00 is due.", "25.00", "leak: value 25.00 from QA-302"),
-        ("See RC-3 for details.", "RC-3", "leak: review id RC-3"),
-        ("As in F-3 before.", "F-3", "leak: earlier report id F-3"),
+        (
+            "An amount of 25.00 is due.",
+            "25.00",
+            "leak: value 25.00 from QA-302",
+            ("--show-text",),
+        ),
+        ("See RC-3 for details.", "RC-3", "leak: review id RC-3", ()),
+        ("As in F-3 before.", "F-3", "leak: earlier report id F-3", ()),
     ],
     ids=["case-id", "title", "sequence", "value", "review-id", "earlier-id"],
 )
 def test_each_leak_signal_is_caught_unless_the_reader_was_given_it(
-    capsys, baseline, signal, line
+    capsys, baseline, signal, line, extra
 ):
-    code, out = _leak(capsys, _leak_input(baseline))
+    """A sequence or a value shows its words under --show-text only, so those two rows
+    give the flag; the other lines hold ids alone and read the same either way."""
+    code, out = _leak(capsys, _leak_input(baseline), *extra)
     assert code == 1 and out.split("\n")[1:-2] == [line], out
-    code, out = _leak(capsys, _leak_input(baseline, f"the ticket says: {signal}"))
+    code, out = _leak(
+        capsys, _leak_input(baseline, f"the ticket says: {signal}"), *extra
+    )
     assert code == 0 and out.startswith("leak check (partial by design): clean"), out
 
 
@@ -2129,7 +2222,7 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
         "with the refund amount next to the order total in bold."
     )
     nine = "Then the customer receives the confirmation email within five minutes."
-    code, out = _leak(capsys, _one_body_leak(body, nine))
+    code, out = _leak(capsys, _one_body_leak(body, nine), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
         "leak: 9-word sequence from QA-305: the customer receives the confirmation "
         "email within five minutes"
@@ -2138,7 +2231,7 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
         "So the order page then shows the status Cancelled with the refund amount next "
         "to the order total in bold."
     )
-    code, out = _leak(capsys, _one_body_leak(body, long))
+    code, out = _leak(capsys, _one_body_leak(body, long), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
         "leak: 19-word sequence from QA-305: the order page then shows the ... to the "
         "order total in bold"
@@ -2147,12 +2240,152 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
         "First the customer receives the confirmation email within. Later the status "
         "cancelled with the refund amount."
     )
-    code, out = _leak(capsys, _one_body_leak(body, apart))
+    code, out = _leak(capsys, _one_body_leak(body, apart), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
         "leak: 7-word sequence from QA-305: the customer receives the confirmation "
         "email within",
         "leak: 7-word sequence from QA-305: the status cancelled with the refund amount",
     ], out
+
+
+# A body of 34 words shaped as the test above's, and the reply that copies its words 3 to
+# 11: the input of test-case-review-follow-ups#AC-11.
+_RR17_BODY = (
+    "After renewing, the member receives the reminder message within five "
+    "minutes of the request, and the loan page then shows the status Renewed "
+    "with the due date next to the loan title in bold."
+)
+_NINE_WORDS = "Then the member receives the reminder message within five minutes."
+
+
+def _hits(out):
+    """A leak check's hit lines: those between its first line and its scan line."""
+    return out.split("\n")[1:-2]
+
+
+def _copied(line, words):
+    """The listed words the line holds as whole words, in any letter case."""
+    held = set(re.findall(r"[^\W_]+", line.lower()))
+    return [word for word in words if word in held]
+
+
+def test_a_leak_is_reported_by_its_location(capsys):
+    """test-case-review-follow-ups#AC-11: a reply that copies nine words of QA-305's body
+    is one line naming the case, the part read and the words' numbers, counted from 1 with
+    both ends included, and no word of the hit, so the check's own output carries no case
+    text."""
+    code, out = _leak(capsys, _one_body_leak(_RR17_BODY, _NINE_WORDS))
+    assert code == 1 and out.startswith("leak check (partial by design): leak\n"), out
+    hits = _hits(out)
+    assert hits == ["leak: 9-word sequence from QA-305: body, words 3 to 11"], out
+    shown = "the member receives the reminder message within five minutes"
+    assert shown not in out, "the hit's words, as --show-text prints them"
+    # "the" is left out: a location line may use it, so it would prove no copying.
+    assert _copied(hits[0], [w for w in shown.split() if w != "the"]) == [], hits
+    assert "RC-" not in hits[0], "both input forms print the same lines (H2)"
+    # Two copies of one fact: the line is checker.md's nine-word example.
+    assert hits[0] + "\n" == _reference(_CONTRACT, "text", "leak: 9-word sequence")
+
+
+@pytest.mark.parametrize(
+    ("case", "reply", "lines", "words"),
+    [
+        (
+            {"id": "QA-305", "title": "", "body": _RR17_BODY},
+            "After renewing, the member receives the",
+            ["leak: 6-word sequence from QA-305: body, words 1 to 6"],
+            ["after", "renewing", "member", "receives"],
+        ),
+        (
+            {"id": "QA-305", "title": "", "body": _RR17_BODY},
+            "So the loan page then shows the status Renewed with the due date "
+            "next to the loan title in bold.",
+            ["leak: 19-word sequence from QA-305: body, words 16 to 34"],
+            ["loan", "page", "then", "shows", "status", "renewed", "with"]
+            + ["due", "date", "next", "title", "bold"],
+        ),
+        (
+            {"id": "QA-305", "title": "", "body": _RR17_BODY},
+            "First the member receives the reminder message within. Later the "
+            "status renewed with the due date.",
+            [
+                "leak: 7-word sequence from QA-305: body, words 3 to 9",
+                "leak: 7-word sequence from QA-305: body, words 21 to 27",
+            ],
+            ["member", "receives", "reminder", "message", "within", "status"]
+            + ["renewed", "due", "date"],
+        ),
+        (
+            {
+                "id": "QA-305",
+                "title": "",
+                "body": "Re-check 598.20 first: the loan page then shows the status",
+            },
+            "So the loan page then shows the title.",
+            ["leak: 6-word sequence from QA-305: body, words 6 to 11"],
+            ["loan", "page", "then", "shows"],
+        ),
+        (
+            {
+                "id": "QA-301",
+                "title": "Member renews a borrowed copy before the notice is printed",
+                "body": None,
+            },
+            "Someone renews a borrowed copy before the desk closes.",
+            ["leak: 6-word sequence from QA-301: title, words 2 to 7"],
+            ["renews", "borrowed", "copy", "before"],
+        ),
+    ],
+    ids=["first-word", "last-word", "two-phrases", "words-not-tokens", "title"],
+)
+def test_a_sequence_is_located_by_its_part_and_word_numbers(
+    capsys, case, reply, lines, words
+):
+    """test-case-review-follow-ups#AC-11: the range runs from the first copied word to the
+    last, counted in words from 1 and including both ends, within the title or the body
+    that holds it: not in tokens ("Re-check 598.20" is four words and two tokens), not from
+    0, and not only to the start of the last six-word sequence. A title copied in part is a
+    sequence, not a title."""
+    payload = {"format": 1, "baseline": reply, "reader_input": "", "cases": [case]}
+    code, out = _leak(capsys, payload)
+    assert code == 1 and _hits(out) == lines, out
+    assert [_copied(line, words) for line in lines] == [[] for _ in lines], lines
+    assert "..." not in out, "a long hit is located, never shortened"
+
+
+@pytest.mark.parametrize(
+    ("case", "reply", "line", "value"),
+    [
+        (
+            {
+                "id": "QA-302",
+                "title": "",
+                "body": "Re-check: the loan page shows shelf 598.20.",
+            },
+            "A shelf mark of 598.20 is shown.",
+            "leak: value from QA-302: body, token 7",
+            "598",
+        ),
+        (
+            {"id": "QA-303", "title": "Renewal of a third copy 641.50", "body": None},
+            "The mark 641.50 shows.",
+            "leak: value from QA-303: title, token 6",
+            "641",
+        ),
+    ],
+    ids=["body", "title"],
+)
+def test_a_value_is_located_by_its_part_and_token_number(
+    capsys, case, reply, line, value
+):
+    """test-case-review-follow-ups#AC-11: a value's line gives its part and its number
+    among the part's tokens, counted from 1: 25.00 is token 7 of that body, where its
+    number among the words would be 8 and a count from 0 would give 6. The line holds
+    neither the value nor the whole number in front of its point."""
+    payload = {"format": 1, "baseline": reply, "reader_input": "", "cases": [case]}
+    code, out = _leak(capsys, payload)
+    assert code == 1 and _hits(out) == [line], out
+    assert value not in line, line
 
 
 @pytest.mark.parametrize(
@@ -2327,16 +2560,16 @@ def _leak_folder(root, payload):
     return folder
 
 
-def _leak_from_folder(capsys, folder, stdin=b""):
-    argv = ["--leak-check", "--input-dir", str(folder)]
+def _leak_from_folder(capsys, folder, *extra, stdin=b""):
+    argv = ["--leak-check", "--input-dir", str(folder), *extra]
     code = checker.main(argv, stdin=io.BytesIO(stdin))
     return code, capsys.readouterr().out
 
 
 def test_the_leak_check_reads_a_folder_of_plain_text_files(tmp_path, capsys):
     """H2: --input-dir reads the input from plain text files, so nothing is typed as
-    JSON; the lines are the ones the same input gives as one JSON object, and standard
-    input is not read."""
+    JSON; the lines are the ones the same input gives as one JSON object, located by
+    default and in words under --show-text, and standard input is not read."""
     clean = _leak_input("Nothing from a case shows in this reply.")
     leaking = _leak_input(
         "QA-302 is covered. Refund amount equals the order total. Then the customer "
@@ -2349,6 +2582,18 @@ def test_the_leak_check_reads_a_folder_of_plain_text_files(tmp_path, capsys):
         assert by_pipe[0] == code, by_pipe
         assert by_folder == by_pipe, (by_folder, by_pipe)
     assert "leak: earlier report id F-3" in by_folder[1], "earlier-ids.txt was read"
+    located = _hits(by_folder[1])
+    assert "leak: 6-word sequence from QA-305: body, words 3 to 8" in located, located
+    assert "leak: value from QA-302: body, token 7" in located, located
+    by_pipe = _leak(capsys, leaking, "--show-text")
+    by_folder = _leak_from_folder(capsys, folder, "--show-text")
+    assert by_pipe[0] == 1 and by_folder == by_pipe, (by_folder, by_pipe)
+    shown = _hits(by_folder[1])
+    # The words the location line numbers, read from the input: words 3 to 8 of QA-305.
+    body = next(case["body"] for case in leaking["cases"] if case["id"] == "QA-305")
+    words = " ".join(re.findall(r"[^\W_]+", body.lower())[2:8])
+    sequence = f"leak: 6-word sequence from QA-305: {words}"
+    assert sequence in shown and "leak: value 25.00 from QA-302" in shown, shown
 
 
 def test_a_folder_case_file_is_its_first_line_then_its_body(tmp_path, capsys):
@@ -2369,7 +2614,7 @@ def test_a_folder_case_file_is_its_first_line_then_its_body(tmp_path, capsys):
     )
     (cases / "RC-2.txt").write_bytes(bom + b"QA-302\r\nThe refund is 25.00.")
     (cases / "RC-3.txt").write_bytes(b"QA-303 Refund of a third order 41.50")
-    code, out = _leak_from_folder(capsys, folder)
+    code, out = _leak_from_folder(capsys, folder, "--show-text")
     assert code == 1 and out.split("\n")[1:] == [
         "leak: value 25.00 from QA-302",
         "leak: value 41.50 from QA-303",
@@ -2377,6 +2622,45 @@ def test_a_folder_case_file_is_its_first_line_then_its_body(tmp_path, capsys):
         "scanned: baseline 10 words; reader input 5 words; cases 3 (titles 2, bodies 2); "
         "sequences of 6 words, titles of 3 words or more, values of 4 characters or more",
         "",
+    ], out
+
+
+def _case_folder(root, files, reply):
+    """An --input-dir folder whose cases/RC-<n>.txt holds files[n], beside the reply."""
+    folder = root / "leak-folder"
+    (folder / "cases").mkdir(parents=True)
+    reader = "the ticket's acceptance criteria"
+    (folder / "reader-input.txt").write_text(reader, encoding="utf-8")
+    (folder / "reply.txt").write_text(reply, encoding="utf-8")
+    for number, text in files.items():
+        (folder / "cases" / f"RC-{number}.txt").write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_a_folder_hit_is_located_as_a_json_hit_is(tmp_path, capsys):
+    """H2: a folder's sequence and value lines name the case, the part and the number, as
+    one JSON object's do, in the order of the RC- numbers (RC-10 after RC-3); no line
+    names a case file, since both input forms print the same lines, or holds a value."""
+    files = {
+        10: "QA-310 Renewal of a second copy\nShelf 530.00.",
+        2: "QA-302\nThe mark is 598.20.",
+        3: "QA-303 Renewal of a third copy 641.50",
+    }
+    reply = "The marks 598.20, 530.00 and 641.50 show."
+    code, out = _leak_from_folder(capsys, _case_folder(tmp_path / "v", files, reply))
+    hits = _hits(out)
+    assert code == 1 and hits == [
+        "leak: value from QA-302: body, token 4",
+        "leak: value from QA-303: title, token 6",
+        "leak: value from QA-310: body, token 2",
+    ], out
+    held = [text for text in ("RC-", "598.20", "530.00", "641.50") if text in str(hits)]
+    assert held == [], hits
+    files = {7: "QA-305\n" + _RR17_BODY}
+    folder = _case_folder(tmp_path / "s", files, _NINE_WORDS)
+    code, out = _leak_from_folder(capsys, folder)
+    assert code == 1 and _hits(out) == [
+        "leak: 9-word sequence from QA-305: body, words 3 to 11"
     ], out
 
 
