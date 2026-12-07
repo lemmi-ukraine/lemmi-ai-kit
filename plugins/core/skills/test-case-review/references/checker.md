@@ -345,7 +345,7 @@ baseline: built (some independence); leak check clean
 coverage: 3 of 7 detailed conditions covered under 5 requirement ids (5 stated, 2 derived); partial 2; not covered 2 (parked 0, blocked 1, accepted 0); not checked 0; rejected 2
 control: not required (a condition is partial, not covered or not checked)
 earlier: none
-duplicates: Orders/Cancellation and the related suite Orders/Refunds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
+duplicates: Loans/Renewal and the related suite Loans/Holds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
 verdict (provisional): needs-rework (blockers: F-1, F-2)
 not checked: none
 problems: 0
@@ -366,12 +366,12 @@ baseline: built (some independence); leak check clean
 coverage: 3 of 7 detailed conditions covered under 5 requirement ids (5 stated, 2 derived); partial 2; not covered 2 (parked 0, blocked 1, accepted 0); not checked 0; rejected 2
 control: not required (a condition is partial, not covered or not checked)
 earlier: none
-duplicates: Orders/Cancellation and the related suite Orders/Refunds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
+duplicates: Loans/Renewal and the related suite Loans/Holds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
 verdict: needs-rework (blockers: F-1, F-2)
 not checked: none
 problems: 0
 criteria: coverage approved 1 declined 1; traceability approved 0 declined 1; requirements approved 0 declined 1; oracle approved 1 declined 0; duplicate approved 0 declined 1; exposure approved 1 declined 0
-export: .specs/order-cancellation/reviews/test-case-review-2026-12-03-export.json
+export: .specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json
 ```
 
 - Every count is derived from the parsed report. `parsed` counts `F-` findings and `person` counts
@@ -504,15 +504,15 @@ suite outside it adds no item either; only a suite inside Scope that the scan di
 Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
 the example report with the Recheck shown in report-format.md, F-1, F-2 and F-6 approved, and the
 rest declined, run from the project root with the report at
-`.specs/order-cancellation/reviews/test-case-review-2026-12-03.md`.
+`.specs/loan-renewal/reviews/test-case-review-2026-12-03.md`.
 
 ```json
 {
   "format": 1,
-  "report": ".specs/order-cancellation/reviews/test-case-review-2026-12-03.md",
-  "scope": "the suite Orders/Cancellation, read through the test management system's read-only connector; bands: impact-only",
-  "designed_from": "ticket:SHOP-210",
-  "slug": "order-cancellation",
+  "report": ".specs/loan-renewal/reviews/test-case-review-2026-12-03.md",
+  "scope": "the suite Loans/Renewal, read through the test management system's read-only connector; bands: impact-only",
+  "designed_from": "ticket:LIB-210",
+  "slug": "loan-renewal",
   "date": "2026-12-03",
   "iteration": 1,
   "earlier_review": null,
@@ -542,20 +542,20 @@ rest declined, run from the project root with the report at
     }
   },
   "sources": [
-    {"id": "S-1", "reference": "ticket:SHOP-210", "tier": "main", "version": "updated:2026-11-25T08:30Z", "read": "full", "recheck": "unchanged"},
-    {"id": "S-2", "reference": "page:https://portal.example/pages/cancellation-rules", "tier": "page", "version": "rev:7", "read": "full", "recheck": "unchanged"},
+    {"id": "S-1", "reference": "ticket:LIB-210", "tier": "main", "version": "updated:2026-11-25T08:30Z", "read": "full", "recheck": "unchanged"},
+    {"id": "S-2", "reference": "page:https://portal.example/pages/renewal-rules", "tier": "page", "version": "rev:7", "read": "full", "recheck": "unchanged"},
     {"id": "S-3", "reference": "verbal:product-owner, 2026-11-26, relayed by tester", "tier": "verbal", "version": "none", "read": "relayed", "recheck": "not-rechecked"},
     {"id": "S-4", "reference": "file:.ai/critical-journeys.md", "tier": "given", "version": "hash:3f9c2a71b0de", "read": "full", "recheck": "unchanged"}
   ],
   "cases": [
-    {"id": "RC-1", "case": "QA-301", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-20T09:12Z", "hash": "hash:a41c0e9b27d3", "read": "full", "recheck": null},
-    {"id": "RC-2", "case": "QA-302", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:05Z", "hash": "hash:5be8d1f04a62", "read": "full", "recheck": "changed"},
-    {"id": "RC-3", "case": "QA-303", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:40Z", "hash": "hash:c07f3a9e1d58", "read": "full", "recheck": null},
-    {"id": "RC-4", "case": "QA-304", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:01Z", "hash": "hash:19d6b2e8f0a4", "read": "full", "recheck": null},
-    {"id": "RC-5", "case": "QA-305", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:30Z", "hash": "hash:e2a95c7d4b10", "read": "full", "recheck": null},
-    {"id": "RC-6", "case": "QA-306", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-10-02T16:20Z", "hash": "hash:7c3e0f2a9b81", "read": "full", "recheck": null},
-    {"id": "RC-7", "case": "QA-307", "suite": "Orders/Cancellation", "kind": "concrete", "status": "not-built", "version": "updated:2026-11-26T11:00Z", "hash": "hash:0b8d4e6f2c97", "read": "full", "recheck": null},
-    {"id": "RC-8", "case": "test_cancel_by_another_customer_is_refused", "suite": "tests/orders", "kind": "automated", "status": "active", "version": "rev:4f2a9c1", "hash": "hash:d5f1a3c8e602", "read": "full", "recheck": null}
+    {"id": "RC-1", "case": "QA-301", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-20T09:12Z", "hash": "hash:a41c0e9b27d3", "read": "full", "recheck": null},
+    {"id": "RC-2", "case": "QA-302", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:05Z", "hash": "hash:5be8d1f04a62", "read": "full", "recheck": "changed"},
+    {"id": "RC-3", "case": "QA-303", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:40Z", "hash": "hash:c07f3a9e1d58", "read": "full", "recheck": null},
+    {"id": "RC-4", "case": "QA-304", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:01Z", "hash": "hash:19d6b2e8f0a4", "read": "full", "recheck": null},
+    {"id": "RC-5", "case": "QA-305", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:30Z", "hash": "hash:e2a95c7d4b10", "read": "full", "recheck": null},
+    {"id": "RC-6", "case": "QA-306", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-10-02T16:20Z", "hash": "hash:7c3e0f2a9b81", "read": "full", "recheck": null},
+    {"id": "RC-7", "case": "QA-307", "suite": "Loans/Renewal", "kind": "concrete", "status": "not-built", "version": "updated:2026-11-26T11:00Z", "hash": "hash:0b8d4e6f2c97", "read": "full", "recheck": null},
+    {"id": "RC-8", "case": "test_renewal_by_another_member_is_refused", "suite": "tests/lending", "kind": "automated", "status": "active", "version": "rev:4f2a9c1", "hash": "hash:d5f1a3c8e602", "read": "full", "recheck": null}
   ],
   "earlier": [],
   "destinations": [
@@ -571,7 +571,7 @@ rest declined, run from the project root with the report at
           "id": "F-1",
           "criterion": "oracle",
           "severity": "blocker",
-          "title": "The refund is checked against the table the cancellation writes",
+          "title": "The due date is checked against the table the renewal writes",
           "form": "proposal",
           "addressee": "case-author",
           "provenance": "review",
@@ -581,13 +581,13 @@ rest declined, run from the project root with the report at
             {
               "id": "BC-3",
               "requirement": "S-1 criterion 2",
-              "condition": "The refund equals the order total and goes to the original payment method",
+              "condition": "The renewal extends the current due date by the renewal period",
               "class": "stated",
               "technique": null,
-              "quote": {"source": "S-1", "exact": "refunded in full to the original payment method", "before": null, "after": null, "check": "unique"},
+              "quote": {"source": "S-1", "exact": "extends the current due date by the period", "before": null, "after": null, "check": "unique"},
               "band": "high",
               "state": "partial",
-              "covering": [{"source": "RC-2", "exact": "the refund amount equals the value in the refunds table", "before": null, "after": null, "check": "unique"}],
+              "covering": [{"source": "RC-2", "exact": "the new due date equals the value in the loans table", "before": null, "after": null, "check": "unique"}],
               "missing": ["value"],
               "annotation": null
             }
@@ -596,21 +596,21 @@ rest declined, run from the project root with the report at
           "anchor": {
             "type": "case",
             "quotes": [
-              {"source": "RC-2", "exact": "the refund amount equals the value in the refunds table", "before": null, "after": null, "check": "unique"},
-              {"source": "S-1", "exact": "refunded in full to the original payment method", "before": null, "after": null, "check": "unique"}
+              {"source": "RC-2", "exact": "the new due date equals the value in the loans table", "before": null, "after": null, "check": "unique"},
+              {"source": "S-1", "exact": "extends the current due date by the period", "before": null, "after": null, "check": "unique"}
             ],
             "searched": null,
             "belongs": null,
             "location": null
           },
-          "problem": "The expected refund is read from the table the case verifies, so the case passes whatever amount the cancellation writes there.",
+          "problem": "The expected due date is read from the table the case verifies, so the case passes whatever date the renewal writes there.",
           "table": null,
           "reason": "the expected value has no source of its own.",
-          "misses": "a refund of the wrong amount, because expected and actual come from the same table.",
+          "misses": "a renewal to the wrong due date, because expected and actual come from the same table.",
           "step": null,
           "rule": null,
-          "ask": "Replace expected result 2 with values taken from the order and from criterion 2?",
-          "proposal": "Expected result 2 reads: \"The order page shows Refund: EUR 25.00 (criterion 3), and the refund stored for the order is EUR 25.00, the total of its two lines at EUR 10.00 and EUR 15.00 in precondition 3, paid back to the card used for the order (criterion 2).\"",
+          "ask": "Replace expected result 2 with values taken from the loan and from criterion 2?",
+          "proposal": "Expected result 2 reads: \"The loan page shows Renewals: 1 of 2 (criterion 3), and the due date stored for the loan is 15 December 2026, its due date of 1 December 2026 in precondition 3 plus the renewal period of 14 days in precondition 4 (criterion 2).\"",
           "rewrite": null,
           "note": null,
           "placement": "whole-item",
@@ -621,9 +621,9 @@ rest declined, run from the project root with the report at
       ]
     },
     {
-      "destination": "suite:Orders/Cancellation",
+      "destination": "suite:Loans/Renewal",
       "kind": "suite",
-      "value": "Orders/Cancellation",
+      "value": "Loans/Renewal",
       "total": 1,
       "blocking": 1,
       "reviewed_against": ["S-1"],
@@ -632,7 +632,7 @@ rest declined, run from the project root with the report at
           "id": "F-2",
           "criterion": "coverage",
           "severity": "blocker",
-          "title": "No case tries to cancel after the label is printed",
+          "title": "No case tries to renew after the hold notice is printed",
           "form": "proposal",
           "addressee": "qa-owner",
           "provenance": "baseline",
@@ -642,10 +642,10 @@ rest declined, run from the project root with the report at
             {
               "id": "BC-2",
               "requirement": "S-1 criterion 1",
-              "condition": "A cancellation after the label is printed is refused",
+              "condition": "A renewal after the hold notice is printed is refused",
               "class": "derived",
               "technique": "boundary: the first moment past the stated limit",
-              "quote": {"source": "S-1", "exact": "until its shipping label is printed", "before": null, "after": null, "check": "unique"},
+              "quote": {"source": "S-1", "exact": "until a hold notice is printed for it", "before": null, "after": null, "check": "unique"},
               "band": "high",
               "state": "not-covered",
               "covering": [],
@@ -655,14 +655,14 @@ rest declined, run from the project root with the report at
           ],
           "sources": [{"id": "S-1", "location": "criterion 1"}],
           "anchor": {"type": "condition", "quotes": [], "searched": null, "belongs": null, "location": null},
-          "problem": "No case in scope cancels an order whose shipping label is printed, so the refusal is never checked.",
+          "problem": "No case in scope renews a loan whose hold notice is printed, so the refusal is never checked.",
           "table": null,
           "reason": "BC-2 is High band and lies on a directly touched critical step.",
-          "misses": "a cancellation accepted after the label is printed, which refunds an order that still ships.",
-          "step": "Order cancellation, step 1",
+          "misses": "a renewal accepted after the hold notice is printed, which keeps the copy from the member waiting to pick it up at the desk.",
+          "step": "Loan renewal, step 1",
           "rule": null,
-          "ask": "Add a case for BC-2 to Orders/Cancellation?",
-          "proposal": "A new case in Orders/Cancellation for BC-2, observed where the customer sees the refusal and in the order's status; test-planner designs it from criterion 1.",
+          "ask": "Add a case for BC-2 to Loans/Renewal?",
+          "proposal": "A new case in Loans/Renewal for BC-2, observed where the member sees the refusal and in the loan's status; test-planner designs it from criterion 1.",
           "rewrite": null,
           "note": null,
           "placement": "whole-item",
@@ -687,7 +687,7 @@ rest declined, run from the project root with the report at
       "conditions": [],
       "sources": [],
       "anchor": {"type": "field", "quotes": [], "searched": null, "belongs": null, "location": "RC-2 preconditions, item 2"},
-      "problem": "The item holds what looks like a working password for the payment sandbox.",
+      "problem": "The item holds what looks like a working password for the staging librarian account.",
       "table": null,
       "reason": "anyone who can open the case can use it.",
       "misses": null,
@@ -768,8 +768,8 @@ file. Standard input, or the file `--input` names, holds one JSON object:
   "baseline": "the reader's reply, exactly as it returned",
   "reader_input": "everything passed to the reader: the brief's additions and the requirement text",
   "cases": [
-    {"id": "QA-301", "title": "Customer cancels a paid order before the label is printed", "body": "the case's preconditions, steps and expected results as read"},
-    {"id": "QA-307", "title": "Customer cancels one line of an order", "body": null}
+    {"id": "QA-301", "title": "Member renews a borrowed copy before the notice is printed", "body": "the case's preconditions, steps and expected results as read"},
+    {"id": "QA-307", "title": "Member renews some copies of a loan of several", "body": null}
   ],
   "earlier_ids": ["F-3", "BC-2"]
 }
@@ -858,8 +858,8 @@ With `--show-text`, a sequence or value line shows what it locates, and every ot
 it is. For the six signals above, those two lines then read:
 
 ```text
-leak: 6-word sequence from QA-305: the customer receives the confirmation email
-leak: value 25.00 from QA-302
+leak: 6-word sequence from QA-305: the member receives the confirmation message
+leak: value 598.20 from QA-302
 ```
 
 The checker skips no hit, because a rule for skipping would hide a real leak: it cannot tell a

@@ -149,19 +149,19 @@ For the export example under The export file in [checker.md](checker.md), the ca
 
 ```text
 Test case review of QA-302, 2026-12-03. Reviewed QA-302 at updated:2026-11-21T14:05Z,
-hash:5be8d1f04a62, against ticket SHOP-210, version updated:2026-11-25T08:30Z.
+hash:5be8d1f04a62, against ticket LIB-210, version updated:2026-11-25T08:30Z.
 
 Must fix
-1. F-1, blocker, "The refund is checked against the table the cancellation writes", a proposal for
-   the case author. Expected result 2: "the refund amount equals the value in the refunds table".
-   The expected refund is read from the table the case verifies, so the case passes whatever
-   amount the cancellation writes there. It misses a refund of the wrong amount, because expected
-   and actual come from the same table. Replace expected result 2 with values taken from the order
-   and from criterion 2? Proposed: Expected result 2 reads: "The order page shows Refund: EUR 25.00
-   (criterion 3), and the refund stored for the order is EUR 25.00, the total of its two lines at
-   EUR 10.00 and EUR 15.00 in precondition 3, paid back to the card used for the order (criterion
-   2)." Written against version updated:2026-11-21T14:05Z; the case has changed since, so please
-   check that this still applies.
+1. F-1, blocker, "The due date is checked against the table the renewal writes", a proposal for
+   the case author. Expected result 2: "the new due date equals the value in the loans table".
+   The expected due date is read from the table the case verifies, so the case passes whatever
+   date the renewal writes there. It misses a renewal to the wrong due date, because expected
+   and actual come from the same table. Replace expected result 2 with values taken from the loan
+   and from criterion 2? Proposed: Expected result 2 reads: "The loan page shows Renewals: 1 of 2
+   (criterion 3), and the due date stored for the loan is 15 December 2026, its due date of
+   1 December 2026 in precondition 3 plus the renewal period of 14 days in precondition 4
+   (criterion 2)." Written against version updated:2026-11-21T14:05Z; the case has changed since,
+   so please check that this still applies.
 
 Please reply here once it is changed, or say if it should stay as it is.
 ```

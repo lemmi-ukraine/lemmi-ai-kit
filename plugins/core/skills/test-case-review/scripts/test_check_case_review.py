@@ -235,9 +235,9 @@ def test_the_example_prints_the_structure_lines_checker_md_shows(tmp_path, capsy
 
 
 # Where the example's report and export file sit, from the project root.
-_EXAMPLE_REPORT = ".specs/order-cancellation/reviews/test-case-review-2026-12-03.md"
+_EXAMPLE_REPORT = ".specs/loan-renewal/reviews/test-case-review-2026-12-03.md"
 _EXAMPLE_EXPORT = (
-    ".specs/order-cancellation/reviews/test-case-review-2026-12-03-export.json"
+    ".specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json"
 )
 
 
@@ -360,7 +360,7 @@ def test_the_zero_report_is_clean_with_nothing_to_export(tmp_path, capsys):
     assert (export["destinations"], export["agenda"]) == ([], [])
 
 
-_EARLIER_PATH = ".specs/order-cancellation/reviews/test-case-review-2026-11-20.md"
+_EARLIER_PATH = ".specs/loan-renewal/reviews/test-case-review-2026-11-20.md"
 
 # The vocabulary's order, as the earlier line counts the states in it.
 _EARLIER_STATES = ("fixed", "partly-fixed", "not-fixed", "no-longer-applicable")
@@ -431,10 +431,10 @@ _CARRY_TABLE = """## Earlier findings
 
 | Finding | Title | State | Evidence |
 |---|---|---|---|
-| F-1 | RC-2 checks the refund against the table it writes | not-fixed | |
-| F-2 | No case cancels an order whose label is printed | partly-fixed | RC-6 now cancels one whose label is printed in step 1 |
+| F-1 | RC-2 checks the due date against the table it writes | not-fixed | |
+| F-2 | No case renews a loan whose hold notice is printed | partly-fixed | RC-6 now renews one whose hold notice is printed in step 1 |
 | F-3 | RC-1 waits with no bound | fixed | RC-1: "until the dialog closes (at most 10 seconds)" [unique] |
-| F-4 | No case for a partial cancellation | no-longer-applicable | partial cancellation moved to the next release, and RC-7 is parked |
+| F-4 | No case for a partial renewal | no-longer-applicable | partial renewal moved to the next release, and RC-7 is parked |
 """
 
 
@@ -500,7 +500,7 @@ def test_a_partial_row_may_name_an_asserted_outcome_as_what_is_missing(
     assert code == 1 and "Missing 'asserted' is not a partial_missing key" in out, out
 
 
-_ACCEPTED = 'accepted: Non-Coverage row "cancel after the label is printed", qa-owner'
+_ACCEPTED = 'accepted: Non-Coverage row "renew after the notice is printed", qa-owner'
 
 
 def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
@@ -519,21 +519,21 @@ def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
             "- **Reason:** BC-2 is High band, and its gap was accepted before this change.",
         )
     text = re.sub(
-        r"(?m)^- \*\*Misses:\*\* a cancellation accepted after .*\n", "", text
+        r"(?m)^- \*\*Misses:\*\* a renewal accepted after .*\n", "", text
     )
-    kept = "- **Step:** Order cancellation, step 1\n" if step else ""
+    kept = "- **Step:** Loan renewal, step 1\n" if step else ""
     text = _plant(
         text,
-        "- **Step:** Order cancellation, step 1\n- **Form:** proposal",
+        "- **Step:** Loan renewal, step 1\n- **Form:** proposal",
         kept + "- **Form:** question",
     )
     text = _plant(
         text,
-        "- **Ask:** Add a case for BC-2 to Orders/Cancellation?",
+        "- **Ask:** Add a case for BC-2 to Loans/Renewal?",
         "- **Ask:** The plan's Non-Coverage row accepts this gap: does that still hold after the change?",
     )
     text = re.sub(
-        r"(?m)^- \*\*Proposal:\*\* A new case in Orders/Cancellation for BC-2.*\n",
+        r"(?m)^- \*\*Proposal:\*\* A new case in Loans/Renewal for BC-2.*\n",
         "",
         text,
     )
@@ -709,22 +709,22 @@ _RULE_PLANTS = [
     ("R1-required-section-missing", _EX, "## Corrections\n\n- none\n\n", "", 1, "problem: line 0: Corrections: the required section is missing"),
     ("R1-earlier-findings-on-a-first-review", _EX, "## Findings\n", "## Earlier findings\n\n- none\n\n## Findings\n", 1, "Earlier findings: the section is allowed only when Iteration is 2 or more"),
     ("R1-earlier-findings-missing-on-a-re-review", _EX, "- **Iteration:** 1\n- **Earlier review:** none", f"- **Iteration:** 2\n- **Earlier review:** {_EARLIER_PATH}", 1, "Earlier findings: the section is required when Iteration is 2 or more"),
-    ("R2-field-missing", _EX, "- **Slug:** order-cancellation\n", "", 1, "Review: the field Slug is missing"),
-    ("R2-field-twice", _EX, "- **Slug:** order-cancellation\n", "- **Slug:** order-cancellation\n- **Slug:** other\n", 1, "Review: the field 'Slug' appears twice"),
-    ("R2-field-empty", _EX, "- **Slug:** order-cancellation", "- **Slug:**", 1, "Review: the field Slug is empty"),
+    ("R2-field-missing", _EX, "- **Slug:** loan-renewal\n", "", 1, "Review: the field Slug is missing"),
+    ("R2-field-twice", _EX, "- **Slug:** loan-renewal\n", "- **Slug:** loan-renewal\n- **Slug:** other\n", 1, "Review: the field 'Slug' appears twice"),
+    ("R2-field-empty", _EX, "- **Slug:** loan-renewal", "- **Slug:**", 1, "Review: the field Slug is empty"),
     ("R2-unknown-field", _EX, "- **Findings declared:** 7", "- **Findings declared:** 7\n- **Owner:** qa", 1, "Review: unknown field 'Owner'"),
     ("R2-list-item", _EX, "- **Findings declared:** 7", "- **Findings declared:** 7\n- a loose item", 1, "Review: not a field line: - a loose item"),
-    ("R2-slug-with-whitespace", _EX, "- **Slug:** order-cancellation", "- **Slug:** order cancellation", 1, "Review: Slug holds whitespace"),
+    ("R2-slug-with-whitespace", _EX, "- **Slug:** loan-renewal", "- **Slug:** loan renewal", 1, "Review: Slug holds whitespace"),
     ("R2-date-not-a-date", _EX, "- **Date:** 2026-12-03", "- **Date:** 03.12.2026", 1, "Review: Date '03.12.2026' is not a YYYY-MM-DD date"),
     ("R2-iteration-leading-zero", _EX, "- **Iteration:** 1", "- **Iteration:** 01", 1, "Review: Iteration '01' is not a whole number from 1"),
     ("R2-earlier-review-on-a-first-review", _EX, "- **Earlier review:** none", f"- **Earlier review:** {_EARLIER_PATH}", 1, "Review: Earlier review is none when Iteration is 1"),
     ("R2-change-type-not-a-key", _EX, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, ui", 1, "Review: Change type 'ui' is not a change_types key"),
     ("R2-change-type-twice", _EX, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, back-end", 1, "Review: Change type 'back-end' appears twice"),
-    ("R2-critical-steps-entry", _EX, "direct: Order cancellation, step 1", "direct: Order cancellation, step 1; sideways: Refunds", 1, "Review: Critical steps entry 'sideways: Refunds' is not '<touch>: <step>'"),
+    ("R2-critical-steps-entry", _EX, "direct: Loan renewal, step 1", "direct: Loan renewal, step 1; sideways: Holds", 1, "Review: Critical steps entry 'sideways: Holds' is not '<touch>: <step>'"),
     ("R2-house-standard-not-a-key", _EX, "- **House standard:** none", "- **House standard:** company", 1, "Review: House standard 'company' is not a house_standards key"),
     ("R2-house-standard-none-not-alone", _EX, "- **House standard:** none", "- **House standard:** none, kit", 1, "Review: House standard none stands alone"),
     ("R2-structure-not-a-row", _EX, "- **Structure:** S-4", "- **Structure:** S-9", 1, "Review: Structure 'S-9' is not none or an S- id of the register"),
-    ("R2-designed-from-differs", _EX, "- **Designed from:** ticket:SHOP-210", "- **Designed from:** ticket:SHOP-211", 1, "Review: Designed from differs from the Reference of the main Sources row"),
+    ("R2-designed-from-differs", _EX, "- **Designed from:** ticket:LIB-210", "- **Designed from:** ticket:LIB-211", 1, "Review: Designed from differs from the Reference of the main Sources row"),
     ("R2-vocabulary-not-relative", _EX, "- **Findings declared:** 7", "- **Findings declared:** 7\n- **Vocabulary:** /team/vocabulary.json", 1, "Review: Vocabulary '/team/vocabulary.json' is not a path relative to the project root"),
     ("R3-header-cells", _EX, "| Id | Reference | Tier |", "| Id | Ref | Tier |", 1, "Sources: the header cells are not: Id, Reference, Tier, Version read, Read, Notes"),
     ("R3-no-delimiter-row", _EX, "| Version read | Read | Notes |\n|---|---|---|---|---|---|\n", "| Version read | Read | Notes |\n", 1, "Sources: the header is not followed by a delimiter row"),
@@ -732,14 +732,14 @@ _RULE_PLANTS = [
     ("R3-no-table", _EX, _sources_without_pipes, None, 1, "Sources: no table: each line of the table must begin with | in the first column"),
     ("R3-id-from-1", _EX, "| S-2 | page:", "| S-0 | page:", 1, "Sources: Id 'S-0' is not a source id"),
     ("R3-id-twice", _EX, "| S-2 | page:", "| S-1 | page:", 1, "S-1: the id appears twice"),
-    ("R3-reference-kind", _EX, "| S-2 | page:https", "| S-2 | site:https", 1, "S-2: Reference 'site:https://portal.example/pages/cancellation-rules' is not '<kind>:<value>'"),
+    ("R3-reference-kind", _EX, "| S-2 | page:https", "| S-2 | site:https", 1, "S-2: Reference 'site:https://portal.example/pages/renewal-rules' is not '<kind>:<value>'"),
     ("R3-tier-not-a-key", _EX, "| page | rev:7 |", "| website | rev:7 |", 1, "S-2: Tier 'website' is not a tiers key"),
     ("R3-image-tier", _EX, "| page | rev:7 |", "| image | rev:7 |", 1, "S-2: no row has the tier image"),
     ("R3-two-main-rows", _EX, "| page | rev:7 |", "| main | rev:7 |", 1, "Sources: 2 rows have the tier main, not 1"),
     ("R3-read-not-a-key", _EX, "| rev:7 | full |", "| rev:7 | complete |", 1, "S-2: Read 'complete' is not a read_statuses key"),
     ("R3-version-not-a-marker", _EX, "| main | updated:2026-11-25T08:30Z |", "| main | stamp:1 |", 1, "S-1: Version read 'stamp:1' is not '<marker>:<value>'"),
     ("R3-none-for-a-read-ticket", _EX, "| main | updated:2026-11-25T08:30Z |", "| main | none |", 1, "S-1: Version read 'none' is allowed only for a paste"),
-    ("R3-notes-required", _EX, "| relayed | partial cancellation is planned for the next release |", "| relayed | |", 1, "S-3: Notes is required when Read is relayed"),
+    ("R3-notes-required", _EX, "| relayed | partial renewal, renewing only some copies of a loan of several, is planned for the next release |", "| relayed | |", 1, "S-3: Notes is required when Read is relayed"),
     ("R3-verbal-pairing", _EX, "relayed by tester | verbal |", "relayed by tester | given |", 1, "S-3: the kind verbal, the tier verbal and the Read status relayed go together"),
     ("R4-note-without-id", _EX, "## Source notes\n\n- none", "## Source notes\n\n- a note without an id", 1, "Source notes: the item does not start with an S- or RC- id"),
     ("R4-note-unknown-id", _EX, "## Source notes\n\n- none", "## Source notes\n\n- S-9 holds an instruction", 1, "Source notes: S-9 is not a row of Sources or Cases"),
@@ -752,8 +752,8 @@ _RULE_PLANTS = [
     ("R5-case-empty", _EX, "| RC-2 | QA-302 |", "| RC-2 |  |", 1, "RC-2: Case is empty"),
     ("R5-case-with-whitespace", _EX, "| RC-2 | QA-302 |", "| RC-2 | QA 302 |", 1, "RC-2: Case 'QA 302' holds whitespace"),
     ("R5-case-twice", _EX, "| RC-2 | QA-302 |", "| RC-2 | QA-301 |", 1, "RC-2: the Case QA-301 appears twice"),
-    ("R5-suite-empty", _EX, "| QA-302 | Orders/Cancellation |", "| QA-302 | |", 1, "RC-2: Suite is empty"),
-    ("R5-kind-not-a-key", _EX, "| QA-302 | Orders/Cancellation | concrete |", "| QA-302 | Orders/Cancellation | manual |", 1, "RC-2: Kind 'manual' is not a case_kinds key"),
+    ("R5-suite-empty", _EX, "| QA-302 | Loans/Renewal |", "| QA-302 | |", 1, "RC-2: Suite is empty"),
+    ("R5-kind-not-a-key", _EX, "| QA-302 | Loans/Renewal | concrete |", "| QA-302 | Loans/Renewal | manual |", 1, "RC-2: Kind 'manual' is not a case_kinds key"),
     ("R5-status-not-a-key", _EX, "| concrete | not-built |", "| concrete | parked |", 1, "RC-7: Status 'parked' is not a case_statuses key"),
     ("R5-read-not-a-key", _EX, "| hash:5be8d1f04a62 | full |", "| hash:5be8d1f04a62 | done |", 1, "RC-2: Read 'done' is not a case_reads key"),
     ("R5-version-is-a-hash", _EX, "| active | updated:2026-11-21T14:05Z |", "| active | hash:5be8d1f04a62 |", 1, "RC-2: Version read 'hash:5be8d1f04a62' is not 'rev:<value>', 'updated:<value>' or none"),
@@ -774,7 +774,7 @@ _RULE_PLANTS = [
     ("R6-leak-on-a-built-baseline", _EX, "- **Leak check:** clean", "- **Leak check:** leak", 1, "Baseline: the state built needs the leak check clean or explained"),
     ("R6-not-run-on-a-built-baseline", _EX, "- **Leak check:** clean", "- **Leak check:** not-run, the input could not be built", 1, "Baseline: the state built needs the leak check clean or explained"),
     ("R6-clean-on-a-not-blinded-baseline", _EX, _not_blinded_with("clean"), None, 1, "Baseline: the state not-blinded needs the leak check leak or not-run"),
-    ("R6-explained-on-a-not-blinded-baseline", _EX, _not_blinded_with("explained, value 10.01 is the boundary above 10.00"), None, 1, "Baseline: the state not-blinded needs the leak check leak or not-run"),
+    ("R6-explained-on-a-not-blinded-baseline", _EX, _not_blinded_with("explained, value 17:01 is the boundary just past 17:00"), None, 1, "Baseline: the state not-blinded needs the leak check leak or not-run"),
     ("R6-explained-without-a-detail", _EX, "- **Leak check:** clean", "- **Leak check:** explained", 1, "Baseline: Leak check explained needs a detail naming each hit"),
     ("R6-requirement-id-without-place", _EX, _more_ids("; S-1"), None, 1, "Baseline: Requirement ids entry 'S-1' is not 'S-<n> <place>'"),
     ("R6-requirement-id-not-a-row", _EX, _more_ids("; S-9 criterion 1"), None, 1, "Baseline: S-9 is not in Sources"),
@@ -789,9 +789,9 @@ _RULE_PLANTS = [
     ("R6-condition-table-outside-its-states", _EX, "- **State:** built", "- **State:** did-not-run", 1, "Baseline: no condition table is allowed when State is did-not-run"),
     ("R6-condition-header", _EX, "| Id | Requirement | Condition |", "| Id | Req | Condition |", 1, "Baseline: the header cells are not: Id, Requirement, Condition, Class, Technique, Quote, Band"),
     ("R6-condition-id-twice", _EX, "| BC-2 | S-1 criterion 1 |", "| BC-1 | S-1 criterion 1 |", 1, "BC-1: the id appears twice"),
-    ("R6-condition-requirement", _EX, "| BC-6 | S-2 section \"Stock\" |", "| BC-6 | S-2 section \"Prices\" |", 1, "BC-6: Requirement 'S-2 section \"Prices\"' is not an entry of Requirement ids"),
-    ("R6-condition-empty", _EX, "| The product page shows the released stock as available |", "|  |", 1, "BC-6: Condition is empty"),
-    ("R6-condition-class", _EX, "as available | stated |", "as available | told |", 1, "BC-6: Class 'told' is not a condition_classes key"),
+    ("R6-condition-requirement", _EX, "| BC-6 | S-2 section \"Availability\" |", "| BC-6 | S-2 section \"Opening hours\" |", 1, "BC-6: Requirement 'S-2 section \"Opening hours\"' is not an entry of Requirement ids"),
+    ("R6-condition-empty", _EX, "| The item page shows the renewed copy as on loan until the new due date |", "|  |", 1, "BC-6: Condition is empty"),
+    ("R6-condition-class", _EX, "new due date | stated |", "new due date | told |", 1, "BC-6: Class 'told' is not a condition_classes key"),
     ("R6-derived-without-technique", _EX, "| derived | boundary: the first moment past the stated limit |", "| derived | |", 1, "BC-2: Technique is required when Class is derived"),
     ("R6-stated-with-technique", _EX, "within 3 days | stated | |", "within 3 days | stated | a guess |", 1, "BC-4: Technique is empty when Class is stated"),
     ("R6-condition-two-quotes", _EX, '"within 3 days" [unique] | medium |', '"within 3 days" [unique]; S-1: "3 days" [unique] | medium |', 1, "BC-4: Quote is not exactly one quote entry from a source"),
@@ -799,7 +799,7 @@ _RULE_PLANTS = [
     ("R6-condition-quote-missing", _EX, '"within 3 days" [unique] | medium |', '"within 3 days" [missing] | medium |', 1, "BC-4: the quote in S-1 is tagged missing, and the Recheck does not say S-1 changed"),
     ("R6-condition-quote-repeated", _EX, '"within 3 days" [unique] | medium |', '"within 3 days" [repeated] | medium |', 1, "BC-4: a repeated quote needs before or after"),
     ("R6-band-not-a-key", _EX, '"within 3 days" [unique] | medium |', '"within 3 days" [unique] | moderate |', 1, "BC-4: Band 'moderate' is not a bands key"),
-    ("R6-stray-after-the-table", _EX, 'placed an order" [unique] | medium |\n', 'placed an order" [unique] | medium |\nA loose paragraph.\n', 1, "Baseline: a line after the table: A loose paragraph."),
+    ("R6-stray-after-the-table", _EX, 'their own loan" [unique] | medium |\n', 'their own loan" [unique] | medium |\nA loose paragraph.\n', 1, "Baseline: a line after the table: A loose paragraph."),
     ("R7-not-measured-where-the-matrix-is-required", _EX, lambda t: _section_body(t, "Coverage", "- not measured"), None, 1, "Coverage: the section holds Control and the matrix"),
     ("R7-neither-form", _EX, _without_matrix, None, 1, "Coverage: holds neither Control and the matrix nor the single item - not measured"),
     ("R7-control-missing", _EX, "- **Control:** not-required\n", "", 1, "Coverage: Control is missing or empty"),
@@ -811,16 +811,16 @@ _RULE_PLANTS = [
     ("R7-condition-in-two-rows", _EX, re.compile(r"(?m)^(\| BC-1 \| covered \|.*\n)"), r"\1\1", 1, "Coverage: BC-1 appears in 2 rows"),
     ("R7-unknown-condition", _EX, "| BC-7 | covered |", "| BC-9 | covered |", 1, "BC-9: Condition 'BC-9' is not a BC- id of the condition table"),
     ("R7-state-not-a-key", _EX, "| BC-1 | covered |", "| BC-1 | done |", 1, "BC-1: State 'done' is not a coverage_states key"),
-    ("R7-covered-without-cases", _EX, '| BC-1 | covered | RC-1: "the order status changes to Cancelled" [unique] |', "| BC-1 | covered | |", 1, "BC-1: Cases holds one or more case quote entries when State is covered"),
-    ("R7-cases-not-quote-entries", _EX, '| BC-1 | covered | RC-1: "the order status changes to Cancelled" [unique] |', "| BC-1 | covered | RC-1 order status |", 1, "BC-1: Cases holds anything but quote entries and separators"),
-    ("R7-not-covered-with-cases", _EX, "| BC-2 | not-covered | |", '| BC-2 | not-covered | RC-1: "the order status" [unique] |', 1, "BC-2: Cases is empty when State is not-covered"),
+    ("R7-covered-without-cases", _EX, '| BC-1 | covered | RC-1: "the loan status changes to Renewed" [unique] |', "| BC-1 | covered | |", 1, "BC-1: Cases holds one or more case quote entries when State is covered"),
+    ("R7-cases-not-quote-entries", _EX, '| BC-1 | covered | RC-1: "the loan status changes to Renewed" [unique] |', "| BC-1 | covered | RC-1 loan status |", 1, "BC-1: Cases holds anything but quote entries and separators"),
+    ("R7-not-covered-with-cases", _EX, "| BC-2 | not-covered | |", '| BC-2 | not-covered | RC-1: "the loan status" [unique] |', 1, "BC-2: Cases is empty when State is not-covered"),
     ("R7-cases-from-a-parked-case", _EX, '| BC-1 | covered | RC-1:', "| BC-1 | covered | RC-7:", 1, "BC-1: RC-7 is not an active case read full, partial or unchanged"),
     ("R7-cases-from-an-unknown-row", _EX, '| BC-1 | covered | RC-1:', "| BC-1 | covered | RC-9:", 1, "BC-1: the quote's id RC-9 is not a row of Cases"),
-    ("R7-cases-quote-missing", _EX, '| BC-1 | covered | RC-1: "the order status changes to Cancelled" [unique]', '| BC-1 | covered | RC-1: "the order status changes to Cancelled" [missing]', 1, "BC-1: the quote in RC-1 is tagged missing, and the Recheck does not say RC-1 changed"),
+    ("R7-cases-quote-missing", _EX, '| BC-1 | covered | RC-1: "the loan status changes to Renewed" [unique]', '| BC-1 | covered | RC-1: "the loan status changes to Renewed" [missing]', 1, "BC-1: the quote in RC-1 is tagged missing, and the Recheck does not say RC-1 changed"),
     ("R7-partial-without-missing", _EX, "| value | | F-1 |", "| | | F-1 |", 1, "BC-3: Missing holds one or more partial_missing keys when State is partial"),
-    ("R7-missing-not-a-key", _EX, "| value | | F-1 |", "| amount | | F-1 |", 1, "BC-3: Missing 'amount' is not a partial_missing key"),
-    ("R7-missing-on-a-covered-row", _EX, '"the order status changes to Cancelled" [unique] | | | |', '"the order status changes to Cancelled" [unique] | value | | |', 1, "BC-1: Missing is empty when State is covered"),
-    ("R7-annotation-on-a-covered-row", _EX, '"the order status changes to Cancelled" [unique] | | | |', '"the order status changes to Cancelled" [unique] | | blocked: F-5 | |', 1, "BC-1: Annotation is empty when State is covered"),
+    ("R7-missing-not-a-key", _EX, "| value | | F-1 |", "| date | | F-1 |", 1, "BC-3: Missing 'date' is not a partial_missing key"),
+    ("R7-missing-on-a-covered-row", _EX, '"the loan status changes to Renewed" [unique] | | | |', '"the loan status changes to Renewed" [unique] | value | | |', 1, "BC-1: Missing is empty when State is covered"),
+    ("R7-annotation-on-a-covered-row", _EX, '"the loan status changes to Renewed" [unique] | | | |', '"the loan status changes to Renewed" [unique] | | blocked: F-5 | |', 1, "BC-1: Annotation is empty when State is covered"),
     ("R7-annotation-shape", _EX, "| blocked: F-5 |", "| waiting: F-5 |", 1, "BC-4: Annotation 'waiting: F-5' is not 'parked: <RC- ids>', 'blocked: <the open question>' or 'accepted: <the artifact's row>, <the accepting role>'"),
     ("R7-accepted-without-a-role", _EX, "| blocked: F-5 |", "| accepted: Non-Coverage row 3 |", 1, "BC-4: Annotation 'accepted: Non-Coverage row 3' is not 'parked: <RC- ids>', 'blocked: <the open question>' or 'accepted: <the artifact's row>, <the accepting role>'"),
     ("R7-accepted-with-an-empty-role", _EX, "| blocked: F-5 |", "| accepted: Non-Coverage row 3, |", 1, "BC-4: Annotation 'accepted: Non-Coverage row 3,' is not 'parked: <RC- ids>', 'blocked: <the open question>' or 'accepted: <the artifact's row>, <the accepting role>'"),
@@ -831,7 +831,7 @@ _RULE_PLANTS = [
     ("R7-finding-not-in-the-report", _EX, "| BC-2 | not-covered | | | | F-2 |", "| BC-2 | not-covered | | | | F-9 |", 1, "BC-2: Finding 'F-9' is not a finding of this report"),
     ("R7-finding-does-not-list-the-row", _EX, "| BC-2 | not-covered | | | | F-2 |", "| BC-2 | not-covered | | | | F-2, F-1 |", 1, "BC-2: F-1 does not list BC-2 in Condition"),
     ("R7-finding-of-the-form-issue", _EX, "| blocked: F-5 | F-5 |", "| blocked: F-5 | F-5, F-6 |", 1, "BC-4: F-6 has the form issue, not proposal or question"),
-    ("R7-finding-on-a-covered-row", _EX, '"the order status changes to Cancelled" [unique] | | | |', '"the order status changes to Cancelled" [unique] | | | F-1 |', 1, "BC-1: Finding is empty when State is covered"),
+    ("R7-finding-on-a-covered-row", _EX, '"the loan status changes to Renewed" [unique] | | | |', '"the loan status changes to Renewed" [unique] | | | F-1 |', 1, "BC-1: Finding is empty when State is covered"),
     ("R7-high-band-gap-names-a-major", _EX, '"within 3 days" [unique] | medium |', '"within 3 days" [unique] | high |', 1, "BC-4: a not-covered row of a high band condition names only blocker findings, and F-5 is major"),
     ("R7-not-covered-while-a-case-is-partly-read", _EX, "| hash:7c3e0f2a9b81 | full | |", "| hash:7c3e0f2a9b81 | partial | the steps only |", 1, "BC-2: not-covered is allowed only while every active case row is read full or unchanged"),
     ("R7-not-checked-while-every-case-is-read", _EX, "| BC-2 | not-covered | | | | F-2 |", "| BC-2 | not-checked | | | | |", 1, "BC-2: not-checked is allowed only while an active case row is not read full or unchanged"),
@@ -840,13 +840,13 @@ _RULE_PLANTS = [
     ("R8-none-with-a-parked-case", _EX, lambda t: _section_body(t, "Parked", "- none"), None, 1, "Parked: RC-7 has a parked Status, so the section holds the table, not - none"),
     ("R8-neither", _EX, lambda t: _section_body(t, "Parked", ""), None, 1, "Parked: holds neither one table nor the single item - none"),
     ("R8-header-cells", _EX, "| Case | Waits on | Trigger | Trigger state |", "| Case | Waits | Trigger | Trigger state |", 1, "Parked: the header cells are not: Case, Waits on, Trigger, Trigger state"),
-    ("R8-row-for-an-active-case", _EX, "| RC-7 | partial cancellation", "| RC-6 | partial cancellation", 1, "Parked: RC-6 is not a case row with a parked Status"),
-    ("R8-parked-case-without-a-row", _EX, "| RC-7 | partial cancellation", "| RC-6 | partial cancellation", 1, "Parked: RC-7 has a parked Status and no row"),
-    ("R8-waits-on-empty", _EX, "| RC-7 | partial cancellation, planned for the next release (S-3) |", "| RC-7 |  |", 1, "Parked: RC-7: Waits on is empty"),
-    ("R8-trigger-empty", _EX, "| ticket SHOP-230 is done |", "|  |", 1, "Parked: RC-7: Trigger is empty"),
-    ("R8-trigger-state-not-a-key", _EX, "| ticket SHOP-230 is done | stated |", "| ticket SHOP-230 is done | waiting |", 1, "Parked: Trigger state 'waiting' is not a trigger_states key"),
-    ("R8-no-trigger-without-a-parking-finding", _EX, "| ticket SHOP-230 is done | stated |", "| ticket SHOP-230 is done | none |", 1, "Parked: RC-7 has the trigger state none, so a parking finding cites it in Case"),
-    ("R8-stray-line", _EX, "| ticket SHOP-230 is done | stated |\n", "| ticket SHOP-230 is done | stated |\nA loose paragraph.\n", 1, "Parked: not a row of its table: A loose paragraph."),
+    ("R8-row-for-an-active-case", _EX, "| RC-7 | partial renewal", "| RC-6 | partial renewal", 1, "Parked: RC-6 is not a case row with a parked Status"),
+    ("R8-parked-case-without-a-row", _EX, "| RC-7 | partial renewal", "| RC-6 | partial renewal", 1, "Parked: RC-7 has a parked Status and no row"),
+    ("R8-waits-on-empty", _EX, "| RC-7 | partial renewal, planned for the next release (S-3) |", "| RC-7 |  |", 1, "Parked: RC-7: Waits on is empty"),
+    ("R8-trigger-empty", _EX, "| ticket LIB-230 is done |", "|  |", 1, "Parked: RC-7: Trigger is empty"),
+    ("R8-trigger-state-not-a-key", _EX, "| ticket LIB-230 is done | stated |", "| ticket LIB-230 is done | waiting |", 1, "Parked: Trigger state 'waiting' is not a trigger_states key"),
+    ("R8-no-trigger-without-a-parking-finding", _EX, "| ticket LIB-230 is done | stated |", "| ticket LIB-230 is done | none |", 1, "Parked: RC-7 has the trigger state none, so a parking finding cites it in Case"),
+    ("R8-stray-line", _EX, "| ticket LIB-230 is done | stated |\n", "| ticket LIB-230 is done | stated |\nA loose paragraph.\n", 1, "Parked: not a row of its table: A loose paragraph."),
     ("R9-id-not-a-finding-id", _RE, "| F-1 | RC-1 waits", "| X-1 | RC-1 waits", 1, "Earlier findings: Finding 'X-1' is not an F- or P- id"),
     ("R9-id-twice", _RE, "| F-2 | RC-4 expects", "| F-1 | RC-4 expects", 1, "Earlier findings: F-1 appears twice"),
     ("R9-title-empty", _RE, "| F-1 | RC-1 waits with no bound |", "| F-1 |  |", 1, "Earlier findings: F-1: Title is empty"),
@@ -869,16 +869,16 @@ _RULE_PLANTS = [
     ("R11-condition-not-allowed-with-the-anchor-field", _EX, "- **Case:** RC-2\n- **Anchor:** field", "- **Case:** RC-2\n- **Condition:** BC-1\n- **Anchor:** field", 1, "F-6: Condition is not allowed with the anchor field"),
     ("R11-source-missing-with-the-anchor-source", _EX, "- **Source:** S-1 criterion 2\n- **Anchor:** source", "- **Anchor:** source", 1, "F-5: Source is missing"),
     ("R11-quote-missing-with-the-anchor-case", _EX, re.compile(r'(?m)^- \*\*Quote:\*\* RC-5: .*\n  RC-4: .*\n'), "", 1, "F-7: Quote is missing"),
-    ("R11-quote-missing-with-condition-and-case", _EX, '- **Quote:** RC-3: "reservations[order].released = true" [unique]\n', "", 1, "F-3: Quote is missing"),
-    ("R11-quote-not-allowed-with-condition-alone", _EX, "- **Anchor:** condition\n- **Problem:** No case", '- **Anchor:** condition\n- **Quote:** S-1: "until its shipping label is printed" [unique]\n- **Problem:** No case', 1, "F-2: Quote is not allowed with the anchor condition when Case is absent"),
+    ("R11-quote-missing-with-condition-and-case", _EX, '- **Quote:** RC-3: "copies[copy].due_back = the new due date" [unique]\n', "", 1, "F-3: Quote is missing"),
+    ("R11-quote-not-allowed-with-condition-alone", _EX, "- **Anchor:** condition\n- **Problem:** No case", '- **Anchor:** condition\n- **Quote:** S-1: "until a hold notice is printed for it" [unique]\n- **Problem:** No case', 1, "F-2: Quote is not allowed with the anchor condition when Case is absent"),
     ("R11-searched-missing", _EX, "- **Searched:** S-1, S-2 and S-3: none states an archive rule\n", "", 1, "F-4: Searched is missing"),
-    ("R11-searched-not-allowed", _EX, '  S-1: "refunded in full to the original payment method" [unique]\n', '  S-1: "refunded in full to the original payment method" [unique]\n- **Searched:** S-2\n', 1, "F-1: Searched is not allowed with the anchor case"),
+    ("R11-searched-not-allowed", _EX, '  S-1: "extends the current due date by the period" [unique]\n', '  S-1: "extends the current due date by the period" [unique]\n- **Searched:** S-2\n', 1, "F-1: Searched is not allowed with the anchor case"),
     ("R11-belongs-not-allowed", _EX, '- **Quote:** S-1: "within 3 days" [unique]\n', '- **Quote:** S-1: "within 3 days" [unique]\n- **Belongs:** S-1, after criterion 2\n', 1, "F-5: Belongs is not allowed with the anchor source"),
     ("R11-location-missing", _EX, "- **Location:** RC-2 preconditions, item 2\n", "", 1, "F-6: Location is missing"),
     ("R11-location-not-allowed", _EX, "- **Problem:** RC-5 has RC-4's role", "- **Location:** RC-5 steps\n- **Problem:** RC-5 has RC-4's role", 1, "F-7: Location is not allowed with the anchor case"),
     ("R11-table-missing", _EX, re.compile(r"(?m)^- \*\*Table:\*\*\n(?:  .*\n)+"), "", 1, "F-7: Table is missing"),
-    ("R11-misses-missing", _EX, "- **Misses:** a cancellation accepted after the label is printed, which refunds an order that still ships.\n", "", 1, "F-2: Misses is missing"),
-    ("R11-misses-not-allowed", _EX, "- **Reason:** the product page can still show the stock as reserved while the flag is set.\n", "- **Reason:** the product page can still show the stock as reserved while the flag is set.\n- **Misses:** a planted miss\n", 1, "F-3: Misses is not allowed with the severity major"),
+    ("R11-misses-missing", _EX, "- **Misses:** a renewal accepted after the hold notice is printed, which keeps the copy from the member waiting to pick it up at the desk.\n", "", 1, "F-2: Misses is missing"),
+    ("R11-misses-not-allowed", _EX, "- **Reason:** the item page can still show the old due date while the record holds the new one.\n", "- **Reason:** the item page can still show the old due date while the record holds the new one.\n- **Misses:** a planted miss\n", 1, "F-3: Misses is not allowed with the severity major"),
     ("R11-rule-missing-for-house", _EX, "### F-1 | oracle |", "### F-1 | house |", 1, "F-1: Rule is missing"),
     ("R11-proposal-missing", _EX, re.compile(r"(?m)^- \*\*Proposal:\*\* RC-3, a new first .*\n"), "", 1, "F-3: Proposal is missing"),
     ("R11-proposal-not-allowed-with-an-issue", _EX, "- **Addressee:** case-author\n- **Destination:** discussion", "- **Proposal:** a planted edit\n- **Addressee:** case-author\n- **Destination:** discussion", 1, "F-6: Proposal is not allowed with the form issue"),
@@ -896,13 +896,13 @@ _RULE_PLANTS = [
     ("R12-source-not-in-the-register", _EX, "- **Source:** S-1 criterion 2\n- **Anchor:** source", "- **Source:** S-9 criterion 2\n- **Anchor:** source", 1, "F-5: S-9 is not in Sources"),
     ("R12-quote-shape", _EX, '- **Quote:** S-1: "within 3 days" [unique]', "- **Quote:** S-1: within 3 days [unique]", 1, "F-5: a quote is not '<id>: \"<text>\" [<check>]'"),
     ("R12-quote-check-not-a-key", _EX, '- **Quote:** S-1: "within 3 days" [unique]', '- **Quote:** S-1: "within 3 days" [found]', 1, "F-5: [found] is not a quote_checks key"),
-    ("R12-quote-case-not-cited", _EX, '- **Quote:** RC-3: "reservations', '- **Quote:** RC-2: "reservations', 1, "F-3: the quote's case RC-2 is not cited in Case"),
+    ("R12-quote-case-not-cited", _EX, '- **Quote:** RC-3: "copies', '- **Quote:** RC-2: "copies', 1, "F-3: the quote's case RC-2 is not cited in Case"),
     ("R12-quote-source-not-cited", _EX, '- **Quote:** S-1: "within 3 days"', '- **Quote:** S-2: "within 3 days"', 1, "F-5: the quote's source S-2 is not cited in Source"),
     ("R12-repeated-quote-without-context", _EX, '- **Quote:** S-1: "within 3 days" [unique]', '- **Quote:** S-1: "within 3 days" [repeated]', 1, "F-5: a repeated quote needs before or after"),
     ("R12-missing-quote-in-structure-mode", _EX, '- **Quote:** S-1: "within 3 days" [unique]', '- **Quote:** S-1: "within 3 days" [missing]', 1, "F-5: the quote in S-1 is tagged missing, and the Recheck does not say S-1 changed: fix the quote before the report is shown"),
     ("R12-missing-quote-in-an-unchanged-row", _RC, '- **Quote:** S-1: "within 3 days" [unique]', '- **Quote:** S-1: "within 3 days" [missing]', 1, "F-5: the quote in S-1 is tagged missing"),
     ("R12-searched-names-an-unknown-row", _EX, "- **Searched:** S-1, S-2 and S-3:", "- **Searched:** S-1, S-2 and S-9:", 1, "F-4: Searched names S-9, which is not a row of a register"),
-    ("R12-belongs-not-cited", _EX, '- **Anchor:** source\n- **Quote:** S-1: "within 3 days" [unique]\n', "- **Anchor:** absent\n- **Belongs:** S-2, after section Stock\n", 1, "F-5: Belongs starts with S-2, which Source does not cite"),
+    ("R12-belongs-not-cited", _EX, '- **Anchor:** source\n- **Quote:** S-1: "within 3 days" [unique]\n', "- **Anchor:** absent\n- **Belongs:** S-2, after section Availability\n", 1, "F-5: Belongs starts with S-2, which Source does not cite"),
     ("R12-belongs-without-a-place", _EX, '- **Anchor:** source\n- **Quote:** S-1: "within 3 days" [unique]\n', "- **Anchor:** absent\n- **Belongs:** S-1\n", 1, "F-5: Belongs does not say where the missing statement belongs"),
     ("R12-location-not-cited", _EX, "- **Location:** RC-2 preconditions, item 2", "- **Location:** RC-3 preconditions, item 2", 1, "F-6: Location is not an RC- id Case cites or an S- id Source cites"),
     ("R12-anchor-not-a-key", _EX, "- **Anchor:** field", "- **Anchor:** secret", 1, "F-6: Anchor 'secret' is not a anchor_types key"),
@@ -910,8 +910,8 @@ _RULE_PLANTS = [
     ("R12-addressee-not-a-key", _EX, "- **Addressee:** case-author\n- **Destination:** discussion", "- **Addressee:** tester\n- **Destination:** discussion", 1, "F-6: Addressee 'tester' is not a roles key"),
     ("R12-provenance-not-a-key", _EX, "- **Provenance:** review\n- **Decision:**\n\n### F-7", "- **Provenance:** reviewer\n- **Decision:**\n\n### F-7", 1, "F-6: Provenance 'reviewer' is not a provenance key"),
     ("R12-decision-not-a-key", _EX, "- **Provenance:** review\n- **Decision:**\n\n## Not checked", "- **Provenance:** review\n- **Decision:** approved\n\n## Not checked", 1, "F-7: Decision 'approved' is not a decisions key"),
-    ("R12-step-not-a-critical-step", _EX, "- **Step:** Order cancellation, step 1", "- **Step:** Order cancellation, step 2", 1, "F-2: Step 'Order cancellation, step 2' is not a direct, indirect or unknown entry of Critical steps"),
-    ("R12-step-on-a-minor", _EX, "- **Form:** question\n- **Ask:** Is the 30-day", "- **Step:** Order cancellation, step 1\n- **Form:** question\n- **Ask:** Is the 30-day", 1, "F-4: a finding with a Step is blocker or major"),
+    ("R12-step-not-a-critical-step", _EX, "- **Step:** Loan renewal, step 1", "- **Step:** Loan renewal, step 2", 1, "F-2: Step 'Loan renewal, step 2' is not a direct, indirect or unknown entry of Critical steps"),
+    ("R12-step-on-a-minor", _EX, "- **Form:** question\n- **Ask:** Is the 30-day", "- **Step:** Loan renewal, step 1\n- **Form:** question\n- **Ask:** Is the 30-day", 1, "F-4: a finding with a Step is blocker or major"),
     ("R12-destination-shape", _EX, "- **Destination:** discussion", "- **Destination:** nowhere", 1, "F-6: Destination 'nowhere' is not discussion or '<key>:<value>'"),
     ("R12-destination-twice", _EX, "- **Destination:** case:QA-302", "- **Destination:** case:QA-302, case:QA-302", 1, "F-1: Destination 'case:QA-302' appears twice"),
     ("R12-destination-case-not-a-row", _EX, "- **Destination:** case:QA-302", "- **Destination:** case:QA-399", 1, "F-1: Destination 'case:QA-399': QA-399 is not the Case of a row of Cases"),
@@ -919,15 +919,15 @@ _RULE_PLANTS = [
     ("R12-role-criterion-is-a-question", _EX, "- **Form:** question\n- **Ask:** Are the 3 days", "- **Form:** proposal\n- **Ask:** Are the 3 days", 1, "F-5: a criterion a role settles takes the form question"),
     ("R12-orphan-is-a-question", _EX, "- **Form:** question\n- **Ask:** Is the 30-day", "- **Form:** proposal\n- **Ask:** Is the 30-day", 1, "F-4: an orphan (traceability, the anchor unmatched) takes the form question"),
     ("R12-false-link-quotes-a-case-and-a-source", _EX, "- **Anchor:** unmatched", "- **Anchor:** case", 1, "F-4: a false link (traceability, the anchor case) quotes at least one case and at least one source"),
-    ("R12-duplicate-quotes-two-cases", _EX, '  RC-4: "the order page shows Cancelled and Refund: EUR 25.00" [unique]\n', "", 1, "F-7: a duplicate finding quotes at least two different cases"),
-    ("R12-coverage-form", _EX, "- **Form:** proposal\n- **Ask:** Add a product-page result", "- **Form:** issue\n- **Ask:** Add a product-page result", 1, "F-3: a coverage finding takes the form proposal or question"),
-    ("R12-issue-needs-its-anchors", _EX, "- **Form:** proposal\n- **Ask:** Add a product-page result", "- **Form:** issue\n- **Ask:** Add a product-page result", 1, "F-3: the form issue needs the anchor case, source or field"),
+    ("R12-duplicate-quotes-two-cases", _EX, '  RC-4: "the loan page shows Renewed and Renewals: 1 of 2" [unique]\n', "", 1, "F-7: a duplicate finding quotes at least two different cases"),
+    ("R12-coverage-form", _EX, "- **Form:** proposal\n- **Ask:** Add an item-page result", "- **Form:** issue\n- **Ask:** Add an item-page result", 1, "F-3: a coverage finding takes the form proposal or question"),
+    ("R12-issue-needs-its-anchors", _EX, "- **Form:** proposal\n- **Ask:** Add an item-page result", "- **Form:** issue\n- **Ask:** Add an item-page result", 1, "F-3: the form issue needs the anchor case, source or field"),
     ("R12-coverage-provenance", _EX, "- **Provenance:** baseline\n- **Decision:**\n\n### F-4", "- **Provenance:** review\n- **Decision:**\n\n### F-4", 1, "F-3: a coverage finding takes the provenance baseline or person"),
     ("R12-baseline-provenance-outside-its-criteria", _EX, "- **Provenance:** review\n- **Decision:**\n\n### F-2", "- **Provenance:** baseline\n- **Decision:**\n\n### F-2", 1, "F-1: the provenance baseline goes with the criteria coverage, traceability and requirements only"),
     ("R12-case-criterion-cites-an-automated-test-only", _EX, "- **Case:** RC-2 expected result 2", "- **Case:** RC-8 expected result 2", 1, "F-1: a finding under a case criterion cites in Case at least one case that is not automated"),
     ("R12-unmatched-names-one-case", _EX, "- **Case:** RC-6\n- **Anchor:** unmatched", "- **Case:** RC-6; RC-5\n- **Anchor:** unmatched", 1, "F-4: with the anchor unmatched, Case names exactly one case"),
     ("R12-condition-quotes-each-cited-case", _EX, "- **Case:** RC-3 expected result 1", "- **Case:** RC-3 expected result 1; RC-4", 1, "F-3: with the anchor condition, Quote holds an entry for each case Case cites, and none for RC-4"),
-    ("R12-condition-cites-the-quote-source", _EX, '- **Source:** S-2 section "Stock"', "- **Source:** S-1 criterion 3", 1, "F-3: with the anchor condition, Source cites S-2, the source of the quote of BC-6"),
+    ("R12-condition-cites-the-quote-source", _EX, '- **Source:** S-2 section "Availability"', "- **Source:** S-1 criterion 3", 1, "F-3: with the anchor condition, Source cites S-2, the source of the quote of BC-6"),
     ("R12-exposure-not-major", _EX, "### F-6 | exposure | major |", "### F-6 | exposure | blocker |", 1, "F-6: an exposure finding has the severity major"),
     ("R12-exposure-without-the-anchor-field", _EX, "- **Anchor:** field", "- **Anchor:** case", 1, "F-6: an exposure finding needs the anchor field"),
     ("R12-exposure-not-only-discussion", _EX, "- **Destination:** discussion", "- **Destination:** discussion, case:QA-302", 1, "F-6: an exposure finding goes to discussion alone"),
@@ -1019,8 +1019,8 @@ def test_a_problem_names_its_line(tmp_path, capsys):
 def test_a_quote_and_a_discard_name_their_own_lines(tmp_path, capsys):
     text = _plant(
         _example(),
-        '  S-1: "refunded in full to the original payment method" [unique]',
-        '  S-1: "refunded in full to the original payment method" [bogus]',
+        '  S-1: "extends the current due date by the period" [unique]',
+        '  S-1: "extends the current due date by the period" [bogus]',
     )
     text = _plant(text, "  D-2 not-a-condition:", "  D-2 nonsense:")
     code, out = _check(capsys, _write(tmp_path, text))
@@ -1070,8 +1070,8 @@ _GATE_PLANTS = [
     (
         "G4-missing-quote-in-an-unchanged-row",
         lambda: _gate_plant(
-            '  S-1: "refunded in full to the original payment method" [unique]',
-            '  S-1: "refunded in full to the original payment method" [missing]',
+            '  S-1: "extends the current due date by the period" [unique]',
+            '  S-1: "extends the current due date by the period" [missing]',
         ),
         "F-1: the quote in S-1 is missing, and the Recheck does not say S-1 changed: fix "
         "the quote (its decision is then cleared and the person decides it again) or ask "
@@ -1081,8 +1081,8 @@ _GATE_PLANTS = [
         "G4-missing-quote-in-a-changed-row-without-continue",
         lambda: _plant(
             _gate_plant(
-                '- **Quote:** RC-2: "the refund amount equals the value in the refunds table" [unique]',
-                '- **Quote:** RC-2: "the refund amount equals the value in the refunds table" [missing]',
+                '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unique]',
+                '- **Quote:** RC-2: "the new due date equals the value in the loans table" [missing]',
             ),
             "- **Choice:** continue\n",
             "",
@@ -1123,8 +1123,8 @@ def test_a_recheck_state_that_is_not_a_key_is_reported_once(tmp_path, capsys):
 def test_a_missing_quote_in_a_changed_row_passes_with_continue(tmp_path, capsys):
     """The control for G4: the row moved and the person chose to continue."""
     text = _gate_plant(
-        '- **Quote:** RC-2: "the refund amount equals the value in the refunds table" [unique]',
-        '- **Quote:** RC-2: "the refund amount equals the value in the refunds table" [missing]',
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unique]',
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [missing]',
     )
     code, out, export_path = _gate(capsys, tmp_path, text)
     assert code == 0 and export_path.is_file(), out
@@ -1188,7 +1188,7 @@ def test_a_read_failed_row_needs_a_choice_and_marks_its_findings(tmp_path, capsy
     code, out, export_path = _gate(capsys, tmp_path, text)
     assert code == 0, out
     expected = (
-        "not checked: S-1 (ticket:SHOP-210): could not be read again before export"
+        "not checked: S-1 (ticket:LIB-210): could not be read again before export"
     )
     assert expected in out.split("\n"), out
     assert "verdict: needs-rework (blockers: F-1, F-2)" in out.split("\n")
@@ -1215,16 +1215,16 @@ def test_a_page_quote_is_placed_inline_only_while_unique_and_unchanged(
     text = _plant(
         text,
         "- **Source:** S-1 criterion 2\n- **Anchor:** source",
-        '- **Source:** S-2 section "Stock"\n- **Anchor:** source',
+        '- **Source:** S-2 section "Availability"\n- **Anchor:** source',
     )
     text = _plant(
         text,
         '- **Quote:** S-1: "within 3 days" [unique]',
-        '- **Quote:** S-2: "shown as available on the product page" [unique]',
+        '- **Quote:** S-2: "shown as on loan until the new due date" [unique]',
     )
-    page = "page:https://portal.example/pages/cancellation-rules"
+    page = "page:https://portal.example/pages/renewal-rules"
     text = _plant(
-        text, "- **Destination:** ticket:SHOP-210", f"- **Destination:** {page}"
+        text, "- **Destination:** ticket:LIB-210", f"- **Destination:** {page}"
     )
     code, out, export_path = _gate(capsys, tmp_path, text)
     assert code == 0, out
@@ -1295,7 +1295,7 @@ def _all_covered():
     text = _section_body(text, "Baseline", baseline.strip())
     matrix = (
         "- **Control:** reported\n\n| Condition | State | Cases | Missing | Annotation | Finding |\n"
-        '|---|---|---|---|---|---|\n| BC-1 | covered | RC-1: "the order status changes to Cancelled" [unique] | | | |'
+        '|---|---|---|---|---|---|\n| BC-1 | covered | RC-1: "the loan status changes to Renewed" [unique] | | | |'
     )
     text = _section_body(text, "Coverage", matrix)
     return _section_body(text, "Not checked", "- none")
@@ -1388,7 +1388,7 @@ _NOT_APPLICABLE = "control: not applicable (coverage not measured)"
 _DERIVED_LINES = [
     ("not-blinded", _not_blinded, ["baseline: not blinded (leak check leak); its conditions are not independent evidence", "coverage: not measured: baseline not blinded; as information, 3 of 7 covered, partial 2, not covered 2, not checked 0", _NOT_APPLICABLE]),
     ("not-blinded-not-run", _not_blinded_with("not-run, the input could not be built"), ["baseline: not blinded (leak check not-run); its conditions are not independent evidence", "coverage: not measured: baseline not blinded; as information, 3 of 7 covered, partial 2, not covered 2, not checked 0", _NOT_APPLICABLE]),
-    ("built-explained", ("- **Leak check:** clean", "- **Leak check:** explained, value 10.01 is the boundary above 10.00"), ["baseline: built (some independence); leak check explained"]),
+    ("built-explained", ("- **Leak check:** clean", "- **Leak check:** explained, value 17:01 is the boundary just past 17:00"), ["baseline: built (some independence); leak check explained"]),
     ("all-rejected", _baseline_state(_ALL_REJECTED_BODY), ["baseline: every condition was rejected (1 rejected)", "coverage: not measured: every baseline condition was rejected", _NOT_APPLICABLE]),
     ("not-measured", _baseline_state(_NOT_MEASURED_BODY), ["baseline: not measured: the reader returned NOT MEASURED", "coverage: not measured: the baseline reader did not measure", _NOT_APPLICABLE]),
     ("no-case-body-read", _no_case_body_read, ["baseline: built (some independence); leak check clean", "coverage: not measured: no case bodies read", _NOT_APPLICABLE]),
@@ -1434,7 +1434,7 @@ def test_the_not_checked_list_is_derived_in_its_order(tmp_path, capsys):
         "| hash:7c3e0f2a9b81 | full | |",
         "| hash:7c3e0f2a9b81 | partial | the steps only |",
     )
-    text = _more_ids('; S-2 section "Prices"')(text)
+    text = _more_ids('; S-2 section "Opening hours"')(text)
     text = _plant(
         text, "| BC-2 | not-covered | | | | F-2 |", "| BC-2 | not-checked | | | | |"
     )
@@ -1442,9 +1442,9 @@ def test_the_not_checked_list_is_derived_in_its_order(tmp_path, capsys):
     listed = [line for line in out.split("\n") if line.startswith("not checked: ")]
     assert listed == [
         "not checked: a planted item the review did not check",
-        "not checked: S-2 (page:https://portal.example/pages/cancellation-rules): could not read",
+        "not checked: S-2 (page:https://portal.example/pages/renewal-rules): could not read",
         "not checked: RC-6 (QA-306): partly read",
-        'not checked: S-2 section "Prices": no baseline condition',
+        'not checked: S-2 section "Opening hours": no baseline condition',
         "not checked: BC-2: not checked: an active case is not read in full",
     ], out
 
@@ -1962,7 +1962,7 @@ def test_hash_agrees_with_requirements_review(tmp_path):
     other = root / _SIBLING / "scripts" / "check_report.py"
     target = tmp_path / "case body.txt"
     # Bytes beyond ASCII and a CRLF, which a text-mode read would change.
-    target.write_bytes("Precondition 3: EUR 25.00 — net\r\n".encode())
+    target.write_bytes("Precondition 3: due 1 Dec — 0 of 2\r\n".encode())
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
     def run(script, *argv, data=None):
@@ -1976,7 +1976,7 @@ def test_hash_agrees_with_requirements_review(tmp_path):
         return done.returncode, done.stdout.decode("utf-8").strip()
 
     normalised = tmp_path / "normalised body.txt"
-    normalised.write_bytes("Precondition 3: EUR 25.00 — net".encode())
+    normalised.write_bytes("Precondition 3: due 1 Dec — 0 of 2".encode())
     theirs = run(other, "--hash", str(target))
     mine = run(_SCRIPTS / "check_case_review.py", "--hash", str(target))
     piped = run(
@@ -1995,7 +1995,7 @@ def _sha_marker(data):
 def test_hash_of_a_file_hashes_its_bytes_unchanged(tmp_path, capsys):
     """G8: --hash <file> keeps every byte, line ends and trailing newlines included, as
     requirements-review's --hash does; the independent instrument is hashlib."""
-    raw = b"Precondition 3\r\nExpected: Cancelled\r\n\r\n"
+    raw = b"Precondition 3\r\nExpected: Renewed\r\n\r\n"
     target = tmp_path / "case.txt"
     target.write_bytes(raw)
     code = checker.main(["--hash", str(target)])
@@ -2009,7 +2009,7 @@ def test_hash_from_standard_input_ignores_how_the_body_was_piped(capsys):
     """G8: one body piped with LF, CRLF or CR line ends, with or without trailing
     newlines, gives one marker: that of the body with LF ends and no trailing newline.
     Interior blank lines, spaces and leading newlines are part of the body."""
-    body = "Precondition 3: EUR 25.00 — net\nStep 1: cancel  \n\nExpected: Cancelled"
+    body = "Precondition 3: due 1 Dec — 0 of 2\nStep 1: renew  \n\nExpected: Renewed"
     crlf = body.replace("\n", "\r\n")
     cr = body.replace("\n", "\r")
     variants = {
@@ -2027,7 +2027,7 @@ def test_hash_from_standard_input_ignores_how_the_body_was_piped(capsys):
         code = checker.main(["--hash", "-"], stdin=io.BytesIO(text.encode()))
         assert (code, capsys.readouterr().out) == (0, wanted + "\n"), name
     for name, other in {
-        "changed word": body.replace("Cancelled", "Refused"),
+        "changed word": body.replace("Renewed", "Refused"),
         "trailing space kept": body + " ",
         "leading newline kept": "\n" + body,
         "interior blank line kept": body.replace("\n\n", "\n"),
@@ -2054,7 +2054,7 @@ def test_hash_from_standard_input_drops_a_leading_byte_order_mark(tmp_path, caps
     write it, has the marker of the body without it; the mark is dropped before the line
     ends are read, and one that is not leading is part of the body. --hash <file> still
     hashes the bytes unchanged, as requirements-review's does."""
-    body = "Precondition 3: EUR 25.00 — net\nExpected: Cancelled"
+    body = "Precondition 3: due 1 Dec — 0 of 2\nExpected: Renewed"
     bom = b"\xef\xbb\xbf"
     wanted = _sha_marker(body.encode())
     for name, data in {
@@ -2089,15 +2089,15 @@ def _leak(capsys, payload, *extra):
 _LEAK_CASES = [
     {
         "id": "QA-302",
-        "title": "Refund amount equals the order total",
-        "body": "The order page shows Refund: EUR 25.00 after the cancel.",
+        "title": "Renewal moves the due date forward",
+        "body": "The loan page shows shelf mark 598.20 after the renewal.",
     },
     {
         "id": "QA-305",
-        "title": "Customer gets an email",
-        "body": "After cancelling, the customer receives the confirmation email within a minute.",
+        "title": "Member gets a confirmation",
+        "body": "After renewing, the member receives the confirmation message within a minute.",
     },
-    {"id": "QA-307", "title": "Cancel one line", "body": None},
+    {"id": "QA-307", "title": "Renew one copy", "body": None},
 ]
 
 
@@ -2126,8 +2126,8 @@ def test_the_contracts_leak_input_is_clean(capsys):
 
 def test_the_leak_lines_are_the_ones_checker_md_shows(capsys):
     baseline = (
-        "QA-302 is covered. Refund amount equals the order total. Then the customer "
-        "receives the confirmation email. The amount is 25.00 and RC-3 holds it. See F-3."
+        "QA-302 is covered. Renewal moves the due date forward. Then the member "
+        "receives the confirmation message. The mark is 598.20 and RC-3 holds it. See F-3."
     )
     code, out = _leak(capsys, _leak_input(baseline))
     assert code == 1, out
@@ -2154,21 +2154,21 @@ def test_the_leak_lines_are_the_ones_checker_md_shows(capsys):
     [
         ("The reader mentions QA-302 here.", "QA-302", "leak: case id QA-302", ()),
         (
-            "It says refund amount equals the order total somewhere.",
-            "Refund amount equals the order total",
+            "It says renewal moves the due date forward somewhere.",
+            "Renewal moves the due date forward",
             "leak: title of QA-302",
             (),
         ),
         (
-            "Then the customer receives the confirmation email again.",
-            "the customer receives the confirmation email",
-            "leak: 6-word sequence from QA-305: the customer receives the confirmation email",
+            "Then the member receives the confirmation message again.",
+            "the member receives the confirmation message",
+            "leak: 6-word sequence from QA-305: the member receives the confirmation message",
             ("--show-text",),
         ),
         (
-            "An amount of 25.00 is due.",
-            "25.00",
-            "leak: value 25.00 from QA-302",
+            "A shelf mark of 598.20 is given.",
+            "598.20",
+            "leak: value 598.20 from QA-302",
             ("--show-text",),
         ),
         ("See RC-3 for details.", "RC-3", "leak: review id RC-3", ()),
@@ -2217,45 +2217,45 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
     one hit for the person to rule: its length and its words. A phrase past twelve words
     shows its first and last six; two phrases apart stay two hits."""
     body = (
-        "After cancelling, the customer receives the confirmation email within five "
-        "minutes of the request, and the order page then shows the status Cancelled "
-        "with the refund amount next to the order total in bold."
+        "After renewing, the member receives the confirmation message within five "
+        "minutes of the request, and the loan page then shows the status Renewed "
+        "with the due date next to the loan title in bold."
     )
-    nine = "Then the customer receives the confirmation email within five minutes."
+    nine = "Then the member receives the confirmation message within five minutes."
     code, out = _leak(capsys, _one_body_leak(body, nine), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
-        "leak: 9-word sequence from QA-305: the customer receives the confirmation "
-        "email within five minutes"
+        "leak: 9-word sequence from QA-305: the member receives the confirmation "
+        "message within five minutes"
     ], out
     long = (
-        "So the order page then shows the status Cancelled with the refund amount next "
-        "to the order total in bold."
+        "So the loan page then shows the status Renewed with the due date next "
+        "to the loan title in bold."
     )
     code, out = _leak(capsys, _one_body_leak(body, long), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
-        "leak: 19-word sequence from QA-305: the order page then shows the ... to the "
-        "order total in bold"
+        "leak: 19-word sequence from QA-305: the loan page then shows the ... to the "
+        "loan title in bold"
     ], out
     apart = (
-        "First the customer receives the confirmation email within. Later the status "
-        "cancelled with the refund amount."
+        "First the member receives the confirmation message within. Later the status "
+        "renewed with the due date."
     )
     code, out = _leak(capsys, _one_body_leak(body, apart), "--show-text")
     assert code == 1 and out.split("\n")[1:-2] == [
-        "leak: 7-word sequence from QA-305: the customer receives the confirmation "
-        "email within",
-        "leak: 7-word sequence from QA-305: the status cancelled with the refund amount",
+        "leak: 7-word sequence from QA-305: the member receives the confirmation "
+        "message within",
+        "leak: 7-word sequence from QA-305: the status renewed with the due date",
     ], out
 
 
 # A body of 34 words shaped as the test above's, and the reply that copies its words 3 to
 # 11: the input of test-case-review-follow-ups#AC-11.
 _RR17_BODY = (
-    "After renewing, the member receives the reminder message within five "
+    "After renewing, the member receives the confirmation message within five "
     "minutes of the request, and the loan page then shows the status Renewed "
     "with the due date next to the loan title in bold."
 )
-_NINE_WORDS = "Then the member receives the reminder message within five minutes."
+_NINE_WORDS = "Then the member receives the confirmation message within five minutes."
 
 
 def _hits(out):
@@ -2278,7 +2278,7 @@ def test_a_leak_is_reported_by_its_location(capsys):
     assert code == 1 and out.startswith("leak check (partial by design): leak\n"), out
     hits = _hits(out)
     assert hits == ["leak: 9-word sequence from QA-305: body, words 3 to 11"], out
-    shown = "the member receives the reminder message within five minutes"
+    shown = "the member receives the confirmation message within five minutes"
     assert shown not in out, "the hit's words, as --show-text prints them"
     # "the" is left out: a location line may use it, so it would prove no copying.
     assert _copied(hits[0], [w for w in shown.split() if w != "the"]) == [], hits
@@ -2306,13 +2306,13 @@ def test_a_leak_is_reported_by_its_location(capsys):
         ),
         (
             {"id": "QA-305", "title": "", "body": _RR17_BODY},
-            "First the member receives the reminder message within. Later the "
+            "First the member receives the confirmation message within. Later the "
             "status renewed with the due date.",
             [
                 "leak: 7-word sequence from QA-305: body, words 3 to 9",
                 "leak: 7-word sequence from QA-305: body, words 21 to 27",
             ],
-            ["member", "receives", "reminder", "message", "within", "status"]
+            ["member", "receives", "confirmation", "message", "within", "status"]
             + ["renewed", "due", "date"],
         ),
         (
@@ -2379,7 +2379,7 @@ def test_a_value_is_located_by_its_part_and_token_number(
     capsys, case, reply, line, value
 ):
     """test-case-review-follow-ups#AC-11: a value's line gives its part and its number
-    among the part's tokens, counted from 1: 25.00 is token 7 of that body, where its
+    among the part's tokens, counted from 1: 598.20 is token 7 of that body, where its
     number among the words would be 8 and a count from 0 would give 6. The line holds
     neither the value nor the whole number in front of its point."""
     payload = {"format": 1, "baseline": reply, "reader_input": "", "cases": [case]}
@@ -2572,8 +2572,8 @@ def test_the_leak_check_reads_a_folder_of_plain_text_files(tmp_path, capsys):
     default and in words under --show-text, and standard input is not read."""
     clean = _leak_input("Nothing from a case shows in this reply.")
     leaking = _leak_input(
-        "QA-302 is covered. Refund amount equals the order total. Then the customer "
-        "receives the confirmation email. The amount is 25.00 and RC-3 holds it. See F-3."
+        "QA-302 is covered. Renewal moves the due date forward. Then the member "
+        "receives the confirmation message. The mark is 598.20 and RC-3 holds it. See F-3."
     )
     for name, payload, code in (("clean", clean, 0), ("leaking", leaking, 1)):
         by_pipe = _leak(capsys, payload)
@@ -2593,7 +2593,7 @@ def test_the_leak_check_reads_a_folder_of_plain_text_files(tmp_path, capsys):
     body = next(case["body"] for case in leaking["cases"] if case["id"] == "QA-305")
     words = " ".join(re.findall(r"[^\W_]+", body.lower())[2:8])
     sequence = f"leak: 6-word sequence from QA-305: {words}"
-    assert sequence in shown and "leak: value 25.00 from QA-302" in shown, shown
+    assert sequence in shown and "leak: value 598.20 from QA-302" in shown, shown
 
 
 def test_a_folder_case_file_is_its_first_line_then_its_body(tmp_path, capsys):
@@ -2607,18 +2607,18 @@ def test_a_folder_case_file_is_its_first_line_then_its_body(tmp_path, capsys):
     bom = b"\xef\xbb\xbf"
     (folder / "reader-input.txt").write_bytes(bom + b"the ticket's acceptance criteria")
     (folder / "reply.txt").write_bytes(
-        bom + b"The amounts 25.00, 30.00 and 41.50 show."
+        bom + b"The marks 598.20, 530.00 and 641.50 show."
     )
     (cases / "RC-10.txt").write_bytes(
-        b"QA-310 Refund of a second order\r\nPay 30.00.\r\n"
+        b"QA-310 Renewal of a second copy\r\nShelf 530.00.\r\n"
     )
-    (cases / "RC-2.txt").write_bytes(bom + b"QA-302\r\nThe refund is 25.00.")
-    (cases / "RC-3.txt").write_bytes(b"QA-303 Refund of a third order 41.50")
+    (cases / "RC-2.txt").write_bytes(bom + b"QA-302\r\nThe mark is 598.20.")
+    (cases / "RC-3.txt").write_bytes(b"QA-303 Renewal of a third copy 641.50")
     code, out = _leak_from_folder(capsys, folder, "--show-text")
     assert code == 1 and out.split("\n")[1:] == [
-        "leak: value 25.00 from QA-302",
-        "leak: value 41.50 from QA-303",
-        "leak: value 30.00 from QA-310",
+        "leak: value 598.20 from QA-302",
+        "leak: value 641.50 from QA-303",
+        "leak: value 530.00 from QA-310",
         "scanned: baseline 10 words; reader input 5 words; cases 3 (titles 2, bodies 2); "
         "sequences of 6 words, titles of 3 words or more, values of 4 characters or more",
         "",

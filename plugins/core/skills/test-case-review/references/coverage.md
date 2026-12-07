@@ -258,7 +258,7 @@ condition is kept only when a source supports it. Check each one:
   says.
 - **Derived:** the quoted rule is found, and the named technique yields the condition from it: the
   boundary just past "at most 5 items" is a sixth item; a role condition follows from "only the
-  customer who placed it".
+  member whose loan it is".
 
 <!-- vocabulary: condition_classes -->
 | Key | The condition |

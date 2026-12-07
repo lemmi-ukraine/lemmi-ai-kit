@@ -117,7 +117,7 @@ gap; name roles, never people; keep markup plain. Three deltas:
   direction only, because its addressee writes the requirement; here the case is what is fixed,
   and an exact line is faster to apply and just as checkable when every value in it is cited.
 - **Every number says where it comes from, what it belongs to and its unit**, in findings and in
-  proposals alike: EUR 25.00 from precondition 3; at most 10 seconds; a time in UTC. Counts are
+  proposals alike: 14 days from precondition 4; at most 10 seconds; a time in UTC. Counts are
   quoted from the checker.
 - **A merge, a deletion, a move or a parking is a proposal** the person or the case's owner carries
   out in their own tool. The skill edits no case.
@@ -146,7 +146,7 @@ ticket. Every rule in this file holds for it, and it is the template a report st
 fill-in comment as it is, and replace the rest. The data is synthetic.
 
 ```markdown
-# Test case review: Orders/Cancellation against ticket:SHOP-210
+# Test case review: Loans/Renewal against ticket:LIB-210
 
 <!--
 How to fill this in. The checker ignores this comment.
@@ -179,26 +179,26 @@ How to fill this in. The checker ignores this comment.
 
 ## Review
 
-- **Scope:** the suite Orders/Cancellation, read through the test management system's read-only connector; bands: impact-only
-- **Designed from:** ticket:SHOP-210
-- **Slug:** order-cancellation
+- **Scope:** the suite Loans/Renewal, read through the test management system's read-only connector; bands: impact-only
+- **Designed from:** ticket:LIB-210
+- **Slug:** loan-renewal
 - **Date:** 2026-12-03
 - **Iteration:** 1
 - **Earlier review:** none
 - **Change type:** back-end, user-interface
-- **Critical steps:** direct: Order cancellation, step 1
+- **Critical steps:** direct: Loan renewal, step 1
 - **House standard:** none
 - **Structure:** S-4
-- **Duplicate scan:** Orders/Cancellation and the related suite Orders/Refunds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
+- **Duplicate scan:** Loans/Renewal and the related suite Loans/Holds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
 - **Findings declared:** 7
 
 ## Sources
 
 | Id | Reference | Tier | Version read | Read | Notes |
 |---|---|---|---|---|---|
-| S-1 | ticket:SHOP-210 | main | updated:2026-11-25T08:30Z | full | |
-| S-2 | page:https://portal.example/pages/cancellation-rules | page | rev:7 | full | |
-| S-3 | verbal:product-owner, 2026-11-26, relayed by tester | verbal | none | relayed | partial cancellation is planned for the next release |
+| S-1 | ticket:LIB-210 | main | updated:2026-11-25T08:30Z | full | |
+| S-2 | page:https://portal.example/pages/renewal-rules | page | rev:7 | full | |
+| S-3 | verbal:product-owner, 2026-11-26, relayed by tester | verbal | none | relayed | partial renewal, renewing only some copies of a loan of several, is planned for the next release |
 | S-4 | file:.ai/critical-journeys.md | given | hash:3f9c2a71b0de | full | the touched step and the Components and Suites table |
 
 ## Source notes
@@ -209,14 +209,14 @@ How to fill this in. The checker ignores this comment.
 
 | Id | Case | Suite | Kind | Status | Version read | Hash | Read | Notes |
 |---|---|---|---|---|---|---|---|---|
-| RC-1 | QA-301 | Orders/Cancellation | concrete | active | updated:2026-11-20T09:12Z | hash:a41c0e9b27d3 | full | |
-| RC-2 | QA-302 | Orders/Cancellation | concrete | active | updated:2026-11-21T14:05Z | hash:5be8d1f04a62 | full | |
-| RC-3 | QA-303 | Orders/Cancellation | concrete | active | updated:2026-11-21T14:40Z | hash:c07f3a9e1d58 | full | |
-| RC-4 | QA-304 | Orders/Cancellation | concrete | active | updated:2026-11-22T10:01Z | hash:19d6b2e8f0a4 | full | |
-| RC-5 | QA-305 | Orders/Cancellation | concrete | active | updated:2026-11-22T10:30Z | hash:e2a95c7d4b10 | full | |
-| RC-6 | QA-306 | Orders/Cancellation | concrete | active | updated:2026-10-02T16:20Z | hash:7c3e0f2a9b81 | full | |
-| RC-7 | QA-307 | Orders/Cancellation | concrete | not-built | updated:2026-11-26T11:00Z | hash:0b8d4e6f2c97 | full | |
-| RC-8 | test_cancel_by_another_customer_is_refused | tests/orders | automated | active | rev:4f2a9c1 | hash:d5f1a3c8e602 | full | counted as coverage, not reviewed case by case |
+| RC-1 | QA-301 | Loans/Renewal | concrete | active | updated:2026-11-20T09:12Z | hash:a41c0e9b27d3 | full | |
+| RC-2 | QA-302 | Loans/Renewal | concrete | active | updated:2026-11-21T14:05Z | hash:5be8d1f04a62 | full | |
+| RC-3 | QA-303 | Loans/Renewal | concrete | active | updated:2026-11-21T14:40Z | hash:c07f3a9e1d58 | full | |
+| RC-4 | QA-304 | Loans/Renewal | concrete | active | updated:2026-11-22T10:01Z | hash:19d6b2e8f0a4 | full | |
+| RC-5 | QA-305 | Loans/Renewal | concrete | active | updated:2026-11-22T10:30Z | hash:e2a95c7d4b10 | full | |
+| RC-6 | QA-306 | Loans/Renewal | concrete | active | updated:2026-10-02T16:20Z | hash:7c3e0f2a9b81 | full | |
+| RC-7 | QA-307 | Loans/Renewal | concrete | not-built | updated:2026-11-26T11:00Z | hash:0b8d4e6f2c97 | full | |
+| RC-8 | test_renewal_by_another_member_is_refused | tests/lending | automated | active | rev:4f2a9c1 | hash:d5f1a3c8e602 | full | counted as coverage, not reviewed case by case |
 
 ## Baseline
 
@@ -224,20 +224,20 @@ How to fill this in. The checker ignores this comment.
 - **Reader:** a fresh sub-agent with an explicit model of the same family as this session; the cases were reachable through the same read-only connector; the touched step's register row went to it without its Case column; the host attached the project's instruction files, which the leak check does not cover
 - **Independence:** some-independence
 - **Leak check:** clean
-- **Requirement ids:** S-1 criterion 1; S-1 criterion 2; S-1 criterion 3; S-2 section "Stock"; S-4 Order cancellation, step 1
+- **Requirement ids:** S-1 criterion 1; S-1 criterion 2; S-1 criterion 3; S-2 section "Availability"; S-4 Loan renewal, step 1
 - **Discarded:**
-  D-1 unsourced: the cancel button is red; no source states a colour, and no rule needs one
-  D-2 not-a-condition: a step, select Cancel and confirm, whose condition BC-1 already states
+  D-1 unsourced: the renew button is green; no source states a colour, and no rule needs one
+  D-2 not-a-condition: a step, select Renew and confirm, whose condition BC-1 already states
 
 | Id | Requirement | Condition | Class | Technique | Quote | Band |
 |---|---|---|---|---|---|---|
-| BC-1 | S-4 Order cancellation, step 1 | The customer who placed an order cancels it before its label is printed | stated | | S-4: "cancels an order before its label is printed" [unique] | high |
-| BC-2 | S-1 criterion 1 | A cancellation after the label is printed is refused | derived | boundary: the first moment past the stated limit | S-1: "until its shipping label is printed" [unique] | high |
-| BC-3 | S-1 criterion 2 | The refund equals the order total and goes to the original payment method | stated | | S-1: "refunded in full to the original payment method" [unique] | high |
-| BC-4 | S-1 criterion 2 | The refund reaches the customer within 3 days | stated | | S-1: "within 3 days" [unique] | medium |
-| BC-5 | S-1 criterion 3 | The order page shows the status Cancelled and the refund amount | stated | | S-1: "shows the status Cancelled and the refund amount" [unique] | medium |
-| BC-6 | S-2 section "Stock" | The product page shows the released stock as available | stated | | S-2: "shown as available on the product page" [unique] | medium |
-| BC-7 | S-1 criterion 1 | Another customer cannot cancel the order | derived | role: anyone but the customer who placed it | S-1: "The customer who placed an order" [unique] | medium |
+| BC-1 | S-4 Loan renewal, step 1 | The member renews their own loan before a hold notice is printed | stated | | S-4: "renews a loan before a hold notice is printed" [unique] | high |
+| BC-2 | S-1 criterion 1 | A renewal after the hold notice is printed is refused | derived | boundary: the first moment past the stated limit | S-1: "until a hold notice is printed for it" [unique] | high |
+| BC-3 | S-1 criterion 2 | The renewal extends the current due date by the renewal period | stated | | S-1: "extends the current due date by the period" [unique] | high |
+| BC-4 | S-1 criterion 2 | A loan past its due date can still be renewed within 3 days | stated | | S-1: "within 3 days" [unique] | medium |
+| BC-5 | S-1 criterion 3 | The loan page shows the status Renewed and the renewals used | stated | | S-1: "shows the status Renewed and the renewals used" [unique] | medium |
+| BC-6 | S-2 section "Availability" | The item page shows the renewed copy as on loan until the new due date | stated | | S-2: "shown as on loan until the new due date" [unique] | medium |
+| BC-7 | S-1 criterion 1 | Another member cannot renew the loan | derived | role: anyone but the member whose loan it is | S-1: "renew their own loan" [unique] | medium |
 
 ## Coverage
 
@@ -245,67 +245,67 @@ How to fill this in. The checker ignores this comment.
 
 | Condition | State | Cases | Missing | Annotation | Finding |
 |---|---|---|---|---|---|
-| BC-1 | covered | RC-1: "the order status changes to Cancelled" [unique] | | | |
+| BC-1 | covered | RC-1: "the loan status changes to Renewed" [unique] | | | |
 | BC-2 | not-covered | | | | F-2 |
-| BC-3 | partial | RC-2: "the refund amount equals the value in the refunds table" [unique] | value | | F-1 |
+| BC-3 | partial | RC-2: "the new due date equals the value in the loans table" [unique] | value | | F-1 |
 | BC-4 | not-covered | | | blocked: F-5 | F-5 |
-| BC-5 | covered | RC-4: "the order page shows Cancelled and Refund: EUR 25.00" [unique]; RC-5: "the order page shows Cancelled and Refund: EUR 25.00" [unique] | | | |
-| BC-6 | partial | RC-3: "reservations[order].released = true" [unique] | layer | | F-3 |
+| BC-5 | covered | RC-4: "the loan page shows Renewed and Renewals: 1 of 2" [unique]; RC-5: "the loan page shows Renewed and Renewals: 1 of 2" [unique] | | | |
+| BC-6 | partial | RC-3: "copies[copy].due_back = the new due date" [unique] | layer | | F-3 |
 | BC-7 | covered | RC-8: "assert response.status_code == 403" [unique] | | | |
 
 ## Parked
 
 | Case | Waits on | Trigger | Trigger state |
 |---|---|---|---|
-| RC-7 | partial cancellation, planned for the next release (S-3) | ticket SHOP-230 is done | stated |
+| RC-7 | partial renewal, planned for the next release (S-3) | ticket LIB-230 is done | stated |
 
 ## Findings
 
-### F-1 | oracle | blocker | The refund is checked against the table the cancellation writes
+### F-1 | oracle | blocker | The due date is checked against the table the renewal writes
 - **Case:** RC-2 expected result 2
 - **Condition:** BC-3
 - **Source:** S-1 criterion 2
 - **Anchor:** case
-- **Quote:** RC-2: "the refund amount equals the value in the refunds table" [unique]
-  S-1: "refunded in full to the original payment method" [unique]
-- **Problem:** The expected refund is read from the table the case verifies, so the case passes whatever amount the cancellation writes there.
+- **Quote:** RC-2: "the new due date equals the value in the loans table" [unique]
+  S-1: "extends the current due date by the period" [unique]
+- **Problem:** The expected due date is read from the table the case verifies, so the case passes whatever date the renewal writes there.
 - **Reason:** the expected value has no source of its own.
-- **Misses:** a refund of the wrong amount, because expected and actual come from the same table.
+- **Misses:** a renewal to the wrong due date, because expected and actual come from the same table.
 - **Form:** proposal
-- **Ask:** Replace expected result 2 with values taken from the order and from criterion 2?
-- **Proposal:** Expected result 2 reads: "The order page shows Refund: EUR 25.00 (criterion 3), and the refund stored for the order is EUR 25.00, the total of its two lines at EUR 10.00 and EUR 15.00 in precondition 3, paid back to the card used for the order (criterion 2)."
+- **Ask:** Replace expected result 2 with values taken from the loan and from criterion 2?
+- **Proposal:** Expected result 2 reads: "The loan page shows Renewals: 1 of 2 (criterion 3), and the due date stored for the loan is 15 December 2026, its due date of 1 December 2026 in precondition 3 plus the renewal period of 14 days in precondition 4 (criterion 2)."
 - **Addressee:** case-author
 - **Destination:** case:QA-302
 - **Provenance:** review
 - **Decision:**
 
-### F-2 | coverage | blocker | No case tries to cancel after the label is printed
+### F-2 | coverage | blocker | No case tries to renew after the hold notice is printed
 - **Condition:** BC-2
 - **Source:** S-1 criterion 1
 - **Anchor:** condition
-- **Problem:** No case in scope cancels an order whose shipping label is printed, so the refusal is never checked.
+- **Problem:** No case in scope renews a loan whose hold notice is printed, so the refusal is never checked.
 - **Reason:** BC-2 is High band and lies on a directly touched critical step.
-- **Misses:** a cancellation accepted after the label is printed, which refunds an order that still ships.
-- **Step:** Order cancellation, step 1
+- **Misses:** a renewal accepted after the hold notice is printed, which keeps the copy from the member waiting to pick it up at the desk.
+- **Step:** Loan renewal, step 1
 - **Form:** proposal
-- **Ask:** Add a case for BC-2 to Orders/Cancellation?
-- **Proposal:** A new case in Orders/Cancellation for BC-2, observed where the customer sees the refusal and in the order's status; test-planner designs it from criterion 1.
+- **Ask:** Add a case for BC-2 to Loans/Renewal?
+- **Proposal:** A new case in Loans/Renewal for BC-2, observed where the member sees the refusal and in the loan's status; test-planner designs it from criterion 1.
 - **Addressee:** qa-owner
-- **Destination:** suite:Orders/Cancellation
+- **Destination:** suite:Loans/Renewal
 - **Provenance:** baseline
 - **Decision:**
 
-### F-3 | coverage | major | The released stock is checked in a table, not on the product page
+### F-3 | coverage | major | The new due date is checked in a table, not on the item page
 - **Case:** RC-3 expected result 1
 - **Condition:** BC-6
-- **Source:** S-2 section "Stock"
+- **Source:** S-2 section "Availability"
 - **Anchor:** condition
-- **Quote:** RC-3: "reservations[order].released = true" [unique]
-- **Problem:** RC-3 checks the reservation flag only; BC-6 asks for the stock shown as available on the product page.
-- **Reason:** the product page can still show the stock as reserved while the flag is set.
+- **Quote:** RC-3: "copies[copy].due_back = the new due date" [unique]
+- **Problem:** RC-3 checks the copy record only; BC-6 asks for the copy shown as on loan until the new due date on the item page.
+- **Reason:** the item page can still show the old due date while the record holds the new one.
 - **Form:** proposal
-- **Ask:** Add a product-page result to RC-3?
-- **Proposal:** RC-3, a new first expected result: "The product page shows the cancelled quantity as available again (S-2, section Stock)", its exact text [UNGROUNDED]: which wording does the product page use?
+- **Ask:** Add an item-page result to RC-3?
+- **Proposal:** RC-3, a new first expected result: "The item page shows the renewed copy as on loan until the new due date (S-2, section Availability)", its exact text [UNGROUNDED]: which wording does the item page use?
 - **Addressee:** case-author
 - **Destination:** case:QA-303
 - **Provenance:** baseline
@@ -314,9 +314,9 @@ How to fill this in. The checker ignores this comment.
 ### F-4 | traceability | minor | RC-6 checks an archive rule no source states
 - **Case:** RC-6
 - **Anchor:** unmatched
-- **Quote:** RC-6: "archived 30 days after the cancellation" [unique]
+- **Quote:** RC-6: "archived 30 days after the loan ends" [unique]
 - **Searched:** S-1, S-2 and S-3: none states an archive rule
-- **Problem:** RC-6 checks that a cancelled order is archived after 30 days, and no collected source states an archive rule.
+- **Problem:** RC-6 checks that an ended loan is archived after 30 days, and no collected source states an archive rule.
 - **Reason:** the case is obsolete, redundant, or the only record of a requirement missing from the sources, and each reading needs a different action.
 - **Form:** question
 - **Ask:** Is the 30-day archive rule current, and if so, where is it written? If it is not, should RC-6 be parked or retired?
@@ -330,12 +330,12 @@ How to fill this in. The checker ignores this comment.
 - **Source:** S-1 criterion 2
 - **Anchor:** source
 - **Quote:** S-1: "within 3 days" [unique]
-- **Problem:** Criterion 2 does not say whether the 3 days are calendar or working days, or when they start, and no case covers BC-4.
+- **Problem:** Criterion 2 does not say whether the 3 days are calendar or opening days, or when they start, and no case covers BC-4.
 - **Reason:** a case for BC-4 designed now would guess the deadline it checks.
 - **Form:** question
-- **Ask:** Are the 3 days calendar or working days, and do they start at the cancellation or when the refund is issued?
+- **Ask:** Are the 3 days calendar or opening days, and do they start on the due date or on the day after it?
 - **Addressee:** requirement-owner
-- **Destination:** ticket:SHOP-210
+- **Destination:** ticket:LIB-210
 - **Provenance:** baseline
 - **Decision:**
 
@@ -343,7 +343,7 @@ How to fill this in. The checker ignores this comment.
 - **Case:** RC-2
 - **Anchor:** field
 - **Location:** RC-2 preconditions, item 2
-- **Problem:** The item holds what looks like a working password for the payment sandbox.
+- **Problem:** The item holds what looks like a working password for the staging librarian account.
 - **Reason:** anyone who can open the case can use it.
 - **Form:** issue
 - **Ask:** Please remove it from the case, have it rotated, and name where testers get the account instead.
@@ -355,21 +355,21 @@ How to fill this in. The checker ignores this comment.
 ### F-7 | duplicate | minor | RC-5 repeats RC-4 and adds one check
 - **Case:** RC-5; RC-4
 - **Anchor:** case
-- **Quote:** RC-5: "the order page shows Cancelled and Refund: EUR 25.00" [unique]
-  RC-4: "the order page shows Cancelled and Refund: EUR 25.00" [unique]
-- **Problem:** RC-5 has RC-4's role, preconditions and steps; only its email check is its own.
+- **Quote:** RC-5: "the loan page shows Renewed and Renewals: 1 of 2" [unique]
+  RC-4: "the loan page shows Renewed and Renewals: 1 of 2" [unique]
+- **Problem:** RC-5 has RC-4's role, preconditions and steps; only its confirmation check is its own.
 - **Table:**
   | Check in RC-5 | In RC-4 | Proposal |
   |---|---|---|
-  | the order page shows Cancelled | yes, expected result 1 | none |
-  | the order page shows Refund: EUR 25.00 | yes, expected result 1 | none |
-  | the customer receives the confirmation email | no | add to RC-4 as expected result 2, moved from RC-5 |
+  | the loan page shows Renewed | yes, expected result 1 | none |
+  | the loan page shows Renewals: 1 of 2 | yes, expected result 1 | none |
+  | the member receives the confirmation message | no | add to RC-4 as expected result 2, moved from RC-5 |
 - **Reason:** two copies of one case drift apart, and every run counts the behaviour twice.
 - **Form:** proposal
-- **Ask:** Move RC-5's email check into RC-4? Deleting RC-5 is a separate decision, once the check has moved.
-- **Proposal:** RC-4, a new expected result 2: "The customer receives the confirmation email (moved from QA-305)."
+- **Ask:** Move RC-5's confirmation check into RC-4? Deleting RC-5 is a separate decision, once the check has moved.
+- **Proposal:** RC-4, a new expected result 2: "The member receives the confirmation message (moved from QA-305)."
 - **Addressee:** qa-owner
-- **Destination:** suite:Orders/Cancellation
+- **Destination:** suite:Loans/Renewal
 - **Provenance:** review
 - **Decision:**
 
@@ -383,7 +383,7 @@ How to fill this in. The checker ignores this comment.
 
 ## Done well
 
-- RC-1 names the role, the starting state and the exact status the customer sees.
+- RC-1 names the role, the starting state and the exact status the member sees.
 ```
 
 After the person decides, a finding's last lines read like this; `Answer` is added later, once the
@@ -391,9 +391,9 @@ addressee has answered or applied it:
 
 ```markdown
 - **Decision:** approve
-- **Rewrite:** Expected result 2 reads the refund from the refunds table it checks. Please take the
-  amount from the order's lines in precondition 3 instead: EUR 25.00.
-- **Private note:** the same pattern may be in the Orders/Refunds suite
+- **Rewrite:** Expected result 2 reads the due date from the loans table it checks. Please take the
+  date from preconditions 3 and 4 instead: 15 December 2026.
+- **Private note:** the same pattern may be in the Loans/Holds suite
 - **Answer:** case:QA-302, updated 2026-12-06: expected result 2 rewritten as proposed
 ```
 
@@ -597,7 +597,7 @@ verdict like any other finding. Every such row is named by exactly one finding. 
 is still open is carried the same way, so that its matrix row still names a finding of this report.
 
 A re-review of the example, its header changed to `Iteration: 2` and
-`Earlier review: .specs/order-cancellation/reviews/test-case-review-2026-11-20.md`, every `F-` id in
+`Earlier review: .specs/loan-renewal/reviews/test-case-review-2026-11-20.md`, every `F-` id in
 its body raised by 8, and the line `- **Earlier:** F-3` added after the `Provenance` of the finding
 that was F-3 and is now F-11, holds:
 
@@ -607,9 +607,9 @@ that was F-3 and is now F-11, holds:
 | Finding | Title | State | Evidence |
 |---|---|---|---|
 | F-1 | RC-1 waits with no bound | fixed | RC-1: "until the dialog closes (at most 10 seconds)" [unique] |
-| F-2 | RC-4 expects "successful" with no value | fixed | RC-4: "the order page shows Cancelled and Refund: EUR 25.00" [unique] |
-| F-3 | RC-3 checks nothing about the released stock | partly-fixed | expected result 1 checks the reservation flag now; the product page is still not checked |
-| F-4 | No case for a partial cancellation | no-longer-applicable | partial cancellation moved to the next release, and RC-7 is parked |
+| F-2 | RC-4 expects "successful" with no value | fixed | RC-4: "the loan page shows Renewed and Renewals: 1 of 2" [unique] |
+| F-3 | RC-3 checks nothing about the new due date | partly-fixed | expected result 1 checks the copy record now; the item page is still not checked |
+| F-4 | No case for a partial renewal | no-longer-applicable | partial renewal moved to the next release, and RC-7 is parked |
 ```
 
 ### Findings: the heading
