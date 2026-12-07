@@ -209,8 +209,8 @@ nothing when the eval file is malformed.
 The converter reads those five keys. Each entry of `assertions` is one sentence stating what the
 run does or never does, and becomes a grader of its own, `graders/assertion-<n>.md`, that reads the
 run's trace and judges that one sentence; `graders/expected.md` still judges `expected_output` from
-the final answer. Unlike the Eval Methodology of skill-creator's `skill-patterns.md`, which grades
-`assertions` only, the converter also grades `expected_output`. Each path in `files` is checked and
+the final answer, and an `expected_output` that starts with "Trigger" or "Do not trigger" adds a
+check that the Skill tool did or did not load the skill. Each path in `files` is checked and
 not copied: a converted run starts in an empty folder and receives no fixtures. The converter
 refuses, with exit 2 and a line that names the eval and the key or path, any other key, a `files` or
 `assertions` that is not a non-empty list of non-blank strings, and a `files` path that is absolute,
@@ -238,13 +238,16 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
   run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
   usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
-  folder, and the log prints the command that removes it.
+  folder, and the log prints the command that removes it. Read each grader's `scored` field too: with
+  `--ablation none` the routing checks are scored, while a run with and without the plugin keeps them
+  out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
 - **Before any score.** Add a case the skill must fail, and check that it fails first.
 
 [flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
-its cost, and the cases that need a project to measure more.
+its cost, and the cases that need a project to measure more; [test-case-review's routing
+run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted routing failure failing.
 
 ## Versioning and releasing
 

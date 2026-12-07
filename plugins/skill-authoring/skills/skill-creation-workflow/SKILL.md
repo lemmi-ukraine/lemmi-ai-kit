@@ -246,9 +246,9 @@ Triage what the run surfaces with **n=1 discipline**:
   most that it did not regress, so to credit a finding to the change, run the old copy blind on the
   same frozen input too. Otherwise, and when the old copy finds the same, write "no regression, no
   gain" (in one comparison both versions found the same contradiction in the spec).
-- Optionally persist the run as an eval case in `{skill}/evals/evals.json`
+- Optionally persist the run's request as a routing case in `{skill}/evals/evals.json`
   (format documented in `skill-creator`'s `references/skill-patterns.md`, under Eval Methodology,
-  where a workflow skill gets one case per way in, with `files` and `assertions`)
+  where behavioural cases and fixtures wait for a run that can use them)
 
 Skip only for trivial pure-reference skills with no executable steps — and say so explicitly
 in the Phase 9 summary.
