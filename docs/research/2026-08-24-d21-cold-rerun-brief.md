@@ -1,5 +1,8 @@
 # D21 — the cold re-run brief, ready to paste
 
+> **Retired 2026-12-07, never run.** The D21 rows of `docs/research/2026-08-24-i4-completion-review.md` say why.
+> What follows is the brief as it was written, kept as the record of what would have been run.
+
 **Dated:** 2026-08-24. **For:** whoever can run an agent that does **not** auto-inject this
 project's memory. **Why it exists:** D21 is I4's last open deliverable, and it cannot be closed
 from a Claude Code session on this machine.
