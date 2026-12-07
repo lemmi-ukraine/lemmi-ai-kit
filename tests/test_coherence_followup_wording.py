@@ -38,6 +38,7 @@ _HOOK_FILES = (
     "plugins/core/hooks/gate_learnings_drain.py",
     "plugins/core/hooks/gate_shell_prefix.py",
     "plugins/core/hooks/nudge_learnings_drain.py",
+    "plugins/core/hooks/remind_memory_lessons.py",
     "plugins/core/README.md",
     "tests/test_hook_registration.py",
 )
@@ -67,7 +68,7 @@ def test_hooks_json_registers_more_than_two_scripts() -> None:
 
 def test_no_hook_file_names_a_count_that_hooks_json_contradicts() -> None:
     registered = len(_registered())
-    assert len(_HOOK_FILES) == 5
+    assert len(_HOOK_FILES) == 6
     for path in _HOOK_FILES:
         assert _miscounts(_read(path), registered) == [], path
 
