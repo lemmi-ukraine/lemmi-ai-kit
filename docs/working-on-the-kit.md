@@ -110,7 +110,10 @@ repository's:
   shape (1 to 3 s for one 30,000-character line, about 30 s for one `service-index` run):
   anchor the capture to non-space characters, take a run whole, and fuzz the rewrite
   against the old pattern before replacing it. Pin each case with a test whose bound is
-  wide, seconds against a quadratic minute.
+  wide, seconds against a quadratic minute. `tests/reader_timing.py` reads the ratio for such
+  a test: `measure_doubling` times the reader at n and at 2n, and `report_doubling` prints the
+  ratio beside the test's own bound and warns from 3.0 without failing the test, as the
+  slow-input tests of `service_index` and `scaffold` do.
 
 ### What `scaffold` will and will not overwrite
 

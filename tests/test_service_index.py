@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from reader_timing import measure_doubling, report_doubling
 from test_spec_check import (
     MAP_FILE,
     THREE_SERVICE,
@@ -3735,6 +3736,28 @@ def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> N
     # 5 s still tells the two apart by a wide margin, and a slow or busy machine does not
     # turn the case red.
     assert elapsed < 5.0, f"read in {elapsed:.1f} s"
+
+    def prepare(size: int) -> Callable[[], object]:
+        folder = tmp_path / f"timing-{size}"
+        table = text_of(
+            "[project]",
+            'name = "big"',
+            "dependencies = [",
+            *(f'  "\\u0062ar-{number}>=1",' for number in range(size)),
+            '  "plain-last>=1",',
+            "]",
+        )
+        write(folder / "repo" / "pyproject.toml", table)
+        git_init(folder / "repo")
+        repository = workspace.Repository("repo", folder / "repo")
+        return lambda: service_index.index_repository(folder, repository)
+
+    report_doubling(
+        "service_index.index_repository on escaped requirements",
+        measure_doubling(prepare, count),
+        5.0,
+    )
+
     assert [item.name for item in index.dependencies] == [
         *(f"bar-{number}" for number in range(count)),
         "plain-last",

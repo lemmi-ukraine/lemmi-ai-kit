@@ -38,10 +38,12 @@ from __future__ import annotations
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import get_args
 
 import pytest
+from reader_timing import measure_doubling, report_doubling
 
 from lemmi_ai_kit import __version__, cli, scaffold
 from lemmi_ai_kit.cli import main
@@ -879,6 +881,16 @@ def test_a_line_of_comment_openers_that_never_close_is_read_in_linear_time() -> 
     assert diagnosis == NO_IMPORT
     assert elapsed < _BOUND_SECONDS, f"read in {elapsed:.1f} s"
 
+    def prepare(size: int) -> Callable[[], object]:
+        sized = ("# Notes\n\n" + "<!-- " * size + "\n").encode()
+        return lambda: scaffold.diagnose_claude_md(sized)
+
+    report_doubling(
+        "scaffold.diagnose_claude_md on unclosed comment openers",
+        measure_doubling(prepare, _OPENERS),
+        _BOUND_SECONDS,
+    )
+
 
 def test_openers_after_a_lines_last_comment_closer_are_read_in_linear_time() -> None:
     """kit-setup-walkthrough-gaps item 8: a line holding a `-->` tried each opener after it as
@@ -892,6 +904,16 @@ def test_openers_after_a_lines_last_comment_closer_are_read_in_linear_time() -> 
 
     assert diagnosis == NO_IMPORT
     assert elapsed < _BOUND_SECONDS, f"read in {elapsed:.1f} s"
+
+    def prepare(size: int) -> Callable[[], object]:
+        sized = ("# Notes\n\n<!-- a --> " + "<!-- " * size + "\n").encode()
+        return lambda: scaffold.diagnose_claude_md(sized)
+
+    report_doubling(
+        "scaffold.diagnose_claude_md on openers after a closer",
+        measure_doubling(prepare, _OPENERS),
+        _BOUND_SECONDS,
+    )
 
 
 def test_a_closer_that_shares_its_dashes_with_a_later_opener_still_closes() -> None:
