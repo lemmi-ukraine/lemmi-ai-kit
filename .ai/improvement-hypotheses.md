@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-07
+
+### [SKILL-MODIFIED] Eval data waits for a run that can use it
+- **Category:** Quality
+- **Hypothesis:** By starting every skill's evals with routing cases and making a behavioural case, an assertion or a fixture wait for a run that can use it, we expect the next three skills created or changed through skill-creation-workflow to add no `files` entry, fixture or assertion that no recorded run has used.
+- **Signal:** The `evals/evals.json` of the next three skills created or changed through skill-creation-workflow on Skill-authoring at or after this batch's stamp, not by the session that made the change (rule 4), each `files` or `assertions` entry checked against a run record that used it.
+- **Risk:** Few skills may be created in the window; a run may happen without a record that names it; a reviewer may ask for behavioural cases on other grounds.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — SKILL-MODIFIED: the three QA skills' worked examples in a library-lending setting, their evals cut to three routing cases, and eval guidance that waits for a run
+
 ## 2026-12-06
 
 ### [SKILL-MODIFIED] A test-case-review re-check no longer reads an unchanged source as changed for its hash form
