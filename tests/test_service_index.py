@@ -43,7 +43,7 @@ from test_spec_check import (
     to_old_layout,
 )
 
-from lemmi_ai_kit import cli, service_index, spec_tables, workspace
+from lemmi_ai_kit import cli, provenance, service_index, spec_tables, workspace
 from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -2183,8 +2183,9 @@ def test_broken_or_repeated_markers_are_refused_and_nothing_is_written(
 
 def test_the_indexer_and_the_writer_import_only_the_standard_library() -> None:
     """multi-service-specs#TC-459 and team-map-on-demand-lookup#TC-75: `cli` and `spec_tables`
-    join the scan, where the lookup's handler and the table reader live (R6)."""
-    for module in (service_index, workspace, cli, spec_tables):
+    join the scan, where the lookup's handler and the table reader live (R6); and
+    team-map-provenance#TC-133: `provenance`, which holds the provenance block, joins it."""
+    for module in (service_index, workspace, cli, spec_tables, provenance):
         assert module.__file__ is not None
         source = Path(module.__file__).read_text(encoding="utf-8")
         outsiders, count = non_standard_imports(source)
