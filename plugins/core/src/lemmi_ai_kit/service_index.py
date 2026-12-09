@@ -75,13 +75,22 @@ ordered by path, then line, and the scan-surface line counts the files they open
 when they hold a code block that never closes, named at the block's opening fence: the block
 would hide a route table below it. In every other source a line of backticks is text.
 
-**The merge.** Rows the team map already holds are keyed by Service and keep their order. A
-value read fills an empty cell; a cell that already holds a different value keeps it, because
-the team map is the master, and the difference is reported. So a value an earlier run wrote
-looks like the team's on the next run: a changed declaration (a version bump) is reported, not
-written, and the team accepts it by clearing the cell. A new repository gets a new row, and a
-row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A row no
-cell of which changed keeps its line byte for byte.
+**The merge.** Rows the team map already holds are keyed by Service and keep their order, and
+each kit cell is decided by whose value it holds. A value the provenance block records as the
+kit's follows its source: rewritten when the source gives another value (a version bump),
+removed when no source declares it any more (a cell left empty is listed to fill), and kept
+while a source declares it in a form the kit cannot write; in Produces each interface is a
+value of its own, and a read interface the cell lacks is appended at its end unless the team
+holds one of its name. Any other value is the team's,
+because the team map is the master: it stays, and a source that gives a different value is
+reported beside it. A cell equal to what its source declares becomes the kit's, and an empty
+cell takes the value read as the kit's, so clearing a cell hands it back. A fill-only run
+changes no filled cell and only fills empty ones: the move, the old layout, the way back, and
+every service with something the run could not read. Called without the fill-only services,
+the merge is fill-only for every service, and called without the block's records it starts
+from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
+and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
+row no cell of which changed keeps its line byte for byte.
 
 **The run.** `--tracked-location` is required until the team map records the spec location (the
 folder holding the map file, or the `AGENTS.md` that holds the table in the old layout); it must
@@ -140,7 +149,7 @@ import re
 import string
 import subprocess
 import tomllib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -2277,11 +2286,61 @@ class Difference:
 
 
 @dataclass(frozen=True)
+class Rewrite:
+    """A kit value the merge rewrote because its source now gives another: the value the cell
+    held, the new value, and where the new one was read."""
+
+    service: str
+    column: str
+    old: str
+    new: str
+    at: Found
+
+
+@dataclass(frozen=True)
+class Removal:
+    """A kit value the merge took out of its cell because no source declares it any more."""
+
+    service: str
+    column: str
+    value: str
+
+
+@dataclass(frozen=True)
+class Append:
+    """A read interface the merge appended to a filled Produces cell, and where it was read."""
+
+    service: str
+    interface: str
+    at: Found
+
+
+@dataclass(frozen=True)
 class Merge:
     rows: tuple[MapRow, ...]
     differences: tuple[Difference, ...]
     without_folder: tuple[str, ...]  # rows kept whose folder is no service repository
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS  # the header the map is written with
+    # What the merge did to the kit's own values, and the kit's values after it: per service
+    # whose row has a folder, by column, each Produces interface a value of its own in the
+    # cell's order, a column with none left out. They come last, each with a default, so a
+    # construction that names only the fields above keeps working.
+    rewrites: tuple[Rewrite, ...] = ()
+    removals: tuple[Removal, ...] = ()
+    appends: tuple[Append, ...] = ()
+    kit_values: Mapping[str, Mapping[str, tuple[str, ...]]] = field(
+        default_factory=dict[str, Mapping[str, tuple[str, ...]]]
+    )
+
+
+@dataclass
+class _Changes:
+    """What a merge reports besides its rows, each kind in the order the merge meets it."""
+
+    differences: list[Difference] = field(default_factory=list[Difference])
+    rewrites: list[Rewrite] = field(default_factory=list[Rewrite])
+    removals: list[Removal] = field(default_factory=list[Removal])
+    appends: list[Append] = field(default_factory=list[Append])
 
 
 def _empty(cell: str) -> bool:
@@ -2334,16 +2393,43 @@ def merge(
     existing: Sequence[TeamMapRow],
     indexes: Sequence[RepositoryIndex],
     columns: Sequence[str] = TEAM_MAP_COLUMNS,
+    *,
+    recorded: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    fill_only: Collection[str] | None = None,
 ) -> Merge:
-    """The team map after this run: `existing` rows in their order, each indexed value filling
-    an empty cell only, then a new row for each repository the map did not name. Rows are
-    written in `columns`, the team table's header (its order, and any column the team added),
-    so a value never lands under another column's name and a team's column is kept."""
+    """The team map after this run: `existing` rows in their order, then a new row for each
+    repository the map did not name, every value of which is the kit's. Rows are written in
+    `columns`, the team table's header (its order, and any column the team added), so a value
+    never lands under another column's name and a team's column is kept.
+
+    Each kit cell of a Service's first row is decided by whose value it holds. `recorded`
+    gives, per service, the values the provenance block records as the kit's, by column, each
+    Produces interface a value of its own; a service or a column it does not name has none. A
+    recorded value follows its source: rewritten when the source gives another value
+    (`rewrites`), kept while a source declares it in a form the kit cannot write, and removed
+    (`removals`): a single value when nothing is read and no source lists a value for its
+    column, a Produces interface when no read value equals it, no listing declares its name,
+    and it is not rewritten. In Produces a read interface the cell lacks is appended
+    (`appends`) unless a team interface of its name keeps it out. Every other value is the
+    team's: it stays, and a source that gives a different value is reported beside it
+    (`differences`). A cell equal to what its source gives becomes the kit's, and an empty
+    cell takes every value read. `_same` is the comparison throughout.
+
+    A service in `fill_only` (the move, the old layout, the way back, a service with something
+    the run could not read) changes no filled cell: it fills an empty one, keeps its recorded
+    values recorded, and reports a filled cell that differs from what was read in one line.
+    `kit_values` holds, per service whose row has a folder, the kit's values its cells hold
+    after the merge, in each cell's order: the provenance block's `kit` records. Called
+    without `recorded` and `fill_only`, every service is fill-only and none has a recorded
+    value: the merge as it was before the block, which rewrites, removes and appends
+    nothing."""
     by_service = {index.repository.name: index for index in indexes}
     rows: list[MapRow] = []
-    differences: list[Difference] = []
+    changes = _Changes()
     without_folder: list[str] = []
-    merged_services: set[str] = set()
+    # The kit's values by service, which also says which Services were merged: one entry for
+    # the first row of each, and one for each new row.
+    kit_values: dict[str, Mapping[str, tuple[str, ...]]] = {}
     for row in existing:
         cells = _cells_of(row)
         index = by_service.get(row.service)
@@ -2353,32 +2439,180 @@ def merge(
             rows.append(MapRow(cells, row.text))
             continue
         # A row the map repeats is kept as the team wrote it; the first copy is merged.
-        if row.service in merged_services:
+        if row.service in kit_values:
             rows.append(MapRow(cells, row.text))
             continue
-        merged_services.add(row.service)
-        updated = dict(cells)
-        for column in INDEXED:
-            read = index.cell(column)
-            if read == EMPTY:
-                continue
-            kept = cells[column]
-            if _empty(kept):
-                updated[column] = read
-            elif not _same(column, kept, read):
-                at = index.values(column)[0]
-                differences.append(Difference(row.service, column, kept, read, at))
+        record: Mapping[str, tuple[str, ...]] = (
+            {} if recorded is None else recorded.get(row.service, {})
+        )
+        only = fill_only is None or row.service in fill_only
+        updated, kit_values[row.service] = _merged_cells(
+            row.service, cells, index, record, only, changes
+        )
         text = row.text if updated == cells else _row_text(updated, columns)
         rows.append(MapRow(updated, text))
     for name in sorted(by_service):
-        if name in merged_services:
+        if name in kit_values:
             continue
-        index = by_service[name]
         cells = {column: EMPTY for column in TEAM_MAP_COLUMNS}
         cells[SERVICE] = name
-        cells.update({column: index.cell(column) for column in INDEXED})
+        cells, kit_values[name] = _merged_cells(
+            name, cells, by_service[name], {}, True, changes
+        )
         rows.append(MapRow(cells, _row_text(cells, columns)))
-    return Merge(tuple(rows), tuple(differences), tuple(without_folder), tuple(columns))
+    return Merge(
+        tuple(rows),
+        tuple(changes.differences),
+        tuple(without_folder),
+        tuple(columns),
+        tuple(changes.rewrites),
+        tuple(changes.removals),
+        tuple(changes.appends),
+        kit_values,
+    )
+
+
+def _merged_cells(
+    service: str,
+    cells: Mapping[str, str],
+    index: RepositoryIndex,
+    recorded: Mapping[str, tuple[str, ...]],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
+    """One row's cells after the merge, and the kit's values they hold by column, a column
+    with none left out."""
+    updated = dict(cells)
+    kit: dict[str, tuple[str, ...]] = {}
+    for column in INDEXED:
+        held = recorded.get(column, ())
+        if column == PRODUCES:
+            updated[column], values = _merged_produces(
+                service, cells[column], index, held, fill_only, changes
+            )
+        else:
+            updated[column], value = _merged_value(
+                service, column, cells[column], index, held, fill_only, changes
+            )
+            values = () if value is None else (value,)
+        if values:
+            kit[column] = values
+    return updated, kit
+
+
+def _merged_value(
+    service: str,
+    column: str,
+    cell: str,
+    index: RepositoryIndex,
+    recorded: Sequence[str],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[str, str | None]:
+    """A single-value cell after the merge, and the kit's value of it: None when the value is
+    the team's or the cell is left empty. `recorded` holds the value the block records."""
+    read = index.cell(column)
+    kit = recorded[0] if recorded else None
+    owned = kit is not None and _same(column, cell, kit)
+    if _empty(cell):
+        return (cell, None) if read == EMPTY else (read, read)
+    if read != EMPTY:
+        if _same(column, cell, read):
+            return cell, read
+        at = index.values(column)[0]
+        if owned and not fill_only:
+            changes.rewrites.append(Rewrite(service, column, cell, read, at))
+            return read, read
+        changes.differences.append(Difference(service, column, cell, read, at))
+        return cell, kit if owned else None
+    if not owned:
+        return cell, None
+    # Nothing read: a recorded value stays while a source lists a value of its column the kit
+    # cannot write, or while the service is fill-only; otherwise no source declares it.
+    if fill_only or any(item.column == column for item in index.listed):
+        return cell, kit
+    changes.removals.append(Removal(service, column, cell))
+    return EMPTY, None
+
+
+def _holds(values: Iterable[str], value: str) -> bool:
+    return any(_same(PRODUCES, held, value) for held in values)
+
+
+def _merged_produces(
+    service: str,
+    cell: str,
+    index: RepositoryIndex,
+    recorded: Sequence[str],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[str, tuple[str, ...]]:
+    """The Produces cell after the merge, and the kit's interfaces it holds in its order.
+
+    An empty cell takes every interface read. In a filled one each recorded interface is kept
+    while a read one equals it or a source declares its name in a form the kit cannot write;
+    is rewritten in its place to the one read interface of its name when no other interface
+    of that name stands in the cell; and is removed otherwise. An interface the block does
+    not record is adopted when a read one equals it. Then each read interface the cell does
+    not hold is appended in the order read, unless a team interface of its name keeps it out,
+    which is reported with the cell as the write leaves it, one line per interface kept out.
+    A recorded interface no longer in the cell leaves the record. Fill-only keeps every
+    recorded interface, appends nothing, and reports a cell that differs from what was read
+    in today's one line."""
+    read = index.cell(PRODUCES)
+    found: dict[str, Found] = {}
+    for value in index.values(PRODUCES):
+        found.setdefault(value.value, value)
+    held = split_values(cell, EMPTY)
+    if not held:
+        return (cell, ()) if read == EMPTY else (read, tuple(found))
+    names = [_interface_name(value) for value in held]
+    # A declared name is compared trimmed, as a cell's is; it is never written.
+    unwritable = {item.name.strip() for item in index.listed if item.name is not None}
+    # The cell as the merge leaves it: each interface, and whether it is the kit's.
+    merged: list[tuple[str, bool]] = []
+    # One removal per value, though the cell holds it twice.
+    removed: set[str] = set()
+    for value in held:
+        if not _holds(recorded, value):
+            merged.append((value, _holds(found, value)))
+            continue
+        name = _interface_name(value)
+        if fill_only or _holds(found, value) or name in unwritable:
+            merged.append((value, True))
+            continue
+        same_name = [other for other in found if _interface_name(other) == name]
+        if len(same_name) == 1 and names.count(name) == 1:
+            new = same_name[0]
+            changes.rewrites.append(Rewrite(service, PRODUCES, value, new, found[new]))
+            merged.append((new, True))
+        elif value not in removed:
+            removed.add(value)
+            changes.removals.append(Removal(service, PRODUCES, value))
+    if fill_only:
+        if read != EMPTY and not _same(PRODUCES, cell, read):
+            at = index.values(PRODUCES)[0]
+            changes.differences.append(Difference(service, PRODUCES, cell, read, at))
+        return cell, tuple(dict.fromkeys(value for value, kit in merged if kit))
+    kept_out: list[Found] = []
+    for value, at in found.items():
+        if _holds((item for item, _ in merged), value):
+            continue
+        name = _interface_name(value)
+        if any(_interface_name(item) == name and not kit for item, kit in merged):
+            kept_out.append(at)
+            continue
+        merged.append((value, True))
+        changes.appends.append(Append(service, value, at))
+    after = ", ".join(value for value, _ in merged) or EMPTY
+    changes.differences += [
+        Difference(service, PRODUCES, after, at.value, at) for at in kept_out
+    ]
+    unchanged = [value for value, _ in merged] == list(held)
+    return (
+        cell if unchanged else after,
+        tuple(dict.fromkeys(value for value, kit in merged if kit)),
+    )
 
 
 def to_fill(row: MapRow) -> tuple[str, ...]:

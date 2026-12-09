@@ -6563,3 +6563,1869 @@ def test_a_stamped_index_digests_the_files_it_reads_and_runs_nothing_they_hold(
     assert not list(tmp_path.glob("EXECUTED-*"))
     if missing:
         pytest.skip(f"no control for {'; '.join(missing)}: counted, never a pass")
+
+
+# --- team-map-provenance: the merge decides by ownership -------------------------------------
+# Each case calls `merge` with rows read back as a later run reads them (`_block_with`), indexes
+# built by hand, the values the provenance block records per service and the services that are
+# fill-only in the run. The names the change adds are reached through the module and the
+# result, so this file still imports on a tree without them.
+
+LANGUAGE_COLUMN = service_index.LANGUAGE
+RULES_COLUMN = service_index.RULES
+TEST_COLUMN = service_index.TEST_COMMAND
+PRODUCES_COLUMN = service_index.PRODUCES
+KIT_CELL_COLUMNS = (LANGUAGE_COLUMN, RULES_COLUMN, TEST_COLUMN, PRODUCES_COLUMN)
+UV_PYTEST = "`uv run pytest`"
+MAKE_TEST = "`make test`"
+# Orders' kit cells when a case changes one of them: nothing reads the other three, so each
+# stays the team's, with no line and no record.
+ORDERS_CELLS: Mapping[str, str] = {
+    LANGUAGE_COLUMN: "Python",
+    RULES_COLUMN: "orders/AGENTS.md",
+    TEST_COLUMN: UV_PYTEST,
+    PRODUCES_COLUMN: "orders-api@v1",
+}
+
+
+def read_at(
+    column: str, value: str, path: str, line: int | None
+) -> service_index.Found:
+    """A value a source gave, `path` relative to the workspace folder as a report prints it."""
+    return service_index.Found(column, value, Path(path), line)
+
+
+def where(found: service_index.Found) -> str:
+    """Where a value was read, as a report line names it: the path, and its line when it has
+    one."""
+    path = found.path.as_posix()
+    return path if found.line is None else f"{path}:{found.line}"
+
+
+MAKEFILE_READ = read_at(TEST_COLUMN, MAKE_TEST, "orders/Makefile", 3)
+PYTHON_READ = read_at(LANGUAGE_COLUMN, "Python", "orders/pyproject.toml", None)
+API_V1 = read_at(PRODUCES_COLUMN, "orders-api@v1", "orders/openapi.yaml", 2)
+API_V2 = read_at(PRODUCES_COLUMN, "orders-api@v2", "orders/openapi.yaml", 2)
+# The sources are read in sorted path order, so the admin document comes before the root one.
+ADMIN_V1 = read_at(
+    PRODUCES_COLUMN, "orders-admin@v1", "orders/api/admin.openapi.yaml", 2
+)
+UNWRITABLE_COMMAND = service_index.Listed(
+    Path("orders/AGENTS.md"),
+    6,
+    "Test command pytest -q | tee out.log, not written: a | or a backtick would break the "
+    "table cell",
+    TEST_COLUMN,
+)
+
+
+def hand_index(
+    service: str,
+    read: Sequence[service_index.Found] = (),
+    listed: Sequence[service_index.Listed] = (),
+) -> service_index.RepositoryIndex:
+    """An index of `service` built by hand: the values read in the order given, the listings,
+    nothing unread."""
+    return service_index.RepositoryIndex(
+        workspace.Repository(service, Path(service)),
+        tuple(read),
+        tuple(listed),
+        (),
+        service_index.Surface(0, 0, 0),
+    )
+
+
+def kit_line(service: str, cells: Mapping[str, str], owner: str = "-") -> str:
+    """A team-map row of `service` holding `cells` in the four kit columns, Consumes empty."""
+    values = [cells[column] for column in KIT_CELL_COLUMNS]
+    return "| " + " | ".join([service, owner, *values, "-"]) + " |"
+
+
+def report_of(merge: service_index.Merge) -> tuple[tuple[str, ...], ...]:
+    """The merge's records, each found value as the place it was read: the rewrites, the
+    removals and the appends, then the differences, which the `kept as` lines print."""
+    return (
+        *(
+            ("REWRITE", item.service, item.column, item.old, item.new, where(item.at))
+            for item in merge.rewrites
+        ),
+        *(
+            ("REMOVED", item.service, item.column, item.value)
+            for item in merge.removals
+        ),
+        *(
+            ("ADDED", item.service, item.interface, where(item.at))
+            for item in merge.appends
+        ),
+        *(
+            ("KEPT", item.service, item.column, item.kept, item.read, where(item.at))
+            for item in merge.differences
+        ),
+    )
+
+
+def kit_of(merge: service_index.Merge) -> dict[str, dict[str, tuple[str, ...]]]:
+    """The kit's values the merge returns, by service and column."""
+    return {service: dict(values) for service, values in merge.kit_values.items()}
+
+
+@dataclass(frozen=True)
+class Owned:
+    """One kit cell of orders' row: what it holds, what the block records for it (None: the
+    block has no entry for orders; `()`: an entry with no record of the cell), what the
+    sources give and list, and whether the run is fill-only for orders; then the cell after the
+    merge, the merge's records as `report_of` gives them, and the kit's values of the cell
+    after it."""
+
+    column: str
+    cell: str
+    recorded: tuple[str, ...] | None
+    read: tuple[service_index.Found, ...]
+    after: str
+    report: tuple[tuple[str, ...], ...]
+    kit: tuple[str, ...]
+    listed: tuple[service_index.Listed, ...] = ()
+    fill_only: bool = False
+
+
+def assert_owned(example: Owned) -> None:
+    """Merge orders' row holding `example.cell` and check the cell, the records and the kit's
+    values exactly; the other three cells stay as they were, and a cell that keeps its value
+    keeps the row's bytes."""
+    line = kit_line(
+        "orders", {**ORDERS_CELLS, example.column: example.cell}, "team-orders"
+    )
+    recorded: dict[str, dict[str, tuple[str, ...]]] = {}
+    if example.recorded is not None:
+        recorded["orders"] = (
+            {example.column: example.recorded} if example.recorded else {}
+        )
+    merge = service_index.merge(
+        _block_with([line]),
+        (hand_index("orders", example.read, example.listed),),
+        recorded=recorded,
+        fill_only={"orders"} if example.fill_only else set[str](),
+    )
+    (row,) = merge.rows
+    assert {
+        column: row.cells[column]
+        for column in KIT_CELL_COLUMNS
+        if column != example.column
+    } == {
+        column: value
+        for column, value in ORDERS_CELLS.items()
+        if column != example.column
+    }
+    assert row.cells[example.column] == example.after
+    assert report_of(merge) == example.report
+    assert kit_of(merge) == {
+        "orders": {example.column: example.kit} if example.kit else {}
+    }
+    if example.after == example.cell:
+        assert row.text == line
+
+
+AC_01_ROWS = [
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            UV_PYTEST,
+            (UV_PYTEST,),
+            (MAKEFILE_READ,),
+            MAKE_TEST,
+            (
+                (
+                    "REWRITE",
+                    "orders",
+                    TEST_COLUMN,
+                    UV_PYTEST,
+                    MAKE_TEST,
+                    "orders/Makefile:3",
+                ),
+            ),
+            (MAKE_TEST,),
+        ),
+        id="team-map-provenance#AC-01-row-1",
+    ),
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            "`uv run pytest -x`",
+            (UV_PYTEST,),
+            (MAKEFILE_READ,),
+            "`uv run pytest -x`",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    TEST_COLUMN,
+                    "`uv run pytest -x`",
+                    MAKE_TEST,
+                    "orders/Makefile:3",
+                ),
+            ),
+            (),
+        ),
+        id="team-map-provenance#AC-01-row-2",
+    ),
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            MAKE_TEST,
+            (UV_PYTEST,),
+            (MAKEFILE_READ,),
+            MAKE_TEST,
+            (),
+            (MAKE_TEST,),
+        ),
+        id="team-map-provenance#AC-01-row-3",
+    ),
+    # The same row with the cell typed without backticks: equal, so its bytes stay, and the
+    # record is the value read, never the cell's bytes.
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            "make test",
+            (UV_PYTEST,),
+            (MAKEFILE_READ,),
+            "make test",
+            (),
+            (MAKE_TEST,),
+        ),
+        id="team-map-provenance#AC-01-row-3-without-backticks",
+    ),
+    pytest.param(
+        Owned(LANGUAGE_COLUMN, "-", (), (PYTHON_READ,), "Python", (), ("Python",)),
+        id="team-map-provenance#AC-01-row-4",
+    ),
+    pytest.param(
+        Owned(
+            RULES_COLUMN,
+            "orders/AGENTS.md",
+            ("orders/AGENTS.md",),
+            (read_at(RULES_COLUMN, "orders/AGENTS.md", "orders/AGENTS.md", None),),
+            "orders/AGENTS.md",
+            (),
+            ("orders/AGENTS.md",),
+        ),
+        id="team-map-provenance#AC-01-row-5",
+    ),
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            UV_PYTEST,
+            (UV_PYTEST,),
+            (),
+            "-",
+            (("REMOVED", "orders", TEST_COLUMN, UV_PYTEST),),
+            (),
+        ),
+        id="team-map-provenance#AC-01-row-6",
+    ),
+    # Rows 7 and 8: the listing, the could-not-read line and the exit are the run's; the
+    # merge reports nothing for the cell and keeps the value recorded.
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            UV_PYTEST,
+            (UV_PYTEST,),
+            (),
+            UV_PYTEST,
+            (),
+            (UV_PYTEST,),
+            listed=(UNWRITABLE_COMMAND,),
+        ),
+        id="team-map-provenance#AC-01-row-7",
+    ),
+    pytest.param(
+        Owned(
+            TEST_COLUMN,
+            UV_PYTEST,
+            (UV_PYTEST,),
+            (),
+            UV_PYTEST,
+            (),
+            (UV_PYTEST,),
+            fill_only=True,
+        ),
+        id="team-map-provenance#AC-01-row-8",
+    ),
+]
+
+AC_02_ROWS = [
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v2",
+            (
+                (
+                    "REWRITE",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v2",),
+        ),
+        id="team-map-provenance#AC-02-row-1",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-events@v1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v2, orders-events@v1",
+            (
+                (
+                    "REWRITE",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v2",),
+        ),
+        id="team-map-provenance#AC-02-row-2",
+    ),
+    # The kit's interface last in the cell: rewritten where it stands, not removed and appended.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-events@v1, orders-api@v1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-events@v1, orders-api@v2",
+            (
+                (
+                    "REWRITE",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v2",),
+        ),
+        id="team-map-provenance#AC-02-row-2-kit-interface-last",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1.1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v1.1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            (),
+        ),
+        id="team-map-provenance#AC-02-row-3",
+    ),
+    # Two read interfaces each kept out by a team interface of its name: one line each, in the
+    # order read, each holding the whole cell.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1.1, orders-admin@v0",
+            ("orders-api@v1",),
+            (ADMIN_V1, API_V2),
+            "orders-api@v1.1, orders-admin@v0",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1, orders-admin@v0",
+                    "orders-admin@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1, orders-admin@v0",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            (),
+        ),
+        id="team-map-provenance#AC-02-row-3-two-names-kept-out",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v2",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v2",
+            (),
+            ("orders-api@v2",),
+        ),
+        id="team-map-provenance#AC-02-row-4",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (ADMIN_V1, API_V1),
+            "orders-api@v1, orders-admin@v1",
+            (
+                (
+                    "ADDED",
+                    "orders",
+                    "orders-admin@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1", "orders-admin@v1"),
+        ),
+        id="team-map-provenance#AC-02-row-5",
+    ),
+    # Two new interfaces whose reading order is not their name order: appended as read.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (
+                read_at(
+                    PRODUCES_COLUMN, "orders-zeta@v1", "orders/api/a.openapi.yaml", 2
+                ),
+                read_at(
+                    PRODUCES_COLUMN, "orders-alpha@v1", "orders/api/b.openapi.yaml", 2
+                ),
+                API_V1,
+            ),
+            "orders-api@v1, orders-zeta@v1, orders-alpha@v1",
+            (
+                ("ADDED", "orders", "orders-zeta@v1", "orders/api/a.openapi.yaml:2"),
+                ("ADDED", "orders", "orders-alpha@v1", "orders/api/b.openapi.yaml:2"),
+            ),
+            ("orders-api@v1", "orders-zeta@v1", "orders-alpha@v1"),
+        ),
+        id="team-map-provenance#AC-02-row-5-in-the-order-read",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-admin@v1",
+            ("orders-api@v1", "orders-admin@v1"),
+            (API_V1,),
+            "orders-api@v1",
+            (("REMOVED", "orders", PRODUCES_COLUMN, "orders-admin@v1"),),
+            ("orders-api@v1",),
+        ),
+        id="team-map-provenance#AC-02-row-6",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-events@v1",
+            ("orders-api@v1",),
+            (API_V1,),
+            "orders-events@v1, orders-api@v1",
+            (("ADDED", "orders", "orders-api@v1", "orders/openapi.yaml:2"),),
+            ("orders-api@v1",),
+        ),
+        id="team-map-provenance#AC-02-row-7",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (),
+            "orders-api@v1",
+            (),
+            ("orders-api@v1",),
+            listed=(
+                service_index.Listed(
+                    Path("orders/openapi.yaml"),
+                    2,
+                    "name orders-api, version 2.0.0",
+                    PRODUCES_COLUMN,
+                    "orders-api",
+                ),
+            ),
+        ),
+        id="team-map-provenance#AC-02-row-8",
+    ),
+    # The twin: the unwritable declaration names another interface, so it keeps nothing.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (),
+            "-",
+            (("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),),
+            (),
+            listed=(
+                service_index.Listed(
+                    Path("orders/openapi.yaml"),
+                    2,
+                    "name orders-public, version 2.0.0",
+                    PRODUCES_COLUMN,
+                    "orders-public",
+                ),
+            ),
+        ),
+        id="team-map-provenance#AC-02-row-8-another-name",
+    ),
+]
+
+AC_03_ROWS = [
+    pytest.param(
+        Owned(TEST_COLUMN, "-", (), (MAKEFILE_READ,), MAKE_TEST, (), (MAKE_TEST,)),
+        id="team-map-provenance#AC-03",
+    ),
+]
+
+AC_04_ROWS = [
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            None,
+            (API_V1,),
+            "orders-api@v1",
+            (),
+            ("orders-api@v1",),
+        ),
+        id="team-map-provenance#AC-04-row-1",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            None,
+            (API_V2,),
+            "orders-api@v1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            (),
+        ),
+        id="team-map-provenance#AC-04-row-2",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-events@v1",
+            None,
+            (ADMIN_V1, API_V1),
+            "orders-api@v1, orders-events@v1, orders-admin@v1",
+            (
+                (
+                    "ADDED",
+                    "orders",
+                    "orders-admin@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1", "orders-admin@v1"),
+        ),
+        id="team-map-provenance#AC-04-row-3",
+    ),
+    pytest.param(
+        Owned(
+            LANGUAGE_COLUMN,
+            "Go",
+            (),
+            (read_at(LANGUAGE_COLUMN, "Go", "orders/go.mod", None),),
+            "Go",
+            (),
+            ("Go",),
+        ),
+        id="team-map-provenance#AC-04-row-4",
+    ),
+    pytest.param(
+        Owned(
+            LANGUAGE_COLUMN,
+            "Go",
+            (),
+            (PYTHON_READ,),
+            "Go",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    LANGUAGE_COLUMN,
+                    "Go",
+                    "Python",
+                    "orders/pyproject.toml",
+                ),
+            ),
+            (),
+        ),
+        id="team-map-provenance#AC-04-row-5",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "example", [*AC_01_ROWS, *AC_02_ROWS, *AC_03_ROWS, *AC_04_ROWS]
+)
+def test_each_examples_row_gives_its_cell_its_report_and_its_record(
+    example: Owned,
+) -> None:
+    """team-map-provenance#AC-01, team-map-provenance#AC-02, team-map-provenance#AC-03 and
+    team-map-provenance#AC-04 at the function level, each Examples row cited by its id and row:
+    the cell after the merge, the merge's rewrite, removal, append and difference records, and
+    the kit's values it returns, all three exactly. Rows 7 and 8 of team-map-provenance#AC-01
+    have no record here: their listing, could-not-read line and exit are the run's. Twins beside some rows separate a
+    rule from its neighbour: the cell without backticks, the kit's interface last in the cell,
+    two names kept out, two appends in the order read, a declaration of another name."""
+    assert_owned(example)
+
+
+def _single_value_rules(
+    column: str, kit: str, read: str, team: str, path: str, line: int | None
+) -> dict[str, Owned]:
+    """The design's rules 1 to 9 for one single-value column, with the twins that separate each
+    from its neighbour: `kit` is the value the block records, `read` another value a source
+    gives at `path` and `line`, `team` a value the team typed."""
+    found = read_at(column, read, path, line)
+    same = read_at(column, kit, path, line)
+    at = where(found)
+    listing = service_index.Listed(Path(path), line, "listed", column)
+    elsewhere = service_index.Listed(Path(path), line, "listed", PRODUCES_COLUMN)
+    kept = (("KEPT", "orders", column, team, read, at),)
+    removed = (("REMOVED", "orders", column, kit),)
+    return {
+        "1": Owned(column, "-", (), (found,), read, (), (read,)),
+        "1-handed-back": Owned(column, "-", (kit,), (found,), read, (), (read,)),
+        "1-fill-only": Owned(
+            column, "-", (kit,), (found,), read, (), (read,), fill_only=True
+        ),
+        "2": Owned(column, kit, (), (same,), kit, (), (kit,)),
+        "2-fill-only": Owned(column, kit, (), (same,), kit, (), (kit,), fill_only=True),
+        "3": Owned(
+            column,
+            kit,
+            (kit,),
+            (found,),
+            read,
+            (("REWRITE", "orders", column, kit, read, at),),
+            (read,),
+        ),
+        "4": Owned(
+            column,
+            kit,
+            (kit,),
+            (found,),
+            kit,
+            (("KEPT", "orders", column, kit, read, at),),
+            (kit,),
+            fill_only=True,
+        ),
+        "5": Owned(column, team, (kit,), (found,), team, kept, ()),
+        "5-no-record": Owned(column, team, None, (found,), team, kept, ()),
+        "5-fill-only": Owned(
+            column, team, (kit,), (found,), team, kept, (), fill_only=True
+        ),
+        "6": Owned(column, kit, (kit,), (), kit, (), (kit,), listed=(listing,)),
+        "6-a-listing-of-another-column": Owned(
+            column, kit, (kit,), (), "-", removed, (), listed=(elsewhere,)
+        ),
+        "7": Owned(column, kit, (kit,), (), "-", removed, ()),
+        "8": Owned(column, kit, (kit,), (), kit, (), (kit,), fill_only=True),
+        "9": Owned(column, team, (kit,), (), team, (), ()),
+        "9-no-record": Owned(column, team, None, (), team, (), ()),
+    }
+
+
+SINGLE_VALUE_RULES = [
+    pytest.param(example, id=f"rule-{rule}-{column.lower().replace(' ', '-')}")
+    for column, kit, read, team, path, line in (
+        (LANGUAGE_COLUMN, "Python", "Go", "Rust", "orders/go.mod", None),
+        (
+            RULES_COLUMN,
+            "orders/AGENTS.md",
+            "orders/docs/AGENTS.md",
+            "docs/RULES.md",
+            "orders/docs/AGENTS.md",
+            None,
+        ),
+        (TEST_COLUMN, UV_PYTEST, MAKE_TEST, "`tox`", "orders/Makefile", 3),
+    )
+    for rule, example in _single_value_rules(
+        column, kit, read, team, path, line
+    ).items()
+]
+
+
+@pytest.mark.parametrize("example", SINGLE_VALUE_RULES)
+def test_each_single_value_rule_holds_for_language_rules_file_and_test_command(
+    example: Owned,
+) -> None:
+    """team-map-provenance#C-28 and team-map-provenance#C-27 at the function level: the
+    design's rules 1 to 9 of The merge for each of the three single-value columns, rule 9 (a
+    value no record owns and no source declares, kept without a line) included. Each rule has
+    a twin that differs by one fact: a record against none, fill-only against an ordinary
+    write, a listing of the column against one of another column."""
+    assert_owned(example)
+
+
+PRODUCES_RULES = [
+    # team-map-provenance#C-37: a kit interface whose name is read twice is removed, and both
+    # reads appended.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (
+                read_at(
+                    PRODUCES_COLUMN, "orders-api@v3", "orders/api/v3.openapi.yaml", 2
+                ),
+                API_V2,
+            ),
+            "orders-api@v3, orders-api@v2",
+            (
+                ("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),
+                ("ADDED", "orders", "orders-api@v3", "orders/api/v3.openapi.yaml:2"),
+                ("ADDED", "orders", "orders-api@v2", "orders/openapi.yaml:2"),
+            ),
+            ("orders-api@v3", "orders-api@v2"),
+        ),
+        id="name-read-twice",
+    ),
+    # team-map-provenance#C-37: a kit interface whose name stands twice in the cell is removed;
+    # the team's one of that name keeps the read out, and its line holds the cell as the write
+    # leaves it.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-api@v1.1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v1.1",
+            (
+                ("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            (),
+        ),
+        id="name-twice-in-the-cell",
+    ),
+    # The `kept as` line of an ordinary write holds the cell as the write leaves it, an
+    # interface appended in the same write included.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1.1",
+            (),
+            (ADMIN_V1, API_V2),
+            "orders-api@v1.1, orders-admin@v1",
+            (
+                (
+                    "ADDED",
+                    "orders",
+                    "orders-admin@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1, orders-admin@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-admin@v1",),
+        ),
+        id="kept-as-holds-the-cell-as-left",
+    ),
+    # A declared name holding a control character is compared, and never written or recorded.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (),
+            "-",
+            (("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),),
+            (),
+            listed=(
+                service_index.Listed(
+                    Path("orders/openapi.yaml"),
+                    2,
+                    service_index.UNPRINTABLE,
+                    PRODUCES_COLUMN,
+                    f"orders-api{chr(7)}",
+                ),
+            ),
+        ),
+        id="a-name-with-a-control-character-keeps-nothing",
+    ),
+    # (d): a recorded interface the team took out, which no source declares, leaves the record.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-events@v1",
+            ("orders-api@v1",),
+            (),
+            "orders-events@v1",
+            (),
+            (),
+        ),
+        id="d-a-recorded-interface-gone-from-the-cell",
+    ),
+    # A cell found empty is filled with every value read, all recorded, as a fill: no append.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "-",
+            ("orders-api@v1",),
+            (ADMIN_V1, API_V2),
+            "orders-admin@v1, orders-api@v2",
+            (),
+            ("orders-admin@v1", "orders-api@v2"),
+        ),
+        id="an-empty-cell-is-filled",
+    ),
+    # Fill-only: (a) keeps a recorded interface against another version and keeps it recorded.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (API_V2,),
+            "orders-api@v1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-api@v2",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1",),
+            fill_only=True,
+        ),
+        id="fill-only-a-keeps-the-kit-interface",
+    ),
+    # Fill-only: (a) does not remove a recorded interface no source declares.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-admin@v1",
+            ("orders-api@v1", "orders-admin@v1"),
+            (API_V1,),
+            "orders-api@v1, orders-admin@v1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1, orders-admin@v1",
+                    "orders-api@v1",
+                    "orders/openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1", "orders-admin@v1"),
+            fill_only=True,
+        ),
+        id="fill-only-a-removes-nothing",
+    ),
+    # Fill-only: (c) appends nothing, and the cell gets today's one line with every value read.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            (ADMIN_V1, API_V1),
+            "orders-api@v1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1",
+                    "orders-admin@v1, orders-api@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1",),
+            fill_only=True,
+        ),
+        id="fill-only-c-appends-nothing",
+    ),
+    # Fill-only, two read interfaces a team interface of each name keeps out: one line for the
+    # cell, not one per interface.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1.1, orders-admin@v0",
+            (),
+            (ADMIN_V1, API_V2),
+            "orders-api@v1.1, orders-admin@v0",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1.1, orders-admin@v0",
+                    "orders-admin@v1, orders-api@v2",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+            ),
+            (),
+            fill_only=True,
+        ),
+        id="fill-only-one-kept-as-line-for-the-cell",
+    ),
+    # The move (team-map-provenance#UC-01 A6) with no block: the cell keeps its bytes, the
+    # interface equal to a read one is adopted (b), and the cell's line is today's.
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-events@v1",
+            None,
+            (ADMIN_V1, API_V1),
+            "orders-api@v1, orders-events@v1",
+            (
+                (
+                    "KEPT",
+                    "orders",
+                    PRODUCES_COLUMN,
+                    "orders-api@v1, orders-events@v1",
+                    "orders-admin@v1, orders-api@v1",
+                    "orders/api/admin.openapi.yaml:2",
+                ),
+            ),
+            ("orders-api@v1",),
+            fill_only=True,
+        ),
+        id="fill-only-b-adopts-on-the-move",
+    ),
+    pytest.param(
+        Owned(
+            PRODUCES_COLUMN,
+            "-",
+            ("orders-api@v1",),
+            (ADMIN_V1, API_V2),
+            "orders-admin@v1, orders-api@v2",
+            (),
+            ("orders-admin@v1", "orders-api@v2"),
+            fill_only=True,
+        ),
+        id="fill-only-an-empty-cell-is-filled",
+    ),
+]
+
+
+@pytest.mark.parametrize("example", PRODUCES_RULES)
+def test_produces_is_merged_interface_by_interface(example: Owned) -> None:
+    """team-map-provenance#C-36 and team-map-provenance#C-37 at the function level, and the
+    design's Produces steps (a) to (d) beyond the Examples rows: a name read twice or standing
+    twice in the cell removes the kit's interface and rewrites nothing; the ordinary write's
+    `kept as` line holds the cell as the write leaves it (team-map-provenance#Q-12); a declared
+    name is compared and never written; a recorded interface gone from the cell leaves the
+    record; an empty cell is filled; and in fill-only (team-map-provenance#UC-01 A3 and A6)
+    nothing is rewritten, removed or appended, recorded interfaces stay recorded, and a cell
+    gets today's one `kept as` line with every value read (team-map-provenance#VF-10)."""
+    assert_owned(example)
+
+
+def test_one_call_merges_each_cell_by_its_own_rule_and_leaves_the_rest_alone() -> None:
+    """team-map-provenance#C-03 at the function level: in one call orders' Language is
+    rewritten, its Rules file stays the kit's, its Test command is removed, its Produces has
+    the kit's interface rewritten in place and a new one appended beside the team's; billing's
+    test command, the team's, stays with its `kept as` line; portal's Produces, cleared by the
+    team, is filled and recorded with no append; shipping, whose every cell equals its
+    source, keeps its bytes; a row whose folder is gone and a repeated Service's later copy
+    keep theirs and get no record; a repository the table does not name gets a row that is all
+    the kit's. The same inputs given in the other order give the same merge
+    (team-map-provenance#NFR-05)."""
+    lines = [
+        "| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` "
+        "| orders-api@v1, orders-events@v1 | - |",
+        "| billing | team-billing | C# | billing/AGENTS.md | `dotnet test --no-build` "
+        "| billing-api@v1 | orders-events@v1 |",
+        "| portal | - | TypeScript | portal/AGENTS.md | `npm test` | - | - |",
+        "|shipping| - |Go| shipping/AGENTS.md |`make test`|ShippingApi@v2|-|",
+        "| ledger | - | Go | ledger/AGENTS.md | - | - | - |",
+        "| billing | - | Go | - | - | - | - |",
+    ]
+    indexes = (
+        hand_index(
+            "orders",
+            (
+                read_at(LANGUAGE_COLUMN, "Go", "orders/go.mod", None),
+                read_at(RULES_COLUMN, "orders/AGENTS.md", "orders/AGENTS.md", None),
+                ADMIN_V1,
+                API_V2,
+            ),
+        ),
+        hand_index(
+            "billing",
+            (
+                read_at(LANGUAGE_COLUMN, "C#", "billing/billing.csproj", None),
+                read_at(RULES_COLUMN, "billing/AGENTS.md", "billing/AGENTS.md", None),
+                read_at(TEST_COLUMN, "`dotnet test`", "billing/README.md", 5),
+                read_at(PRODUCES_COLUMN, "billing-api@v1", "billing/openapi.yaml", 3),
+            ),
+        ),
+        hand_index(
+            "portal",
+            (
+                read_at(LANGUAGE_COLUMN, "TypeScript", "portal/package.json", None),
+                read_at(RULES_COLUMN, "portal/AGENTS.md", "portal/AGENTS.md", None),
+                read_at(TEST_COLUMN, "`npm test`", "portal/package.json", 6),
+                read_at(PRODUCES_COLUMN, "portal-api@v3", "portal/openapi.yaml", 3),
+            ),
+        ),
+        hand_index(
+            "shipping",
+            (
+                read_at(LANGUAGE_COLUMN, "Go", "shipping/go.mod", None),
+                read_at(RULES_COLUMN, "shipping/AGENTS.md", "shipping/AGENTS.md", None),
+                read_at(TEST_COLUMN, MAKE_TEST, "shipping/Makefile", 3),
+                read_at(
+                    PRODUCES_COLUMN, "ShippingApi@v2", "shipping/shipping.proto", 5
+                ),
+            ),
+        ),
+        hand_index(
+            "zeta",
+            (
+                read_at(LANGUAGE_COLUMN, "Python", "zeta/pyproject.toml", None),
+                read_at(RULES_COLUMN, "zeta/AGENTS.md", "zeta/AGENTS.md", None),
+                read_at(PRODUCES_COLUMN, "zeta-api@v1", "zeta/openapi.yaml", 2),
+            ),
+        ),
+    )
+    recorded: dict[str, dict[str, tuple[str, ...]]] = {
+        "orders": {
+            LANGUAGE_COLUMN: ("Python",),
+            RULES_COLUMN: ("orders/AGENTS.md",),
+            TEST_COLUMN: (UV_PYTEST,),
+            PRODUCES_COLUMN: ("orders-api@v1",),
+        },
+        "billing": {
+            LANGUAGE_COLUMN: ("C#",),
+            RULES_COLUMN: ("billing/AGENTS.md",),
+            PRODUCES_COLUMN: ("billing-api@v1",),
+        },
+        "portal": {
+            LANGUAGE_COLUMN: ("TypeScript",),
+            RULES_COLUMN: ("portal/AGENTS.md",),
+            TEST_COLUMN: ("`npm test`",),
+            PRODUCES_COLUMN: ("portal-api@v2",),
+        },
+        "shipping": {},
+        "ledger": {LANGUAGE_COLUMN: ("Go",)},
+    }
+    rows = _block_with(lines)
+    merge = service_index.merge(rows, indexes, recorded=recorded, fill_only=())
+    texts = [row.text for row in merge.rows]
+    assert texts[1:] == [
+        lines[1],
+        "| portal | - | TypeScript | portal/AGENTS.md | `npm test` | portal-api@v3 | - |",
+        lines[3],
+        lines[4],
+        lines[5],
+        "| zeta | - | Python | zeta/AGENTS.md | - | zeta-api@v1 | - |",
+    ]
+    assert {column: merge.rows[0].cells[column] for column in KIT_CELL_COLUMNS} == {
+        LANGUAGE_COLUMN: "Go",
+        RULES_COLUMN: "orders/AGENTS.md",
+        TEST_COLUMN: "-",
+        PRODUCES_COLUMN: "orders-api@v2, orders-events@v1, orders-admin@v1",
+    }
+    assert report_of(merge) == (
+        ("REWRITE", "orders", LANGUAGE_COLUMN, "Python", "Go", "orders/go.mod"),
+        (
+            "REWRITE",
+            "orders",
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            "orders-api@v2",
+            "orders/openapi.yaml:2",
+        ),
+        ("REMOVED", "orders", TEST_COLUMN, UV_PYTEST),
+        ("ADDED", "orders", "orders-admin@v1", "orders/api/admin.openapi.yaml:2"),
+        (
+            "KEPT",
+            "billing",
+            TEST_COLUMN,
+            "`dotnet test --no-build`",
+            "`dotnet test`",
+            "billing/README.md:5",
+        ),
+    )
+    assert kit_of(merge) == {
+        "orders": {
+            LANGUAGE_COLUMN: ("Go",),
+            RULES_COLUMN: ("orders/AGENTS.md",),
+            PRODUCES_COLUMN: ("orders-api@v2", "orders-admin@v1"),
+        },
+        "billing": {
+            LANGUAGE_COLUMN: ("C#",),
+            RULES_COLUMN: ("billing/AGENTS.md",),
+            PRODUCES_COLUMN: ("billing-api@v1",),
+        },
+        "portal": {
+            LANGUAGE_COLUMN: ("TypeScript",),
+            RULES_COLUMN: ("portal/AGENTS.md",),
+            TEST_COLUMN: ("`npm test`",),
+            PRODUCES_COLUMN: ("portal-api@v3",),
+        },
+        "shipping": {
+            LANGUAGE_COLUMN: ("Go",),
+            RULES_COLUMN: ("shipping/AGENTS.md",),
+            TEST_COLUMN: (MAKE_TEST,),
+            PRODUCES_COLUMN: ("ShippingApi@v2",),
+        },
+        "zeta": {
+            LANGUAGE_COLUMN: ("Python",),
+            RULES_COLUMN: ("zeta/AGENTS.md",),
+            PRODUCES_COLUMN: ("zeta-api@v1",),
+        },
+    }
+    assert merge.without_folder == ("ledger",)
+    turned = service_index.merge(
+        rows,
+        tuple(reversed(indexes)),
+        recorded=dict(reversed(recorded.items())),
+        fill_only=(),
+    )
+    assert turned == merge
+
+
+def test_a_fill_only_service_fills_only_empty_cells_and_keeps_its_records() -> None:
+    """team-map-provenance#UC-01 A3 and A6, the old layout and the way back: a service that is
+    fill-only changes no filled cell, fills an empty one with the value read, appends nothing,
+    and keeps recorded the values rows 4 and 8 and step (a) keep
+    (team-map-provenance#NFR-09); its rows and `kept as` lines are exactly those of the merge
+    called as before this change, one line per cell. The control: the same inputs in an
+    ordinary write rewrite the Test command, remove the Rules file and append to Produces."""
+    line = kit_line(
+        "orders",
+        {
+            LANGUAGE_COLUMN: "-",
+            RULES_COLUMN: "orders/AGENTS.md",
+            TEST_COLUMN: UV_PYTEST,
+            PRODUCES_COLUMN: "orders-api@v1, orders-events@v1",
+        },
+        "team-orders",
+    )
+    rows = _block_with([line])
+    indexes = (hand_index("orders", (PYTHON_READ, MAKEFILE_READ, ADMIN_V1, API_V2)),)
+    recorded = {
+        "orders": {
+            RULES_COLUMN: ("orders/AGENTS.md",),
+            TEST_COLUMN: (UV_PYTEST,),
+            PRODUCES_COLUMN: ("orders-api@v1",),
+        }
+    }
+    fill_only = service_index.merge(
+        rows, indexes, recorded=recorded, fill_only={"orders"}
+    )
+    today = service_index.merge(rows, indexes)
+    assert fill_only.rows == today.rows
+    assert fill_only.differences == today.differences
+    assert report_of(fill_only) == (
+        ("KEPT", "orders", TEST_COLUMN, UV_PYTEST, MAKE_TEST, "orders/Makefile:3"),
+        (
+            "KEPT",
+            "orders",
+            PRODUCES_COLUMN,
+            "orders-api@v1, orders-events@v1",
+            "orders-admin@v1, orders-api@v2",
+            "orders/api/admin.openapi.yaml:2",
+        ),
+    )
+    (row,) = fill_only.rows
+    assert row.cells[LANGUAGE_COLUMN] == "Python"
+    assert kit_of(fill_only) == {
+        "orders": {
+            LANGUAGE_COLUMN: ("Python",),
+            RULES_COLUMN: ("orders/AGENTS.md",),
+            TEST_COLUMN: (UV_PYTEST,),
+            PRODUCES_COLUMN: ("orders-api@v1",),
+        }
+    }
+    ordinary = service_index.merge(rows, indexes, recorded=recorded, fill_only=())
+    (control,) = ordinary.rows
+    assert {column: control.cells[column] for column in KIT_CELL_COLUMNS} == {
+        LANGUAGE_COLUMN: "Python",
+        RULES_COLUMN: "-",
+        TEST_COLUMN: MAKE_TEST,
+        PRODUCES_COLUMN: "orders-api@v2, orders-events@v1, orders-admin@v1",
+    }
+
+
+def test_a_repeated_service_a_gone_folder_and_a_row_with_no_entry() -> None:
+    """team-map-provenance#UC-01 A7, A4, A5 and A1: a Service the table repeats is merged at its
+    first row, its later copy keeps its bytes and its empty cells, and the kit's values are the
+    first row's; a row whose folder is gone gets no record, though the block records one for
+    it; a row with a folder and no entry in the block is classified as with no block at all (a
+    cell equal to its source adopted, a different one kept and reported, a new interface
+    appended), while orders, which has an entry, follows it."""
+    billing = (
+        "| billing | team-billing | Go | billing/AGENTS.md | - | billing-api@v1 | - |"
+    )
+    copy = "| billing | - | Rust | - | - | - | - |"
+    ghost = "| ghost | - | Go | ghost/AGENTS.md | - | - | - |"
+    orders = kit_line("orders", ORDERS_CELLS, "team-orders")
+    billing_index = hand_index(
+        "billing",
+        (
+            read_at(LANGUAGE_COLUMN, "C#", "billing/billing.csproj", None),
+            read_at(RULES_COLUMN, "billing/AGENTS.md", "billing/AGENTS.md", None),
+            read_at(TEST_COLUMN, "`dotnet test`", "billing/README.md", 5),
+            read_at(
+                PRODUCES_COLUMN, "billing-admin@v1", "billing/api/admin.openapi.yaml", 2
+            ),
+            read_at(PRODUCES_COLUMN, "billing-api@v1", "billing/openapi.yaml", 3),
+        ),
+    )
+    indexes = (hand_index("orders", (API_V2,)), billing_index)
+    recorded = {
+        "orders": {PRODUCES_COLUMN: ("orders-api@v1",)},
+        "ghost": {LANGUAGE_COLUMN: ("Go",), RULES_COLUMN: ("ghost/AGENTS.md",)},
+    }
+    merge = service_index.merge(
+        _block_with([orders, billing, copy, ghost]),
+        indexes,
+        recorded=recorded,
+        fill_only=(),
+    )
+    assert [row.text for row in merge.rows][2:] == [copy, ghost]
+    assert merge.rows[1].cells[TEST_COLUMN] == "`dotnet test`"
+    assert merge.without_folder == ("ghost",)
+    assert report_of(merge) == (
+        (
+            "REWRITE",
+            "orders",
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            "orders-api@v2",
+            "orders/openapi.yaml:2",
+        ),
+        ("ADDED", "billing", "billing-admin@v1", "billing/api/admin.openapi.yaml:2"),
+        ("KEPT", "billing", LANGUAGE_COLUMN, "Go", "C#", "billing/billing.csproj"),
+    )
+    assert kit_of(merge) == {
+        "orders": {PRODUCES_COLUMN: ("orders-api@v2",)},
+        "billing": {
+            RULES_COLUMN: ("billing/AGENTS.md",),
+            TEST_COLUMN: ("`dotnet test`",),
+            PRODUCES_COLUMN: ("billing-api@v1", "billing-admin@v1"),
+        },
+    }
+    alone = service_index.merge(
+        _block_with([billing]), (billing_index,), recorded={}, fill_only=()
+    )
+    assert alone.rows[0] == merge.rows[1]
+    assert kit_of(alone) == {"billing": kit_of(merge)["billing"]}
+    assert report_of(alone) == report_of(merge)[1:]
+
+
+IRREGULAR_ROW = (
+    "|orders|team-orders|  Python |orders/AGENTS.md| make test "
+    "|orders-api@v1 ,orders-events@v1|-|"
+)
+EQUAL_READS = (
+    PYTHON_READ,
+    read_at(RULES_COLUMN, "orders/AGENTS.md", "orders/AGENTS.md", None),
+    MAKEFILE_READ,
+    API_V1,
+)
+OTHER_READS = (
+    read_at(LANGUAGE_COLUMN, "Go", "orders/go.mod", None),
+    read_at(RULES_COLUMN, "orders/docs/AGENTS.md", "orders/docs/AGENTS.md", None),
+    read_at(TEST_COLUMN, "`tox`", "orders/tox.ini", 1),
+    API_V2,
+)
+ALL_RECORDED: Mapping[str, tuple[str, ...]] = {
+    LANGUAGE_COLUMN: ("Python",),
+    RULES_COLUMN: ("orders/AGENTS.md",),
+    TEST_COLUMN: (MAKE_TEST,),
+    PRODUCES_COLUMN: ("orders-api@v1",),
+}
+
+
+@pytest.mark.parametrize(
+    ("recorded", "read", "listed", "fill_only"),
+    [
+        pytest.param(None, EQUAL_READS, (), False, id="no-block-every-cell-adopted"),
+        pytest.param(
+            ALL_RECORDED, EQUAL_READS, (), False, id="every-kit-value-read-again"
+        ),
+        pytest.param(ALL_RECORDED, OTHER_READS, (), True, id="fill-only-rules-4-and-a"),
+        pytest.param(
+            {}, OTHER_READS, (), False, id="team-values-rule-5-and-c-kept-out"
+        ),
+        pytest.param(ALL_RECORDED, (), (), True, id="fill-only-rule-8"),
+        pytest.param(
+            {
+                TEST_COLUMN: (MAKE_TEST,),
+                PRODUCES_COLUMN: ("orders-api@v1",),
+            },
+            (),
+            (
+                UNWRITABLE_COMMAND,
+                service_index.Listed(
+                    Path("orders/openapi.yaml"),
+                    2,
+                    "name orders-api, version 2.0.0",
+                    PRODUCES_COLUMN,
+                    "orders-api",
+                ),
+            ),
+            False,
+            id="listed-rule-6-and-a",
+        ),
+        pytest.param(
+            {PRODUCES_COLUMN: ("orders-gone@v1",)}, (), (), False, id="rule-9-and-d"
+        ),
+    ],
+)
+def test_a_row_no_rule_changes_keeps_its_bytes(
+    recorded: Mapping[str, tuple[str, ...]] | None,
+    read: tuple[service_index.Found, ...],
+    listed: tuple[service_index.Listed, ...],
+    fill_only: bool,
+) -> None:
+    """team-map-provenance#AC-05 and team-map-provenance#NFR-05 at the function level: a row
+    whose cells no rule changes keeps the bytes the team wrote, its spacing and a test command
+    without backticks included, under each rule that changes nothing: adoption (rule 2, (b)),
+    a kit value read again, fill-only (rules 4 and 8, (a)), a team value against its source
+    (rule 5, (c) kept out), a listing (rule 6, (a) by its declared name), and rule 9 with (d).
+    The merge then records no rewrite, removal or append."""
+    merge = service_index.merge(
+        _block_with([IRREGULAR_ROW]),
+        (hand_index("orders", read, listed),),
+        recorded={} if recorded is None else {"orders": recorded},
+        fill_only={"orders"} if fill_only else (),
+    )
+    (row,) = merge.rows
+    assert row.text == IRREGULAR_ROW
+    assert (merge.rewrites, merge.removals, merge.appends) == ((), (), ())
+
+
+def test_the_kit_values_are_the_values_left_in_each_cell_in_its_order() -> None:
+    """team-map-provenance#NFR-09: the kit's values the merge returns are taken after the rules,
+    exactly the values recorded or adopted that the cell still holds, in the cell's order and
+    not the record's, each once: a recorded interface no longer in the cell is gone, a value
+    rewritten is recorded as read, and the team's interface is not the kit's."""
+    line = kit_line(
+        "orders",
+        {
+            **ORDERS_CELLS,
+            PRODUCES_COLUMN: "orders-events@v1, orders-api@v1, orders-admin@v1",
+        },
+        "team-orders",
+    )
+    merge = service_index.merge(
+        _block_with([line]),
+        (
+            hand_index(
+                "orders",
+                (
+                    read_at(LANGUAGE_COLUMN, "Go", "orders/go.mod", None),
+                    ADMIN_V1,
+                    API_V1,
+                ),
+                (UNWRITABLE_COMMAND,),
+            ),
+        ),
+        recorded={
+            "orders": {
+                LANGUAGE_COLUMN: ("Python",),
+                TEST_COLUMN: (UV_PYTEST,),
+                PRODUCES_COLUMN: ("orders-admin@v1", "orders-gone@v1", "orders-api@v1"),
+            }
+        },
+        fill_only=(),
+    )
+    assert kit_of(merge) == {
+        "orders": {
+            LANGUAGE_COLUMN: ("Go",),
+            TEST_COLUMN: (UV_PYTEST,),
+            PRODUCES_COLUMN: ("orders-api@v1", "orders-admin@v1"),
+        }
+    }
+
+
+def test_a_merge_built_from_its_first_three_fields_records_nothing() -> None:
+    """team-map-provenance#B2: the fields the change adds to `Merge` come after the existing
+    ones, each with a default, so a construction that names the first three keeps working and
+    holds no rewrite, removal, append or kit value."""
+    merge = service_index.Merge((), (), ())
+    assert (merge.rewrites, merge.removals, merge.appends) == ((), (), ())
+    assert dict(merge.kit_values) == {}
+
+
+def test_the_merge_without_the_new_arguments_is_fill_only_for_every_service() -> None:
+    """team-map-provenance#B2: a call that passes neither new argument is fill-only for every
+    service and starts from no recorded value, so it rewrites, removes and appends nothing and
+    gives today's one `kept as` line for the cell; the fill-only default holds when the
+    recorded values alone are passed. The control: the same inputs with no service fill-only
+    append the new interface and remove the recorded Test command."""
+    rows = _block_with([kit_line("orders", ORDERS_CELLS, "team-orders")])
+    indexes = (hand_index("orders", (ADMIN_V1, API_V1)),)
+    recorded = {
+        "orders": {TEST_COLUMN: (UV_PYTEST,), PRODUCES_COLUMN: ("orders-api@v1",)}
+    }
+    line = (
+        "KEPT",
+        "orders",
+        PRODUCES_COLUMN,
+        "orders-api@v1",
+        "orders-admin@v1, orders-api@v1",
+        "orders/api/admin.openapi.yaml:2",
+    )
+    for merge in (
+        service_index.merge(rows, indexes),
+        service_index.merge(rows, indexes, recorded=recorded),
+    ):
+        assert [row.text for row in merge.rows] == [row.text for row in rows]
+        assert report_of(merge) == (line,)
+    ordinary = service_index.merge(rows, indexes, recorded=recorded, fill_only=())
+    assert ordinary.rows[0].cells[PRODUCES_COLUMN] == "orders-api@v1, orders-admin@v1"
+    assert ordinary.rows[0].cells[TEST_COLUMN] == "-"
+
+
+def test_the_merge_called_as_today_gives_todays_rows_and_differences() -> None:
+    """team-map-provenance#B2: a call that passes neither new argument keeps today's result: an
+    empty cell is filled with every value read, a filled cell is kept with today's one `kept
+    as` line, a row whose folder is gone and a repeated Service's later copy keep their bytes,
+    and a repository the table does not name gets a row with every value read. It reads only
+    what `Merge` held before the change, so it passes on the tree before it by design."""
+    orders = kit_line(
+        "orders",
+        {**ORDERS_CELLS, LANGUAGE_COLUMN: "-", PRODUCES_COLUMN: "orders-api@v1"},
+        "team-orders",
+    )
+    copy = "| orders | - | Go | - | - | - | - |"
+    ghost = "| ghost | - | Go | ghost/AGENTS.md | - | - | - |"
+    merge = service_index.merge(
+        _block_with([orders, copy, ghost]),
+        (
+            hand_index("orders", (PYTHON_READ, MAKEFILE_READ, ADMIN_V1, API_V2)),
+            hand_index(
+                "zeta",
+                (read_at(PRODUCES_COLUMN, "zeta-api@v1", "zeta/openapi.yaml", 2),),
+            ),
+        ),
+    )
+    assert [row.text for row in merge.rows] == [
+        "| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` "
+        "| orders-api@v1 | - |",
+        copy,
+        ghost,
+        "| zeta | - | - | - | - | zeta-api@v1 | - |",
+    ]
+    assert [
+        (item.service, item.column, item.kept, item.read, where(item.at))
+        for item in merge.differences
+    ] == [
+        ("orders", TEST_COLUMN, UV_PYTEST, MAKE_TEST, "orders/Makefile:3"),
+        (
+            "orders",
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            "orders-admin@v1, orders-api@v2",
+            "orders/api/admin.openapi.yaml:2",
+        ),
+    ]
+    assert merge.without_folder == ("ghost",)
+
+
+# --- team-map-provenance: choices of the merge a neighbour could take unnoticed ---------------
+# Each case pins one choice of the merge that the cases above leave open: the comparison by
+# `_same` against exact text, a value recorded once, a value removed once, a blank cell left
+# blank, the first file an interface is read from, the order of the lines, and a declared name
+# compared trimmed.
+
+API_V2_COPY = read_at(PRODUCES_COLUMN, "orders-api@v2", "orders/z/copy.openapi.yaml", 2)
+ADMIN_V1_COPY = read_at(
+    PRODUCES_COLUMN, "orders-admin@v1", "orders/z/admin.openapi.yaml", 2
+)
+TWICE_IN_THE_CELL = "orders-api@v1, orders-events@v1, orders-api@v1"
+
+
+def _owned_through_same(
+    column: str, cell: str, kit: str, found: service_index.Found
+) -> dict[str, Owned]:
+    """Rules 3, 7, 4 and 8 of The merge for a `cell` that equals its record `kit` only as
+    `_same` compares them: `found` gives another value."""
+    at = where(found)
+    return {
+        "3": Owned(
+            column,
+            cell,
+            (kit,),
+            (found,),
+            found.value,
+            (("REWRITE", "orders", column, cell, found.value, at),),
+            (found.value,),
+        ),
+        "7": Owned(
+            column, cell, (kit,), (), "-", (("REMOVED", "orders", column, cell),), ()
+        ),
+        "4": Owned(
+            column,
+            cell,
+            (kit,),
+            (found,),
+            cell,
+            (("KEPT", "orders", column, cell, found.value, at),),
+            (kit,),
+            fill_only=True,
+        ),
+        "8": Owned(column, cell, (kit,), (), cell, (), (kit,), fill_only=True),
+    }
+
+
+UNTICKED_RULES = [
+    pytest.param(example, id=f"rule-{rule}")
+    for rule, example in _owned_through_same(
+        TEST_COLUMN, "uv run pytest", UV_PYTEST, MAKEFILE_READ
+    ).items()
+]
+PADDED_RULES = [
+    pytest.param(example, id=f"rule-{rule}")
+    for rule, example in _owned_through_same(
+        LANGUAGE_COLUMN,
+        " Python ",
+        "Python",
+        read_at(LANGUAGE_COLUMN, "Go", "orders/go.mod", None),
+    ).items()
+]
+
+
+@pytest.mark.parametrize("example", UNTICKED_RULES)
+def test_a_test_command_typed_without_backticks_is_the_kits_by_its_record(
+    example: Owned,
+) -> None:
+    """A Test command cell the team typed without backticks, as team-map-provenance#AC-01 row 3
+    leaves it when the source gave the command, whose record holds the backticked value: the
+    cell is the kit's, because `_same` compares it with its record. Rewritten when the source
+    gives another command (rule 3), removed when nothing is read and nothing listed (rule 7);
+    under fill-only kept with today's line (rule 4) or without one (rule 8), the record kept."""
+    assert_owned(example)
+
+
+def assert_owned_padded(example: Owned) -> None:
+    """`assert_owned` for a Language cell held with spaces around it. The table reader trims
+    every cell, so the row is read from its line with the cell trimmed and then given the cell
+    as `example.cell` holds it."""
+    assert example.column == LANGUAGE_COLUMN
+    line = kit_line(
+        "orders",
+        {**ORDERS_CELLS, LANGUAGE_COLUMN: example.cell.strip()},
+        "team-orders",
+    )
+    (read,) = _block_with([line])
+    merge = service_index.merge(
+        (dataclasses.replace(read, language=example.cell),),
+        (hand_index("orders", example.read, example.listed),),
+        recorded={"orders": {LANGUAGE_COLUMN: example.recorded or ()}},
+        fill_only={"orders"} if example.fill_only else set[str](),
+    )
+    (row,) = merge.rows
+    assert {column: row.cells[column] for column in KIT_CELL_COLUMNS} == {
+        **ORDERS_CELLS,
+        LANGUAGE_COLUMN: example.after,
+    }
+    assert report_of(merge) == example.report
+    assert kit_of(merge) == {
+        "orders": {LANGUAGE_COLUMN: example.kit} if example.kit else {}
+    }
+    if example.after == example.cell:
+        assert row.text == line
+
+
+@pytest.mark.parametrize("example", PADDED_RULES)
+def test_a_language_cell_with_spaces_around_it_is_the_kits_by_its_record(
+    example: Owned,
+) -> None:
+    """A Language cell held with spaces around it whose record is trimmed is the kit's,
+    because `_same` compares the two trimmed: rewritten when the source gives another
+    language (rule 3), removed when nothing is read and nothing listed (rule 7); under
+    fill-only kept with today's line (rule 4) or without one (rule 8), the record kept."""
+    assert_owned_padded(example)
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                TWICE_IN_THE_CELL,
+                ("orders-api@v1",),
+                (API_V1,),
+                TWICE_IN_THE_CELL,
+                (),
+                ("orders-api@v1",),
+            ),
+            id="ordinary",
+        ),
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                TWICE_IN_THE_CELL,
+                ("orders-api@v1",),
+                (API_V1,),
+                TWICE_IN_THE_CELL,
+                (
+                    (
+                        "KEPT",
+                        "orders",
+                        PRODUCES_COLUMN,
+                        TWICE_IN_THE_CELL,
+                        "orders-api@v1",
+                        "orders/openapi.yaml:2",
+                    ),
+                ),
+                ("orders-api@v1",),
+                fill_only=True,
+            ),
+            id="fill-only",
+        ),
+    ],
+)
+def test_a_kit_interface_the_cell_holds_twice_is_recorded_once(example: Owned) -> None:
+    """team-map-provenance#NFR-09: a recorded interface that is read and stands twice in the
+    cell is kept, and the kit's values hold it once, in the cell's order, in an ordinary write
+    and under fill-only alike."""
+    assert_owned(example)
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                "orders-api@v1, orders-api@v1",
+                ("orders-api@v1",),
+                (),
+                "-",
+                (("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),),
+                (),
+            ),
+            id="nothing-read",
+        ),
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                "orders-api@v1, orders-api@v1",
+                ("orders-api@v1",),
+                (API_V2,),
+                "orders-api@v2",
+                (
+                    ("REMOVED", "orders", PRODUCES_COLUMN, "orders-api@v1"),
+                    ("ADDED", "orders", "orders-api@v2", "orders/openapi.yaml:2"),
+                ),
+                ("orders-api@v2",),
+            ),
+            id="another-version-read",
+        ),
+    ],
+)
+def test_a_kit_interface_removed_twice_from_one_cell_is_one_removal(
+    example: Owned,
+) -> None:
+    """team-map-provenance#C-37 and team-map-provenance#NFR-10: a recorded interface that stands
+    twice in the cell is removed, not rewritten, and the removal is one record, so the report
+    lists it once; an interface read under its name is appended after it."""
+    assert_owned(example)
+
+
+def test_blank_single_value_cells_with_nothing_read_keep_the_rows_bytes() -> None:
+    """team-map-provenance#AC-05 and team-map-provenance#B2: a row whose Language, Rules file
+    and Test command cells are blank, which the table reader keeps as blank text, and for
+    which nothing is read keeps its line byte for byte and its cells blank, called with no
+    record and no fill-only service and called as today."""
+    line = "| orders | team-orders |  |  |  | orders-api@v1 | - |"
+    rows = _block_with([line])
+    indexes = (hand_index("orders"),)
+    for merge in (
+        service_index.merge(rows, indexes, recorded={}, fill_only=set[str]()),
+        service_index.merge(rows, indexes),
+    ):
+        (row,) = merge.rows
+        assert row.text == line
+        assert [row.cells[column] for column in KIT_CELL_COLUMNS] == [
+            "",
+            "",
+            "",
+            "orders-api@v1",
+        ]
+        assert report_of(merge) == ()
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                "orders-api@v1, orders-events@v1",
+                ("orders-api@v1",),
+                (API_V2, API_V2_COPY),
+                "orders-api@v2, orders-events@v1",
+                (
+                    (
+                        "REWRITE",
+                        "orders",
+                        PRODUCES_COLUMN,
+                        "orders-api@v1",
+                        "orders-api@v2",
+                        "orders/openapi.yaml:2",
+                    ),
+                ),
+                ("orders-api@v2",),
+            ),
+            id="rewritten",
+        ),
+        pytest.param(
+            Owned(
+                PRODUCES_COLUMN,
+                "orders-api@v1",
+                ("orders-api@v1",),
+                (ADMIN_V1, API_V1, ADMIN_V1_COPY),
+                "orders-api@v1, orders-admin@v1",
+                (
+                    (
+                        "ADDED",
+                        "orders",
+                        "orders-admin@v1",
+                        "orders/api/admin.openapi.yaml:2",
+                    ),
+                ),
+                ("orders-api@v1", "orders-admin@v1"),
+            ),
+            id="appended",
+        ),
+    ],
+)
+def test_an_interface_read_from_two_files_is_one_value_read_at_the_first(
+    example: Owned,
+) -> None:
+    """team-map-provenance#AC-02 rows 1 and 5 for an interface two files declare: it is one
+    read value, so a kit interface of its name is rewritten in its place, and a new one is
+    appended once; the record names the first file read."""
+    assert_owned(example)
+
+
+def test_the_kept_as_lines_come_in_the_order_of_the_rows_and_their_cells() -> None:
+    """team-map-provenance#NFR-10: the lines for the team's values a source contradicts come in
+    the table's row order and, within a row, in its cells' order: orders' Language, then the
+    read interface orders' team interface of its name keeps out, then billing's Language."""
+    orders = kit_line(
+        "orders",
+        {**ORDERS_CELLS, LANGUAGE_COLUMN: "Rust", PRODUCES_COLUMN: "orders-api@v1.1"},
+        "team-orders",
+    )
+    billing = kit_line(
+        "billing",
+        {
+            LANGUAGE_COLUMN: "Go",
+            RULES_COLUMN: "billing/AGENTS.md",
+            TEST_COLUMN: MAKE_TEST,
+            PRODUCES_COLUMN: "-",
+        },
+        "team-billing",
+    )
+    merge = service_index.merge(
+        _block_with([orders, billing]),
+        (
+            hand_index(
+                "billing",
+                (read_at(LANGUAGE_COLUMN, "Python", "billing/pyproject.toml", None),),
+            ),
+            hand_index("orders", (PYTHON_READ, API_V2)),
+        ),
+        recorded={},
+        fill_only=set[str](),
+    )
+    assert report_of(merge) == (
+        ("KEPT", "orders", LANGUAGE_COLUMN, "Rust", "Python", "orders/pyproject.toml"),
+        (
+            "KEPT",
+            "orders",
+            PRODUCES_COLUMN,
+            "orders-api@v1.1",
+            "orders-api@v2",
+            "orders/openapi.yaml:2",
+        ),
+        (
+            "KEPT",
+            "billing",
+            LANGUAGE_COLUMN,
+            "Go",
+            "Python",
+            "billing/pyproject.toml",
+        ),
+    )
+
+
+def test_a_kit_interface_is_kept_for_a_declared_name_with_spaces_around_it(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#AC-02 row 8 with the name read as written: an OpenAPI title quoted
+    with a space after it is listed under that name, and the name is compared trimmed, so the
+    kit's interface of the name is kept and stays recorded."""
+    index = one_repository(
+        tmp_path, {"openapi.yaml": _openapi('"orders-api "', "v1")}, "orders"
+    )
+    assert [(item.column, item.name) for item in index.listed] == [
+        (PRODUCES_COLUMN, "orders-api ")
+    ]
+    assert_owned(
+        Owned(
+            PRODUCES_COLUMN,
+            "orders-api@v1",
+            ("orders-api@v1",),
+            tuple(index.found),
+            "orders-api@v1",
+            (),
+            ("orders-api@v1",),
+            listed=tuple(index.listed),
+        )
+    )
