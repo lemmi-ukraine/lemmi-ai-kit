@@ -538,3 +538,196 @@ def test_a_fixture_test_file_is_tracked_for_the_exclusions_to_leave_out() -> Non
         f"no tracked test file under {_FIXTURES} (found {test_files}): the plant that "
         "shows each exclusion matters is gone"
     )
+
+
+# --- UTF-8 that a Windows run read as cp1252 and saved back --------------------------
+
+# A garbled character is its UTF-8 bytes shown one character per byte: a middle dot
+# (bytes C2 B7) becomes a capital A with a circumflex and the same dot, and an em dash
+# (E2 80 94) becomes three characters. Six golden files once held such text: a Windows
+# run decoded the validator's output the same wrong way before comparing, so the test
+# passed on every Windows run and failed on Linux, where CI runs.
+#
+# The plants below are built from parts, as `_PLANTED_PATH` is, each character written as
+# its code point, so that this file never holds garbled text whole: the scan reads this
+# file too, and a plant it could see would be a finding in the file that tests it.
+_GARBLED_MIDDLE_DOT = _cat(chr(0xC2), chr(0xB7))
+_GARBLED_ELLIPSIS = _cat(chr(0xE2), chr(0x20AC), chr(0xA6))
+_GARBLED_EM_DASH = _cat(chr(0xE2), chr(0x20AC), chr(0x201D))
+
+# (the garbled run, the character it was before the cp1252 read)
+_GARBLE_PLANTS: tuple[tuple[str, str], ...] = (
+    (_GARBLED_MIDDLE_DOT, "·"),
+    (_GARBLED_ELLIPSIS, "…"),
+    (_GARBLED_EM_DASH, "—"),
+)
+
+# Each is a run the scan must leave alone, with the reason.
+_GARBLE_NEGATIVES: tuple[tuple[str, str], ...] = (
+    ("café", "an accented letter ending a word"),
+    ("naïve", "an accented letter inside a word"),
+    ("·", "a correct middle dot"),
+    ("—", "a correct em dash"),
+    ("…", "a correct ellipsis"),
+    # E9 is the lead byte of a three-byte sequence, and one byte follows it: not UTF-8.
+    ("é·", "a legitimate accented letter before a legitimate symbol"),
+    # U+2192 (an arrow) has no byte in cp1252, so this run was never a read of bytes.
+    # Without the arrow the run is the garbled middle dot, which is what makes it a
+    # control for the skip and not merely a run that does not look like one.
+    (_cat(_GARBLED_MIDDLE_DOT, "→"), "a garble followed by a character outside cp1252"),
+    ("Ā·", "a letter outside cp1252 before a middle dot"),
+)
+
+_NON_ASCII_RUN = re.compile(r"[^\x00-\x7f]+")
+
+
+def _utf8_before_cp1252(run: str) -> str | None:
+    """The non-ASCII character `run` was before a cp1252 read, or None.
+
+    Encoding the run as cp1252 gives back the bytes the reader saw. The run is garbled
+    UTF-8 when some stretch of them, starting above 0x7F as every multi-byte sequence
+    does, decodes as one UTF-8 character: the decode is the codec's own, not a table of
+    lead and continuation bytes kept here. A run holding a character cp1252 cannot
+    encode never came from bytes, and is not one.
+    """
+    try:
+        raw = run.encode("cp1252")
+    except UnicodeEncodeError:
+        return None
+    for start in range(len(raw)):
+        if raw[start] < 0x80:
+            continue
+        for width in (2, 3, 4):
+            try:
+                return raw[start : start + width].decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+    return None
+
+
+@dataclass(frozen=True)
+class _GarbleScan:
+    """What the scan met: the files it decoded, the non-ASCII runs it examined, and what
+    it found. A clean result means something only beside the first two."""
+
+    files_read: int
+    runs_examined: int
+    findings: tuple[str, ...]
+
+
+def _garble_scan_files(root: Path) -> list[str]:
+    """Every published text file under `root`, the asset and skill trees included.
+
+    The forbidden-pattern scan leaves those trees to a scan of their own, for other things
+    (`_ALREADY_COVERED`), and nothing else reads them for garbled text, so this scan does.
+    """
+    return [relative for relative in _published_files(root) if _is_read(relative)]
+
+
+def _garble_scan(root: Path) -> _GarbleScan:
+    """Every run of garbled UTF-8 in every published text file under `root`."""
+    findings: list[str] = []
+    files_read = 0
+    runs_examined = 0
+    for relative in _garble_scan_files(root):
+        try:
+            text = (root / relative).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            findings.append(f"{relative}: could not be scanned ({type(exc).__name__})")
+            continue
+        files_read += 1
+        for match in _NON_ASCII_RUN.finditer(text):
+            runs_examined += 1
+            original = _utf8_before_cp1252(match.group(0))
+            if original is not None:
+                line = text.count("\n", 0, match.start()) + 1
+                findings.append(
+                    f"{relative}:{line}: UTF-8 read as cp1252 "
+                    f"({match.group(0)!r} was {original!r})"
+                )
+    return _GarbleScan(files_read, runs_examined, tuple(findings))
+
+
+def test_no_tracked_file_holds_utf8_that_was_read_as_cp1252() -> None:
+    """No published text file holds a run of characters that, encoded as cp1252, decodes
+    as UTF-8 holding a non-ASCII character.
+
+    Contributors run the suite on Windows, where a test that decodes with the wrong
+    codec passes on garbled files; CI runs on Linux, and nothing they run could see it.
+    The scan reads the files the forbidden-pattern scan reads and the asset and skill
+    trees it leaves to a scan of their own, so no published text file is outside it.
+    Every garbled string this file plants is built from parts (`_GARBLED_MIDDLE_DOT` and
+    the others), never written whole: this file is one of the files scanned, so a
+    plant written whole would be a finding in the file that tests the scan.
+    """
+    scan = _garble_scan(_REPO_ROOT)
+
+    # The surface in numbers: the scan decoded every published text file, the asset and
+    # skill trees among them, and met non-ASCII text in them, so its silence is not an
+    # empty surface.
+    listed = _garble_scan_files(_REPO_ROOT)
+    assert len(listed) > 10, f"only {len(listed)} text files: the enumeration is broken"
+    assert any(path.startswith(_ALREADY_COVERED) for path in listed), (
+        "the asset and skill trees are outside the scan"
+    )
+    assert len(listed) > len(_tracked_text_files()), (
+        "the scan reads no more files than the forbidden-pattern scan"
+    )
+    assert scan.files_read == len(listed), (scan.files_read, len(listed))
+    assert scan.runs_examined > 0, "no non-ASCII text met: the scan reads nothing"
+
+    assert not scan.findings, (
+        f"UTF-8 that was read as cp1252 and saved back ({scan.files_read} files read, "
+        f"{scan.runs_examined} non-ASCII runs examined):\n"
+        + "\n".join(scan.findings)
+        + "\n\nRestore the original characters from git history or re-save the file "
+        "as UTF-8; a Windows run that opened it without an encoding is the usual cause."
+    )
+
+
+@pytest.mark.parametrize(
+    ("garbled", "original"),
+    _GARBLE_PLANTS,
+    ids=("middle-dot", "ellipsis", "em-dash"),
+)
+def test_a_planted_garble_is_seen_and_named(garbled: str, original: str) -> None:
+    assert garbled != original, "a plant that equals its original is not a garble"
+    assert _utf8_before_cp1252(garbled) == original
+
+
+@pytest.mark.parametrize(
+    "run",
+    [run for run, _ in _GARBLE_NEGATIVES],
+    ids=[why for _, why in _GARBLE_NEGATIVES],
+)
+def test_a_correct_or_unencodable_run_is_left_alone(run: str) -> None:
+    assert _utf8_before_cp1252(run) is None
+
+
+def test_the_garble_scan_reports_the_file_and_line_of_a_planted_file(
+    tmp_path: Path,
+) -> None:
+    """One file holds each plant on a line of its own, another holds each negative on a
+    line of its own, a third is not UTF-8: the first is reported with its lines, the
+    second is read and reported nowhere, the third is reported and never skipped in
+    silence."""
+    repo = _git_repository(tmp_path / "repo")
+    _write(
+        repo / "garbled.md",
+        "first line\n"
+        + "".join(f"line {n} {run}\n" for n, (run, _) in enumerate(_GARBLE_PLANTS, 2)),
+    )
+    _write(repo / "clean.md", "".join(f"{run} text\n" for run, _ in _GARBLE_NEGATIVES))
+    (repo / "bytes.md").write_bytes(b"\xff\xfe not utf-8\n")
+
+    listed = _garble_scan_files(repo)
+    assert listed == ["bytes.md", "clean.md", "garbled.md"], listed
+    scan = _garble_scan(repo)
+
+    expected = [
+        f"garbled.md:{n}: UTF-8 read as cp1252 ({run!r} was {original!r})"
+        for n, (run, original) in enumerate(_GARBLE_PLANTS, 2)
+    ] + ["bytes.md: could not be scanned (UnicodeDecodeError)"]
+    assert sorted(scan.findings) == sorted(expected)
+    assert scan.files_read == len(listed) - 1, (scan.files_read, listed)
+    assert scan.runs_examined == len(_GARBLE_PLANTS) + len(_GARBLE_NEGATIVES)
