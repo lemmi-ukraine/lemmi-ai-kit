@@ -160,7 +160,26 @@ small changes do not need the full lifecycle.
 
 - **Skill:** Core · [product-brief](plugins/core/skills/product-brief/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:product-brief <your idea>`
-- **You get:** A codebase-grounded brief with challenged assumptions and UX copy
+- **You get:** A codebase-grounded brief with challenged assumptions, and UX copy unless the feature is backend-only
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["codebase research"] --> b["two or three assumption challenges"]
+    b -- "you answer them all" --> c["the brief in tasks/FEATURE-*.md"]
+    c --> d["self-review"]
+    d --> e["asks what to adjust"]
+    e -- "you review, then run it" --> f["spec-driven-dev"]
+    e -- "several sessions, needs Orchestration pack" --> g["initiative-planner"]
+    g ~~~ f
+```
+
+If the self-review finds a gap only you can settle, it asks you when it shows the brief. Without
+the Orchestration pack the brief is still complete: plan one bounded slice of it with
+`spec-driven-dev`.
+
+</details>
 
 #### Check requirements others wrote before building on them
 
@@ -271,12 +290,49 @@ remain subject to your authorization.
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
 
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["blast radius"] --> b["code and convention review, with fixes"]
+    b --> c["documentation impact, with doc updates"]
+    c --> d["learnings into .ai/learnings.md"]
+    d --> e["close self-challenge"]
+    e --> f["report"]
+    f --> g["Safe to close line from git"]
+```
+
+It runs through without stopping for your approval. You read the report's step inventory first,
+and its last line is printed by a script that reads git, pasted as printed.
+
+</details>
+
 #### Review a branch before its pull request
 
 - **When:** Committed work before a PR exists
 - **Skill:** Orchestration · [branch-diff-review](plugins/orchestration/skills/branch-diff-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-orchestration:branch-diff-review <branch> against <base>`
+- **You type:** `/lemmi-ai-kit-orchestration:branch-diff-review <base>`
 - **You get:** A durable findings document against a base ref; excludes uncommitted changes; its line citations are checked
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["branch against base, uncommitted work excluded"] --> b["ownership map"]
+    b --> c["findings from built-in code-review"]
+    c --> d["each finding verified"]
+    d --> e["anchors re-checked"]
+    e --> f["findings document, line citations checked"]
+    f -- "you fill Decision lines and commit" --> g["report tracked in git"]
+    f -- "only if orchestration context exists" --> h["routing hand-off"]
+    h ~~~ g
+```
+
+It reviews the branch you have checked out against the base you name. When sibling branches carry
+the same commits, nothing is routed until you settle which branch owns the code, and a finding you
+decline is never routed.
+
+</details>
 
 #### Review a pull request
 
@@ -357,7 +413,25 @@ stay in the plugin. [What each language gets](plugins/core/README.md#flow-mappin
 
 - **Skill:** Core · [learning-consolidator](plugins/core/skills/learning-consolidator/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:learning-consolidator`
-- **You get:** Reviewed promotions into rules, skills and module docs, with approval before edits
+- **You get:** Reviewed promotions into rules, skills and module docs; nothing promoted or removed before you approve
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["inventory and near-duplicates in .ai/learnings.md"] --> b["entry-by-entry analysis"]
+    b --> c["consolidation plan"]
+    c -- "you approve the plan" --> d["promotions into rules, skills, READMEs"]
+    d -- "you commit and copy the buffer" --> e["clean-up and landing audit"]
+    e --> f["cross-reference check"]
+    f --> g["changelog entry and summary draft"]
+    g --> h["consolidation critic"]
+```
+
+With `--dry-run` the run ends at the plan. A blocker the critic finds is resolved before the run is
+reported complete, and one that only you can decide heads the summary.
+
+</details>
 
 #### Build a skill from domain research
 
