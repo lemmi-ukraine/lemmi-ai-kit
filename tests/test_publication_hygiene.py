@@ -48,6 +48,8 @@ from test_assets import (
 
 from lemmi_ai_kit.manifest import PACKS
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The asset and plugin skill trees have their own scan, with their own allowlist.

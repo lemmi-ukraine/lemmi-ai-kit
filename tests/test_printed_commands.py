@@ -80,6 +80,8 @@ import pytest
 from lemmi_ai_kit.cli import _build_parser  # pyright: ignore[reportPrivateUsage]
 from lemmi_ai_kit.manifest import PACKS, assets_root
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _ASSETS = "plugins/core/src/lemmi_ai_kit/assets/"
 _TEMPLATE = "plugins/_template/"
