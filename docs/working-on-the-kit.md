@@ -282,6 +282,28 @@ did; PowerShell's `Start-Process -WorkingDirectory` rewrote the drive letter).
 `tests/test_plugin.py` holds every pack manifest against `pyproject.toml` on both
 hosts, so a half-finished bump fails the suite instead of shipping.
 
+Some [workflow cards](../README.md#choose-a-workflow) draw their skill's steps in a "See the flow"
+fold, and no test sees such a flow drift from its skill. Releases are marked by git tags (see
+`CHANGELOG.md`), so before tagging one, list the commits that changed those skills since the last
+release tag, and re-read each changed skill's flow against its folder; when another card gains a
+flow, add its skill's folder to this command:
+
+```bash
+tag=$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*') &&
+git log --oneline "$tag"..HEAD -- \
+  :/plugins/core/skills/product-brief :/plugins/core/skills/spec-driven-dev \
+  :/plugins/core/skills/post-task-review :/plugins/orchestration/skills/branch-diff-review \
+  :/plugins/core/skills/learning-consolidator
+```
+
+The two `--match` patterns take only tags whose names start with a digit, or with `v` and a digit,
+as the version tags `1.2.0` and `v0.1.0-preview.1` do. So a `backup/` tag that
+`pr-comment-resolver` makes on a later commit cannot shorten the range, though a tag named like a
+version or a date still can. Each path starts with `:/`, so git reads it from the repository root
+wherever you run the command. In a clone without tags the command exits non-zero at
+`git describe`'s error; without the `&&`, the empty tag would make `git log` read an empty range
+and exit 0, as if no skill had changed.
+
 When a batch of builders' patches is integrated, set the stamp once, last: `publish-check`
 blocks a pack changed after the commit that set its version, so a stamp made before the
 final fixes has to be set aside and redone. Integrate in this order: builder patches,
