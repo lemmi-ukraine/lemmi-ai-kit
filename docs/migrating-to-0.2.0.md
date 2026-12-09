@@ -68,8 +68,11 @@ Local 0.2.0 installation was verified on both hosts on 2026-09-14. Research and
 Python installed alone in fresh Claude configurations; Authoring and Orchestration
 automatically installed Core. Codex's native configuration selected Research alone
 and restored the normal enabled set after the override. Installed payload bytes
-were compared with the source. The Git-based 0.2.0 release still requires publishing
-the source changes; the `owner/repo` shorthand was not part of this check.
+were compared with the source. That check installed from a local checkout, and the
+`owner/repo` shorthand was not part of it. The repository is public and publishes
+its releases, and its public-repository marketplace commands, which use that
+shorthand, were verified on 2026-09-21 (README, [How far these have been
+proven](../README.md#how-far-these-have-been-proven)).
 
 ## Update references you own
 
