@@ -393,8 +393,8 @@ After creating the skill files:
 7. **Persist the trigger tests** — save the should/shouldn't-trigger phrases from the Output
    Format as 2-3 cases in `{skill}/evals/evals.json` (plain JSON, zero tooling:
    `{"skill_name": "...", "evals": [{"id": 1, "prompt": "...", "expected_output": "..."}]}`)
-   so later description tuning has a re-runnable fixture; a workflow skill also gets one
-   behavioural case per way in (Eval Methodology in [references/skill-patterns.md](references/skill-patterns.md))
+   so later description tuning has a re-runnable fixture; behavioural cases and fixtures wait for a
+   run that can use them (Eval Methodology in [references/skill-patterns.md](references/skill-patterns.md))
 8. **Modification rule (standing):** any later non-trivial SKILL.md edit (steps, invocation
    flags, description) re-runs the mechanical audit
    (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`;
