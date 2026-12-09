@@ -1,11 +1,14 @@
-"""`provenance`, the kit-only block of the map file: its format, its escape and its parser.
+"""`provenance`, the kit-only block of the map file: its format, its escape, its parser and the
+verdict computed from a stamp.
 
 The block is the third kit-marked block of `.ai/team-map.md`, which only `service-index` writes:
 per service the kit's values and the stamp, one record a line between a begin marker that
 carries a note and an end marker. A function case calls the module; a case the parser must read
 writes a map file under `tmp_path` and reads it back through the workspace guard, as the commands
 will. Every refusal of the parser is planted on one line of a clean block of two entries, which
-the module composed and which is every plant's negative control.
+the module composed and which is every plant's negative control. Every verdict is planted as
+one change to the facts of a clean service, whose verdict, `unchanged`, is the negative control;
+the cases reach the verdict model through the module, so a missing name fails each case alone.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import hashlib
 import os
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -23,7 +27,7 @@ from test_spec_check import non_standard_imports
 
 from lemmi_ai_kit import checks, provenance, service_index, workspace
 from lemmi_ai_kit.provenance import Entry, StampedFile
-from lemmi_ai_kit.spec_tables import CouldNotMeasure
+from lemmi_ai_kit.spec_tables import UNPRINTABLE_RE, CouldNotMeasure
 
 # The texts of the parser's refusals, as the printed forms of the test cases fix them: one text
 # a defect, none quoting the line it refuses.
@@ -611,6 +615,18 @@ REFUSALS = [
     pytest.param(5, ["file billing~.csproj"], UNKNOWN, id="character-never-bare"),
     pytest.param(7, ["service orders "], UNKNOWN, id="name-trailing-space"),
     pytest.param(8, ["kit Language  Python"], UNKNOWN, id="value-leading-space"),
+    # The members of two families above that no row held: the other two single-value columns
+    # twice, and an escape of a digit, `.`, `_` and `-`, each a byte the writer keeps bare.
+    pytest.param(
+        10, ["kit Rules file orders/AGENTS.md"], SECOND_VALUE, id="d-rules-file-twice"
+    ),
+    pytest.param(
+        11, ["kit Test command `make test`"], SECOND_VALUE, id="d-test-command-twice"
+    ),
+    pytest.param(5, ["file billing%30.csproj"], BAD_ESCAPE, id="h-escaped-digit"),
+    pytest.param(5, ["file billing%2Ecsproj"], BAD_ESCAPE, id="h-escaped-dot"),
+    pytest.param(5, ["file billing%5F.csproj"], BAD_ESCAPE, id="h-escaped-underscore"),
+    pytest.param(5, ["file billing%2D.csproj"], BAD_ESCAPE, id="h-escaped-hyphen"),
 ]
 
 
@@ -710,6 +726,594 @@ def test_read_refuses_a_second_block_at_its_begin_marker(tmp_path: Path) -> None
         first + len(CLEAN_BLOCK) + 1,
         SECOND_BLOCK.format(first),
     )
+
+
+# --- the verdict ---------------------------------------------------------------------------
+
+# team-map-provenance#TC-134's entry for the service `svc`: two files a value is read from, with
+# their digests, and one counted by its name. `A_NOW` differs from `A_DIGEST` in its last digit
+# alone, so a comparison on fewer digits than the stamp holds would read it as unchanged.
+SVC = "svc"
+A_DIGEST = "sha256:0123456789abcdef"
+A_NOW = "sha256:0123456789abcde0"
+B_DIGEST = "sha256:fedcba9876543210"
+Files = tuple[tuple[str, str | None], ...]
+STAMP: Files = (("a.proto", A_DIGEST), ("b.proto", B_DIGEST), ("go.mod", None))
+LISTED = ("a.proto", "b.proto", "go.mod")
+SAME: Files = (("a.proto", A_DIGEST), ("b.proto", B_DIGEST))
+A_EDITED: Files = (("a.proto", A_NOW), ("b.proto", B_DIGEST))
+A_UNREADABLE: Files = (("a.proto", None), ("b.proto", B_DIGEST))
+# The stamp of rows 11, 14, 15 and 19: one more read file, under the folder `api`.
+WITH_API: Files = (*STAMP, ("api/x.proto", A_DIGEST))
+# Twelve new files, so a verdict names fourteen: past any plausible cut of a long line.
+TWELVE = tuple(f"n{number:02}.proto" for number in range(1, 13))
+# Reason texts of the design's table as they follow `unknown: `, the `{}` the service's name, or
+# in `UNREAD` the paths.
+OLD_LAYOUT = (
+    "the table is in AGENTS.md, the old layout, which keeps no digests; only the map-file "
+    "layout records them, which the team lead chooses in kit-setup's workspace mode"
+)
+NO_BLOCK = (
+    "the map file holds no digests yet; the next service-index --write the team lead "
+    "approves records them"
+)
+NO_FOLDER = "its folder, {}, is not a git repository directly inside the workspace"
+NO_ENTRY = "the provenance block has no entry for {}"
+NOTHING = "no source file of {} to compare: neither the block nor the folder lists one"
+UNREAD = "the last service-index --write could not read {}"
+
+
+@dataclass(frozen=True)
+class Row:
+    """The facts of one row of a table over `provenance.compare`, as plain data, so a table is
+    built before the verdict model exists: the entry's files (escaped path and digest, None for
+    a file counted by its name) and `unread` marks; the source files the listing holds; the
+    digest now of each digested file the listing holds (None: its bytes cannot be read now);
+    and the folders that cannot be listed now. The defaults are the clean service."""
+
+    files: Files = STAMP
+    unread: tuple[str, ...] = ()
+    listed: tuple[str, ...] = LISTED
+    now: Files = SAME
+    unlisted: tuple[str, ...] = ()
+
+
+def facts_of(row: Row, service: str = SVC) -> provenance.Facts:
+    """The facts `row` describes, for `service`, whose folder is found."""
+    entry = Entry(
+        service,
+        {},
+        {path: StampedFile(digest) for path, digest in row.files},
+        row.unread,
+    )
+    return provenance.Facts(
+        folder_found=True,
+        entry=entry,
+        listed=frozenset(row.listed),
+        unlisted=frozenset(row.unlisted),
+        digests=dict(row.now),
+    )
+
+
+def holds_digest(text: str) -> bool:
+    """Whether `text` holds `sha256:` or the hex of a digest these cases hand in."""
+    digests = (A_DIGEST, A_NOW, B_DIGEST, DIGEST)
+    return "sha256:" in text or any(
+        digest.removeprefix("sha256:") in text for digest in digests
+    )
+
+
+def text_of(verdict: provenance.Verdict) -> str:
+    """The text after `freshness <service>: ` of `verdict`, once its line, its state and the
+    detail after the state word are checked against it, and its line against every digest."""
+    shown = UNPRINTABLE_RE.sub("?", checks.ascii_safe(verdict.service))
+    assert verdict.line == f"freshness {shown}: {verdict.text}"
+    if verdict.detail:
+        assert verdict.text == f"{verdict.state.value}: {verdict.detail}"
+    else:
+        assert verdict.text == verdict.state.value
+    assert all(" " <= char <= "~" for char in verdict.line), verdict.line
+    assert not holds_digest(verdict.line)
+    return verdict.text
+
+
+# team-map-provenance#TC-134's nineteen rows in its order, each with the text after
+# `freshness svc: `. Row 1, the clean service, is every other row's negative control.
+TC134 = [
+    pytest.param(Row(), "unchanged", id="01-clean"),
+    pytest.param(
+        Row(now=A_EDITED), "changed since read: svc/a.proto (edited)", id="02-edited"
+    ),
+    pytest.param(
+        Row(listed=(*LISTED, "c.proto")),
+        "changed since read: svc/c.proto (appeared)",
+        id="03-appeared",
+    ),
+    pytest.param(
+        Row(listed=("a.proto", "go.mod"), now=SAME[:1]),
+        "changed since read: svc/b.proto (gone)",
+        id="04-gone",
+    ),
+    pytest.param(
+        Row(listed=("a.proto", "b.proto")),
+        "changed since read: svc/go.mod (gone)",
+        id="05-gone-by-name",
+    ),
+    pytest.param(
+        Row(listed=(*LISTED, "requirements.txt")),
+        "changed since read: svc/requirements.txt (appeared)",
+        id="06-appeared-by-name",
+    ),
+    pytest.param(
+        Row(listed=("a.proto", "c.proto", "go.mod"), now=A_EDITED[:1]),
+        "changed since read: svc/a.proto (edited), svc/b.proto (gone), "
+        "svc/c.proto (appeared)",
+        id="07-rows-2-3-4",
+    ),
+    pytest.param(
+        Row(unread=("docs",), listed=(*LISTED, "docs/x.proto"), now=A_EDITED),
+        "changed since read: svc/a.proto (edited); could not read: svc/docs",
+        id="08-waits-for-a-write",
+    ),
+    pytest.param(
+        Row(now=(("a.proto", A_NOW), ("b.proto", None))),
+        "changed since read: svc/a.proto (edited); could not read: svc/b.proto",
+        id="09-edited-and-unreadable",
+    ),
+    pytest.param(
+        Row(unread=("docs",)), f"unknown: {UNREAD.format('svc/docs')}", id="10-reason-6"
+    ),
+    pytest.param(
+        Row(files=WITH_API, unlisted=("api",)),
+        "unknown: svc/api cannot be listed now",
+        id="11-reason-7",
+    ),
+    pytest.param(
+        Row(now=A_UNREADABLE),
+        "unknown: svc/a.proto cannot be read now",
+        id="12-reason-8",
+    ),
+    pytest.param(
+        Row(files=(), listed=(), now=()),
+        f"unknown: {NOTHING.format('svc')}",
+        id="13-reason-9",
+    ),
+    pytest.param(
+        Row(files=WITH_API, unread=("docs",), unlisted=("api",), now=A_UNREADABLE),
+        f"unknown: {UNREAD.format('svc/docs')}",
+        id="14-rows-10-11-12",
+    ),
+    pytest.param(
+        Row(files=WITH_API, unlisted=("api",), now=A_UNREADABLE),
+        "unknown: svc/api cannot be listed now",
+        id="15-rows-11-12",
+    ),
+    pytest.param(
+        Row(unread=("docs", "vendor.proto")),
+        f"unknown: {UNREAD.format('svc/docs, svc/vendor.proto')}",
+        id="16-two-marks",
+    ),
+    pytest.param(
+        Row(files=(), listed=("AGENTS.md",), now=()),
+        "changed since read: svc/AGENTS.md (appeared)",
+        id="17-nothing-stamped-one-listed",
+    ),
+    pytest.param(
+        Row(listed=(), now=()),
+        "changed since read: svc/a.proto (gone), svc/b.proto (gone), svc/go.mod (gone)",
+        id="18-nothing-listed",
+    ),
+    pytest.param(
+        Row(files=WITH_API, unlisted=("api",), now=A_EDITED),
+        "changed since read: svc/a.proto (edited); could not read: svc/api",
+        id="19-edited-and-unlisted",
+    ),
+]
+
+
+@pytest.mark.parametrize(("row", "text"), TC134)
+def test_compare_gives_each_row_of_the_decision_table_its_text(
+    row: Row, text: str
+) -> None:
+    """team-map-provenance#TC-134 (team-map-provenance#NFR-02, team-map-provenance#D-14):
+    `unchanged` only when every stamped file is found again, every digest matches, nothing
+    appeared and nothing could not be measured; a measured difference before any `unknown`;
+    of several reasons the first, with all its items. Row 8 is team-map-provenance#CH-04: a
+    file under a path the stamp marks `unread` is neither `appeared` nor `gone`."""
+    assert text_of(provenance.compare(SVC, facts_of(row))) == text
+
+
+# The rows team-map-provenance#TC-134 leaves out, each a rule its table does not separate.
+RULES = [
+    pytest.param(
+        Row(unread=("docs",), listed=(*LISTED, "docs/x.proto")),
+        f"unknown: {UNREAD.format('svc/docs')}",
+        id="a-file-waits-for-a-write-and-nothing-else-differs",
+    ),
+    pytest.param(
+        Row(unread=("openapi.yaml",), listed=(*LISTED, "openapi.yaml")),
+        f"unknown: {UNREAD.format('svc/openapi.yaml')}",
+        id="b-the-marked-path-itself-waits",
+    ),
+    pytest.param(
+        Row(unread=("docs",), listed=(*LISTED, "docs2/x.proto")),
+        "changed since read: svc/docs2/x.proto (appeared); could not read: svc/docs",
+        id="c-a-mark-is-no-prefix-of-a-name",
+    ),
+    pytest.param(
+        Row(files=(*STAMP, ("api2/x.proto", A_DIGEST)), unlisted=("api",)),
+        "changed since read: svc/api2/x.proto (gone); could not read: svc/api",
+        id="d-an-unlisted-folder-is-no-prefix-of-a-name",
+    ),
+    pytest.param(
+        Row(now=SAME[1:]),
+        "unknown: svc/a.proto cannot be read now",
+        id="e-a-digest-not-handed-in-is-not-read",
+    ),
+    pytest.param(
+        Row(now=(("a.proto", None), ("b.proto", None))),
+        "unknown: svc/a.proto, svc/b.proto cannot be read now",
+        id="f-two-unreadable-files",
+    ),
+    pytest.param(
+        Row(files=(*WITH_API, ("docs/y.proto", B_DIGEST)), unlisted=("docs", "api")),
+        "unknown: svc/api, svc/docs cannot be listed now",
+        id="g-two-unlisted-folders",
+    ),
+    pytest.param(
+        Row(files=(), unread=(".",), listed=(), now=()),
+        f"unknown: {UNREAD.format('svc')}",
+        id="h-unread-folder-itself",
+    ),
+    pytest.param(
+        Row(unlisted=(".",), listed=(), now=()),
+        "unknown: svc cannot be listed now",
+        id="i-the-folder-itself-cannot-be-listed",
+    ),
+    pytest.param(
+        Row(files=(), unlisted=(".",), listed=(), now=()),
+        "unknown: svc cannot be listed now",
+        id="j-reason-7-before-9",
+    ),
+    pytest.param(
+        Row(listed=(*LISTED, "0.proto"), now=A_EDITED),
+        "changed since read: svc/0.proto (appeared), svc/a.proto (edited)",
+        id="k-files-sorted-across-kinds",
+    ),
+    pytest.param(
+        Row(unread=("vendor.proto", "docs"), now=A_EDITED),
+        "changed since read: svc/a.proto (edited); "
+        "could not read: svc/docs, svc/vendor.proto",
+        id="l-could-not-read-sorted",
+    ),
+    pytest.param(
+        Row(
+            files=WITH_API,
+            unread=("docs",),
+            unlisted=("api",),
+            now=(("a.proto", A_NOW), ("b.proto", None)),
+        ),
+        "changed since read: svc/a.proto (edited); "
+        "could not read: svc/api, svc/b.proto, svc/docs",
+        id="m-could-not-read-of-reasons-6-7-8",
+    ),
+    pytest.param(
+        Row(files=WITH_API, unread=("api",), unlisted=("api",), now=A_EDITED),
+        "changed since read: svc/a.proto (edited); could not read: svc/api",
+        id="n-a-path-named-once",
+    ),
+    pytest.param(
+        Row(files=(), listed=("a-.proto", "a%7E.proto"), now=()),
+        "changed since read: svc/a~.proto (appeared), svc/a-.proto (appeared)",
+        id="o-sorted-by-escaped-path",
+    ),
+    pytest.param(
+        Row(listed=("a.proto", "b.proto", *TWELVE), now=A_EDITED),
+        "changed since read: svc/a.proto (edited), svc/go.mod (gone), "
+        + ", ".join(f"svc/{name} (appeared)" for name in TWELVE),
+        id="p-fourteen-files-none-cut",
+    ),
+    # The design's The verdict 4, first bullet: a stamped file the listing does not find
+    # again, under no folder that could not be listed, is gone; team-map-provenance#CH-04's
+    # wait covers only a file the listing finds (the state team-map-provenance#TC-82 names).
+    pytest.param(
+        Row(files=(*STAMP, ("openapi.yaml", None)), unread=("openapi.yaml",)),
+        "changed since read: svc/openapi.yaml (gone); could not read: svc/openapi.yaml",
+        id="q-a-stamped-unread-file-not-found-is-gone",
+    ),
+]
+
+
+@pytest.mark.parametrize(("row", "text"), RULES)
+def test_compare_applies_each_rule_the_table_leaves_unseparated(
+    row: Row, text: str
+) -> None:
+    """team-map-provenance#NFR-02, team-map-provenance#NFR-10 and team-map-provenance#CH-04:
+    the rule for a file under an `unread` path alone and on the path itself, a mark and an
+    unlisted folder that cover their own path and what lies inside it but no name they only
+    begin (`docs` does not cover `docs2/x.proto`), a digest not handed in,
+    several items of one reason, the service's folder itself (team-map-provenance#VF-15),
+    reason 7 before 9, the order of the paths: by escaped path, as `compose` writes them
+    (`a%7E.proto`, `a~.proto` printed, before `a-.proto`), and fourteen files, none cut."""
+    assert text_of(provenance.compare(SVC, facts_of(row))) == text
+
+
+def test_a_changed_verdict_keeps_each_file_with_its_change() -> None:
+    """team-map-provenance#AC-07: the three states, the three changes, and row 7's files with
+    their changes by escaped path; the could-not-read paths and the reason as the verdict
+    holds them, the negative being the clean service."""
+    assert [state.value for state in provenance.State] == [
+        "unchanged",
+        "changed since read",
+        "unknown",
+    ]
+    assert [change.value for change in provenance.Change] == [
+        "edited",
+        "appeared",
+        "gone",
+    ]
+    row = Row(listed=("a.proto", "c.proto", "go.mod"), now=A_EDITED[:1])
+    verdict = provenance.compare(SVC, facts_of(row))
+    assert verdict.state is provenance.State.CHANGED
+    assert [(changed.path, changed.change) for changed in verdict.changes] == [
+        ("a.proto", provenance.Change.EDITED),
+        ("b.proto", provenance.Change.GONE),
+        ("c.proto", provenance.Change.APPEARED),
+    ]
+    assert (verdict.unread, verdict.reason) == ((), None)
+    waiting = provenance.compare(SVC, facts_of(Row(unread=("docs",))))
+    assert waiting.state is provenance.State.UNKNOWN
+    assert (waiting.changes, waiting.unread) == ((), ("docs",))
+    assert waiting.reason is provenance.Reason.UNREAD
+    clean = provenance.compare(SVC, facts_of(Row()))
+    assert clean.state is provenance.State.UNCHANGED
+    assert (clean.changes, clean.unread, clean.reason) == ((), (), None)
+    assert clean.detail == ""
+
+
+@pytest.mark.parametrize(
+    ("kind", "text"),
+    [
+        pytest.param("old-layout", OLD_LAYOUT, id="reason-1"),
+        pytest.param("no-block", NO_BLOCK, id="reason-2"),
+        pytest.param(
+            "defect",
+            "the provenance block cannot be read: .ai/team-map.md:14: "
+            "a git merge-conflict marker; deleting the block lets the next write start over",
+            id="reason-3",
+        ),
+    ],
+)
+def test_a_reason_of_the_whole_map_comes_before_everything_of_the_service(
+    kind: str, text: str
+) -> None:
+    """team-map-provenance#AC-11's two texts and reason 3 (team-map-provenance#TC-85 (a) to
+    (c)), each given to a service whose folder is missing, to one with no entry, and to one
+    with an edited file: the whole map's reason is the text, and no verdict reads `changed
+    since read`. The same facts with no reason for the whole map are the negatives."""
+    reasons = {
+        "old-layout": provenance.Reason.OLD_LAYOUT,
+        "no-block": provenance.Reason.NO_BLOCK,
+        "defect": provenance.BlockDefect(".ai/team-map.md", 14, CONFLICT),
+    }
+    edited = facts_of(Row(now=A_EDITED))
+    cases = {
+        f"unknown: {NO_FOLDER.format(SVC)}": replace(edited, folder_found=False),
+        f"unknown: {NO_ENTRY.format(SVC)}": replace(edited, entry=None),
+        "changed since read: svc/a.proto (edited)": edited,
+    }
+    for negative, facts in cases.items():
+        assert text_of(provenance.compare(SVC, facts)) == negative
+        planted = replace(facts, whole_map=reasons[kind])
+        verdict = provenance.compare(SVC, planted)
+        assert text_of(verdict) == f"unknown: {text}"
+        assert verdict.state is provenance.State.UNKNOWN
+
+
+def test_reason_3_masks_its_map_file_and_its_defect() -> None:
+    """team-map-provenance#NFR-04: reason 3's location, `<map file>:<line>: <defect>`, prints
+    a control character (an escape, a line feed) and a character outside ASCII in the map file
+    and in the defect as `?`, in printable ASCII; the printable defect of the whole-map test
+    above is the negative."""
+    defect = provenance.BlockDefect(".ai/t\x1beam-m\xe4p.md", 7, "a def\nect \xe9")
+    verdict = provenance.compare(SVC, provenance.Facts(whole_map=defect))
+    assert text_of(verdict) == (
+        "unknown: the provenance block cannot be read: .ai/t?eam-m?p.md:7: a def?ect ?; "
+        "deleting the block lets the next write start over"
+    )
+
+
+def test_a_missing_folder_comes_before_a_missing_entry() -> None:
+    """team-map-provenance#AC-12 rows 1 and 5 and team-map-provenance#TC-85 (d): reason 4 for
+    a folder that is not found, with or without an entry, before reason 5 for a found folder
+    with no entry, whatever the listing holds; the clean service is the negative."""
+    clean = facts_of(Row())
+    assert text_of(provenance.compare(SVC, clean)) == "unchanged"
+    no_folder = f"unknown: {NO_FOLDER.format(SVC)}"
+    for facts, text in (
+        (replace(clean, folder_found=False), no_folder),
+        (replace(clean, folder_found=False, entry=None), no_folder),
+        (replace(clean, entry=None), f"unknown: {NO_ENTRY.format(SVC)}"),
+    ):
+        verdict = provenance.compare(SVC, facts)
+        assert text_of(verdict) == text
+        assert verdict.state is provenance.State.UNKNOWN
+
+
+def test_a_fact_left_out_never_reads_unchanged() -> None:
+    """team-map-provenance#NFR-02: the facts with nothing given read `unknown`, and the clean
+    service's facts with any one of them left at its default never read `unchanged`: an
+    input that was not measured cannot pass for one that was."""
+    empty = provenance.Facts()
+    assert (
+        text_of(provenance.compare(SVC, empty)) == f"unknown: {NO_FOLDER.format(SVC)}"
+    )
+    clean = facts_of(Row())
+    assert text_of(provenance.compare(SVC, clean)) == "unchanged"
+    for facts, text in (
+        (replace(clean, folder_found=empty.folder_found), NO_FOLDER.format(SVC)),
+        (replace(clean, entry=empty.entry), NO_ENTRY.format(SVC)),
+        (
+            replace(clean, digests=empty.digests),
+            "svc/a.proto, svc/b.proto cannot be read now",
+        ),
+        (replace(clean, unlisted=empty.unlisted), "svc cannot be listed now"),
+    ):
+        assert text_of(provenance.compare(SVC, facts)) == f"unknown: {text}"
+    # Nothing listed while every folder could be: each stamped file is measured as gone.
+    gone = provenance.compare(SVC, replace(clean, listed=empty.listed))
+    assert gone.state is provenance.State.CHANGED
+
+
+@pytest.mark.parametrize(
+    ("row", "text"),
+    [
+        pytest.param(
+            Row(listed=(*LISTED, "api/bad%0Aname.proto")),
+            "changed since read: svc/api/bad?name.proto (appeared)",
+            id="a-line-feed",
+        ),
+        pytest.param(
+            Row(files=(*STAMP, ("api/caf%C3%A9.proto", A_DIGEST))),
+            "changed since read: svc/api/caf?.proto (gone)",
+            id="b-outside-ascii",
+        ),
+        pytest.param(
+            Row(unread=("do%09cs",)),
+            f"unknown: {UNREAD.format('svc/do?cs')}",
+            id="c-tab-in-a-mark",
+        ),
+        pytest.param(
+            Row(files=(*STAMP, ("%1Bapi/x.proto", A_DIGEST)), unlisted=("%1Bapi",)),
+            "unknown: svc/?api cannot be listed now",
+            id="d-escape-in-an-unlisted-folder",
+        ),
+        pytest.param(
+            Row(
+                files=(*STAMP, ("x%7F.proto", A_DIGEST)),
+                listed=(*LISTED, "x%7F.proto"),
+                now=(*SAME, ("x%7F.proto", None)),
+            ),
+            "unknown: svc/x?.proto cannot be read now",
+            id="e-delete-in-an-unreadable-file",
+        ),
+        pytest.param(
+            Row(now=A_EDITED, unread=("api/%E2%80%A8x",)),
+            "changed since read: svc/a.proto (edited); could not read: svc/api/?x",
+            id="f-line-separator-in-could-not-read",
+        ),
+    ],
+)
+def test_a_path_that_cannot_print_is_named_with_a_question_mark(
+    row: Row, text: str
+) -> None:
+    """team-map-provenance#NFR-04 and team-map-provenance#NFR-12: a path holding a line break,
+    a control character or a character outside ASCII is named with a `?` for each, in each
+    place a verdict names a path; the clean service (team-map-provenance#TC-134 row 1) is
+    the negative."""
+    assert text_of(provenance.compare(SVC, facts_of(row))) == text
+
+
+@pytest.mark.parametrize(
+    ("service", "shown"),
+    [
+        pytest.param("caf\u00e9", "caf?", id="a-outside-ascii"),
+        pytest.param("or\nders", "or?ders", id="b-line-feed"),
+        pytest.param("svc", "svc", id="c-printable-negative"),
+    ],
+)
+def test_a_service_name_is_masked_in_its_verdict_as_the_table_masks_its_cell(
+    service: str, shown: str
+) -> None:
+    """team-map-provenance#VF-13 and team-map-provenance#TC-145 (5): the service name in the
+    line, in each reason that names it and in each path, written as the lookup writes a table
+    line (a `?` for each control character and each character outside ASCII)."""
+    assert UNPRINTABLE_RE.sub("?", checks.ascii_safe(service)) == shown
+    assert provenance.masked(service) == shown
+    clean = facts_of(Row(), service)
+    for facts, text in (
+        (replace(clean, folder_found=False), NO_FOLDER.format(shown)),
+        (replace(clean, entry=None), NO_ENTRY.format(shown)),
+        (facts_of(Row(files=(), listed=(), now=()), service), NOTHING.format(shown)),
+        (
+            facts_of(Row(files=(), unread=(".",), listed=(), now=()), service),
+            UNREAD.format(shown),
+        ),
+    ):
+        verdict = provenance.compare(service, facts)
+        assert text_of(verdict) == f"unknown: {text}"
+        assert verdict.line == f"freshness {shown}: unknown: {text}"
+    edited = provenance.compare(service, facts_of(Row(now=A_EDITED), service))
+    assert (
+        edited.line
+        == f"freshness {shown}: changed since read: {shown}/a.proto (edited)"
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [*NAMES, "caf\u00e9", "or\nders", "\x1b[31m", "\u2028", "plain"],
+)
+def test_the_mask_is_the_lookups_for_every_name(name: str) -> None:
+    """Two copies of one rule: `provenance.masked`, written with the standard library because
+    the module may not import `checks`, gives what the lookup's `_printable` gives
+    (`checks.ascii_safe`, then a `?` for each control character)."""
+    assert provenance.masked(name) == UNPRINTABLE_RE.sub("?", checks.ascii_safe(name))
+
+
+@pytest.mark.parametrize(
+    "escaped",
+    [
+        pytest.param("caf%E9.proto", id="a-one-byte-no-utf8"),
+        pytest.param("caf%E9%80.proto", id="b-a-truncated-sequence"),
+    ],
+)
+def test_a_name_byte_that_is_no_utf8_reads_and_prints_as_one_question_mark(
+    tmp_path: Path, escaped: str
+) -> None:
+    """A block written on a system whose names are bytes can hold a name that is no UTF-8
+    (`caf%E9.proto` is Latin-1's `cafe` with an acute accent). `read` reads it, and its verdict
+    names it decoded as UTF-8 with each bad sequence replaced, then masked: `caf?.proto` for
+    both rows. `os.fsdecode` raises for such bytes on Windows and gives `caf??.proto` for row
+    (b) elsewhere, so row (b) fails on every system if it comes back."""
+    lines = [
+        *HEAD,
+        provenance.BEGIN,
+        "service svc",
+        f"file {escaped} {DIGEST}",
+        provenance.END,
+    ]
+    parsed = provenance.read(tmp_path, write_map(tmp_path, lines))
+    assert parsed is not None
+    assert list(parsed["svc"].files) == [escaped]
+    facts = provenance.Facts(
+        folder_found=True, entry=parsed["svc"], unlisted=frozenset()
+    )
+    gone = text_of(provenance.compare(SVC, facts))
+    assert gone == "changed since read: svc/caf?.proto (gone)"
+    listed = replace(facts, listed=frozenset({escaped}), digests={escaped: DIGEST})
+    assert text_of(provenance.compare(SVC, listed)) == "unchanged"
+
+
+def test_the_digest_check_sees_a_planted_digest() -> None:
+    """The planted positives of `holds_digest`, which every verdict case runs on its line
+    (team-map-provenance#NFR-04: no verdict text holds a digest)."""
+    assert holds_digest(f"svc/a.proto (edited, {A_NOW})")
+    assert holds_digest("svc/a.proto (edited, 0123456789abcde0)")
+    assert holds_digest("sha256:")
+    assert not holds_digest("changed since read: svc/a.proto (edited)")
+
+
+def test_the_blind_spot_sentence_is_the_approved_printed_form() -> None:
+    """team-map-provenance#D-07's sentence, a printed form of the lookup and the scan
+    (team-map-provenance#TC-64's last line): one line of printable ASCII with no digest."""
+    sentence = provenance.BLIND_SPOT
+    assert sentence == (
+        "Freshness compares only the files service-index reads to fill a row; a change "
+        "anywhere else in the service, its code included, reads as unchanged."
+    )
+    assert all(" " <= char <= "~" for char in sentence)
+    assert not holds_digest(sentence)
 
 
 # --- the module's imports ------------------------------------------------------------------

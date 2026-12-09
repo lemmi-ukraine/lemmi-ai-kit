@@ -11,7 +11,9 @@ line that is empty or holds spaces only is skipped:
     kit <column> <value>            a value of Language, Rules file or Test command, at most once
                                     each, or of Produces, once per interface in the cell's order:
                                     the value as the kit writes it into the cell
-    file <path>                     a source file counted by its name
+    file <path>                     a source file counted by its name, or a source file a value
+                                    is read from that the write could not read, whose path an
+                                    `unread` record names
     file <path> sha256:<16 hex>     a source file a value is read from, with its digest
     unread <path>                   a file or folder the write could not read; `.` is the
                                     service's folder itself
@@ -36,6 +38,15 @@ or column, a malformed digest, a percent escape the writer never writes, a chara
 printable ASCII. Whether a `file` record agrees with the kit's source classes is the indexer's
 check, since only the indexer knows the classes.
 
+`compare` gives one service's freshness from the facts its caller gathered: `changed since read`
+when a difference is measured (a digest that differs, a stamped file the listing no longer
+finds, a source file the listing finds and the stamp does not hold), naming each file and then
+what could not be read; else `unknown` with the first reason that holds and all its items; else
+`unchanged`. A file the listing finds under a path an `unread` record names waits for a write,
+and a stamped file under a folder that cannot be listed waits for the folder: neither is a
+difference. Paths are compared as escaped text and decoded only where a verdict text names them,
+as UTF-8 with each bad sequence replaced, then masked as the lookup masks a table line.
+
 Standard library and the kit's `workspace` and `spec_tables` only, so the indexer can import this
 module with no cycle.
 """
@@ -46,10 +57,17 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 from lemmi_ai_kit import workspace
-from lemmi_ai_kit.spec_tables import TEAM_MAP_COLUMNS, CouldNotMeasure, SourceLine
+from lemmi_ai_kit.spec_tables import (
+    TEAM_MAP_COLUMNS,
+    UNPRINTABLE_RE,
+    CouldNotMeasure,
+    SourceLine,
+)
 
 # The kit's four columns, in the order their records are written.
 LANGUAGE, RULES, TEST_COMMAND, PRODUCES = TEAM_MAP_COLUMNS[2:6]
@@ -147,7 +165,10 @@ def escape(path: str) -> str:
 
 def unescape(escaped: str) -> bytes:
     """The bytes of the name `escape` was given: each `%` and its two hex digits read back as one
-    byte. `os.fsdecode` of them is the name on the system that wrote it."""
+    byte. They are the name's bytes on the system that wrote the block, and another system need
+    not decode them: `os.fsdecode` raises on Windows for bytes that are not UTF-8, which a block
+    written on Linux can hold. A verdict text decodes them as UTF-8 with each bad sequence
+    replaced (`_named`), never with `os.fsdecode`."""
     first, *rest = escaped.split("%")
     data = bytearray(first.encode("ascii"))
     for piece in rest:
@@ -167,7 +188,15 @@ def compose(entries: Iterable[Entry]) -> list[str]:
     line between two; in each, the `kit` records in the order of `KIT_COLUMNS`, a Produces value
     per interface in the order given, then the `file` records and the `unread` records, each by
     escaped path. Whatever order the entries, the columns and the paths are handed in, the lines
-    are the same."""
+    are the same.
+
+    It trusts its entries and checks none of this: each path is already escaped (`escape`);
+    each service name and value is one a table cell can hold and the grammar reads back, one
+    line of printable ASCII with no space at either end; each digest is a record's
+    (`digest_prefix`); each single-value column holds one value and no column holds none; no
+    two entries name one service; and the `unread` paths are already sorted, as `read` gives
+    them back. So `read` of the composed block gives back entries that keep all of it, and
+    need not give back any other."""
     lines = [BEGIN]
     for position, entry in enumerate(sorted(entries, key=lambda item: item.service)):
         if position:
@@ -319,3 +348,259 @@ def _path_defect(path: str, *, folder: bool) -> str | None:
         else:
             return UNKNOWN_RECORD
     return None
+
+
+# --- the verdict ------------------------------------------------------------------------------
+
+# The sentence printed once with the verdicts: what a stamp cannot see.
+BLIND_SPOT = (
+    "Freshness compares only the files service-index reads to fill a row; a change anywhere "
+    "else in the service, its code included, reads as unchanged."
+)
+
+
+class State(Enum):
+    """A service's freshness, as its verdict line prints it."""
+
+    UNCHANGED = "unchanged"
+    CHANGED = "changed since read"
+    UNKNOWN = "unknown"
+
+
+class Change(Enum):
+    """What a measured difference did to a source file, as a verdict line names it."""
+
+    EDITED = "edited"
+    APPEARED = "appeared"
+    GONE = "gone"
+
+
+class Reason(Enum):
+    """Why a verdict is `unknown`, numbered in the order in which the first that holds is the
+    one given."""
+
+    OLD_LAYOUT = 1
+    NO_BLOCK = 2
+    BLOCK_UNREADABLE = 3
+    NO_FOLDER = 4
+    NO_ENTRY = 5
+    UNREAD = 6
+    UNLISTED = 7
+    UNREADABLE = 8
+    NOTHING_TO_COMPARE = 9
+
+
+# What each reason prints after `unknown: `: `{service}` is the service's name, `{paths}` the
+# reason's paths, joined by `, `, and `{where}` the block's defect with its map file and line.
+_REASON_TEXTS = {
+    Reason.OLD_LAYOUT: (
+        "the table is in AGENTS.md, the old layout, which keeps no digests; only the map-file "
+        "layout records them, which the team lead chooses in kit-setup's workspace mode"
+    ),
+    Reason.NO_BLOCK: (
+        "the map file holds no digests yet; the next service-index --write the team lead "
+        "approves records them"
+    ),
+    Reason.BLOCK_UNREADABLE: (
+        "the provenance block cannot be read: {where}; deleting the block lets the next "
+        "write start over"
+    ),
+    Reason.NO_FOLDER: (
+        "its folder, {service}, is not a git repository directly inside the workspace"
+    ),
+    Reason.NO_ENTRY: "the provenance block has no entry for {service}",
+    Reason.UNREAD: "the last service-index --write could not read {paths}",
+    Reason.UNLISTED: "{paths} cannot be listed now",
+    Reason.UNREADABLE: "{paths} cannot be read now",
+    Reason.NOTHING_TO_COMPARE: (
+        "no source file of {service} to compare: neither the block nor the folder lists one"
+    ),
+}
+
+
+@dataclass(frozen=True)
+class BlockDefect:
+    """Why the provenance block cannot be read: the map file as the run shows it, the line, and
+    the defect's text, which quotes nothing of the line."""
+
+    map_file: str
+    line: int
+    defect: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class Facts:
+    """What one service's verdict is computed from, as its caller gathered them. Every path is
+    escaped as a record holds it, relative to the service's folder, and compared as text.
+
+    `whole_map` is the reason that holds for every service, when one does: the old layout, a
+    map file with no block, or the block's defect. `folder_found` says that the service's
+    folder is a git repository directly inside the workspace, and `entry` is the block's entry
+    for the service. `listed` holds every source file the walk lists now, `unlisted` every
+    folder of the service the walk cannot list now (`.` for the folder itself), and `digests`
+    the digest now, in the form a record keeps (`digest_prefix`), of each stamped file with a
+    digest that the walk lists, None for one whose bytes cannot be read now.
+
+    Each default is the fact of a service nothing was measured of: no folder, no entry, the
+    folder itself not listed, and no digest read. A fact left out therefore never gives
+    `unchanged`, and a stamped file with a digest that is listed and missing from `digests`
+    counts as one that cannot be read now."""
+
+    whole_map: Literal[Reason.OLD_LAYOUT, Reason.NO_BLOCK] | BlockDefect | None = None
+    folder_found: bool = False
+    entry: Entry | None = None
+    listed: frozenset[str] = frozenset()
+    unlisted: frozenset[str] = frozenset({FOLDER_ITSELF})
+    digests: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    """A source file a verdict names as changed: its escaped path and its change."""
+
+    path: str
+    change: Change
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """One service's freshness, as `compare` gives it.
+
+    `changes` holds the files of a `changed since read` verdict by escaped path. `unread` holds
+    the escaped paths that could not be read: in a `changed since read` verdict, every path the
+    stamp marks `unread`, every folder that cannot be listed now and every digested file that
+    cannot be read now; in an `unknown` one, the paths of its reason. `reason` says why a
+    verdict is `unknown`, and `defect` is the block's defect when that is the reason."""
+
+    service: str
+    state: State
+    changes: tuple[ChangedFile, ...] = ()
+    unread: tuple[str, ...] = ()
+    reason: Reason | None = None
+    defect: BlockDefect | None = None
+
+    @property
+    def detail(self) -> str:
+        """The text after the state: for `changed since read` the files, each with its change,
+        then `; could not read: ` and those paths when there are any; for `unknown` its reason;
+        nothing for `unchanged`. Every path and the service name are masked (`masked`)."""
+        paths = ", ".join(_named(self.service, path) for path in self.unread)
+        if self.state is State.CHANGED:
+            files = ", ".join(
+                f"{_named(self.service, changed.path)} ({changed.change.value})"
+                for changed in self.changes
+            )
+            return f"{files}; could not read: {paths}" if paths else files
+        if self.reason is None:
+            return ""
+        where = ""
+        if self.defect is not None:
+            defect = self.defect
+            where = masked(f"{defect.map_file}:{defect.line}: {defect.defect}")
+        return _REASON_TEXTS[self.reason].format(
+            service=masked(self.service), paths=paths, where=where
+        )
+
+    @property
+    def text(self) -> str:
+        """What the verdict line prints after `freshness <service>: `: the state, and then the
+        detail after a colon when there is one."""
+        detail = self.detail
+        return f"{self.state.value}: {detail}" if detail else self.state.value
+
+    @property
+    def line(self) -> str:
+        """`freshness <service>: <text>`, the service name masked as a table line is."""
+        return f"freshness {masked(self.service)}: {self.text}"
+
+
+def compare(service: str, facts: Facts) -> Verdict:
+    """The verdict of `service` from `facts`, with no file, clock or environment read.
+
+    A reason that holds for the whole map comes first, then a folder that is not found, then a
+    missing entry: none of them leaves anything to measure. Then the stamp and the listing are
+    compared. A stamped file the listing does not find is `gone` unless it lies under a folder
+    that cannot be listed, where it waits for the folder; a listed source file the stamp does
+    not hold is `appeared` unless it lies under a path the stamp marks `unread`, where it waits
+    for a write; a stamped file whose digest now differs is `edited`. Any of these is `changed
+    since read`, which names what could not be read too. Else the first that holds of: a path
+    the stamp marks `unread`, a folder that cannot be listed now, a digested file that cannot be
+    read now, and a stamp and a listing that hold no source file between them, gives `unknown`
+    with all its paths. Else `unchanged`."""
+    if isinstance(facts.whole_map, BlockDefect):
+        return Verdict(
+            service,
+            State.UNKNOWN,
+            reason=Reason.BLOCK_UNREADABLE,
+            defect=facts.whole_map,
+        )
+    if facts.whole_map is not None:
+        return Verdict(service, State.UNKNOWN, reason=facts.whole_map)
+    if not facts.folder_found:
+        return Verdict(service, State.UNKNOWN, reason=Reason.NO_FOLDER)
+    entry = facts.entry
+    if entry is None:
+        return Verdict(service, State.UNKNOWN, reason=Reason.NO_ENTRY)
+    changes: list[ChangedFile] = []
+    unreadable: list[str] = []
+    for path, stamped in entry.files.items():
+        if path not in facts.listed:
+            if not _under(path, facts.unlisted):
+                changes.append(ChangedFile(path, Change.GONE))
+        elif stamped.digest is not None:
+            now = facts.digests.get(path)
+            if now is None:
+                unreadable.append(path)
+            elif now != stamped.digest:
+                changes.append(ChangedFile(path, Change.EDITED))
+    changes += [
+        ChangedFile(path, Change.APPEARED)
+        for path in facts.listed
+        if path not in entry.files and not _under(path, entry.unread)
+    ]
+    if changes:
+        return Verdict(
+            service,
+            State.CHANGED,
+            tuple(sorted(changes, key=lambda changed: changed.path)),
+            _sorted(entry.unread, facts.unlisted, unreadable),
+        )
+    for reason, paths in (
+        (Reason.UNREAD, entry.unread),
+        (Reason.UNLISTED, facts.unlisted),
+        (Reason.UNREADABLE, unreadable),
+    ):
+        if paths:
+            return Verdict(service, State.UNKNOWN, unread=_sorted(paths), reason=reason)
+    if not entry.files and not facts.listed:
+        return Verdict(service, State.UNKNOWN, reason=Reason.NOTHING_TO_COMPARE)
+    return Verdict(service, State.UNCHANGED)
+
+
+def masked(text: str) -> str:
+    """`text` as the lookup prints a table line: each character outside ASCII and each control
+    character written as `?`."""
+    return UNPRINTABLE_RE.sub("?", text.encode("ascii", "replace").decode("ascii"))
+
+
+def _under(path: str, folders: Iterable[str]) -> bool:
+    """Whether the escaped `path` is one of `folders` or lies inside one; `.` holds them all."""
+    return any(
+        folder in (FOLDER_ITSELF, path) or path.startswith(f"{folder}/")
+        for folder in folders
+    )
+
+
+def _sorted(*groups: Iterable[str]) -> tuple[str, ...]:
+    """The escaped paths of `groups`, each once, sorted as `compose` writes them."""
+    return tuple(sorted({path for group in groups for path in group}))
+
+
+def _named(service: str, path: str) -> str:
+    """How a verdict names the escaped `path` of `service`: `<service>/<path>`, or `<service>`
+    for the folder itself, masked. The name's bytes are decoded as UTF-8 with each bad sequence
+    replaced, since the block may come from a system whose names are bytes that this one cannot
+    decode."""
+    if path == FOLDER_ITSELF:
+        return masked(service)
+    return masked(f"{service}/{unescape(path).decode('utf-8', 'replace')}")
