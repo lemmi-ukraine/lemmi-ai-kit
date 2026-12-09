@@ -65,10 +65,12 @@ that file. It simply will not have the workflow skills that maintain it.
 
 ## Do I have to be a Python project?
 
-No. The core pack is language-agnostic, and that is enforced rather than promised:
-no core skill references a Python-pack skill, and where a core skill needs language
-conventions it refers to them by role — "the installed coding conventions skill" —
-never by name. `tests/test_pack_boundaries.py` fails if that stops being true.
+No. The core pack does not depend on the Python pack, and that is enforced rather
+than promised: no core skill references a Python-pack skill, and where a core skill
+needs language conventions it refers to them by role — "the installed coding
+conventions skill" — never by name. `tests/test_pack_boundaries.py` fails if that
+stops being true. Core does carry a skill about Python itself, `vertical-slice`,
+which applies only to Python repositories laid out by feature.
 
 Install Core on its own and skip the Python pack entirely, or add one of the
 optional workflow families you need.
@@ -77,8 +79,8 @@ optional workflow families you need.
 
 Yes, and you probably do not want a pack anyway. Install core, then put your Go,
 Rust, TypeScript or C# conventions in the `### Project rules` section of your
-`AGENTS.md`. Every core skill works unchanged, and none of them will point you at a
-Python skill.
+`AGENTS.md`. Every core skill except `vertical-slice`, which is about Python, works
+unchanged, and none of them will point you at a Python-pack skill.
 
 Author a pack only when a *second repository* needs the same conventions — one repo
 is a section in a file, several repos is a pack. See

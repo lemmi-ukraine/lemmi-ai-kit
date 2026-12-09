@@ -388,9 +388,11 @@ So, for anyone installing rather than contributing:
 
 > **A skill is instructions an agent executes in your repository, with your
 > agent's permissions, and there is no sandbox between the two.** Read a pack
-> before you install it — `SKILL.md` is plain markdown, and reading it is the
-> entire audit. [SECURITY.md](SECURITY.md#threat-model--read-this-part) sets out
-> why, and it says the same about first-party packs.
+> before you install it: `SKILL.md` is plain markdown, but some skills ship
+> scripts the agent runs, and a pack can carry hooks, an MCP server declaration
+> and bundled binaries, so check those too.
+> [SECURITY.md](SECURITY.md#threat-model--read-this-part) sets out why, and it
+> says the same about first-party packs.
 
 ### If a merged pack turns out to be harmful
 

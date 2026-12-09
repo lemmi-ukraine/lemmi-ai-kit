@@ -1,6 +1,6 @@
 {
   "name": "lemmi",
-  "description": "Lemmi's AI plugins for Claude Code (and Codex via .codex-plugin): shared development workflow (skills, project seeding, learnings loop).",
+  "description": "Lemmi AI Kit: agent skills that give Claude Code and Codex a development process. Plan before code, review what came out, keep the lessons.",
   "owner": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -9,7 +9,7 @@
     {
       "name": "lemmi-ai-kit-core",
       "source": "./plugins/core",
-      "description": "Core development, verification and project learnings. Other workflow families are separate optional plugins."
+      "description": "Start here. Plan before code, review what came out, keep the lessons: project setup, product briefs, specs, verification, diagnosis and learnings. The other packs are optional."
     },
     {
       "name": "lemmi-ai-kit-python",
