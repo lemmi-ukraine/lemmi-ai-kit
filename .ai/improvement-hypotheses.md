@@ -27,6 +27,14 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: release-readiness refuses a Cut-off laid out as an impossible date, and lists every row it counts unknown
 
+### [INFRA-MODIFIED] The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+- **Category:** Quality
+- **Hypothesis:** By naming the team map's file together with the folder each path starts from (the workspace folder in the parent layout; the specs repository and the workspace folder in the specs layout), we expect a session that opens the map file by path to open it at the first try, whether it was started in the workspace folder or inside the specs repository, because the old sentence named `.ai/team-map.md` with no starting folder, which in the specs layout resolves against the wrong folder for a session rooted in the workspace folder.
+- **Signal:** The read a person supplies at `hypothesis-validator`'s Step 5 gate, for each observed Claude Code or Codex session started in a workspace that opted into workspace mode and loaded a Core build carrying this change (the operator's two-session walkthrough first): whether, before it opens the map file at the path the pointer names, it tries a team-map path that does not exist (a read or listing that fails). Window: the first 5 sessions that open the map file by path, or 8 weeks (to 2027-01-31), whichever comes first; a session that only runs the `team-map` command does not count. Confirmed when none of the 5 tries a wrong path; refuted when 2 or more do; fewer than 5 by the backstop is INCONCLUSIVE. Base rate: none, since no workspace session has been observed reading the map; the old sentence's miss is inferred from its form.
+- **Risk:** It relies on a session electing to open the file by path rather than run the lookup, which makes the path moot, the mechanism behind the REFUTED verdicts; no team runs workspace mode yet, so the entry may go dormant; a teammate on an older kit writes the old sentence back, so only sessions whose loaded pointer holds the new sentence count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+
 ## 2026-12-04
 
 ### [SKILL-MODIFIED] A plan-critic run's record quotes each fix and states its post-fix diff

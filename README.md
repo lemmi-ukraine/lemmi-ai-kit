@@ -1,7 +1,7 @@
 # lemmi-ai-kit
 
-**A development process your AI coding agent follows — installed as a plugin, not
-copied into your repository.**
+**Plan before code. Review what came out. Keep the lessons.** A development process
+your AI coding agent follows — installed as a plugin, not copied into your repository.
 
 [![CI](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml/badge.svg)](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -17,8 +17,14 @@ your project depends on — plus the files that hold your team's own conventions
 Your project receives no copied kit skills. Your conventions stay yours, in files
 you own, and they take precedence over the kit's.
 
-**Who it is for:** developers and teams using Claude Code or Codex who want their agent to
-agree on a plan before building, review what it built, and keep the lessons.
+**Who it is for:** developers and teams using Claude Code or Codex. Not for hands-off
+generation: the planning workflows stop for your approval. Not a sandbox: skills run with
+your agent's permissions.
+
+**What it runs:** markdown skills, some with scripts, plus Core's hooks, a support CLI with no
+third-party Python package, and a bundled file-search binary checked by SHA-256. You need uv
+and Git; uv fetches Python 3.11 or newer if it is missing, and flow-mapping fetches its C#, Go
+and TypeScript parsers the first time it reads such code. [What to check before you install](SECURITY.md#if-you-install-this-kit).
 
 [See it work](#see-it-work) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
 
@@ -54,6 +60,11 @@ Ask for a change of medium size:
    `AGENTS.md`, `CLAUDE.md` and `.ai/` files from what it finds in the project.
 3. Start a task with `/lemmi-ai-kit-core:spec-driven-dev <what you want built>`, or pick
    another workflow [below](#choose-a-workflow).
+
+**Already have a project under way?** Core skills to start with:
+
+- Review a change you just finished: `/lemmi-ai-kit-core:post-task-review`
+- Check requirements someone else wrote, before you build on them: `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>`
 
 ## How it works
 
@@ -196,6 +207,29 @@ An outcome computed against your written release standard from results on the ca
 <details><summary>What it produces</summary>
 
 Specs sized to the change, approval gates and a verification plan; [test-planner](plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases
+
+</details>
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["sizing, which you can override"] -- "small: build it directly" --> f["build"]
+    a -- "medium: you answer any blocking questions" --> b["spec, tasks, test plan"]
+    b -- "you approve" --> f
+    a -- "large: you answer any blocking questions" --> c["requirements"]
+    c -- "you approve" --> d["design"]
+    d -- "you approve" --> e["tasks and verification plan, in parallel"]
+    e -- "you approve each" --> f
+    f -- "scope or design change: you agree" --> f
+    f --> g["post-task-review"]
+```
+
+Before each approval the agent runs `plan-critic` and shows the spec's overview first. Expect the
+parallel drafts to bring design changes, which you settle before the build; during the build, a
+scope or design change waits for you and a detail is only logged. With the Orchestration pack,
+`initiative-cleanup` later keeps or deletes a shipped spec once you approve, by the team's
+recorded choice, deleting it when none is recorded.
 
 </details>
 
@@ -381,6 +415,12 @@ Installation is an **agent task**. Open your project in Claude Code or Codex and
 paste the prompt below. You need an authenticated client with plugin support,
 Git and uv available. The agent may need the client's normal permission approval
 to install plugins or edit project settings.
+
+**Updating, or a skill missing?** Start a new session after an install or update, so the
+client loads the skills; in Claude Code, `claude plugin details lemmi-ai-kit-core` shows
+Core's installed version and lists its skills (name another pack to check that one). The FAQ
+covers [updating each pack](docs/faq.md#how-do-skills-get-updated) and
+[commands that stopped working after an upgrade from 0.1.x](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
 
 ### Paste this prompt
 
