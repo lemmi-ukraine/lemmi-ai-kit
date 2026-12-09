@@ -196,8 +196,9 @@ offered only where the profile says where new items go; without that, the entry 
   a requirement verified by observability, a flag to widen, a consumer team's confirmation that no
   deciding row waits on, a membership to correct. Priority `major` or `minor`.
 - **`later`:** test-asset debt typed by `Debt` (write, update, archive, delete, link, move a check
-  to its level), then automation debt, each automation entry citing a reason from the data read (a
-  journey step, a defect area, a case skipped again) with no ranking claimed.
+  to its level, make the runs record their evidence), then automation debt, each automation entry
+  citing a reason from the data read (a journey step, a defect area, a case skipped again) with no
+  ranking claimed.
 
 ## The stop (Step 8)
 

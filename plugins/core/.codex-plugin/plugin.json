@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-core",
-  "version": "0.2.0+codex.20261207105532",
+  "version": "0.2.0+codex.20261209151225",
   "description": "Lemmi's core development workflow: setup, planning, verification and project learnings.",
   "author": {
     "name": "lemmi-ukraine",
@@ -13,7 +13,6 @@
     "skills",
     "spec-driven-dev",
     "code-review",
-    "orchestration",
     "learnings",
     "agents-md"
   ],
@@ -21,7 +20,7 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Lemmi AI Kit Core",
-    "shortDescription": "Language-agnostic AI workflow skills",
+    "shortDescription": "Start here: plan before code, review the result, keep the lessons",
     "longDescription": "Lemmi's core development workflow: setup, planning, verification and project learnings.",
     "developerName": "lemmi-ukraine",
     "category": "Developer Tools",

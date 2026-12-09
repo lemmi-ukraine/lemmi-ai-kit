@@ -152,8 +152,12 @@ which check owns which part.
   tag that reads as one is recorded by its revision. The forms are year first (`2026-12-03`,
   `2026/12/03`, `2026.12.03`), year last (`03.12.2026`, `12/03/2026`), the short form with
   slashes (`12/03/26`), eight digits (`20261203`) and a month's name (`Dec-3-2026`,
-  `3 December 2026`). The numbers must read as a month and a day, so a version such as
-  `2026.12.0` is no date, and eight digits followed by a hex letter are a commit id.
+  `3 December 2026`). Laid out as a full date (year first or year last with `-` or `/`, or the
+  short form with slashes) with two digits in each of its month and day fields, a value is a date
+  whatever its numbers, so `2026-13-45` and `13/45/26` are refused. In any other numeric layout
+  the numbers must read as a month and a day, so a version such as `2026.12.0` and a tag such as
+  `2026-49-1` are no date, and eight digits followed by a hex letter are a commit id; a month's
+  name makes a date whatever its day.
 - **R8. The Items section.** As The Items section says: the table, or `- not obtained` only while no
   `items` source is read `full`, `short` or `beyond-retention`.
 - **R9. The Runs table.** As The Runs table and Reads and counts say: the Binding against the Build
@@ -323,6 +327,7 @@ standard: <the standard line>
 outcome (provisional): <key> (<detail>)
 criteria: <the criteria line>
 unknown: <reason> <n> (<ids>): <action>
+unknown: state not read <n> (<ids>): <action>
 waivers: <the waivers line>
 waiver not valid: <id> (<criterion>): <fault> (<detail>); <fault>
 not waived: <criterion>: unknown for <reason>, so only a waiver of the whole criterion waives it
@@ -407,8 +412,10 @@ export: .specs/lending-releases/reviews/release-readiness-2026-12-04-export.json
 - A bracketed list follows a count only where the format under The derived lines shows one, and
   only when that count is above zero. Ids and keys in a list are in report order, or vocabulary
   order for keys, and are joined by `, `.
-- One `unknown:` line per reason that has rows, in vocabulary order, or the single line
-  `unknown: none`. One `waiver not valid:`, `not waived:` or `waiver not named:` line per case, and
+- One `unknown:` line per reason that has rows, in vocabulary order, then one
+  `unknown: state not read` line when a Criteria row counts as `unknown` while its State is not
+  `unknown` (The derived lines); or, when there is neither, the single line `unknown: none`.
+  One `waiver not valid:`, `not waived:` or `waiver not named:` line per case, and
   none when there is none. One `signal:` line per raised signal, in vocabulary order, then the
   `gaps no criterion cites` line once, `none` when it lists no row. One `declined:` line per
   declined entry: `declined: <id>` alone outside `before-release`.
@@ -531,7 +538,7 @@ printed only when it is above zero.
 | `candidate:` | `<Candidate>, release <Release>` |
 | `standard:` | With the Standard row read `full`: `<S-id> <Version read> applies; <pin>; <revisit>; <changed>`. `<pin>`: `no pinned version`, `the profile pins it` when Pinned equals the Version read, else `the profile pins <Pinned>: divergence`. `<revisit>`: `no revisit date`; `revisit <date>`; or, for a date earlier than the date of the computation, `revisit <date> has passed: a finding for its owner; the standard still applies`. `<changed>`: `changed since the cut-off: none`, `changed since the cut-off: not compared`, or `changed since the cut-off: <ids>, for the person's ruling`. With the row not read in full: `<S-id> not read in full (<Read>): the outcome is not-assessed until it is read`, as the subject `standard` makes it (The outcome); the rows keep the states written. With no valid Standard in the header: `unknown: the Release header did not name a valid Standard row` |
 | `criteria:` | `<x> rows; criteria <x>: met <x>, not met <x>, unknown <x>; triggers <x>: fired <x>, not fired <x>, unknown <x>`; with `- standard not read`: `none listed (standard not read)` |
-| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas |
+| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas; then `state not read <x> (<ids>): <action>` for the Criteria rows that count as `unknown` while their State is not `unknown`, which have no Reason, reached three ways: a State a team added, a State its Kind does not take, and a row whose Kind is not read. Its action is `write the row met or not-met, fired or not-fired for a trigger, or unknown with its reason` |
 | `waivers:` | `read <x>; valid <x> (<ids>); not valid <x> (<ids>); waived rows <x> (<waived>)`; with `- none`: `none read` |
 | `changes:` | `<x> (<repository> <x> in <Base>..<Head>, ...); verified <x>, partial <x>, not verified <x>, unknown <x>, reverted <x>`; with `- none`: `none (every range holds 0 changes)` |
 | `late changes:` | `after the cut-off <x> (<ids>), exception confirmed <x> (<ids>), unknown <x> (<ids>)` |
@@ -825,7 +832,9 @@ The rules behind the example:
 - **`unknowns`, `waivers`, `counts`, `membership`, `impact`.** What the derived lines print, as
   lists and numbers: a count keyed by its vocabulary key where it has one, every list in report
   order, `scope` the `CH-` and `AR-` ids of a waiver's Covers, `named` whether its criterion's
-  Waiver cell names it and `waives` whether it waives that row. A count that was not made is
+  Waiver cell names it and `waives` whether it waives that row. The `unknowns` entry whose
+  `reason` is `null` holds the rows of the `unknown: state not read` line, after the entries
+  with a reason. A count that was not made is
   `null`, never 0, so no reader takes it for a zero: `counts.items` when the items were not
   obtained, and its `declared` for a Count `<received> of none`; `counts.results`, `counts.skips`
   and `counts.flaky` when no run is bound to the candidate; `counts.results.declared` when a bound
@@ -1058,8 +1067,11 @@ store would have returned it, because C12 holds the two to one count.
   EC-2 (`range: CH-1 after-cut-off`).
 - That report with the Base `Unknown`, its Changes `0` and `- none` in Changes and Areas: R7 on
   the Ranges row and the outcome `not-assessed (membership not established: app)`. With the Cut-off
-  `2026/12/03`, `03.12.2026`, `12/03/2026`, `20261203`, `Dec-3-2026` or `3 December 2026`: exactly
-  one problem, R7; with `4.12.0`, `2026.12.0` or `20261203ab`: exit 0. With the Environment
+  `2026/12/03`, `03.12.2026`, `12/03/2026`, `20261203`, `Dec-3-2026` or `3 December 2026`, or laid
+  out as a full date whose numbers are no month and day, `2026-13-45`, `2026/13/45`, `2026-25-12`,
+  `13/45/2026`, `45-13-2026`, `13/45/26` or `2026-12-00`: exactly one problem, R7; with `4.12.0`,
+  `2026.12.0`, `20261203ab`, `2026.13.45`, `45.13.2026`, `20261345`, `v2026-13-45` or `2026-49-1`:
+  exit 0. With the Environment
   `unknown`, `Unknown` or `NONE`: exactly three problems, R21 (`RUN-1: no environment`). With the
   Candidate `none` or `None`, RUN-1's Build too: exactly one problem, R2 on Candidate.
 - That report with EC-1's Criterion ending in a code span that holds `<!--` and a later cell
@@ -1068,7 +1080,13 @@ store would have returned it, because C12 holds the two to one count.
 - That report with a team vocabulary adding the criterion state `accepted` and the trigger state
   `cleared`, EC-1 `accepted` and a freeze EC-2 `cleared` on `range` beside a late CH-1: the outcome
   `not-assessed (EC-1, EC-2 unknown)` and the criteria line counting both unknown; `met` and
-  `not-fired` with no late change: exit 0.
+  `not-fired` with no late change: exit 0. With only `accepted` added to the vocabulary and EC-1
+  `met`: the line `unknown: none`. With EC-1 `accepted`, its `before-release` entry, the Recheck and the Outcome:
+  exit 0 at the gate, the outcome `not-assessed (EC-1 unknown)`, the line
+  `unknown: state not read 1 (EC-1): <action>` and no `unknown: none`, and an export `unknowns`
+  entry whose `reason` is `null`; with an EC-2 `unknown` for `tier-not-run` beside it, its Notes,
+  its entry, the count and the Outcome naming both: the `tier-not-run` line first, then the
+  `state not read` line.
 - The example with WV-2's Condition and Record `none`, `-`, `n/a` or `None`, its Approver `QA lead`
   and its Expiry `this-candidate`: exit 0, the line `waiver not valid: WV-2 (EC-2): incomplete
   (Condition, Record)`, and the outcome unchanged; with the Record `an email from the QA lead`:

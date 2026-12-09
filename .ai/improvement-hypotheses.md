@@ -45,6 +45,22 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
 
+### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown
+- **Category:** Quality
+- **Hypothesis:** By listing every Criteria row the checker counts as unknown with no Reason on its own `unknown:` line and in the export's `unknowns`, we expect no release-readiness report of a real run to show `unknown: none`, or an empty `unknowns`, beside an outcome that names unknown rows, because the only other way a row reaches unknown is the State `unknown`, which needs a Reason and so already has a line.
+- **Signal:** The first 3 real release-readiness runs made on a build that carries this change, with their reports kept under `.specs/`, or 2027-03-31, whichever comes first: for each report, every id in the outcome's unknown list must appear on an `unknown:` line and in the export's `unknowns`. Confirm at 0 reports that disagree with at least 2 runs read; refute at 1 or more. Also count Cut-offs that R7 newly refuses and that the team says are tags: refute the date half at 1 or more. Baseline: 0 real runs have met either case; the one real run (2026-12-02) had a Cut-off of `unknown`.
+- **Risk:** The first real run waits on the operator's sign-in to the code host, so the window may close with no run (INCONCLUSIVE). A criterion Kind a team adds is still read like the kit's own (a known defect outside this change, filed as a follow-up), so such a row passes on its State instead of counting as unknown, and this signal cannot see it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: release-readiness refuses a Cut-off laid out as an impossible date, and lists every row it counts unknown
+
+### [INFRA-MODIFIED] The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+- **Category:** Quality
+- **Hypothesis:** By naming the team map's file together with the folder each path starts from (the workspace folder in the parent layout; the specs repository and the workspace folder in the specs layout), we expect a session that opens the map file by path to open it at the first try, whether it was started in the workspace folder or inside the specs repository, because the old sentence named `.ai/team-map.md` with no starting folder, which in the specs layout resolves against the wrong folder for a session rooted in the workspace folder.
+- **Signal:** The read a person supplies at `hypothesis-validator`'s Step 5 gate, for each observed Claude Code or Codex session started in a workspace that opted into workspace mode and loaded a Core build carrying this change (the operator's two-session walkthrough first): whether, before it opens the map file at the path the pointer names, it tries a team-map path that does not exist (a read or listing that fails). Window: the first 5 sessions that open the map file by path, or 8 weeks (to 2027-01-31), whichever comes first; a session that only runs the `team-map` command does not count. Confirmed when none of the 5 tries a wrong path; refuted when 2 or more do; fewer than 5 by the backstop is INCONCLUSIVE. Base rate: none, since no workspace session has been observed reading the map; the old sentence's miss is inferred from its form.
+- **Risk:** It relies on a session electing to open the file by path rather than run the lookup, which makes the path moot, the mechanism behind the REFUTED verdicts; no team runs workspace mode yet, so the entry may go dormant; a teammate on an older kit writes the old sentence back, so only sessions whose loaded pointer holds the new sentence count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+
 ## 2026-12-04
 
 ### [SKILL-MODIFIED] A plan-critic run's record quotes each fix and states its post-fix diff
