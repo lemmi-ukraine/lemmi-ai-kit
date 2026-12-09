@@ -23,11 +23,13 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 from test_spec_check import (
@@ -43,7 +45,14 @@ from test_spec_check import (
     to_old_layout,
 )
 
-from lemmi_ai_kit import cli, provenance, service_index, spec_tables, workspace
+from lemmi_ai_kit import (
+    checks,
+    cli,
+    provenance,
+    service_index,
+    spec_tables,
+    workspace,
+)
 from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -685,20 +694,21 @@ def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
     parent_layout(ws)
     run = si(capsys, ws, "--tracked-location", str(ws))
     assert run.code == 0, run.out
-    # The fixture's scan-surface triples: folders walked, file names matched, files read. The
-    # listed-only readers open every manifest the walk matches (a pyproject.toml, a go.mod and
-    # a .csproj were matched by name only before) and every AsyncAPI document, and orders'
-    # client package adds two folders.
+    # The fixture's scan-surface counts: folders walked, file names matched, files read, read
+    # files hashed. The listed-only readers open every manifest the walk matches (a
+    # pyproject.toml, a go.mod and a .csproj were matched by name only before) and every
+    # AsyncAPI document, and orders' client package adds two folders. Each service holds three
+    # read files (team-map-provenance's source classes).
     triples = {
-        "orders": (3, 6, 6),
-        "billing": (4, 4, 4),
-        "shipping": (2, 5, 5),
-        "portal": (1, 5, 3),
+        "orders": (3, 6, 6, 3),
+        "billing": (4, 4, 4, 3),
+        "shipping": (2, 5, 5, 3),
+        "portal": (1, 5, 3, 3),
     }
-    for service, (folders, matched, read) in triples.items():
+    for service, (folders, matched, read, hashed) in triples.items():
         expected = (
             f"--- service-index {service}: walked {folders} folders, matched {matched} "
-            f"file names, read {read} files ---"
+            f"file names, read {read} files, hashed {hashed} files ---"
         )
         assert expected in run.lines, run.out
     totals = [line for line in run.lines if line.startswith("--- service-index: ")]
@@ -2894,7 +2904,7 @@ def test_an_asyncapi_document_is_found_by_each_of_its_names(
     folders = 1 + name.count("/")
     assert (
         surface_line(run, "repo")
-        == f"--- service-index repo: walked {folders} folders, matched 1 file names, read 1 files ---"
+        == f"--- service-index repo: walked {folders} folders, matched 1 file names, read 1 files, hashed 0 files ---"
     )
 
 
@@ -2915,7 +2925,7 @@ def test_a_file_name_that_is_not_an_asyncapi_name_is_not_matched(
     ]
     assert (
         surface_line(run, "repo")
-        == "--- service-index repo: walked 2 folders, matched 1 file names, read 1 files ---"
+        == "--- service-index repo: walked 2 folders, matched 1 file names, read 1 files, hashed 0 files ---"
     )
 
 
@@ -3349,7 +3359,7 @@ def test_a_dependency_no_workspace_repository_declares_is_not_listed(
     # by the new reader.
     assert (
         surface_line(run, "shop")
-        == "--- service-index shop: walked 1 folders, matched 2 file names, read 2 files ---"
+        == "--- service-index shop: walked 1 folders, matched 2 file names, read 2 files, hashed 1 files ---"
     )
 
 
@@ -3629,12 +3639,14 @@ def test_a_repository_index_built_with_its_five_fields_has_no_evidence() -> None
     assert all(getattr(index, name) == () for name in names[5:])
 
 
-def test_a_source_that_resolves_outside_is_listed_as_outside_never_opened_and_exits_as_before(
+def test_a_source_that_resolves_outside_is_listed_as_outside_never_opened_and_a_read_file_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """declared-event-library-sources#NFR-01: an AsyncAPI document and a manifest that are links
     out of the workspace are never opened: the line is report-only, and the token is never
-    printed."""
+    printed. The manifest is a `package.json`, a read file, so since team-map-provenance#CH-05
+    and team-map-provenance#CH-12 the digest step lists it once under `could not read`, in
+    place of its report-only line, and the run exits 2."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     before = si(capsys, ws, "--tracked-location", str(ws))
@@ -3653,11 +3665,12 @@ def test_a_source_that_resolves_outside_is_listed_as_outside_never_opened_and_ex
     assert f"  shipping/leak.asyncapi.yaml: {OUTSIDE_LINE}" in under(
         run, "shipping", EVENTS
     )
-    assert under(run, "billing", LIBRARIES) == [
-        f"  billing/src/package.json: {OUTSIDE_LINE}"
+    assert under(run, "billing", LIBRARIES) == []
+    assert run_section(run, "could not read") == [
+        f"billing/src/package.json: could not measure: {OUTSIDE_LINE}"
     ]
     assert "leaked-token" not in run.out
-    assert run.code == before.code == 0
+    assert (before.code, run.code) == (0, 2)
 
 
 def test_a_manifest_nested_past_the_parsers_limits_is_named_and_the_run_goes_on(
@@ -5654,3 +5667,899 @@ def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
     run, _ = si_caught(capsys, ws, "--write", IN_AGENTS_MD)
     assert run.code == 0, run.out
     assert table_lines(written(ws / "AGENTS.md"))
+
+
+# --- team-map-provenance: one walk per service, the source classes and the stamp --------------
+#
+# A run without --in-agents-md digests every read file the walk found before any value is read,
+# through the workspace guard and only when it is a regular file, and keeps the result on each
+# repository's index as the stamp: paths relative to the service's folder, escaped as the
+# provenance block records them, and the block's digest prefix.
+
+_T = TypeVar("_T")
+# The indexer's private reader and walk, which the pin and the one-walk cases reach.
+Reader = service_index._Reader  # pyright: ignore[reportPrivateUsage]
+Walk = service_index._Walk  # pyright: ignore[reportPrivateUsage]
+# Seconds a run is given when a named pipe is planted (team-map-provenance#TC-18).
+BOUND = 30.0
+GRAPHQL_NAMES = (".graphql", ".gql")
+
+
+def bounded(
+    call: Callable[[], _T], pipes: Sequence[Path] = (), seconds: float = BOUND
+) -> _T:
+    """`call()` in a thread given `seconds` to end. An open of a pipe with no writer never
+    returns, so a regression that opens one fails the case here instead of hanging the suite;
+    each pipe is then opened for writing and closed, which ends such an open, and with it the
+    thread."""
+    results: list[_T] = []
+    errors: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            results.append(call())
+        except BaseException as error:  # handed back to the case's own thread below
+            errors.append(error)
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        for _ in range(100):
+            for pipe in pipes:
+                with suppress(OSError):  # no reader waits on it at this moment
+                    os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+            thread.join(0.1)
+            if not thread.is_alive():
+                break
+        pytest.fail(f"the call did not end within {seconds:.0f} s: it opened a pipe")
+    if errors:
+        raise errors[0]
+    return results[0]
+
+
+def stamped(ws: Path, name: str) -> service_index.RepositoryIndex:
+    """The index of the service `name` of `ws`, stamped, as a run without --in-agents-md asks."""
+    repository = workspace.Repository(name, ws / name)
+    return service_index.index_repository(ws, repository, stamp=True)
+
+
+def stamped_repository(
+    tmp_path: Path, files: Mapping[str, str | bytes], name: str = "repo"
+) -> service_index.RepositoryIndex:
+    """One initialised repository holding only `files`, indexed with a stamp."""
+    ws = tmp_path / "ws"
+    plant_repository(ws, name, files)
+    return stamped(ws, name)
+
+
+def stamped_files(index: service_index.RepositoryIndex) -> dict[str, str | None]:
+    """The stamp's `file` records: escaped path to digest, None for a file with none."""
+    return {
+        record.path: record.digest
+        for record in index.stamp
+        if record.kind == service_index.FILE_RECORD
+    }
+
+
+def stamped_unread(index: service_index.RepositoryIndex) -> list[str]:
+    """The escaped paths of the stamp's `unread` records, in their order."""
+    return [
+        record.path
+        for record in index.stamp
+        if record.kind == service_index.UNREAD_RECORD
+    ]
+
+
+def digest_of(data: bytes) -> str:
+    """The stamp's digest of `data`, computed here: `sha256:` and the first 16 hex digits of
+    SHA-256 over the bytes with every CRLF replaced by LF."""
+    return "sha256:" + hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()[:16]
+
+
+def run_section(run: Run, title: str) -> list[str]:
+    """The lines of the run's `<title>` section, by the count its heading states."""
+    (head,) = [at for at, line in enumerate(run.lines) if line.startswith(f"{title}: ")]
+    count = int(run.lines[head].rpartition(": ")[2])
+    return run.lines[head + 1 : head + 1 + count]
+
+
+def surface_lines(run: Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("--- service-index")]
+
+
+def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#UC-01 step 1 (team-map-provenance#D-19): one walk per service,
+    handed to the reader, so the values and the stamp describe one listing. A recorder counts
+    the walks; each stamp's `file` records are the source files of its service's one walk."""
+    ws = copy_four_language(tmp_path)
+    walks: dict[str, list[list[Path]]] = {}
+    real = service_index._walk  # pyright: ignore[reportPrivateUsage]
+
+    def recorded(root: Path) -> Walk:
+        walked = real(root)
+        walks.setdefault(root.name, []).append(list(walked.files))
+        return walked
+
+    # Replaces code with a recorder that calls through: the number of walks is the subject,
+    # to prove the one-walk guard bites.
+    monkeypatch.setattr(service_index, "_walk", recorded)
+    indexes = service_index.index_workspace(ws, stamp=True)
+    assert sorted(walks) == sorted(SERVICES), walks
+    assert all(len(lists) == 1 for lists in walks.values()), walks
+    for index in indexes:
+        root = index.repository.path
+        (files,) = walks[index.repository.name]
+        sources = {
+            path.relative_to(root).as_posix()
+            for path in files
+            if service_index.is_source(root, path)
+        }
+        assert sources, index.repository.name
+        assert set(stamped_files(index)) == sources, index.repository.name
+
+
+@pytest.mark.parametrize(
+    ("plant", "proper", "text"),
+    [
+        pytest.param(
+            "readme.md",
+            "README.md",
+            "# orders\n\nTest command: planted-readme-command\n",
+            id="readme",
+        ),
+        pytest.param(
+            "makefile",
+            "Makefile",
+            ".PHONY: test\n\ntest:\n\tplanted-make-command\n",
+            id="makefile",
+        ),
+    ],
+)
+def test_a_root_file_named_in_another_case_gives_no_value_and_no_stamped_file(
+    tmp_path: Path, plant: str, proper: str, text: str
+) -> None:
+    """team-map-provenance#R-13 (team-map-provenance#D-19): the readers find a root file by the
+    walk's own name text, so a root `readme.md` or `makefile` is no source on any system: no
+    value and no stamped file. The plant goes into orders, which holds no root `README.md` and
+    no `Makefile` (a name written beside one that differs only by case keeps the first name on
+    a volume that ignores case), with orders' own `Test command:` line taken out so that the
+    plant would decide. The same text under the proper name, in a copy of its own, gives the
+    value and is stamped (the control). Linux and macOS compare `Path` names exactly, so no
+    system the build runs on shows R-13 by itself: the task's mutation run fires this case at a
+    root-file lookup that ignores case and at one that opens a built path."""
+    indexes: dict[str, service_index.RepositoryIndex] = {}
+    for folder, name in (("plant", plant), ("control", proper)):
+        ws = copy_four_language(tmp_path / folder)
+        edit(ws / "orders" / "AGENTS.md", "Test command: uv run pytest\n", "")
+        write(ws / "orders" / name, text)
+        indexes[folder] = stamped(ws, "orders")
+    planted, control = indexes["plant"], indexes["control"]
+    # The value first: a reader that found the plant reads its command.
+    assert found(planted, "Test command") == [], found(planted, "Test command")
+    assert not [item for item in planted.found if item.path.name == plant]
+    assert not [item for item in planted.listed if item.path.name == plant]
+    assert plant not in stamped_files(planted), planted.stamp
+    assert [item.path.name for item in found(control, "Test command")] == [proper]
+    assert stamped_files(control)[proper] == digest_of(text.encode())
+
+
+@pytest.mark.parametrize(
+    ("tsconfig", "language"),
+    [
+        pytest.param("tsconfig.json", "JavaScript", id="at-the-root"),
+        pytest.param("web/tsconfig.json", "TypeScript", id="beside"),
+    ],
+)
+def test_a_tsconfig_json_names_typescript_only_beside_the_package_json_that_decides(
+    tmp_path: Path, tsconfig: str, language: str
+) -> None:
+    """team-map-provenance#R-13 at `_language`'s `tsconfig.json` test (the design's Source
+    classes: only its presence beside a `package.json` decides TypeScript): the first Language
+    hit is `web/package.json`, which declares no TypeScript dependency. A `tsconfig.json` at the
+    service's root is not beside it, so the language is JavaScript; one in `web/` is, and the
+    language is TypeScript (the control)."""
+    index = one_repository(tmp_path, {"web/package.json": "{}\n", tsconfig: "{}\n"})
+    (hit,) = found(index, "Language")
+    shown = spec_tables.shown(hit.path, index.repository.path)
+    assert (shown, hit.value) == ("web/package.json", language)
+
+
+def test_a_read_file_edited_after_its_digest_keeps_the_older_digest_and_the_newer_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#R-02: every read file is digested before any value is read, so a
+    file edited between its digest and its read leaves the stamp holding the digest of the bytes
+    before the edit while the value read is the edited one, and the next lookup reads `changed
+    since read`: the safe direction."""
+    ws = copy_four_language(tmp_path)
+    document = ws / "orders" / "openapi.yaml"
+    before = document.read_bytes()
+    after = before.replace(b"version: v1", b"version: v2")
+    assert after != before
+    real = checks.document_digest
+    edited: list[bytes] = []
+
+    def digest_then_edit(data: bytes) -> str:
+        digest = real(data)
+        if data == before and not edited:
+            document.write_bytes(after)
+            edited.append(data)
+        return digest
+
+    # Replaces code with a call-through that edits the file right after its digest: proving
+    # the digest-first guard bites (team-map-provenance#TF-10).
+    monkeypatch.setattr(checks, "document_digest", digest_then_edit)
+    index = stamped(ws, "orders")
+    assert edited, "the digest step never digested orders/openapi.yaml"
+    assert index.cell("Produces") == "orders-api@v2", index.found
+    assert stamped_files(index)["openapi.yaml"] == digest_of(before)
+    assert digest_of(before) != digest_of(after)
+
+
+def _made_unreadable(path: Path) -> bool:
+    """Mode 000 on a file, and whether the system now refuses to read it: not on Windows, nor
+    as root."""
+    path.chmod(0)
+    return not os.access(path, os.R_OK)
+
+
+@pytest.mark.parametrize("plant", ["pipe", "dangling-link", "unreadable"])
+def test_a_read_file_the_digest_cannot_read_is_listed_once_reaches_no_reader_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-map-provenance#UC-01 A3 and team-map-provenance#R1-02: a read file that is a named
+    pipe (orders' `openapi.yaml`), a link that resolves to nothing (shipping's `Makefile`) or a
+    file the system will not read (orders' `openapi.yaml`, mode 000) is an unread mark of the
+    stamp with no digest, is printed under `could not read` once, reaches no reader (no listing
+    names it) and makes a run without --in-agents-md exit 2. A pipe opened for reading with no
+    writer never returns, so each run is given a bound and the pipe never blocks the suite
+    (team-map-provenance#TC-18). Skipped and counted where the system cannot make the plant:
+    a pipe on Windows, a link where links need a privilege, mode 000 on Windows and as root."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    target = ws / "orders" / "openapi.yaml"
+    pipes: list[Path] = []
+    if plant == "pipe":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no named pipes here: counted, never a pass")
+        target.unlink()
+        os.mkfifo(target)
+        pipes.append(target)
+    elif plant == "dangling-link":
+        target = ws / "shipping" / "Makefile"
+        target.unlink()
+        try:
+            target.symlink_to("Makefile.gone")
+        except OSError as error:
+            pytest.skip(
+                f"no symlinks here ({type(error).__name__}): counted, never a pass"
+            )
+    elif not _made_unreadable(target):
+        target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        pytest.skip("a mode-000 file can still be read here: counted, never a pass")
+    shown = target.relative_to(ws).as_posix()
+    service, relative = shown.split("/", 1)
+    try:
+        run = bounded(lambda: si(capsys, ws, "--tracked-location", str(ws)), pipes)
+        index = bounded(lambda: stamped(ws, service), pipes)
+    finally:
+        if plant == "unreadable":
+            target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert run.code == 2, run.out
+    unread = run_section(run, "could not read")
+    assert len(unread) == 1 and unread[0].startswith(f"{shown}: "), unread
+    assert not [
+        line for line in run_section(run, "listed for the team") if shown in line
+    ], run.out
+    assert stamped_unread(index) == [relative], index.stamp
+    assert stamped_files(index)[relative] is None, index.stamp
+    assert [problem.path for problem in index.unread] == [target]
+
+
+@pytest.mark.parametrize("plant", ["pipe", "unreadable", "outside-link"])
+def test_a_package_json_the_digest_cannot_read_gives_no_language_or_test_command_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-map-provenance#R1-02, team-map-provenance#UC-01 A3 and team-map-provenance#CH-05 at
+    the value readers: portal's root `package.json`, from which its Language and its Test
+    command readers each take a value (the control, on a copy of its own), made a named pipe, a
+    file the system will not read (mode 000) or a link to a `package.json` outside the workspace.
+    The run ends within its bound and exits 2, names `portal/package.json` on one line only, its
+    one line under `could not read`, and neither reader takes a value from the file; the stamp
+    holds `unread package.json` and `file package.json` with no digest. Skipped and counted where
+    the system cannot make the plant, as the case above."""
+    control = stamped(copy_four_language(tmp_path / "control"), "portal")
+    for column in ("Language", "Test command"):
+        names = [item.path.name for item in found(control, column)]
+        assert names == ["package.json"], control.found
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    target = ws / "portal" / "package.json"
+    pipes: list[Path] = []
+    if plant == "pipe":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no named pipes here: counted, never a pass")
+        target.unlink()
+        os.mkfifo(target)
+        pipes.append(target)
+    elif plant == "outside-link":
+        outside = tmp_path / "leak" / "package.json"
+        write(outside, written(target))
+        target.unlink()
+        try:
+            target.symlink_to(outside)
+        except OSError as error:
+            pytest.skip(
+                f"no symlinks here ({type(error).__name__}): counted, never a pass"
+            )
+    elif not _made_unreadable(target):
+        target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        pytest.skip("a mode-000 file can still be read here: counted, never a pass")
+    try:
+        run = bounded(lambda: si(capsys, ws, "--tracked-location", str(ws)), pipes)
+        index = bounded(lambda: stamped(ws, "portal"), pipes)
+    finally:
+        if plant == "unreadable":
+            target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert run.code == 2, run.out
+    unread = run_section(run, "could not read")
+    assert len(unread) == 1 and unread[0].startswith("portal/package.json: "), unread
+    assert [line for line in run.lines if "portal/package.json" in line] == unread
+    assert [problem.path for problem in index.unread] == [target]
+    for column in ("Language", "Test command"):
+        assert found(index, column) == [], index.found
+    assert not [item for item in index.listed if item.path == target], index.listed
+    assert stamped_unread(index) == ["package.json"], index.stamp
+    assert stamped_files(index)["package.json"] is None, index.stamp
+
+
+@pytest.mark.parametrize("plant", ["pipe", "unreadable"])
+def test_a_file_counted_by_its_name_is_never_opened_for_a_digest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-map-provenance#R1-02 and team-map-provenance#AC-10: a file counted by its name alone
+    is stamped with no digest and never opened for one. Portal's `tsconfig.json` made a named
+    pipe, or its `package-lock.json` mode 000: the run ends within its bound, reads nothing it
+    could not read and exits 0, and the stamp lists the file with no digest and no unread mark.
+    Positive precondition: the names still decide, TypeScript beside the `tsconfig.json` and
+    `npm test` from the lock file. Skipped and counted as the case above."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    pipes: list[Path] = []
+    if plant == "pipe":
+        target = ws / "portal" / "tsconfig.json"
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no named pipes here: counted, never a pass")
+        target.unlink()
+        os.mkfifo(target)
+        pipes.append(target)
+    else:
+        target = ws / "portal" / "package-lock.json"
+        if not _made_unreadable(target):
+            target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            pytest.skip("a mode-000 file can still be read here: counted, never a pass")
+    try:
+        run = bounded(lambda: si(capsys, ws, "--tracked-location", str(ws)), pipes)
+        index = bounded(lambda: stamped(ws, "portal"), pipes)
+    finally:
+        if plant == "unreadable":
+            target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert run.code == 0, run.out
+    assert run_section(run, "could not read") == [], run.out
+    assert index.cell("Language") == "TypeScript"
+    assert index.cell("Test command") == "`npm test`"
+    assert stamped_files(index)[target.name] is None, index.stamp
+    assert stamped_unread(index) == [] and index.unread == ()
+
+
+def test_a_read_file_that_resolves_outside_the_workspace_is_an_unread_mark_of_the_stamp(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#CH-05 (team-map-provenance#TC-164 at the index): billing's
+    `src/package.json` made a link to a `package.json` outside the workspace. No reader takes
+    billing's Language from it (its `.csproj` decides first), yet the digest step's guard turns
+    it away: one unread entry, the one `_document` records for such a file, and in the stamp
+    `unread src/package.json` and `file src/package.json` with no digest. The control: shipping's
+    `leak.asyncapi.yaml`, a link out of the workspace counted by its name, is stamped with no
+    digest and is no unread mark. Skipped and counted where the system cannot make a file
+    link."""
+    ws = copy_four_language(tmp_path)
+    outside = tmp_path / "leak"
+    write(outside / "package.json", package_json(name="leaked-token"))
+    write(outside / "events.yaml", ASYNCAPI_3.replace("made", "leaked-token"))
+    link = ws / "billing" / "src" / "package.json"
+    try:
+        link.symlink_to(outside / "package.json")
+        (ws / "shipping" / "leak.asyncapi.yaml").symlink_to(outside / "events.yaml")
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    billing = stamped(ws, "billing")
+    assert [
+        (problem.path, problem.line, problem.what) for problem in billing.unread
+    ] == [(link, None, service_index.OUTSIDE)]
+    assert stamped_unread(billing) == ["src/package.json"]
+    assert stamped_files(billing)["src/package.json"] is None
+    assert billing.surface.hashed == 3  # AGENTS.md, README.md, proto/billing.proto
+    assert "leaked-token" not in repr(billing)
+    shipping = stamped(ws, "shipping")
+    assert stamped_files(shipping)["leak.asyncapi.yaml"] is None
+    assert stamped_unread(shipping) == [] and shipping.unread == ()
+
+
+def test_a_read_file_a_reader_cannot_read_is_stamped_unread_with_no_digest(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#UC-01 A3 (team-map-provenance#TC-15 at the index): an OpenAPI
+    document holding a byte that is not UTF-8 is digested, then its reader cannot read it. Its
+    one unread entry is the reader's, and the stamp holds `unread api/admin.openapi.yaml` and
+    `file api/admin.openapi.yaml` with no digest, since no value was taken from it; the
+    readable `openapi.yaml` beside it keeps its digest (the control). The records come in the
+    stamp's order, files by path and then unread marks by path, which here is not the walk's
+    order (the root's files before its folders)."""
+    index = stamped_repository(
+        tmp_path,
+        {
+            "openapi.yaml": _openapi("good-api", "v1"),
+            "api/admin.openapi.yaml": _openapi("admin-api", "v1").encode() + b"\xff\n",
+        },
+    )
+    assert [problem.path.name for problem in index.unread] == ["admin.openapi.yaml"]
+    file, unread = service_index.FILE_RECORD, service_index.UNREAD_RECORD
+    assert [(record.kind, record.path) for record in index.stamp] == [
+        (file, "api/admin.openapi.yaml"),
+        (file, "openapi.yaml"),
+        (unread, "api/admin.openapi.yaml"),
+    ]
+    assert stamped_unread(index) == ["api/admin.openapi.yaml"]
+    assert stamped_files(index) == {
+        "api/admin.openapi.yaml": None,
+        "openapi.yaml": digest_of(_openapi("good-api", "v1").encode()),
+    }
+    assert index.surface.hashed == 2
+    assert index.cell("Produces") == "good-api@v1"
+
+
+def test_a_service_folder_the_walk_cannot_list_is_stamped_unread_dot(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#CH-09, the input of the printed form VF-15: orders made mode 0o111,
+    so the workspace scan still finds its `.git` and the walk cannot list the folder itself.
+    The stamp holds one record, `unread .`, and no file. Skipped and counted where the folder
+    can still be listed (Windows, root)."""
+    ws = copy_four_language(tmp_path)
+    folder = ws / "orders"
+    folder.chmod(0o111)
+    try:
+        try:
+            os.listdir(folder)
+        except PermissionError:
+            pass
+        else:
+            pytest.skip(
+                "a mode-0o111 folder can still be listed here: counted, never a pass"
+            )
+        names = [item.name for item in workspace.scan_workspace(ws).repositories]
+        index = stamped(ws, "orders")
+    finally:
+        folder.chmod(stat.S_IRWXU)
+    assert "orders" in names, names
+    assert stamped_unread(index) == ["."], index.stamp
+    assert stamped_files(index) == {}
+    assert index.surface.hashed == 0
+
+
+def test_a_path_outside_the_service_folder_is_stamped_as_the_folder_itself(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#CH-09 and the stamp's paths: relative to the service's folder, `/`
+    between segments, escaped as the provenance block records them, and `.` for the folder
+    itself and for a path outside it."""
+    root = tmp_path / "ws" / "orders"
+    stamp_path = service_index._stamp_path  # pyright: ignore[reportPrivateUsage]
+    assert stamp_path(root, root / "api" / "a b.yaml") == "api/a%20b.yaml"
+    assert stamp_path(root, root) == "."
+    assert stamp_path(root, tmp_path / "ws" / "billing" / "openapi.yaml") == "."
+    assert stamp_path(root, tmp_path / "elsewhere") == "."
+
+
+# Every kind of the design's Source classes table, and names near them that are no source.
+READ_KINDS: dict[str, str] = {
+    "openapi.yaml": _openapi("kinds-api", "v1"),
+    "api/swagger.json": json.dumps(
+        {"swagger": "2.0", "info": {"title": "kinds-b", "version": "v1"}}
+    )
+    + "\n",
+    "api/c.openapi.yml": _openapi("kinds-c", "v1"),
+    "proto/d.proto": 'syntax = "proto3";\npackage kinds.v1;\nservice Kinds {}\n',
+    "package.json": package_json(name="kinds"),
+    "web/package.json": package_json(name="kinds-web"),
+    "AGENTS.md": "# kinds\n\nTest command: make check\n",
+    "README.md": "# kinds\n",
+    "Makefile": ".PHONY: test\n\ntest:\n\tmake check\n",
+}
+BY_NAME_KINDS: dict[str, str] = {
+    "pyproject.toml": '[project]\nname = "kinds"\n',
+    "setup.cfg": "[metadata]\n",
+    "requirements-dev.txt": "pytest\n",
+    "src/Kinds/Kinds.csproj": "<Project />\n",
+    "Kinds.sln": "\n",
+    "go.mod": "module example.test/kinds\n",
+    "tsconfig.json": "{}\n",
+    "package-lock.json": "{}\n",
+    "pnpm-lock.yaml": "lockfileVersion: 9\n",
+    "yarn.lock": "\n",
+    "asyncapi.yaml": ASYNCAPI_3,
+    "events/e.asyncapi.json": "{}\n",
+    "schema.graphql": "type Query {\n  kinds: String\n}\n",
+    "api/s.gql": "type Query {\n  s: String\n}\n",
+}
+NOT_SOURCES: dict[str, str] = {
+    "docs/README.md": "Test command: not-a-source\n",
+    "docs/AGENTS.md": "Test command: not-a-source\n",
+    "tools/Makefile": "test:\n\tnot-a-source\n",
+    "web/package-lock.json": "{}\n",
+    "CLAUDE.md": "# kinds\n",
+}
+
+
+def test_every_source_kind_is_stamped_by_its_class(tmp_path: Path) -> None:
+    """team-map-provenance#AC-10 (the design's Source classes): each read kind is stamped with
+    its digest, a root `Makefile` after a `Test command:` line included, and each kind counted
+    by its name alone with none; a name near a source's that the source rule does not accept is
+    not stamped. The class function gives each file the table's class, None for no source."""
+    files = {**READ_KINDS, **BY_NAME_KINDS, **NOT_SOURCES}
+    index = stamped_repository(tmp_path, files)
+    root = index.repository.path
+    assert index.unread == (), [problem.render(root) for problem in index.unread]
+    assert found(index, "Test command")[0].path.name == "AGENTS.md"
+    expected: dict[str, str | None] = {
+        path: digest_of(text.encode()) for path, text in READ_KINDS.items()
+    }
+    expected.update(dict.fromkeys(BY_NAME_KINDS))
+    assert stamped_files(index) == expected
+    assert stamped_unread(index) == []
+    assert index.surface.hashed == len(READ_KINDS)
+    classes = {path: service_index.source_class(root, root / path) for path in files}
+    assert classes == {
+        **dict.fromkeys(READ_KINDS, service_index.READ),
+        **dict.fromkeys(BY_NAME_KINDS, service_index.BY_NAME),
+        **dict.fromkeys(NOT_SOURCES),
+    }
+
+
+def test_a_read_file_with_crlf_endings_has_the_digest_of_its_lf_form(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#AC-09 and team-map-provenance#NFR-01 at the stamp: one OpenAPI
+    document with LF and with CRLF line endings, whose raw bytes differ (the positive
+    precondition), is read alike and stamped with one digest."""
+    lf = _openapi("crlf-api", "v1").encode()
+    crlf = lf.replace(b"\n", b"\r\n")
+    assert hashlib.sha256(lf).hexdigest() != hashlib.sha256(crlf).hexdigest()
+    indexes = [
+        stamped_repository(tmp_path / ending, {"openapi.yaml": data})
+        for ending, data in (("lf", lf), ("crlf", crlf))
+    ]
+    assert [index.cell("Produces") for index in indexes] == ["crlf-api@v1"] * 2
+    assert [stamped_files(index)["openapi.yaml"] for index in indexes] == [
+        digest_of(lf)
+    ] * 2
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        pytest.param(b"a\r\nb\r\n", b"a\nb\n", True, id="a-crlf"),
+        pytest.param(b"a\rb\n", b"a\nb\n", False, id="b-lone-cr"),
+        pytest.param(b"\xef\xbb\xbfa\n", b"a\n", False, id="c-byte-order-mark"),
+    ],
+)
+def test_the_stamp_digest_reads_crlf_as_lf_and_keeps_a_lone_cr_and_a_byte_order_mark(
+    first: bytes, second: bytes, same: bool
+) -> None:
+    """team-map-provenance#TC-131 (team-map-provenance#NFR-01): (a) CRLF and LF are one digest;
+    (b) a lone CR is not, which universal newlines would make it; (c) a leading byte-order mark
+    is not, which a reader that drops the mark would make it. Each digest is `sha256:` and 16
+    lower-case hex digits, the prefix of SHA-256 over the bytes with every CRLF read as LF,
+    computed here."""
+    digests = [service_index.stamp_digest(data) for data in (first, second)]
+    assert digests == [digest_of(first), digest_of(second)]
+    assert all(re.fullmatch(r"sha256:[0-9a-f]{16}", digest) for digest in digests)
+    assert (digests[0] == digests[1]) is same
+
+
+def value_reader_opens(ws: Path) -> list[tuple[Path, Path]]:
+    """Every service of `ws` indexed with a stamp, then every file its reader's `documents`
+    cache holds, with the service's folder. `_document` writes every file a value reader opens
+    into the cache and the listed-only read, `_soft_document`, never does, so no code is
+    replaced to see the opens (team-map-provenance build decision B3)."""
+    opened: list[tuple[Path, Path]] = []
+    for repository in workspace.scan_workspace(ws).repositories:
+        walked = service_index._walk(repository.path)  # pyright: ignore[reportPrivateUsage]
+        reader = Reader(ws, repository, walked)
+        reader.index(stamp=True)
+        opened += [(repository.path, path) for path in reader.documents]
+    return opened
+
+
+def off_the_table(opened: Sequence[tuple[Path, Path]]) -> list[str]:
+    """The names of the files a value reader opened that are not of the read class, a GraphQL
+    schema excepted: `_graphql` reads a listing's text, never a value."""
+    return [
+        path.name
+        for root, path in opened
+        if service_index.source_class(root, path) != service_index.READ
+        and not path.name.endswith(GRAPHQL_NAMES)
+    ]
+
+
+def test_the_class_table_is_pinned_to_what_the_value_readers_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#TC-161 (team-map-provenance#AC-10, team-map-provenance#D-26): on
+    copies of the four-language and the three-service fixtures, every file a value reader opens
+    is of the read class, a GraphQL schema the one named exception, so no file counted by its
+    name can change a value unseen. Fired first at a planted reader that also opens
+    `pyproject.toml` through `_document`, which the check names. Positive precondition: the
+    caches hold orders' `openapi.yaml`."""
+    workspaces = [
+        copy_four_language(tmp_path / "four"),
+        copy_three_service(tmp_path / "three"),
+    ]
+    real = Reader._rules_file  # pyright: ignore[reportPrivateUsage]
+
+    def opens_pyproject(reader: Reader) -> None:
+        pyproject = [
+            path
+            for path in reader.files
+            if path.name == "pyproject.toml" and path.parent == reader.root
+        ]
+        for path in pyproject:
+            reader._document(path)  # pyright: ignore[reportPrivateUsage]
+        real(reader)
+
+    with monkeypatch.context() as patched:
+        # Replaces one reader with one that also opens `pyproject.toml` through `_document`:
+        # proving the pin bites.
+        patched.setattr(Reader, "_rules_file", opens_pyproject)
+        planted = [
+            name for ws in workspaces for name in off_the_table(value_reader_opens(ws))
+        ]
+    assert "pyproject.toml" in planted, planted
+    opened = [item for ws in workspaces for item in value_reader_opens(ws)]
+    named = {(root.name, path.relative_to(root).as_posix()) for root, path in opened}
+    assert ("orders", "openapi.yaml") in named, sorted(named)
+    assert off_the_table(opened) == [], sorted(named)
+
+
+def test_the_surface_line_counts_the_files_hashed_and_the_total_sums_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#UC-01 (the design's Printed forms): each repository's surface line
+    ends `, read R files, hashed H files ---` and the total line sums both, `read` still
+    counting every file a reader opened. On the four-language fixture each service holds three
+    read files: its root `AGENTS.md`, and orders' `openapi.yaml` and client `package.json`,
+    billing's `README.md` and `.proto`, shipping's `Makefile` and `.proto`, portal's
+    `openapi.yaml` and `package.json`. The stamps agree (a second instrument) because no read
+    fails in this tree: `hashed` counts every digest taken, and a digest a later failed read drops
+    from the stamp still counts, the case
+    `test_a_read_file_a_reader_cannot_read_is_stamped_unread_with_no_digest` holds."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    hashed = dict.fromkeys(SERVICES, 3)
+    for service, count in hashed.items():
+        assert surface_line(run, service).endswith(
+            f" files, hashed {count} files ---"
+        ), run.out
+        index = stamped(ws, service)
+        assert len([d for d in stamped_files(index).values() if d]) == count
+    reads: list[int] = []
+    for line in surface_lines(run)[:-1]:
+        match = re.fullmatch(r".*, read (\d+) files, hashed \d+ files ---", line)
+        assert match is not None, line
+        reads.append(int(match[1]))
+    total = surface_lines(run)[-1]
+    assert total.startswith(f"--- service-index: {len(SERVICES)} repositories"), total
+    assert total.endswith(
+        f", read {sum(reads)} files, hashed {sum(hashed.values())} files ---"
+    ), total
+
+
+def test_the_total_surface_line_counts_hashed_files_when_the_run_digests_with_none_indexed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#UC-01 (the design's Printed forms): a run that takes digests ends its
+    total line `, read R files, hashed H files ---` with H the sum, so one whose only repository
+    gets no row (a folder named `a|b`, which no table cell can hold) says `hashed 0 files`; the
+    same workspace with --in-agents-md takes no digest and its total line ends `read 0 files ---`
+    (each half is the other's control). Skipped and counted where the system cannot make the
+    name."""
+    ws = tmp_path / "ws"
+    try:
+        write(ws / "a|b" / "AGENTS.md", "# a\n")
+    except OSError as error:
+        pytest.skip(
+            f"no folder named a|b here ({type(error).__name__}): counted, never a pass"
+        )
+    git_init(ws / "a|b")
+    parent_layout(ws)
+    for flags, ending in (
+        ((), ", read 0 files, hashed 0 files ---"),
+        ((IN_AGENTS_MD,), ", read 0 files ---"),
+    ):
+        run = si(capsys, ws, "--tracked-location", str(ws), *flags)
+        assert run.code == 2, run.out
+        assert len(run_section(run, "could not read")) == 1, run.out
+        (total,) = surface_lines(run)
+        assert total.startswith("--- service-index: 0 repositories, "), total
+        assert total.endswith(ending), (flags, total)
+
+
+def test_a_run_in_the_old_layout_takes_no_digest_and_prints_its_surface_as_before(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#R1-01 (the design's Printed forms, CH-16): a run with --in-agents-md
+    takes no digest. Its surface lines end `read N files ---` as before, and a `package.json`
+    link out of the workspace stays the report-only line it was and the run exits 0. The same
+    workspace without the option digests, so it lists the link under `could not read` and exits
+    2 (the control, team-map-provenance#CH-05). Skipped and counted where the system cannot make
+    a file link."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    outside = tmp_path / "leak" / "package.json"
+    write(outside, package_json(name="leaked-token"))
+    try:
+        (ws / "billing" / "src" / "package.json").symlink_to(outside)
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    old = si(capsys, ws, "--tracked-location", str(ws), IN_AGENTS_MD)
+    assert old.code == 0, old.out
+    assert run_section(old, "could not read") == []
+    assert under(old, "billing", LIBRARIES) == [
+        f"  billing/src/package.json: {OUTSIDE_LINE}"
+    ]
+    lines = surface_lines(old)
+    assert len(lines) == len(SERVICES) + 1, old.out
+    assert all(re.fullmatch(r"--- .*, read \d+ files ---", line) for line in lines)
+    new = si(capsys, ws, "--tracked-location", str(ws))
+    assert new.code == 2, new.out
+    assert all(", hashed " in line for line in surface_lines(new)), new.out
+
+
+def test_the_new_fields_default_so_an_older_construction_and_an_unasked_index_work(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#R1-04: a `Listed` built from `path`, `line` and `what` has no
+    column and no name; `Surface(0, 0, 0)` has no `hashed` count (no digest taken); the stamp is
+    `RepositoryIndex`'s last field and reads `()` when no stamp was asked for, as
+    `index_workspace` and `index_repository` give by default. Asking stamps (the control)."""
+    item = service_index.Listed(Path("x"), 1, "what")
+    assert (item.column, item.name) == (None, None)
+    assert service_index.Surface(0, 0, 0).hashed is None
+    names = [field.name for field in dataclasses.fields(service_index.RepositoryIndex)]
+    assert names[-1] == "stamp", names
+    ws = copy_four_language(tmp_path)
+    for index in service_index.index_workspace(ws):
+        assert (index.stamp, index.surface.hashed) == ((), None), index.repository
+    repository = workspace.Repository("orders", ws / "orders")
+    assert service_index.index_repository(ws, repository).stamp == ()
+    asked = stamped(ws, "orders")
+    assert asked.stamp and asked.surface.hashed == 3
+
+
+def test_a_listing_names_the_kit_column_it_stands_for_and_an_interface_its_declared_name(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance's design, Technical Approach 3: `Listed.column` is set by each
+    listing that stands for a kit column's value, a `Test command:` line the kit cannot write
+    and a `scripts.test` no single lock file names for Test command, an OpenAPI document, a
+    `.proto` service, a GraphQL root type and a route table for Produces; `Listed.name` only by
+    an OpenAPI or `.proto` listing, the declared name the kit could not write. Each branch that
+    lists a `Test command:` line sets its column: one holding a character outside ASCII (a), a
+    control character (c, BEL, in `AGENTS.md`) and a `|` (d, in `README.md`); an OpenAPI title
+    holding a BEL (a) is listed as an unprintable value under its declared title. One listing
+    per row: each repository is labelled, and the rows are compared with their counts."""
+    test_command, produces = service_index.TEST_COMMAND, service_index.PRODUCES
+    routes = "# a\n\n## Routes\n\n| Method | Path |\n|---|---|\n| GET | /a |\n"
+    bel = chr(7)
+    repositories = {
+        "a": {
+            "AGENTS.md": f"# a\n\nTest command: pyt{chr(0xE9)}st\n",
+            "README.md": routes,
+            "openapi.yaml": _openapi("a-api", None),
+            "api/bel.openapi.yaml": _openapi(f"bel{bel}api", "v1"),
+            "a.proto": "package a;\nservice AService {}\n",
+            "schema.graphql": "type Query {\n  a: String\n}\n",
+        },
+        "b": {"package.json": package_json(name="b", scripts={"test": "vitest run"})},
+        "c": {"AGENTS.md": f"# c\n\nTest command: make{bel}test\n"},
+        "d": {"README.md": "# d\n\nTest command: make test | tee log\n"},
+    }
+    listed = [
+        (label, item)
+        for label, files in repositories.items()
+        for item in stamped_repository(tmp_path / label, files).listed
+    ]
+    listings = [
+        (label, item.path.name, item.column, item.name) for label, item in listed
+    ]
+    assert sorted(listings, key=repr) == sorted(
+        [
+            ("a", "AGENTS.md", test_command, None),
+            ("a", "README.md", produces, None),
+            ("a", "openapi.yaml", produces, "a-api"),
+            ("a", "bel.openapi.yaml", produces, f"bel{bel}api"),
+            ("a", "a.proto", produces, "AService"),
+            ("a", "schema.graphql", produces, None),
+            ("b", "package.json", test_command, None),
+            ("c", "AGENTS.md", test_command, None),
+            ("d", "README.md", test_command, None),
+        ],
+        key=repr,
+    )
+    unprintable = [
+        (label, item.path.name)
+        for label, item in listed
+        if item.what == service_index.UNPRINTABLE
+    ]
+    assert sorted(unprintable) == [("a", "bel.openapi.yaml"), ("c", "AGENTS.md")]
+
+
+def test_a_stamped_index_digests_the_files_it_reads_and_runs_nothing_they_hold(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#NFR-03 at the digest step: shipping's `Makefile` and portal's
+    `package.json` hold commands that would leave a marker file if run. The control: each
+    command, run for real in a copy of its service (`make test`, and the `scripts.test` line
+    through the shell as npm runs it), leaves its marker, which is then deleted. The stamped index
+    digests both (the positive precondition: the digest step read them) and no marker exists.
+    A control whose tool is missing here is skipped and counted, never a pass."""
+    ws = copy_four_language(tmp_path)
+    marker = tmp_path / "EXECUTED-MAKE"
+    edit(
+        ws / "shipping" / "Makefile", "\tgo test ./...", f"\ttouch {marker.as_posix()}"
+    )
+    npm = tmp_path / "EXECUTED-NPM"
+    edit(
+        ws / "portal" / "package.json",
+        '"vitest run"',
+        json.dumps(f"node -e \"require('fs').writeFileSync('{npm.as_posix()}','')\""),
+    )
+    script = json.loads(written(ws / "portal" / "package.json"))["scripts"]["test"]
+    controls = (
+        ("shipping", ("make", "touch"), ["make", "test"], False, marker),
+        ("portal", ("node",), script, True, npm),
+    )
+    missing: list[str] = []
+    for service, tools, command, shell, planted in controls:
+        absent = [tool for tool in tools if shutil.which(tool) is None]
+        if absent:
+            missing.append(f"{service} (no {', '.join(absent)})")
+            continue
+        copy = shutil.copytree(ws / service, tmp_path / "control" / service)
+        done = subprocess.run(
+            command,
+            cwd=copy,
+            shell=shell,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert planted.is_file(), (service, done.returncode, done.stdout, done.stderr)
+        planted.unlink()
+    shipping, portal = stamped(ws, "shipping"), stamped(ws, "portal")
+    assert stamped_files(shipping)["Makefile"] == digest_of(
+        (ws / "shipping" / "Makefile").read_bytes()
+    )
+    assert stamped_files(portal)["package.json"] == digest_of(
+        (ws / "portal" / "package.json").read_bytes()
+    )
+    assert not list(tmp_path.glob("EXECUTED-*"))
+    if missing:
+        pytest.skip(f"no control for {'; '.join(missing)}: counted, never a pass")

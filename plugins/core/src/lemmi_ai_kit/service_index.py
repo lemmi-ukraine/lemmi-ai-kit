@@ -146,7 +146,7 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 from xml.parsers import expat
 
-from lemmi_ai_kit import checks, workspace
+from lemmi_ai_kit import checks, provenance, workspace
 from lemmi_ai_kit.spec_tables import (
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
@@ -223,6 +223,13 @@ EMPTY = "-"
 NO_VALUE = "none"
 UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
+NOT_REGULAR = "it is not a regular file; not opened"
+# The two classes of a source file. A read file's content can change a kit column's value, so a
+# stamp holds its digest; a file counted by its name changes a value by its presence alone, so a
+# stamp lists it with no digest and it is never opened for one.
+READ, BY_NAME = "read", "by name"
+# The two kinds of a stamp's records, named as the provenance block names them.
+FILE_RECORD, UNREAD_RECORD = "file", "unread"
 
 # The listed-only sources: the contract fields they print under, and how they name a file they
 # cannot read.
@@ -316,21 +323,33 @@ class Found:
 
 @dataclass(frozen=True)
 class Listed:
-    """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`."""
+    """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`.
+
+    `column` is the kit column whose value the listing stands for: Test command for a labelled
+    command or a `scripts.test` the kit cannot write, Produces for an interface, a GraphQL root
+    type or a route table. `name` is the name an OpenAPI document or a `.proto` service declares
+    in a form the kit cannot write. Each is None where it does not apply, so a construction that
+    names only the three fields above keeps working."""
 
     path: Path
     line: int | None
     what: str
+    column: str | None = None
+    name: str | None = None
 
 
 @dataclass(frozen=True)
 class Surface:
     """What the walk of one repository saw: folders walked, file names that matched a
-    declared source, and files opened (a file used by its name only is matched, not read)."""
+    declared source, and files opened (a file used by its name only is matched, not read);
+    and the read files digested for a stamp, None when the run took no digest. `hashed`
+    counts every digest taken, as `read` counts every open: a file digested whose reader then
+    cannot read it counts, though the stamp drops its digest."""
 
     folders: int
     matched: int
     read: int
+    hashed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -368,6 +387,20 @@ class Dependency:
 
 
 @dataclass(frozen=True)
+class StampRecord:
+    """One record of a service's stamp, in the provenance block's own terms. `kind` is
+    `FILE_RECORD` for a source file the walk found, read or by name, or `UNREAD_RECORD` for a
+    file or folder the run could not read. `path` is relative to the service's folder, `/`
+    between its segments, escaped (`provenance.escape`), and `.` for the folder itself or a path
+    outside it. `digest` is a read file's digest as the block keeps it (`stamp_digest`), None for
+    a file counted by its name and for one the run could not read."""
+
+    kind: str
+    path: str
+    digest: str | None = None
+
+
+@dataclass(frozen=True)
 class RepositoryIndex:
     repository: workspace.Repository
     found: tuple[Found, ...]
@@ -382,6 +415,10 @@ class RepositoryIndex:
     ] = ()  # report-only: what those sources could not read
     declared: tuple[Declared, ...] = ()
     dependencies: tuple[Dependency, ...] = ()
+    # The stamp a run that writes the provenance block asks for: every source file the walk
+    # found, each read file's digest, and what could not be read; files by path, then unread
+    # marks by path. `()` when no stamp was asked for.
+    stamp: tuple[StampRecord, ...] = ()
 
     def values(self, column: str) -> list[Found]:
         return [value for value in self.found if value.column == column]
@@ -452,20 +489,99 @@ def _is_interface_file(name: str) -> bool:
     )
 
 
+def is_source(root: Path, path: Path) -> bool:
+    """Whether the walk of the repository at `root` takes the file at `path` as a declared
+    source: by its name, compared as text and exactly on every system, and for the root files
+    and the lock files by its sitting directly in `root`. Nothing is opened."""
+    name = path.name
+    if _language_rank(name) is not None or name == TSCONFIG:
+        return True
+    at_root = path.parent == root
+    locks = {lock for lock, _ in LOCK_FILES}
+    if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
+        return True
+    return _is_interface_file(name) or ASYNCAPI_NAME_RE.fullmatch(name) is not None
+
+
+def source_class(root: Path, path: Path) -> str | None:
+    """The class of the file at `path` as a source of the repository at `root`, from its path
+    alone: `READ` for one whose content a value reader reads (an OpenAPI document, a `.proto`
+    file or a `package.json` anywhere; the root `AGENTS.md`, `README.md` and `Makefile`),
+    `BY_NAME` for every other source (a Language build file, `tsconfig.json`, a root lock file,
+    an AsyncAPI document, a GraphQL schema), None for a file that is no source."""
+    if not is_source(root, path):
+        return None
+    name = path.name
+    if name == PACKAGE_JSON or name.endswith(PROTO_SUFFIX):
+        return READ
+    if OPENAPI_NAME_RE.fullmatch(name) is not None:
+        return READ
+    if path.parent == root and name in (RULES_FILE, README, MAKEFILE):
+        return READ
+    return BY_NAME
+
+
+def stamp_digest(data: bytes) -> str:
+    """The digest a stamp keeps of a read file's bytes: the kit's document digest, which reads
+    each CRLF as LF and keeps a lone CR and a byte-order mark, cut to the provenance block's
+    prefix."""
+    return provenance.digest_prefix(checks.document_digest(data))
+
+
+def digest_file(workspace_folder: Path, path: Path) -> str:
+    """The stamp's digest of the read file at `path`, opened only through the workspace guard
+    and only when it is a regular file. Could not measure, and never opened, when it resolves
+    outside the workspace (the entry `_document` records for such a file), when it is no
+    regular file (an open of a named pipe with no writer never returns) or when the system will
+    not say what it is; could not measure when its bytes cannot be read."""
+    opened = workspace.guard(workspace_folder, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, OUTSIDE)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, NOT_REGULAR)
+    try:
+        data = opened.read_bytes()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be read ({type(error).__name__})"
+        ) from None
+    return stamp_digest(data)
+
+
+def _stamp_path(root: Path, path: Path) -> str:
+    """`path` as a stamp records it: relative to the service's folder `root`, `/` between its
+    segments, escaped (`provenance.escape`); `.` for `root` itself and for a path outside it."""
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return provenance.FOLDER_ITSELF
+    return provenance.escape(relative.as_posix())
+
+
 class _Reader:
-    """One repository's walk and reads: each file is opened once, through the guard."""
+    """One repository's reads, over the walk it is handed: each value is read from a file
+    opened through the guard, at most once by the value readers. A stamped index first digests
+    every read file the walk found, so a read file is opened again for its values, and one the
+    digest could not read is handed to no reader."""
 
     def __init__(
-        self, workspace_folder: Path, repository: workspace.Repository
+        self, workspace_folder: Path, repository: workspace.Repository, walked: _Walk
     ) -> None:
         self.workspace = workspace_folder
         self.repository = repository
         self.root = repository.path
-        walked = _walk(repository.path)
         self.files = walked.files
-        self.present = set(walked.files)
+        # The walk's own name text, compared exactly on every system: a root file by its name,
+        # and any file by its folder and its name. `Path` membership ignores case on Windows,
+        # where it would take a root `readme.md` for `README.md`.
+        self.at_root = {
+            path.name: path for path in walked.files if path.parent == self.root
+        }
+        self.named = {(str(path.parent), path.name) for path in walked.files}
         self.folders = walked.folders
         self.unread: list[CouldNotMeasure] = list(walked.unread)
+        # The read files the digest could not read: each has its one unread entry already.
+        self.refused: set[Path] = set()
         self.found: list[Found] = []
         self.listed: list[Listed] = []
         self.documents: dict[Path, Document | None] = {}
@@ -477,14 +593,19 @@ class _Reader:
         self.declared: list[Declared] = []
         self.dependencies: list[Dependency] = []
 
-    def index(self) -> RepositoryIndex:
+    def index(self, stamp: bool = False) -> RepositoryIndex:
+        """The index; with `stamp`, every read file is digested before any value is read and
+        the index carries the stamp."""
         matched = [path for path in self.files if self._is_source(path)]
-        self._language(matched)
+        digests = self._digest(matched) if stamp else None
+        readable = [path for path in matched if path not in self.refused]
+        self._language(readable)
         self._rules_file()
         self._test_command()
-        self._produces(matched)
-        self._listed_only(matched)
-        surface = Surface(self.folders, len(matched), self.opened)
+        self._produces(readable)
+        self._listed_only(readable)
+        hashed = None if digests is None else len(digests)
+        surface = Surface(self.folders, len(matched), self.opened, hashed)
         return RepositoryIndex(
             self.repository,
             tuple(self.found),
@@ -495,6 +616,42 @@ class _Reader:
             tuple(self.notes),
             tuple(self.declared),
             tuple(self.dependencies),
+            () if digests is None else self._stamp(matched, digests),
+        )
+
+    # --- the stamp -------------------------------------------------------------------------
+
+    def _digest(self, matched: Sequence[Path]) -> dict[Path, str]:
+        """The digest of each read file of `matched`, taken before any value is read, so a file
+        edited between its digest and its read leaves a stamp older than the values: the next
+        lookup then reads a change. A file the digest cannot read gets its one unread entry and
+        is refused to every reader. A file counted by its name is never opened here."""
+        digests: dict[Path, str] = {}
+        for path in matched:
+            if source_class(self.root, path) != READ:
+                continue
+            try:
+                digests[path] = digest_file(self.workspace, path)
+            except CouldNotMeasure as problem:
+                self.unread.append(problem)
+                self.refused.add(path)
+        return digests
+
+    def _stamp(
+        self, matched: Sequence[Path], digests: Mapping[Path, str]
+    ) -> tuple[StampRecord, ...]:
+        """A `file` record for every source file of the walk, with the digest of each read
+        file, and an `unread` record for each path of the walk's could-not-list folders and of
+        the reads that failed, once each. A file the run could not read keeps no digest: no
+        value was taken from it."""
+        marked = {_stamp_path(self.root, problem.path) for problem in self.unread}
+        files = {_stamp_path(self.root, path): digests.get(path) for path in matched}
+        return (
+            *(
+                StampRecord(FILE_RECORD, path, None if path in marked else files[path])
+                for path in sorted(files)
+            ),
+            *(StampRecord(UNREAD_RECORD, path) for path in sorted(marked)),
         )
 
     # --- reading ---------------------------------------------------------------------------
@@ -503,14 +660,18 @@ class _Reader:
         return PurePosixPath(path.relative_to(self.root).as_posix())
 
     def _is_source(self, path: Path) -> bool:
-        name = path.name
-        if _language_rank(name) is not None or name == TSCONFIG:
-            return True
-        at_root = path.parent == self.root
-        locks = {lock for lock, _ in LOCK_FILES}
-        if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
-            return True
-        return _is_interface_file(name) or ASYNCAPI_NAME_RE.fullmatch(name) is not None
+        return is_source(self.root, path)
+
+    def _root_file(self, name: str) -> Path | None:
+        """The file the walk found directly in the repository's folder under exactly `name`."""
+        return self.at_root.get(name)
+
+    def _read(self, path: Path | None) -> Document | None:
+        """`_document` of `path`; None, adding no entry, when there is no such file or the
+        digest could not read it."""
+        if path is None or path in self.refused:
+            return None
+        return self._document(path)
 
     def _document(self, path: Path) -> Document | None:
         """The file at `path`, read once through the guard; None, with an unread entry, when
@@ -567,74 +728,71 @@ class _Reader:
                 package = self._package(path)
                 if package is None:
                     continue
-                beside = path.parent / TSCONFIG in self.present
+                beside = (str(path.parent), TSCONFIG) in self.named
                 if beside or _declares_typescript(package):
                     language = TYPESCRIPT
             self.found.append(Found(LANGUAGE, language, path, None))
             return
 
     def _rules_file(self) -> None:
-        path = self.root / RULES_FILE
-        if (
-            path in self.present
-            and workspace.guard(self.workspace, path).path is not None
-        ):
+        path = self._root_file(RULES_FILE)
+        if path is not None and workspace.guard(self.workspace, path).path is not None:
             value = f"{self.repository.name}/{RULES_FILE}"
             self.found.append(Found(RULES, value, path, None))
 
     def _test_command(self) -> None:
         for name in (RULES_FILE, README):
-            path = self.root / name
-            document = self._document(path) if path in self.present else None
+            path = self._root_file(name)
+            document = self._read(path)
             label = None if document is None else _labelled(document)
-            if label is not None:
+            if path is not None and label is not None:
                 self._command(label[1], path, label[0])
                 return
         if self._package_test():
             return
-        makefile = self.root / MAKEFILE
-        document = self._document(makefile) if makefile in self.present else None
+        makefile = self._root_file(MAKEFILE)
+        document = self._read(makefile)
         target = None if document is None else _make_test_target(document)
-        if target is not None:
+        if makefile is not None and target is not None:
             self.found.append(Found(TEST_COMMAND, "`make test`", makefile, target))
 
     def _package_test(self) -> bool:
         """`scripts.test` of the root `package.json`, run by the one manager a lock file
         names; True when the file declares one, written or listed."""
-        path = self.root / PACKAGE_JSON
-        package = self._package(path) if path in self.present else None
+        path = self._root_file(PACKAGE_JSON)
+        package = None if path is None or path in self.refused else self._package(path)
         scripts = (
             None if package is None else _json_object_value(package.get("scripts"))
         )
-        if scripts is None or not isinstance(scripts.get("test"), str):
+        if path is None or scripts is None or not isinstance(scripts.get("test"), str):
             return False
         document = self.documents[path]
         assert document is not None  # the package parsed, so its document was read
         line = _json_line(document, ("scripts", "test"))
         managers = [
-            manager for lock, manager in LOCK_FILES if self.root / lock in self.present
+            manager for lock, manager in LOCK_FILES if self._root_file(lock) is not None
         ]
         if len(managers) == 1:
             self.found.append(Found(TEST_COMMAND, f"`{managers[0]} test`", path, line))
         else:
             count = "no lock file names" if not managers else "several lock files name"
             what = f"scripts.test is declared, but {count} the package manager that runs it"
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         return True
 
     def _command(self, command: str, path: Path, line: int) -> None:
         """A labelled test command: written in backticks, or listed when it cannot be."""
         if UNPRINTABLE_RE.search(command):
-            self.listed.append(Listed(path, line, UNPRINTABLE))
+            self.listed.append(Listed(path, line, UNPRINTABLE, TEST_COMMAND))
         elif not command.isascii():
             what = f"Test command {command}, not written: it holds a character outside ASCII"
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         elif "|" in command or "`" in command:
             what = (
                 f"Test command {command}, not written: a | or a backtick would break the "
                 "table cell"
             )
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         else:
             self.found.append(Found(TEST_COMMAND, f"`{command}`", path, line))
 
@@ -648,30 +806,32 @@ class _Reader:
             elif name.endswith(GRAPHQL_SUFFIXES):
                 self._graphql(path)
         for name in (RULES_FILE, README):
-            path = self.root / name
-            document = self._document(path) if path in self.present else None
-            if document is not None:
+            path = self._root_file(name)
+            document = self._read(path)
+            if path is not None and document is not None:
                 self.listed += [
-                    Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}")
+                    Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}", PRODUCES)
                     for line in _route_tables(document)
                 ]
 
     def _interface(
         self, path: Path, line: int | None, name: str | None, version: str | None
     ) -> None:
-        """Write `name@version` when it fits the grammar; list it for the team otherwise."""
+        """Write `name@version` when it fits the grammar; list it for the team otherwise, with
+        the name it declares."""
         values = [value for value in (name, version) if value is not None]
         if any(UNPRINTABLE_RE.search(value) for value in values):
-            self.listed.append(Listed(path, line, UNPRINTABLE))
+            self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
         if name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
         what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
-        self.listed.append(Listed(path, line, what))
+        self.listed.append(Listed(path, line, what, PRODUCES, name))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
-        self.listed.append(Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}"))
+        what = f"name {NO_VALUE}, version {NO_VALUE}"
+        self.listed.append(Listed(path, line, what, PRODUCES))
 
     def _openapi(self, path: Path) -> None:
         document = self._document(path)
@@ -709,7 +869,8 @@ class _Reader:
             self._unreadable_interface(path, None)
             return
         for line, root in _graphql_roots(document):
-            self.listed.append(Listed(path, line, f"name {root}, version {NO_VALUE}"))
+            what = f"name {root}, version {NO_VALUE}"
+            self.listed.append(Listed(path, line, what, PRODUCES))
 
     # --- the listed-only sources -----------------------------------------------------------
 
@@ -815,20 +976,23 @@ class _Reader:
 
 
 def index_repository(
-    workspace_folder: Path, repository: workspace.Repository
+    workspace_folder: Path, repository: workspace.Repository, stamp: bool = False
 ) -> RepositoryIndex:
     """What `repository`'s declared sources give, what is listed for the team, and what could
-    not be read."""
-    return _Reader(workspace_folder, repository).index()
+    not be read, from one walk of its folder; with `stamp`, also the stamp, each read file
+    digested before any value is read."""
+    walked = _walk(repository.path)
+    return _Reader(workspace_folder, repository, walked).index(stamp)
 
 
 def index_workspace(
-    workspace_folder: Path, tracked_location: Path | None = None
+    workspace_folder: Path, tracked_location: Path | None = None, stamp: bool = False
 ) -> tuple[RepositoryIndex, ...]:
-    """Every service repository of the workspace indexed, the specs repository left out."""
+    """Every service repository of the workspace indexed, the specs repository left out; with
+    `stamp`, each with its stamp."""
     scan = workspace.scan_workspace(workspace_folder, tracked_location)
     return tuple(
-        index_repository(workspace_folder, repository)
+        index_repository(workspace_folder, repository, stamp)
         for repository in scan.repositories
     )
 
@@ -2668,7 +2832,7 @@ def run(
     unread: list[CouldNotMeasure] = []
     for repository in prepared.scan.repositories:
         if _cell_safe(repository.name):
-            indexes.append(index_repository(root, repository))
+            indexes.append(index_repository(root, repository, stamp=not in_agents_md))
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
@@ -2702,7 +2866,7 @@ def run(
         # A link that stays inside the workspace: its target is indexed on its own.
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
     lines += _warnings(prepared)
-    lines += _surface(indexes)
+    lines += _surface(indexes, not in_agents_md)
     refused = write and len(composed.agents) >= SIZE_LIMIT
     if not write:
         lines += _proposed(prepared, composed)
@@ -2940,18 +3104,27 @@ def _warnings(prepared: _Prepared) -> list[str]:
     ]
 
 
-def _surface(indexes: Sequence[RepositoryIndex]) -> list[str]:
+def _surface(indexes: Sequence[RepositoryIndex], stamped: bool) -> list[str]:
+    """The surface lines, one per repository and the total; a run that takes digests
+    (`stamped`) gives the total its `hashed` sum, 0 when it indexed nothing."""
     lines = [
         f"--- service-index {index.repository.name}: walked {index.surface.folders} "
         f"folders, matched {index.surface.matched} file names, read {index.surface.read} "
-        "files ---"
+        f"files{_hashed(index.surface.hashed)} ---"
         for index in indexes
     ]
     folders = sum(index.surface.folders for index in indexes)
     matched = sum(index.surface.matched for index in indexes)
     read = sum(index.surface.read for index in indexes)
+    hashed = sum(index.surface.hashed or 0 for index in indexes) if stamped else None
     lines.append(
         f"--- service-index: {len(indexes)} repositories, walked {folders} folders, "
-        f"matched {matched} file names, read {read} files ---"
+        f"matched {matched} file names, read {read} files{_hashed(hashed)} ---"
     )
     return lines
+
+
+def _hashed(count: int | None) -> str:
+    """A surface line's `hashed` count, after its `read` count; nothing when the run took no
+    digest."""
+    return "" if count is None else f", hashed {count} files"
