@@ -44,8 +44,10 @@ finds, a source file the listing finds and the stamp does not hold), naming each
 what could not be read; else `unknown` with the first reason that holds and all its items; else
 `unchanged`. A file the listing finds under a path an `unread` record names waits for a write,
 and a stamped file under a folder that cannot be listed waits for the folder: neither is a
-difference. Paths are compared as escaped text and decoded only where a verdict text names them,
-as UTF-8 with each bad sequence replaced, then masked as the lookup masks a table line.
+difference. Paths are compared as escaped text and decoded only where a verdict names them, by
+`os.fsdecode`, or as UTF-8 with each byte that is no UTF-8 kept as one character where it cannot
+decode them, then masked as the lookup masks a table line. A verdict holds its paths sorted by
+that printed text, and paths that print alike by their escaped text.
 
 Standard library and the kit's `workspace` and `spec_tables` only, so the indexer can import this
 module with no cycle.
@@ -166,9 +168,9 @@ def escape(path: str) -> str:
 def unescape(escaped: str) -> bytes:
     """The bytes of the name `escape` was given: each `%` and its two hex digits read back as one
     byte. They are the name's bytes on the system that wrote the block, and another system need
-    not decode them: `os.fsdecode` raises on Windows for bytes that are not UTF-8, which a block
-    written on Linux can hold. A verdict text decodes them as UTF-8 with each bad sequence
-    replaced (`_named`), never with `os.fsdecode`."""
+    not decode them: `os.fsdecode` raises on Windows for most bytes that are not UTF-8, which a
+    block written on Linux can hold. A verdict decodes them with `os.fsdecode`, and only where
+    that raises, as UTF-8 with each byte that is not UTF-8 kept as a lone surrogate (`_named`)."""
     first, *rest = escaped.split("%")
     data = bytearray(first.encode("ascii"))
     for piece in rest:
@@ -466,11 +468,13 @@ class ChangedFile:
 class Verdict:
     """One service's freshness, as `compare` gives it.
 
-    `changes` holds the files of a `changed since read` verdict by escaped path. `unread` holds
-    the escaped paths that could not be read: in a `changed since read` verdict, every path the
-    stamp marks `unread`, every folder that cannot be listed now and every digested file that
-    cannot be read now; in an `unknown` one, the paths of its reason. `reason` says why a
-    verdict is `unknown`, and `defect` is the block's defect when that is the reason."""
+    `changes` holds the files of a `changed since read` verdict, and `unread` the paths that
+    could not be read, each escaped and in the order the verdict names them: by the path as it
+    prints (`_named`), and paths that print alike by their escaped path. `unread` holds, in a
+    `changed since read` verdict, every path the stamp marks `unread`, every folder that cannot
+    be listed now and every digested file that cannot be read now; in an `unknown` one, the
+    paths of its reason. `reason` says why a verdict is `unknown`, and `defect` is the block's
+    defect when that is the reason."""
 
     service: str
     state: State
@@ -515,7 +519,8 @@ class Verdict:
 
 
 def compare(service: str, facts: Facts) -> Verdict:
-    """The verdict of `service` from `facts`, with no file, clock or environment read.
+    """The verdict of `service` from `facts`, with no file, clock or environment read, though a
+    path's text, and so its order, is what this interpreter's `os.fsdecode` gives.
 
     A reason that holds for the whole map comes first, then a folder that is not found, then a
     missing entry: none of them leaves anything to measure. Then the stamp and the listing are
@@ -526,7 +531,9 @@ def compare(service: str, facts: Facts) -> Verdict:
     since read`, which names what could not be read too. Else the first that holds of: a path
     the stamp marks `unread`, a folder that cannot be listed now, a digested file that cannot be
     read now, and a stamp and a listing that hold no source file between them, gives `unknown`
-    with all its paths. Else `unchanged`."""
+    with all its paths. Else `unchanged`. The files and the paths a verdict names are sorted
+    here, once: by the path as the verdict prints it (`_named`), and paths that print alike by
+    their escaped path."""
     if isinstance(facts.whole_map, BlockDefect):
         return Verdict(
             service,
@@ -562,8 +569,13 @@ def compare(service: str, facts: Facts) -> Verdict:
         return Verdict(
             service,
             State.CHANGED,
-            tuple(sorted(changes, key=lambda changed: changed.path)),
-            _sorted(entry.unread, facts.unlisted, unreadable),
+            tuple(
+                sorted(
+                    changes,
+                    key=lambda changed: (_named(service, changed.path), changed.path),
+                )
+            ),
+            _sorted(service, entry.unread, facts.unlisted, unreadable),
         )
     for reason, paths in (
         (Reason.UNREAD, entry.unread),
@@ -571,7 +583,9 @@ def compare(service: str, facts: Facts) -> Verdict:
         (Reason.UNREADABLE, unreadable),
     ):
         if paths:
-            return Verdict(service, State.UNKNOWN, unread=_sorted(paths), reason=reason)
+            return Verdict(
+                service, State.UNKNOWN, unread=_sorted(service, paths), reason=reason
+            )
     if not entry.files and not facts.listed:
         return Verdict(service, State.UNKNOWN, reason=Reason.NOTHING_TO_COMPARE)
     return Verdict(service, State.UNCHANGED)
@@ -591,16 +605,26 @@ def _under(path: str, folders: Iterable[str]) -> bool:
     )
 
 
-def _sorted(*groups: Iterable[str]) -> tuple[str, ...]:
-    """The escaped paths of `groups`, each once, sorted as `compose` writes them."""
-    return tuple(sorted({path for group in groups for path in group}))
+def _sorted(service: str, *groups: Iterable[str]) -> tuple[str, ...]:
+    """The paths of `groups`, escaped, each once in the order the groups hand them, then sorted
+    as a verdict of `service` names them: by the path as it prints (`_named`), and paths that
+    print alike by their escaped path."""
+    paths = dict.fromkeys(path for group in groups for path in group)
+    return tuple(sorted(paths, key=lambda path: (_named(service, path), path)))
 
 
 def _named(service: str, path: str) -> str:
     """How a verdict names the escaped `path` of `service`: `<service>/<path>`, or `<service>`
-    for the folder itself, masked. The name's bytes are decoded as UTF-8 with each bad sequence
-    replaced, since the block may come from a system whose names are bytes that this one cannot
-    decode."""
+    for the folder itself, masked. The name's bytes are decoded by `os.fsdecode`, as every path
+    the kit prints is. The block may come from a system whose names are bytes this one cannot
+    decode: where `os.fsdecode` raises `UnicodeDecodeError`, as it does on Windows for most
+    bytes that are not UTF-8, they are decoded as UTF-8 with each byte that is not UTF-8 kept
+    as a lone surrogate (`surrogateescape`), which the mask writes as one `?`."""
     if path == FOLDER_ITSELF:
         return masked(service)
-    return masked(f"{service}/{unescape(path).decode('utf-8', 'replace')}")
+    data = unescape(path)
+    try:
+        name = os.fsdecode(data)
+    except UnicodeDecodeError:
+        name = data.decode("utf-8", "surrogateescape")
+    return masked(f"{service}/{name}")

@@ -1004,8 +1004,8 @@ RULES = [
     ),
     pytest.param(
         Row(files=(), listed=("a-.proto", "a%7E.proto"), now=()),
-        "changed since read: svc/a~.proto (appeared), svc/a-.proto (appeared)",
-        id="o-sorted-by-escaped-path",
+        "changed since read: svc/a-.proto (appeared), svc/a~.proto (appeared)",
+        id="o-sorted-by-printed-path",
     ),
     pytest.param(
         Row(listed=("a.proto", "b.proto", *TWELVE), now=A_EDITED),
@@ -1021,6 +1021,21 @@ RULES = [
         "changed since read: svc/openapi.yaml (gone); could not read: svc/openapi.yaml",
         id="q-a-stamped-unread-file-not-found-is-gone",
     ),
+    pytest.param(
+        Row(unread=("a%7E.proto", "a-.proto")),
+        f"unknown: {UNREAD.format('svc/a-.proto, svc/a~.proto')}",
+        id="r-reason-6-sorted-by-printed-path",
+    ),
+    pytest.param(
+        Row(files=(), listed=("a%0Ab.proto", "a-b.proto"), now=()),
+        "changed since read: svc/a-b.proto (appeared), svc/a?b.proto (appeared)",
+        id="s-sorted-by-masked-path",
+    ),
+    pytest.param(
+        Row(unread=("cafz.proto", "caf%C3%A9.proto")),
+        f"unknown: {UNREAD.format('svc/caf?.proto, svc/cafz.proto')}",
+        id="t-reason-6-sorted-by-masked-path",
+    ),
 ]
 
 
@@ -1033,15 +1048,18 @@ def test_compare_applies_each_rule_the_table_leaves_unseparated(
     unlisted folder that cover their own path and what lies inside it but no name they only
     begin (`docs` does not cover `docs2/x.proto`), a digest not handed in,
     several items of one reason, the service's folder itself (team-map-provenance#VF-15),
-    reason 7 before 9, the order of the paths: by escaped path, as `compose` writes them
-    (`a%7E.proto`, `a~.proto` printed, before `a-.proto`), and fourteen files, none cut."""
+    reason 7 before 9, the order of the files and of reason 6's paths: by the path as the
+    verdict prints it (team-map-provenance#CH-25: `a-.proto` before `a~.proto`, though the
+    escaped `a%7E.proto` sorts first), masked (`a-b.proto` before `a?b.proto` and `caf?.proto`
+    before `cafz.proto`, though the line feed and the accented `e` they mask sort the other
+    way), and fourteen files, none cut."""
     assert text_of(provenance.compare(SVC, facts_of(row))) == text
 
 
 def test_a_changed_verdict_keeps_each_file_with_its_change() -> None:
     """team-map-provenance#AC-07: the three states, the three changes, and row 7's files with
-    their changes by escaped path; the could-not-read paths and the reason as the verdict
-    holds them, the negative being the clean service."""
+    their changes in the order the verdict names them; the could-not-read paths and the reason
+    as the verdict holds them, the negative being the clean service."""
     assert [state.value for state in provenance.State] == [
         "unchanged",
         "changed since read",
@@ -1262,20 +1280,23 @@ def test_the_mask_is_the_lookups_for_every_name(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "escaped",
+    ("escaped", "shown"),
     [
-        pytest.param("caf%E9.proto", id="a-one-byte-no-utf8"),
-        pytest.param("caf%E9%80.proto", id="b-a-truncated-sequence"),
+        pytest.param("caf%E9.proto", "svc/caf?.proto", id="a-one-byte-no-utf8"),
+        pytest.param("caf%E9%80.proto", "svc/caf??.proto", id="b-a-truncated-sequence"),
     ],
 )
-def test_a_name_byte_that_is_no_utf8_reads_and_prints_as_one_question_mark(
-    tmp_path: Path, escaped: str
+def test_a_name_that_is_no_utf8_reads_and_prints_one_question_mark_per_byte(
+    tmp_path: Path, escaped: str, shown: str
 ) -> None:
-    """A block written on a system whose names are bytes can hold a name that is no UTF-8
-    (`caf%E9.proto` is Latin-1's `cafe` with an acute accent). `read` reads it, and its verdict
-    names it decoded as UTF-8 with each bad sequence replaced, then masked: `caf?.proto` for
-    both rows. `os.fsdecode` raises for such bytes on Windows and gives `caf??.proto` for row
-    (b) elsewhere, so row (b) fails on every system if it comes back."""
+    """team-map-provenance#CH-24: a block written on a system whose names are bytes can hold a
+    name that is no UTF-8 (`caf%E9.proto` is Latin-1's `cafe` with an acute accent, and
+    `caf%E9%80.proto` holds two bytes that are no UTF-8). `read` reads it, and its verdict
+    names it with one `?` for each byte that is no UTF-8, as service-index names the walked
+    file on Linux: a POSIX system's `os.fsdecode` decodes each such byte as one character, and
+    where `os.fsdecode` raises (Windows) the verdict's own decode does the same. A decode that
+    replaces each bad sequence gives `caf?.proto` for row (b), so row (b) fails if it comes
+    back."""
     lines = [
         *HEAD,
         provenance.BEGIN,
@@ -1290,9 +1311,102 @@ def test_a_name_byte_that_is_no_utf8_reads_and_prints_as_one_question_mark(
         folder_found=True, entry=parsed["svc"], unlisted=frozenset()
     )
     gone = text_of(provenance.compare(SVC, facts))
-    assert gone == "changed since read: svc/caf?.proto (gone)"
+    assert gone == f"changed since read: {shown} (gone)"
     listed = replace(facts, listed=frozenset({escaped}), digests={escaped: DIGEST})
     assert text_of(provenance.compare(SVC, listed)) == "unchanged"
+
+
+def windows_fsdecode(filename: bytes | str) -> str:
+    """`os.fsdecode` as Windows has it: UTF-8 with `surrogatepass`, which raises
+    `UnicodeDecodeError` for a byte that is no UTF-8 and decodes an encoded lone surrogate as
+    that surrogate."""
+    if isinstance(filename, str):
+        return filename
+    return filename.decode("utf-8", "surrogatepass")
+
+
+@pytest.mark.parametrize(
+    ("escaped", "decoded", "shown"),
+    [
+        pytest.param("caf%E9.proto", None, "svc/caf?.proto", id="a-one-byte-no-utf8"),
+        pytest.param(
+            "caf%E9%80.proto", None, "svc/caf??.proto", id="b-a-truncated-sequence"
+        ),
+        pytest.param(
+            "%ED%B3%A9.proto",
+            f"{LONE_SURROGATE}.proto",
+            "svc/?.proto",
+            id="c-an-encoded-lone-surrogate",
+        ),
+        pytest.param(
+            "caf%C3%A9%E9.proto", None, "svc/caf??.proto", id="d-utf8-then-a-stray-byte"
+        ),
+    ],
+)
+def test_where_windows_cannot_decode_a_name_it_prints_one_question_mark_per_byte(
+    monkeypatch: pytest.MonkeyPatch, escaped: str, decoded: str | None, shown: str
+) -> None:
+    """team-map-provenance#CH-24: where `os.fsdecode` raises `UnicodeDecodeError`, as Windows'
+    does for a byte that is no UTF-8, the verdict decodes the name's bytes with each such byte
+    kept as one character, then masks it: rows (a) and (b) raise nothing and print one `?` a
+    byte. A name Windows' `os.fsdecode` decodes is printed as it decodes it: row (c), an
+    encoded lone surrogate, is one character there and prints one `?`. Row (a) fails if the
+    decode is not caught, row (b) if the fallback replaces each bad sequence, row (c) if the
+    fallback runs on every system, and row (d), UTF-8's `e` with an acute accent and then a
+    stray byte, which Linux's `os.fsdecode` names `caf??.proto`, if the fallback does not
+    decode as UTF-8."""
+    # Replaces code, to stand in for Windows' decode and prove the fallback bites: a POSIX
+    # system's `os.fsdecode` never raises for a name's bytes.
+    monkeypatch.setattr(os, "fsdecode", windows_fsdecode)
+    data = provenance.unescape(escaped)
+    if decoded is None:
+        with pytest.raises(UnicodeDecodeError):
+            os.fsdecode(data)
+    else:
+        assert os.fsdecode(data) == decoded
+    facts = facts_of(Row(files=(*STAMP, (escaped, A_DIGEST))))
+    assert (
+        text_of(provenance.compare(SVC, facts)) == f"changed since read: {shown} (gone)"
+    )
+
+
+# Two names that print alike, `caf?.proto` each (an `e` with an acute accent in UTF-8 and in
+# Latin-1), handed in reverse escaped order.
+ALIKE = ("caf%E9.proto", "caf%C3%A9.proto")
+
+
+def test_changed_files_that_print_alike_stand_in_escaped_order() -> None:
+    """team-map-provenance#CH-25: the changed files are sorted by the path as the verdict
+    prints it, and paths that print alike by their escaped path. Both names are stamped and
+    gone, handed in the order of the stamp's mapping, the reverse of the escaped one; their
+    text is the same in either order, so the verdict's escaped paths are asserted."""
+    assert list(ALIKE) == sorted(ALIKE, reverse=True)
+    facts = facts_of(
+        Row(files=tuple((path, None) for path in ALIKE), listed=(), now=())
+    )
+    assert facts.entry is not None and list(facts.entry.files) == list(ALIKE)
+    verdict = provenance.compare(SVC, facts)
+    assert [changed.path for changed in verdict.changes] == [
+        "caf%C3%A9.proto",
+        "caf%E9.proto",
+    ]
+    assert text_of(verdict) == (
+        "changed since read: svc/caf?.proto (gone), svc/caf?.proto (gone)"
+    )
+
+
+def test_unread_marks_that_print_alike_stand_in_escaped_order() -> None:
+    """team-map-provenance#CH-25: the paths of reason 6 are sorted by the path as the verdict
+    prints it, and paths that print alike by their escaped path. The stamp's `unread` marks
+    are handed in the reverse of the escaped order; their text is the same in either order,
+    so the verdict's escaped paths are asserted."""
+    assert list(ALIKE) == sorted(ALIKE, reverse=True)
+    verdict = provenance.compare(SVC, facts_of(Row(unread=ALIKE)))
+    assert verdict.reason is provenance.Reason.UNREAD
+    assert verdict.unread == ("caf%C3%A9.proto", "caf%E9.proto")
+    assert text_of(verdict) == (
+        f"unknown: {UNREAD.format('svc/caf?.proto, svc/caf?.proto')}"
+    )
 
 
 def test_the_digest_check_sees_a_planted_digest() -> None:
