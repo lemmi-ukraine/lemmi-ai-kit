@@ -27,7 +27,7 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from test_spec_check import (
@@ -206,17 +206,133 @@ def write(path: Path, content: str | bytes) -> None:
         path.write_text(content, encoding="utf-8", newline="\n")
 
 
+def _walk_failed(error: OSError) -> None:
+    """A folder the snapshot cannot list stops it, so a reading never silently drops part of
+    the tree (`os.walk` ignores such an error unless told otherwise)."""
+    raise error
+
+
 def snapshot(folder: Path, skip: Path | None = None) -> dict[str, str]:
-    """Every file under `folder` (`.git/` included) by path and SHA-256, `skip` left out."""
+    """Everything under `folder` (`.git/` included), `skip` left out: each file by path and
+    SHA-256, each folder as `<path>/` with the value `folder`, and each link
+    (`workspace.is_link`: a symlink or a Windows junction) by path with the value `link`, never
+    entered. The walk prunes links itself, because `os.walk` and `rglob` both enter a Windows
+    junction (team-map-lookup-follow-ups#D-05)."""
     found: dict[str, str] = {}
-    for path in sorted(folder.rglob("*")):
-        if skip is not None and (path == skip or skip in path.parents):
-            continue
-        if path.is_file():
+    files = 0
+    for top, folders, names in os.walk(folder, followlinks=False, onerror=_walk_failed):
+        entered: list[str] = []
+        for name in [*folders, *names]:
+            path = Path(top, name)
+            if skip is not None and (path == skip or skip in path.parents):
+                continue
             relative = path.relative_to(folder).as_posix()
-            found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert found, f"the snapshot of {folder} holds no file"
-    return found
+            if workspace.is_link(path):
+                found[relative] = "link"
+            elif name in folders:
+                found[f"{relative}/"] = "folder"
+                entered.append(name)
+            else:
+                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                files += 1
+        folders[:] = entered
+    assert files, f"the snapshot of {folder} holds no file"
+    return dict(sorted(found.items()))
+
+
+def snapshot_tree(tmp_path: Path, linked_file: bool = False) -> Path:
+    """The tree the snapshot's own cases read: a file `f.txt`, an empty folder `gone/` and
+    `swap`, a link to a folder outside the tree, empty unless `linked_file`."""
+    tree, outside = tmp_path / "tree", tmp_path / "outside"
+    outside.mkdir()
+    if linked_file:
+        write(outside / "inside.txt", "inside\n")
+    write(tree / "f.txt", "one\n")
+    (tree / "gone").mkdir()
+    _link_to(tree / "swap", outside)
+    return tree
+
+
+@pytest.mark.parametrize("change", list("abcde"))
+def test_the_snapshot_sees_a_folder_made_or_removed_a_link_swapped_and_a_byte_changed(
+    tmp_path: Path, change: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-11 (AC-08): the tree read, changed, read again. Nothing
+    changed (a) reads equal; an empty folder made (b), an empty folder removed (c), the link
+    replaced by a real folder of its name (d) and one byte of the file changed (e) each read
+    different, and only in the changed name's entries. Red-first on the snapshot that hashed
+    files only, which read (b) to (d) equal."""
+    tree = snapshot_tree(tmp_path)
+    first = snapshot(tree)
+    expected: set[str] = set()
+    if change == "b":
+        (tree / "new").mkdir()
+        expected = {"new/"}
+    elif change == "c":
+        (tree / "gone").rmdir()
+        expected = {"gone/"}
+    elif change == "d":
+        (tree / "swap").unlink()  # the link itself, never its target
+        (tree / "swap").mkdir()
+        expected = {"swap", "swap/"}
+    elif change == "e":
+        write(tree / "f.txt", "One\n")
+        expected = {"f.txt"}
+    second = snapshot(tree)
+    changed = {
+        key for key in first.keys() | second.keys() if first.get(key) != second.get(key)
+    }
+    assert changed == expected, (first, second)
+    if change == "d":
+        assert (first["swap"], second["swap/"]) == ("link", "folder"), (first, second)
+
+
+def _made_unlistable(folder: Path) -> bool:
+    """Mode 000, and whether the system now refuses to list it: not on Windows, nor as root."""
+    folder.chmod(0)
+    try:
+        os.listdir(folder)
+    except PermissionError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("row", list("fghi"))
+def test_the_snapshot_keeps_its_guard_and_skip_and_never_enters_a_link(
+    tmp_path: Path, row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-12 (D-05, R-03): a tree holding an empty folder and no
+    file still fails the guard that a snapshot holds a file (f); a folder made under `skip`
+    reads equal (g), where TC-11 (b) shows the same folder outside it differs; a link to a
+    folder that holds a file is recorded as a link, with no entry below it (h); a folder the
+    snapshot cannot list stops it with the system's error, never a reading that leaves the
+    folder's contents out (i, CR-05)."""
+    if row == "f":
+        (tmp_path / "tree" / "empty").mkdir(parents=True)
+        with pytest.raises(AssertionError, match="holds no file"):
+            snapshot(tmp_path / "tree")
+        return
+    tree = snapshot_tree(tmp_path, linked_file=row == "h")
+    if row == "i":
+        blocked = tree / "gone"
+        try:
+            if not _made_unlistable(blocked):
+                pytest.skip(
+                    "a mode-000 folder can still be listed here: counted, never a pass"
+                )
+            with pytest.raises(PermissionError):
+                snapshot(tree)
+        finally:
+            blocked.chmod(stat.S_IRWXU)
+        return
+    if row == "g":
+        first = snapshot(tree, skip=tree / "gone")
+        (tree / "gone" / "new").mkdir()
+        assert snapshot(tree, skip=tree / "gone") == first
+        return
+    found = snapshot(tree)
+    assert found.get("swap") == "link", found
+    assert not [key for key in found if key.startswith("swap/")], found
 
 
 def set_cell(path: Path, service: str, column: str, value: str) -> None:
@@ -423,6 +539,27 @@ def test_an_unusable_tracked_location_exits_2_and_writes_nothing(
         assert any(f"{given} is a relative path" in line for line in run.lines), run.out
 
 
+def test_a_specs_repository_named_with_a_backtick_is_refused_before_any_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-17 (NFR-03): the pointer names the specs repository by its
+    folder name inside code spans, so a name that would break them is refused before any
+    pointer is built. A specs repository named with a backtick, given as the tracked location,
+    stops the write with exit 2 on the line saying its name cannot be written, and the tree
+    stays as it was. The guard is `_usable`'s `_cell_safe` check; a mutant that drops it is
+    this case's red."""
+    ws = copy_four_language(tmp_path)
+    tracked = ws / "sp`ecs"
+    tracked.mkdir()
+    git_init(tracked)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 2, run.out
+    stop = stop_line(run)
+    assert "sp`ecs" in stop and stop.endswith("its name cannot be written"), stop
+    assert snapshot(ws) == before
+
+
 def test_a_recorded_location_is_used_and_a_different_one_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -579,15 +716,19 @@ def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
         ({"setup.cfg": "[metadata]\n"}, "Python"),
         ({"requirements-dev.txt": "pytest\n"}, "Python"),
         ({"src/Billing/Billing.csproj": "<Project />\n"}, "C#"),
-        ({"Billing.sln": "\n"}, "C#"),
+        ({"Billing.sln": "\n", "src/Billing/Billing.csproj": "<Project />\n"}, "C#"),
         ({"go.mod": "module example.test/x\n"}, "Go"),
         ({"package.json": "{}\n", "tsconfig.json": "{}\n"}, "TypeScript"),
         ({"package.json": '{"devDependencies": {"typescript": "5"}}\n'}, "TypeScript"),
         ({"package.json": "{}\n"}, "JavaScript"),
         ({"README.md": "# x\n"}, "-"),
         ({"package.json": '{"dependencies": {"typescript": "5"}}\n'}, "TypeScript"),
+        # A solution in a repository with no project file is no C# signal
+        # (service-index-language-choice): Visual Studio solutions also hold Python, F# and C++
+        # projects. Case e was this file alone.
+        ({"Billing.sln": "\n"}, "-"),
     ],
-    ids=list("abcdefghijk"),
+    ids=list("abcdefghijkl"),
 )
 def test_the_language_comes_from_declared_build_files_only(
     tmp_path: Path, files: dict[str, str], language: str
@@ -601,11 +742,13 @@ def test_the_language_comes_from_declared_build_files_only(
         assert "Language" not in fields_to_fill(index)
 
 
-def test_the_first_hit_follows_the_source_order_then_depth_then_path(
+def test_the_cited_file_is_the_nearest_of_the_winning_language_then_the_first_in_path_order(
     tmp_path: Path,
 ) -> None:
-    """multi-service-specs#TC-420"""
-    # (a) three sources at one root: the source order decides, never the walk's order.
+    """multi-service-specs#TC-420, whose "first hit wins" order the root project rule replaced
+    (service-index-language-choice): what it still pins is which file of the winning language
+    is cited, and that an unparseable package.json is no hit."""
+    # (a) three sources at one root: the root project file decides, never the walk's order.
     index = one_repository(
         tmp_path / "a",
         {
@@ -615,15 +758,20 @@ def test_the_first_hit_follows_the_source_order_then_depth_then_path(
         },
     )
     assert index.cell("Language") == "Python"
-    # Within one source: the shallowest path, then the path's byte order.
+    # Within one language: the shallowest path first, whatever the byte order says, then the
+    # table's order, then the path's byte order.
     index = one_repository(
         tmp_path / "depth",
-        {"svc/x/pyproject.toml": "[project]\n", "api/pyproject.toml": "[project]\n"},
+        {"a/x/pyproject.toml": "[project]\n", "b/pyproject.toml": "[project]\n"},
     )
     (language,) = found(index, "Language")
-    assert (
-        spec_tables.shown(language.path, index.repository.path) == "api/pyproject.toml"
+    assert spec_tables.shown(language.path, index.repository.path) == "b/pyproject.toml"
+    index = one_repository(
+        tmp_path / "depth-over-order",
+        {"requirements.txt": "pytest\n", "api/pyproject.toml": "[project]\n"},
     )
+    (language,) = found(index, "Language")
+    assert spec_tables.shown(language.path, index.repository.path) == "requirements.txt"
     index = one_repository(
         tmp_path / "order",
         {"b/go.mod": "module b\n", "a/go.mod": "module a\n"},
@@ -637,6 +785,309 @@ def test_the_first_hit_follows_the_source_order_then_depth_then_path(
     assert unread_paths(index) == ["package.json"]
     assert index.cell("Language") == "-"
     assert "Language" in fields_to_fill(index)
+
+
+# --- service-index-language-choice: the Language rule ----------------------------------------
+
+MANIFEST_BODIES = {
+    "pyproject.toml": "[project]\n",
+    "go.mod": "module example.test/x\n",
+    "package.json": "{}\n",
+    "requirements.txt": "pytest\n",
+    ".csproj": "<Project />\n",
+    ".sln": "\n",
+}
+BROKEN_JSON = "{not json\n"
+NOT_WRITTEN = "Language not written, the build files disagree"
+
+
+def manifests(*paths: str) -> dict[str, str]:
+    """Each path with the smallest content its file type needs to be read."""
+
+    def body(path: str) -> str:
+        pure = PurePosixPath(path)
+        return MANIFEST_BODIES.get(pure.name) or MANIFEST_BODIES.get(pure.suffix, "\n")
+
+    return {path: body(path) for path in paths}
+
+
+def projects(count: int, folder: str = "src") -> list[str]:
+    """`count` project files, each in a folder of its own."""
+    return [f"{folder}/P{number}/P{number}.csproj" for number in range(count)]
+
+
+def test_a_tools_folders_requirements_file_does_not_outvote_the_services_solution(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T1: the shape a real .NET service had. The solution sits one
+    folder down, its projects and one Python tool folder's requirements file at the same depth
+    below it, and the table's order used to put the Python file first."""
+    index = one_repository(
+        tmp_path,
+        manifests(
+            "Service/Service.sln",
+            *projects(4, "Service"),
+            "tools/load-tests/requirements.txt",
+        ),
+    )
+    assert index.cell("Language") == "C#"
+    # The solution is the cited file, not a project: it is the language's shallowest.
+    (language,) = found(index, "Language")
+    assert (
+        spec_tables.shown(language.path, index.repository.path) == "Service/Service.sln"
+    )
+
+
+LANGUAGE_RULE_CASES = [
+    pytest.param(
+        manifests("package.json", *projects(4)),
+        "C#",
+        id="T2-a-root-tooling-file-over-four-nested-projects",
+    ),
+    pytest.param(
+        manifests("go.mod", "pyproject.toml", "package.json"),
+        "Go",
+        id="T3-one-project-file-of-each-ecosystem-at-the-root",
+    ),
+    pytest.param(
+        manifests("App.csproj", "go.mod"),
+        "C#",
+        id="T3b-a-tie-at-the-root-goes-to-csharp-first",
+    ),
+    pytest.param(
+        manifests(
+            "X.sln",
+            *projects(1),
+            "docs/package.json",
+            "web/package.json",
+            "e2e/package.json",
+            "tools/package.json",
+        ),
+        "C#",
+        id="T3c-a-root-solution-beats-a-nested-majority",
+    ),
+    pytest.param(
+        manifests("go.mod", "package.json", "docs/package.json"),
+        "Go",
+        id="T4-a-root-project-file-beats-tooling-manifests",
+    ),
+    pytest.param(
+        manifests(
+            "pyproject.toml", "package.json", "infra/package.json", "web/package.json"
+        ),
+        "Python",
+        id="T5-a-root-project-file-beats-a-nested-majority",
+    ),
+    pytest.param(
+        manifests("src/X.sln", *projects(3), "docs/requirements.txt"),
+        "C#",
+        id="T6-no-root-file-and-a-clear-majority",
+    ),
+    pytest.param(
+        manifests(*projects(7), "docs/requirements.txt", "tools/requirements.txt"),
+        "C#",
+        id="T6b-seven-to-two-is-more-than-three-times",
+    ),
+    pytest.param(
+        manifests(
+            "a/pyproject.toml",
+            "b/pyproject.toml",
+            "c/pyproject.toml",
+            "d/pyproject.toml",
+            "tools/go.mod",
+            "docs/package.json",
+        ),
+        "Python",
+        id="T6c-the-most-files-win-against-two-rivals",
+    ),
+    pytest.param(
+        manifests(
+            "package.json",
+            "tsconfig.json",
+            "web/package.json",
+            "e2e/package.json",
+            "docs/package.json",
+            "api/pyproject.toml",
+        ),
+        "TypeScript",
+        id="T9-typescript-through-the-majority",
+    ),
+    pytest.param(
+        manifests("X.sln", "requirements.txt"),
+        "Python",
+        id="T13-a-solution-in-a-repository-with-no-project-is-no-csharp-signal",
+    ),
+    pytest.param(
+        manifests("requirements.txt", *projects(4)),
+        "C#",
+        id="T14-a-root-requirements-file-is-no-project-file",
+    ),
+    pytest.param(
+        manifests("setup.cfg", *projects(4)),
+        "C#",
+        id="T15-a-root-setup-cfg-is-no-project-file",
+    ),
+]
+
+
+@pytest.mark.parametrize(("files", "language"), LANGUAGE_RULE_CASES)
+def test_the_language_follows_the_root_project_file_then_a_clear_majority(
+    tmp_path: Path, files: dict[str, str], language: str
+) -> None:
+    """service-index-language-choice#T2 to T6c, T9 and T13 to T15."""
+    index = one_repository(tmp_path, files)
+    assert index.cell("Language") == language
+    assert "Language" not in fields_to_fill(index)
+
+
+@pytest.mark.parametrize(
+    ("files", "line"),
+    [
+        pytest.param(
+            manifests(*projects(3), "tools/requirements.txt"),
+            f"tools/requirements.txt: {NOT_WRITTEN}: C# 3, Python 1",
+            id="T7-three-to-one-is-not-a-clear-majority",
+        ),
+        pytest.param(
+            manifests(*projects(6), "docs/requirements.txt", "tools/requirements.txt"),
+            f"docs/requirements.txt: {NOT_WRITTEN}: C# 6, Python 2",
+            id="T7b-six-to-two-is-not-more-than-three-times",
+        ),
+        pytest.param(
+            manifests("api/pyproject.toml", "admin/package.json", "e2e/package.json"),
+            f"admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1",
+            id="T8-nothing-settles-it",
+        ),
+        pytest.param(
+            manifests("package.json", "requirements-dev.txt"),
+            f"package.json: {NOT_WRITTEN}: Python 1, JavaScript or TypeScript 1",
+            id="T8b-a-tie-lists-python-before-javascript",
+        ),
+    ],
+)
+def test_a_language_the_build_files_do_not_settle_is_listed_and_not_written(
+    tmp_path: Path, files: dict[str, str], line: str
+) -> None:
+    """service-index-language-choice#T7 and T8: the cell stays empty for the team, and the counts
+    are listed under the nearest build file, then the first in path order. A `package.json` is
+    not opened here, so its count reads JavaScript or TypeScript."""
+    index = one_repository(tmp_path, files)
+    assert index.cell("Language") == "-"
+    assert "Language" in fields_to_fill(index)
+    assert line in listed(index)
+
+
+def test_a_contested_language_is_listed_in_the_run_and_leaves_the_exit_code_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """service-index-language-choice#T8, through the command: the value is left for the team and
+    the run still ends 0, because a listed value is not a finding."""
+    ws = tmp_path / "ws"
+    contested = manifests(
+        "api/pyproject.toml", "admin/package.json", "e2e/package.json"
+    )
+    for relative, content in contested.items():
+        write(ws / "svc" / relative, content)
+    git_init(ws / "svc")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    run = si(capsys, ws, "--tracked-location", str(specs))
+    assert run.code == 0, run.out
+    assert (
+        f"svc/admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1"
+    ) in run.lines
+    assert "svc: fill Language (owner -)" in run.lines
+
+
+def test_a_language_cell_the_team_wrote_stays_when_the_build_files_disagree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """service-index-language-choice#T8: files that do not settle a Language leave the cell the
+    team wrote alone, and the run still lists the counts for the team to read beside it."""
+    ws = tmp_path / "ws"
+    contested = manifests(
+        "api/pyproject.toml", "admin/package.json", "e2e/package.json"
+    )
+    for relative, content in contested.items():
+        write(ws / "svc" / relative, content)
+    git_init(ws / "svc")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
+    map_file = map_of(specs)
+    assert rows_of(written(map_file))["svc"].language == "-"
+    set_cell(map_file, "svc", "Language", "Go")
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    assert rows_of(written(map_file))["svc"].language == "Go"
+    assert (
+        f"svc/admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1"
+    ) in run.lines
+
+
+def test_a_package_json_that_did_not_win_is_not_read_for_the_language(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T10: a repository whose project file decides opens no
+    package.json for its Language, so a broken one is not a could-not-read finding. (Other
+    readers still open it and report a parse failure under their own field.)"""
+    index = one_repository(
+        tmp_path,
+        {"pyproject.toml": "[project]\n", "web/package.json": BROKEN_JSON},
+    )
+    assert index.cell("Language") == "Python"
+    assert unread_paths(index) == []
+
+
+def test_a_broken_nearest_package_json_leaves_the_language_to_the_next_one(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T11: the broken file is named, and the next package.json
+    of the language decides TypeScript against JavaScript."""
+    index = one_repository(
+        tmp_path,
+        {
+            "package.json": BROKEN_JSON,
+            "web/package.json": '{"devDependencies": {"typescript": "5"}}\n',
+        },
+    )
+    assert index.cell("Language") == "TypeScript"
+    assert unread_paths(index) == ["package.json"]
+
+
+def test_when_javascript_wins_and_no_package_json_parses_the_other_hits_decide(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T12, multi-service-specs#CL-45: every package.json counts
+    toward JavaScript; when none parses each is listed as could not read, and the Language comes
+    from the other build files."""
+    index = one_repository(
+        tmp_path,
+        {
+            "package.json": BROKEN_JSON,
+            "a/package.json": BROKEN_JSON,
+            "b/package.json": BROKEN_JSON,
+            "c/package.json": BROKEN_JSON,
+            "tools/pyproject.toml": "[project]\n",
+        },
+    )
+    assert index.cell("Language") == "Python"
+    assert unread_paths(index) == [
+        "package.json",
+        "a/package.json",
+        "b/package.json",
+        "c/package.json",
+    ]
+
+
+def test_every_project_file_is_a_language_source() -> None:
+    """service-index-language-choice: `PROJECT_FILES` and `LANGUAGE_SOURCES` hold one fact
+    twice, which patterns name a language, so a pattern renamed in one cannot silently stop
+    deciding."""
+    patterns = {pattern for pattern, _ in service_index.LANGUAGE_SOURCES}
+    assert set(service_index.PROJECT_FILES) <= patterns
 
 
 # --- C-407: the Test command reader ----------------------------------------------------------
@@ -1592,7 +2043,8 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """multi-service-specs#TC-446: the two files of the tracked location, the map file and
-    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5)."""
+    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5), besides the map file's
+    folder `.ai/`, which the run makes (team-map-on-demand-lookup#TC-04 rows a, b)."""
     ws = copy_four_language(tmp_path)
     tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
     before = snapshot(ws, skip=tracked / ".git")
@@ -1601,9 +2053,12 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     after = snapshot(ws, skip=tracked / ".git")
     agents = (tracked / "AGENTS.md").relative_to(ws).as_posix()
     team_map = map_of(tracked).relative_to(ws).as_posix()
-    assert set(after) - set(before) == {agents, team_map}
+    made = f"{map_of(tracked).parent.relative_to(ws).as_posix()}/"
+    assert set(after) - set(before) == {agents, team_map, made}
     unchanged = {
-        path: digest for path, digest in after.items() if path not in (agents, team_map)
+        path: digest
+        for path, digest in after.items()
+        if path not in (agents, team_map, made)
     }
     assert unchanged == before
     assert len(rows_of(written(map_of(tracked)))) == len(SERVICES)
@@ -1881,7 +2336,8 @@ def _filled_copy(tmp_path: Path, filler: int) -> Path:
 def test_write_refuses_at_32768_bytes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-455"""
+    """multi-service-specs#TC-455; a refused run leaves the whole tree as it was, every file,
+    folder and link (team-map-lookup-follow-ups#TC-13 row d, no `.ai/`)."""
     first = _filled_copy(tmp_path / "f0", 1000)
     run = si(capsys, first, "--tracked-location", str(first), "--write")
     assert run.code == 0, run.out
@@ -1891,6 +2347,7 @@ def test_write_refuses_at_32768_bytes(
     for offset, code, printed in ((0, 0, 32767), (1, 2, 32768), (2, 2, 32769)):
         ws = _filled_copy(tmp_path / f"f{offset + 1}", filler + offset)
         before = (ws / "AGENTS.md").read_bytes()
+        tree = snapshot(ws)
         run = si(capsys, ws, "--tracked-location", str(ws), "--write")
         assert run.code == code, run.out
         assert _printed_size(run) == printed
@@ -1898,6 +2355,7 @@ def test_write_refuses_at_32768_bytes(
             assert (ws / "AGENTS.md").stat().st_size == 32767
         else:
             assert (ws / "AGENTS.md").read_bytes() == before
+            assert snapshot(ws) == tree
 
 
 # --- C-421: the block writer -----------------------------------------------------------------
@@ -4011,10 +4469,12 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     """team-map-on-demand-lookup#TC-04 (R2): FL has no `.ai/` at the workspace level. A run that
     writes the map file makes it and says so in its own line, named as every printed path is;
     a refused run (c, d), a `.ai` that is no folder or leads outside (e, f) and a dry run (g)
-    make nothing and change nothing."""
+    make nothing and change nothing; in row f that includes the folder the link leads to, which
+    the snapshot never enters (team-map-lookup-follow-ups#CR-04)."""
     ws = copy_four_language(tmp_path)
     tracked = specs_layout(ws) if row == "b" else parent_layout(ws)
     folder = tracked / ".ai"
+    outside = tmp_path / "outside"
     assert not folder.exists()
     flags = ["--tracked-location", str(tracked), "--write"]
     if row == "c":
@@ -4024,7 +4484,6 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     elif row == "e":
         write(folder, "not a folder\n")
     elif row == "f":
-        outside = tmp_path / "outside"
         outside.mkdir()
         _link_to(folder, outside)
     elif row == "g":
@@ -4058,6 +4517,7 @@ def test_write_makes_the_map_files_folder_only_after_every_check_passed(
     else:
         assert workspace.is_link(folder)
         assert stop_line(run).startswith(".ai: could not measure: "), run.out
+        assert list(outside.iterdir()) == []
 
 
 def test_the_pointer_takes_the_place_of_an_overview_with_no_team_map_beside_it(
@@ -4284,8 +4744,9 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-map-on-demand-lookup#TC-16: multi-service-specs#TC-455's three sizes, each read from
-    the line that names `AGENTS.md` (R14). At 32,768 and 32,769 neither file is written and the
-    line gives the bytes to cut, 1 and 2 (R8)."""
+    the line that names `AGENTS.md` (R14). At 32,768 and 32,769 neither file is written, the
+    whole tree stays as it was, the empty `.ai/` included (team-map-lookup-follow-ups#TC-13
+    row c), and the line gives the bytes to cut, 1 and 2 (R8)."""
     first = _filled_copy(tmp_path / "f0", 1000)
     (first / ".ai").mkdir()
     run = si(capsys, first, "--tracked-location", str(first), "--write")
@@ -4297,6 +4758,7 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
         ws = _filled_copy(tmp_path / f"f{offset + 1}", filler + offset)
         (ws / ".ai").mkdir()
         before = (ws / "AGENTS.md").read_bytes()
+        tree = snapshot(ws)
         run = si(capsys, ws, "--tracked-location", str(ws), "--write")
         line = size_line(run.lines, "AGENTS.md")
         assert size_in(line) == service_index.SIZE_LIMIT - 1 + offset, line
@@ -4307,6 +4769,7 @@ def test_the_size_check_reads_agents_md_and_gives_the_bytes_over(
         assert run.code == 2, run.out
         assert (ws / "AGENTS.md").read_bytes() == before
         assert not map_of(ws).exists()
+        assert snapshot(ws) == tree
         assert over_in(line) == offset, line
 
 
@@ -4447,15 +4910,17 @@ def old_layout(
     before: Sequence[str] = (),
     between: Sequence[str] = (),
     after: Sequence[str] = (),
+    location: str = PARENT_LOCATION,
 ) -> str:
     """A literal old-layout `AGENTS.md`, written with `service_index`'s markers and no code under
-    test: the title, `before`, the `team-map` block holding the table, `between`, a
-    `workspace-overview` block with one stale line, and `after`, a blank line between parts."""
+    test: the title, `before`, the `team-map` block holding the table under the Spec location
+    line `location`, `between`, a `workspace-overview` block with one stale line, and `after`, a
+    blank line between parts."""
     team = [
         service_index.TEAM_MAP_BEGIN,
         "## Team map",
         "",
-        PARENT_LOCATION,
+        location,
         "",
         header,
         delimiter,
@@ -4472,8 +4937,9 @@ def old_layout(
     return "\n\n".join("\n".join(part) for part in parts if part) + "\n"
 
 
-def team_layout() -> str:
-    """TC-28's old layout: its table with team text before, between and after the blocks."""
+def team_layout(location: str = PARENT_LOCATION) -> str:
+    """TC-28's old layout: its table with team text before, between and after the blocks,
+    under the Spec location line `location`."""
     return old_layout(
         TEAM_ROWS,
         header=TEAM_HEADER,
@@ -4481,6 +4947,7 @@ def team_layout() -> str:
         before=["Team text before the blocks."],
         between=["Team text between the blocks."],
         after=["Team text after the blocks."],
+        location=location,
     )
 
 
@@ -4489,12 +4956,16 @@ def names_path(line: str, path: str) -> bool:
     return re.search(rf"(?<![\w/.-]){re.escape(path)}", line) is not None
 
 
-def move_lines(run: Run) -> list[str]:
-    """The printed lines that name both `AGENTS.md` and the map file: the move."""
+def move_lines(
+    run: Run, agents: str = "AGENTS.md", map_file: str = MAP_FILE.as_posix()
+) -> list[str]:
+    """The printed lines that name both `agents` and `map_file`, the two files as the run shows
+    them (the parent layout's by default): the move. Each is named whole, so the parent's
+    `AGENTS.md` is not found inside the specs layout's `specs/AGENTS.md`."""
     return [
         line
         for line in run.lines
-        if names_path(line, "AGENTS.md") and names_path(line, MAP_FILE.as_posix())
+        if names_path(line, agents) and names_path(line, map_file)
     ]
 
 
@@ -4558,17 +5029,29 @@ def test_the_dry_run_shows_the_move_of_an_old_layout_and_writes_nothing(
     assert move_lines(run), run.out
 
 
+@pytest.mark.parametrize("folder", ["made", "missing"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
 def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, folder: str
 ) -> None:
     """team-map-on-demand-lookup#TC-28 (UC-02 steps 2 to 5, NFR-03): the team's header and
     column order, an unchanged row's bytes, a filled row rewritten in the header's order with
     its list cell joined by a comma and a space, a new row after the old ones, and a row whose
     folder is gone kept and listed. In `AGENTS.md` the pointer stands where the old block stood
-    and the overview goes with the blank line before it; every other byte stays."""
-    ws, _ = fl_with_map_folder(tmp_path)
-    agents = ws / "AGENTS.md"
-    text = team_layout()
+    and the overview goes with the blank line before it; every other byte stays. Run in both
+    layouts with the tracked location's `.ai/` made and missing
+    (team-map-lookup-follow-ups#TC-15, AC-11): one move line names the row's two files, a
+    `created` line names `.ai/` exactly when it was missing, the specs rows leave nothing at
+    the workspace level, and `AGENTS.md`'s size line is the last."""
+    if folder == "made":
+        ws, tracked = fl_with_map_folder(tmp_path, layout)
+    else:
+        ws = copy_four_language(tmp_path)
+        tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
+        assert not (tracked / ".ai").exists()
+    location = PARENT_LOCATION if layout == "parent" else SPECS_LOCATION
+    agents = tracked / "AGENTS.md"
+    text = team_layout(location)
     write(agents, text)
     before = text[: text.index(service_index.TEAM_MAP_BEGIN)]
     between = text[
@@ -4579,19 +5062,204 @@ def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
     assert run.code == 0, run.out
     table = [
         line
-        for line in block_lines(written(map_of(ws)), workspace.TEAM_MAP)
+        for line in block_lines(written(map_of(tracked)), workspace.TEAM_MAP)
         if line.startswith("|")
     ]
     assert table[0] == TEAM_HEADER
     orders, _, shipping, ledger = TEAM_ROWS
     assert table[2:] == [orders, TEAM_BILLING, shipping, ledger, TEAM_PORTAL], table
     assert "row-without-folder: ledger (its row is kept)" in run.lines, run.out
-    pointer = "\n".join(pointer_lines(written(agents)))
+    pointer = pointer_lines(written(agents))
+    assert [line for line in pointer if line.strip()][1:3] == ["## Team map", location]
     # The overview's own line end, and the blank line before it, go with it.
-    expected = before + pointer + between.removesuffix("\n") + after.removeprefix("\n")
+    expected = (
+        before
+        + "\n".join(pointer)
+        + between.removesuffix("\n")
+        + after.removeprefix("\n")
+    )
     assert written(agents) == expected
     assert "- a stale line" not in written(agents)
-    assert move_lines(run), run.out
+    shown_agents = agents.relative_to(ws).as_posix()
+    shown_map = map_of(tracked).relative_to(ws).as_posix()
+    assert len(move_lines(run, shown_agents, shown_map)) == 1, run.out
+    shown_folder = (tracked / ".ai").relative_to(ws).as_posix()
+    made = [line for line in run.lines if line.startswith("created ")]
+    assert made == ([f"created {shown_folder}"] if folder == "missing" else []), run.out
+    if layout == "specs":
+        assert not (ws / "AGENTS.md").exists() and not (ws / MAP_FILE).exists()
+    assert (
+        run.lines[-1] == f"{shown_agents}: {agents.stat().st_size} bytes after writing"
+    ), run.out
+
+
+# The line kits on `main` from 1b06286 (PR #26) until 859fa87 (PR #28) wrote on line 3 of an
+# `AGENTS.md` they created (c7b9111's service_index.py, lines 171-172): plant data, a literal
+# written once here, so a case that expects the run to name it imports nothing new to say so.
+OLDER = (
+    "This file holds the workspace's team map and overview, written by kit-setup's workspace "
+    "mode."
+)
+
+
+def names_line_3(run: Run, agents: str = "AGENTS.md") -> list[str]:
+    """The printed lines that name line 3 of `agents`, the file as the run shows it: named
+    whole, as `names_path` names a path, and never as the start of line 30."""
+    found = rf"(?<![\w/.-]){re.escape(agents)}:3(?![0-9])"
+    return [line for line in run.lines if re.search(found, line) is not None]
+
+
+def line_bytes(path: Path, number: int) -> bytes:
+    """Line `number` of `path`, its line ending included."""
+    return path.read_bytes().splitlines(keepends=True)[number - 1]
+
+
+@pytest.mark.parametrize("row", list("abcd"))
+def test_an_older_kits_line_3_is_named_once_before_the_size_line_and_kept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-07 (AC-04, NFR-02): line 3 of the tracked `AGENTS.md` is
+    the line an older kit wrote there, saying the file holds the team map. The dry run (a), a
+    write (b), a write of a file with CRLF endings and a byte order mark (c) and a write in the
+    specs layout (d) each print one line that starts with the file's path and line 3 and says
+    to edit it by hand, after the one move line, so that line names no map file, and right
+    before the `AGENTS.md` size line, the last. Only the dry run, its move still pending, says
+    what the file would hold (CR-01, CR-03). The dry run writes nothing; each write keeps line
+    3's bytes, its line ending included. Red-first on the run that names no line 3."""
+    layout = "specs" if row == "d" else "parent"
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    location = SPECS_LOCATION if row == "d" else PARENT_LOCATION
+    agents = tracked / "AGENTS.md"
+    plant = old_layout(before=[OLDER], location=location)
+    if row == "c":
+        agents.write_bytes(BYTE_ORDER_MARK + plant.replace("\n", "\r\n").encode())
+    else:
+        write(agents, plant)
+    planted = line_bytes(agents, 3)
+    before = snapshot(ws)
+    run = si(capsys, ws, *([] if row == "a" else ["--write"]))
+    assert run.code == 0, run.out
+    shown_agents = agents.relative_to(ws).as_posix()
+    named = [line for line in run.lines if line.startswith(f"{shown_agents}:3 ")]
+    assert len(named) == 1 and "by hand" in named[0], run.out
+    assert ("would" in named[0]) == (row == "a"), named[0]
+    if row == "d":
+        assert not [line for line in run.lines if line.startswith("AGENTS.md:3")]
+    assert run.lines[-1] == size_line(run.lines, shown_agents), run.out
+    shown_map = map_of(tracked).relative_to(ws).as_posix()
+    moved = move_lines(run, shown_agents, shown_map)
+    assert len(moved) == 1, run.out
+    assert (
+        run.lines.index(moved[0]) < run.lines.index(named[0]) == len(run.lines) - 2
+    ), run.out
+    if row == "a":
+        assert snapshot(ws) == before
+    else:
+        assert line_bytes(agents, 3) == planted
+
+
+def test_a_refused_write_names_only_the_refusal_not_an_older_line_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-08 (AC-13): TC-07 (b)'s plant, with team text after the
+    blocks sized from a first dry run's would-be size, so that the composed `AGENTS.md` is
+    32,768 bytes. The write is refused with its one byte over, the tree stays as it was, and
+    no printed line names line 3: a refused write reports only the refusal."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, old_layout(before=[OLDER], after=["x"]))
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    would_be = size_in(size_line(dry.lines, "AGENTS.md"))
+    filler = "x" * (1 + service_index.SIZE_LIMIT - would_be)
+    write(agents, old_layout(before=[OLDER], after=[filler]))
+    before = snapshot(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    line = size_line(run.lines, "AGENTS.md")
+    assert (size_in(line), over_in(line)) == (service_index.SIZE_LIMIT, 1), line
+    assert snapshot(ws) == before
+    assert names_line_3(run) == [], run.out
+
+
+@pytest.mark.parametrize("row", list("ab"))
+def test_a_write_after_the_move_still_names_an_older_line_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-09 (AC-05): TC-07 (b)'s state, reached here by its first
+    write, which moves the table. A second write (a), with no move left to make, and a dry run
+    (b), the state CH-01 added (CR-01), each still name line 3 once, saying the file holds the
+    pointer, never that it would, right before the `AGENTS.md` size line, the last (CR-03),
+    and line 3 keeps its bytes. Red-first on the run that names no line 3."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, old_layout(before=[OLDER]))
+    planted = line_bytes(agents, 3)
+    assert si(capsys, ws, "--write").code == 0
+    run = si(capsys, ws, *(["--write"] if row == "a" else []))
+    assert run.code == 0, run.out
+    assert move_lines(run) == [], run.out
+    named = [line for line in run.lines if line.startswith("AGENTS.md:3 ")]
+    assert len(named) == 1 and "by hand" in named[0], run.out
+    assert "would" not in named[0], named[0]
+    assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
+    assert run.lines.index(named[0]) == len(run.lines) - 2, run.out
+    assert line_bytes(agents, 3) == planted
+
+
+@pytest.mark.parametrize("row", list("abcde"))
+def test_no_other_line_3_and_no_kept_old_layout_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: str
+) -> None:
+    """team-map-lookup-follow-ups#TC-10 (AC-06, AC-07): no printed line names line 3 of
+    `AGENTS.md` when line 3 holds today's header line (a), the team's own text (b), the older
+    line with its last character changed (c), or team text with the older line on line 5
+    instead (d), each through a write that moves the table, so the run reached the check; nor
+    when `--in-agents-md` keeps the old layout, which makes the older line true (e). The
+    planted positive is TC-07 (b), the same setup with the older line on line 3."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    plants = {
+        "a": old_layout(before=[service_index.HEADER[2]]),
+        "b": team_layout(),
+        "c": old_layout(before=[f"{OLDER[:-1]}!"]),
+        "d": old_layout(before=["Team text.", "", OLDER]),
+        "e": old_layout(before=[OLDER]),
+    }
+    write(agents, plants[row])
+    run = si(capsys, ws, "--write", *(["--in-agents-md"] if row == "e" else []))
+    assert run.code == 0, run.out
+    assert names_line_3(run) == [], run.out
+    if row == "e":
+        assert not map_of(ws).exists()
+        assert sorted(rows_of(written(agents))) == sorted(SERVICES)
+        assert (
+            run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+        )
+    else:
+        assert len(move_lines(run)) == 1, run.out
+
+
+def test_a_dry_run_of_a_hand_edited_file_names_an_older_line_3_as_still_to_come(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#CR-02: an older kit's `AGENTS.md`, the older line on line 3,
+    its `team-map` block deleted by hand and its overview block kept, so the file holds no
+    table to move and no pointer. The dry run names line 3 once, saying the file would hold
+    the pointer once written, and writes no pointer. Red-first on the run that chose the
+    wording by the table it moves, which said the file holds the pointer."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    text = old_layout(before=[OLDER])
+    team_map = text.index(service_index.TEAM_MAP_BEGIN)
+    write(agents, text[:team_map] + text[text.index(OVERVIEW_BEGIN) :])
+    assert service_index.POINTER_BEGIN not in written(agents)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    named = names_line_3(run)
+    assert len(named) == 1, run.out
+    assert "once written it would hold the pointer" in named[0], named[0]
+    assert service_index.POINTER_BEGIN not in written(agents)
 
 
 def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_rewrite(

@@ -29,6 +29,7 @@ Apply when reviewing `design.md`, `spec.md` (combined), or any implementation pl
 |-----------------------|---------------------|----------|
 | Does every Gherkin scenario or Use Case (main flow + alternatives + exceptions) map to at least one implementation task? | Orphan requirements — untraceable to work | Major |
 | Does the risk assessment cover AI-specific risks where the feature involves AI? | Missing AI failure modes in risk model | Major |
+| For a spec's `design.md` or a Medium `spec.md` (never a bug-fix plan): does every row of its risk table name, in `Covered by`, the check that covers its mitigation (one or more of test-planner's Step 5 methods, each with what it checks), or say that the risk is accepted and why? Raise one finding per document, naming its rows; a risk table with no `Covered by` column is that one finding. | A risk listed and linked to no check: the mitigation is a claim nothing would show failing | Minor, report-only (trial from 2026-12-06) |
 | Is there a rollback strategy for schema changes or API contract changes? | Missing rollback path | Major (if DB/API touched) |
 | Does the testing strategy cover scenario-level or use-case-step verification? | Untestable plan | Major |
 | Are the files to create and files to modify explicitly listed? | Implicit scope | Minor |

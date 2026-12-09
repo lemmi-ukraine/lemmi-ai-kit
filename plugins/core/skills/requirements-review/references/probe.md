@@ -81,7 +81,7 @@ It gets:
    well), not the brief's few-line summary, and says, by kind and never by path, whether your
    context holds anything besides this message, such as files the host attached.
 
-It never gets a finding, a summary or an opinion of the sources ("the refund rules look weak"), a
+It never gets a finding, a summary or an opinion of the sources ("the renewal rules look weak"), a
 hint where to look, the register's Notes column (a relayed agreement reaches it as source text,
 item 3), an earlier report on the same item, or the comments an earlier export posted on it. A
 summary also replaces the source under test: the probe would be testing the reviewer's reading,

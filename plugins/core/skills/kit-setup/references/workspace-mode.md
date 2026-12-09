@@ -182,7 +182,9 @@ the pointer takes its block's place, and step 2's dry run said so first. A map f
 table in one folder, one holding every row of the other with every non-empty cell unchanged, is a
 move that stopped halfway: the run reads the fuller copy and finishes it. Any other pair, and any
 two team maps in two places, is could not measure naming both: nothing is written, and the team
-keeps one by deleting the other.
+keeps one by deleting the other. When the run names line 3 of `AGENTS.md` as an older kit's line
+saying the file holds the team map and overview, tell the team lead to edit that line by hand once
+the run has written the pointer, because the run never rewrites a line outside its blocks.
 
 **The old layout, and the way back.** `--in-agents-md` keeps the table and the overview in
 `AGENTS.md`, or returns them there. With a map file it is the way back: both blocks go into
@@ -251,9 +253,9 @@ of the workspace that is itself a link is never entered, wherever it leads, and 
 listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
 row without a folder.
 
-| Value | Declared source (the first hit wins, except for Produces) |
+| Value | Declared source (the first hit wins, except for Language and Produces) |
 |---|---|
-| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript) |
+| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript). A `*.csproj`, `*.sln`, `go.mod` or `pyproject.toml` in the repository's root folder decides: the language with the most of them, a tie going to C#, then Go, then Python. With none there, a language wins only with more than three times the build files of the next. Otherwise the files disagree: nothing is written (a cell already in the map is kept), and the counts are listed for the team to fill. A `*.sln` counts only when the repository holds a `*.csproj` |
 | Test command | a line `Test command: <command>` in the root `AGENTS.md`, then the root `README.md`; else the root `package.json`'s `scripts.test`, written `<manager> test` for the one lock file beside it; else a root `Makefile` `test` target, written `make test` |
 | Rules file | `AGENTS.md` at the repository root |
 | Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts |
