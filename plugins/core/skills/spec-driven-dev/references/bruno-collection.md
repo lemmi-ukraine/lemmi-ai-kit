@@ -134,9 +134,14 @@ session's environment, credentials included: npm and its configuration, the CLI,
 scripts, the drift test and the service itself. Reading the collection's files cannot make an
 untrusted branch safe. Run any other branch with no credential variable set, in the session or in
 the login shell: the CLI starts the login shell and copies every variable the session lacks
-(Secrets). For each credential name the person gives you, run the login-shell check below, and run
-the branch only when every name answers 1. Its requests then go out without credentials, and the
-run shows only that the endpoints answer. The steps below catch mistakes in a branch you trust.
+(Secrets). Steps 1 to 6 apply to that run too, except that step 2's exit 1 is then expected, so go
+on, and its exit 0 stops the run: a variable the person did not list is set.
+For each credential name the person gives you, run the login-shell check below, and run the
+branch only when every name answers 1. The check covers only the names the person gives, and a
+request file can name any variable, so also ask whether the session or a startup file exports any
+other token, such as a code-host or cloud one, and run only when none does. Its requests then go
+out without credentials, and the run shows only that the endpoints answer. The steps below catch
+mistakes in a branch you trust.
 
 ```bash
 "$SHELL" -ilc env </dev/null 2>/dev/null | grep -q '^NAME='; echo $?
@@ -147,22 +152,29 @@ first for `HOME`, which must answer 0: a shell that did not start prints no vari
 name would then answer 1 as if it were unset. The check starts the shell the way the CLI does, so
 it runs the person's startup files and prints nothing of them.
 
-1. **Read what the branch changed.** Before running a branch that changed the collection, list
-   its committed changes and anything not yet committed, and read every file the two commands
-   name, except a `.env` file: never open one, name it to the person and stop the run, because its
-   values would reach this conversation:
+1. **Read what the branch changed.** From the repository root, before every run, list its
+   committed changes and anything not yet committed, and keep the second command's output: step 6
+   compares it. Read each named request file, `folder.yml` and `opencollection.yml`. Never open
+   any other file the commands name, such as an environment file, a `.env` file, a key or
+   certificate, an `.npmrc`, or a report an earlier run left in the folder: name it to the person
+   and stop the run, because its values would reach this conversation (step 2 reads
+   `environments/local.yml` only when the commands did not name it):
 
    ```bash
    git diff --name-only <base branch>...HEAD -- <folder>
    git status --porcelain --untracked-files=all -- <folder>
    ```
 
-   `<base branch>` is a branch whose changes a person has already reviewed, usually the
-   repository's default branch. When the work forks from a branch with unreviewed commits, the
-   diff does not show them and they are not "your own work": read what they changed too, or run
-   with no credential.
+   `<base branch>` is the branch the work merges into, usually the repository's default branch,
+   and a person has reviewed everything on it. The diff shows the work's commits, a parent
+   branch's included when the base is the default branch, but only inside `<folder>`: a parent's
+   changes to npm configuration, scripts or the service stay unseen: ask the person to read them,
+   or run with no credential. A parent branch that nobody has reviewed is not a base: its commits
+   would not be in the diff.
 
-   A changed line may go ahead only when it is one of these:
+   The commands give file names only. For a tracked file, read its changed lines with
+   `git diff <base branch>...HEAD -- <file>` and `git diff HEAD -- <file>`; every line of an
+   untracked file counts as changed. A changed line may go ahead only when it is one of these:
    - a request's `info` block, its `examples` or its `docs`;
    - its `http.method`;
    - its `http.url`, when the URL starts with `{{baseUrl}}/` and holds no other `{{variable}}`;
@@ -174,7 +186,9 @@ it runs the person's startup files and prints nothing of them.
 
    Any other changed line stops the run until a person has read it, for example a script, a
    variable, an `auth` block, a proxy, certificate or other setting, a change to
-   `environments/local.yml`, a `.env` file, or another file.
+   `environments/local.yml`, or another file. A `.env` file is not a line to read: it stops the run
+   until the person has deleted it, because the CLI loads it and it overrides the environment
+   (Secrets).
 
    **Why.** A request file can name any host and any `{{process.env.NAME}}`, and the CLI fills
    those from its whole environment, the login shell's variables included (CLI source). Read the
@@ -184,6 +198,9 @@ it runs the person's startup files and prints nothing of them.
    - It holds exactly one `baseUrl`, whose value is exactly `http://127.0.0.1:<port>` or
      `http://localhost:<port>`, with nothing after the port: `http://localhost.example.com` names
      another host.
+   - **No `.env` file.** `test -e <folder>/.env; echo $?` must print 1. `git status` never lists a
+     git-ignored file, and the CLI loads a `.env` file all the same. On 0, stop the run and leave
+     the file unopened.
    - **Check each credential is set.** For each `{{process.env.NAME}}` in the file, run
      `test -n "${NAME:+x}"` and report only its exit code. On exit 1, report that `NAME` is unset
      and do not run: the request would carry the literal placeholder text, the service would answer
@@ -199,8 +216,13 @@ it runs the person's startup files and prints nothing of them.
    (cd <folder> && npx --yes @usebruno/cli@4.4.0 run <path in the collection> -r --env local --sandbox safe --reporter-json "<absolute temporary folder>/report.json" --reporter-skip-all-headers --reporter-skip-body)
    ```
 
-   - **Before the run,** record `git diff HEAD -- <folder> | git hash-object --stdin` and keep what
-     it prints: step 6 compares it.
+   - **Before the run,** record this hash and keep it with step 1's status output. Step 6
+     compares both:
+
+     ```bash
+     { git diff HEAD -- <folder>; git ls-files -o --exclude-standard -- <folder> | git hash-object --stdin-paths; } | git hash-object --stdin
+     ```
+
    - **Why the subshell.** The CLI treats the current folder as the collection root and exits 4
      anywhere else. In the main session, a top-level `cd` in a command that exits 0 moves the
      session's working directory for every later call. The parentheses keep it where it was.
@@ -227,12 +249,14 @@ it runs the person's startup files and prints nothing of them.
    **If every request errored,** with status `error`, `ECONNREFUSED`, and `errorRequests` equal to
    `totalRequests` in the report's summary, the service is not running. Report that, not a list of
    failing endpoints.
-6. **Check the run wrote nothing.** Run step 1's `git status` command and step 4's hash command
-   again. A path that was not in the first status output, a different hash, or a change to
-   `environments/local.yml` stops work: a script wrote a value back (Secrets). Do not open, stage,
-   commit or restore the file. Tell the person, who restores it and rotates any credential it may
-   hold. The hash catches a second write to a file that was already changed before the run, which
-   the status line shows the same way twice.
+6. **Check the run wrote nothing.** From the repository root, run step 1's `git status` command and
+   step 4's hash command again, and compare with what you kept. A path that was not in the first
+   status output, a different hash, or a change to `environments/local.yml` stops work: a script
+   wrote a value back (Secrets). Do not open, stage, commit or restore the file, and never diff
+   it, which would print the value; when only the hash differs, name the paths
+   `git diff --name-only HEAD -- <folder>` prints. Tell the person, who restores the file and
+   rotates any credential it may hold. The hash catches a second write to a file that was already
+   changed or untracked before the run, which the status line shows the same way twice.
 
 ## Secrets
 
