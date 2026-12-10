@@ -32,6 +32,20 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-10
+
+### SKILL-MODIFIED: A flow map is linked from its module's README and carries a staleness check
+- **What:** flow-mapping's section F has the mapper link each map from the README of each module that owns its files, one line naming the map and its triggers, and propose that line in the report when the README is outside the declared output paths. The map template's Provenance gains a last bullet, "Staleness check": from the repository root, `git log {commit SHA}..HEAD -- {owned files}` lists the commits that changed an owned file after the pin, and `git status --porcelain -- {owned files}` the owned files changed and not yet committed; output from either means re-checking the rows that cite those files.
+- **Why:** The template said onboarding documentation points at the map, but no step wrote that pointer, so a map was found only by an agent that already knew to look, and a README line is what reaches small work, which runs no doc search. A map recorded the commit it was pinned at with no way to see whether its owned files had changed since; the one consumer project with flow maps had written both pieces itself. On the validator's conformant fixture with the bullet added, the provenance and tone checks print nothing and exit 0, and the same copy with a banned word planted in the bullet exits 1 at its line.
+- **Files:** `plugins/core/skills/flow-mapping/SKILL.md`, `plugins/core/skills/flow-mapping/assets/flow-map-template.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping` (section F, and the Provenance of every new map), and any agent that draws on a module README before a task
+
+### SKILL-MODIFIED: The requirements guide gives 403, not 401, when a signed-in user does not own the resource
+- **What:** spec-driven-dev's `references/requirements-guide.md` changes its example scenario to "Access to another user's session" ending `403 Forbidden`, the Gherkin pattern of adversarial question 1 to `403` (`404` where the resource's existence must stay hidden; `401` only for a caller who is not signed in), and the worked checklist to match. The guide's one remaining `401` is that exception.
+- **Why:** 401 asks the caller for credentials, and a caller the server knows and refuses gets 403 (RFC 9110, sections 15.5.2 and 15.5.4). Every spec written from the example inherited the wrong denied outcome, and test-planner harvests it as an expected result. How often it cost something is not measured: no local spec had an ownership scenario.
+- **Files:** `plugins/core/skills/spec-driven-dev/references/requirements-guide.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `spec-driven-dev` requirements, and `test-planner`, which harvests their scenarios
+
 ## 2026-12-05
 
 ### SKILL-MODIFIED: kit-setup can offer the skill index, and four steps an agent could not follow are fixed
