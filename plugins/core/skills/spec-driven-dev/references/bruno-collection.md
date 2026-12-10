@@ -210,18 +210,18 @@ it runs the person's startup files and prints nothing of them.
    a missing, extra or duplicate request, a URL off the base, `baseUrl` or `process.env` out of
    place, a `.env` or second environment file. It is a guard against mistakes, not a security
    boundary: that is the branch you choose to run.
-4. **Run in a subshell, from the repository root:**
+4. **Record a hash, then run in a subshell, from the repository root.** First record this hash
+   and keep it with step 1's status output; step 6 compares both:
+
+   ```bash
+   { git diff HEAD -- <folder>; git ls-files -o --exclude-standard -- <folder> | git hash-object --stdin-paths; } | git hash-object --stdin
+   ```
+
+   Then run:
 
    ```bash
    (cd <folder> && npx --yes @usebruno/cli@4.4.0 run <path in the collection> -r --env local --sandbox safe --reporter-json "<absolute temporary folder>/report.json" --reporter-skip-all-headers --reporter-skip-body)
    ```
-
-   - **Before the run,** record this hash and keep it with step 1's status output. Step 6
-     compares both:
-
-     ```bash
-     { git diff HEAD -- <folder>; git ls-files -o --exclude-standard -- <folder> | git hash-object --stdin-paths; } | git hash-object --stdin
-     ```
 
    - **Why the subshell.** The CLI treats the current folder as the collection root and exits 4
      anywhere else. In the main session, a top-level `cd` in a command that exits 0 moves the
