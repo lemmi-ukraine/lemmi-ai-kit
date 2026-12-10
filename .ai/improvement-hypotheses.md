@@ -17,6 +17,24 @@
 
 ---
 
+## 2026-12-09
+
+### [SKILL-MODIFIED] A Large spec's design gate no longer raises two rows about documents that are written after it
+- **Category:** Quality
+- **Hypothesis:** By letting the scenario-to-task row and the testing-strategy row of the design table take the answer `not yet available` at a Large spec's design gate, we expect the next two real plan-critic reviews of a Large spec's `design.md` to raise neither row, nor Dimension 5's scenario-to-task bullet, as a finding while no `tasks.md` or verification plan exists, and no Medium spec or bug-fix plan to receive the answer.
+- **Signal:** The saved reviews of the next 2 real plan-critic reviews of a Large spec's `design.md` run on Core at or after this batch's stamp, excluding the review made by the session that made the change: for each, the two rows answered `not yet available` and no finding from either row or from Dimension 5's scenario-to-task bullet; and the next Medium spec review on such a build, where both rows are still asked in words. Confirm at 2 designs with 0 findings from the two rows and 0 Medium specs answered `not yet available`; refute at 1 design where a row still raised a finding, or 1 Medium spec answered `not yet available`; or 2027-03-31, whichever comes first. Baseline: the one real run on a Large design (2026-12-06) raised both rows as Majors.
+- **Risk:** The window may close with no Large design review (INCONCLUSIVE). A real run of this change's text on a consumer project's input is owed and is the owner's: none has been made yet; until one is, a verdict rests on these runs alone.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-09 — SKILL-MODIFIED: plan-critic's design table names its methods and waits for a Large spec's tasks, and its record line counts what stays open
+
+### [SKILL-MODIFIED] Half of the second finding plan-critic's Covered by row raises, on a check that could not fail, is a real gap
+- **Category:** Quality
+- **Hypothesis:** By asking whether each named check of a risk row could fail if its mitigation broke, and raising a row whose check could not as a second finding, report-only and counted apart from the first, we expect at least half of those second findings in the next five real reviews where it can fire to be judged real gaps.
+- **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings of the second kind (a named check that could not fail), excluding the planted probe and the real run made by the session that made the change, each judged a real gap or noise by the spec's owner, never by the run itself; a review of a spec older than the row (its overview holds an approval event dated before 2026-12-09, the day this question was added, or it has none) is not counted; or 2027-02-28, whichever comes first, the first trial's own terms. Counts kept apart from the first kind's (the 2026-12-06 entry's five do not count the second kind) and from the 2026-11-30 trial's.
+- **Risk:** The question comes from a planted probe's remark, not from a measured real run; a model judging its own findings tends to call them real; a reviewer may merge the two findings into one, which this signal sees only when the saved review shows both; the counts reach this ledger only when a session writes them. A real run of this change's text on a consumer project's input is owed and is the owner's: none has been made yet.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-09 — SKILL-MODIFIED: plan-critic's design table names its methods and waits for a Large spec's tasks, and its record line counts what stays open
+
 ## 2026-12-07
 
 ### [INFRA-ADDED] Fewer lessons strand in private memory once the memory-lesson reminder is on

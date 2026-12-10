@@ -99,6 +99,8 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Is "done" defined in verifiable, specific terms — not just "feature works"?
 - Do acceptance criteria use Gherkin Given/When/Then format (for user-facing scenarios) OR Use Case format with Main Success Scenario + Exception Flows (for system/technical flows)?
 - Does every Gherkin scenario or Use Case (including alternative and exception flows) map to at least one task?
+  At a Large spec's design gate, with no `tasks.md` yet, it waits for the tasks gate, as the first row of the
+  Design/Plan DoR table in `references/dor-tables.md` says; every other review asks it as written.
 - Does every row of the spec's Documentation Impact table map to a task, or to an acceptance
   criterion of the code task? Ask it at the gate where `tasks.md` is reviewed and in every later
   full review, reading the table from the spec's `design.md`, or `spec.md` for a Medium spec. A row
