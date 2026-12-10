@@ -20,8 +20,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `brief-check` — the multi-service brief lint: one brief's Service section against
   the workspace's team map. Read-only unless `--write-baseline`; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
-  child repositories and, with a spec, the spec's declared ids against each other.
-  Read-only unless `--write-baseline`; see `spec_check.py`.
+  child repositories and, with a spec, the spec's declared ids against each other; without a
+  spec, also each service's freshness since the last `service-index --write`. Read-only unless
+  `--write-baseline`, which writes nothing and exits 2 when a service's freshness could not be
+  measured. Exit 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when a
+  service's freshness could not be measured and no finding is left; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares, and the provenance block that records the kit's values and the source
   files each service was read from (a dry run prints the would-be block, a write prints no
@@ -383,13 +386,19 @@ def _build_parser() -> argparse.ArgumentParser:
     spec_check_p = sub.add_parser(
         "spec-check",
         allow_abbrev=False,
-        help="the multi-service drift check: a spec's declared ids against each other and the workspace",
+        help=(
+            "the multi-service drift check: a spec's declared ids against each other and the "
+            "workspace, and without --spec each service's freshness"
+        ),
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
-            "contract: hops. Only declared ids are compared. Read-only unless "
-            "--write-baseline. Exit 0 clean, 1 findings, 2 could not measure or no verdict. "
-            "Every path is absolute."
+            "contract: hops. Only declared ids are compared. Without --spec it also judges "
+            "each service's freshness since the last service-index --write. Read-only unless "
+            "--write-baseline, which writes nothing and exits 2 when a service's freshness "
+            "could not be measured. Exit 0 clean, 1 findings, 2 could not measure or no "
+            "verdict, and 2 too when a service's freshness could not be measured and no "
+            "finding is left. Every path is absolute."
         ),
     )
     spec_check_p.add_argument(
@@ -1740,7 +1749,9 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "judge the run by the accepted-findings file in the tracked location: a finding it "
-            "accepts prints as pre-existing, and only one it does not accept sets exit 1"
+            "accepts prints as pre-existing, and only one it does not accept sets exit 1; "
+            "with none left, spec-check's workspace scan still exits 2 when it could not "
+            "measure a service's freshness"
         ),
     )
     group.add_argument(
@@ -1748,7 +1759,10 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "write this run's findings into the accepted-findings file in the tracked location, "
-            "replacing the entries of the files this run reads; exit 0 when written. A "
+            "replacing the entries of the files this run reads; exit 0 when written. A run "
+            "that could not measure or gave no verdict writes nothing and exits 2, and so "
+            "does spec-check's workspace scan when it could not measure a service's "
+            "freshness. A "
             "person's command, never an agent's: the file is reviewed in the tracked "
             "location's pull request"
         ),

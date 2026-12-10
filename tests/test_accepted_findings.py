@@ -58,8 +58,11 @@ from test_spec_check import (
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
     _write_lines,  # pyright: ignore[reportPrivateUsage]
     add_ledger_row,
+    appended,
+    bumped,
     copy_three_service,
     could_not_measure,
+    freshness_workspace,
     insert_lines,
     line_of,
     plant_line,
@@ -67,6 +70,7 @@ from test_spec_check import (
     reason_text,
     remove_team_row,
     repeat_line,
+    scan_line,
     spec_of,
     to_old_layout,
     to_specs_layout,
@@ -1315,7 +1319,8 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     """accepted-findings-baseline#TC-22 (a) the parent layout, (b) the specs layout; (c) and (d)
     the same with the table in `AGENTS.md`, the layout before the map file. The file is written
     in the tracked location, its keys name the file the table is in, and nothing is written
-    beside the map file."""
+    beside the map file. In (c) and (d) no service's freshness can be measured, so the write
+    writes nothing and exits 2 (team-map-provenance#AC-22)."""
     ws = copy_three_service(tmp_path)
     specs, old = WRITE_LAYOUTS[layout]
     if old:
@@ -1330,23 +1335,36 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     remove_team_row(table, "payments")
     plain = spec_run(capsys, ws)
     wrote = spec_run(capsys, ws, "--write-baseline")
+    shown = FILE if tracked == ws else f"specs/{FILE}"
+    if old:
+        # The old layout keeps no digests, so the write says first that it could not measure
+        # the freshness of each service of the table's file, prints no finding and no baseline
+        # segment, writes nothing and exits 2; the judged run then finds no file, so both
+        # findings are new and it exits 1 (team-map-provenance#R-15, team-map-provenance#R2-16).
+        old_layout = reason_text(provenance.Reason.OLD_LAYOUT)
+        services = "orders, billing, shipping, ledger"
+        first = could_not_measure((services, old_layout), file=team_map)
+        assert (wrote.code, wrote.lines[0], wrote.findings) == (2, first, []), wrote.out
+        assert "; baseline" not in wrote.scan, wrote.out
+        assert not (tracked / FILE).exists()
+        assert not (tracked / MAP_FILE.parent / FILE).exists()
+        judged = spec_run(capsys, ws, "--baseline")
+        assert (judged.code, judged.lines[0]) == (1, first), judged.out
+        assert len(plain.findings) == 2, plain.out
+        assert (judged.findings, pre_existing(judged)) == (plain.findings, [])
+        assert judged.scan.endswith(
+            f"; baseline {shown}: absent, every finding is new ---"
+        )
+        return
     assert wrote.code == 0, wrote.out + wrote.err
     assert wrote.findings == plain.findings and len(plain.findings) == 2, plain.out
-    shown = FILE if tracked == ws else f"specs/{FILE}"
     assert wrote.scan.endswith(
         f"; baseline {shown} written: 2 for this run, 0 dropped, 0 kept ---"
     )
     assert (tracked / FILE).read_bytes() == _expected_file(team_map)
     assert not (tracked / MAP_FILE.parent / FILE).exists()
     judged = spec_run(capsys, ws, "--baseline")
-    # The old layout keeps no digests, so the judged run says first that it could not measure
-    # the freshness of each service of the table's file and exits 2 (team-map-provenance#R-15).
-    assert judged.code == (2 if old else 0), judged.out
-    if old:
-        old_layout = reason_text(provenance.Reason.OLD_LAYOUT)
-        services = "orders, billing, shipping, ledger"
-        first = could_not_measure((services, old_layout), file=team_map)
-        assert judged.lines[0] == first, judged.out
+    assert judged.code == 0, judged.out
     assert (len(judged.findings), len(pre_existing(judged))) == (0, 2)
 
 
@@ -1519,6 +1537,122 @@ def test_a_subject_holding_a_control_character_is_keyed_by_its_raw_value(
         f"stale: {TASKS}: task-repo-not-node: unprintable value (accepted 1, found 0)"
     ]
     assert "\x1b" not in fixed.out + fixed.err
+
+
+# --- spec-check, the file and the workspace scan's freshness ------------------------------------
+# Each case builds W2 or B0 at test time, W2 with a real `service-index --write`, and makes the
+# file with a real `spec-check --write-baseline` (team-map-provenance#AC-23,
+# team-map-provenance#AC-24).
+
+# team-map-provenance's STALE-NOTE: the end of the stale line of a changed-since-read entry.
+STALE_NOTE = (
+    "; it still accepts the next changed-since-read finding of this service until "
+    "--write-baseline writes the accepted-findings file again"
+)
+
+
+def orders_accepted_then_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> Path:
+    """W2 with orders' OpenAPI document edited and its finding written into the file by the scan
+    (positive precondition: the one entry is orders' `changed-since-read`, keyed by the service),
+    one more entry written by hand that no run finds, then a real `service-index --write`, after
+    which orders reads unchanged."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    bumped(ws)
+    place = ws / FILE
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+    write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    capsys.readouterr()
+    return ws
+
+
+def test_an_accepted_changed_since_read_entry_after_the_next_write_is_stale_with_the_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-111 (team-map-provenance#AC-23): orders' entry, whose finding the
+    write cleared, prints as stale and its line ends with the note that it still accepts orders'
+    next finding; the other entry's stale line is today's, with nothing after it; exit 0."""
+    ws = orders_accepted_then_written(tmp_path, capsys)
+    run = spec_run(capsys, ws, "--baseline")
+    stale = [
+        f"stale: {MAP_SHOWN}: {EXEMPT}: orders (accepted 1, found 0){STALE_NOTE}",
+        f"stale: {MAP_SHOWN}: {OTHER}: ghost (accepted 1, found 0)",
+    ]
+    segment = f"; baseline {FILE}: 0 pre-existing, 2 stale ---"
+    scan = scan_line(0, 2, (2, 0, 0)).removesuffix(" ---") + segment
+    tail = [provenance.BLIND_SPOT, spec_check.WORKSPACE_ONLY]
+    assert (run.code, run.lines, run.err) == (0, [*stale, scan, *tail], ""), run.out
+
+
+def reversioned(ws: Path, old: str, new: str) -> None:
+    """team-map-provenance#P-edit once more: the one `version: <old>` of orders' OpenAPI
+    document made `version: <new>`, which keeps the document well formed."""
+    path = ws / "orders" / "openapi.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count(f"version: {old}") == 1, text
+    changed = text.replace(f"version: {old}", f"version: {new}")
+    path.write_text(changed, encoding="utf-8", newline="\n")
+
+
+def test_a_stale_changed_since_read_entry_accepts_the_next_finding_until_a_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-112 (team-map-provenance#AC-23, team-map-provenance#R-11): from
+    team-map-provenance#TC-111's state, (1) orders' document edited again: its finding prints
+    after `pre-existing:`, no stale line names orders, exit 0. (2) The team map and the file
+    written again: the file's write drops orders' entry, and orders' next finding is new,
+    exit 1."""
+    ws = orders_accepted_then_written(tmp_path, capsys)
+    finding = (EXEMPT, "orders: orders/openapi.yaml (edited)")
+    reversioned(ws, "v2", "v3")
+    again = spec_run(capsys, ws, "--baseline")
+    assert again.code == 0, again.out
+    assert [(p.kind, p.subject) for p in pre_existing(again)] == [finding], again.out
+    assert again.findings == [], again.out
+    assert not [line for line in opened_with(again, "stale") if "orders" in line]
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    capsys.readouterr()
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    dropped = f"dropped: {MAP_SHOWN}: {EXEMPT}: orders"
+    assert [line for line in wrote.lines if line.startswith(dropped)], wrote.out
+    reversioned(ws, "v3", "v4")
+    last = spec_run(capsys, ws, "--baseline")
+    assert last.code == 1, last.out
+    assert [(p.kind, p.subject) for p in last.findings] == [finding], last.out
+    assert pre_existing(last) == [], last.out
+
+
+@pytest.mark.parametrize("option", ["--baseline", "--write-baseline"])
+def test_a_run_that_names_a_spec_leaves_an_accepted_changed_since_read_entry_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    """team-map-provenance#TC-113 and team-map-provenance#TC-114 (team-map-provenance#AC-24):
+    B0 with one line appended to orders' `AGENTS.md`, its finding written into the file by the
+    scan (positive precondition), and one more entry for the same file written by hand, which
+    no run finds. With `--spec`, `--baseline` prints one stale line, the other entry's, and no
+    line holds `changed-since-read`; `--write-baseline` keeps orders' entry and drops the other,
+    so the write did replace its scope. Both exit 0."""
+    ws = copy_three_service(tmp_path)
+    appended(ws / "orders" / "AGENTS.md")
+    place = ws / FILE
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+    write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
+    run = spec_run(capsys, ws, option, spec=True)
+    assert run.code == 0, run.out
+    ghost = f"{MAP_SHOWN}: {OTHER}: ghost (accepted 1, found 0)"
+    if option == "--baseline":
+        assert opened_with(run, "stale") == [f"stale: {ghost}"], run.out
+        assert not [line for line in run.lines if EXEMPT in line], run.out
+    else:
+        assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+        assert opened_with(run, "dropped") == [f"dropped: {ghost}"], run.out
 
 
 # --- brief-check judged by the file and writing it -----------------------------------------------
@@ -1751,6 +1885,24 @@ def test_both_flags_on_a_brief_are_refused_before_anything_is_read(
     assert "not allowed with" in both.err, both.err
     assert FILE not in both.out
     assert (ws / FILE).read_bytes() == NOT_JSON
+
+
+@pytest.mark.parametrize("check", ["brief-check", "spec-check", "the top level"])
+def test_each_check_that_shares_the_two_options_prints_its_help(
+    capsys: pytest.CaptureFixture[str], check: str
+) -> None:
+    """The help texts `--baseline` and `--write-baseline` share between brief-check and
+    spec-check render in each check's `--help`, which exits 0 and names both options: a text
+    argparse cannot format (a lone `%`) would end `--help` with an error. The top-level
+    `--help` renders each subcommand's own one-line help, which neither check's does, so a
+    `%` there ends it with an error too. No wording is asserted."""
+    top = check == "the top level"
+    run = run_cli(capsys, "--help") if top else run_cli(capsys, check, "--help")
+    assert (run.code, run.err) == (0, ""), run.err
+    if top:
+        assert "spec-check" in run.out and "brief-check" in run.out, run.out
+    else:
+        assert "--baseline" in run.out and "--write-baseline" in run.out, run.out
 
 
 def test_a_subject_that_prints_otherwise_is_kept_and_matched_by_its_raw_value(

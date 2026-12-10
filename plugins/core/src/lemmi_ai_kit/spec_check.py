@@ -11,10 +11,10 @@ declared ids are compared: a call that no table, diagram or flow document declar
 to this check.
 
 The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when no
-finding is left and a service's freshness could not be measured, unless the run wrote the
-accepted-findings file. Cannot-measure
-is never a pass: an input the readers cannot read stops the run with exit 2 and names it, and
-no finding is printed beside it. A run that found nothing because it
+finding is left and a service's freshness could not be measured, or when it could not be
+measured in a run asked to write the accepted-findings file, which then writes nothing.
+Cannot-measure is never a pass: an input the readers cannot read stops the run with exit 2 and
+names it, and no finding is printed beside it. A run that found nothing because it
 read nothing (no service repository in the workspace or, with a spec, no row in its Services
 table) ends the same way, naming the empty input; a run with findings prints them and exits 1,
 however little it read. The run opens only paths that stay inside the workspace (the
@@ -33,14 +33,19 @@ accepted finding the run no longer finds prints as `stale:`, and the scan line c
 file that cannot be read is could not measure, and a run over an empty input stays could not
 measure when the file accepts every finding it found. With `--write-baseline` the run writes its
 findings into the file instead, replacing the entries of the files it read, and exits 0; it
-writes nothing over an empty input, or when it could not measure.
+writes nothing over an empty input, when it could not measure, or when a service's freshness
+could not be measured (below), and then exits 2. A run that names a spec judges no freshness,
+so it leaves every `changed-since-read` entry alone: it neither judges it, nor prints it as
+stale, nor drops it in a write.
 
 **Freshness.** A run that names no spec also judges each Service the team map names, once at
 its first row however many rows name it, by `service_index.verdicts`. A service whose source
 files changed since the last `service-index --write` is a Major `changed-since-read` finding at
 that row, its subject the service and the files its verdict names, masked as the lookup prints
 them, and its accepted-findings key the service alone, so an accepted finding stays accepted
-through later edits. The services whose freshness cannot be measured are named in one
+through later edits; an accepted one the run no longer finds prints as stale with a note that
+it still accepts that service's next finding until `--write-baseline` writes the file again.
+The services whose freshness cannot be measured are named in one
 could-not-measure line printed first, or directly after the run's own when it has one, those
 that share a reason text in one group, the services and the groups in the order of their rows;
 the run then exits 2 when no finding is left, after the rules above, and that line never sets
@@ -471,6 +476,15 @@ def _read_nothing(context: Context) -> str | None:
 
 # --- the accepted-findings file ---------------------------------------------------------------
 
+# The text that ends the stale line of an accepted entry, per kind. A `changed-since-read` entry
+# is keyed by the service alone, so it accepts that service's next finding whatever files it names.
+STALE_NOTES: Mapping[str, str] = {
+    "changed-since-read": (
+        "; it still accepts the next changed-since-read finding of this service until "
+        "--write-baseline writes the accepted-findings file again"
+    ),
+}
+
 
 def key_of(finding: Finding, root: Path) -> accepted_findings.Key:
     """The key the accepted-findings file accepts `finding` by: its file as the run prints it,
@@ -485,7 +499,9 @@ def key_of(finding: Finding, root: Path) -> accepted_findings.Key:
 
 def _files_read(context: Context) -> accepted_findings.Scope:
     """The files the run read, as it prints them: the team map's and, in a run that names a
-    spec, every file under the spec folder and each `--flows` document."""
+    spec, every file under the spec folder and each `--flows` document. A run that names a spec
+    judges no freshness, so its scope exempts `changed-since-read`: such an entry is neither
+    judged, nor printed as stale, nor dropped by its write."""
     root = context.workspace
     spec = context.spec
     if spec is None:
@@ -496,6 +512,7 @@ def _files_read(context: Context) -> accepted_findings.Scope:
         shown(context.team_map.path, root),
         shown(spec.folder, root),
         (shown(document.path, root) for document in spec.flow_documents),
+        ("changed-since-read",),
     )
 
 
@@ -511,7 +528,17 @@ def _baselined(
     The file is read only here, after the run measured, so a run that could not measure or gave
     no verdict prints and exits as it does without the flag. An empty input is never accepted:
     a write over one is refused, and a judged run whose every finding the file accepts ends as
-    could not measure naming the empty input. A run that ends at exit 2 prints no finding."""
+    could not measure naming the empty input. A file that cannot be read ends the run as could
+    not measure, its line first. A run that ends at exit 2 prints no finding, but for the
+    pre-existing ones of a judged run whose freshness could not be measured.
+
+    Freshness that could not be measured never makes the run could not measure itself. A judged
+    run prints its findings left as new and the accepted ones after `pre-existing:`, below the
+    line naming the services, and exits 2 when none is new. A write over it writes nothing: the
+    run ends as stopped, with no finding, no baseline segment and its freshness kept, so it
+    prints that line first and `spec: not given`, and exits 2. The stale line of an accepted
+    `changed-since-read` entry ends with the note that it still accepts that service's next
+    finding until the file is written again."""
     root = report.workspace
     place = accepted_findings.place(context.team_map.tracked_location)
     file = shown(place, root)
@@ -520,16 +547,20 @@ def _baselined(
     stopped = replace(report, findings=(), participants=None)
     if mode is accepted_findings.Mode.WRITE and empty is not None:
         return replace(stopped, unmeasured=empty)
+    freshness = report.freshness
+    unknown = freshness is not None and freshness.count(provenance.State.UNKNOWN) > 0
     try:
         accepted = accepted_findings.read(root, place)
         if mode is accepted_findings.Mode.WRITE:
+            if unknown:
+                return stopped
             done = accepted_findings.merge(keys, scope, accepted or {})
             accepted_findings.write(root, place, done.entries)
             return replace(report, baseline=accepted_findings.written(file, done))
     except CouldNotMeasure as problem:
         return replace(stopped, unmeasured=problem.render(root))
     judgement = accepted_findings.judge(keys, scope, accepted or {})
-    outcome = accepted_findings.judged(file, accepted, judgement)
+    outcome = accepted_findings.judged(file, accepted, judgement, STALE_NOTES)
     judged = list(zip(report.findings, judgement.pre_existing, strict=True))
     new = tuple(finding for finding, old in judged if not old)
     if not new and empty is not None:

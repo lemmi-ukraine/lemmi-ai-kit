@@ -6172,6 +6172,137 @@ def test_an_accepted_row_without_folder_reaches_exit_0(
         assert "; freshness: 1 unchanged, 0 changed since read, 0 unknown" in run.scan
 
 
+@pytest.mark.parametrize("file", ["holds an entry the write would drop", "absent"])
+def test_a_write_over_unknown_freshness_writes_nothing_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], file: str
+) -> None:
+    """team-map-provenance#TC-110 (team-map-provenance#AC-22 row 2): team-map-provenance#TC-109's
+    state after the block is taken out, with (a) one more entry written by hand that the run
+    does not find, or (b) no accepted-findings file. The write is refused: the run prints the
+    freshness line first, no finding line, a scan line with no baseline segment, the sentence
+    and `spec: not given`, and exits 2; (a) the file keeps its bytes, (b) no file is made."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    ledger_repository(ws, {"AGENTS.md": "# ledger\n"})
+    place = ws / accepted_findings.FILE_NAME
+    assert scan_of(capsys, ws, "--write-baseline").code == 0
+    ledger = accepted_findings.Key("spec-check", MAP_SHOWN, "repo-unmapped", "ledger")
+    assert accepted_findings.read(ws, place) == {ledger: 1}
+    without_provenance(ws / MAP_FILE)
+    if file == "absent":
+        place.unlink()
+    else:
+        accepted_file(ws, ("repo-unmapped", "ledger"), ("repo-unmapped", "ghost"))
+    held = place.read_bytes() if place.exists() else None
+    run = scan_of(capsys, ws, "--write-baseline")
+    expected = [
+        could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK))),
+        scan_line(0, 3, (0, 0, 2)),
+        SENTENCE,
+        WORKSPACE_ONLY,
+    ]
+    assert (run.code, run.lines, run.err) == (2, expected, ""), run.out
+    if held is None:
+        assert not place.exists()
+    else:
+        assert place.read_bytes() == held
+
+
+def test_one_service_whose_freshness_cannot_be_measured_stops_a_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#AC-22 row 2 at its edge, one service of three: the workspace of
+    team-map-provenance#TC-106, where ledger alone reads `unknown` by a reason a write cannot clear
+    (team-map-provenance#R-15). `--write-baseline` writes no file and exits 2, its first line
+    naming ledger alone."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    ledger_repository(ws, {"notes.txt": "notes\n"})
+    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW])
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    capsys.readouterr()
+    reason = "no source file of ledger to compare: neither the block nor the folder lists one"
+    expected = [
+        could_not_measure(("ledger", reason)),
+        scan_line(0, 3, (2, 0, 1)),
+        SENTENCE,
+        WORKSPACE_ONLY,
+    ]
+    run = scan_of(capsys, ws, "--write-baseline")
+    assert (run.code, run.lines) == (2, expected), run.out
+    assert not (ws / accepted_findings.FILE_NAME).exists()
+
+
+def test_a_write_over_an_unreadable_file_and_unknown_freshness_names_the_file_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The design's rule for `unmeasured` set by something else than freshness, with
+    `--write-baseline` (team-map-provenance#AC-22): W2 with no block and an accepted-findings
+    file that is no JSON. The file's could-not-measure line stays first and the freshness line
+    follows it; `spec: not given` stays dropped, exit 2, and the file keeps its bytes. The
+    control: the same file with the block in place prints the file's line and no freshness
+    line."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    place = ws / accepted_findings.FILE_NAME
+    place.write_text("not json\n", encoding="utf-8")
+    held = place.read_bytes()
+    control = scan_of(capsys, ws, "--write-baseline")
+    assert control.code == 2, control.out
+    assert control.lines[0].startswith(f"{accepted_findings.FILE_NAME}:"), control.out
+    assert control.lines[1:] == [scan_line(0, 2, (2, 0, 0)), SENTENCE], control.out
+    without_provenance(ws / MAP_FILE)
+    run = scan_of(capsys, ws, "--write-baseline")
+    first = could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK)))
+    expected = [control.lines[0], first, scan_line(0, 2, (0, 0, 2)), SENTENCE]
+    assert (run.code, run.lines) == (2, expected), run.out
+    assert place.read_bytes() == held
+
+
+def test_a_write_over_an_empty_input_and_unknown_freshness_names_the_empty_input_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Beside team-map-provenance#TC-110 (team-map-provenance#AC-22): W2 with both service
+    repositories removed and its provenance block taken out, so the run reads no repository
+    and every service reads unknown. `--write-baseline` writes nothing and exits 2: the line
+    naming the empty input stays first and the freshness line follows it, and no
+    accepted-findings file is made."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    _remove_tree(ws / "orders")
+    _remove_tree(ws / "billing")
+    without_provenance(ws / MAP_FILE)
+    run = scan_of(capsys, ws, "--write-baseline")
+    empty = (
+        "could not measure: the workspace holds no service repository: no folder "
+        "directly inside it holds .git, apart from the specs repository"
+    )
+    freshness = could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK)))
+    expected = [empty, freshness, scan_line(0, 0, (0, 0, 2)), SENTENCE]
+    assert (run.code, run.lines) == (2, expected), run.out
+    assert not (ws / accepted_findings.FILE_NAME).exists()
+
+
+def test_the_scan_writes_nothing_but_the_accepted_findings_file_on_a_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-137 (team-map-provenance#NFR-03): W2 with orders' OpenAPI
+    document edited. The scan alone and the scan with `--baseline` leave the workspace as it
+    was; with `--write-baseline` it exits 0 and the one path that differs is the
+    accepted-findings file."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    bumped(ws)
+    for flags in ((), ("--baseline",)):
+        before = snapshot(ws)
+        run = scan_of(capsys, ws, *flags)
+        assert run.code == 1, run.out
+        assert snapshot(ws) == before, flags
+    before = snapshot(ws)
+    run = scan_of(capsys, ws, "--write-baseline")
+    assert run.code == 0, run.out
+    after = snapshot(ws)
+    differ = sorted(
+        path for path in {*before, *after} if before.get(path) != after.get(path)
+    )
+    assert differ == [accepted_findings.FILE_NAME], differ
+
+
 def test_an_error_the_verdict_does_not_expect_ends_the_scan_as_could_not_measure(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
