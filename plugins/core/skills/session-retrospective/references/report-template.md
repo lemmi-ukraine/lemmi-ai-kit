@@ -141,6 +141,7 @@ period AND the data speaks. Report-only: statuses are the hypothesis-validator's
 | Hypothesis (title + ref date) | Window state | Evidence FOR | Evidence AGAINST |
 |-------------------------------|--------------|--------------|------------------|
 {session ids / metrics per cell; "none observed" is a valid cell value}
+{When the entry names `scripts/memory_routing_join.py`, its counts come from that script, run by the command on the entry.}
 
 ## Pipeline Health
 

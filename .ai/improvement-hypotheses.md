@@ -17,6 +17,84 @@
 
 ---
 
+## 2026-12-09
+
+### [SKILL-MODIFIED] A Large spec's design gate no longer raises two rows about documents that are written after it
+- **Category:** Quality
+- **Hypothesis:** By letting the scenario-to-task row and the testing-strategy row of the design table take the answer `not yet available` at a Large spec's design gate, we expect the next two real plan-critic reviews of a Large spec's `design.md` to raise neither row, nor Dimension 5's scenario-to-task bullet, as a finding while no `tasks.md` or verification plan exists, and no Medium spec or bug-fix plan to receive the answer.
+- **Signal:** The saved reviews of the next 2 real plan-critic reviews of a Large spec's `design.md` run on Core at or after this batch's stamp, excluding the review made by the session that made the change: for each, the two rows answered `not yet available` and no finding from either row or from Dimension 5's scenario-to-task bullet; and the next Medium spec review on such a build, where both rows are still asked in words. Confirm at 2 designs with 0 findings from the two rows and 0 Medium specs answered `not yet available`; refute at 1 design where a row still raised a finding, or 1 Medium spec answered `not yet available`; or 2027-03-31, whichever comes first. Baseline: the one real run on a Large design (2026-12-06) raised both rows as Majors.
+- **Risk:** The window may close with no Large design review (INCONCLUSIVE). A real run of this change's text on a consumer project's input is owed and is the owner's: none has been made yet; until one is, a verdict rests on these runs alone.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-09 — SKILL-MODIFIED: plan-critic's design table names its methods and waits for a Large spec's tasks, and its record line counts what stays open
+
+### [SKILL-MODIFIED] Half of the second finding plan-critic's Covered by row raises, on a check that could not fail, is a real gap
+- **Category:** Quality
+- **Hypothesis:** By asking whether each named check of a risk row could fail if its mitigation broke, and raising a row whose check could not as a second finding, report-only and counted apart from the first, we expect at least half of those second findings in the next five real reviews where it can fire to be judged real gaps.
+- **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings of the second kind (a named check that could not fail), excluding the planted probe and the real run made by the session that made the change, each judged a real gap or noise by the spec's owner, never by the run itself; a review of a spec older than the row (its overview holds an approval event dated before 2026-12-09, the day this question was added, or it has none) is not counted; or 2027-02-28, whichever comes first, the first trial's own terms. Counts kept apart from the first kind's (the 2026-12-06 entry's five do not count the second kind) and from the 2026-11-30 trial's.
+- **Risk:** The question comes from a planted probe's remark, not from a measured real run; a model judging its own findings tends to call them real; a reviewer may merge the two findings into one, which this signal sees only when the saved review shows both; the counts reach this ledger only when a session writes them. A real run of this change's text on a consumer project's input is owed and is the owner's: none has been made yet.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-09 — SKILL-MODIFIED: plan-critic's design table names its methods and waits for a Large spec's tasks, and its record line counts what stays open
+
+## 2026-12-07
+
+### [INFRA-ADDED] Fewer lessons strand in private memory once the memory-lesson reminder is on
+- **Category:** Knowledge Retention
+- **Hypothesis:** By adding one line after each memory-note write in a project that switches the reminder on, we expect the share of reusable lessons that live only in memory, among those in notes changed after the install, to fall under 1 in 10, because the 2026-12-03 re-measure found 27 of 194 reusable lessons (about 14%) and 14 of 36 (about 39%) in notes written since 2026-11-08 living only there, and the reminder says at the write what `task-learnings` says only to a session that loads it.
+- **Signal:** The memory-only share of reusable lessons in notes changed after the install, counted only in sessions on a build that carries the hook, its 95% interval beside it, against 1 in 10 on the point estimate. Confirms: under 1 in 10. Refutes: 1 in 10 or more, and the operator is then asked to order the drain-time sweep's spec. Window: opens when the operator installs the first Core build on main that carries the hook, closes at 30 reusable lessons or 4 weeks later, whichever is first; fewer than 30 at 4 weeks is inconclusive, and the operator rules. Instrument, run from the project's root: `python -B plugins/core/skills/session-retrospective/scripts/memory_routing_join.py --since <install date> --hook-build <stamp of that build> --intake-file .ai/learnings.md --intake-dir .ai/learnings --list <a path outside the repository>` (run once on 2026-12-07 against this project's transcripts, exit 0), then the re-measure's classification with its controls fired first. The backlog's candidates are counted apart from the share. A count of entries written is not the signal.
+- **Risk:** The line is read and not acted on (a prose prompt, the mechanism every REFUTED verdict to date shares); transcripts are deleted after 30 days; one reader classifies; a configuration folder moved with `CLAUDE_CONFIG_DIR` is not reached; a session that cites no build is set apart from the count even when the line arrived in it, and the script prints how many.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — INFRA-ADDED: A reminder, off by default, after a session saves a memory note
+
+### [INFRA-MODIFIED] A service's Language no longer comes from one tool folder's build file
+- **Category:** Quality
+- **Hypothesis:** By deciding a service's Language from a project file in the repository's root folder, then from a language holding more than three times the build files of the next, and writing nothing when the files disagree, we expect the Language rows `service-index` proposes for real service repositories to stop contradicting the service's main source language, because the first-hit rule's wrong rows (7 of 41 measured repositories) each came from another language's build file outranking the main language's.
+- **Signal:** In the next real-data run of `service-index` over a consumer's workspace on a build carrying this change (a run on an earlier installed build does not count, nor does the session that built the change), or by 2027-02-01, whichever comes first: the person who knows the services reads, at `hypothesis-validator`'s Step 5 gate, each Language the run proposed and each `Language not written` line. Confirm when no proposed Language is wrong; refute at any proposed Language that is wrong. A row the run leaves for the team is counted beside them and is neither.
+- **Risk:** More rows leave the Language for the team (24 of the 65 hard shapes tried ask), which is fill-in work; a root `pyproject.toml`, `go.mod`, `.csproj` or `.sln` that exists for tooling still decides wrongly; and one run may hold too few services to refute anything.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — `service-index` no longer names a service's language from one tool folder's build file
+
+### [SKILL-MODIFIED] Eval data waits for a run that can use it
+- **Category:** Quality
+- **Hypothesis:** By starting every skill's evals with routing cases and making a behavioural case, an assertion or a fixture wait for a run that can use it, we expect the next three skills created or changed through skill-creation-workflow to add no `files` entry, fixture or assertion that no recorded run has used.
+- **Signal:** The `evals/evals.json` of the next three skills created or changed through skill-creation-workflow on Skill-authoring at or after this batch's stamp, not by the session that made the change (rule 4), each `files` or `assertions` entry checked against a run record that used it.
+- **Risk:** Few skills may be created in the window; a run may happen without a record that names it; a reviewer may ask for behavioural cases on other grounds.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — SKILL-MODIFIED: the three QA skills' worked examples in a library-lending setting, their evals cut to three routing cases, and eval guidance that waits for a run
+
+## 2026-12-06
+
+### [SKILL-MODIFIED] A test-case-review re-check no longer reads an unchanged source as changed for its hash form
+- **Category:** Quality
+- **Hypothesis:** By naming each hash form in every instruction and reading a `file:` source as unchanged when its recorded marker equals either form of the current file, at a re-check, a resume and a re-review, we expect the next five test-case-review re-checks, resumes or re-reviews of a register recorded before this change to read no source as changed whose file content is unchanged.
+- **Signal:** The Recheck items and resume reports of the next five such runs on Core at or after this batch's stamp, not runs made by the session that made the change (rule 4), each source's verdict compared by command with both hash forms of the source's file and judged by the review's owner, never by the run itself (rule 7); or 2027-02-28, whichever comes first. Baseline: the 12-02 and 12-03 reviews of one project recorded their sources in different forms, so a re-check by the other form read every unchanged source as changed.
+- **Risk:** A source whose only change is its line ends, a byte-order mark or its trailing newlines now reads as unchanged; a marker taken over part of a file still reads as changed once; such runs are rare, so the window may close with few observations; the counts reach this ledger only when a session writes them.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
+
+### [SKILL-MODIFIED] Half of what plan-critic's Covered by row raises is a real gap
+- **Category:** Quality
+- **Hypothesis:** By asking, report-only, whether each risk row of a spec's `design.md` or Medium `spec.md` names the check that covers its mitigation, we expect at least half of the findings this row raises in the next five real plan-critic reviews where it can fire to be judged real gaps.
+- **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings anchored to this row, excluding the planted probe and the real run made by the session that made the change (rule 4), each judged a real gap or noise by the spec's owner, never by the run itself (rules 5 and 7); or 2027-02-28, whichever comes first, the trial's own terms. Counts kept apart from the 2026-11-30 trial's counts.
+- **Risk:** On a design older than the rule the row fires on the missing column alone; a model judging its own findings tends to call them real; a review that cites rows by their opening words cannot tell this row from the Documentation Impact row, which shares its first words; the counts reach this ledger only when a session writes them.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
+
+### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown
+- **Category:** Quality
+- **Hypothesis:** By listing every Criteria row the checker counts as unknown with no Reason on its own `unknown:` line and in the export's `unknowns`, we expect no release-readiness report of a real run to show `unknown: none`, or an empty `unknowns`, beside an outcome that names unknown rows, because the only other way a row reaches unknown is the State `unknown`, which needs a Reason and so already has a line.
+- **Signal:** The first 3 real release-readiness runs made on a build that carries this change, with their reports kept under `.specs/`, or 2027-03-31, whichever comes first: for each report, every id in the outcome's unknown list must appear on an `unknown:` line and in the export's `unknowns`. Confirm at 0 reports that disagree with at least 2 runs read; refute at 1 or more. Also count Cut-offs that R7 newly refuses and that the team says are tags: refute the date half at 1 or more. Baseline: 0 real runs have met either case; the one real run (2026-12-02) had a Cut-off of `unknown`.
+- **Risk:** The first real run waits on the operator's sign-in to the code host, so the window may close with no run (INCONCLUSIVE). A criterion Kind a team adds is still read like the kit's own (a known defect outside this change, filed as a follow-up), so such a row passes on its State instead of counting as unknown, and this signal cannot see it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: release-readiness refuses a Cut-off laid out as an impossible date, and lists every row it counts unknown
+
+### [INFRA-MODIFIED] The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+- **Category:** Quality
+- **Hypothesis:** By naming the team map's file together with the folder each path starts from (the workspace folder in the parent layout; the specs repository and the workspace folder in the specs layout), we expect a session that opens the map file by path to open it at the first try, whether it was started in the workspace folder or inside the specs repository, because the old sentence named `.ai/team-map.md` with no starting folder, which in the specs layout resolves against the wrong folder for a session rooted in the workspace folder.
+- **Signal:** The read a person supplies at `hypothesis-validator`'s Step 5 gate, for each observed Claude Code or Codex session started in a workspace that opted into workspace mode and loaded a Core build carrying this change (the operator's two-session walkthrough first): whether, before it opens the map file at the path the pointer names, it tries a team-map path that does not exist (a read or listing that fails). Window: the first 5 sessions that open the map file by path, or 8 weeks (to 2027-01-31), whichever comes first; a session that only runs the `team-map` command does not count. Confirmed when none of the 5 tries a wrong path; refuted when 2 or more do; fewer than 5 by the backstop is INCONCLUSIVE. Base rate: none, since no workspace session has been observed reading the map; the old sentence's miss is inferred from its form.
+- **Risk:** It relies on a session electing to open the file by path rather than run the lookup, which makes the path moot, the mechanism behind the REFUTED verdicts; no team runs workspace mode yet, so the entry may go dormant; a teammate on an older kit writes the old sentence back, so only sessions whose loaded pointer holds the new sentence count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
+
 ## 2026-12-04
 
 ### [SKILL-MODIFIED] A plan-critic run's record quotes each fix and states its post-fix diff
