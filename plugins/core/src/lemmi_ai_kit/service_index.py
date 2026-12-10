@@ -1058,6 +1058,163 @@ def index_workspace(
     )
 
 
+# --- each service's freshness ----------------------------------------------------------------
+
+# What makes a `file` record of the provenance block disagree with the source classes, which
+# only this module knows: the block is then one no verdict can be read from.
+READ_WITHOUT_DIGEST = "a read file with no digest and no unread record of its path"
+BY_NAME_WITH_DIGEST = "a file counted by its name with a digest"
+NO_SOURCE_RECORD = "a file record whose path is no source file"
+
+
+def verdicts(
+    workspace_folder: Path,
+    block: workspace.MarkedBlock,
+    services: Sequence[str],
+    scan: workspace.WorkspaceScan | None = None,
+) -> dict[str, provenance.Verdict]:
+    """The freshness of each of `services`, keyed in the order given and once each, judged from
+    the provenance block of the file that holds the team map's `block` and from the files on
+    disk now. `scan` is the workspace's scan when the caller already holds one; else the
+    workspace is scanned with `block`'s tracked location, so the specs repository is never a
+    service.
+
+    What holds for the whole map is decided first, the same for every service: `block` stands in
+    `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
+    read, because the parser refuses one of its lines or a `file` record disagrees with the
+    source classes (a read file with no digest and no `unread` record of its path, a file counted
+    by its name with a digest, a path the source rule does not accept), named by the map file as
+    the run shows it and the line. Then a service's folder is the repository the scan carries
+    under its name, never a path built from the name, and its entry is the block's. The folder
+    is walked as a write walks it, with the same source rule, and the facts go to
+    `provenance.compare`.
+
+    Besides the map file, the only files opened are the stamped files the stamp holds a digest
+    for that the walk lists and that no `unread` record covers, each through the workspace guard
+    and only when it is a regular file (`digest_file`). That guard bounds the workspace, not the
+    service's folder: a stamped path that is a link to a file elsewhere in the workspace is
+    followed as far as the workspace boundary, as the write follows it, and one that leaves the
+    workspace is never opened. A file the stamp holds no digest for, a file it does not list,
+    and a path read from the block are never opened. Nothing is printed, written or run.
+
+    Only the failures that give a reason for `unknown` are caught: a refusal of the block at a
+    line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
+    exception leaves this function, a refusal of the map file with no line and a workspace that
+    cannot be scanned included, so no defect of the kit reads as a verdict."""
+    whole_map, entries = _whole_map(workspace_folder, block)
+    folders: dict[str, workspace.Repository] = {}
+    if whole_map is None and services:
+        if scan is None:
+            scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
+        folders = {repository.name: repository for repository in scan.repositories}
+    judged: dict[str, provenance.Verdict] = {}
+    for service in dict.fromkeys(services):
+        repository, entry = folders.get(service), entries.get(service)
+        if whole_map is not None:
+            facts = whole_map
+        elif repository is None:
+            facts = provenance.Facts(folder_found=False)
+        elif entry is None:
+            facts = provenance.Facts(folder_found=True)
+        else:
+            facts = _facts(workspace_folder, repository.path, entry)
+        judged[service] = provenance.compare(service, facts)
+    return judged
+
+
+def _whole_map(
+    workspace_folder: Path, block: workspace.MarkedBlock
+) -> tuple[provenance.Facts | None, Mapping[str, provenance.Entry]]:
+    """The facts every service shares when a reason holds for the whole map, else None and the
+    block's entries by service. A refusal of the block names the map file as the run shows it
+    and the line; one that names no line is no reason of the list and is raised again."""
+    if not block.in_map_file:
+        return provenance.Facts(whole_map=provenance.Reason.OLD_LAYOUT), {}
+    try:
+        entries = provenance.read(workspace_folder, block.path)
+        if entries is None:
+            return provenance.Facts(whole_map=provenance.Reason.NO_BLOCK), {}
+        _disagreeing(block.path, entries)
+    except CouldNotMeasure as refused:
+        if refused.line is None:
+            raise
+        where = shown(refused.path, workspace_folder)
+        defect = provenance.BlockDefect(where, refused.line, refused.what)
+        return provenance.Facts(whole_map=defect), {}
+    return None, entries
+
+
+def _disagreeing(map_file: Path, entries: Mapping[str, provenance.Entry]) -> None:
+    """Could not measure at the first `file` record, in the block's order, that contradicts the
+    class the source classes give its path alone: a read file with no digest and no `unread`
+    record of exactly its path, a file counted by its name with a digest, or a path that is no
+    source file. Such a stamp was written under another table, so no verdict may be read from
+    it."""
+    for entry in entries.values():
+        for escaped, stamped in entry.files.items():
+            what = _disagreement(escaped, stamped.digest, entry.unread)
+            if what is not None:
+                raise CouldNotMeasure(map_file, stamped.line, what)
+
+
+def _disagreement(
+    escaped: str, digest: str | None, unread: Sequence[str]
+) -> str | None:
+    """What makes the `file` record of the escaped path `escaped` with `digest` disagree with
+    the source classes, None when nothing does; `unread` holds its entry's `unread` paths. The
+    path is built from the record's text to be classed by its names, never to be opened."""
+    name = provenance.unescape(escaped).decode("utf-8", "surrogateescape")
+    kind = source_class(Path(), Path(*name.split("/")))
+    if kind is None:
+        return NO_SOURCE_RECORD
+    if kind == READ and digest is None and escaped not in unread:
+        return READ_WITHOUT_DIGEST
+    if kind == BY_NAME and digest is not None:
+        return BY_NAME_WITH_DIGEST
+    return None
+
+
+def _facts(
+    workspace_folder: Path, root: Path, entry: provenance.Entry
+) -> provenance.Facts:
+    """What the verdict of the service whose folder is `root` and whose block entry is `entry`
+    is computed from: the walk's source files and the folders it could not list, by escaped path
+    as a stamp records them, and the digest now of each stamped file with a digest that the walk
+    lists, None for one that cannot be read now. A file under a path an `unread` record names
+    waits for a write and is not opened."""
+    walked = _walk(root)
+    listed = {
+        _stamp_path(root, path): path for path in walked.files if is_source(root, path)
+    }
+    digests: dict[str, str | None] = {}
+    for escaped, stamped in entry.files.items():
+        path = listed.get(escaped)
+        if path is None or stamped.digest is None or _waits(escaped, entry.unread):
+            continue
+        try:
+            digests[escaped] = digest_file(workspace_folder, path)
+        except CouldNotMeasure:
+            digests[escaped] = None
+    return provenance.Facts(
+        folder_found=True,
+        entry=entry,
+        listed=frozenset(listed),
+        unlisted=frozenset(
+            _stamp_path(root, problem.path) for problem in walked.unread
+        ),
+        digests=digests,
+    )
+
+
+def _waits(escaped: str, marks: Iterable[str]) -> bool:
+    """Whether the escaped path is one an `unread` record names or lies inside one; `.`, the
+    service's folder itself, holds every path."""
+    return any(
+        mark in (provenance.FOLDER_ITSELF, escaped) or escaped.startswith(f"{mark}/")
+        for mark in marks
+    )
+
+
 # --- the line readers ------------------------------------------------------------------------
 
 # Neither two runs of spaces side by side nor a command that may end in one, so no run of spaces is
