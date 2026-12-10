@@ -128,29 +128,13 @@ A collection run is a localhost check, not a test case. It is never an owning te
 tagged `smoke`
 ([level-assignment.md](../../test-planner/references/level-assignment.md#smoke-and-sanity)).
 
-**Whose branch.** Run a collection with credentials only on a branch whose service you would run
-anyway: your own work, or a branch a person has reviewed. Every process the run starts inherits the
-session's environment, credentials included: npm and its configuration, the CLI, the collection's
-scripts, the drift test and the service itself. Reading the collection's files cannot make an
-untrusted branch safe. Run any other branch with no credential variable set, in the session or in
-the login shell: the CLI starts the login shell and copies every variable the session lacks
-(Secrets). Steps 1 to 6 apply to that run too, except that step 2's exit 1 is then expected, so go
-on, and its exit 0 stops the run: a variable the person did not list is set.
-For each credential name the person gives you, run the login-shell check below, and run the
-branch only when every name answers 1. The check covers only the names the person gives, and a
-request file can name any variable, so also ask whether the session or a startup file exports any
-other token, such as a code-host or cloud one, and run only when none does. Its requests then go
-out without credentials, and the run shows only that the endpoints answer. The steps below catch
-mistakes in a branch you trust.
-
-```bash
-"$SHELL" -ilc env </dev/null 2>/dev/null | grep -q '^NAME='; echo $?
-```
-
-It prints only an exit code: 0 means `NAME` is set in the login shell, 1 that it is not. Run it
-first for `HOME`, which must answer 0: a shell that did not start prints no variables, and every
-name would then answer 1 as if it were unset. The check starts the shell the way the CLI does, so
-it runs the person's startup files and prints nothing of them.
+**Whose branch.** Run a collection only on a branch whose service you would run anyway: your own
+work, or a branch a person has reviewed. Every process the run starts inherits the session's
+environment, credentials included: npm and its configuration, the CLI, the collection's scripts, the
+drift test and the service itself, and a request file can name any host. Reading the collection's
+files cannot make an unreviewed branch safe, so never run one: say so, stop, and ask a person to
+review it first. The steps below catch mistakes in a branch you trust; they are not a security
+boundary.
 
 1. **Read what the branch changed.** From the repository root, before every run, list its
    committed changes and anything not yet committed, and keep the second command's output: step 6
@@ -168,9 +152,9 @@ it runs the person's startup files and prints nothing of them.
    `<base branch>` is the branch the work merges into, usually the repository's default branch,
    and a person has reviewed everything on it. The diff shows the work's commits, a parent
    branch's included when the base is the default branch, but only inside `<folder>`: a parent's
-   changes to npm configuration, scripts or the service stay unseen: ask the person to read them,
-   or run with no credential. A parent branch that nobody has reviewed is not a base: its commits
-   would not be in the diff.
+   changes to npm configuration, scripts or the service stay unseen: ask the person to read them
+   before the run. A parent branch that nobody has reviewed is not a base: its commits would not be
+   in the diff, and an agent does not run it.
 
    The commands give file names only. For a tracked file, read its changed lines with
    `git diff <base branch>...HEAD -- <file>` and `git diff HEAD -- <file>`; every line of an
@@ -281,9 +265,7 @@ it runs the person's startup files and prints nothing of them.
 - **Unset variables.** A variable set nowhere is sent as the literal `{{process.env.NAME}}` text.
   The CLI also starts the login shell with `-ilc`, runs `env` and copies every variable the session
   lacks, so a variable the person's shell startup files export is filled even when the session lacks
-  it (CLI source). A credential therefore never goes into a startup file, as plain text or read
-  from a store: it would reach a run on a branch nobody has reviewed, which "Whose branch" keeps
-  free of credentials.
+  it (CLI source). A credential therefore never goes into a startup file as plain text.
 - **Who sets it.** The person sets each variable, typed at a prompt that does not echo it or read
   from their credential store, in the shell the agent session is started from, and then starts the
   session from that shell. A variable typed into another shell never reaches a session that is
@@ -291,11 +273,9 @@ it runs the person's startup files and prints nothing of them.
 - **No test, assertion or script reads a credential's value.** A failing check prints the value
   it read, in the report and on the console, and `--reporter-skip-body` does not remove a message.
   Check a token a response issues only for presence; never compare, match, measure or log it.
-- **An agent never sets, asks for or prints a credential.** It may ask the person for a
-  credential's name, never its value. No `env`, `printenv`, `set` or `echo $NAME` whose output
-  reaches the console, and no `--verbose` run. To check that one is set, an agent runs
-  `test -n "${NAME:+x}"` and reports only its exit code. The login-shell check under "Whose branch"
-  pipes `env` into `grep -q`, so no value is printed.
+- **An agent never sets, asks for or prints a credential.** No `env`, `printenv`, `set` or
+  `echo $NAME`, and no `--verbose` run. To check that one is set, an agent runs
+  `test -n "${NAME:+x}"` and reports only its exit code.
 
 ## QA
 
