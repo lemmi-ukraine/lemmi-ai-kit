@@ -19,6 +19,14 @@
 
 ## 2026-12-07
 
+### [INFRA-ADDED] Fewer lessons strand in private memory once the memory-lesson reminder is on
+- **Category:** Knowledge Retention
+- **Hypothesis:** By adding one line after each memory-note write in a project that switches the reminder on, we expect the share of reusable lessons that live only in memory, among those in notes changed after the install, to fall under 1 in 10, because the 2026-12-03 re-measure found 27 of 194 reusable lessons (about 14%) and 14 of 36 (about 39%) in notes written since 2026-11-08 living only there, and the reminder says at the write what `task-learnings` says only to a session that loads it.
+- **Signal:** The memory-only share of reusable lessons in notes changed after the install, counted only in sessions on a build that carries the hook, its 95% interval beside it, against 1 in 10 on the point estimate. Confirms: under 1 in 10. Refutes: 1 in 10 or more, and the operator is then asked to order the drain-time sweep's spec. Window: opens when the operator installs the first Core build on main that carries the hook, closes at 30 reusable lessons or 4 weeks later, whichever is first; fewer than 30 at 4 weeks is inconclusive, and the operator rules. Instrument, run from the project's root: `python -B plugins/core/skills/session-retrospective/scripts/memory_routing_join.py --since <install date> --hook-build <stamp of that build> --intake-file .ai/learnings.md --intake-dir .ai/learnings --list <a path outside the repository>` (run once on 2026-12-07 against this project's transcripts, exit 0), then the re-measure's classification with its controls fired first. The backlog's candidates are counted apart from the share. A count of entries written is not the signal.
+- **Risk:** The line is read and not acted on (a prose prompt, the mechanism every REFUTED verdict to date shares); transcripts are deleted after 30 days; one reader classifies; a configuration folder moved with `CLAUDE_CONFIG_DIR` is not reached; a session that cites no build is set apart from the count even when the line arrived in it, and the script prints how many.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — INFRA-ADDED: A reminder, off by default, after a session saves a memory note
+
 ### [INFRA-MODIFIED] A service's Language no longer comes from one tool folder's build file
 - **Category:** Quality
 - **Hypothesis:** By deciding a service's Language from a project file in the repository's root folder, then from a language holding more than three times the build files of the next, and writing nothing when the files disagree, we expect the Language rows `service-index` proposes for real service repositories to stop contradicting the service's main source language, because the first-hit rule's wrong rows (7 of 41 measured repositories) each came from another language's build file outranking the main language's.
