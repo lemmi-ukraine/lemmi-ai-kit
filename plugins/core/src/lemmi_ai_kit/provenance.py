@@ -195,10 +195,9 @@ def compose(entries: Iterable[Entry]) -> list[str]:
     It trusts its entries and checks none of this: each path is already escaped (`escape`);
     each service name and value is one a table cell can hold and the grammar reads back, one
     line of printable ASCII with no space at either end; each digest is a record's
-    (`digest_prefix`); each single-value column holds one value and no column holds none; no
-    two entries name one service; and the `unread` paths are already sorted, as `read` gives
-    them back. So `read` of the composed block gives back entries that keep all of it, and
-    need not give back any other."""
+    (`digest_prefix`); each single-value column holds one value and no column holds none; and
+    no two entries name one service. So `read` of the composed block gives back entries that
+    keep all of it, and need not give back any other."""
     lines = [BEGIN]
     for position, entry in enumerate(sorted(entries, key=lambda item: item.service)):
         if position:
