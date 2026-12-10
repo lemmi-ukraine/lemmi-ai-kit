@@ -119,7 +119,7 @@ and you wait for the answer:
 
 ```text
 F-4 has no decision yet, so nothing is exported. Approve or decline it?
-F-4, major. S-1 criterion 4: "at most 20 items". Should criterion 4 say 50?
+F-4, major. S-1 criterion 4: "at most 2 renewals". Should criterion 4 say 3?
 ```
 
 Exit 2: the checker could not measure, and nothing is exported until it exits 0.
@@ -187,14 +187,15 @@ For the export example under The export file in [checker.md](checker.md), the ti
 
 ```text
 Requirements review of ABC-123, 2026-12-02. Reviewed against ticket ABC-123, version
-updated:2026-12-01T09:40Z, and page https://portal.example/pages/refund-rules, version rev:12.
+updated:2026-12-01T09:40Z, and page https://portal.example/pages/renewal-rules, version rev:12.
 1 of 1 question below blocks test design.
 
 Blocking test design
 1. F-2, question for the analyst. Missing after criterion 3 of ABC-123: no source read says which
-   amount a partial refund returns, or what the customer sees. It blocks test design: no expected
-   result can be written for a partial refund. For a refund of some items of an order, which amount
-   is returned (the item price, a share of shipping, a fee), and what does the customer see?
+   copies a partial renewal covers, or what the member sees. It blocks test design: no expected
+   result can be written for a partial renewal. For a renewal of some copies on a loan, which
+   copies are renewed (those without a hold, those the member picks, none), and what does the
+   member see?
    Written against version updated:2026-12-01T09:40Z; the ticket has changed since, so please
    check that this still applies.
 
@@ -214,7 +215,7 @@ Nothing below goes to the ticket or a page: every approved finding is an exposur
 For the owner of the cited source
 Requirements review of ABC-123, 2026-12-02.
 1. F-5, issue for the owner of the cited source. Section "Sandbox access" of page
-   https://portal.example/pages/refund-rules: it holds a working credential for the payment
+   https://portal.example/pages/renewal-rules: it holds a working credential for the lending
    sandbox, and anyone who can open the page can use it. Please remove it from the page and have
    it rotated.
 Please reply here once it is done, or say when we can talk it through.

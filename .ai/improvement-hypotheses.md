@@ -17,7 +17,33 @@
 
 ---
 
+## 2026-12-07
+
+### [SKILL-MODIFIED] Eval data waits for a run that can use it
+- **Category:** Quality
+- **Hypothesis:** By starting every skill's evals with routing cases and making a behavioural case, an assertion or a fixture wait for a run that can use it, we expect the next three skills created or changed through skill-creation-workflow to add no `files` entry, fixture or assertion that no recorded run has used.
+- **Signal:** The `evals/evals.json` of the next three skills created or changed through skill-creation-workflow on Skill-authoring at or after this batch's stamp, not by the session that made the change (rule 4), each `files` or `assertions` entry checked against a run record that used it.
+- **Risk:** Few skills may be created in the window; a run may happen without a record that names it; a reviewer may ask for behavioural cases on other grounds.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — SKILL-MODIFIED: the three QA skills' worked examples in a library-lending setting, their evals cut to three routing cases, and eval guidance that waits for a run
+
 ## 2026-12-06
+
+### [SKILL-MODIFIED] A test-case-review re-check no longer reads an unchanged source as changed for its hash form
+- **Category:** Quality
+- **Hypothesis:** By naming each hash form in every instruction and reading a `file:` source as unchanged when its recorded marker equals either form of the current file, at a re-check, a resume and a re-review, we expect the next five test-case-review re-checks, resumes or re-reviews of a register recorded before this change to read no source as changed whose file content is unchanged.
+- **Signal:** The Recheck items and resume reports of the next five such runs on Core at or after this batch's stamp, not runs made by the session that made the change (rule 4), each source's verdict compared by command with both hash forms of the source's file and judged by the review's owner, never by the run itself (rule 7); or 2027-02-28, whichever comes first. Baseline: the 12-02 and 12-03 reviews of one project recorded their sources in different forms, so a re-check by the other form read every unchanged source as changed.
+- **Risk:** A source whose only change is its line ends, a byte-order mark or its trailing newlines now reads as unchanged; a marker taken over part of a file still reads as changed once; such runs are rare, so the window may close with few observations; the counts reach this ledger only when a session writes them.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
+
+### [SKILL-MODIFIED] Half of what plan-critic's Covered by row raises is a real gap
+- **Category:** Quality
+- **Hypothesis:** By asking, report-only, whether each risk row of a spec's `design.md` or Medium `spec.md` names the check that covers its mitigation, we expect at least half of the findings this row raises in the next five real plan-critic reviews where it can fire to be judged real gaps.
+- **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings anchored to this row, excluding the planted probe and the real run made by the session that made the change (rule 4), each judged a real gap or noise by the spec's owner, never by the run itself (rules 5 and 7); or 2027-02-28, whichever comes first, the trial's own terms. Counts kept apart from the 2026-11-30 trial's counts.
+- **Risk:** On a design older than the rule the row fires on the missing column alone; a model judging its own findings tends to call them real; a review that cites rows by their opening words cannot tell this row from the Documentation Impact row, which shares its first words; the counts reach this ledger only when a session writes them.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
 
 ### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown
 - **Category:** Quality

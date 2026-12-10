@@ -117,7 +117,7 @@ vocabulary, and Question is a form, not a severity.
 | `minor` | Maintainability and style: wording, an unclear title or label, house items where adopted | Placement with no consequence; a partial row whose missing part is of low consequence; an orphan whose worst reading costs little; a duplicate whose merge loses no check; any other parking finding; a requirements question that holds up only wording or a Low-band condition; the question whether a gap the artifact records as accepted still holds after the change, whatever its band, off a touched critical step |
 
 - **A blocker names what passes unnoticed** in `Misses`: the defect the case or the suite would let
-  through. "Misses: a refund of the wrong amount", never "Blocker: weak oracle".
+  through. "Misses: a renewal to the wrong due date", never "Blocker: weak oracle".
 - **An exposure is always `major`.** It stops no run of the case, so it is never a blocker, and a
   secret left in a case is never minor; the checker holds this.
 - **A critical step sets a floor, never a raise.** A finding whose fix would change what a touched
@@ -160,7 +160,7 @@ layer labels and evidence form are house checks, never general.
   verdict.
 - **A verdict word with no value** ("successful", "correctly", "saved", "sent", "updated"):
   `major`. Two testers could judge it differently. Propose the value at its place: the response as
-  its client sees it, the balance before and after, each value cited or `[UNGROUNDED]`.
+  its client sees it, the due date before and after, each value cited or `[UNGROUNDED]`.
 - **An expected result that contradicts itself, or contradicts the requirement it cites,** both
   quoted: `blocker`. A contradiction with an outdated name is `currency`.
 - **A state change without the value before and after**, or a number without its unit or time zone:
@@ -191,10 +191,10 @@ layer labels and evidence form are house checks, never general.
   a copy of what this system wrote is the same place.
 - **A formula inferred from stored data** is never an oracle (Domain facts, below).
 
-Calibration: "Expected: the order total equals the value in the orders table's total column", for a
-case that verifies the total written to that column, is a `blocker`. Propose the total computed
-from the triggering order's lines (two lines at 4.99 and 10.00 make 14.99), each value cited. "The
-expected result is unclear" is not a finding.
+Calibration: "Expected: the due date equals the value in the loans table's due_date column", for a
+case that verifies the date written to that column, is a `blocker`. Propose the date computed
+from the loan before the renewal (a due date of 1 December plus a 14-day period makes 15 December),
+each value cited. "The expected result is unclear" is not a finding.
 
 ### Can the data tell the right rule from a plausible wrong one? (data)
 
@@ -207,22 +207,22 @@ data that separates them, each value cited; offer the "must not be" line as the 
 house item, never a requirement of another team's format. Navigation and static text need no
 wrong-rule analysis.
 
-Calibration: the rule "apply the 15% discount, then round half up to cents". Name the plausible
-wrong rules first: half to even, truncation and always rounding up. A price of 2.00 gives 1.70
-under the right rule and under every wrong one, so the case cannot catch any of them: `blocker`. No
-single price separates the right rule from all three, so propose one input on each side of it, each
-value computed:
+Calibration: the rule "show the average rating to one decimal, rounding half up". Name the
+plausible wrong rules first: half to even, truncation and always rounding up. Ratings of 4, 4, 5, 4
+and 4 average 4.2, shown as 4.2 under the right rule and under every wrong one, so the case cannot
+catch any of them: `blocker`. No single set of ratings separates the right rule from all three, so
+propose one input on each side of it, each value computed:
 
-| Price | Times 0.85 | Half up (right) | Half to even | Truncation | Always up |
+| Ratings | Average | Half up (right) | Half to even | Truncation | Always up |
 |---|---|---|---|---|---|
-| 2.00 | 1.7000 | 1.70 | 1.70 | 1.70 | 1.70 |
-| 1.30 | 1.1050 | 1.11 | 1.10 | 1.10 | 1.11 |
-| 1.06 | 0.9010 | 0.90 | 0.90 | 0.90 | 0.91 |
+| 4, 4, 5, 4, 4 | 4.200 | 4.2 | 4.2 | 4.2 | 4.2 |
+| 4 nineteen times, 5 once | 4.050 | 4.1 | 4.0 | 4.0 | 4.1 |
+| 4 seven times, 5 once | 4.125 | 4.1 | 4.1 | 4.1 | 4.2 |
 
-1.30 lands on a tie and separates half to even and truncation; 1.06 lands a hair above a whole
-cent and separates always rounding up. The values are exact decimal arithmetic. Binary floating
-point stores 1.30 times 0.85 as 1.10499999999999998, just under the tie, so an implementation
-that rounds the stored value gives 1.10 for 1.30 too, and the same input also catches it.
+4.05 lands on a tie and separates half to even and truncation; 4.125 lands just above a whole
+tenth and separates always rounding up. The values are exact decimal arithmetic. Binary floating
+point stores 81 divided by 20 as 4.04999999999999982, just under the tie, so an implementation
+that rounds the stored value gives 4.0 for those ratings too, and the same input also catches it.
 
 ### Passes that prove nothing (vacuous-pass)
 
@@ -267,13 +267,13 @@ stranger from running the case.
   (a failure then cannot tell setup from behaviour), and preconditions that disagree with the steps:
   each `major`. A credential in a precondition is an `exposure`, never quoted.
 - **Steps:** an unbounded wait ("wait a while, then refresh") is `major`; propose "until the status
-  shows Shipped, at most N seconds", with N cited or `[UNGROUNDED]` and a question. An action hidden
+  shows Renewed, at most N seconds", with N cited or `[UNGROUNDED]` and a question. An action hidden
   inside an expected result: `major`. Instance-bound data, a record number or a person's name that
   will not exist next month, is `major`, and a person appears by role. Where a check sits in a step,
   and whether every step has one, is never a finding on its own: testers split on it, and the kit
   requires neither.
 
-Calibration: the expected text "Your order has been cancelled", quoted from the requirement, is no
+Calibration: the expected text "Your loan has been renewed", quoted from the requirement, is no
 finding. "Log in as user 4711 (a named person)" is: instance-bound data, and a person where a role
 belongs.
 

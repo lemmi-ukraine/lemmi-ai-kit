@@ -52,14 +52,25 @@ The spec's Documentation Impact section, in `design.md` or in a Medium `spec.md`
 
 Identify at least one risk per design. Use this structure:
 
-| Id | Risk | Likelihood | Impact | Mitigation |
-|----|------|-----------|--------|------------|
-| R-01 | External API rate limits hit during peak usage | Medium | High | Implement retry with backoff; add circuit breaker |
-| R-02 | Migration takes too long on production data | Low | High | Test migration on production-sized dataset first |
-| R-03 | WebSocket connection drops during long operation | Medium | Medium | Implement reconnect logic with state recovery |
+| Id | Risk | Likelihood | Impact | Mitigation | Covered by |
+|----|------|-----------|--------|------------|------------|
+| R-01 | External API rate limits hit during peak usage | Medium | High | Implement retry with backoff; add circuit breaker | automated: the retry case and the open-breaker case; observability: a rate-limit alert |
+| R-02 | Migration takes too long on production data | Low | High | Test migration on production-sized dataset first | manual: the rehearsal on a production-sized copy, run before release |
+| R-03 | WebSocket connection drops during long operation | Medium | Medium | Implement reconnect logic with state recovery | accepted-unverified: forcing a drop mid-operation needs a fault injector the project does not have, and a failed resume costs the user one retry |
 
 Give every risk an id, `R-01`, `R-02` and so on. The risk table is the one place an R- id is defined,
 and the overview's Main risks cites it from there, so never renumber or reuse one.
+
+Fill `Covered by` for every risk with the check that would show its mitigation failing: one or more
+of test-planner's four methods ([Step 5](../../test-planner/SKILL.md): `automated`, `observability`,
+`manual`, `accepted-unverified`), each
+followed by what it checks, or, for `accepted-unverified`, why the risk is accepted. Name a check by
+what it does, never by a `TC-` id alone: a Large spec's verification plan is written after its design
+is approved, and writing its ids back into the design is a change after approval. An accepted risk
+here is a design decision, not a release waiver: release-readiness counts `accepted-unverified` only
+through a waiver read from the project's waiver store, or a no-test label read as one, never through
+a spec's text. A cell such as `automated: unit tests` names no check: say what the check would show
+failing. No later step yet reconciles a named check with the verification plan.
 
 ### Common Risks (examples from a realtime AI backend; the project's own risk list replaces them)
 

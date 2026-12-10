@@ -64,9 +64,11 @@
 
 ## Risk Assessment
 
-| Id | Risk | Likelihood | Impact | Mitigation |
-|----|------|-----------|--------|------------|
-| R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} |
+<!-- Covered by: one or more of test-planner's methods, each with what it checks, or why the risk is accepted. -->
+
+| Id | Risk | Likelihood | Impact | Mitigation | Covered by |
+|----|------|-----------|--------|------------|------------|
+| R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} | {automated \| observability \| manual \| accepted-unverified}: {the check, or why the risk is accepted} |
 
 ## Alternatives Considered
 

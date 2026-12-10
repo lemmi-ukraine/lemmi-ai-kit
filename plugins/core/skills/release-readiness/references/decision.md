@@ -313,10 +313,10 @@ For the export example in checker.md, the first block reads:
 Before release
 
 FU-1, blocker. Verify CH-2 to CH-5 on B-311.
-CH-3's partial-refund case stops at the refund screen and never checks the ledger entry; CH-4's
+CH-3's partial-renewal case stops at the renewal screen and never checks the new due date; CH-4's
 index migration ran in no case; CH-2's cases ran only on B-305; the export of RUN-3 stopped before
 CH-5's cases.
-Do: extend the partial-refund case to the ledger entry and run it on B-311; ask the billing team's
+Do: extend the partial-renewal case to the new due date and run it on B-311; ask the notices team's
 QA to run their store regression on B-311; run CH-2's cases on B-311; export RUN-3 in full.
 Done when: each of CH-2 to CH-5 has a passed result on B-311 in a complete run.
 Owner: QA engineer.
