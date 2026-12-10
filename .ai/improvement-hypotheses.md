@@ -19,6 +19,14 @@
 
 ## 2026-12-10
 
+### [INFRA-MODIFIED] A changed hand-off digest names the newer notes of the same task
+- **Category:** Speed
+- **Hypothesis:** By naming, whenever `lint handoffs <note> --check-digests` finds a changed document, the notes of the note's task dated later and those of its own day, we expect a receiver whose check names such a note to open a named note next, without first listing `.ai/handoffs/` to look for one, because the failure it already stops on now says which notes exist.
+- **Signal:** Base rate: in the one recorded run of the check on a superseded note before this change (`.ai/learnings.md`, 2026-12-10), the receiver found the newer note by listing `.ai/handoffs/*<slug>*` (1 of 1). Over the next 3 runs of `--check-digests` that print a `newer hand-off of task` line or a same-day line, made by a hand-off receiver on the Core build this change lands with or later, leaving out the sessions that built and reviewed this change, or by 2027-02-04, whichever comes first, read each receiver's transcript after that run: confirm if in at least 2 of the 3 its next hand-off read is a note the run named and it listed no `.ai/handoffs/` before that read; refute if in at least 2 of the 3 it listed `.ai/handoffs/` before opening any named note, or wrote to the task's files before opening one; inconclusive with fewer than 3 such runs.
+- **Risk:** The base rate is one case. Once `learning-consolidator` promotes the same lesson's guidance to list every note of a slug into parallel-session-safety, a receiver lists the folder whatever the pointer says, which reads as a refute of a pointer that worked. The pointer prints only when a digest changed, and 31 of 98 notes recorded one at 16:15 on 2026-12-10, so a superseded note with no digest gets none. A file name orders days, not the notes of one day, so a receiver may open a superseded note of the latest date. The 3 runs and the window are starting values, uncalibrated.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-10 — A changed hand-off digest names the newer notes of the same task
+
 ### [SKILL-MODIFIED] A task's close records the lessons its sub-agents and earlier sessions found, counted on notes written here on a build that carries it
 - **Category:** Knowledge Retention
 - **Hypothesis:** By shipping the v3 task ledger, the extractor's task mode and Step 0's chain measurement together, we expect the share of lesson drafts parked in hand-off and return notes that reach no shared home to fall from 16 of 62 (about 26%, measured on 2026-11-08 under the build installed before 2026-11-05) to at most 10% for tasks that ran on this build. This is the 2026-11-10 entry's prediction, unchanged: that entry closed INCONCLUSIVE on 2026-11-28, its window over with no note written on the build in this repository and the census not re-run over a consumer project's notes, and its Resolution asked for a fresh entry when the census ran.
