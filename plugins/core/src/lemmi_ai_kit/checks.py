@@ -2418,6 +2418,69 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     return notes
 
 
+# --- a clock time with no derivation ------------------------------------------------------------
+#
+# The rule "take a clock time from `date` or a file's mtime, never from a sense of elapsed time"
+# was written as prose too, and a time typed from memory is among the items most often found
+# wrong in a hand-off later. So a line of a hand-off that holds a clock time and no backtick span
+# draws one NOTE, asking for `date` or the file whose mtime it is beside the time; any span on the
+# line is enough, as for a count. It is a NOTE and never an error, for the count note's reason.
+#
+# A time is `H:MM` or `HH:MM`, hours 0 to 23 and minutes 00 to 59, standing as a token of its own:
+# not after a word character, `.`, `:`, `/`, `#`, `+` or `-`, and not before a word character or
+# `:`. That leaves out an ISO date-time (`2026-12-10T09:28`), a time zone offset (`+01:00`), a
+# path or line reference (`a:12:30`, `/12:30`), a version (`v1.12:30`), a port mapping
+# (`8080:80`), a time with seconds (`12:30:45`) and a placeholder such as `06:4x`: each of the
+# first six is usually pasted from a tool's output. The lines the count note leaves alone are left
+# alone here (comments, fences, the `Lessons:` line, the Orchestrator summary, text in angle
+# brackets), and so is every line that starts with `Written:`, in the header block or below it:
+# the ledger line carries a time by the contract and its form is checked above, and a misplaced
+# one already draws its ledger finding. Noting it would fire on every v3 note and teach readers
+# to skip the note. The pattern has fixed-width lookarounds and no nested quantifier, so it reads
+# another session's line in linear time.
+_CLOCK_TIME_RE = re.compile(
+    r"(?<![\w.:/#+-])(?:[01]?\d|2[0-3]):[0-5]\d(?![\w:])", re.ASCII
+)
+_WRITTEN_PREFIX = "Written:"
+
+
+def _clock_time_notes(text: str, where: str) -> list[LintFinding]:
+    """A note for each line of a hand-off that holds a clock time and no backtick span.
+
+    The note is read as `_count_notes` reads one, with the same lines left alone and every line
+    that starts with `Written:` too; it quotes the first time of a line.
+    """
+    lines = blank_html_comments(text).splitlines()
+    fenced = _fence_mask(lines)
+    copied = {lineno for lineno, _ in _ledger_lines(text).get("Lessons", [])}
+    copied |= {
+        lineno
+        for lineno, _ in _handoff_sections(text)[0].get("Orchestrator summary", [])
+    }
+    notes: list[LintFinding] = []
+    for index, line in enumerate(lines):
+        if (
+            fenced[index]
+            or index + 1 in copied
+            or line.startswith(_WRITTEN_PREFIX)
+            or BACKTICK_RE.search(line) is not None
+        ):
+            continue
+        clock = _CLOCK_TIME_RE.search(_ANGLE_PLACEHOLDER_RE.sub(" ", line))
+        if clock is None:
+            continue
+        notes.append(
+            LintFinding(
+                where,
+                index + 1,
+                f"clock time without its derivation: {clock.group(0)!r} (put `date` or "
+                "the file whose mtime it is beside it in backticks)",
+                note=True,
+            )
+        )
+    return notes
+
+
 # The status word is read from the first non-blank line of `## Status`, after an optional
 # `**Status:**` label and the spaces after it. Read from anywhere in the section, `**Status:**
 # done - shipped` passed beside a later line saying the build is not blocked. The word ends at
@@ -2481,7 +2544,8 @@ def lint_handoff(
     `lint_handoff_file` always passes them.
 
     A line that states a count and holds no backtick span draws a note, whatever the version
-    and with no `root` needed (see "a count with no derivation" above).
+    and with no `root` needed (see "a count with no derivation" above), and so does a line that
+    holds a clock time (see "a clock time with no derivation").
 
     A run over several hand-offs passes one `resolver`, so git is asked once what the run asks
     once, and reads `resolver.not_checked` afterwards: a call that makes its own resolver has
@@ -2588,6 +2652,7 @@ def lint_handoff(
         if status is not None:
             findings.append(status)
     findings.extend(_count_notes(text, where))
+    findings.extend(_clock_time_notes(text, where))
     return findings
 
 
