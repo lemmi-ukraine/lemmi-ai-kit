@@ -10,8 +10,10 @@ location when that is a child (the specs repository, which gets no row). Each se
 with `os.walk(followlinks=False)`, skipping dot-folders, the build and dependency folders of
 `SKIPPED_FOLDERS`, and any folder entry that is a symlink or a Windows junction. Only files whose
 names match a declared source below are looked at. A file is opened only through the workspace
-guard, so one that resolves outside the workspace is reported as `path-outside-workspace` and
-never opened, and nothing in a repository is ever run, imported or executed.
+guard and only when it is a regular file: one that resolves outside the workspace is reported as
+`path-outside-workspace` and never opened, one that is no regular file (a named pipe, a device,
+a link to nothing) is reported as `it is not a regular file; not opened` and never opened, and
+nothing in a repository is ever run, imported or executed.
 
 **The values**, each from its declared sources only:
 
@@ -68,10 +70,11 @@ after the others, never add to the could-not-read list and so never change the e
 nothing they read reaches the team map or the overview. What they cannot read is one
 `<path[:line]>: not read: <reason>` line under its field: flow style, an anchor, an alias, a tag
 or a multi-line scalar in a part they read, an AsyncAPI version other than 2.x and 3.x, a
-manifest that does not parse, a `.csproj` holding a DOCTYPE (which is never parsed). A
-`ProjectReference` that leaves the workspace is `path-outside-workspace`, never opened. A file
-an earlier read of the same run already reported gets no second line. Each field's lines are
-ordered by path, then line, and the scan-surface line counts the files they open.
+manifest that does not parse, a `.csproj` holding a DOCTYPE (which is never parsed), a file that
+is no regular file (which is never opened). A `ProjectReference` that leaves the workspace is
+`path-outside-workspace`, never opened. A file an earlier read of the same run already reported
+gets no second line. Each field's lines are ordered by path, then line, and the scan-surface
+line counts the files they open.
 
 **The Markdown sources**, a repository's root `AGENTS.md` and `README.md`, are could not measure
 when they hold a code block that never closes, named at the block's opening fence: the block
@@ -720,9 +723,15 @@ class _Reader:
 
     def _document(self, path: Path) -> Document | None:
         """The file at `path`, read once through the guard; None, with an unread entry, when
-        it leaves the workspace or cannot be read. A Markdown source that holds a code block
-        which never closes is one that cannot be read; in any other source a fence line is
-        text like any other."""
+        it leaves the workspace, is no regular file or cannot be read. A file that is no regular
+        file, such as a named pipe or a device, is never opened, whatever its name: an open of a
+        pipe with no writer never returns. It gets one unread entry, listed under `could not
+        read`, and is not counted as opened; like every answer here it is kept, so a reader
+        that asks again adds no second entry. A link to nothing and a file gone since the walk
+        are no regular file either and read the same, as in `digest_file`; a file whose type the
+        system will not tell is listed as `the file could not be read (<error class>)` and is
+        not counted either. A Markdown source that holds a code block which never closes is one
+        that cannot be read; in any other source a fence line is text like any other."""
         if path in self.documents:
             return self.documents[path]
         document: Document | None = None
@@ -730,8 +739,10 @@ class _Reader:
         if opened is None:
             self.unread.append(CouldNotMeasure(path, None, OUTSIDE))
         else:
-            self.opened += 1
             try:
+                if not workspace.is_file(opened, path):
+                    raise CouldNotMeasure(path, None, NOT_REGULAR)
+                self.opened += 1
                 markdown = path.name in MARKDOWN_SOURCES
                 document = read_document(path, opened, markdown=markdown)
             except CouldNotMeasure as problem:
@@ -946,19 +957,24 @@ class _Reader:
         self._note(contract, problem.path, problem.line, f"{NOT_READ}: {problem.what}")
 
     def _soft_document(self, path: Path, contract: str) -> Document | None:
-        """`path` read through the guard like `_document`, but report-only. A file an earlier read
-        opened is reused with whatever that read reported, and nothing more; any other is opened
-        here and counted, and what fails is a `not read` line under `contract`, never an `unread`
-        entry. The shared `documents` cache is read here and never written, so a problem an
-        existing read would report is never hidden."""
+        """`path` read through the guard like `_document`, but report-only. A file `_document`
+        already asked for, whether it opened or refused it, is reused with whatever that read
+        reported, and nothing more; any other regular file is opened here and counted, and what
+        fails is a `not read` line under `contract`, never an `unread` entry. A file that is no
+        regular file, such as a named pipe or a device, is such a failure: it is never opened,
+        whatever its name, and not counted, and its `not read` line says so, so the run ends and
+        its exit code stays as it was. The shared `documents` cache is read here and never
+        written, so a problem an existing read would report is never hidden."""
         if path in self.documents:
             return self.documents[path]
         opened = workspace.guard(self.workspace, path).path
         if opened is None:
             self._note(contract, path, None, OUTSIDE)
             return None
-        self.opened += 1
         try:
+            if not workspace.is_file(opened, path):
+                raise CouldNotMeasure(path, None, NOT_REGULAR)
+            self.opened += 1
             return read_document(path, opened, markdown=False)
         except CouldNotMeasure as problem:
             self._not_read(contract, problem)

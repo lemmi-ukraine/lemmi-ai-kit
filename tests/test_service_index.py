@@ -14,8 +14,10 @@ in-process and reads stdout and the files. A case that expects nothing names its
 
 from __future__ import annotations
 
+import builtins
 import dataclasses
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,7 +31,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 
 import pytest
 from test_spec_check import (
@@ -6335,6 +6337,272 @@ def test_a_file_counted_by_its_name_is_never_opened_for_a_digest(
     assert index.cell("Test command") == "`npm test`"
     assert stamped_files(index)[target.name] is None, index.stamp
     assert stamped_unread(index) == [] and index.unread == ()
+
+
+# A file that is no regular file is opened by no reader (team-map-provenance#C-127): the digest
+# step refuses a read file that is none, and both of the reader's open functions check before they
+# open, in a run that takes a digest and in a run with --in-agents-md, which takes none. A value
+# reader's file is listed under `could not read` and the run exits 2; a listed-only reader's file
+# gets one `not read` line under its contract field and the exit stays.
+
+
+def piped(target: Path) -> Path:
+    """`target` replaced by a named pipe of the same name, which is no regular file; skipped
+    and counted where the system makes no named pipe (Windows)."""
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes here: counted, never a pass")
+    target.unlink()
+    os.mkfifo(target)
+    assert stat.S_ISFIFO(os.stat(target).st_mode), target
+    return target
+
+
+def opens_recorded(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Every path opened through `io.open` or `builtins.open` from now on, in order."""
+    seen: list[Path] = []
+    real_open = cast("Callable[..., object]", io.open)
+
+    def recording_open(file: object, *args: object, **kwargs: object) -> object:
+        if isinstance(file, (str, Path)):
+            seen.append(Path(file))
+        return real_open(file, *args, **kwargs)
+
+    # Replaces code, to prove a guard bites: the regular-file check before every reader's open.
+    # The paths a run opens are the subject, so the recorder passes every call through and
+    # replaces none: the run is the real one.
+    monkeypatch.setattr(io, "open", recording_open)
+    monkeypatch.setattr(builtins, "open", recording_open)
+    return seen
+
+
+def opened_key(path: Path) -> str:
+    """`path` as the recorder's paths are compared: resolved, its case as the system compares."""
+    return os.path.normcase(str(path.resolve()))
+
+
+def assert_never_opened(seen: Sequence[Path], ws: Path, pipe: Path) -> None:
+    """The recorder saw no open of `pipe`, and saw `orders/AGENTS.md` opened, so it is not
+    blind (the positive precondition)."""
+    opened = {opened_key(path) for path in seen}
+    assert opened_key(ws / "orders" / "AGENTS.md") in opened, sorted(opened)
+    assert opened_key(pipe) not in opened, sorted(opened)
+
+
+def read_count(run: Run, service: str) -> int:
+    """The `read R files` count of `service`'s surface line."""
+    (line,) = [
+        line
+        for line in surface_lines(run)
+        if line.startswith(f"--- service-index {service}: ")
+    ]
+    match = re.search(r", read (\d+) files", line)
+    assert match is not None, line
+    return int(match.group(1))
+
+
+def field_lines(run: Run, service: str, field: str) -> list[str]:
+    """The evidence lines, two spaces in, printed under `service`'s `fill <field>` line."""
+    (head,) = [
+        at
+        for at, line in enumerate(run.lines)
+        if line.startswith(f"{service}: fill {field} (owner ")
+    ]
+    lines: list[str] = []
+    for line in run.lines[head + 1 :]:
+        if not line.startswith("  "):
+            break
+        lines.append(line)
+    return lines
+
+
+def test_a_pipe_named_like_a_graphql_schema_is_opened_by_no_reader_and_the_run_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#TC-166 (a): W2's `orders/schema.graphql`, a file counted by its name
+    that the GraphQL reader opens through `_document`, made a named pipe. The run and its write
+    each end within the bound and exit 2 (team-map-provenance#UC-01 A3), their `could not read`
+    section names the pipe once, as no regular file, and the pipe is never opened nor counted as
+    read. Skipped and counted on Windows."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    control = si(capsys, ws)
+    assert control.code == 0, control.out
+    before = read_count(control, "orders")
+    pipe = piped(ws / "orders" / "schema.graphql")
+    seen = opens_recorded(monkeypatch)
+    dry = bounded(lambda: si(capsys, ws), [pipe])
+    wrote = bounded(lambda: si(capsys, ws, "--write"), [pipe])
+    recorded = list(seen)
+    for run in (dry, wrote):
+        assert run.code == 2, run.out
+        unread = run_section(run, "could not read")
+        assert len(unread) == 1, run.out
+        assert unread[0].startswith("orders/schema.graphql: "), unread
+        assert unread[0].endswith(service_index.NOT_REGULAR), unread
+        assert read_count(run, "orders") == before - 1, run.out
+    assert_never_opened(recorded, ws, pipe)
+
+
+@pytest.mark.parametrize(
+    ("name", "field"),
+    [
+        ("asyncapi.yaml", "event contracts"),
+        ("pyproject.toml", "shared-library contracts"),
+    ],
+)
+def test_a_pipe_named_like_a_listed_only_source_gets_one_not_read_line_and_the_exit_stays(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    field: str,
+) -> None:
+    """team-map-provenance#TC-166 (b) and (c): W2's `orders/asyncapi.yaml` or its
+    `orders/pyproject.toml`, which the listed-only readers open through `_soft_document`, made a
+    named pipe. The run and its write each end within the bound and exit 0, as W2 gives without
+    the pipe; one `not read` line names the pipe, among the lines under orders' `fill <field>`,
+    and no `could not read` line names it; the pipe is never opened nor counted as read.
+    Skipped and counted on Windows."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    control = si(capsys, ws)
+    assert control.code == 0, control.out
+    before = read_count(control, "orders")
+    pipe = piped(ws / "orders" / name)
+    shown = f"orders/{name}"
+    seen = opens_recorded(monkeypatch)
+    dry = bounded(lambda: si(capsys, ws), [pipe])
+    wrote = bounded(lambda: si(capsys, ws, "--write"), [pipe])
+    recorded = list(seen)
+    for run in (dry, wrote):
+        assert run.code == 0, run.out
+        assert run_section(run, "could not read") == [], run.out
+        noted = [
+            line
+            for line in run.lines
+            if line.startswith(f"  {shown}: {service_index.NOT_READ}: ")
+        ]
+        assert len(noted) == 1, run.out
+        assert noted[0].endswith(service_index.NOT_REGULAR), noted
+        under = field_lines(run, "orders", field)
+        assert [line for line in under if shown in line] == noted, run.out
+        assert read_count(run, "orders") == before - 1, run.out
+    assert_never_opened(recorded, ws, pipe)
+
+
+def test_a_pipe_named_like_a_read_file_in_a_run_with_in_agents_md_is_opened_by_no_reader(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#TC-166 (d): W2's `orders/openapi.yaml`, a read file that the OpenAPI
+    reader opens through `_document`, made a named pipe, in the way back's dry run
+    (--in-agents-md), which takes no digest. The run ends within the bound and exits 2, its
+    `could not read` section names the pipe once, as no regular file, the pipe is never opened
+    nor counted as read, and the workspace is unchanged (team-map-provenance#NFR-03). Skipped and
+    counted on Windows."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    control = si(capsys, ws, IN_AGENTS_MD)
+    assert control.code == 0, control.out
+    before = read_count(control, "orders")
+    pipe = piped(ws / "orders" / "openapi.yaml")
+    kept = snapshot(ws, skip=pipe)
+    seen = opens_recorded(monkeypatch)
+    run = bounded(lambda: si(capsys, ws, IN_AGENTS_MD), [pipe])
+    recorded = list(seen)
+    assert run.code == 2, run.out
+    unread = run_section(run, "could not read")
+    assert len(unread) == 1, run.out
+    assert unread[0].startswith("orders/openapi.yaml: "), unread
+    assert unread[0].endswith(service_index.NOT_REGULAR), unread
+    assert read_count(run, "orders") == before - 1, run.out
+    assert snapshot(ws, skip=pipe) == kept
+    assert_never_opened(recorded, ws, pipe)
+
+
+def test_a_pipe_two_value_readers_ask_for_is_listed_once_and_opened_by_neither(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#C-127, the refusal kept: W2's `billing/README.md`, which the Test
+    command reader and the route-table reader both ask for, made a named pipe, in the way back's
+    dry run (--in-agents-md), where no digest step refuses it first. The run ends within the
+    bound and exits 2, and its `could not read` section names the pipe once: the second reader
+    gets the first one's answer, so the file is neither opened nor reported again. Positive
+    precondition: without the pipe both readers take something from the file. Skipped and
+    counted on Windows."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    control = si(capsys, ws, IN_AGENTS_MD)
+    assert control.code == 0, control.out
+    taken = [line for line in control.lines if line.startswith("billing/README.md:")]
+    assert [line for line in taken if " Test command " in line], control.out
+    assert [line for line in taken if line.endswith(INTERFACE_UNNAMED)], control.out
+    before = read_count(control, "billing")
+    pipe = piped(ws / "billing" / "README.md")
+    seen = opens_recorded(monkeypatch)
+    run = bounded(lambda: si(capsys, ws, IN_AGENTS_MD), [pipe])
+    recorded = list(seen)
+    assert run.code == 2, run.out
+    unread = run_section(run, "could not read")
+    assert len(unread) == 1, run.out
+    assert unread[0].startswith("billing/README.md: "), unread
+    assert unread[0].endswith(service_index.NOT_REGULAR), unread
+    assert read_count(run, "billing") == before - 1, run.out
+    assert_never_opened(recorded, ws, pipe)
+
+
+@pytest.mark.parametrize(
+    ("name", "field"), [("schema.graphql", None), ("asyncapi.yaml", "event contracts")]
+)
+def test_a_link_to_a_pipe_named_like_a_source_is_refused_under_the_links_own_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    field: str | None,
+) -> None:
+    """team-map-provenance#TC-166 with a link in the pipe's place: W2's `orders/schema.graphql`
+    (a value reader's file) or `orders/asyncapi.yaml` (a listed-only reader's), made a link of
+    the same name to a named pipe `orders/feed.fifo` beside it. The dry run ends within the
+    bound with the exit and the section of the plain pipe's case; its one line starts with the
+    link's own path, the name the source was found under, and no line names the pipe the link
+    points at; neither the link nor the pipe is opened nor counted as read. Skipped and counted
+    where there are no named pipes or no links."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    control = si(capsys, ws)
+    assert control.code == 0, control.out
+    before = read_count(control, "orders")
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes here: counted, never a pass")
+    pipe = ws / "orders" / "feed.fifo"
+    os.mkfifo(pipe)
+    link = ws / "orders" / name
+    link.unlink()
+    try:
+        link.symlink_to(pipe.name)
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    assert link.is_symlink() and stat.S_ISFIFO(os.stat(link).st_mode), link
+    seen = opens_recorded(monkeypatch)
+    run = bounded(lambda: si(capsys, ws), [pipe])
+    recorded = list(seen)
+    shown = f"orders/{name}"
+    if field is not None:
+        assert run.code == 0, run.out
+        assert run_section(run, "could not read") == [], run.out
+        noted = [
+            line
+            for line in run.lines
+            if line.startswith(f"  {shown}: {service_index.NOT_READ}: ")
+        ]
+        assert len(noted) == 1, run.out
+        assert noted[0].endswith(service_index.NOT_REGULAR), noted
+        under = field_lines(run, "orders", field)
+        assert [line for line in under if shown in line] == noted, run.out
+    else:
+        assert run.code == 2, run.out
+        unread = run_section(run, "could not read")
+        assert len(unread) == 1, run.out
+        assert unread[0].startswith(f"{shown}: "), unread
+        assert unread[0].endswith(service_index.NOT_REGULAR), unread
+    assert [line for line in run.lines if pipe.name in line] == [], run.out
+    assert read_count(run, "orders") == before - 1, run.out
+    assert_never_opened(recorded, ws, pipe)
 
 
 def test_a_read_file_that_resolves_outside_the_workspace_is_an_unread_mark_of_the_stamp(
