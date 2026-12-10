@@ -63,6 +63,8 @@ from typing import cast
 
 import pytest
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOK = _REPO_ROOT / "plugins" / "core" / "hooks" / "gate_shell_prefix.py"
 

@@ -203,7 +203,11 @@ from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, SkillEntry, load_manifest
+
+pytestmark = pytest.mark.whole_surface
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 

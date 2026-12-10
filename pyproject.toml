@@ -71,6 +71,10 @@ norecursedirs = [
   "{arch}",
   "tests/fixtures",
 ]
+# A marker adds a selection (`-m whole_surface`) and removes no test from a bare run.
+markers = [
+  "whole_surface: every test of a module that scans a whole surface of the repository (every published or shipped text file, or every contributor document) and fails on what any one file holds, the module's own tests of that scan included",
+]
 
 [tool.basedpyright]
 include = ["plugins/core/src", "tests"]

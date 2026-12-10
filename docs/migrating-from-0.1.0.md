@@ -65,9 +65,10 @@ Python projects also want `claude plugin install lemmi-ai-kit-python@lemmi`.
 `./` — with the trailing slash — is the source that was verified. A bare `.` is
 **rejected** as an invalid source format, so the slash is not cosmetic. These are
 the local-clone commands: clone the repository and run them from inside it. The
-`owner/repo` marketplace shorthand is **unverified** — it has not been
-exercised against this repository on either host — so it is not the path this
-note tells you to migrate on.
+`owner/repo` marketplace shorthand was verified against the public repository on
+2026-09-21 (README, [How far these have been
+proven](../README.md#how-far-these-have-been-proven)); this note keeps to the
+local-clone commands it was checked with.
 
 Codex spells "here" differently and takes a different install verb; see [the
 adoption guide](adoption-guide.md#3-install), which records what each host was
