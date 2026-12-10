@@ -1330,6 +1330,11 @@ PACK_TEMPLATE = "plugins/_template"
 # is skipped and a `skills/<name>/README.md` would still be copied (and still be a bug).
 _TEMPLATE_ONLY: frozenset[str] = frozenset({"README.md"})
 
+# Copied under another name: the pack's own README is written from its own template file,
+# because the suite requires one in every pack and the template's README is skipped above.
+# Keyed by the relative posix path in the template, valued by the one in the new pack.
+_TEMPLATE_RENAMES: dict[str, str] = {"PACK_README.md": "README.md"}
+
 # Renamed to the author's skill name on copy.
 _TEMPLATE_SKILL_DIR = "example-skill"
 
@@ -1481,6 +1486,10 @@ def _pack_layout(template: Path, skill: str) -> list[tuple[Path, Path]]:
         relative = source.relative_to(template)
         if relative.as_posix() in _TEMPLATE_ONLY:
             continue
+        renamed = _TEMPLATE_RENAMES.get(relative.as_posix())
+        if renamed is not None:
+            pairs.append((source, Path(renamed)))
+            continue
         parts = list(relative.parts)
         if len(parts) > 2 and parts[0] == "skills" and parts[1] == _TEMPLATE_SKILL_DIR:
             parts[1] = skill
@@ -1493,6 +1502,7 @@ def _pack_layout(template: Path, skill: str) -> list[tuple[Path, Path]]:
     required = (
         ".claude-plugin/plugin.json",
         ".codex-plugin/plugin.json",
+        "README.md",
         f"skills/{skill}/SKILL.md",
     )
     missing = [name for name in required if name not in produced]
@@ -1538,12 +1548,14 @@ def _registration_steps(
     """The chokepoints a new pack must be registered in, and what to add to each.
 
     Derived, not written down. The marketplace pair comes from the same constant the
-    publish guard reads, so a manifest added there appears here too. The two package
-    paths are computed because spelling either as a literal would put a repo-layout path
-    into a file that ships inside a plugin payload, where there is no `plugins/<pack>/`
-    above it.
+    publish guard reads, so a manifest added there appears here too. The package paths
+    and Core's two manifests are computed because spelling any of them as a literal would
+    put a repo-layout path into a file that ships inside a plugin payload, where there is
+    no `plugins/<pack>/` above it. A test is named by its function, never by its line: a
+    line number is stale after the next edit above it.
     """
     package_dir = _package_dir_relative(repo)
+    core_root = Path(package_dir).parent.parent.as_posix()
     assets = _relative_to_repo(
         assets_root(), repo, f"{package_dir}/{assets_root().name}"
     )
@@ -1552,7 +1564,9 @@ def _registration_steps(
         (
             relative,
             f'add "{plugin_name}" with source {source} -- copy the `source` syntax '
-            "this file's existing entries use (the two hosts spell it differently)",
+            "this file's existing entries use (the two hosts spell it differently) and "
+            "every other field they carry (a Codex entry also needs `policy` and "
+            "`category`)",
         )
         for relative in publish.MARKETPLACE_MANIFESTS
         if (repo / relative).is_file()
@@ -1560,19 +1574,42 @@ def _registration_steps(
     steps += [
         (
             f"{package_dir}/manifest.py",
-            f'add "{pack}" to Pack, PACKS and PACK_PLUGIN_NAMES, add its profile to '
-            "PROFILES, and map that profile in pack_for_profile()",
+            f'add "{pack}" to Pack, PACKS and PACK_PLUGIN_NAMES, and its profile (the '
+            "pack's own name) to PROFILES; pack_for_profile() accepts any profile that "
+            "is a pack, so it needs no edit",
         ),
-        (f"{assets}/manifest.toml", "one [[skills]] entry per skill in the pack"),
+        (
+            f"{assets}/manifest.toml",
+            "one [[skills]] entry per skill in the pack, each with `name`, `profile` "
+            "(the pack's, from the step above), `invocation` and `summary`",
+        ),
         (
             "docs/upstream-sync.toml",
             "one row per skill, SORTED BY NAME, each with an explicit `upstream` "
-            "(empty string when there is no counterpart)",
+            "(empty string when there is no counterpart) and a `direction` "
+            '("kit-origin" when `upstream` is empty)',
         ),
         (
             "README.md",
             "update the skill counts (tests/test_readme_counts.py derives them from "
             "the asset manifest)",
+        ),
+        (
+            "tests/test_upstream_sync.py",
+            'add each skill whose row says direction = "kit-origin" to the pinned set '
+            "in test_the_kit_origin_set_is_the_measured_one",
+        ),
+        (
+            f"plugins/{pack}/.claude-plugin/plugin.json and tests/test_plugin.py",
+            "only if the pack needs Core: declare it in `dependencies` as "
+            "skill-authoring's manifest does, and add the pack to the set in "
+            "test_claude_native_pack_dependencies",
+        ),
+        (
+            f"{core_root}/.claude-plugin/plugin.json and "
+            f"{core_root}/.codex-plugin/plugin.json",
+            "restamp Core: manifest.py and manifest.toml change its payload, and "
+            "publish-check blocks until both manifests carry one new version",
         ),
     ]
     return steps

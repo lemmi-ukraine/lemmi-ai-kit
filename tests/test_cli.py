@@ -11,7 +11,7 @@ import pytest
 
 from lemmi_ai_kit import checks, cli, publish
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.manifest import assets_root, load_manifest
+from lemmi_ai_kit.manifest import assets_root, load_manifest, plugin_root
 
 
 def test_list_prints_full_catalog(capsys: pytest.CaptureFixture[str]) -> None:
@@ -623,11 +623,93 @@ def test_new_pack_names_every_registration_chokepoint(
     assert "manifest.toml" in out
     assert "docs/upstream-sync.toml" in out
     assert "README.md" in out
+    assert "tests/test_upstream_sync.py" in out
+    assert "tests/test_plugin.py" in out
     assert "docs/authoring-a-pack.md" in out
 
     # ...and it must not have edited any of them.
     for relative in publish.MARKETPLACE_MANIFESTS:
         assert (repo / relative).read_bytes() == (_REPO_ROOT / relative).read_bytes()
+
+
+# A repository path a step names: under `tests/`, `docs/` or `plugins/`, ending in a file
+# suffix the kit's registration files use.
+_STEP_PATH_RE = re.compile(r"(?:tests|docs|plugins)/[\w./-]+\.(?:py|toml|json|md)")
+# A test function, not a test file: `tests/test_x.py` and a bare `test_x.py` are paths.
+_STEP_TEST_RE = re.compile(r"(?<![/\w])test_\w+\b(?!\.py)")
+
+
+def test_the_registration_steps_name_files_and_tests_that_exist() -> None:
+    """Every file a step sends the author to, and every test it names, is really there.
+
+    Run on this repository with a pack that does not exist, so it writes nothing and runs
+    no command: `_registration_steps` only builds the list. Three claims the printed text
+    makes and a rename would break silently: each path outside the new pack resolves to a
+    file, each test function a step names is defined in the file named beside it, and the
+    list reaches Core's two manifests, which the registration changes the payload of. It
+    resolves paths and symbols and pins no wording.
+    """
+    pack = "zz-probe"
+    assert not (_REPO_ROOT / "plugins" / pack).exists(), "the probe pack must not exist"
+    steps = cli._registration_steps(  # pyright: ignore[reportPrivateUsage]
+        _REPO_ROOT, pack, f"lemmi-ai-kit-{pack}"
+    )
+
+    paths: set[str] = set()
+    named_tests: list[tuple[str, list[str]]] = []  # (function, the .py files beside it)
+    for where, what in steps:
+        beside = [part.strip() for part in where.split(" and ")]
+        paths.update(beside)
+        paths.update(_STEP_PATH_RE.findall(what))
+        python_files = [path for path in beside if path.endswith(".py")]
+        named_tests += [
+            (function, python_files) for function in _STEP_TEST_RE.findall(what)
+        ]
+
+    outside = sorted(path for path in paths if not path.startswith(f"plugins/{pack}/"))
+    assert outside, "no step names a path outside the new pack, so nothing was resolved"
+    missing = [path for path in outside if not (_REPO_ROOT / path).is_file()]
+    assert not missing, f"steps name files that are not in the repository: {missing}"
+
+    assert named_tests, "no step names a test function, so no symbol was resolved"
+    for function, python_files in named_tests:
+        assert any(
+            f"def {function}(" in (_REPO_ROOT / path).read_text(encoding="utf-8")
+            for path in python_files
+        ), f"{function} is not defined in the file named beside it: {python_files}"
+
+    core = plugin_root("core").resolve().relative_to(_REPO_ROOT).as_posix()
+    for host in (".claude-plugin", ".codex-plugin"):
+        assert f"{core}/{host}/plugin.json" in paths, (
+            f"no step names Core's {host}/plugin.json, so the restamp is missing"
+        )
+
+
+def test_new_pack_writes_the_packs_readme(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The suite requires a README in every pack, so the command writes one.
+
+    The template's own README documents the template and is never copied; the pack's comes
+    from a second template file under another name. The dry run lists it, the written file
+    holds the pack's own display name with no placeholder left, and it is not a copy of the
+    template's README.
+    """
+    repo = _fixture_checkout(tmp_path)
+    arguments = ["new-pack", "demo", "--repo", str(repo)]
+    assert main([*arguments, "--dry-run"]) == 0
+    assert "plugins/demo/README.md" in capsys.readouterr().out
+    assert not (repo / "plugins" / "demo").exists()
+
+    assert main([*arguments, "--display-name", "Demo Pack Probe"]) == 0
+    capsys.readouterr()
+
+    readme = repo / "plugins" / "demo" / "README.md"
+    assert readme.is_file(), "new-pack wrote no README for the pack"
+    text = readme.read_text(encoding="utf-8")
+    assert "{{" not in text
+    assert "Demo Pack Probe" in text
+    assert text != (_TEMPLATE / "README.md").read_text(encoding="utf-8")
 
 
 def test_new_pack_dry_run_writes_nothing(
