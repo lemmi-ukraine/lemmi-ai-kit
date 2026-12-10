@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-10
+
+### SKILL-MODIFIED: A repository can keep one Bruno request collection, and removed endpoints get a row in API Changes
+- **What:** spec-driven-dev's `human-docs.md` gains a "Request collections" section. A repository that keeps one API request collection records it as one line under `### Project rules`, naming the tool and the folder, with the duty on the next line. A spec then plans each request it adds, modifies or removes as a Documentation Impact row, after searching the folder for the endpoint's method and path. A new reference, `bruno-collection.md`, holds the recipe for the `bruno` tool: a bootstrap with `@usebruno/cli` pinned to 4.4.0; upkeep by hand in the same pull request; localhost runs in a subshell, with credentials only on a branch the session would run anyway, after reading what the branch changed, with headers and bodies left out of the report; secrets only through `{{process.env.NAME}}` in the environment file, which requests reach through a variable such as `{{token}}`; and the rules a project's own drift test follows, host and variable rules included. post-task-review's sample matrix names the collection in its routes rows, its endpoint branch and its example. The design template's API Changes comment now asks for removed endpoints too. A project that records no line sees only that comment change.
+- **Why:** QA and agents had no maintained way to call a changed endpoint. A collection made per spec duplicates requests and dies with the spec, and the most common endpoint change is a Small task with no spec. Every command in the recipe ran on 2026-12-10 against a synthetic service, the export with `uv run` as its Python, and the recipe stays marked untried until a pilot on a real service reports.
+- **Files:** `plugins/core/skills/spec-driven-dev/references/bruno-collection.md` (new), `plugins/core/skills/spec-driven-dev/references/human-docs.md`, `plugins/core/skills/post-task-review/references/doc-impact-matrix.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/design.md`, `.ai/templates/design.md`, `docs/upstream-sync.toml`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `spec-driven-dev` (the Design step and its row search), and post-task-review Step 7b in a project that uses the sample matrix. A project seeded earlier keeps its old `.ai/templates/design.md`: copy the new API Changes comment by hand, because `scaffold --force` would overwrite every locally modified managed file under `.ai/`, not only this one.
+
 ## 2026-12-05
 
 ### SKILL-MODIFIED: kit-setup can offer the skill index, and four steps an agent could not follow are fixed
