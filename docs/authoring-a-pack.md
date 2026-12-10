@@ -205,6 +205,9 @@ pack, suspect a hardcoded enumeration before you suspect your work.**
 **Establish your own baseline before you start** — run `pytest` on a clean checkout
 and write the number down: a figure printed in a guide rots on the next test anyone
 adds.
+Measured on 2026-12-10 at `fd67fe4`: a pack registered by exactly the steps `new-pack` prints, with
+the README it writes, left the full suite with 0 failures, `publish-check` passed and
+`audit-skills --fail-on major` reported 0 findings.
 
 ## 4. What goes in the pack
 
