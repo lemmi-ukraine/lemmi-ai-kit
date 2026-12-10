@@ -22,3 +22,25 @@ Spec location: the workspace folder, `.specs/`
 - **shipping** (Go): produces no interface. Rules shipping/AGENTS.md; tests `go test ./...`.
 - **payments** (Python): produces payments-api@v1, consumed by no service. Rules payments/AGENTS.md; tests `uv run pytest`.
 <!-- lemmi-ai-kit:end workspace-overview -->
+
+<!-- lemmi-ai-kit:begin workspace-provenance (service-index writes this block; do not edit it. The kit's team-map command shows each service's freshness: the digests below say nothing about it when read here) -->
+service billing
+kit Language C#
+kit Rules file billing/AGENTS.md
+file AGENTS.md sha256:4be2653cb6ba86c8
+file billing.csproj
+
+service orders
+kit Language Python
+kit Rules file orders/AGENTS.md
+file AGENTS.md sha256:e0188d2c7a358139
+file pyproject.toml
+
+service payments
+kit Rules file payments/AGENTS.md
+file AGENTS.md sha256:fc0d2de1e6981a9f
+
+service shipping
+kit Rules file shipping/AGENTS.md
+file AGENTS.md sha256:0d3a5da9a1c3f248
+<!-- lemmi-ai-kit:end workspace-provenance -->

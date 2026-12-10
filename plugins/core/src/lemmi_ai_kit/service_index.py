@@ -1,7 +1,9 @@
 """`service-index`, the indexer behind kit-setup's workspace mode: it proposes the workspace's
-team map and overview from what each service repository declares, and with `--write` puts the
-two blocks into the tracked location's map file, `.ai/team-map.md`, which no instruction file
-loads, and a pointer to it into the tracked location's `AGENTS.md`: the only files it writes.
+team map and overview from what each service repository declares, and with `--write` puts them
+into the tracked location's map file, `.ai/team-map.md`, which no instruction file loads, with a
+third block below them, the provenance block, which records the kit's own values and the source
+files each service was read from; and a pointer to the map file into the tracked location's
+`AGENTS.md`: the only files it writes.
 
 **The walk.** Every child git repository of the workspace is a service, except the tracked
 location when that is a child (the specs repository, which gets no row). Each service is walked
@@ -98,13 +100,28 @@ be the workspace folder or a folder directly inside it, the top folder of a git 
 a repository that ignores neither `.specs/` nor, for a run that writes the map file (any run
 without `--in-agents-md`), the map file's path, and a location that differs
 from the recorded one is refused, naming both. The team's table is read where
-`workspace.search_team_map` finds it. Without `--write` the run prints the merged team map, the
-overview and the pointer, the values read with their sources, the fields the team must fill or
-confirm (with each row's owner), every source it could not read and the size each file would
-have. With `--write` it writes the map file under its header, after making `.ai/` when the
-folder is missing, then `AGENTS.md`, where the pointer stands in the team map's place and the
-overview's block is taken out (a new file gets a two-line header), and prints each size on disk,
-the map file's first and `AGENTS.md`'s last. It refuses an `AGENTS.md` of 32,768 bytes or more,
+`workspace.search_team_map` finds it.
+
+Every run without `--in-agents-md` first reads the map file's provenance block, whose `kit`
+records are the values the merge takes as the kit's; a map file with none is merged as a first
+write, which takes as the kit's each cell equal to its source. A block the parser cannot read
+stops the run before anything is written, its dry run too, naming the map file and the line and
+saying that deleting the block lets the next write start over. The run then composes the block
+anew and whole: an entry for each service repository it indexed, by the first row of its
+Service, with the kit's values after the merge and the stamp of the run's walk (every source
+file, the digest of each file a value is read from, and what could not be read).
+
+Without `--write` the run prints the merged team map, the overview, the provenance block it would
+write and the pointer, the values read with their sources, the section `kit values changed`
+(each kit value the merge rewrote, removed or appended, and its count, 0 when there is none),
+the fields the team must fill or confirm (with each row's owner), every source it could not read
+and the size each file would have; with `--in-agents-md` it prints neither the block nor that
+section. With `--write` it writes the map file under its header, its three blocks in it (the
+team map, the overview and the provenance block), after making `.ai/` when the folder is
+missing, then `AGENTS.md`, where the pointer stands in the team map's place and the overview's
+block is taken out (a new file gets a two-line header), and prints each size on disk, the map
+file's first and `AGENTS.md`'s last; a write prints no block and no digest. It refuses an
+`AGENTS.md` of 32,768 bytes or more,
 the agents' file-size limit, and then writes neither file, printing the size and the bytes over
 32,767, the bytes to cut. Printed paths are relative to the workspace folder, and every printed
 line is ASCII with no control character.
@@ -114,7 +131,12 @@ team's table: the first `--write` moves it into the map file, the pointer taking
 place, and says so naming both files, as the dry run does before it. A map file beside such a
 table, one holding every row of the other with every non-empty cell unchanged, is a move that
 stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
-copies in two folders, is could not measure, and nothing is written. An `AGENTS.md` an older
+copies in two folders, is could not measure, and nothing is written. Every such move, the
+first, its finish, and one begun again after a way back that stopped halfway, is fill-only: it
+fills each empty cell and changes no filled one, keeps every value a provenance block already
+records, records each other cell equal to its source as the kit's, and writes the block, so an
+interrupted move still leaves two copies one of which holds the other; the next write applies
+the merge's rules in full. An `AGENTS.md` an older
 kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: a dry
 run and every write that compose the pointer name that line before the `AGENTS.md` size line,
 for the team to edit by hand once the run has written the pointer, because the run never
@@ -133,9 +155,11 @@ pair left by a way back that stopped before the removal is finished by the next 
 option, or moved again from the fuller copy without it.
 
 Exit 0 when every declared source was read: the values left for the team are listed, not
-findings. Exit 2 when a declared source could not be read (the blocks are still written with
-`--write`), the workspace holds no service repository, the tracked location is unusable, or the
-write was refused. The listed-only sources change neither answer. Standard library only.
+findings. Exit 2 when a declared source could not be read (with `--write` the files are still
+written, and outside the old layout the stamp marks what was not read), the workspace holds no
+service repository, the tracked location is unusable, the map file's provenance block cannot be
+read, or the write was refused. The listed-only sources change neither answer. Standard library
+only.
 """
 
 from __future__ import annotations
@@ -265,8 +289,9 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
-# The map file, `<tracked location>/.ai/team-map.md`, opens with this header; its two blocks
-# follow with the markers above. No instruction file loads it.
+# The map file, `<tracked location>/.ai/team-map.md`, opens with this header; the team map and
+# the overview follow with the markers above, and the provenance block below them with its own
+# (`provenance.BEGIN`). No instruction file loads it.
 MAP_HEADER = (
     "# Team map",
     "",
@@ -310,6 +335,11 @@ OLDER_HEADER_LINE = (
     "mode."
 )
 STOPPED = "--- service-index: stopped; nothing written ---"
+# A run's stop on a provenance block it cannot read: these words, the parser's text, the remedy.
+BLOCK_UNREADABLE = "the provenance block cannot be read"
+START_OVER = "deleting the block lets the next write start over"
+# The report's section of the kit's own rewrites, removals and appends.
+KIT_VALUES_CHANGED = "kit values changed"
 # The last line of a run stopped partway through its writes, which the next run finishes.
 STOPPED_PARTWAY = (
     "--- service-index: stopped; only what the lines above name was written ---"
@@ -2627,7 +2657,7 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
     return (*columns, *CONTRACT_FIELDS)
 
 
-# --- the two blocks --------------------------------------------------------------------------
+# --- the team map, the overview and the pointer ----------------------------------------------
 
 
 def spec_location(workspace_folder: Path, tracked: Path) -> str:
@@ -2914,6 +2944,25 @@ class _Prepared:
     scan: workspace.WorkspaceScan
     columns: tuple[str, ...]  # the team map's header, or the kit's when there is no map
     found: workspace.TeamMapSearch  # where the search found the team's table
+    # The entries of the map file's provenance block, by service: none when it holds no block,
+    # and none read in a run with `--in-agents-md`, which writes no block.
+    recorded: Mapping[str, provenance.Entry] = field(
+        default_factory=dict[str, provenance.Entry]
+    )
+
+
+def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
+    """The entries of the provenance block of `map_file`, none when it holds no block. A block
+    the parser cannot read stops the run before anything is written, the dry run too, naming the
+    map file and the line and saying that deleting the block lets the next write start over."""
+    try:
+        return provenance.read(folder, map_file) or {}
+    except CouldNotMeasure as refused:
+        raise CouldNotMeasure(
+            refused.path,
+            refused.line,
+            f"{BLOCK_UNREADABLE}: {refused.what}; {START_OVER}",
+        ) from None
 
 
 def _prepare(
@@ -2940,6 +2989,7 @@ def _prepare(
             raise CouldNotMeasure(
                 path, overviews[1].begin_line, f"two {workspace.OVERVIEW} blocks"
             )
+    recorded = {} if in_agents_md else _recorded(folder, map_file)
     scan = workspace.scan_workspace(folder, tracked)
     if not scan.repositories:
         raise _Stop(
@@ -2952,7 +3002,9 @@ def _prepare(
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
-    return _Prepared(folder, tracked, agents, map_file, rows, scan, columns, found)
+    return _Prepared(
+        folder, tracked, agents, map_file, rows, scan, columns, found, recorded
+    )
 
 
 def _held_pipe(prepared: _Prepared, service: str) -> str:
@@ -3044,17 +3096,20 @@ def _composed(
     team: Sequence[str],
     overview: Sequence[str],
     pointer: Sequence[str] | None,
+    provenance_block: Sequence[str] = (),
 ) -> _Composed:
-    """With a `pointer`, the map file with the two blocks under `MAP_HEADER`, and `AGENTS.md`
-    with the pointer in the team map's place and the overview's block taken out. With none,
-    the old layout: both blocks in `AGENTS.md`, the table where the pointer stood when it holds
-    one. Every other byte is kept."""
+    """With a `pointer`, the map file under `MAP_HEADER` with its three blocks in this order,
+    the team map, the overview and `provenance_block` below it, and `AGENTS.md` with the pointer
+    in the team map's place and the overview's block taken out. With none, the old layout: the
+    team map and the overview in `AGENTS.md`, the table where the pointer stood when it holds
+    one, and no provenance block. Every other byte is kept."""
     root = prepared.workspace
     blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
     if pointer is None:
         return _Composed(
             workspace.placed_blocks(root, prepared.agents, blocks, HEADER), None
         )
+    in_map_file = (*blocks, (workspace.PROVENANCE, provenance_block))
     return _Composed(
         workspace.placed_blocks(
             root,
@@ -3063,8 +3118,44 @@ def _composed(
             HEADER,
             remove=(workspace.OVERVIEW,),
         ),
-        workspace.placed_blocks(root, prepared.map_file, blocks, MAP_HEADER),
+        workspace.placed_blocks(root, prepared.map_file, in_map_file, MAP_HEADER),
     )
+
+
+def _fill_only(
+    prepared: _Prepared, indexes: Sequence[RepositoryIndex]
+) -> set[str] | None:
+    """The services whose filled cells a run that writes the provenance block leaves as they
+    are: every service in the move (None: the table was found in `AGENTS.md`, the first move,
+    its finish, or a move begun again after a way back stopped halfway), else each service whose
+    index lists something the run could not read; none when no service does."""
+    if prepared.found.old_table is not None:
+        return None
+    return {index.repository.name for index in indexes if index.unread}
+
+
+def _provenance_block(merged: Merge, indexes: Sequence[RepositoryIndex]) -> list[str]:
+    """The provenance block, written whole: an entry for each service the merge gives the kit's
+    values of, which is each indexed repository, by the first row of its Service, with those
+    values and the stamp of this run's walk. A name comes from the indexed repository, whose
+    folder name a cell can hold, never from a row's text."""
+    stamps = {index.repository.name: index.stamp for index in indexes}
+    entries = [
+        provenance.Entry(
+            name,
+            values,
+            {
+                record.path: provenance.StampedFile(record.digest)
+                for record in stamps[name]
+                if record.kind == FILE_RECORD
+            },
+            tuple(
+                record.path for record in stamps[name] if record.kind == UNREAD_RECORD
+            ),
+        )
+        for name, values in merged.kit_values.items()
+    ]
+    return provenance.compose(entries)
 
 
 def run(
@@ -3073,10 +3164,16 @@ def run(
     write: bool = False,
     in_agents_md: bool = False,
 ) -> Report:
-    """Index the workspace, merge into the team map, and with `write` put the table and the
-    overview into the tracked location's map file and the pointer into its `AGENTS.md`. With
-    `in_agents_md`, the old layout: both blocks in `AGENTS.md`, and with `write` a map file
-    removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
+    """Index the workspace, merge into the team map, and with `write` put the table, the
+    overview and the provenance block into the tracked location's map file and the pointer into
+    its `AGENTS.md`. The map file's provenance block is read first, and its `kit` records are
+    the values the merge takes as the kit's; a block it cannot read stops the run and the dry
+    run alike. The merge is fill-only for every service in the move, and for each service with
+    something the run could not read. The dry run prints the block it would write after the
+    overview; a write prints no block and no digest. With `in_agents_md`, the old layout: the
+    team map and the overview in `AGENTS.md`, no block's records read, and none written, the
+    merge fill-only for every service and no `kit values changed` section, and with `write` a
+    map file removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
     try:
         prepared = _prepare(workspace_folder, tracked_location, in_agents_md)
     except CouldNotMeasure as problem:
@@ -3092,7 +3189,16 @@ def run(
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
-    merged = merge(prepared.rows, indexes, prepared.columns)
+    if in_agents_md:
+        merged = merge(prepared.rows, indexes, prepared.columns)
+    else:
+        merged = merge(
+            prepared.rows,
+            indexes,
+            prepared.columns,
+            recorded={name: entry.values for name, entry in prepared.recorded.items()},
+            fill_only=_fill_only(prepared, indexes),
+        )
     if not in_agents_md:
         held = next((row.service for row in merged.rows if "|" in row.service), None)
         if held is not None:
@@ -3101,21 +3207,28 @@ def run(
     team = team_map_block(merged.rows, location, merged.columns)
     overview = overview_block(merged.rows)
     pointer = None
+    block: list[str] = []
     if not in_agents_md:
         pointer = pointer_block(
             location,
             map_location(root, prepared.tracked),
             [row.service for row in merged.rows],
         )
+        block = _provenance_block(merged, indexes)
     try:
-        composed = _composed(prepared, team, overview, pointer)
+        composed = _composed(prepared, team, overview, pointer, block)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(root))
     unread = [problem for index in indexes for problem in index.unread] + unread
     lines = [*team, "", *overview, ""]
+    if block and not write:
+        # The dry run's would-be block, the one output that holds digests.
+        lines += [*block, ""]
     if pointer is not None:
         lines += [*pointer, ""]
     lines += _section("values read", _values_read(indexes, root))
+    if not in_agents_md:
+        lines += _section(KIT_VALUES_CHANGED, _kit_changes(merged, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
     if prepared.scan.links_skipped:
@@ -3292,6 +3405,29 @@ def _values_read(indexes: Sequence[RepositoryIndex], root: Path) -> list[str]:
         f"{_where(value.path, value.line, root)}: {value.column} {value.value}"
         for index in indexes
         for value in index.found
+    ]
+
+
+def _kit_changes(merged: Merge, root: Path) -> list[str]:
+    """The kit's own changes to its values: each rewrite with the old and the new value and the
+    file and line the new one was read from (the path alone for a value read by a file's name),
+    then each removal, then each append with where it was read."""
+    return [
+        *(
+            f"{rewrite.service}: {rewrite.column} {rewrite.old} -> {rewrite.new}; "
+            f"{_where(rewrite.at.path, rewrite.at.line, root)} reads {rewrite.new}"
+            for rewrite in merged.rewrites
+        ),
+        *(
+            f"{removal.service}: {removal.column} {removal.value} removed: no source "
+            "declares it"
+            for removal in merged.removals
+        ),
+        *(
+            f"{append.service}: {PRODUCES} {append.interface} added; "
+            f"{_where(append.at.path, append.at.line, root)} reads it"
+            for append in merged.appends
+        ),
     ]
 
 

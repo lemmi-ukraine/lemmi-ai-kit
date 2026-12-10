@@ -38,16 +38,12 @@ from test_service_index import (
     PAST_THE_ROOM,
     REPO_ROOT,
     TITLE,
-    copy_four_language,
     over_in,
     padded,
-    parent_layout,
     size_in,
     size_line,
-    snapshot,
     specs_layout,
 )
-from test_service_index import SERVICES as FL_SERVICES
 from test_spec_check import (
     MAP_FILE,
     MAP_NAMED_PARENT,
@@ -59,12 +55,16 @@ from test_spec_check import (
     THREE_SERVICE,
     _guard_answering_with,  # pyright: ignore[reportPrivateUsage]
     _link_to,  # pyright: ignore[reportPrivateUsage]
+    copy_four_language,
     copy_three_service,
     git_init,
+    parent_layout,
     repeat_line,
+    snapshot,
     to_old_layout,
     to_specs_layout,
 )
+from test_spec_check import SERVICES as FL_SERVICES
 
 from lemmi_ai_kit import scaffold, service_index, spec_tables, workspace
 from lemmi_ai_kit.cli import main

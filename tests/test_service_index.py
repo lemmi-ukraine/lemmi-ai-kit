@@ -33,15 +33,21 @@ from typing import TypeVar
 
 import pytest
 from test_spec_check import (
+    FOUR_LANGUAGE,
     MAP_FILE,
+    SERVICES,
     THREE_SERVICE,
     _link_to,  # pyright: ignore[reportPrivateUsage]
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
+    copy_four_language,
     copy_three_service,
+    freshness_workspace,
     git_init,
     imported_names,
     non_standard_imports,
+    parent_layout,
     refuse_stat,
+    snapshot,
     to_old_layout,
 )
 
@@ -56,8 +62,6 @@ from lemmi_ai_kit import (
 from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FOUR_LANGUAGE = REPO_ROOT / "tests" / "fixtures" / "four-language"
-SERVICES = ("orders", "billing", "shipping", "portal")
 OVERVIEW = "workspace-overview"
 TEAM_MAP_BEGIN = "<!-- lemmi-ai-kit:begin team-map"
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
@@ -87,37 +91,6 @@ def no_ambient_git_config(
     config.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-
-
-def copy_four_language(tmp_path: Path) -> Path:
-    """The FL copy: the fixture at `tmp_path/ws`, `git init` in orders, billing, shipping and
-    portal only. The copy is held to the fixture's own file list before any case plants
-    anything, so a copy that lost a file fails here instead of reading as a missing value."""
-    ws = tmp_path / "ws"
-    shutil.copytree(FOUR_LANGUAGE, ws)
-    for service in SERVICES:
-        git_init(ws / service)
-    source = sorted(
-        path.relative_to(FOUR_LANGUAGE).as_posix()
-        for path in FOUR_LANGUAGE.rglob("*")
-        if path.is_file()
-    )
-    copied = sorted(
-        path.relative_to(ws).as_posix()
-        for path in ws.rglob("*")
-        if path.is_file() and ".git" not in path.relative_to(ws).parts
-    )
-    assert source, f"the fixture {FOUR_LANGUAGE} holds no file"
-    assert copied == source, "the FL copy differs from the fixture"
-    return ws
-
-
-def parent_layout(ws: Path) -> Path:
-    """The workspace folder a repository that drops every child folder but `.specs/` and
-    `.ai/`; returns the tracked location, the workspace folder itself."""
-    git_init(ws)
-    (ws / ".gitignore").write_text("/*/\n!/.specs/\n!/.ai/\n", encoding="utf-8")
-    return ws
 
 
 def specs_layout(ws: Path) -> Path:
@@ -174,10 +147,14 @@ def block_lines(text: str, block: str) -> list[str]:
 
 
 def outside_blocks(text: str) -> list[str]:
-    """`text` with the team-map and overview blocks cut out: the bytes the team owns."""
+    """`text` with the team-map and overview blocks cut out, and the provenance block below
+    them where the text holds one, each whole, by its markers: the bytes the team owns."""
     kept: list[str] = []
     rest = text
-    for begin, end in ((TEAM_MAP_BEGIN, TEAM_MAP_END), (OVERVIEW_BEGIN, OVERVIEW_END)):
+    blocks = [(TEAM_MAP_BEGIN, TEAM_MAP_END), (OVERVIEW_BEGIN, OVERVIEW_END)]
+    if provenance.BEGIN in text:
+        blocks.append((provenance.BEGIN, provenance.END))
+    for begin, end in blocks:
         before, found, after = rest.partition(begin)
         assert found, f"no {begin} in the text"
         kept.append(before)
@@ -213,40 +190,6 @@ def write(path: Path, content: str | bytes) -> None:
         path.write_bytes(content)
     else:
         path.write_text(content, encoding="utf-8", newline="\n")
-
-
-def _walk_failed(error: OSError) -> None:
-    """A folder the snapshot cannot list stops it, so a reading never silently drops part of
-    the tree (`os.walk` ignores such an error unless told otherwise)."""
-    raise error
-
-
-def snapshot(folder: Path, skip: Path | None = None) -> dict[str, str]:
-    """Everything under `folder` (`.git/` included), `skip` left out: each file by path and
-    SHA-256, each folder as `<path>/` with the value `folder`, and each link
-    (`workspace.is_link`: a symlink or a Windows junction) by path with the value `link`, never
-    entered. The walk prunes links itself, because `os.walk` and `rglob` both enter a Windows
-    junction (team-map-lookup-follow-ups#D-05)."""
-    found: dict[str, str] = {}
-    files = 0
-    for top, folders, names in os.walk(folder, followlinks=False, onerror=_walk_failed):
-        entered: list[str] = []
-        for name in [*folders, *names]:
-            path = Path(top, name)
-            if skip is not None and (path == skip or skip in path.parents):
-                continue
-            relative = path.relative_to(folder).as_posix()
-            if workspace.is_link(path):
-                found[relative] = "link"
-            elif name in folders:
-                found[f"{relative}/"] = "folder"
-                entered.append(name)
-            else:
-                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-                files += 1
-        folders[:] = entered
-    assert files, f"the snapshot of {folder} holds no file"
-    return dict(sorted(found.items()))
 
 
 def snapshot_tree(tmp_path: Path, linked_file: bool = False) -> Path:
@@ -1559,8 +1502,8 @@ def test_the_tracer_reports_a_fact_no_row_holds(
 def test_a_rewrite_replaces_the_overview_and_keeps_every_byte_outside_the_blocks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-440, on the map file, which holds both blocks
-    (team-map-on-demand-lookup#D-07)."""
+    """multi-service-specs#TC-440, on the map file, which holds the team map and the overview
+    (team-map-on-demand-lookup#D-07), and the provenance block below them."""
     ws = _consumed_workspace(tmp_path, capsys)
     map_file = map_of(ws)
     added = "- **notes** (team): a line the team added."
@@ -2060,8 +2003,9 @@ def test_write_refuses_at_32768_bytes(
 def test_write_creates_the_blocks_or_replaces_them_where_they_stand(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-456, on the map file, which holds both blocks; a new `AGENTS.md`
-    is its header and the pointer (team-map-on-demand-lookup, Task 5)."""
+    """multi-service-specs#TC-456, on the map file, which holds its three blocks, the provenance
+    block last (team-map-provenance#UC-01 step 5); a new `AGENTS.md` is its header and the
+    pointer (team-map-on-demand-lookup, Task 5)."""
     # (a) no map file and no tracked AGENTS.md: each file its header line, one line, then its
     # blocks, nothing else.
     ws = copy_four_language(tmp_path / "a")
@@ -2072,9 +2016,10 @@ def test_write_creates_the_blocks_or_replaces_them_where_they_stand(
     non_blank = [line for line in text.splitlines() if line.strip()]
     team = [line for line in block_lines(text, workspace.TEAM_MAP) if line.strip()]
     overview = [line for line in block_lines(text, OVERVIEW) if line.strip()]
+    stamps = [line for line in block_lines(text, workspace.PROVENANCE) if line.strip()]
     assert non_blank[0] == service_index.MAP_HEADER[0]
-    assert non_blank[2:] == team + overview
-    assert len(non_blank) == 2 + len(team) + len(overview)
+    assert non_blank[2:] == team + overview + stamps
+    assert len(non_blank) == 2 + len(team) + len(overview) + len(stamps)
     pointer = written(ws / "AGENTS.md")
     non_blank = [line for line in pointer.splitlines() if line.strip()]
     assert non_blank[:2] == [line for line in service_index.HEADER if line.strip()]
@@ -2103,7 +2048,7 @@ def test_write_creates_the_missing_block_beside_the_one_present(
 ) -> None:
     """multi-service-specs#TC-456: one block present and the other absent, with team text
     right against the present one; the absent block is created beside it, and every team
-    line is kept in order. The two blocks live in the map file now
+    line is kept in order. The team map and the overview live in the map file now
     (team-map-on-demand-lookup#D-07); a map file whose table is gone takes the pointer with
     it, which would otherwise stop the run as a pointer with no map."""
     ws = copy_four_language(tmp_path)
@@ -2616,8 +2561,9 @@ def test_an_asyncapi_3_document_is_listed_by_operation_under_the_event_contracts
     assert under(run, "billing", EVENTS) == []
     assert under(run, "portal", EVENTS) == []
     # Nothing a listed-only source reads becomes a value: the document and the client package
-    # are in no line of `values read`.
-    values = section(run, "values read", "listed for the team")
+    # are in no line of `values read`, which `kit values changed` follows
+    # (team-map-provenance#D-23).
+    values = section(run, "values read", "kit values changed")
     assert not any("asyncapi" in line or "clients/js" in line for line in values)
 
 
@@ -4146,6 +4092,9 @@ def test_a_second_write_merges_from_the_map_file_and_keeps_the_teams_values(
     }
     openapi = ws / "orders" / "openapi.yaml"
     edit(openapi, "version: v1", "version: v2")
+    # The first write records orders-api@v1 as the kit's, which follows its source; without the
+    # block the cell is the team's, kept and reported (team-map-provenance#AC-04 row 2).
+    without_block(ws)
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
     rows = rows_of(written(map_file))
@@ -5410,7 +5359,7 @@ def test_an_interrupted_way_back_is_finished_by_the_next_run(
 # --- Task 14's fix round: the order of the two writes, the way back from a fuller map file and
 # the team's own text in the map file -----------------------------------------------------------
 
-# Notes a team keeps in its map file below the two blocks, which no run of the kit writes.
+# Notes a team keeps in its map file below the kit's blocks, which no run of the kit writes.
 NOTES = "\n## Notes the team keeps here\n\n- billing owner rotates monthly\n"
 
 
@@ -5673,8 +5622,9 @@ def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
 #
 # The way back reads a provenance block whose markers are whole as the map file's own, beside the
 # team-map and overview blocks, and never reads what it holds. A block whose markers are broken
-# is not the kit's block, so its first line is text the team wrote. No run writes a block yet:
-# each case plants one by hand below the overview, its markers the kit's own constants.
+# is not the kit's block, so its first line is text the team wrote. Each case starts from a
+# write, which leaves its block below the overview, and puts a body of its own between that
+# block's markers, breaks them, or adds a block or a line by hand.
 
 TEAM_NOTE = "A note the team wrote."
 # What a planted block holds: nothing, records as a write records them, and lines no record
@@ -5703,12 +5653,17 @@ KIT_MARKERS = {
 }
 
 
-def plant_provenance(map_file: Path, body: Sequence[str]) -> int:
-    """A provenance block put by hand below the overview of `map_file`, after a blank line, with
-    `body` between its markers; the number of its first line, the begin marker."""
-    text = written(map_file)
-    assert text.endswith(f"{OVERVIEW_END}\n"), text
-    write(map_file, "\n".join([text, provenance.BEGIN, *body, provenance.END, ""]))
+def plant_provenance(map_file: Path, body: Sequence[str] | None = None) -> int:
+    """The provenance block a write left below the overview of `map_file`, after a blank line,
+    and last in the file, with `body` put between its markers by hand, or as written when `body`
+    is None; the number of its first line, the begin marker."""
+    lines = written(map_file).split("\n")
+    begin = lines.index(provenance.BEGIN)
+    assert lines[begin - 2 : begin] == [OVERVIEW_END, ""], lines
+    assert lines[-2:] == [provenance.END, ""], lines
+    if body is not None:
+        lines[begin + 1 : -2] = body
+        write(map_file, "\n".join(lines))
     return line_of(map_file, provenance.BEGIN)
 
 
@@ -5718,19 +5673,21 @@ def named_lines(stop: str) -> list[int]:
     return [int(number) for number in found]
 
 
-@pytest.mark.parametrize("body", list(PROVENANCE_BODIES))
+@pytest.mark.parametrize("body", [*PROVENANCE_BODIES, "as written"])
 def test_the_way_back_reads_a_whole_provenance_block_as_the_map_files_own(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str
 ) -> None:
     """team-map-provenance#TC-129's control (team-map-provenance#UC-02 E1):
-    team-map-on-demand-lookup#TC-01's result, copied, and in the copy a whole provenance block
-    planted below the overview. The way back's dry run and the way back print the same lines and
-    exit as on the copy without the block, whatever the block holds; the dry run writes nothing
+    team-map-on-demand-lookup#TC-01's result, copied, the copy keeping the provenance block the
+    write left below the overview, as written or with another body, and the original's block
+    deleted. The way back's dry run and the way back print the same lines and exit on the copy
+    as on the original without the block, whatever the block holds; the dry run writes nothing
     and the way back removes the map file, block and all."""
     plain = first_write(tmp_path / "plain", capsys)
     planted = tmp_path / "planted" / plain.name
     shutil.copytree(plain, planted, symlinks=True)
-    plant_provenance(map_of(planted), PROVENANCE_BODIES[body])
+    without_block(plain)
+    plant_provenance(map_of(planted), PROVENANCE_BODIES.get(body))
     before = snapshot(planted)
     for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
         expected, _ = si_caught(capsys, plain, *flags)
@@ -5901,12 +5858,13 @@ def test_a_broken_provenance_block_beside_a_whole_one_stops_at_the_first_line_no
     read again with that end marker kept."""
     ws = first_write(tmp_path, capsys)
     map_file = map_of(ws)
-    assert written(map_file).endswith(f"{OVERVIEW_END}\n")
+    begin = plant_provenance(map_file)
+    written_block = set(range(begin, line_of(map_file, provenance.END) + 1))
     parts, stopped = BESIDE_A_WHOLE_BLOCK[case]
     lead = [""] if gap == "a blank line" else []
     starts = [append_lines(map_file, [*lead, *part]) + len(lead) for part in parts]
     first = starts[stopped]
-    whole = {
+    whole = written_block | {
         number
         for part, start in zip(parts, starts, strict=True)
         if part == WHOLE
@@ -5932,15 +5890,18 @@ def test_the_way_back_reads_two_whole_provenance_blocks_as_the_map_files_own(
 ) -> None:
     """team-map-provenance#UC-02 E1 with a second whole block: the way back never reads a block,
     so every whole provenance block is the map file's own, and two of them change nothing. The
-    dry run and the way back print the same lines and exit as on the copy without them, and the
-    way back removes the map file with every block in it."""
+    copy keeps the block the write left and gets a second one below it; the dry run and the way
+    back print the same lines and exit as on the original with its block deleted, and the way
+    back removes the map file with every block in it."""
     plain = first_write(tmp_path / "plain", capsys)
     planted = tmp_path / "planted" / plain.name
     shutil.copytree(plain, planted, symlinks=True)
+    without_block(plain)
     map_file = map_of(planted)
-    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    plant_provenance(map_file)
+    last = line_of(map_file, provenance.END)
     second = append_lines(map_file, ["", *WHOLE]) + 1
-    assert second > line_of(map_file, PROVENANCE_BODIES["records"][-1])
+    assert second > last
     assert written(map_file).count(provenance.BEGIN) == 2
     before = snapshot(planted)
     for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
@@ -8742,3 +8703,1639 @@ def test_a_kit_interface_is_kept_for_a_declared_name_with_spaces_around_it(
             listed=tuple(index.listed),
         )
     )
+
+
+# --- team-map-provenance: the write records the provenance block -----------------------------
+#
+# Every run without --in-agents-md reads the map file's provenance block, merges each kit cell by
+# whose value it holds, and puts the block, whole, into the map file as its third block, below
+# the overview. Each case builds its workspace at test time with a real write
+# (`freshness_workspace`: M1 is the four-language copy, W2 its two-service cut) and plants its
+# edits after that write.
+
+KIT_CHANGED = "kit values changed"
+VALUES_READ = "values read"
+LISTED = "listed for the team"
+NOT_READ_SECTION = "could not read"
+HINT = "deleting the block lets the next write start over"
+ORDERS_AGENTS, ORDERS_OPENAPI = (
+    Path("orders", "AGENTS.md"),
+    Path("orders", "openapi.yaml"),
+)
+UV_LINE = "Test command: uv run pytest\n"
+ADMIN = Path("orders", "api", "admin.openapi.yaml")
+
+
+def stop_at(line: int, defect: str) -> str:
+    """The line a write and its dry run stop on over a block they cannot read
+    (team-map-provenance#VF-06.w), naming the map file's `line` and the `defect`."""
+    return (
+        f"{MAP_FILE.as_posix()}:{line}: could not measure: the provenance block cannot be "
+        f"read: {defect}; {HINT}"
+    )
+
+
+def provenance_lines(ws: Path) -> list[str]:
+    """The map file's one provenance block, begin marker to end marker."""
+    return block_lines(written(map_of(ws)), workspace.PROVENANCE)
+
+
+def entry_of(ws: Path, service: str) -> list[str]:
+    """The records of `service`'s entry in the map file's provenance block, its `service` line
+    first, as the file holds them; [] when the block has no entry for it."""
+    body = provenance_lines(ws)[1:-1]
+    starts = [at for at, line in enumerate(body) if line == f"service {service}"]
+    assert len(starts) <= 1, body
+    if not starts:
+        return []
+    rest = body[starts[0] :]
+    ends = [at for at, line in enumerate(rest) if at and not line.strip()]
+    return rest[: ends[0] if ends else len(rest)]
+
+
+def kit_records(ws: Path, service: str, column: str) -> list[str]:
+    """The `kit` records of `column` in `service`'s entry, in the block's order."""
+    return [line for line in entry_of(ws, service) if line.startswith(f"kit {column} ")]
+
+
+def cell_of(ws: Path, service: str, column: str) -> str:
+    """The text of one cell of `service`'s row in the map file, trimmed."""
+    cells = table_row(map_of(ws), service).strip().strip("|").split("|")
+    return cells[spec_tables.TEAM_MAP_COLUMNS.index(column)].strip()
+
+
+def kit_changes(run: Run) -> list[str]:
+    """The `kit values changed` section's lines, the section held to its place: once, right after
+    the last line of `values read`, its count the number of its lines, and `listed for the team`
+    right after them (team-map-provenance#D-23, team-map-provenance#VF-09)."""
+    heads = [line for line in run.lines if line.startswith(f"{KIT_CHANGED}: ")]
+    assert len(heads) == 1, run.out
+    section(run, VALUES_READ, KIT_CHANGED)
+    return section(run, KIT_CHANGED, LISTED)
+
+
+def without_block(ws: Path) -> None:
+    """P-noblock: the provenance block's lines and the blank line before them taken out of the
+    map file, which then ends at the overview, as a kit older than this change wrote it."""
+    lines = written(map_of(ws)).split("\n")
+    begin, end = lines.index(provenance.BEGIN), lines.index(provenance.END)
+    assert lines[begin - 1] == "", lines
+    write(map_of(ws), "\n".join([*lines[: begin - 1], *lines[end + 1 :]]))
+    assert written(map_of(ws)).endswith(f"{OVERVIEW_END}\n")
+
+
+Plant = Callable[[Path], None]
+
+
+def s_make(ws: Path) -> None:
+    """S-make: orders' sources declare `make test`: the `Test command:` line taken out of its
+    `AGENTS.md`, and a `Makefile` with its `test:` target on line 3."""
+    edit(ws / ORDERS_AGENTS, UV_LINE, "")
+    makefile = (FOUR_LANGUAGE / "shipping" / "Makefile").read_text(encoding="utf-8")
+    write(ws / "orders" / "Makefile", makefile)
+
+
+def p_edit(ws: Path) -> None:
+    """P-edit of orders' OpenAPI document: its version `v1` made `v2`."""
+    edit(ws / ORDERS_OPENAPI, "version: v1", "version: v2")
+
+
+def admin_added(ws: Path) -> None:
+    """`orders/api/admin.openapi.yaml`, title `orders-admin`, version `v1`, `info:` on line 2."""
+    write(ws / ADMIN, _openapi("orders-admin", "v1"))
+
+
+def no_uv_line(ws: Path) -> None:
+    edit(ws / ORDERS_AGENTS, UV_LINE, "")
+
+
+def cell_set(column: str, value: str, service: str = "orders") -> Plant:
+    """A plant that writes `value` into one cell of the map file by hand."""
+    return lambda ws: set_cell(map_of(ws), service, column, value)
+
+
+def uv_line_as(text: str) -> Plant:
+    """A plant that rewrites orders' `Test command:` line to `text`."""
+    return lambda ws: edit(ws / ORDERS_AGENTS, UV_LINE, f"{text}\n")
+
+
+def planted(*plants: Plant) -> Plant:
+    def plant(ws: Path) -> None:
+        for one in plants:
+            one(ws)
+
+    return plant
+
+
+def unreadable_readme(ws: Path) -> None:
+    """team-map-provenance#AC-01 row 8's source: orders' command moved to a root `README.md`
+    that is not UTF-8 (its line 4 holds the byte 0xFF), so nothing is read for the cell and the
+    file cannot be read."""
+    no_uv_line(ws)
+    write(
+        ws / "orders" / "README.md", b"# orders\n\nTest command: uv run pytest\n\xff\n"
+    )
+
+
+@dataclass(frozen=True)
+class Example:
+    """One Examples row through `service-index --write`: the plant after the first write, and
+    what the next write gives orders' `column`. Asserted exactly: the exit code, the cell, the
+    `kit values changed` lines, every line from `values read` on that starts with orders and the
+    column (`changed`, then `kept`), the entry's `kit` records of the column and the `could not
+    read` section. Asserted held: `read` in `values read`, `listed` in `listed for the team`,
+    `stamp` in orders' entry. `absent`: texts no line from `values read` on holds. `before` is a
+    plant made before the first write."""
+
+    column: str
+    plant: Plant
+    cell: str
+    changed: tuple[str, ...] = ()
+    kept: tuple[str, ...] = ()
+    records: tuple[str, ...] = ()
+    code: int = 0
+    read: tuple[str, ...] = ()
+    listed: tuple[str, ...] = ()
+    unread: tuple[str, ...] = ()
+    stamp: tuple[str, ...] = ()
+    absent: tuple[str, ...] = ()
+    before: Plant | None = None
+
+
+UV, MAKE = "`uv run pytest`", "`make test`"
+API1, API2 = "orders-api@v1", "orders-api@v2"
+GONE = "removed: no source declares it"
+
+
+def no_python(ws: Path) -> None:
+    """team-map-provenance#TC-37's first state, made before the first write: orders keeps no
+    Language source."""
+    (ws / "orders" / "pyproject.toml").unlink()
+    shutil.rmtree(ws / "orders" / "clients")
+
+
+def python_back(ws: Path) -> None:
+    shutil.copy2(FOUR_LANGUAGE / "orders" / "pyproject.toml", ws / "orders")
+
+
+def go_mod(ws: Path) -> None:
+    write(ws / "orders" / "go.mod", "module example.com/orders\n\ngo 1.22\n")
+
+
+def removed(path: Path) -> Plant:
+    return lambda ws: (ws / path).unlink()
+
+
+def replaced_in(path: Path, old: str, new: str) -> Plant:
+    return lambda ws: edit(ws / path, old, new)
+
+
+CLI_AC_01: dict[str, Example] = {
+    "AC-01-row-1": Example(
+        TEST_COLUMN,
+        s_make,
+        MAKE,
+        changed=(
+            f"orders: Test command {UV} -> {MAKE}; orders/Makefile:3 reads {MAKE}",
+        ),
+        records=(f"kit Test command {MAKE}",),
+    ),
+    "AC-01-row-2": Example(
+        TEST_COLUMN,
+        planted(cell_set(TEST_COLUMN, "`uv run pytest -x`"), s_make),
+        "`uv run pytest -x`",
+        kept=(
+            "orders: Test command kept as `uv run pytest -x`; orders/Makefile:3 reads "
+            f"{MAKE}",
+        ),
+    ),
+    "AC-01-row-3a": Example(
+        TEST_COLUMN,
+        planted(cell_set(TEST_COLUMN, MAKE), s_make),
+        MAKE,
+        records=(f"kit Test command {MAKE}",),
+    ),
+    "AC-01-row-3b": Example(
+        TEST_COLUMN,
+        planted(cell_set(TEST_COLUMN, "make test"), s_make),
+        "make test",
+        records=(f"kit Test command {MAKE}",),
+    ),
+    "AC-01-row-4": Example(
+        LANGUAGE_COLUMN,
+        python_back,
+        "Python",
+        records=("kit Language Python",),
+        read=("orders/pyproject.toml: Language Python",),
+        before=no_python,
+    ),
+    "AC-01-row-5": Example(
+        RULES_COLUMN,
+        planted(),
+        "orders/AGENTS.md",
+        records=("kit Rules file orders/AGENTS.md",),
+        read=("orders/AGENTS.md: Rules file orders/AGENTS.md",),
+    ),
+    "AC-01-row-6": Example(
+        TEST_COLUMN,
+        no_uv_line,
+        "-",
+        changed=(f"orders: Test command {UV} {GONE}",),
+        listed=("orders: fill Test command (owner -)",),
+    ),
+    "AC-01-row-7a": Example(
+        TEST_COLUMN,
+        uv_line_as("Test command: pytest -q | tee out.log"),
+        UV,
+        records=(f"kit Test command {UV}",),
+        listed=(
+            "orders/AGENTS.md:6: Test command pytest -q | tee out.log, not written: a | or a "
+            "backtick would break the table cell",
+        ),
+    ),
+    "AC-01-row-7b": Example(
+        TEST_COLUMN,
+        uv_line_as(f"Test command: uv run pytest {chr(0x2013)}x"),
+        UV,
+        records=(f"kit Test command {UV}",),
+        listed=(
+            "orders/AGENTS.md:6: Test command uv run pytest ?x, not written: it holds a "
+            "character outside ASCII",
+        ),
+    ),
+    "AC-01-row-7c": Example(
+        TEST_COLUMN,
+        uv_line_as(f"Test command: uv run pytest{chr(7)}"),
+        UV,
+        records=(f"kit Test command {UV}",),
+        listed=("orders/AGENTS.md:6: unprintable value",),
+    ),
+    "AC-01-row-7d": Example(
+        TEST_COLUMN,
+        planted(
+            no_uv_line,
+            lambda ws: write(
+                ws / "orders" / "package.json", '{"scripts": {"test": "jest"}}\n'
+            ),
+        ),
+        UV,
+        records=(f"kit Test command {UV}",),
+        listed=(
+            "orders/package.json:1: scripts.test is declared, but no lock file names the "
+            "package manager that runs it",
+        ),
+    ),
+    # team-map-provenance#TC-41's plant, an unclosed code block in orders/AGENTS.md, stops the
+    # run at the team-map search, which reads every child's AGENTS.md; a README.md that is not
+    # UTF-8 is a source of the cell the search never reads.
+    "AC-01-row-8": Example(
+        TEST_COLUMN,
+        unreadable_readme,
+        UV,
+        code=2,
+        records=(f"kit Test command {UV}",),
+        unread=("orders/README.md:4: could not measure: the file is not UTF-8 text",),
+        stamp=("file README.md", "unread README.md"),
+    ),
+    "AC-01-rule-9": Example(
+        TEST_COLUMN, planted(cell_set(TEST_COLUMN, "`tox`"), no_uv_line), "`tox`"
+    ),
+    "AC-01-column-language": Example(
+        LANGUAGE_COLUMN,
+        planted(no_python, go_mod),
+        "Go",
+        changed=("orders: Language Python -> Go; orders/go.mod reads Go",),
+        records=("kit Language Go",),
+    ),
+    "AC-01-column-rules": Example(
+        RULES_COLUMN,
+        removed(ORDERS_AGENTS),
+        "-",
+        changed=(
+            f"orders: Rules file orders/AGENTS.md {GONE}",
+            f"orders: Test command {UV} {GONE}",
+        ),
+        listed=(
+            "orders: fill Rules file (owner -)",
+            "orders: fill Test command (owner -)",
+        ),
+    ),
+}
+API_REWRITE = f"orders: Produces {API1} -> {API2}; orders/openapi.yaml:2 reads {API2}"
+API_KEPT_V2 = (
+    "orders: Produces kept as {cell}; orders/openapi.yaml:2 reads orders-api@v2"
+)
+ADMIN_ADDED = (
+    "orders: Produces orders-admin@v1 added; orders/api/admin.openapi.yaml:2 reads it"
+)
+ORDERS_EVENTS = "orders-events@v1"
+CLI_AC_02: dict[str, Example] = {
+    "AC-02-row-1": Example(
+        PRODUCES_COLUMN,
+        p_edit,
+        API2,
+        changed=(API_REWRITE,),
+        records=(f"kit Produces {API2}",),
+    ),
+    "AC-02-row-2a": Example(
+        PRODUCES_COLUMN,
+        planted(cell_set(PRODUCES_COLUMN, f"{API1}, {ORDERS_EVENTS}"), p_edit),
+        f"{API2}, {ORDERS_EVENTS}",
+        changed=(API_REWRITE,),
+        records=(f"kit Produces {API2}",),
+        absent=("orders-events",),
+    ),
+    "AC-02-row-2b": Example(
+        PRODUCES_COLUMN,
+        planted(cell_set(PRODUCES_COLUMN, f"{ORDERS_EVENTS}, {API1}"), p_edit),
+        f"{ORDERS_EVENTS}, {API2}",
+        changed=(API_REWRITE,),
+        records=(f"kit Produces {API2}",),
+        absent=("orders-events",),
+    ),
+    "AC-02-row-3a": Example(
+        PRODUCES_COLUMN,
+        planted(p_edit, cell_set(PRODUCES_COLUMN, "orders-api@v1.1")),
+        "orders-api@v1.1",
+        kept=(API_KEPT_V2.format(cell="orders-api@v1.1"),),
+    ),
+    "AC-02-row-3b": Example(
+        PRODUCES_COLUMN,
+        planted(
+            p_edit,
+            admin_added,
+            cell_set(PRODUCES_COLUMN, "orders-api@v1.1, orders-admin@v0"),
+        ),
+        "orders-api@v1.1, orders-admin@v0",
+        kept=(
+            "orders: Produces kept as orders-api@v1.1, orders-admin@v0; "
+            "orders/api/admin.openapi.yaml:2 reads orders-admin@v1",
+            API_KEPT_V2.format(cell="orders-api@v1.1, orders-admin@v0"),
+        ),
+    ),
+    "AC-02-row-4": Example(
+        PRODUCES_COLUMN,
+        planted(p_edit, cell_set(PRODUCES_COLUMN, API2)),
+        API2,
+        records=(f"kit Produces {API2}",),
+        read=(f"orders/openapi.yaml:2: Produces {API2}",),
+    ),
+    "AC-02-row-5": Example(
+        PRODUCES_COLUMN,
+        admin_added,
+        f"{API1}, orders-admin@v1",
+        changed=(ADMIN_ADDED,),
+        records=(f"kit Produces {API1}", "kit Produces orders-admin@v1"),
+    ),
+    "AC-02-row-5-read-order": Example(
+        PRODUCES_COLUMN,
+        planted(
+            lambda ws: write(
+                ws / "orders/api/a.openapi.yaml", _openapi("orders-zeta", "v1")
+            ),
+            lambda ws: write(
+                ws / "orders/api/b.openapi.yaml", _openapi("orders-alpha", "v1")
+            ),
+        ),
+        f"{API1}, orders-zeta@v1, orders-alpha@v1",
+        changed=(
+            "orders: Produces orders-zeta@v1 added; orders/api/a.openapi.yaml:2 reads it",
+            "orders: Produces orders-alpha@v1 added; orders/api/b.openapi.yaml:2 reads it",
+        ),
+        records=(
+            f"kit Produces {API1}",
+            "kit Produces orders-zeta@v1",
+            "kit Produces orders-alpha@v1",
+        ),
+    ),
+    "AC-02-row-6": Example(
+        PRODUCES_COLUMN,
+        removed(ADMIN),
+        API1,
+        changed=(f"orders: Produces orders-admin@v1 {GONE}",),
+        records=(f"kit Produces {API1}",),
+        absent=("orders: fill Produces",),
+        before=admin_added,
+    ),
+    "AC-02-row-7": Example(
+        PRODUCES_COLUMN,
+        cell_set(PRODUCES_COLUMN, ORDERS_EVENTS),
+        f"{ORDERS_EVENTS}, {API1}",
+        changed=(
+            "orders: Produces orders-api@v1 added; orders/openapi.yaml:2 reads it",
+        ),
+        records=(f"kit Produces {API1}",),
+    ),
+    "AC-02-row-8": Example(
+        PRODUCES_COLUMN,
+        replaced_in(ORDERS_OPENAPI, "version: v1", "version: 2.0.0"),
+        API1,
+        records=(f"kit Produces {API1}",),
+        listed=("orders/openapi.yaml:2: name orders-api, version 2.0.0",),
+    ),
+    "AC-02-row-8-other-name": Example(
+        PRODUCES_COLUMN,
+        planted(
+            replaced_in(ORDERS_OPENAPI, "version: v1", "version: 2.0.0"),
+            replaced_in(ORDERS_OPENAPI, "title: orders-api", "title: orders-public"),
+        ),
+        "-",
+        changed=(f"orders: Produces {API1} {GONE}",),
+        listed=(
+            "orders: fill Produces (owner -)",
+            "orders/openapi.yaml:2: name orders-public, version 2.0.0",
+        ),
+    ),
+    "AC-02-name-read-twice": Example(
+        PRODUCES_COLUMN,
+        planted(
+            p_edit,
+            lambda ws: write(
+                ws / "orders/api/v3.openapi.yaml", _openapi("orders-api", "v3")
+            ),
+        ),
+        "orders-api@v3, orders-api@v2",
+        changed=(
+            f"orders: Produces {API1} {GONE}",
+            "orders: Produces orders-api@v3 added; orders/api/v3.openapi.yaml:2 reads it",
+            "orders: Produces orders-api@v2 added; orders/openapi.yaml:2 reads it",
+        ),
+        records=("kit Produces orders-api@v3", f"kit Produces {API2}"),
+    ),
+    "AC-02-name-twice-in-the-cell": Example(
+        PRODUCES_COLUMN,
+        planted(cell_set(PRODUCES_COLUMN, f"{API1}, orders-api@v1.1"), p_edit),
+        "orders-api@v1.1",
+        changed=(f"orders: Produces {API1} {GONE}",),
+        kept=(API_KEPT_V2.format(cell="orders-api@v1.1"),),
+    ),
+}
+CLI_AC_04: dict[str, Example] = {
+    "AC-04-row-1": Example(
+        PRODUCES_COLUMN,
+        without_block,
+        API1,
+        records=(f"kit Produces {API1}",),
+        read=(f"orders/openapi.yaml:2: Produces {API1}",),
+    ),
+    "AC-04-row-2": Example(
+        PRODUCES_COLUMN,
+        planted(without_block, p_edit),
+        API1,
+        kept=(API_KEPT_V2.format(cell=API1),),
+    ),
+    "AC-04-row-3": Example(
+        PRODUCES_COLUMN,
+        planted(
+            without_block,
+            cell_set(PRODUCES_COLUMN, f"{API1}, {ORDERS_EVENTS}"),
+            admin_added,
+        ),
+        f"{API1}, {ORDERS_EVENTS}, orders-admin@v1",
+        changed=(ADMIN_ADDED,),
+        records=(f"kit Produces {API1}", "kit Produces orders-admin@v1"),
+        absent=("orders-events",),
+    ),
+    "AC-04-row-4": Example(
+        LANGUAGE_COLUMN,
+        planted(cell_set(LANGUAGE_COLUMN, "Go"), go_mod),
+        "Go",
+        records=("kit Language Go",),
+        before=no_python,
+    ),
+    "AC-04-row-5": Example(
+        LANGUAGE_COLUMN,
+        planted(cell_set(LANGUAGE_COLUMN, "Go"), python_back),
+        "Go",
+        kept=("orders: Language kept as Go; orders/pyproject.toml reads Python",),
+        before=no_python,
+    ),
+}
+EXAMPLES = {
+    f"team-map-provenance#{name}": example
+    for name, example in {**CLI_AC_01, **CLI_AC_02, **CLI_AC_04}.items()
+}
+
+
+def m1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], before: Plant | None = None
+) -> Path:
+    """M1, the four-language copy written once; with `before`, that plant made first."""
+    if before is None:
+        return freshness_workspace(tmp_path, capsys, "four-language")
+    ws, _ = fl_with_map_folder(tmp_path)
+    before(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    return ws
+
+
+def from_values_read(run: Run) -> list[str]:
+    """The run's lines from the `values read` heading on."""
+    head = next(
+        at for at, line in enumerate(run.lines) if line.startswith(f"{VALUES_READ}: ")
+    )
+    return run.lines[head:]
+
+
+@pytest.mark.parametrize("example", list(EXAMPLES.values()), ids=list(EXAMPLES))
+def test_a_write_merges_each_examples_row_and_records_the_kits_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], example: Example
+) -> None:
+    """team-map-provenance#AC-01, team-map-provenance#AC-02 and team-map-provenance#AC-04
+    through `service-index --write`, one Examples row a case (team-map-provenance#TC-33 to
+    team-map-provenance#TC-62), with the rules the Examples leave out (rule 9, the columns
+    Language and Rules file, a name read twice or held twice). M1 is written once, the row's
+    plant made, and the next write gives orders' cell, the `kit values changed` lines, the lines
+    that name orders' column, and the entry's `kit` records of the column exactly. The case
+    team-map-provenance#AC-01-row-5, M1 with nothing changed, is team-map-provenance#TC-11:
+    exit 0, and `kit_changes(run) == []` holds `kit values changed: 0` once, right after the
+    last line of `values read`, with `listed for the team` on the next line."""
+    ws = m1(tmp_path, capsys, example.before)
+    example.plant(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == example.code, run.out
+    assert cell_of(ws, "orders", example.column) == example.cell
+    assert kit_changes(run) == list(example.changed), run.out
+    expected = [*example.changed, *example.kept]
+    named = f"orders: {example.column} "
+    tail = from_values_read(run)
+    assert [line for line in tail if line.startswith(named)] == [
+        line for line in expected if line.startswith(named)
+    ], run.out
+    assert entry_of(ws, "orders")[:1] == ["service orders"]
+    assert kit_records(ws, "orders", example.column) == list(example.records)
+    read = section(run, VALUES_READ, KIT_CHANGED)
+    assert [line for line in example.read if line not in read] == [], read
+    listed = section(run, LISTED, NOT_READ_SECTION)
+    assert [line for line in example.listed if line not in listed] == [], listed
+    assert run_section(run, NOT_READ_SECTION) == list(example.unread), run.out
+    stamp = entry_of(ws, "orders")
+    assert [record for record in example.stamp if record not in stamp] == [], stamp
+    assert [line for line in tail for text in example.absent if text in line] == []
+
+
+# W2's block as team-map-provenance#TC-05 derives it outside the kit: each record, and for a read
+# file the path whose digest the case computes itself.
+W2_RECORDS: tuple[tuple[str, str | None], ...] = (
+    ("service billing", None),
+    ("kit Language C#", None),
+    ("kit Rules file billing/AGENTS.md", None),
+    ("kit Test command `dotnet test`", None),
+    ("kit Produces BillingApi@v1", None),
+    ("file AGENTS.md", "billing/AGENTS.md"),
+    ("file README.md", "billing/README.md"),
+    ("file proto/billing.proto", "billing/proto/billing.proto"),
+    ("file src/Billing/Billing.csproj", None),
+    ("", None),
+    ("service orders", None),
+    ("kit Language Python", None),
+    ("kit Rules file orders/AGENTS.md", None),
+    (f"kit Test command {UV}", None),
+    (f"kit Produces {API1}", None),
+    ("file AGENTS.md", "orders/AGENTS.md"),
+    ("file asyncapi.yaml", None),
+    ("file clients/js/package.json", "orders/clients/js/package.json"),
+    ("file openapi.yaml", "orders/openapi.yaml"),
+    ("file pyproject.toml", None),
+    ("file schema.graphql", None),
+)
+
+
+def test_the_written_block_is_the_block_derived_outside_the_kit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-05 (team-map-provenance#UC-01 step 4): W2's map file holds, from
+    the begin marker to the end marker, the block derived from the grammar, its order and the
+    fixture's files, each digest computed here from the file's bytes, CRLF read as LF; and
+    team-map-provenance#TC-88 (team-map-provenance#AC-15): the block's first line is the begin
+    marker the module composes, below the overview's end marker, with no digest above it."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    records = [
+        text if path is None else f"{text} {digest_of((ws / path).read_bytes())}"
+        for text, path in W2_RECORDS
+    ]
+    assert provenance_lines(ws) == [provenance.BEGIN, *records, provenance.END]
+    lines = written(map_of(ws)).splitlines()
+    begins = [
+        at
+        for at, line in enumerate(lines)
+        if line.startswith(f"{provenance.BEGIN[:40]}")
+    ]
+    assert [lines[at] for at in begins] == [provenance.BEGIN], lines
+    assert provenance.BEGIN.endswith(") -->")
+    assert begins[0] > lines.index(OVERVIEW_END)
+    assert not [line for line in lines[: begins[0]] if "sha256:" in line]
+
+
+# The four record forms of the block's grammar, written out here (team-map-provenance#TC-147).
+RECORD_FORMS = (
+    re.compile(r"service [!-~](?:[ -~]*[!-~])?"),
+    re.compile(
+        r"kit (?:Language|Rules file|Test command|Produces) [!-~](?:[ -~]*[!-~])?"
+    ),
+    re.compile(r"file [A-Za-z0-9._%-][A-Za-z0-9._/%-]*(?: sha256:[0-9a-f]{16})?"),
+    re.compile(r"unread [A-Za-z0-9._%-][A-Za-z0-9._/%-]*"),
+)
+# M1's source files per service, in the block's order (team-map-provenance#TC-01).
+M1_FILES = {
+    "orders": (
+        "AGENTS.md",
+        "asyncapi.yaml",
+        "clients/js/package.json",
+        "openapi.yaml",
+        "pyproject.toml",
+        "schema.graphql",
+    ),
+    "billing": (
+        "AGENTS.md",
+        "README.md",
+        "proto/billing.proto",
+        "src/Billing/Billing.csproj",
+    ),
+    "shipping": (
+        "AGENTS.md",
+        "Makefile",
+        "api/shipping.proto",
+        "asyncapi.yaml",
+        "go.mod",
+    ),
+    "portal": (
+        "AGENTS.md",
+        "openapi.yaml",
+        "package-lock.json",
+        "package.json",
+        "tsconfig.json",
+    ),
+}
+
+
+def test_every_line_of_the_block_is_a_record_and_the_stamp_lists_each_source_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-147 (team-map-provenance#NFR-04) and team-map-provenance#TC-01
+    (team-map-provenance#UC-01 step 1) on M1: every line between the markers that is not blank
+    is one of the four records, paths relative to the service's folder; each entry's `file`
+    records are exactly the service's source files, in path order, and none names `CLAUDE.md`
+    or a file under `.ai/`."""
+    ws = m1(tmp_path, capsys)
+    body = [line for line in provenance_lines(ws)[1:-1] if line]
+    kinds = {line.split(" ", 1)[0] for line in body}
+    assert {"service", "kit", "file"} <= kinds, body
+    assert [
+        line for line in body if not any(f.fullmatch(line) for f in RECORD_FORMS)
+    ] == []
+    held = [
+        line
+        for line in body
+        if str(tmp_path) in line or re.search(r"\b[A-Za-z]:", line)
+    ]
+    assert held == [], held
+    for service, files in M1_FILES.items():
+        paths = [
+            line.split(" ")[1]
+            for line in entry_of(ws, service)
+            if line.startswith("file ")
+        ]
+        assert paths == list(files), (service, paths)
+
+
+def printed_block(run: Run) -> list[str]:
+    """The provenance block a dry run printed, begin marker to end marker."""
+    begin, end = run.lines.index(provenance.BEGIN), run.lines.index(provenance.END)
+    return run.lines[begin : end + 1]
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_the_dry_run_prints_the_block_the_write_writes_and_the_write_prints_no_digest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-map-provenance#TC-13 and team-map-provenance#TC-14 (team-map-provenance#UC-01 A2,
+    team-map-provenance#NFR-04): with no map file yet, the dry run writes nothing and prints the
+    team map, the overview, the would-be provenance block and the pointer in that order, the
+    block with one blank line before it and one between its end marker and the pointer's begin
+    marker, and the map file's would-be size N; the write that follows writes N bytes, and its
+    block's lines are the printed ones. The dry run's output holds `sha256:` and the block's
+    begin marker, the write's neither. The written block's first line is its begin marker
+    (team-map-provenance#AC-15)."""
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    before = snapshot(ws)
+    dry = si(capsys, ws, "--tracked-location", str(tracked))
+    assert dry.code == 0, dry.out
+    assert snapshot(ws) == before
+    starts = [
+        next(at for at, line in enumerate(dry.lines) if line.startswith(marker))
+        for marker in (TEAM_MAP_BEGIN, OVERVIEW_BEGIN, provenance.BEGIN)
+    ]
+    starts.append(dry.lines.index(service_index.POINTER_BEGIN))
+    assert starts == sorted(starts), dry.out
+    assert dry.lines[starts[2] - 2 : starts[2]] == [OVERVIEW_END, ""], dry.out
+    block_end = dry.lines.index(provenance.END)
+    after_block = dry.lines[block_end + 1 : block_end + 3]
+    assert after_block == ["", service_index.POINTER_BEGIN], dry.out
+    shown_map = (tracked / MAP_FILE).relative_to(ws).as_posix()
+    size = size_in(size_line(dry.lines, shown_map))
+    assert "sha256:" in dry.out
+    wrote = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert wrote.code == 0, wrote.out
+    assert (tracked / MAP_FILE).stat().st_size == size
+    assert provenance_lines(tracked) == printed_block(dry)
+    assert provenance_lines(tracked)[0] == provenance.BEGIN
+    assert "sha256:" not in wrote.out
+    assert workspace.PROVENANCE not in wrote.out
+
+
+def events_added(ws: Path) -> None:
+    """`orders/api/events.openapi.yaml`, title `orders-events`, version `v1`, `info:` on line 3."""
+    write(
+        ws / "orders/api/events.openapi.yaml",
+        f"# events\n{_openapi('orders-events', 'v1')}",
+    )
+
+
+THREE_CHANGES = [
+    "kit values changed: 3",
+    f"orders: Test command {UV} -> {MAKE}; orders/Makefile:3 reads {MAKE}",
+    f"orders: Produces orders-admin@v1 {GONE}",
+    "orders: Produces orders-events@v1 added; orders/api/events.openapi.yaml:3 reads it",
+]
+
+
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry run"])
+def test_a_rewrite_a_removal_and_an_append_are_listed_between_values_read_and_the_listings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """team-map-provenance#TC-09 and team-map-provenance#TC-10 (team-map-provenance#UC-01 step
+    8, team-map-provenance#NFR-10): orders' admin document written once and then deleted, an
+    events document added and S-make. The write and the dry run print the four lines of the
+    design's printed forms, consecutively, right after the last line of `values read`, with
+    `listed for the team` after them; the dry run changes nothing."""
+    ws = m1(tmp_path, capsys, admin_added)
+    planted(removed(ADMIN), events_added, s_make)(ws)
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 0, run.out
+    assert ["kit values changed: 3", *kit_changes(run)] == THREE_CHANGES
+    if not flags:
+        assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("plant", ["version bump", "new interface"])
+def test_the_way_back_is_fill_only_and_prints_no_kit_values_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-map-provenance#TC-122 (team-map-provenance#UC-02 step 2) and
+    team-map-provenance#NFR-10's last clause: on W2, a run with --in-agents-md, its dry run and
+    its write, changes no filled cell and prints no `kit values changed` section and no digest.
+    A version bump keeps orders' Produces with today's `kept as` line, while billing's cleared
+    Test command is filled; a new interface is not appended, its one line the fill-only form.
+    Both print, after the overview's end marker, one blank line and then `values read`: no
+    block and no blank line of one."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    if plant == "version bump":
+        p_edit(ws)
+        set_cell(map_of(ws), "billing", TEST_COLUMN, "-")
+        kept = API_KEPT_V2.format(cell=API1)
+    else:
+        admin_added(ws)
+        kept = (
+            f"orders: Produces kept as {API1}; orders/api/admin.openapi.yaml:2 reads "
+            f"orders-admin@v1, {API1}"
+        )
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run = si(capsys, ws, *flags)
+        assert run.code == 0, run.out
+        assert kept in run.lines, run.out
+        assert [line for line in run.lines if line.startswith(f"{KIT_CHANGED}")] == []
+        assert [
+            line for line in run.lines if " -> " in line or " added; " in line
+        ] == []
+        assert "sha256:" not in run.out
+        assert workspace.PROVENANCE not in run.out
+        end = run.lines.index(OVERVIEW_END)
+        assert run.lines[end + 1] == "", run.out
+        assert run.lines[end + 2].startswith(f"{VALUES_READ}: "), run.out
+    rows = rows_of(written(ws / "AGENTS.md"))
+    assert rows["orders"].produces == (API1,)
+    assert rows["billing"].test_command == "`dotnet test`"
+
+
+def test_after_the_way_back_agents_md_holds_nothing_of_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-124 (team-map-provenance#UC-02 step 3): W2's map file holds a
+    written block (the positive precondition); after the way back `AGENTS.md` holds one
+    `team-map` block with the table and one overview, and no line of the block."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    held = written(map_of(ws))
+    assert workspace.PROVENANCE in held and "sha256:" in held
+    assert {line.split(" ")[0] for line in held.splitlines()} >= {"kit", "file"}
+    run = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    agents = written(ws / "AGENTS.md")
+    assert set(rows_of(agents)) == {"orders", "billing"}
+    assert len(block_lines(agents, workspace.OVERVIEW)) > 2
+    assert workspace.PROVENANCE not in agents and "sha256:" not in agents
+    assert [
+        line
+        for line in agents.splitlines()
+        if line.startswith(("kit ", "file ", "unread "))
+    ] == []
+
+
+BODY_DAMAGE = {
+    "conflict marker": ("service orders", "<<<<<<< HEAD"),
+    "unknown record": ("service orders", "kit Bogus x"),
+    "path leaving the folder": ("service orders", "file ../x"),
+}
+
+
+@pytest.mark.parametrize("damage", list(BODY_DAMAGE))
+def test_the_way_back_reads_nothing_inside_a_written_block_whose_markers_are_whole(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
+) -> None:
+    """team-map-provenance#TC-121 (team-map-provenance#UC-02 step 1): W2's written block, its
+    body damaged by hand and its markers whole, never stops the way back: exit 0, the map file
+    removed, the table in `AGENTS.md`. The same damage stops an ordinary write (the E2 cases)."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    after, line = BODY_DAMAGE[damage]
+    edit(map_of(ws), f"\n{after}\n", f"\n{after}\n{line}\n")
+    run = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists()
+    assert set(rows_of(written(ws / "AGENTS.md"))) == {"orders", "billing"}
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs", "parent, no block"])
+def test_a_write_reads_the_block_of_the_tracked_locations_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-map-provenance#TC-03 (team-map-provenance#UC-01 step 2): the four-language copy
+    written once in either layout, then orders' version bumped. The next write rewrites the
+    kit's value in that layout's map file; with the block deleted first, the control, it keeps
+    the value and reports it, so the rewrite came from the block the write read."""
+    ws, tracked = fl_with_map_folder(tmp_path, layout.split(",")[0])
+    assert si(capsys, ws, "--tracked-location", str(tracked), "--write").code == 0
+    if layout.endswith("no block"):
+        without_block(tracked)
+    p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    if layout.endswith("no block"):
+        assert cell_of(tracked, "orders", PRODUCES_COLUMN) == API1
+        assert API_KEPT_V2.format(cell=API1) in run.lines, run.out
+        assert kit_changes(run) == []
+    else:
+        assert cell_of(tracked, "orders", PRODUCES_COLUMN) == API2
+        assert kit_changes(run) == [API_REWRITE]
+
+
+def test_one_write_merges_each_cell_on_its_own_and_keeps_an_untouched_rows_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-04 (team-map-provenance#UC-01 step 3): in one write orders' kit
+    command is rewritten, billing's team owner and command kept with their line, portal's
+    cleared Produces filled again, and shipping's row line is byte-identical."""
+    ws = m1(tmp_path, capsys)
+    s_make(ws)
+    map_file = map_of(ws)
+    set_owner(map_file, "billing", "team-billing")
+    set_cell(map_file, "billing", TEST_COLUMN, "`dotnet test --no-build`")
+    set_cell(map_file, "portal", PRODUCES_COLUMN, "-")
+    shipping = table_row(map_file, "shipping")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", TEST_COLUMN) == MAKE
+    assert cell_of(ws, "billing", "Owner") == "team-billing"
+    assert cell_of(ws, "billing", TEST_COLUMN) == "`dotnet test --no-build`"
+    billing_kept = (
+        "billing: Test command kept as `dotnet test --no-build`; billing/README.md:5 reads "
+        "`dotnet test`"
+    )
+    assert billing_kept in section(run, LISTED, NOT_READ_SECTION)
+    assert cell_of(ws, "portal", PRODUCES_COLUMN) == "portal-api@v3"
+    assert table_row(map_file, "shipping") == shipping
+    assert kit_changes(run) == [
+        f"orders: Test command {UV} -> {MAKE}; orders/Makefile:3 reads {MAKE}"
+    ]
+
+
+def test_a_write_that_rewrites_the_block_leaves_agents_md_untouched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-07 (team-map-provenance#UC-01 step 6): W2, orders' document
+    edited. The write gives its record a new digest (the positive precondition), and
+    `AGENTS.md` keeps every byte and holds nothing of the block."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    agents = (ws / "AGENTS.md").read_bytes()
+    old = [
+        line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
+    ]
+    p_edit(ws)
+    assert si(capsys, ws, "--write").code == 0
+    new = [
+        line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
+    ]
+    assert len(old) == len(new) == 1 and old != new, (old, new)
+    assert (ws / "AGENTS.md").read_bytes() == agents
+    assert b"workspace-provenance" not in agents and b"sha256:" not in agents
+
+
+def test_the_block_is_written_with_the_table_before_agents_md_and_the_next_write_finishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-08 (team-map-provenance#UC-01 step 7): with `AGENTS.md` read
+    only, the first write stops partway with exit 2 after the map file, which holds its three
+    blocks, and `AGENTS.md` keeps its bytes; once it can be written, the same command exits 0,
+    gives back the map file's bytes and writes the pointer."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    agents = ws / "AGENTS.md"
+    write(agents, TITLE)
+    old = agents.read_bytes()
+    flags = ("--tracked-location", str(ws), "--write")
+    try:
+        if not _made_unwritable(agents):
+            pytest.skip("a read-only file is still written here: counted, never a pass")
+        run = si(capsys, ws, *flags)
+    finally:
+        agents.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED_PARTWAY, run.out
+    assert agents.read_bytes() == old
+    first = map_of(ws).read_bytes()
+    document = spec_tables.parse_document(map_of(ws), first.decode("utf-8"))
+    for block in (workspace.TEAM_MAP, workspace.OVERVIEW, workspace.PROVENANCE):
+        assert len(workspace.blocks_in(document, block)) == 1, block
+    run = si(capsys, ws, *flags)
+    assert run.code == 0, run.out
+    assert map_of(ws).read_bytes() == first
+    assert pointer_lines(written(agents))
+
+
+def a3_workspace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """team-map-provenance#TC-15's state: M1, then orders' version bumped, an admin document
+    added that is not UTF-8, orders' Language cleared by hand, and billing's command changed in
+    its README."""
+    ws = m1(tmp_path, capsys)
+    p_edit(ws)
+    write(ws / ADMIN, f"{_openapi('orders-admin', 'v1')}".encode() + b"\xff\n")
+    set_cell(map_of(ws), "orders", LANGUAGE_COLUMN, "-")
+    edit(
+        ws / "billing" / "README.md",
+        "Test command: dotnet test",
+        "Test command: dotnet test --nologo",
+    )
+    return ws
+
+
+def test_a_service_with_something_unread_is_fill_only_and_its_stamp_records_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-15 (team-map-provenance#UC-01 A3, team-map-provenance#AC-01 row
+    8): orders holds a document the run cannot read, so its kit value is neither rewritten nor
+    removed and only its empty cell is filled; its entry keeps the value, marks the file unread
+    and holds no digest for it; billing, with nothing unread, is rewritten in the same run, and
+    the run exits 2."""
+    ws = a3_workspace(tmp_path, capsys)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    unread = run_section(run, NOT_READ_SECTION)
+    assert [line for line in unread if line.startswith(ADMIN.as_posix())] == unread, (
+        unread
+    )
+    assert len(unread) == 1, unread
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    assert cell_of(ws, "orders", LANGUAGE_COLUMN) == "Python"
+    assert [line for line in run.lines if line.startswith("orders: Produces ")] == [
+        API_KEPT_V2.format(cell=API1)
+    ]
+    entry = entry_of(ws, "orders")
+    assert f"kit Produces {API1}" in entry
+    assert (
+        "unread api/admin.openapi.yaml" in entry
+        and "file api/admin.openapi.yaml" in entry
+    )
+    assert cell_of(ws, "billing", TEST_COLUMN) == "`dotnet test --nologo`"
+    assert kit_changes(run) == [
+        "billing: Test command `dotnet test` -> `dotnet test --nologo`; billing/README.md:5 "
+        "reads `dotnet test --nologo`"
+    ]
+
+
+def _made_unlistable_but_passable(folder: Path) -> bool:
+    """Mode 0o111, so a name inside the folder can still be reached (a service's `.git`), and
+    whether the system now refuses to list it: not on Windows, nor as root."""
+    folder.chmod(0o111)
+    try:
+        os.listdir(folder)
+    except PermissionError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "folder", ["clients", "."], ids=["below orders", "orders itself"]
+)
+def test_a_folder_the_write_cannot_list_is_recorded_unread_and_never_as_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """team-map-provenance#TC-16's write (team-map-provenance#UC-01 A3): M1 written once,
+    orders' document edited, then a folder of orders made unlistable, `orders/clients` (mode
+    000) or `orders` itself (mode 0o111, so the scan still finds its `.git`). The write exits 2,
+    its `could not read` section names that folder, orders' Produces keeps its value, and
+    orders' entry holds `unread clients` or `unread .` and no `file` record of that path or
+    below it; the written block is one the module's own parser reads. Skipped and counted where
+    the folder can still be listed (Windows, root)."""
+    ws = m1(tmp_path, capsys)
+    p_edit(ws)
+    blocked = ws / "orders" / folder
+    try:
+        if folder == ".":
+            refused = _made_unlistable_but_passable(blocked)
+        else:
+            refused = _made_unlistable(blocked)
+        if not refused:
+            pytest.skip(
+                "an unlistable folder can still be listed here: counted, never a pass"
+            )
+        run = si(capsys, ws, "--write")
+    finally:
+        blocked.chmod(stat.S_IRWXU)
+    assert run.code == 2, run.out
+    shown = Path("orders", folder).as_posix()
+    unread = run_section(run, NOT_READ_SECTION)
+    assert len(unread) == 1 and unread[0].startswith(f"{shown}: "), unread
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    entry = entry_of(ws, "orders")
+    assert f"unread {folder}" in entry, entry
+    files = [line.split(" ")[1] for line in entry if line.startswith("file ")]
+    assert [p for p in files if p == folder or p.startswith(f"{folder}/")] == [], entry
+    recorded = provenance.read(ws, map_of(ws))
+    assert recorded is not None and recorded["orders"].unread == (folder,), recorded
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "clean write",
+        "first write of a map with no block",
+        "something unread",
+        "control",
+    ],
+)
+def test_a_write_that_finds_nothing_new_gives_back_the_bytes_block_included(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    """team-map-provenance#TC-63 (team-map-provenance#AC-05, team-map-provenance#NFR-05): after
+    a write, the next one gives back the map file's and `AGENTS.md`'s bytes: over M1, over the
+    three-service copy whose block was deleted and then written once, and over
+    team-map-provenance#TC-15's state, where both writes exit 2. The control, M1 with orders' document edited, changes the map
+    file, so the comparison can see a difference."""
+    code = 0
+    if state == "first write of a map with no block":
+        ws = copy_three_service(tmp_path)
+        without_block(ws)
+        assert si(capsys, ws, "--write").code == 0
+    elif state == "something unread":
+        ws, code = a3_workspace(tmp_path, capsys), 2
+        assert si(capsys, ws, "--write").code == code
+    else:
+        ws = m1(tmp_path, capsys)
+    assert workspace.PROVENANCE in written(map_of(ws))
+    before = (map_of(ws).read_bytes(), (ws / "AGENTS.md").read_bytes())
+    if state == "control":
+        p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == code, run.out
+    after = (map_of(ws).read_bytes(), (ws / "AGENTS.md").read_bytes())
+    if state == "control":
+        assert after[0] != before[0]
+    else:
+        assert after == before
+
+
+def test_two_copies_of_one_workspace_written_the_same_way_hold_the_same_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#NFR-05: M1 built twice, in two folders, gives two map files and two
+    `AGENTS.md` of the same bytes, the block included: it names no folder of the machine."""
+    one = m1(tmp_path / "one", capsys)
+    two = m1(tmp_path / "two", capsys)
+    assert map_of(one).read_bytes() == map_of(two).read_bytes()
+    assert (one / "AGENTS.md").read_bytes() == (two / "AGENTS.md").read_bytes()
+
+
+def test_the_fixtures_stored_block_is_the_block_a_write_makes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The three-service fixture's map file holds the block a write of this kit makes
+    (team-map-provenance#TC-12 (2)): the copy with its block deleted, written once, gives back
+    the stored file byte for byte, its table lines unchanged and `kit values changed: 0`; the
+    copy written as it is gives back the same bytes."""
+    stored = (THREE_SERVICE / MAP_FILE).read_bytes()
+    assert workspace.PROVENANCE.encode() in stored
+    plain = copy_three_service(tmp_path / "plain")
+    without_block(plain)
+    table = table_lines(written(map_of(plain)))
+    run = si(capsys, plain, "--write")
+    assert run.code == 0, run.out
+    assert kit_changes(run) == []
+    assert table_lines(written(map_of(plain))) == table
+    assert map_of(plain).read_bytes() == stored
+    kept = freshness_workspace(tmp_path / "kept", capsys, "three-service")
+    assert map_of(kept).read_bytes() == stored
+
+
+def test_a_row_whose_folder_is_gone_is_kept_and_gets_no_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-20 (team-map-provenance#UC-01 A4): W2 holds an entry for
+    billing; with billing's folder removed, the write keeps its row byte for byte and reports
+    it as today, and the block keeps orders' entry and none for billing."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    assert entry_of(ws, "billing")
+    row = table_row(map_of(ws), "billing")
+    _remove_tree(ws / "billing")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert table_row(map_of(ws), "billing") == row
+    assert "row-without-folder: billing (its row is kept)" in run.lines
+    assert entry_of(ws, "orders")[:1] == ["service orders"]
+    assert entry_of(ws, "billing") == []
+
+
+def test_a_hand_added_row_with_a_folder_is_classified_as_a_first_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-21 (team-map-provenance#UC-01 A5): a repository `ledger` and its
+    row added by hand to W2. Ledger has no entry, so its cells are classified as by a first
+    write: the Language its source contradicts is kept with its line and not recorded, the cells
+    equal to their sources are recorded; orders, which has an entry, is rewritten in the run."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    files = {
+        "AGENTS.md": "# ledger\n",
+        "pyproject.toml": '[project]\nname = "ledger"\n',
+        "openapi.yaml": _openapi("ledger-api", "v1"),
+    }
+    plant_repository(ws, "ledger", files)
+    orders = table_row(map_of(ws), "orders")
+    ledger = "| ledger | team-ledger | Go | ledger/AGENTS.md | - | ledger-api@v1 | - |"
+    edit(map_of(ws), f"{orders}\n", f"{orders}\n{ledger}\n")
+    p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "ledger", LANGUAGE_COLUMN) == "Go"
+    assert (
+        "ledger: Language kept as Go; ledger/pyproject.toml reads Python" in run.lines
+    )
+    assert cell_of(ws, "ledger", TEST_COLUMN) == "-"
+    assert [line for line in entry_of(ws, "ledger") if line.startswith("kit ")] == [
+        "kit Rules file ledger/AGENTS.md",
+        "kit Produces ledger-api@v1",
+    ]
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
+    assert kit_changes(run) == [API_REWRITE]
+
+
+MOVE_LINE = (
+    "AGENTS.md: the team map moved to .ai/team-map.md; AGENTS.md keeps the pointer"
+)
+
+
+def test_the_first_move_changes_no_filled_cell_and_the_next_write_applies_the_rules(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-22 and team-map-provenance#TC-23 (team-map-provenance#UC-01 A6,
+    team-map-provenance#AC-04 row 3): an old-layout `AGENTS.md` whose orders row holds the
+    team's extra interface and an empty Test command, and an admin document added. The move
+    fills the empty cell, appends nothing, reports the cell in today's one line, records the
+    cells equal to their sources and writes the block; the next write appends the admin
+    interface with its line and records it."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    old = f"| {UV} | {API1} |"
+    rows = [row.replace(old, f"| - | {API1}, {ORDERS_EVENTS} |") for row in FL_ROWS]
+    assert rows != list(FL_ROWS)
+    write(ws / "AGENTS.md", old_layout(rows))
+    admin_added(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert MOVE_LINE in run.lines, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == f"{API1}, {ORDERS_EVENTS}"
+    assert cell_of(ws, "orders", TEST_COLUMN) == UV
+    assert f"kit Test command {UV}" in entry_of(ws, "orders")
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == [f"kit Produces {API1}"]
+    assert [line for line in run.lines if line.startswith("orders: Produces ")] == [
+        f"orders: Produces kept as {API1}, {ORDERS_EVENTS}; orders/api/admin.openapi.yaml:2 reads "
+        f"orders-admin@v1, {API1}"
+    ]
+    assert kit_changes(run) == []
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert (
+        cell_of(ws, "orders", PRODUCES_COLUMN)
+        == f"{API1}, {ORDERS_EVENTS}, orders-admin@v1"
+    )
+    assert kit_changes(run) == [ADMIN_ADDED]
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == [
+        f"kit Produces {API1}",
+        "kit Produces orders-admin@v1",
+    ]
+
+
+def test_a_move_begun_again_over_a_written_block_keeps_its_values_and_changes_no_cell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-24 (team-map-provenance#UC-01 A6): W2's map file kept aside, the
+    way back run, and the copy put back: the pair an interrupted way back leaves, over a block
+    that records orders-api@v1. With orders' version bumped, the move keeps the cell with
+    today's one line and keeps the value recorded; the next write rewrites it."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    aside = map_of(ws).read_bytes()
+    assert si(capsys, ws, "--write", IN_AGENTS_MD).code == 0
+    write(map_of(ws), aside)
+    p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert MOVE_LINE in run.lines, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    assert [line for line in run.lines if line.startswith("orders: Produces ")] == [
+        API_KEPT_V2.format(cell=API1)
+    ]
+    assert kit_changes(run) == []
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == [f"kit Produces {API1}"]
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
+    assert kit_changes(run) == [API_REWRITE]
+
+
+def test_a_repeated_service_is_merged_at_its_first_row_and_has_one_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-25 (team-map-provenance#UC-01 A7): billing's row repeated below
+    the last row, the copy's Test command cleared, and billing's command changed. The first
+    row is rewritten, the copy keeps its bytes and its empty cell, and the block holds one
+    entry for billing, recording the first row's value."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    map_file = map_of(ws)
+    first = table_row(map_file, "billing")
+    copy = first.replace("| `dotnet test` |", "| - |")
+    assert copy != first
+    orders = table_row(map_file, "orders")
+    edit(map_file, f"{orders}\n", f"{orders}\n{copy}\n")
+    edit(
+        ws / "billing" / "README.md",
+        "Test command: dotnet test",
+        "Test command: dotnet test --nologo",
+    )
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    rows = [
+        line
+        for line in written(map_file).splitlines()
+        if line.startswith("| billing |")
+    ]
+    assert len(rows) == 2, rows
+    assert rows[0] == first.replace("`dotnet test`", "`dotnet test --nologo`")
+    assert rows[1] == copy
+    assert provenance_lines(ws).count("service billing") == 1
+    assert kit_records(ws, "billing", TEST_COLUMN) == [
+        "kit Test command `dotnet test --nologo`"
+    ]
+
+
+@pytest.mark.parametrize(
+    "size", [service_index.SIZE_LIMIT - 1, service_index.SIZE_LIMIT]
+)
+def test_a_refused_write_changes_no_file_the_block_included(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], size: int
+) -> None:
+    """team-map-provenance#TC-29 (team-map-provenance#UC-01 E1): W2's `AGENTS.md` padded below
+    the pointer to one byte under the limit, then to the limit, and orders' document edited.
+    Under the limit the write records the new digest; at it the write is refused with today's
+    line and no file under the workspace changes, the map file and its block included."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    agents = ws / "AGENTS.md"
+    text = agents.read_bytes()
+    write(agents, text + b"x" * (size - len(text) - 1) + b"\n")
+    assert agents.stat().st_size == size
+    p_edit(ws)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--write")
+    record = [
+        line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
+    ]
+    if size < service_index.SIZE_LIMIT:
+        assert run.code == 0, run.out
+        assert record == [
+            f"file openapi.yaml {digest_of((ws / ORDERS_OPENAPI).read_bytes())}"
+        ]
+        return
+    assert run.code == 2, run.out
+    assert snapshot(ws) == before
+    refusal = size_line(run.lines, "AGENTS.md")
+    assert f"not written: it would be {size} bytes" in refusal, refusal
+    assert over_in(refusal) == 1, refusal
+
+
+def inserted_after(lines: list[str], anchor: str, new: str) -> int:
+    """`new` put on the line after the one line that starts with `anchor`; its line number."""
+    (at,) = [index for index, line in enumerate(lines) if line.startswith(anchor)]
+    lines.insert(at + 1, new)
+    return at + 2
+
+
+def damaged(ws: Path, damage: str) -> tuple[int, str]:
+    """W2's map file with one defect of team-map-provenance#AC-21 or the parser's own family
+    planted in its block; the line a stop names and the defect's text
+    (team-map-provenance#VF-06.1 to team-map-provenance#VF-06.12)."""
+    lines = written(map_of(ws)).split("\n")
+    begin, end = lines.index(provenance.BEGIN) + 1, lines.index(provenance.END)
+    openapi = next(line for line in lines if line.startswith("file openapi.yaml "))
+    if damage == "begin marker with no end":
+        del lines[end]
+        found = (begin, "a begin marker of workspace-provenance with no end marker")
+    elif damage == "second block":
+        second = len(lines)
+        lines[-1:] = ["", *lines[begin - 1 : end + 1], ""]
+        found = (
+            second + 1,
+            f"a second workspace-provenance block; the first begins at line {begin}",
+        )
+    elif damage == "conflict marker":
+        found = (inserted_after(lines, "service orders", "<<<<<<< HEAD"), CONFLICT_TEXT)
+    elif damage == "path leaving its folder":
+        at = lines.index(openapi)
+        lines[at] = openapi.replace("openapi.yaml", "../billing/README.md")
+        found = (at + 1, "a path that is absolute or leaves its service's folder")
+    elif damage == "record before the first service":
+        found = (
+            inserted_after(lines, provenance.BEGIN, "kit Language Go"),
+            "a record before the first service record",
+        )
+    elif damage == "service twice":
+        found = (
+            inserted_after(lines, "file schema.graphql", "service orders"),
+            "a second service record of one name",
+        )
+    elif damage == "file path twice":
+        found = (
+            inserted_after(lines, openapi, openapi),
+            "a file path twice in one entry",
+        )
+    elif damage == "column twice":
+        found = (
+            inserted_after(lines, "kit Language Python", "kit Language Python"),
+            "a kit column twice in one entry",
+        )
+    elif damage == "unknown record":
+        found = (
+            inserted_after(lines, "service orders", "kit Bogus x"),
+            "an unknown record or column",
+        )
+    elif damage == "malformed digest":
+        at = lines.index(openapi)
+        lines[at] = f"file openapi.yaml sha256:{'A' * 16}"
+        found = (at + 1, "a digest that is not sha256: and 16 lower-case hex digits")
+    elif damage == "escape never written":
+        found = (
+            inserted_after(lines, openapi, "file %41.yaml"),
+            "a percent escape the writer never writes",
+        )
+    else:
+        found = (
+            inserted_after(lines, "service orders", f"kit Language Py{chr(9)}thon"),
+            "a character outside printable ASCII",
+        )
+    write(map_of(ws), "\n".join(lines))
+    return found
+
+
+CONFLICT_TEXT = "a git merge-conflict marker"
+DAMAGES = (
+    "begin marker with no end",
+    "second block",
+    "conflict marker",
+    "path leaving its folder",
+    "record before the first service",
+    "service twice",
+    "file path twice",
+    "column twice",
+    "unknown record",
+    "malformed digest",
+    "escape never written",
+    "character outside printable ASCII",
+)
+
+
+@pytest.mark.parametrize("damage", DAMAGES)
+def test_a_block_the_write_cannot_read_stops_the_write_and_its_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
+) -> None:
+    """team-map-provenance#TC-30 (team-map-provenance#UC-01 E2, team-map-provenance#AC-21) with
+    the parser's own family: W2 with orders' document edited and one defect planted in the
+    block. The write and its dry run each stop with exit 2 on the line
+    team-map-provenance#VF-06.w gives, naming the map file, the line and the remedy, then
+    today's stop line; nothing under the workspace changes, and no line quotes a conflict
+    marker."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    p_edit(ws)
+    line, defect = damaged(ws, damage)
+    before = snapshot(ws)
+    for flags in (["--write"], []):
+        run = si(capsys, ws, *flags)
+        assert run.code == 2, run.out
+        assert stop_line(run) == stop_at(line, defect), run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert "<<<<<<<" not in run.out
+        assert snapshot(ws) == before
+
+
+def test_deleting_a_block_the_write_cannot_read_lets_the_next_write_start_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-31 (team-map-provenance#UC-01 E2's remedy,
+    team-map-provenance#AC-04 row 2): team-map-provenance#TC-30 (c)'s workspace, its block then
+    deleted. The write exits 0 and writes a block again, classifying orders' bumped value as a first write does:
+    kept with its line, and not recorded."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    p_edit(ws)
+    damaged(ws, "conflict marker")
+    assert si(capsys, ws, "--write").code == 2
+    without_block(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    assert API_KEPT_V2.format(cell=API1) in run.lines, run.out
+    assert entry_of(ws, "orders")[:1] == ["service orders"]
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == []
+
+
+def test_a_block_the_run_cannot_read_stops_it_before_the_scan_finds_no_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The block is read first, in every run without --in-agents-md: W2 written once, `kit
+    Bogus x` planted after its first entry's `service` line, and every service's `.git`
+    removed. The write and its dry run each stop with exit 2 on the block's refusal line
+    (team-map-provenance#VF-06.w), not on the stop for a workspace with no service repository;
+    with the block then deleted, the write stops on that one, so the workspace holds none."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    lines = written(map_of(ws)).split("\n")
+    first = next(text for text in lines if text.startswith("service "))
+    line = inserted_after(lines, first, "kit Bogus x")
+    write(map_of(ws), "\n".join(lines))
+    for name in ("orders", "billing"):
+        shutil.rmtree(ws / name / ".git")
+    for flags in (["--write"], []):
+        run = si(capsys, ws, *flags)
+        assert run.code == 2, run.out
+        assert stop_line(run) == stop_at(line, "an unknown record or column"), run.out
+    without_block(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 2, run.out
+    assert "no service repository" in stop_line(run), run.out
+
+
+def class_table_disagreement(ws: Path, kind: str) -> None:
+    """One `file` record of orders' entry made to disagree with the source classes
+    (team-map-provenance#CH-02, team-map-provenance#CH-14)."""
+    lines = written(map_of(ws)).split("\n")
+    openapi = next(line for line in lines if line.startswith("file openapi.yaml "))
+    at = lines.index(openapi)
+    if kind == "read file with no digest":
+        lines[at] = "file openapi.yaml"
+    elif kind == "by-name file with a digest":
+        at = lines.index("file pyproject.toml")
+        lines[at] = f"file pyproject.toml {openapi.rpartition(' ')[2]}"
+    else:
+        lines.insert(at, "file docs/notes.txt")
+    write(map_of(ws), "\n".join(lines))
+
+
+@pytest.mark.parametrize(
+    "kind", ["read file with no digest", "by-name file with a digest", "no source file"]
+)
+def test_a_file_record_that_disagrees_with_the_class_table_stops_no_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-map-provenance#TC-163 (team-map-provenance#CH-02): W2's map file kept aside, then
+    one `file` record of its block made to disagree with the source classes. The dry run does
+    not stop and prints the block kept aside, line for line; the write exits 0, changes no kit
+    value and writes the stamps whole, giving back the map file kept aside; and so does the next
+    write. The parser's own defects stop a write (the case above)."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    aside = map_of(ws).read_bytes()
+    kept = provenance_lines(ws)
+    class_table_disagreement(ws, kind)
+    assert map_of(ws).read_bytes() != aside
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert "could not measure" not in dry.out
+    assert printed_block(dry) == kept
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 0, run.out
+        assert run.lines[-1] != service_index.STOPPED, run.out
+        assert kit_changes(run) == []
+        assert map_of(ws).read_bytes() == aside
+
+
+def test_a_cleared_cell_is_handed_back_and_then_follows_its_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-56 (team-map-provenance#AC-03): team-map-provenance#AC-01 row 2's
+    result, the team's command, then the cell cleared by hand. The write fills it with the value read and records
+    it as the kit's; with the source put back, the next write rewrites it as the kit's."""
+    ws = m1(tmp_path, capsys)
+    planted(cell_set(TEST_COLUMN, "`uv run pytest -x`"), s_make)(ws)
+    assert si(capsys, ws, "--write").code == 0
+    assert kit_records(ws, "orders", TEST_COLUMN) == []
+    set_cell(map_of(ws), "orders", TEST_COLUMN, "-")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", TEST_COLUMN) == MAKE
+    assert f"orders/Makefile:3: Test command {MAKE}" in section(
+        run, VALUES_READ, KIT_CHANGED
+    )
+    assert kit_changes(run) == []
+    assert kit_records(ws, "orders", TEST_COLUMN) == [f"kit Test command {MAKE}"]
+    (ws / "orders" / "Makefile").unlink()
+    edit(ws / ORDERS_AGENTS, "## Commands\n\n", f"## Commands\n\n{UV_LINE}")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", TEST_COLUMN) == UV
+    assert kit_changes(run) == [
+        f"orders: Test command {MAKE} -> {UV}; orders/AGENTS.md:6 reads {UV}"
+    ]
+
+
+LEDGER_ROOT_FILES = {
+    "go.mod": "module example.com/ledger\n\ngo 1.22\n",
+    "readme.md": "# ledger\n\nTest command: lower test\n",
+    "makefile": ".PHONY: test\n\ntest:\n\tlower make\n",
+}
+
+
+@pytest.mark.parametrize("names", ["plant", "control"])
+def test_a_root_readme_or_makefile_is_found_by_its_exact_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], names: str
+) -> None:
+    """team-map-provenance#TC-02 (team-map-provenance#R-13): a fifth repository `ledger` holding
+    `go.mod`, a root `readme.md` that declares a command and a root `makefile` with a `test:`
+    target. Neither lower-case name is a source on any system: the Test command cell stays
+    empty, `values read` names neither file and the entry records `go.mod` alone. The control,
+    the two files renamed to `README.md` and `Makefile` (never two names written into one
+    folder, which a volume that ignores case would keep as the first), reads the command, so
+    the plant's content is readable under the right name."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    plant_repository(ws, "ledger", LEDGER_ROOT_FILES)
+    if names == "control":
+        os.rename(ws / "ledger" / "readme.md", ws / "ledger" / "README.md")
+        os.rename(ws / "ledger" / "makefile", ws / "ledger" / "Makefile")
+        assert {"README.md", "Makefile"} <= set(os.listdir(ws / "ledger"))
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    read = section(run, VALUES_READ, KIT_CHANGED)
+    files = [
+        line.split(" ")[1]
+        for line in entry_of(ws, "ledger")
+        if line.startswith("file ")
+    ]
+    if names == "plant":
+        assert cell_of(ws, "ledger", TEST_COLUMN) == "-"
+        assert [
+            line
+            for line in read
+            if line.startswith(("ledger/readme", "ledger/makefile"))
+        ] == []
+        assert files == ["go.mod"]
+    else:
+        assert cell_of(ws, "ledger", TEST_COLUMN) == "`lower test`"
+        assert files == ["Makefile", "README.md", "go.mod"]
+
+
+def test_a_folder_whose_name_a_cell_cannot_hold_gets_no_entry_and_the_block_reads_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row the team wrote whose Service, `caf` and an e with an acute accent, names a folder of
+    the workspace that a cell cannot hold: the run lists the folder as it does today and exits
+    2, and the block gets no entry for it, since every entry's name is an indexed folder's, never
+    a row's. A second write reads the block back without a stop."""
+    name = f"caf{chr(233)}"
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    plant_repository(ws, name, {"AGENTS.md": "# cafe\n"})
+    orders = table_row(map_of(ws), "orders")
+    edit(map_of(ws), f"{orders}\n", f"{orders}\n| {name} | - | - | - | - | - | - |\n")
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 2, run.out
+        assert run.lines[-1] != service_index.STOPPED, run.out
+        assert run_section(run, NOT_READ_SECTION) == [
+            "caf?: could not measure: its folder name cannot be written into a table cell; it "
+            "gets no row"
+        ]
+        services = [
+            line for line in provenance_lines(ws) if line.startswith("service ")
+        ]
+        assert services == ["service billing", "service orders"]
+        entries = provenance.read(ws, map_of(ws))
+        assert entries is not None and set(entries) == {"billing", "orders"}

@@ -52,6 +52,8 @@ from lemmi_ai_kit.manifest import load_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 THREE_SERVICE = REPO_ROOT / "tests" / "fixtures" / "three-service"
+FOUR_LANGUAGE = REPO_ROOT / "tests" / "fixtures" / "four-language"
+SERVICES = ("orders", "billing", "shipping", "portal")
 SLUG = "order-events-v2"
 # The child repositories B0 initialises: three the change touches, and payments, which it does not.
 CHILDREN = ("orders", "billing", "shipping", "payments")
@@ -96,6 +98,126 @@ def copy_three_service(tmp_path: Path) -> Path:
     expected = ["design.md", "tasks.md", *(f"briefs/{name}" for name in BRIEFS)]
     missing = [name for name in expected if not (spec / name).is_file()]
     assert not missing, f"B0 lost {missing} from {spec}"
+    return ws
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_git_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every case reads git with no global or system configuration: a developer's global ignore
+    of `.specs/` turned nine cases red (multi-service-specs#TF-13). Environment variables only,
+    process state the code reads."""
+    config = tmp_path_factory.mktemp("git-config") / "config"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+def copy_four_language(tmp_path: Path) -> Path:
+    """The FL copy: the fixture at `tmp_path/ws`, `git init` in orders, billing, shipping and
+    portal only. The copy is held to the fixture's own file list before any case plants
+    anything, so a copy that lost a file fails here instead of reading as a missing value."""
+    ws = tmp_path / "ws"
+    shutil.copytree(FOUR_LANGUAGE, ws)
+    for service in SERVICES:
+        git_init(ws / service)
+    source = sorted(
+        path.relative_to(FOUR_LANGUAGE).as_posix()
+        for path in FOUR_LANGUAGE.rglob("*")
+        if path.is_file()
+    )
+    copied = sorted(
+        path.relative_to(ws).as_posix()
+        for path in ws.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(ws).parts
+    )
+    assert source, f"the fixture {FOUR_LANGUAGE} holds no file"
+    assert copied == source, "the FL copy differs from the fixture"
+    return ws
+
+
+def parent_layout(ws: Path) -> Path:
+    """The workspace folder a repository that drops every child folder but `.specs/` and
+    `.ai/`; returns the tracked location, the workspace folder itself."""
+    git_init(ws)
+    (ws / ".gitignore").write_text("/*/\n!/.specs/\n!/.ai/\n", encoding="utf-8")
+    return ws
+
+
+def _walk_failed(error: OSError) -> None:
+    """A folder the snapshot cannot list stops it, so a reading never silently drops part of
+    the tree (`os.walk` ignores such an error unless told otherwise)."""
+    raise error
+
+
+def snapshot(folder: Path, skip: Path | None = None) -> dict[str, str]:
+    """Everything under `folder` (`.git/` included), `skip` left out: each file by path and
+    SHA-256, each folder as `<path>/` with the value `folder`, and each link
+    (`workspace.is_link`: a symlink or a Windows junction) by path with the value `link`, never
+    entered. The walk prunes links itself, because `os.walk` and `rglob` both enter a Windows
+    junction (team-map-lookup-follow-ups#D-05)."""
+    found: dict[str, str] = {}
+    files = 0
+    for top, folders, names in os.walk(folder, followlinks=False, onerror=_walk_failed):
+        entered: list[str] = []
+        for name in [*folders, *names]:
+            path = Path(top, name)
+            if skip is not None and (path == skip or skip in path.parents):
+                continue
+            relative = path.relative_to(folder).as_posix()
+            if workspace.is_link(path):
+                found[relative] = "link"
+            elif name in folders:
+                found[f"{relative}/"] = "folder"
+                entered.append(name)
+            else:
+                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                files += 1
+        folders[:] = entered
+    assert files, f"the snapshot of {folder} holds no file"
+    return dict(sorted(found.items()))
+
+
+# The built freshness workspaces (team-map-provenance#B1): B0, the three-service copy; M1, the
+# four-language copy; W2, the four-language copy that holds orders and billing only
+# (team-map-provenance#CH-10). Each is copied, given `git init` in each service and written once
+# by a real `service-index --write`, so every digest of its provenance block is the kit's own and
+# none is committed.
+FRESHNESS = ("three-service", "four-language", "two-service")
+W2_SERVICES = ("orders", "billing")
+
+
+def freshness_workspace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fixture: str
+) -> Path:
+    """The built freshness workspace `fixture`, one of `FRESHNESS`, at `tmp_path/ws`, after one
+    `service-index --write` that exits 0. B0 keeps the fixture's map file and pointer; the two
+    four-language copies get the parent layout and `.ai/`, as a scaffolded tracked location has
+    it, and are written with `--tracked-location`. W2's other two folders are removed before
+    `git init` and before the write, so its table never names them. The write's output is read
+    off `capsys`, so a case's own reads start empty."""
+    assert fixture in FRESHNESS, fixture
+    flags: list[str] = []
+    if fixture == "three-service":
+        ws = copy_three_service(tmp_path)
+    else:
+        if fixture == "four-language":
+            ws = copy_four_language(tmp_path)
+        else:
+            ws = tmp_path / "ws"
+            shutil.copytree(FOUR_LANGUAGE, ws)
+            for name in SERVICES:
+                if name in W2_SERVICES:
+                    git_init(ws / name)
+                else:
+                    shutil.rmtree(ws / name)
+        parent_layout(ws)
+        (ws / ".ai").mkdir()
+        flags = ["--tracked-location", str(ws)]
+    code = main(["service-index", "--workspace", str(ws), *flags, "--write"])
+    out = capsys.readouterr().out
+    assert code == 0, out
     return ws
 
 
