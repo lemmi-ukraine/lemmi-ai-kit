@@ -9071,8 +9071,9 @@ def kit_changes(run: Run) -> list[str]:
 
 
 def without_block(ws: Path) -> None:
-    """P-noblock: the provenance block's lines and the blank line before them taken out of the
-    map file, which then ends at the overview, as a kit older than this change wrote it."""
+    """team-map-provenance#P-noblock: the provenance block's lines and the blank line before
+    them taken out of the map file, which then ends at the overview, as a kit older than this
+    change wrote it."""
     lines = written(map_of(ws)).split("\n")
     begin, end = lines.index(provenance.BEGIN), lines.index(provenance.END)
     assert lines[begin - 1] == "", lines
@@ -9092,7 +9093,7 @@ def s_make(ws: Path) -> None:
 
 
 def p_edit(ws: Path) -> None:
-    """P-edit of orders' OpenAPI document: its version `v1` made `v2`."""
+    """team-map-provenance#P-edit of orders' OpenAPI document: its version `v1` made `v2`."""
     edit(ws / ORDERS_OPENAPI, "version: v1", "version: v2")
 
 

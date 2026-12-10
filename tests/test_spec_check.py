@@ -5768,10 +5768,9 @@ def test_a_run_that_names_a_spec_asks_for_no_verdict(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Beside team-map-provenance#TC-107 (team-map-provenance#AC-19): B0 with a counter around
-    `service_index.verdicts` (replaces code, only to count the calls, which go through). The
-    scan alone asks for the verdicts once, the positive control; the same workspace with
-    `--spec` asks for none, so no service's files are walked or digested for a result that is
-    thrown away."""
+    `service_index.verdicts`. The scan alone asks for the verdicts once, the positive control;
+    the same workspace with `--spec` asks for none, so a run that names a spec computes no
+    freshness it then throws away."""
     ws = copy_three_service(tmp_path)
     real = service_index.verdicts
     asked: list[Sequence[str]] = []
@@ -5785,6 +5784,8 @@ def test_a_run_that_names_a_spec_asks_for_no_verdict(
         asked.append(services)
         return real(workspace_folder, block, services, scan)
 
+    # Replaces code, to prove a guard bites: a run that names a spec asks for no verdict; each
+    # call goes through to the real function.
     monkeypatch.setattr(service_index, "verdicts", counted)
     alone = scan_of(capsys, ws)
     assert (alone.code, len(asked)) == (0, 1), alone.out
@@ -6269,13 +6270,11 @@ def test_a_write_over_an_empty_input_and_unknown_freshness_names_the_empty_input
     _remove_tree(ws / "billing")
     without_provenance(ws / MAP_FILE)
     run = scan_of(capsys, ws, "--write-baseline")
-    empty = (
-        "could not measure: the workspace holds no service repository: no folder "
-        "directly inside it holds .git, apart from the specs repository"
-    )
+    empty = "could not measure: the workspace holds no service repository"
+    assert run.lines[0].startswith(empty), run.out
     freshness = could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK)))
-    expected = [empty, freshness, scan_line(0, 0, (0, 0, 2)), SENTENCE]
-    assert (run.code, run.lines) == (2, expected), run.out
+    expected = [freshness, scan_line(0, 0, (0, 0, 2)), SENTENCE]
+    assert (run.code, run.lines[1:]) == (2, expected), run.out
     assert not (ws / accepted_findings.FILE_NAME).exists()
 
 

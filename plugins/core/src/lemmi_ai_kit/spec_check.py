@@ -1659,9 +1659,9 @@ def _scan_line(report: Report) -> str:
 def _unmeasured_freshness(freshness: Freshness, root: Path) -> list[str]:
     """The line naming every service whose freshness could not be measured, or none: the file
     that holds the table, then `the freshness of` and the groups, joined by `; `, of the
-    services that share a reason, each group's services joined by `, ` before a colon and its
-    reason. The services, and the groups by their first service, stand in the order of their
-    rows; the services and the reasons are `provenance`'s masked text."""
+    services that share a reason text, each group's services joined by `, ` before a colon and
+    its reason text. The services, and the groups by their first service, stand in the order of
+    their rows; the services and the reason texts are `provenance`'s masked text."""
     groups: dict[str, list[str]] = {}
     for _, verdict in freshness.judged:
         if verdict.state is provenance.State.UNKNOWN:

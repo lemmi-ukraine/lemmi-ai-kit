@@ -2172,8 +2172,9 @@ def test_a_row_named_for_the_specs_repository_prints_unknown_its_folder_named(
     """Beside team-map-provenance#TC-141 (team-map-provenance#NFR-03): the four-language copy
     in the specs layout, written once, then a row named `specs` added by hand to the map file in
     the specs repository. The scan the lookup judges by leaves out the tracked location, so the
-    specs repository is no service's folder: the row prints `unknown`, its folder named, where a
-    scan that counted it would print that the block has no entry for it."""
+    specs repository is no service's folder: the row prints the verdict of a row whose folder
+    the scan does not carry (`provenance`'s own text for it, not typed here), where a scan that
+    counted the specs repository would print that the block has no entry for it."""
     ws = copy_four_language(tmp_path)
     specs = specs_layout(ws)
     assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
@@ -2181,23 +2182,28 @@ def test_a_row_named_for_the_specs_repository_prints_unknown_its_folder_named(
     last = table_lines(path)[-1]
     replace_line(path, last, [last, "| specs | - | Go | - | - | - | - |"])
     run = lookup(capsys, ws, "--service", "specs")
-    assert_tail(run, ws, {"specs": no_folder("specs")}, service="specs", read=path)
+    expected = {"specs": unknown("specs", provenance.Reason.NO_FOLDER)}
+    assert_tail(run, ws, expected, service="specs", read=path)
 
 
 def test_a_workspace_path_through_a_link_and_a_parent_step_reads_as_its_normal_form(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Beside team-map-provenance#TC-85 (team-map-provenance#AC-12): W2 at `<tmp>/c/ws`, and
+    """The lookup judges the workspace in the form it reads it: W2 at `<tmp>/c/ws`, and
     `<tmp>/c/lnk`, a link to `<tmp>/c/elsewhere/inner`. The path `<tmp>/c/lnk/../ws` names, by
-    the kit's own normal form, the workspace `<tmp>/c/ws`, while the system would resolve it to
+    the kit's own normal form, the workspace `<tmp>/c/ws`, while the system resolves it to
     `<tmp>/c/elsewhere/ws`, which does not exist: the lookup prints what the plain path prints,
     exit code, error text and every line, the tail included. A call that judged the path as
-    given would find no workspace there."""
+    given would find no workspace there. Skipped and counted where the system folds the parent
+    step before it follows the link (a junction on Windows), since the two paths then name one
+    folder and the case could not fail."""
     ws = w2(tmp_path / "c", capsys)
     inner = tmp_path / "c" / "elsewhere" / "inner"
     inner.mkdir(parents=True)
     link = tmp_path / "c" / "lnk"
     _link_to(link, inner)
+    if os.path.isdir(link / ".." / "ws"):
+        pytest.skip("the system folds the parent step here: counted, never a pass")
     plain = lookup(capsys, ws)
     assert_tail(plain, ws, UNCHANGED_W2)
     through = lookup(capsys, link / ".." / "ws")

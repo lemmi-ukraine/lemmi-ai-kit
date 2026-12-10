@@ -1887,22 +1887,31 @@ def test_both_flags_on_a_brief_are_refused_before_anything_is_read(
     assert (ws / FILE).read_bytes() == NOT_JSON
 
 
-@pytest.mark.parametrize("check", ["brief-check", "spec-check", "the top level"])
+@pytest.mark.parametrize("check", ["brief-check", "spec-check"])
 def test_each_check_that_shares_the_two_options_prints_its_help(
     capsys: pytest.CaptureFixture[str], check: str
 ) -> None:
     """The help texts `--baseline` and `--write-baseline` share between brief-check and
     spec-check render in each check's `--help`, which exits 0 and names both options: a text
-    argparse cannot format (a lone `%`) would end `--help` with an error. The top-level
-    `--help` renders each subcommand's own one-line help, which neither check's does, so a
-    `%` there ends it with an error too. No wording is asserted."""
-    top = check == "the top level"
-    run = run_cli(capsys, "--help") if top else run_cli(capsys, check, "--help")
+    argparse cannot format (a lone `%`) would end `--help` with an error. No wording is
+    asserted."""
+    run = run_cli(capsys, check, "--help")
     assert (run.code, run.err) == (0, ""), run.err
-    if top:
-        assert "spec-check" in run.out and "brief-check" in run.out, run.out
-    else:
-        assert "--baseline" in run.out and "--write-baseline" in run.out, run.out
+    assert "--baseline" in run.out and "--write-baseline" in run.out, run.out
+
+
+def test_the_top_level_help_renders_every_subcommands_one_line_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The top-level `--help` expands each subcommand's own one-line help, which no command's
+    own `--help` renders: a text argparse cannot format (a lone `%`) in one of them ends it
+    with an error. It exits 0 with nothing on stderr and lists a line for each of the two
+    checks. No wording is asserted."""
+    run = run_cli(capsys, "--help")
+    assert (run.code, run.err) == (0, ""), run.err
+    lines = run.out.splitlines()
+    for name in ("brief-check", "spec-check"):
+        assert any(line.startswith(f"    {name} ") for line in lines), run.out
 
 
 def test_a_subject_that_prints_otherwise_is_kept_and_matched_by_its_raw_value(

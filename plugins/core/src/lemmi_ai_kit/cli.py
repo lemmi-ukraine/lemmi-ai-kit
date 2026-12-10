@@ -458,7 +458,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "write the team map, the overview and the provenance block into the tracked "
-            "location's .ai/team-map.md, and the pointer into its AGENTS.md"
+            "location's .ai/team-map.md, and the pointer into its AGENTS.md; with "
+            "--in-agents-md, the old layout instead"
         ),
     )
     service_index_p.add_argument(
