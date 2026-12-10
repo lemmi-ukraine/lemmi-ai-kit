@@ -1,7 +1,7 @@
 # Human Docs: When and How to Update Them
 
 A spec changes code, and the docs people read must change with it. This guide says when a doc
-update is planned, made and checked, and how a diagram or a status table stays true.
+update is planned, made and checked, and how a diagram or a table stays true.
 
 ## Scope
 
@@ -19,9 +19,9 @@ review at the end, or to nobody.
 | --- | --- | --- | --- |
 | Design | the Design step of a Large spec (`design.md`), or the section list of a Medium `spec.md` | the authoring agent; the reviewer approves the plan at the gate | The spec's Documentation Impact table plans every doc update (next section), so a missing one can still be added at the gate. |
 | Task | the Tasks step (`tasks.md`) | the authoring agent | Each row becomes a task, or an acceptance criterion of the code task, and lands in the same PR as the code, because a doc update left for a later PR is the one that never gets made. plan-critic reports a row with no task. |
-| Implementation | implementation, in the task that carries the row | the implementing agent or session | The doc is updated as built, not as designed: the design is a plan, and the doc must match the code. A diagram meant for a project doc is finished in that doc, as built; the spec keeps the draft or a link. |
+| Implementation | implementation, in the task that carries the row | the implementing agent or session | The doc is updated as built, not as designed: the design is a plan, and the doc must match the code. A diagram or table meant for a project doc is finished in that doc, as built; the spec keeps the draft or a link. |
 | Close | post-task-review Step 7a | the session that runs the review | Step 7a ticks the rows that are done, before Step 7's matrix sweep looks for what the plan missed. An unticked row is a finding, never skipped: the update was approved with the spec. Ticking Done is progress, never a change after approval. |
-| Retirement | initiative-cleanup, when the work ships | whoever runs the cleanup | A diagram that exists only in the spec is moved to the project doc or dropped on purpose and named in the cleanup report. It is never deleted silently, because the spec may hold its only copy. |
+| Retirement | initiative-cleanup, when the work ships | whoever runs the cleanup | A diagram, or a terms or data sources table, that exists only in the spec is moved to the project doc or dropped on purpose and named in the cleanup report. It is never deleted silently, because the spec may hold its only copy. |
 
 ### Design: the spec's Documentation Impact table
 
@@ -126,7 +126,7 @@ grep -n -i 'api collection:' AGENTS.md
    rows carry ("and the request collection where AGENTS.md records one") to its own route rows,
    because post-task-review reads the project's matrix in place of the sample.
 
-## How: diagrams and status tables
+## How: diagrams and tables
 
 Draw a diagram as a `mermaid` fenced block inside the document it explains, so that it changes
 in the same diff as its text. An image or an export from another tool is the exception: in a
@@ -181,3 +181,38 @@ stateDiagram-v2
   paid --> [*]
   cancelled --> [*]
 ```
+
+### Two more tables: terms and data sources
+
+A project doc may also keep two tables that no status table holds, each under its own "As of"
+line (item 6) and planned, like a status table, as a row of the spec's Documentation Impact
+table. A spec that settles what a term means, or where a datum is decided, and finds no project
+doc that holds it, plans the row that adds it:
+
+| Kind | What it is for | Columns | How it stays current |
+| --- | --- | --- | --- |
+| Terms table | each word the code and the specs use, with the one meaning it has here | term, meaning here, not to be confused with, decided by | A change that alters what a term covers, or finds it used two ways, corrects its row in the same PR. |
+| Data sources table | where each piece of data is decided, and which copies of it exist | datum, source of truth, copies, written by | A change that adds a copy of a datum, or moves where it is decided, updates its row in the same PR. |
+
+"Not to be confused with" is filled from a search, not from memory: in each repository the spec
+touches, from its root, search for the word and its plural as whole words
+(`git grep -n -i -w -F -e "<term>" -e "<plural>"`) and for its spellings in code names, which
+`-w` does not match (`git grep -n -i -F -e "<spelling>"`), and name each other meaning the hits
+show, with the file or symbol that carries it.
+
+"Decided by" and "written by" name the code, spelled as the code spells it (item 5), so a reader
+can check a row against the commit they work on. A table that lists the values of an enum or a
+catalogue in the code is generated from it, or a project test compares the names, numbers and
+membership of the two: a list kept by hand drifts from the code it copies.
+
+### Example: a terms table and a data sources table
+
+As of: `<commit or date>`
+
+| Term | Meaning here | Not to be confused with | Decided by |
+| --- | --- | --- | --- |
+| active order | an order in `pending` or `paid` | an order the buyer can still cancel, which is `pending` only (`Order.can_cancel`) | `Order.is_active` |
+
+| Datum | Source of truth | Copies | Written by |
+| --- | --- | --- | --- |
+| order total | the `orders.total` column, set when the order is placed | the invoice; the analytics event `order_placed` | `OrderService.place`; `InvoiceRenderer.render`, `Analytics.track_order` |
