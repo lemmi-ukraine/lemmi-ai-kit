@@ -5669,6 +5669,319 @@ def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
     assert table_lines(written(ws / "AGENTS.md"))
 
 
+# --- team-map-provenance: the way back past a provenance block ------------------------------
+#
+# The way back reads a provenance block whose markers are whole as the map file's own, beside the
+# team-map and overview blocks, and never reads what it holds. A block whose markers are broken
+# is not the kit's block, so its first line is text the team wrote. No run writes a block yet:
+# each case plants one by hand below the overview, its markers the kit's own constants.
+
+TEAM_NOTE = "A note the team wrote."
+# What a planted block holds: nothing, records as a write records them, and lines no record
+# grammar accepts. The way back reads none of them.
+PROVENANCE_BODIES: dict[str, tuple[str, ...]] = {
+    "empty": (),
+    "records": (
+        "service billing",
+        "kit Language C#",
+        "kit Rules file billing/AGENTS.md",
+        "file AGENTS.md sha256:4be2653cb6ba86c8",
+        "file billing.csproj",
+        "",
+        "service orders",
+        "kit Rules file orders/AGENTS.md",
+        "file pyproject.toml",
+    ),
+    "unparsed": ("<<<<<<< HEAD", "| not | a record |", ">>>>>>> theirs"),
+}
+# Each kit block's markers: the provenance block's from its module, the other two as this file
+# reads them.
+KIT_MARKERS = {
+    workspace.TEAM_MAP: (TEAM_MAP_BEGIN, TEAM_MAP_END),
+    workspace.OVERVIEW: (OVERVIEW_BEGIN, OVERVIEW_END),
+    workspace.PROVENANCE: (provenance.BEGIN, provenance.END),
+}
+
+
+def plant_provenance(map_file: Path, body: Sequence[str]) -> int:
+    """A provenance block put by hand below the overview of `map_file`, after a blank line, with
+    `body` between its markers; the number of its first line, the begin marker."""
+    text = written(map_file)
+    assert text.endswith(f"{OVERVIEW_END}\n"), text
+    write(map_file, "\n".join([text, provenance.BEGIN, *body, provenance.END, ""]))
+    return line_of(map_file, provenance.BEGIN)
+
+
+def named_lines(stop: str) -> list[int]:
+    """The map file's line numbers a stop line names."""
+    found = re.findall(rf"{re.escape(MAP_FILE.as_posix())}:([0-9]+)", stop)
+    return [int(number) for number in found]
+
+
+@pytest.mark.parametrize("body", list(PROVENANCE_BODIES))
+def test_the_way_back_reads_a_whole_provenance_block_as_the_map_files_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    """team-map-provenance#TC-129's control (team-map-provenance#UC-02 E1):
+    team-map-on-demand-lookup#TC-01's result, copied, and in the copy a whole provenance block
+    planted below the overview. The way back's dry run and the way back print the same lines and
+    exit as on the copy without the block, whatever the block holds; the dry run writes nothing
+    and the way back removes the map file, block and all."""
+    plain = first_write(tmp_path / "plain", capsys)
+    planted = tmp_path / "planted" / plain.name
+    shutil.copytree(plain, planted, symlinks=True)
+    plant_provenance(map_of(planted), PROVENANCE_BODIES[body])
+    before = snapshot(planted)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        expected, _ = si_caught(capsys, plain, *flags)
+        run, err = si_caught(capsys, planted, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert expected.code == 0, expected.out
+        assert (run.code, run.lines) == (expected.code, expected.lines), run.out
+        if flags == [IN_AGENTS_MD]:
+            assert snapshot(planted) == before
+    assert not map_of(planted).exists()
+    assert written(planted / "AGENTS.md") == written(plain / "AGENTS.md")
+
+
+def assert_stops_at_the_teams_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ws: Path, note: int
+) -> None:
+    """The way back's dry run and the way back on `ws` each stop with exit 2 at line `note` of
+    the map file, naming no line of its one provenance block, and write nothing."""
+    map_file = map_of(ws)
+    begin, end = line_of(map_file, provenance.BEGIN), line_of(map_file, provenance.END)
+    block = range(begin, end + 1)
+    assert note not in block
+    before = snapshot(tmp_path)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        stop = stop_line(run)
+        assert f"{MAP_FILE.as_posix()}:{note} holds text outside" in stop, stop
+        assert named_lines(stop) == [note], stop
+        assert not set(named_lines(stop)) & set(block), stop
+        assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("gap", ["a blank line", "no blank line"])
+def test_text_the_team_wrote_below_a_provenance_block_stops_the_way_back_at_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], gap: str
+) -> None:
+    """team-map-provenance#TC-129 (team-map-provenance#UC-02 E1;
+    team-map-on-demand-lookup#UC-03 E4): a line the team wrote below a whole provenance block,
+    after a blank line or on the line right after its end marker, is the first text the way back
+    would remove with the map file. Both runs stop with exit 2 at that line, naming no line of
+    the block, and write nothing. The control, the same copy without the line, is the case
+    above."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    last = line_of(map_file, provenance.END)
+    blank = "\n" if gap == "a blank line" else ""
+    write(map_file, f"{written(map_file)}{blank}{TEAM_NOTE}\n")
+    note = line_of(map_file, TEAM_NOTE)
+    assert note == last + (2 if blank else 1)
+    assert_stops_at_the_teams_line(tmp_path, capsys, ws, note)
+
+
+def test_text_the_team_wrote_right_above_a_provenance_block_stops_the_way_back_at_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-129's other side (team-map-provenance#UC-02 E1): a line the team
+    wrote on the line right above a whole provenance block's begin marker, no blank line
+    between, stops both runs with exit 2 at that line, naming no line of the block."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    edit(map_file, f"\n{provenance.BEGIN}\n", f"\n{TEAM_NOTE}\n{provenance.BEGIN}\n")
+    note = line_of(map_file, TEAM_NOTE)
+    assert note == line_of(map_file, provenance.BEGIN) - 1
+    assert_stops_at_the_teams_line(tmp_path, capsys, ws, note)
+
+
+@pytest.mark.parametrize("broken", ["end deleted", "begin misspelt", "second begin"])
+def test_a_provenance_block_with_a_broken_marker_stops_the_way_back_at_its_first_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], broken: str
+) -> None:
+    """team-map-provenance#TC-130 (a) and (b) (team-map-provenance#UC-02 E2): a provenance
+    block whose end marker is deleted, whose begin marker's id is misspelt (an end with no
+    begin) or that holds a second begin before its end is not the kit's block, so its first line
+    is the team's text: both runs stop with exit 2 there, and never with the marker refusal of
+    the provenance id. Nothing is written."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    first = plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    if broken == "end deleted":
+        edit(map_file, f"{provenance.END}\n", "")
+    elif broken == "begin misspelt":
+        provenanc = workspace.PROVENANCE[:-1]
+        edit(map_file, f"begin {workspace.PROVENANCE} ", f"begin {provenanc} ")
+    else:
+        edit(map_file, "\nservice orders\n", f"\n{provenance.BEGIN}\nservice orders\n")
+    before = snapshot(tmp_path)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        stop = stop_line(run)
+        assert f"{MAP_FILE.as_posix()}:{first} holds text outside" in stop, stop
+        assert named_lines(stop) == [first], stop
+        assert f"marker of {workspace.PROVENANCE}" not in stop, stop
+        assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("block", [workspace.OVERVIEW, workspace.TEAM_MAP])
+def test_a_broken_marker_of_another_kit_block_beside_a_whole_provenance_block_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str
+) -> None:
+    """team-map-provenance#TC-130 (c) (team-map-provenance#UC-02 E2): beside a whole provenance
+    block, the overview's or the team map's end marker deleted still stops both runs with exit 2
+    and today's refusal of that marker, never as the team's text. Nothing is written. The
+    overview case guards `_team_text`'s own refusal. The team-map case guards an earlier one:
+    `workspace.search_team_map` refuses the broken marker before `_team_text` runs, so no defect
+    of `_team_text` can fail it; the function-level case below covers `_team_text` for that id."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    _, end = KIT_MARKERS[block]
+    edit(map_file, f"{end}\n", "")
+    before = snapshot(tmp_path)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        stop = stop_line(run)
+        assert f"a begin marker of {block} with no end marker" in stop, stop
+        assert "holds text outside" not in stop, stop
+        assert snapshot(tmp_path) == before
+
+
+# Parts a case puts below the overview, a blank line before each: a whole provenance block, one
+# with a begin and no end, a stray end, one holding a second begin before its end, the team's line.
+WHOLE = (provenance.BEGIN, "service billing", provenance.END)
+OPEN = (provenance.BEGIN, "service orders")
+STRAY = (provenance.END,)
+TWICE = (*OPEN, provenance.BEGIN, "service web", provenance.END)
+NOTE = (TEAM_NOTE,)
+# Each case: its parts in order, and the part whose first line the stop names.
+BESIDE_A_WHOLE_BLOCK: dict[str, tuple[tuple[tuple[str, ...], ...], int]] = {
+    "whole, then a begin with no end": ((WHOLE, OPEN), 1),
+    "whole, then a stray end": ((WHOLE, STRAY), 1),
+    "whole, then a second begin": ((WHOLE, TWICE), 1),
+    "whole, team text, then a begin with no end": ((WHOLE, NOTE, OPEN), 1),
+    "a begin with no end, then whole": ((OPEN, WHOLE), 0),
+}
+
+
+def append_lines(path: Path, lines: Sequence[str]) -> int:
+    """`lines` added at the end of `path`; the number of the first of them."""
+    text = written(path)
+    assert text.endswith("\n"), text
+    write(path, text + "".join(f"{line}\n" for line in lines))
+    return len(text.splitlines()) + 1
+
+
+@pytest.mark.parametrize("gap", ["a blank line", "no blank line"])
+@pytest.mark.parametrize("case", list(BESIDE_A_WHOLE_BLOCK))
+def test_a_broken_provenance_block_beside_a_whole_one_stops_at_the_first_line_not_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str, gap: str
+) -> None:
+    """team-map-provenance#UC-02 E1 and E2 in one map file: a whole provenance block stays the
+    file's own when another provenance block of the file is broken, and the broken block's lines
+    count for nothing. Both runs stop with exit 2 at the first line that is not the file's own:
+    the team's line before the broken block, else the broken block's first line (its begin, the
+    stray end, the first of two begins); never at a line of the whole block, and never with the
+    marker refusal of the provenance id. Nothing is written. A blank line stands between the
+    parts, or none does, so that a refusal at the line right after a whole block's end marker is
+    read again with that end marker kept."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    assert written(map_file).endswith(f"{OVERVIEW_END}\n")
+    parts, stopped = BESIDE_A_WHOLE_BLOCK[case]
+    lead = [""] if gap == "a blank line" else []
+    starts = [append_lines(map_file, [*lead, *part]) + len(lead) for part in parts]
+    first = starts[stopped]
+    whole = {
+        number
+        for part, start in zip(parts, starts, strict=True)
+        if part == WHOLE
+        for number in range(start, start + len(part))
+    }
+    assert first not in whole
+    before = snapshot(tmp_path)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        run, err = si_caught(capsys, ws, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        stop = stop_line(run)
+        assert f"{MAP_FILE.as_posix()}:{first} holds text outside" in stop, stop
+        assert named_lines(stop) == [first], stop
+        assert not set(named_lines(stop)) & whole, stop
+        assert f"marker of {workspace.PROVENANCE}" not in stop, stop
+        assert snapshot(tmp_path) == before
+
+
+def test_the_way_back_reads_two_whole_provenance_blocks_as_the_map_files_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#UC-02 E1 with a second whole block: the way back never reads a block,
+    so every whole provenance block is the map file's own, and two of them change nothing. The
+    dry run and the way back print the same lines and exit as on the copy without them, and the
+    way back removes the map file with every block in it."""
+    plain = first_write(tmp_path / "plain", capsys)
+    planted = tmp_path / "planted" / plain.name
+    shutil.copytree(plain, planted, symlinks=True)
+    map_file = map_of(planted)
+    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    second = append_lines(map_file, ["", *WHOLE]) + 1
+    assert second > line_of(map_file, PROVENANCE_BODIES["records"][-1])
+    assert written(map_file).count(provenance.BEGIN) == 2
+    before = snapshot(planted)
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        expected, _ = si_caught(capsys, plain, *flags)
+        run, err = si_caught(capsys, planted, *flags)
+        assert "unrecognized arguments" not in err, err
+        assert expected.code == 0, expected.out
+        assert (run.code, run.lines) == (expected.code, expected.lines), run.out
+        if flags == [IN_AGENTS_MD]:
+            assert snapshot(planted) == before
+    assert not map_of(planted).exists()
+    assert written(planted / "AGENTS.md") == written(plain / "AGENTS.md")
+
+
+@pytest.mark.parametrize("block", list(KIT_MARKERS))
+def test_only_the_provenance_id_reads_a_broken_block_as_the_teams_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str
+) -> None:
+    """team-map-provenance#UC-02 E2 at the function the way back calls. The function level is
+    added because the command line cannot reach the team-map half (team-map-provenance#CH-30):
+    the run refuses a broken team-map marker before it reads the map file for the team's text,
+    so only here can a case show that the refusal of each other id still reaches the caller. A
+    begin marker with no end is the team's text at its line for the provenance id alone, and
+    could not measure at that line, naming the id, for the other two."""
+    ws = first_write(tmp_path, capsys)
+    map_file = map_of(ws)
+    plant_provenance(map_file, PROVENANCE_BODIES["records"])
+    begin, end = KIT_MARKERS[block]
+    at = line_of(map_file, begin)
+    team_text = service_index._team_text  # pyright: ignore[reportPrivateUsage]
+    assert team_text(ws, map_file) is None
+    edit(map_file, f"{end}\n", "")
+    if block == workspace.PROVENANCE:
+        assert team_text(ws, map_file) == at
+        return
+    with pytest.raises(spec_tables.CouldNotMeasure) as refused:
+        team_text(ws, map_file)
+    assert refused.value.line == at, refused.value.what
+    assert f"marker of {block} " in refused.value.what, refused.value.what
+
+
 # --- team-map-provenance: one walk per service, the source classes and the stamp --------------
 #
 # A run without --in-agents-md digests every read file the walk found before any value is read,

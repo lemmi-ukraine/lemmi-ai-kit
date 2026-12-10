@@ -2974,11 +2974,18 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
 
 def _team_text(folder: Path, map_file: Path) -> int | None:
     """The number of the first line of the map file that the way back would remove with the
-    file and that the kit never wrote: a line outside its `team-map` and `workspace-overview`
-    blocks that is neither blank nor a line of `MAP_HEADER`. None when it holds nothing else.
-    The map file is new with this layout, so `MAP_HEADER` is the only header one can hold; a
-    changed header must keep the old one's lines here, or every older map file reads as the
-    team's text."""
+    file and that the kit never wrote: a line outside its `team-map`, `workspace-overview` and
+    `workspace-provenance` blocks that is neither blank nor a line of `MAP_HEADER`. None when it
+    holds nothing else. Every provenance block whose markers are whole is the file's own, and
+    what it holds is never read as records; the file must still be UTF-8 text whose code fences
+    close, which `read_document` requires of every line before any block is found. A provenance
+    block whose markers `blocks_in` refuses is not the kit's block, though a whole one beside it
+    stays the file's own: none of its lines is the file's own, so the first line that is not is
+    the team's text above it, else its first line (a begin with no end, an end with no begin, or
+    the first of two begins). A refused marker of the `team-map` or the overview block is could
+    not measure. The map file is new with this layout, so `MAP_HEADER` is the only header one
+    can hold; a changed header must keep the old one's lines here, or every older map file reads
+    as the team's text."""
     opened = workspace.guard(folder, map_file).path
     if opened is None:
         raise CouldNotMeasure(map_file, None, workspace.NOT_OPENED)
@@ -2987,6 +2994,21 @@ def _team_text(folder: Path, map_file: Path) -> int | None:
     for block in (workspace.TEAM_MAP, workspace.OVERVIEW):
         for found in workspace.blocks_in(document, block):
             inside.update(range(found.begin_line, found.end_line + 1))
+    # Only this call's refusal is caught, so a broken marker of the other two still raises. A
+    # refusal names the broken block's first marker or a later one, so the document before that
+    # line is read again, and each refusal shortens it.
+    whole: list[workspace.MarkedBlock] | None = None
+    before = document
+    while whole is None:
+        try:
+            whole = workspace.blocks_in(before, workspace.PROVENANCE)
+        except CouldNotMeasure as refused:
+            # A refusal that names no line is not a marker's, so it stands.
+            if refused.line is None:
+                raise
+            before = Document(document.path, before.lines[: refused.line - 1])
+    for found in whole:
+        inside.update(range(found.begin_line, found.end_line + 1))
     header = set(MAP_HEADER)
     for line in document.lines:
         if line.number not in inside and line.text.strip() and line.text not in header:
