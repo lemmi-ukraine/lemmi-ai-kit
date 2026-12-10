@@ -18,6 +18,56 @@
 - **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_digests.py`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`
 - **Affected workflows:** picking up a hand-off that records a digest (parallel-session-safety's pick-up, agent-delegate's step 3, the hand-off template's first precondition).
 
+### SKILL-MODIFIED: The session extractor counts the shell commands a project's `.ai/rule-actions.json` forbids, and this repository lists four
+- **What:**
+  - `extract_sessions.py` adds `sessions[].knowledgeUse.ruleActions` at schema version 9, inside `knowledgeUse`, so
+    `SCHEMA_KEYS` gains no key: per session, on the main thread and in the sub-agents apart, the shell commands that
+    the rules in `.ai/rule-actions.json` forbid, the file read once per run from the folder the run is started in.
+    A rule has `id`, `source`, `match`, an optional `unless` and `rootOnly`. It reads each simple command of a Bash or
+    PowerShell call as the quote-aware parser `_shell_commands` returns it, the words joined by spaces and each cut at 2,000
+    characters: `match` from the first word, so a quoted argument or a heredoc body never starts a match; `unless` in
+    that simple command only; a call counts at most once per rule. A `rootOnly` rule counts only inside the run's
+    working directory, whose `.ai/` holds the rule file, placed by the record's `cwd`, the moves before the command
+    and git's `-C`; a command whose place is not known is tallied in `unlocated`. An absent file reads
+    `not-configured`, and one that cannot be
+    read or is not in the format `not-counted`, each with its reason and never 0; a pattern that does not compile
+    leaves that rule alone uncounted. Up to two redacted samples per rule and thread. The count is report-only and
+    guarded apart from the home reads, so no exit code, error class or gate moves. The place walk moves out of
+    `_shell_read_paths` into `_shell_places`, which the home reads and the rule actions share.
+  - Both digests print the rule file and each rule's counts in their Knowledge use block.
+    `references/extractor-output-schema.md` documents the v9 key, the file's format and where each count stops;
+    `references/report-template.md`'s Knowledge use row gains each rule's count beside its unlocated tally, "not
+    measured" for a window built before v9; task-learnings' Step 0 line names the rule counts, with no net line.
+    session-retrospective's `SKILL.md` is unchanged.
+  - `test_extract_sessions.py` gains 6 test functions and extends two of the 2026-12-03 change's in place (the digests and the schema);
+    the stand-in that fakes a processing failure now passes `*args` through (`knowledge-use-counts#CH-15`). Every
+    `knowledge-use-counts#` id in its docstrings is rewritten as a plain statement, so its `EXEMPT_SKILL_SCRIPTS`
+    entry in `tests/test_spec_check.py` goes (`knowledge-use-counts#CH-17`).
+  - This repository's `.ai/rule-actions.json` (new) lists four rules, each citing the `AGENTS.md` rule it stands for
+    and all `rootOnly`: a `git commit` without a `--` pathspec, a forced `git clean` with `-d` (a dry run exempt), a
+    `uv run` without `PYTHONDONTWRITEBYTECODE=1` before it, and a pytest run without `--basetemp`.
+- **Why:** the second half of `learnings-storage-and-sharing#W5`.
+  - A rule nobody follows looked the same in every report as one that works. The 2026-12-03 change counted the home
+    reads and left the rule actions for a quote-aware parser (`knowledge-use-counts#CH-01`), because the first build
+    read quoted text as commands; its parser, `_shell_commands`, is that parser, and this change reads each simple
+    command through it (`knowledge-use-counts#CH-06`).
+  - The rule file is read from the run's folder, and a root-only rule counts inside that folder, not inside the
+    session's first `cwd`, because a session may start in a parent folder that holds several repositories
+    (`knowledge-use-counts#CH-10`).
+  - Built test-first. The new tests failed on the old extractor only where a function or a key was missing or the
+    schema version was still 8, so 14 behavioural mutants were fired at a copy of the new code, and each turned red
+    the tests named for it. On two ended sessions, the counts equalled in all 16 cells those of a second counter that
+    never read the extractor's code, written from the schema reference, the rule file and planted cases; the patched
+    extractor's median time over three runs each was 1.075 times the old one's (`knowledge-use-counts#NFR-02` allows
+    1.2). All 24 calls the bytecode rule counted ran `uv run --no-project python -B ...`, counted by the rule's letter
+    (`knowledge-use-counts#Q-07`), 14 of them also with `--directory` set to a folder outside this repository or to a
+    variable, which does not move a command's place; so that count reads as a known overcount. Sources, kept local:
+    the mutants in `.specs/knowledge-use-counts/research/w5b-build-2026-12-10/return.json`, the counts and times in
+    `.specs/knowledge-use-counts/research/w5b-landing-2026-12-10/tc13-record.md`, and the bytecode calls' forms by
+    `q07_forms.py` beside it.
+- **Files:** `.ai/rule-actions.json` (new), `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/core/skills/session-retrospective/references/report-template.md`, `plugins/core/skills/task-learnings/SKILL.md`, `tests/test_spec_check.py`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, Core's `plugin.json` files
+- **Affected workflows:** session-retrospective's extraction, both digests and the report's Pipeline Health row; task-learnings' Step 0. A project counts rule actions only once it writes its own `.ai/rule-actions.json` (the kit ships none) and starts the extractor in the folder whose `.ai/` holds it; elsewhere every session reads `not-configured`. Each count is a floor or an overcount: an `export` or `$env:` setting earlier in the call does not exempt the bytecode rule; a command run through a function, an alias, a script or `sh -c` is not seen; `uv --directory` and git's `--git-dir` and `--work-tree` do not move a command's place; a project reached through a symlink is compared as text and left out (read from the code, not tested). A session sees the change only after Core is installed again.
+
 ### INFRA-MODIFIED: audit-skills says what it does when a project has no skills folder
 - **What:** the `audit-skills` help text, `docs/working-on-the-kit.md` and `docs/authoring-a-pack.md` say that an empty `.claude/skills/` still has `CLAUDE.md`'s index checked (a ghost listing there is a MAJOR finding, so `--fail-on major` exits 1), while a project with no `.claude/skills/` at all runs no check and exits 2; a test plants a ghost listing with no folder beside an empty-folder control. The 2026-12-04 entry's Why line below is corrected in place: a `0 finding(s)` from a run with no skills folder licenses nothing. The code is unchanged.
 - **Why:** the help text said a finding exits 1 "even when no skill folder was found", which no run does, and no test covered that case, so the wrong claim lasted two review rounds. Running the registration check with no folder was measured and not taken: from a Core-only payload it reports optional-pack and other vendors' skills as ghost listings.
