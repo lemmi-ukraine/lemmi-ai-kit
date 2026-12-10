@@ -6,6 +6,7 @@ Docker/CI test harness. Run with:
     uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
 """
 
+import errno
 import importlib.util
 import inspect
 import json
@@ -2275,6 +2276,74 @@ def test_a_subagent_digest_is_lf_only(tmp_path):
     assert "brief one\nbrief two" in text
     assert "\r" not in text
 
+
+# --- a digest path too long for Windows names its cause ---------------------------------------
+# Under a long output root a sub-agent digest's path passed Windows' path limit, the write raised
+# FileNotFoundError, and the listed session read as if its transcript were missing. _write_digest
+# renames only a path error on a path at or past its limit, and the limit is a parameter, so each
+# test below plants the condition on any OS with a small limit and a real temporary folder.
+def test_a_failed_digest_write_on_a_long_path_names_the_length_and_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = os.path.abspath(path)
+    with pytest.raises(ex.OutputPathTooLong) as caught:
+        ex._write_digest(path, "text", limit=10)
+    msg = str(caught.value)
+    cause = caught.value.__cause__
+    assert isinstance(cause, FileNotFoundError)
+    assert str(cause) in msg
+    assert os.path.dirname(full) in msg
+    # the folder and the original error may hold digits of their own: the numbers left are ours
+    rest = msg.replace(str(cause), "").replace(os.path.dirname(full), "")
+    assert {str(len(full)), "10"} <= set(re.findall(r"\d+", rest)), msg
+
+
+def test_a_failed_digest_write_under_the_limit_keeps_its_own_error(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    assert len(os.path.abspath(path)) < 10_000
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=10_000)
+
+
+def test_a_failed_digest_write_is_renamed_from_exactly_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = len(os.path.abspath(path))
+    with pytest.raises(ex.OutputPathTooLong):
+        ex._write_digest(path, "text", limit=full)
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=full + 1)
+
+
+def test_a_digest_path_past_the_limit_is_written_when_its_folder_exists(tmp_path):
+    path = tmp_path / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    ex._write_digest(path, "a\r\nb", limit=10)
+    assert path.read_bytes() == b"a\nb"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows reports a file in place of a folder as a missing path, FileNotFoundError",
+)
+def test_a_long_digest_path_keeps_an_error_that_is_not_about_the_path(tmp_path):
+    blocker = tmp_path / "sub"
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
+    path = blocker / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    with pytest.raises(NotADirectoryError):
+        ex._write_digest(path, "text", limit=10)
+
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="on Windows a long name is an error of the whole path, which the rename is for",
+)
+def test_a_digest_name_longer_than_a_folder_entry_keeps_its_own_error(tmp_path):
+    path = tmp_path / ("x" * (ex.NAME_LIMIT + 45) + ".md")
+    with pytest.raises(OSError) as caught:
+        ex._write_digest(path, "text", limit=10)
+    assert not isinstance(caught.value, ex.OutputPathTooLong)
+    assert caught.value.errno == errno.ENAMETOOLONG
 
 # --- operator turns -------------------------------------------------------------------------
 # The operator's own words reach a transcript by three carriers: a user record the operator typed,
