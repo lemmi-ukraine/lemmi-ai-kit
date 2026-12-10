@@ -146,11 +146,17 @@ rewrites a line outside its blocks.
 no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
 would-be size; with `--write` it writes both blocks into `AGENTS.md`, the table where the
 pointer stood, under the same size check, and then removes the map file, if there is one,
-saying so. A map file that holds anything besides its header and its two blocks, text only the
-team wrote, would go with it: the run stops before writing, its dry run too, naming the first
-such line. Once the map file is removed, its `.ai/` folder goes too when nothing else is in it,
-and the run says so. It never makes `.ai/`, and never probes the map file's path. A later run keeps the
-old layout only when given the option again; a plain `--write` moves the table once more. A
+saying so. A provenance block whose markers are whole goes with the map file whatever it
+holds: the run never reads it and writes nothing of it into `AGENTS.md`, and right after the
+line naming the move it says that the block went with the file (would go, in the dry run) and
+that the next write without the option records the kit's values and the stamps again,
+classifying each cell as a first write does. A map file that holds anything besides its header
+and its blocks, text only the team wrote (a provenance block with a broken marker is read as
+such text), would go with it: the run stops before writing, its dry run too, naming the first
+such line, and says nothing of a block. Once the map file is removed, its `.ai/` folder goes
+too when nothing else is in it, and the run says so. It never makes `.ai/`, and never probes
+the map file's path. A later run keeps the old layout only when given the option again, and
+then takes no digest and writes no block; a plain `--write` moves the table once more. A
 pair left by a way back that stopped before the removal is finished by the next run with the
 option, or moved again from the fuller copy without it.
 
@@ -2949,6 +2955,9 @@ class _Prepared:
     recorded: Mapping[str, provenance.Entry] = field(
         default_factory=dict[str, provenance.Entry]
     )
+    # Whether the map file the way back removes holds a provenance block whose markers are
+    # whole, found by its markers alone and never read; False in every other run.
+    held_block: bool = False
 
 
 def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
@@ -2973,14 +2982,30 @@ def _prepare(
     existing = found.block
     tracked = _tracked(folder, given, existing)
     _usable(folder, tracked, map_file=not in_agents_md)
+    held_block = False
     if in_agents_md and found.map_file is not None:
         kept = _team_text(folder, found.map_file.path)
+        # The way back removes the map file with all the kit wrote there: the header, the
+        # team-map and overview blocks, and a provenance block whose markers are whole, whatever
+        # it holds. Any other line is the team's and stops the run, the lines of a provenance
+        # block with a broken marker too.
         if kept is not None:
             raise _Stop(
                 f"{shown(found.map_file.path, folder)}:{kept} holds text outside its header "
-                "and its two blocks, which the way back would remove with the file; move that "
+                "and its blocks, which the way back would remove with the file; move that "
                 "text out of the map file, then run again"
             )
+        # Every provenance marker outside the team-map and overview blocks is whole here, and
+        # finding one parses nothing. A marker inside one of them is that block's text, and is
+        # not a provenance block: the refusal it gives here reads as no block.
+        try:
+            held_block = bool(
+                workspace.marked_blocks(
+                    folder, found.map_file.path, workspace.PROVENANCE
+                )
+            )
+        except CouldNotMeasure:
+            held_block = False
     agents = tracked / RULES_FILE
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
@@ -3003,7 +3028,16 @@ def _prepare(
             existing.path, existing.body, existing.begin_line
         )
     return _Prepared(
-        folder, tracked, agents, map_file, rows, scan, columns, found, recorded
+        folder,
+        tracked,
+        agents,
+        map_file,
+        rows,
+        scan,
+        columns,
+        found,
+        recorded,
+        held_block,
     )
 
 
@@ -3253,7 +3287,9 @@ def run(
 def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:
     """The line naming a move between the two files: of a table found in `AGENTS.md`, the old
     layout or the old half of a move that stopped halfway, into the map file; or, on the way
-    back, of the map file's table into `AGENTS.md`. None when the run moves nothing."""
+    back, of the map file's table into `AGENTS.md`, followed by the line saying that the map
+    file's provenance block goes with the file when it held one. None when the run moves
+    nothing."""
     root = prepared.workspace
     agents, map_file = shown(prepared.agents, root), shown(prepared.map_file, root)
     if composed.map_file is None:
@@ -3261,11 +3297,13 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
             return []
         if finished:
             return [
-                f"{map_file}: the team map moved back to {agents}; {map_file} removed"
+                f"{map_file}: the team map moved back to {agents}; {map_file} removed",
+                *_block_went(prepared, finished),
             ]
         return [
             f"{map_file}: the team map would move back to {agents}, and {map_file} be "
-            "removed, with its folder when nothing else is in it"
+            "removed, with its folder when nothing else is in it",
+            *_block_went(prepared, finished),
         ]
     if prepared.found.old_table is None:
         return []
@@ -3275,6 +3313,20 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
         ]
     return [
         f"{agents}: the team map would move to {map_file}; {agents} would keep the pointer"
+    ]
+
+
+def _block_went(prepared: _Prepared, finished: bool) -> list[str]:
+    """On the way back, the line saying that the map file's provenance block went with the file,
+    or would go in a dry run, and what the next write in the map-file layout then does: none
+    when the map file held no block. It names no digest: the block is never read."""
+    if not prepared.held_block:
+        return []
+    went = "went" if finished else "would go"
+    return [
+        f"{shown(prepared.map_file, prepared.workspace)}: its provenance block {went} with "
+        "the file; the next write without --in-agents-md records the kit's values and the "
+        "stamps again, classifying each cell as a first write does"
     ]
 
 

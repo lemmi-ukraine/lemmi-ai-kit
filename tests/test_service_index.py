@@ -37,6 +37,7 @@ from test_spec_check import (
     MAP_FILE,
     SERVICES,
     THREE_SERVICE,
+    W2_SERVICES,
     _link_to,  # pyright: ignore[reportPrivateUsage]
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
     copy_four_language,
@@ -5681,7 +5682,8 @@ def test_the_way_back_reads_a_whole_provenance_block_as_the_map_files_own(
     team-map-on-demand-lookup#TC-01's result, copied, the copy keeping the provenance block the
     write left below the overview, as written or with another body, and the original's block
     deleted. The way back's dry run and the way back print the same lines and exit on the copy
-    as on the original without the block, whatever the block holds; the dry run writes nothing
+    as on the original without the block, but for the block's line after the move
+    (team-map-provenance#UC-02 step 5), whatever the block holds; the dry run writes nothing
     and the way back removes the map file, block and all."""
     plain = first_write(tmp_path / "plain", capsys)
     planted = tmp_path / "planted" / plain.name
@@ -5694,7 +5696,8 @@ def test_the_way_back_reads_a_whole_provenance_block_as_the_map_files_own(
         run, err = si_caught(capsys, planted, *flags)
         assert "unrecognized arguments" not in err, err
         assert expected.code == 0, expected.out
-        assert (run.code, run.lines) == (expected.code, expected.lines), run.out
+        shown = with_block_line(expected.lines, flags)
+        assert (run.code, run.lines) == (expected.code, shown), run.out
         if flags == [IN_AGENTS_MD]:
             assert snapshot(planted) == before
     assert not map_of(planted).exists()
@@ -5717,7 +5720,10 @@ def assert_stops_at_the_teams_line(
         assert run.code == 2, run.out
         assert run.lines[-1] == service_index.STOPPED, run.out
         stop = stop_line(run)
-        assert f"{MAP_FILE.as_posix()}:{note} holds text outside" in stop, stop
+        assert (
+            f"{MAP_FILE.as_posix()}:{note} holds text outside its header and its blocks, "
+            "which the way back would remove with the file" in stop
+        ), stop
         assert named_lines(stop) == [note], stop
         assert not set(named_lines(stop)) & set(block), stop
         assert snapshot(tmp_path) == before
@@ -5891,7 +5897,8 @@ def test_the_way_back_reads_two_whole_provenance_blocks_as_the_map_files_own(
     """team-map-provenance#UC-02 E1 with a second whole block: the way back never reads a block,
     so every whole provenance block is the map file's own, and two of them change nothing. The
     copy keeps the block the write left and gets a second one below it; the dry run and the way
-    back print the same lines and exit as on the original with its block deleted, and the way
+    back print the same lines and exit as on the original with its block deleted, but for the
+    block's line after the move, printed once (team-map-provenance#UC-02 step 5), and the way
     back removes the map file with every block in it."""
     plain = first_write(tmp_path / "plain", capsys)
     planted = tmp_path / "planted" / plain.name
@@ -5909,7 +5916,8 @@ def test_the_way_back_reads_two_whole_provenance_blocks_as_the_map_files_own(
         run, err = si_caught(capsys, planted, *flags)
         assert "unrecognized arguments" not in err, err
         assert expected.code == 0, expected.out
-        assert (run.code, run.lines) == (expected.code, expected.lines), run.out
+        shown = with_block_line(expected.lines, flags)
+        assert (run.code, run.lines) == (expected.code, shown), run.out
         if flags == [IN_AGENTS_MD]:
             assert snapshot(planted) == before
     assert not map_of(planted).exists()
@@ -10339,3 +10347,351 @@ def test_a_folder_whose_name_a_cell_cannot_hold_gets_no_entry_and_the_block_read
         assert services == ["service billing", "service orders"]
         entries = provenance.read(ws, map_of(ws))
         assert entries is not None and set(entries) == {"billing", "orders"}
+
+
+# --- team-map-provenance: the way back's report, the old layout, and the block's stability ----
+#
+# The way back removes the map file with any provenance block it holds and says so on the line
+# after the move-back line, in its dry run too; a run in the old layout writes no block and
+# takes no digest; and two copies of one workspace write the same map file, its block within
+# the size budget.
+
+SHOWN_MAP = MAP_FILE.as_posix()
+# team-map-provenance#BACK-DONE and team-map-provenance#BACK-DRY, the way back's printed form.
+BACK_DONE = (
+    f"{SHOWN_MAP}: its provenance block went with the file; the next write without "
+    "--in-agents-md records the kit's values and the stamps again, classifying each cell as "
+    "a first write does"
+)
+BACK_DRY = BACK_DONE.replace("went with the file", "would go with the file")
+MOVED_BACK = f"{SHOWN_MAP}: the team map moved back to AGENTS.md; {SHOWN_MAP} removed"
+WOULD_MOVE_BACK = f"{SHOWN_MAP}: the team map would move back to AGENTS.md"
+EMPTIED = f"removed {MAP_FILE.parent.as_posix()}, which the map file left empty"
+BLOCK_WORDS = "provenance block"
+
+
+def older_line_3(ws: Path) -> None:
+    """Line 3 of `AGENTS.md`, the header line a write gave it, made the line an older kit wrote
+    there; a run that composes a map file names it (the positive the cases below fire first)."""
+    edit(ws / "AGENTS.md", f"{service_index.HEADER[2]}\n", f"{OLDER}\n")
+    assert written(ws / "AGENTS.md").splitlines()[2] == OLDER
+
+
+def with_block_line(lines: Sequence[str], flags: Sequence[str]) -> list[str]:
+    """`lines`, what the way back (`flags`) prints over a map file with no provenance block, with
+    the block's line where the same run prints it over the file with one: right after the one
+    line that says the table moved back, or would."""
+    write_flag = "--write" in flags
+    back = MOVED_BACK if write_flag else WOULD_MOVE_BACK
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(back)]
+    return [*lines[: at + 1], BACK_DONE if write_flag else BACK_DRY, *lines[at + 1 :]]
+
+
+@pytest.mark.parametrize("block", ["held", "deleted"])
+def test_the_way_back_says_once_that_the_provenance_block_went_with_the_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str
+) -> None:
+    """team-map-provenance#TC-125, team-map-provenance#TC-126 and team-map-provenance#TC-128
+    (team-map-provenance#UC-02 steps 4 and 5, team-map-provenance#UC-02 A2): W2, its map file
+    holding the block a write left, or with the block deleted (P-noblock), and line 3 of
+    `AGENTS.md` an older kit's line. The dry run writes nothing and prints, right
+    after the line that says the table would move back, the block's line in its would-be form,
+    then the size line, the last. The way back writes the table and the overview into
+    `AGENTS.md` and nothing of the block, removes the map file and the `.ai/` it leaves empty,
+    and ends with the move back, the block's line, the folder's removal and the size line. The
+    block's line is printed once, holds no digest, and only when the map file held a block; no
+    run of the way back names line 3, which a plain dry run of the same copy names."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    map_file, agents = map_of(ws), ws / "AGENTS.md"
+    if block == "deleted":
+        without_block(ws)
+    held = workspace.marked_blocks(ws, map_file, workspace.PROVENANCE)
+    assert len(held) == (1 if block == "held" else 0)
+    older_line_3(ws)
+    assert names_line_3(si(capsys, ws)), "the positive: a plain dry run names line 3"
+    table = table_lines(written(map_file))
+    before = snapshot(ws)
+    dry = si(capsys, ws, IN_AGENTS_MD)
+    assert dry.code == 0, dry.out
+    assert snapshot(ws) == before
+    at = [n for n, line in enumerate(dry.lines) if line.startswith(WOULD_MOVE_BACK)]
+    assert len(at) == 1, dry.out
+    tail = dry.lines[at[0] + 1 :]
+    assert tail[:-1] == ([BACK_DRY] if block == "held" else []), dry.out
+    run = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert not map_file.exists() and not map_file.parent.exists()
+    assert tail[-1] == f"AGENTS.md: would be {agents.stat().st_size} bytes", dry.out
+    size = f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+    went = [BACK_DONE] if block == "held" else []
+    assert run.lines[-3 - len(went) :] == [MOVED_BACK, *went, EMPTIED, size], run.out
+    for printed in (dry, run):
+        assert names_line_3(printed) == [], printed.out
+        assert "sha256:" not in printed.out
+        blocks = [line for line in printed.lines if BLOCK_WORDS in line]
+        assert len(blocks) == len(went), printed.out
+    text = written(agents)
+    assert table_lines(text) == table
+    assert len(workspace.marked_blocks(ws, agents, workspace.TEAM_MAP)) == 1
+    assert len(workspace.marked_blocks(ws, agents, workspace.OVERVIEW)) == 1
+    assert workspace.PROVENANCE not in text and "sha256:" not in text
+
+
+def test_the_block_line_stands_right_before_the_size_line_when_the_folder_stays(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-126 (a) with `.ai/` holding another file (team-map-provenance#UC-02
+    step 5): the folder stays with what it holds and no removal is named, so the way back ends
+    with the move back, the block's line and the size line."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    other = map_of(ws).parent / "learnings.md"
+    write(other, "# Learnings\n")
+    run = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists() and written(other) == "# Learnings\n"
+    size = f"AGENTS.md: {(ws / 'AGENTS.md').stat().st_size} bytes after writing"
+    assert run.lines[-3:] == [MOVED_BACK, BACK_DONE, size], run.out
+    assert EMPTIED not in run.lines
+
+
+@pytest.mark.parametrize("flags", [["--write", IN_AGENTS_MD], ["--write"]])
+def test_the_way_back_keeps_a_filled_produces_cell_whose_source_gained_an_interface(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """team-map-provenance#NFR-09 (team-map-provenance#UC-02 step 2): W2, then orders gains
+    `orders/api/admin.openapi.yaml`, an interface of a new name. The way back is fill-only: the
+    copy it writes keeps orders' Produces cell as the write left it, while it says the block
+    went with the file. The control, an ordinary write of the same copy, appends the interface,
+    so the plant is one a merge that is not fill-only takes."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    admin_added(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 0, run.out
+    if IN_AGENTS_MD in flags:
+        assert not map_of(ws).exists()
+        assert rows_of(written(ws / "AGENTS.md"))["orders"].produces == (API1,)
+        assert run.lines.count(BACK_DONE) == 1, run.out
+    else:
+        assert cell_of(ws, "orders", PRODUCES_COLUMN) == f"{API1}, orders-admin@v1"
+        assert BACK_DONE not in run.lines, run.out
+
+
+def test_an_interrupted_way_back_over_a_block_is_finished_and_says_so_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-123 (team-map-provenance#UC-02 step 2, team-map-provenance#NFR-09;
+    team-map-on-demand-lookup#UC-03 E3): W2's map file, its block in it, copied aside; the way
+    back; the copy put back, the pair a way back stopped before the removal leaves. The way back
+    again exits 0, removes the map file with its block, keeps `AGENTS.md`'s table and prints the
+    block's line once."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    map_file, agents = map_of(ws), ws / "AGENTS.md"
+    kept = map_file.read_bytes()
+    assert workspace.PROVENANCE.encode() in kept
+    first = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert first.code == 0, first.out
+    table = table_lines(written(agents))
+    map_file.parent.mkdir()
+    map_file.write_bytes(kept)
+    run = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert run.code == 0, run.out
+    assert not map_file.exists()
+    assert table_lines(written(agents)) == table
+    assert run.lines.count(BACK_DONE) == 1, run.out
+    assert run.lines.index(BACK_DONE) == run.lines.index(MOVED_BACK) + 1, run.out
+
+
+@pytest.mark.parametrize("stray", ["end", "begin"])
+def test_a_provenance_marker_inside_the_overview_is_its_text_and_no_block_on_the_way_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stray: str
+) -> None:
+    """team-map-provenance#UC-02 steps 4 and 5 with no provenance block:
+    team-map-on-demand-lookup#TC-01's result, its block deleted, copied, and the copy given a
+    stray provenance marker, an end or a begin, on the line after the overview's begin marker.
+    That line is the overview's text, not a provenance block: the way back's dry run and the
+    way back each exit 0 and print the same lines on the copy as on the original, none naming a
+    provenance block, and the way back removes the map file."""
+    plain = first_write(tmp_path / "plain", capsys)
+    without_block(plain)
+    planted = tmp_path / "planted" / plain.name
+    shutil.copytree(plain, planted, symlinks=True)
+    marker = provenance.END if stray == "end" else provenance.BEGIN
+    begin = service_index.OVERVIEW_BEGIN
+    edit(map_of(planted), f"\n{begin}\n", f"\n{begin}\n{marker}\n")
+    assert line_of(map_of(planted), marker) == line_of(map_of(planted), begin) + 1
+    for flags in ([IN_AGENTS_MD], ["--write", IN_AGENTS_MD]):
+        expected, _ = si_caught(capsys, plain, *flags)
+        run, _ = si_caught(capsys, planted, *flags)
+        assert expected.code == 0, expected.out
+        assert (run.code, run.lines) == (expected.code, expected.lines), run.out
+        assert [line for line in run.lines if BLOCK_WORDS in line] == [], run.out
+    assert not map_of(planted).exists()
+
+
+@pytest.mark.parametrize("flags", [[IN_AGENTS_MD], ["--write", IN_AGENTS_MD]])
+def test_a_later_run_in_the_old_layout_writes_no_block_and_takes_no_digest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """team-map-provenance#TC-127's run (team-map-provenance#UC-02 A1):
+    team-map-provenance#TC-126 (a)'s result, the
+    table in `AGENTS.md` and no map file, then orders' version bumped (P-edit). The way back's
+    command again, and its dry run, keep the old layout: exit 0, no map file, no block in
+    `AGENTS.md`, orders' Produces kept with today's line, no `kit values changed` section, every
+    surface line without a `hashed` count, and no line about a block. The positive, an ordinary
+    dry run of the same copy, prints the section and the counts these runs leave out.
+    The lookup half of the case, its `freshness` line, is the verdicts' task."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    agents = ws / "AGENTS.md"
+    assert si(capsys, ws, "--write", IN_AGENTS_MD).code == 0
+    assert not map_of(ws).exists()
+    p_edit(ws)
+    plain = si(capsys, ws)
+    assert plain.code == 0, plain.out
+    assert [line for line in plain.lines if line.startswith(f"{KIT_CHANGED}: ")]
+    assert all(", hashed " in line for line in surface_lines(plain)), plain.out
+    run = si(capsys, ws, *flags)
+    assert run.code == 0, run.out
+    assert not map_of(ws).exists() and not map_of(ws).parent.exists()
+    text = written(agents)
+    assert workspace.PROVENANCE not in text and "sha256:" not in text
+    assert rows_of(text)["orders"].produces == (API1,)
+    assert API_KEPT_V2.format(cell=API1) in run.lines, run.out
+    assert [line for line in run.lines if line.startswith(KIT_CHANGED)] == []
+    surfaces = surface_lines(run)
+    assert len(surfaces) == len(W2_SERVICES) + 1, run.out
+    assert all(line.endswith(" files ---") for line in surfaces), run.out
+    assert [line for line in surfaces if "hashed" in line] == []
+    assert [line for line in run.lines if BLOCK_WORDS in line] == []
+    assert "sha256:" not in run.out
+
+
+def git_done(folder: Path, *args: str) -> None:
+    """`git <args>` with `folder` as the working directory; fail loudly if git refuses."""
+    done = subprocess.run(
+        ["git", *args], cwd=folder, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, f"git {args[0]} in {folder.name}: {done.stderr}"
+
+
+def w2_before_its_write(root: Path, clones_of: Path | None = None) -> Path:
+    """W2's build before its write at `root/ws`: the four-language copy holding orders and
+    billing only, each a repository, the parent layout and `.ai/`. With `clones_of`, orders and
+    billing are clones of that workspace's two repositories, checked out with
+    `core.autocrlf=true`, so a text file's line endings differ from the first copy's."""
+    ws = root / "ws"
+    shutil.copytree(FOUR_LANGUAGE, ws)
+    for name in SERVICES:
+        if name not in W2_SERVICES or clones_of is not None:
+            shutil.rmtree(ws / name)
+        if name not in W2_SERVICES:
+            continue
+        if clones_of is None:
+            git_init(ws / name)
+            git_done(ws / name, "add", "-A")
+            git_done(
+                ws / name,
+                *("-c", "user.name=kit", "-c", "user.email=kit@example.invalid"),
+                *("-c", "commit.gpgsign=false", "commit", "-q", "-m", "W2"),
+            )
+        else:
+            source = str(clones_of / name)
+            git_done(ws, "clone", "-q", "-c", "core.autocrlf=true", source, name)
+    parent_layout(ws)
+    (ws / ".ai").mkdir()
+    return ws
+
+
+def test_two_clones_of_the_same_commits_write_the_same_map_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-149 (team-map-provenance#NFR-05): W2 built at `a/ws`, its two
+    repositories committed, and again at `b/ws` from clones of them that check text out with
+    CRLF endings (the positive precondition: the two `orders/openapi.yaml` differ in raw bytes).
+    A write in each gives two byte-identical map files, provenance blocks included, though the
+    paths and the line endings differ. The control: one version bumped in the second copy, its
+    next write gives another map file, so the comparison can tell two apart."""
+    first = w2_before_its_write(tmp_path / "a")
+    second = w2_before_its_write(tmp_path / "b", clones_of=first)
+    document = Path("orders", "openapi.yaml")
+    assert (first / document).read_bytes() != (second / document).read_bytes()
+    assert b"\r\n" in (second / document).read_bytes()
+    for ws in (first, second):
+        run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+        assert run.code == 0, run.out
+    held = map_of(first).read_bytes()
+    assert workspace.PROVENANCE.encode() in held and b"sha256:" in held
+    assert map_of(second).read_bytes() == held
+    p_edit(second)
+    assert si(capsys, second, "--write").code == 0
+    assert map_of(second).read_bytes() != held
+
+
+# team-map-provenance#NFR-06's starting budget: bytes per `file` record and per entry.
+PER_FILE, PER_ENTRY = 100, 200
+
+
+def within_budget(size: int, files: int, entries: int) -> bool:
+    return size <= PER_FILE * files + PER_ENTRY * entries
+
+
+def block_size(ws: Path) -> tuple[int, int, int]:
+    """The map file's one provenance block, measured: its bytes from the begin marker to the end
+    marker, each line's line feed included, and its `file` records and its entries, counted by
+    the block's own parser rather than by its text."""
+    lines = written(map_of(ws)).split("\n")
+    begin, end = lines.index(provenance.BEGIN), lines.index(provenance.END)
+    size = sum(len(line.encode()) + 1 for line in lines[begin : end + 1])
+    entries = provenance.read(ws, map_of(ws))
+    assert entries, lines
+    return size, sum(len(entry.files) for entry in entries.values()), len(entries)
+
+
+def test_the_provenance_block_stays_within_its_size_budget_on_the_three_service_fixture(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-150 (team-map-provenance#NFR-06): the block the fixture stores and
+    the block a write gives B0- (B0 with its block deleted) each measure at most 100 bytes per
+    `file` record plus 200 per entry. The case prints each size beside its budget. The comparison
+    is fired first at one byte over the budget, which it must refuse."""
+    ws = copy_three_service(tmp_path)
+    stored = block_size(ws)
+    without_block(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    measured = block_size(ws)
+    for size, files, entries in (stored, measured):
+        budget = PER_FILE * files + PER_ENTRY * entries
+        assert within_budget(budget, files, entries)
+        assert not within_budget(budget + 1, files, entries)
+        with capsys.disabled():
+            print(f"\nprovenance block: {size} bytes; budget {budget}", end=" ")
+            print(f"({files} file records, {entries} entries)")
+        assert within_budget(size, files, entries), (size, budget)
+    assert measured == stored
+
+
+def test_a_map_file_past_the_agents_md_limit_is_written_and_only_its_size_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-151 (team-map-provenance#NFR-06): one service whose `api/` holds
+    500 `.proto` files with no `service` in them, each named with 40 characters, so that the
+    block alone passes 32,768 bytes. The write exits 0 and writes the map file, printing its
+    size above the limit, because the refusal measures `AGENTS.md` alone, which stays below."""
+    ws = tmp_path / "ws"
+    api = ws / "protos" / "api"
+    api.mkdir(parents=True)
+    git_init(ws / "protos")
+    for number in range(500):
+        name = f"{number:04d}".rjust(40, "p")
+        write(api / f"{name}.proto", 'syntax = "proto3";\n\npackage protos;\n')
+    parent_layout(ws)
+    (ws / ".ai").mkdir()
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    size = map_of(ws).stat().st_size
+    assert block_size(ws)[0] > service_index.SIZE_LIMIT
+    assert f"{SHOWN_MAP}: {size} bytes after writing" in run.lines, run.out
+    agents = ws / "AGENTS.md"
+    assert run.lines[-1] == f"AGENTS.md: {agents.stat().st_size} bytes after writing"
+    assert agents.stat().st_size < service_index.SIZE_LIMIT

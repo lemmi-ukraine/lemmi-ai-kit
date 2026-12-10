@@ -1441,6 +1441,47 @@ def test_a_list_nested_under_the_lookup_bullet_is_could_not_measure_at_its_line(
     ), lines
 
 
+# --- a map file that holds a provenance block --------------------------------------------------
+
+
+def without_provenance_block(ws: Path) -> None:
+    """B0- (team-map-provenance's setups): the map file's one provenance block, found by its
+    markers, deleted with the blank line before it, as a kit older than that block wrote it."""
+    map_file = ws / MAP_FILE
+    (block,) = workspace.marked_blocks(ws, map_file, workspace.PROVENANCE)
+    lines = read_lines(map_file)
+    assert lines[block.begin_line - 2] == "", lines
+    write_lines(map_file, [*lines[: block.begin_line - 2], *lines[block.end_line :]])
+    assert workspace.marked_blocks(ws, map_file, workspace.PROVENANCE) == []
+
+
+def test_a_map_file_holding_a_provenance_block_reads_as_one_without(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-154 (1) (team-map-provenance#NFR-08): brief-check on each fixture
+    brief prints and exits on B0, whose map file holds the provenance block, as on the same copy
+    with the block deleted (B0-). The control: one row then deleted from the copy's table
+    changes what every run prints, so the comparison can tell two maps apart."""
+    ws = copy_three_service(tmp_path)
+    briefs = [brief_path(ws, name) for name in BRIEFS]
+
+    def runs() -> list[tuple[int, str, str]]:
+        found = [run_brief_check(capsys, brief, ws) for brief in briefs]
+        return [(run.code, run.out, run.err) for run in found]
+
+    held = runs()
+    assert [code for code, _, _ in held] == [0] * len(BRIEFS), held
+    without_provenance_block(ws)
+    assert runs() == held
+    map_file = ws / MAP_FILE
+    rows = read_lines(map_file)
+    kept = [row for row in rows if not row.startswith("| payments |")]
+    assert len(kept) == len(rows) - 1, rows
+    write_lines(map_file, kept)
+    changed = runs()
+    assert all(new != old for new, old in zip(changed, held, strict=True)), changed
+
+
 # --- the kind census -------------------------------------------------------------------------
 
 
