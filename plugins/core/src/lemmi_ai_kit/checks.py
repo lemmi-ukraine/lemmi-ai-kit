@@ -3094,6 +3094,137 @@ def check_handoff_digests(
     return tuple(results)
 
 
+# --- the other notes of a note's task (`lint handoffs FILE --check-digests`) ---------------
+#
+# A changed digest says the note was written against a document that has since moved, and the
+# usual reason is that the task moved on and a later note says where. On 2026-12-10 a session
+# followed a note whose check failed on two changed digests while three later notes of its task
+# existed, and nothing in the failure named them. So a run that finds a changed digest also
+# names the note's task's other notes: the slug comes from the note's `Task:` line, and a note
+# of the task is a file in `.ai/handoffs/` named `<YYYY-MM-DD>-<slug>.md` or
+# `<YYYY-MM-DD>-<slug>--<part>.md`, the name the lint already requires of a v3 note. Names are
+# compared and no other note is opened. A name's date orders days, never two notes of one day
+# (one task has held nine): notes that share a later date are listed by name, which is not the
+# order they were written in, and a note of the checked note's own day is named as such and
+# never as newer. A folder that is there but cannot be listed is reported as such, never as a
+# folder with no newer note. Only a name that fits the form is printed, so it holds digits,
+# lowercase letters, `-` and `.`, nothing a terminal acts on, and the path shown is the fixed
+# folder name and the file's name, never resolved: `Path.resolve()` raises `RuntimeError` on a
+# link loop on Python 3.11, and a folder that links outside the root would show a path that
+# does not exist under it.
+
+SameTaskOrder = Literal["later", "same day"]
+
+
+@dataclass(frozen=True)
+class SameTaskNote:
+    """Another note of the checked note's task: its path relative to the project root, the
+    date its name carries, and whether that date is later than the checked note's or the
+    same."""
+
+    path: str
+    day: str
+    order: SameTaskOrder
+
+
+@dataclass(frozen=True)
+class SameTaskNotes:
+    """What `same_task_notes` found.
+
+    `notes` holds the later notes, latest date first and then by name, and after them the
+    notes of the checked note's own day, by name. When `problem` is set nothing was looked for:
+    `slug` is empty, `notes` is empty, `scanned` is 0 and `problem` says why. `line` is the
+    note's `Task:` line, else 1. `folder` is `.ai/handoffs` as shown, and `scanned` is how many
+    hand-offs it holds, README excluded: the surface the search read.
+    """
+
+    slug: str
+    line: int
+    notes: tuple[SameTaskNote, ...]
+    folder: str
+    scanned: int
+    problem: str
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Whether two paths name one file; a path that cannot be read, such as a dangling link
+    or a link loop, names no file the other does."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def _task_slug_problem(tasks: list[tuple[int, str]]) -> str:
+    """Why the `Task:` lines of a header block name no one task, or "" when they name one."""
+    if not tasks:
+        return "the note has no 'Task:' line above its first '## ' heading"
+    if len(tasks) > 1:
+        return f"the note has {len(tasks)} 'Task:' lines, so it names no one task"
+    if not _task_slug_is_valid(tasks[0][1]):
+        return "the note's 'Task:' line does not hold a task's slug"
+    return ""
+
+
+def _listing_problem(directory: Path) -> str:
+    """Why `directory` cannot be listed, or "" when it can or is not there.
+
+    `handoff_files` reads a folder it cannot list as an empty one, which is right for the
+    lint's own walk but would make "no newer note" out of a listing that failed. A missing
+    folder holds no note, so it is no problem.
+    """
+    try:
+        with os.scandir(directory):
+            return ""
+    except FileNotFoundError:
+        return ""
+    except OSError as error:
+        return f"{_HANDOFF_DIR}/ could not be listed ({type(error).__name__})"
+
+
+def same_task_notes(text: str, path: Path, root: Path) -> SameTaskNotes:
+    """The other notes in `.ai/handoffs/` of the task the note at `path` names.
+
+    `text` is that note's text. Its slug is read from the one `Task:` line of its header
+    block, whatever its version label, and its day from the date its file name opens with. A
+    note dated earlier is never named, nor the note itself, nor a file whose name does not fit
+    the form for the slug.
+    """
+    folder = _HANDOFF_DIR
+    tasks = _ledger_lines(text)["Task"]
+    line = tasks[0][0] if tasks else 1
+    day = _handoff_name_day(path.name)
+    problem = _task_slug_problem(tasks)
+    if not problem and day is None:
+        problem = "the note's file name does not open with a YYYY-MM-DD date"
+    if not problem:
+        problem = _listing_problem(target_path("handoffs", root))
+    if problem or day is None:
+        return SameTaskNotes("", line, (), folder, 0, problem)
+    files = handoff_files(root)
+    slug = tasks[0][1]
+    later: list[SameTaskNote] = []
+    same_day: list[SameTaskNote] = []
+    for candidate in files:
+        other = _handoff_name_day(candidate.name)
+        if (
+            other is None
+            or other < day
+            or not _handoff_name_fits(candidate.name, slug)
+            or _is_same_file(candidate, path)
+        ):
+            continue
+        shown = f"{folder}/{candidate.name}"
+        if other > day:
+            later.append(SameTaskNote(shown, other, "later"))
+        else:
+            same_day.append(SameTaskNote(shown, other, "same day"))
+    later.sort(key=lambda note: note.path)
+    later.sort(key=lambda note: note.day, reverse=True)
+    same_day.sort(key=lambda note: note.path)
+    return SameTaskNotes(slug, line, (*later, *same_day), folder, len(files), "")
+
+
 # --- hand-off command listing (`lint handoffs --list-commands`) ---------------------------
 #
 # A LISTING, not a run mode. A hand-off's commands are another session's text, running one
