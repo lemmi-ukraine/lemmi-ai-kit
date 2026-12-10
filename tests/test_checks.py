@@ -1447,6 +1447,87 @@ def test_a_status_outside_the_vocabulary_is_rejected() -> None:
     assert any("must state one of" in m for m in messages)
 
 
+_STATUS_WORDS = "'## Status' must state one of"
+
+
+def _with_status(body: str) -> str:
+    """`_GOOD_HANDOFF` with `body` as the text of its `## Status`, its last section."""
+    text = _GOOD_HANDOFF.replace("in-progress. The second half is not done.\n", body)
+    assert text != _GOOD_HANDOFF, "the plant must change the status"
+    return text
+
+
+def _status_findings_of(text: str) -> list[checks.LintFinding]:
+    return [f for f in checks.lint_handoff(text, "h.md") if _STATUS_WORDS in f.message]
+
+
+def test_a_status_word_lower_in_the_section_does_not_pass_its_first_line() -> None:
+    first = "**Status:** done - shipped"
+    text = _with_status(f"{first}\n\nThe build is green and building is not blocked.\n")
+
+    found = _status_findings_of(text)
+
+    assert [f.line for f in found] == [text.splitlines().index(first) + 1]
+    assert not found[0].note
+    assert found[0].message.endswith(", found 'done'"), found[0].message
+
+
+@pytest.mark.parametrize("after", ["", " - the rest of the line", ".", ":", ","])
+@pytest.mark.parametrize("label", ["", "**Status:** ", "**Status:**"])
+@pytest.mark.parametrize("word", ["in-progress", "blocked", "ready-for-review"])
+def test_each_status_word_opens_the_section_with_or_without_its_label(
+    word: str, label: str, after: str
+) -> None:
+    assert _status_findings_of(_with_status(f"{label}{word}{after}\n")) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "found"),
+    [
+        ("in-progressive", "'in-progressive'"),
+        ("**Status:** in-progressive work", "'in-progressive'"),
+        ("**Status:**", "nothing"),
+        ("x" * 50, repr("x" * 40)),
+        ("**done**", "'done'"),
+    ],
+)
+def test_a_first_line_that_does_not_open_with_a_status_word_fails_at_that_line(
+    first: str, found: str
+) -> None:
+    text = _with_status(f"\n{first}\nblocked\n")
+
+    found_at = [
+        (f.line, f.message.endswith(f", found {found}"))
+        for f in _status_findings_of(text)
+    ]
+
+    assert found_at == [(text.splitlines().index(first) + 1, True)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["**ready-for-review.**", "**blocked**", "**Status:** **in-progress** - the rest"],
+)
+def test_a_status_word_wrapped_in_bold_is_read_as_the_word(first: str) -> None:
+    assert _status_findings_of(_with_status(f"{first}\n")) == []
+
+
+def test_a_no_break_space_after_a_status_word_ends_the_word() -> None:
+    assert (
+        _status_findings_of(_with_status("**Status:** in-progress\u00a0- the rest\n"))
+        == []
+    )
+
+
+def test_a_status_section_with_no_line_fails_at_line_one() -> None:
+    found_at = [
+        (f.line, f.message.endswith(", found nothing"))
+        for f in _status_findings_of(_with_status("\n"))
+    ]
+
+    assert found_at == [(1, True)]
+
+
 def test_handoff_examples_inside_html_comments_are_ignored() -> None:
     """Comments hold deliberately-bad teaching examples, but line numbers must stay true."""
     text = _GOOD_HANDOFF.replace(

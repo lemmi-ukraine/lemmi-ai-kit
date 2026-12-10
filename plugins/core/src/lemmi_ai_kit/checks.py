@@ -2418,6 +2418,48 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     return notes
 
 
+# The status word is read from the first non-blank line of `## Status`, after an optional
+# `**Status:**` label and the spaces after it. Read from anywhere in the section, `**Status:**
+# done - shipped` passed beside a later line saying the build is not blocked. The word ends at
+# the end of the line, a space, `.`, `:`, `,` or `*`, so `in-progressive` is not `in-progress`. A word
+# wrapped in bold (`**ready-for-review.**`, as two research records under `docs/research/` open
+# their Status) is read as the word.
+_STATUS_LABEL = "**Status:**"
+# Not `re.ASCII`: the found word is cut with `str.split`, which splits at any Unicode space, so
+# the word's end reads the same spaces (a no-break space after an allowed word ends it).
+_STATUS_WORD_RE = re.compile(
+    rf"(?:{'|'.join(re.escape(status) for status in HANDOFF_STATUSES)})(?:$|[\s.:,*])"
+)
+# How many characters of the word it found a message quotes: a line is untrusted text.
+_SHOWN_STATUS_CHARACTERS = 40
+
+
+def _status_finding(body: list[tuple[int, str]], where: str) -> LintFinding | None:
+    """The finding for a `## Status` body whose first non-blank line does not open with a status
+    word, reported at that line (line 1 when the body has none); None when it does."""
+    first = next(
+        ((lineno, line.strip()) for lineno, line in body if line.strip()), None
+    )
+    if first is None:
+        lineno, found = 1, "nothing"
+    else:
+        lineno, line = first
+        if line.startswith(_STATUS_LABEL):
+            line = line[len(_STATUS_LABEL) :].lstrip()
+        line = line.removeprefix("**")
+        if _STATUS_WORD_RE.match(line) is not None:
+            return None
+        words = line.split()
+        found = (
+            repr(words[0].strip("*")[:_SHOWN_STATUS_CHARACTERS]) if words else "nothing"
+        )
+    return LintFinding(
+        where,
+        lineno,
+        f"'## Status' must state one of {'/'.join(HANDOFF_STATUSES)}, found {found}",
+    )
+
+
 def lint_handoff(
     text: str,
     where: str,
@@ -2542,15 +2584,9 @@ def lint_handoff(
                     findings.append(LintFinding(where, lineno, message, note=True))
 
     if "Status" in sections:
-        body = " ".join(line for _, line in sections["Status"])
-        if not any(status in body for status in HANDOFF_STATUSES):
-            findings.append(
-                LintFinding(
-                    where,
-                    1,
-                    f"'## Status' must state one of {'/'.join(HANDOFF_STATUSES)}",
-                )
-            )
+        status = _status_finding(sections["Status"], where)
+        if status is not None:
+            findings.append(status)
     findings.extend(_count_notes(text, where))
     return findings
 
