@@ -4507,7 +4507,12 @@ def test_a_map_file_with_no_agents_md_beside_it_is_read_and_the_write_adds_the_p
     looked_up = main(["team-map", "--workspace", str(ws)])
     out = capsys.readouterr().out
     assert looked_up == 0, out
-    assert out.splitlines()[-1] == f"read from {MAP_FILE.as_posix()}", out
+    # `read from` is the last line before the freshness tail (team-map-provenance#AC-06).
+    lines = out.splitlines()
+    at = lines.index(f"read from {MAP_FILE.as_posix()}")
+    tail = [line.partition(": ")[0] for line in lines[at + 1 : -1]]
+    assert tail == [f"freshness {name}" for name in rows_of(written(map_of(ws)))], out
+    assert lines[-1] == provenance.BLIND_SPOT, out
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
     assert pointer_lines(written(ws / "AGENTS.md"))
@@ -4946,10 +4951,15 @@ def test_a_crlf_file_with_a_byte_order_mark_keeps_both_through_the_move_and_a_re
         code = main(["team-map", "--workspace", str(ws)])
         out = capsys.readouterr().out
         assert code == 0, (first_line, out)
-        assert (
-            "\r" not in out
-            and out.splitlines()[-1] == f"read from {MAP_FILE.as_posix()}"
-        )
+        # `read from` is the last line before the freshness tail (team-map-provenance#AC-06).
+        lines = out.splitlines()
+        at = lines.index(f"read from {MAP_FILE.as_posix()}")
+        tail = [line.partition(": ")[0] for line in lines[at + 1 : -1]]
+        names = [row.strip("|").split("|")[0].strip() for row in lines[2:at]]
+        assert names, (first_line, out)
+        services = [f"freshness {name}" for name in names]
+        assert "\r" not in out and tail == services, (first_line, out)
+        assert lines[-1] == provenance.BLIND_SPOT, (first_line, out)
 
 
 def test_a_move_frees_the_room_an_old_table_had_taken(
@@ -5339,10 +5349,15 @@ def test_an_interrupted_way_back_is_finished_by_the_next_run(
         code = main(["team-map", "--workspace", str(ws)])
         out = capsys.readouterr().out.splitlines()
         assert code == 0, out
+        # `read from` is the last line before the freshness tail (team-map-provenance#AC-06).
+        read = "read from AGENTS.md" if fill else f"read from {MAP_FILE.as_posix()}"
+        at = out.index(read) + 1
         if fill:
-            assert out == [*table, "read from AGENTS.md"]
-        else:
-            assert out[-1] == f"read from {MAP_FILE.as_posix()}"
+            assert out[:at] == [*table, read]
+        names = [row.strip().strip("|").split("|")[0].strip() for row in table[2:]]
+        tail = [line.partition(": ")[0] for line in out[at:-1]]
+        assert tail == [f"freshness {name}" for name in names], out
+        assert out[-1] == provenance.BLIND_SPOT, out
         return
     flags = ["--write", IN_AGENTS_MD] if then == "way-back" else ["--write"]
     run, err = si_caught(capsys, ws, *flags)
