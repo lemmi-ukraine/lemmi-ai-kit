@@ -6062,6 +6062,51 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
 
 
+# Comments in a hand-off are blanked by a scan, as the kit's lint blanks them. What the scan must
+# return is what the pattern it replaced, `<!--.*?-->` with DOTALL, returned: that pattern is the
+# oracle here, on short texts only, because its time grows with the square of the openers that
+# follow the last closer. The edge cases are the list the kit's own blanker is tested on.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_COMMENT_EDGE_CASES = {
+    "empty text": "",
+    "no comment": "plain text\nwith no comment\n",
+    "one comment": "a <!-- b --> c\n",
+    "newlines and a CRLF in a comment": "a <!--\nb\r\nc\n--> d\ne\n",
+    "an opener whose dashes end in a bracket": "a <!--> b\n",
+    "an opener and three dashes": "a <!---> b\n",
+    "the shortest comment": "a <!----> b\n",
+    "an opener inside a comment": "a <!-- b <!-- c --> d -->\n",
+    "two comments on one line": "<!-- a --> b <!-- c --> d\n",
+    "an opener before a closed comment": "a <!-- b\nc <!-- d --> e\n",
+    "an opener with no closer after one": "a <!-- b --> c <!-- d\ne\n",
+    "a closer with no opener": "a --> b\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_COMMENT_EDGE_CASES))
+def test_the_hand_off_comment_blanker_reads_each_edge_case_as_the_pattern_did(name):
+    text = _COMMENT_EDGE_CASES[name]
+    blanked = ex._blank_handoff_comments(text)
+    assert blanked == _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_a_ledger_before_many_unclosed_comment_openers_is_read_in_linear_time():
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+    started = time.perf_counter()
+    ledger = ex.read_handoff_ledger(text)
+    took = time.perf_counter() - started
+    assert ledger == {"Task": "example-task", "Sessions": "example-session-id"}
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
+
+
 # The cut keeps the operator's turns in a section, but the agent's side after 120 KB is left out,
 # so the marker says how much and the session records it (schema 8): a deep-dive must know it saw
 # only part of a session (2026-12-03: 8 of 33 sessions cut, one showing 444 of 1,249 tool calls).

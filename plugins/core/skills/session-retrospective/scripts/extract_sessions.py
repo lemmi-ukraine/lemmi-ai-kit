@@ -3019,8 +3019,8 @@ def write_interaction_digest(output_dir, sess, jsonl_path, rereads_min):
 # twice has no value. This file runs stand-alone and imports nothing of the kit, so the rule is
 # restated here, and tests/test_handoff_ledger_agreement.py holds the two readers equal on the same
 # notes. Each pattern below reads a line of many spaces in linear time: the lines are another
-# session's text.
-HANDOFF_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# session's text. Comments are blanked by a scan, not a pattern: `<!--.*?-->` scans to the end of
+# the text again for every opener after the last closer, so its time grew with the square of them.
 HANDOFF_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 HANDOFF_SECTION_RE = re.compile(r"^## (.+)$")
 HANDOFF_LEDGER_KEYS = ("Task", "Sessions")
@@ -3035,10 +3035,32 @@ UNMEASURED_PROCESSING_ERROR = "processing error"
 SUBAGENT_DIGEST_SAMPLES = 2
 
 
+def _blank_handoff_comments(text):
+    """The text with every HTML comment blanked and its newlines kept, as the kit's lint blanks
+    it (lemmi_ai_kit.checks: blank_html_comments): a comment runs from `<!--` to the first `-->`
+    that starts after it, and an opener with no closer after it is left as text. Once no closer
+    follows an opener none follows a later one, so each character is passed a bounded number of
+    times."""
+    parts = []
+    position = 0
+    while True:
+        opener = text.find("<!--", position)
+        if opener == -1:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer == -1:
+            break
+        parts.append(text[position:opener])
+        parts.append("\n" * text.count("\n", opener, closer))
+        position = closer + 3
+    parts.append(text[position:])
+    return "".join(parts)
+
+
 def read_handoff_ledger(text):
     """{'Task': value or None, 'Sessions': value or None} from a hand-off's header block, read
     as the kit's lint reads it (see the comment above). None: no such line, or two."""
-    text = HANDOFF_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = _blank_handoff_comments(text)
     found = {key: [] for key in HANDOFF_LEDGER_KEYS}
     fenced = False
     for line in text.splitlines():

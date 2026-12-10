@@ -1455,6 +1455,81 @@ def test_handoff_examples_inside_html_comments_are_ignored() -> None:
     assert checks.lint_handoff(text, "h.md") == []
 
 
+# What the comment blanker must return, as the pattern it replaced read it: the oracle of the tests
+# below. It runs on short texts only, because its time grows with the square of the openers that
+# follow the last closer.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _blanked_by_the_pattern(text: str) -> str:
+    return _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+# Each case is one edge of what a comment is; the same list is kept beside the session extractor's
+# own copy of the blanker.
+_COMMENT_EDGE_CASES = (
+    pytest.param("", id="empty text"),
+    pytest.param("plain text\nwith no comment\n", id="no comment"),
+    pytest.param("a <!-- b --> c\n", id="one comment"),
+    pytest.param("a <!--\nb\r\nc\n--> d\ne\n", id="newlines and a CRLF in a comment"),
+    pytest.param("a <!--> b\n", id="an opener whose dashes end in a bracket"),
+    pytest.param("a <!---> b\n", id="an opener and three dashes"),
+    pytest.param("a <!----> b\n", id="the shortest comment"),
+    pytest.param("a <!-- b <!-- c --> d -->\n", id="an opener inside a comment"),
+    pytest.param("<!-- a --> b <!-- c --> d\n", id="two comments on one line"),
+    pytest.param("a <!-- b\nc <!-- d --> e\n", id="an opener before a closed comment"),
+    pytest.param("a <!-- b --> c <!-- d\ne\n", id="an opener with no closer after one"),
+    pytest.param("a --> b\n", id="a closer with no opener"),
+)
+
+
+@pytest.mark.parametrize("text", _COMMENT_EDGE_CASES)
+def test_the_comment_blanker_reads_each_edge_case_as_the_pattern_did(text: str) -> None:
+    blanked = checks.blank_html_comments(text)
+
+    assert blanked == _blanked_by_the_pattern(text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_the_comment_blanker_equals_the_pattern_on_every_short_text() -> None:
+    """Every text of 0 to 7 characters over the four characters of a comment's marks and a
+    newline, compared with the pattern one by one."""
+    alphabet = "<!->\n"
+    texts = [""]
+    longest = [""]
+    for _ in range(7):
+        longest = [text + mark for text in longest for mark in alphabet]
+        texts.extend(longest)
+    assert len(texts) == (len(alphabet) ** 8 - 1) // (len(alphabet) - 1)
+
+    differ = [
+        text
+        for text in texts
+        if checks.blank_html_comments(text) != _blanked_by_the_pattern(text)
+    ]
+
+    assert differ == [], differ[:5]
+
+
+def test_a_note_of_many_unclosed_comment_openers_is_read_in_linear_time() -> None:
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+
+    started = time.perf_counter()
+    ledger = checks.parse_handoff_ledger(text)
+    took = time.perf_counter() - started
+
+    assert ledger["Task"] == "example-task"
+    assert ledger["Sessions"] == "example-session-id"
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
+
+
 def test_a_missing_handoff_directory_is_a_no_op(tmp_path: Path) -> None:
     """A project with no hand-offs yet must not fail its lint."""
     findings, scanned = checks.lint_handoff_dir(_project(tmp_path))

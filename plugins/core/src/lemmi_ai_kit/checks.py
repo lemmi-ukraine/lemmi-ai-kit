@@ -1020,7 +1020,6 @@ def lint_learnings(
 # hand-offs are deliberately local. That is exactly why the contract exists -- an untracked
 # note must be a POINTER to git, never the only copy of a fact.
 
-HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 # A git-resolvable anchor: a SHA-ish hex run, or anything path- or branch-shaped.
 GIT_ANCHOR_RE = re.compile(r"^(?:[0-9a-f]{7,40}|[^\s`]*/[^\s`]*)$")
@@ -1029,9 +1028,30 @@ PATH_LINE_SUFFIX_RE = re.compile(r":\d+$")
 SECTION_RE = re.compile(r"^## (.+)$")
 
 
-def _blank_comments(text: str) -> str:
-    """The text with every HTML comment blanked and its newlines kept, so line numbers stay true."""
-    return HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+def blank_html_comments(text: str) -> str:
+    """The text with every HTML comment blanked and its newlines kept, so line numbers stay true.
+
+    A comment runs from `<!--` to the first `-->` that starts after it, so `<!-->` is not one and
+    `<!---->` is; an opener with no closer after it is left as text. That is what the pattern
+    `<!--.*?-->` with DOTALL reads, but the pattern scans to the end of the text again for every
+    opener after the last closer, so its time grew with the square of such openers. This scan
+    passes each character a bounded number of times: once no closer follows an opener, none
+    follows a later one either, and the rest is kept as it is.
+    """
+    parts: list[str] = []
+    position = 0
+    while True:
+        opener = text.find("<!--", position)
+        if opener == -1:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer == -1:
+            break
+        parts.append(text[position:opener])
+        parts.append("\n" * text.count("\n", opener, closer))
+        position = closer + 3
+    parts.append(text[position:])
+    return "".join(parts)
 
 
 def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list[str]]:
@@ -1042,7 +1062,7 @@ def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list
     than silently overwritten: a second `## Status` would otherwise hide the first from
     every check, the same defect `check_entry_body_integrity` catches elsewhere.
     """
-    text = _blank_comments(text)
+    text = blank_html_comments(text)
     sections: dict[str, list[tuple[int, str]]] = {}
     duplicates: list[str] = []
     current: str | None = None
@@ -1925,7 +1945,7 @@ def _ledger_lines(text: str) -> dict[str, list[tuple[int, str]]]:
     A ledger line starts with its key and a colon; its value is the rest of the line, stripped.
     A line inside a comment or a fence, or below the first `## ` heading, is not one.
     """
-    lines = _blank_comments(text).splitlines()
+    lines = blank_html_comments(text).splitlines()
     fenced = _fence_mask(lines)
     found: dict[str, list[tuple[int, str]]] = {key: [] for key in _LEDGER_KEYS}
     for index, line in enumerate(lines):
@@ -2367,7 +2387,7 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     inside a code fence is skipped. A line with a span anywhere on it is skipped whole, and the
     note quotes the first count of a line that is not.
     """
-    lines = _blank_comments(text).splitlines()
+    lines = blank_html_comments(text).splitlines()
     fenced = _fence_mask(lines)
     # A `Lessons:` value is learnings-buffer titles copied verbatim: a count in a title cannot
     # take a span without breaking the title match, so its author could never clear the note.
@@ -2918,7 +2938,7 @@ def read_digest_lines(text: str) -> tuple[DigestLine, ...]:
     key is read in any letter case, and a bullet may wrap as a command bullet does.
     """
     sections, _ = _handoff_sections(text)
-    fenced = _fence_mask(_blank_comments(text).splitlines())
+    fenced = _fence_mask(blank_html_comments(text).splitlines())
     body = [
         (lineno, line)
         for lineno, line in sections.get("Durable anchors", [])
