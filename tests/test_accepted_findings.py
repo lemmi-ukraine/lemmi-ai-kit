@@ -59,10 +59,12 @@ from test_spec_check import (
     _write_lines,  # pyright: ignore[reportPrivateUsage]
     add_ledger_row,
     copy_three_service,
+    could_not_measure,
     insert_lines,
     line_of,
     plant_line,
     plant_task_6,
+    reason_text,
     remove_team_row,
     repeat_line,
     spec_of,
@@ -70,7 +72,7 @@ from test_spec_check import (
     to_specs_layout,
 )
 
-from lemmi_ai_kit import accepted_findings, spec_check
+from lemmi_ai_kit import accepted_findings, provenance, spec_check
 from lemmi_ai_kit.accepted_findings import Change, Key
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
@@ -1337,7 +1339,14 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     assert (tracked / FILE).read_bytes() == _expected_file(team_map)
     assert not (tracked / MAP_FILE.parent / FILE).exists()
     judged = spec_run(capsys, ws, "--baseline")
-    assert judged.code == 0, judged.out
+    # The old layout keeps no digests, so the judged run says first that it could not measure
+    # the freshness of each service of the table's file and exits 2 (team-map-provenance#R-15).
+    assert judged.code == (2 if old else 0), judged.out
+    if old:
+        old_layout = reason_text(provenance.Reason.OLD_LAYOUT)
+        services = "orders, billing, shipping, ledger"
+        first = could_not_measure((services, old_layout), file=team_map)
+        assert judged.lines[0] == first, judged.out
     assert (len(judged.findings), len(pre_existing(judged))) == (0, 2)
 
 

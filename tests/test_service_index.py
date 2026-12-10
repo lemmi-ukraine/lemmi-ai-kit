@@ -1631,6 +1631,9 @@ def test_the_drift_check_reports_a_new_service_until_the_index_runs_again(
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
     (ws / "ledger").mkdir()
     git_init(ws / "ledger")
+    # A source file, so that ledger has something to compare once the index has run: an empty
+    # repository reads unknown, and its scan exits 2 (team-map-provenance#R-15).
+    write(ws / "ledger" / "AGENTS.md", "# ledger\n")
     first = main(["spec-check", "--workspace", str(ws)])
     out = capsys.readouterr().out
     assert first == 1, out

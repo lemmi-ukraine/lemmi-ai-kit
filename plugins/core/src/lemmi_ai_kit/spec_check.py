@@ -3,13 +3,16 @@ the workspace they span.
 
 The tables are the master and the Mermaid blocks are views checked against them. Without a
 spec the check runs the workspace scan alone: the team map against the child repositories, both
-directions. With `--spec` it also reads the design's three sections (`design.md` is required),
-`tasks.md` when it exists (at the design gate it does not, and the task, stream and merge-order
-checks are named as not run), and every brief under `briefs/` with a Service section; each
-`--flows` document adds its `contract:` hops. Only declared ids are compared: a call that no
-table, diagram or flow document declares is invisible to this check.
+directions, and each service's freshness (below). With `--spec` it also reads the design's
+three sections (`design.md` is required), `tasks.md` when it exists (at the design gate it does
+not, and the task, stream and merge-order checks are named as not run), and every brief under
+`briefs/` with a Service section; each `--flows` document adds its `contract:` hops. Only
+declared ids are compared: a call that no table, diagram or flow document declares is invisible
+to this check.
 
-The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict. Cannot-measure
+The kit's exit codes: 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when no
+finding is left and a service's freshness could not be measured, unless the run wrote the
+accepted-findings file. Cannot-measure
 is never a pass: an input the readers cannot read stops the run with exit 2 and names it, and
 no finding is printed beside it. A run that found nothing because it
 read nothing (no service repository in the workspace or, with a spec, no row in its Services
@@ -17,9 +20,10 @@ table) ends the same way, naming the empty input; a run with findings prints the
 however little it read. The run opens only paths that stay inside the workspace (the
 guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
 writes nothing but the accepted-findings file, and that only on `--write-baseline`, and prints
-only ids, names, paths and line numbers; a printed value holding a
-control character prints as `<path:line>: unprintable value`, and a could-not-measure line that
-would quote one says `unprintable value` alone. Printed paths are relative to the workspace
+only ids, names, paths and line numbers, besides the freshness texts below; a printed value
+holding a control character prints as `<path:line>: unprintable value`, and a could-not-measure
+line that would quote one says `unprintable value` alone, while a freshness text writes each
+such character as `?`, as the lookup does. Printed paths are relative to the workspace
 folder and read lexically: no link is followed to print a path.
 
 **The accepted-findings file** (`accepted_findings.py`) in the tracked location lists the findings a
@@ -30,6 +34,22 @@ file that cannot be read is could not measure, and a run over an empty input sta
 measure when the file accepts every finding it found. With `--write-baseline` the run writes its
 findings into the file instead, replacing the entries of the files it read, and exits 0; it
 writes nothing over an empty input, or when it could not measure.
+
+**Freshness.** A run that names no spec also judges each Service the team map names, once at
+its first row however many rows name it, by `service_index.verdicts`. A service whose source
+files changed since the last `service-index --write` is a Major `changed-since-read` finding at
+that row, its subject the service and the files its verdict names, masked as the lookup prints
+them, and its accepted-findings key the service alone, so an accepted finding stays accepted
+through later edits. The services whose freshness cannot be measured are named in one
+could-not-measure line printed first, or directly after the run's own when it has one, those
+that share a reason text in one group, the services and the groups in the order of their rows;
+the run then exits 2 when no finding is left, after the rules above, and that line never sets
+the could-not-measure state of the run. A reason that
+holds for the whole map (the table in `AGENTS.md`, no provenance block, a block that cannot be
+read) names every service; a service whose row names no folder of the workspace is left out,
+because `row-without-folder` reports that row. The scan line counts the verdicts after the
+repositories count and the blind-spot sentence follows it. A run that judges no service prints
+neither, and a run that names a spec judges no freshness.
 
 Three rules go past what a kind's name says, and each is stated again at its function: a
 contract the change removes must label a message in a Before diagram, since no After diagram
@@ -59,7 +79,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeAlias
 
-from lemmi_ai_kit import accepted_findings, checks, mermaid, workspace
+from lemmi_ai_kit import (
+    accepted_findings,
+    checks,
+    mermaid,
+    provenance,
+    service_index,
+    workspace,
+)
 from lemmi_ai_kit.spec_tables import (
     CONTRACT_HEADING,
     CONTRACT_ID_RE,
@@ -121,6 +148,7 @@ KINDS: tuple[str, ...] = (
     "wave-order",
     "contract-first-order",
     "path-outside-workspace",
+    "changed-since-read",
 )
 
 TASKS_ABSENT = "tasks.md: absent, task, stream and merge-order checks not run"
@@ -227,15 +255,40 @@ class Spec:
         return frozenset(contract.id for contract in self.contracts)
 
 
+# The freshness counts of the scan line, in the order it prints them.
+COUNTED_STATES = (
+    provenance.State.UNCHANGED,
+    provenance.State.CHANGED,
+    provenance.State.UNKNOWN,
+)
+
+
+@dataclass(frozen=True)
+class Freshness:
+    """The verdict of each service a run that names no spec judges, beside the line of its
+    first row, in the order of those rows: every Service of the team map once, except one
+    whose row names no folder of the workspace while no reason holds for the whole map.
+    `map_file` is the file that holds the table."""
+
+    map_file: Path
+    judged: tuple[tuple[int, provenance.Verdict], ...]
+
+    def count(self, state: provenance.State) -> int:
+        """How many of the services read `state`."""
+        return sum(verdict.state is state for _, verdict in self.judged)
+
+
 @dataclass(frozen=True)
 class Context:
-    """What every run reads: the one team map, its rows and the workspace's repositories."""
+    """What every run reads: the one team map, its rows and the workspace's repositories, and
+    in a run that names no spec the freshness of the services it judges."""
 
     workspace: Path
     team_map: workspace.MarkedBlock
     team_rows: tuple[TeamMapRow, ...]
     scan: workspace.WorkspaceScan
     spec: Spec | None  # None: no --spec, the workspace scan alone
+    freshness: Freshness | None = None  # None: a spec named, or no service judged
 
     @property
     def services(self) -> frozenset[str]:
@@ -285,6 +338,7 @@ class Report:
     # With --baseline, `findings` holds the new findings and these the ones the file accepts.
     pre_existing: tuple[Finding, ...] = ()
     baseline: accepted_findings.Outcome | None = None  # what the run did with the file
+    freshness: Freshness | None = None  # None: a spec named, or no service judged
 
     @property
     def exit_code(self) -> int:
@@ -292,7 +346,13 @@ class Report:
             return 2
         if self.baseline is not None and self.baseline.wrote:
             return 0  # a write reports that it wrote, not a verdict
-        return 1 if self.findings else 0
+        if self.findings:
+            return 1
+        # A freshness that could not be measured is no pass, though it hides no finding.
+        freshness = self.freshness
+        if freshness is not None and freshness.count(provenance.State.UNKNOWN):
+            return 2
+        return 0
 
 
 class _Refused(Exception):
@@ -355,7 +415,13 @@ def check(
     )
     scope = _files_read(context)
     report = Report(
-        workspace_folder, given, findings, surface, participants, scope=scope
+        workspace_folder,
+        given,
+        findings,
+        surface,
+        participants,
+        scope=scope,
+        freshness=context.freshness,
     )
     return report if baseline is None else _baselined(report, context, scope, baseline)
 
@@ -531,10 +597,34 @@ def _read(
     surface.repositories = len(scan.repositories)
     surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)
-    read_spec = (
-        None if spec is None else _read_spec(workspace_folder, spec, flows, surface)
+    if spec is not None:
+        read_spec = _read_spec(workspace_folder, spec, flows, surface)
+        return Context(workspace_folder, block, rows, scan, read_spec)
+    freshness = _freshness(workspace_folder, block, rows, scan)
+    return Context(workspace_folder, block, rows, scan, None, freshness)
+
+
+def _freshness(
+    workspace_folder: Path,
+    block: workspace.MarkedBlock,
+    rows: Sequence[TeamMapRow],
+    scan: workspace.WorkspaceScan,
+) -> Freshness | None:
+    """The freshness of each Service of `rows`, judged once and placed at its first row; None
+    when no service is judged. A service whose row names no folder of the workspace is left
+    out, since `row-without-folder` reports that row and a team that accepts that finding must
+    be able to reach exit 0; a reason that holds for the whole map is decided before any folder
+    is looked for, so it keeps every service."""
+    first: dict[str, int] = {}
+    for row in rows:
+        first.setdefault(row.service, row.line)
+    verdicts = service_index.verdicts(workspace_folder, block, tuple(first), scan)
+    judged = tuple(
+        (first[service], verdict)
+        for service, verdict in verdicts.items()
+        if verdict.reason is not provenance.Reason.NO_FOLDER
     )
-    return Context(workspace_folder, block, rows, scan, read_spec)
+    return Freshness(block.path, judged) if judged else None
 
 
 def _open(workspace_folder: Path, path: Path) -> Document:
@@ -864,6 +954,29 @@ def _duplicates(
 def _duplicate_team_rows(context: Context) -> Iterator[Finding]:
     rows = ((row.service, row.line) for row in context.team_rows)
     yield from _duplicates(context.team_map.path, rows, context.duplicate_severity)
+
+
+def _changed_since_read(context: Context) -> Iterator[Finding]:
+    """A service whose source files changed since the last `service-index --write`, at its
+    first row: its subject the service and the text its verdict prints after the state, every
+    path masked as the lookup prints it, so a file whose name holds a control character is
+    named rather than printed as an unprintable value. The accepted-findings file keys it by
+    the service alone, which no later edit moves. Major: only a run that names no spec judges
+    freshness, and such a run touches no service."""
+    freshness = context.freshness
+    if freshness is None:
+        return
+    for line, verdict in freshness.judged:
+        if verdict.state is provenance.State.CHANGED:
+            subject = f"{provenance.masked(verdict.service)}: {verdict.detail}"
+            yield Finding(
+                context.team_map.path,
+                line,
+                MAJOR,
+                "changed-since-read",
+                subject,
+                keyed_by=verdict.service,
+            )
 
 
 def _duplicate_design_rows(context: Context, spec: Spec) -> Iterator[Finding]:
@@ -1437,6 +1550,7 @@ WORKSPACE_CHECKS: tuple[WorkspaceCheck, ...] = (
     _repo_unmapped,
     _row_without_folder,
     _duplicate_team_rows,
+    _changed_since_read,
 )
 SPEC_CHECKS: tuple[SpecCheck, ...] = (
     _node_unmapped,
@@ -1493,6 +1607,12 @@ def _scan_line(report: Report) -> str:
         f"{surface.messages} flow messages, {surface.tasks} tasks, "
         f"{surface.briefs} briefs, {surface.repositories} workspace repositories"
     )
+    # The freshness counts stand right after the repositories they were judged in.
+    freshness = report.freshness
+    if freshness is not None:
+        read += "; freshness: " + ", ".join(
+            f"{freshness.count(state)} {state.value}" for state in COUNTED_STATES
+        )
     if surface.flow_documents is not None:
         read += f", {surface.flow_documents} flow documents, {surface.hops} hops"
     if surface.tasks_absent:
@@ -1505,18 +1625,44 @@ def _scan_line(report: Report) -> str:
     return f"--- spec-check: {blockers} blocker(s), {majors} major(s); read {read} ---"
 
 
+def _unmeasured_freshness(freshness: Freshness, root: Path) -> list[str]:
+    """The line naming every service whose freshness could not be measured, or none: the file
+    that holds the table, then `the freshness of` and the groups, joined by `; `, of the
+    services that share a reason, each group's services joined by `, ` before a colon and its
+    reason. The services, and the groups by their first service, stand in the order of their
+    rows; the services and the reasons are `provenance`'s masked text."""
+    groups: dict[str, list[str]] = {}
+    for _, verdict in freshness.judged:
+        if verdict.state is provenance.State.UNKNOWN:
+            named = provenance.masked(verdict.service)
+            groups.setdefault(verdict.detail, []).append(named)
+    if not groups:
+        return []
+    said = "; ".join(
+        f"{', '.join(services)}: {reason}" for reason, services in groups.items()
+    )
+    where = shown(freshness.map_file, root)
+    return [f"{where}: could not measure: the freshness of {said}"]
+
+
 def render(report: Report) -> list[str]:
-    """The lines spec-check prints: the could-not-measure or no-verdict line, else one line
+    """The lines spec-check prints: the could-not-measure or no-verdict line; then, when a
+    service's freshness could not be measured, the line that names it and why; then one line
     per finding, then each finding the accepted-findings file accepts after the word
     `pre-existing:`, then the file's stale or dropped entries; then the scan surface, on every
-    run; then, only when the run could measure and reached a verdict, the line below it: that
-    the workspace scan ran alone when no spec was given, else the flows' non-service
-    participants."""
+    run, with the freshness counts in a run that judged a service, and below it that run's
+    blind-spot sentence; then, only when the run could measure and reached a verdict, the line
+    below it: that the workspace scan ran alone when no spec was given, else the flows'
+    non-service participants. A run that judged no service prints no freshness line, count or
+    sentence, and neither does a run that names a spec."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
     elif report.no_verdict:
         lines.append(NO_VERDICT)
+    freshness = report.freshness
+    if freshness is not None:
+        lines += _unmeasured_freshness(freshness, report.workspace)
     lines += [_finding_line(finding, report.workspace) for finding in report.findings]
     lines += [
         accepted_findings.PRE_EXISTING + _finding_line(finding, report.workspace)
@@ -1525,9 +1671,12 @@ def render(report: Report) -> list[str]:
     if report.baseline is not None and report.unmeasured is None:
         lines += report.baseline.lines
     lines.append(_scan_line(report))
+    if freshness is not None:
+        lines.append(provenance.BLIND_SPOT)
     if not report.spec_given:
-        # A run that could not measure says nothing below the scan line: it stopped before its
-        # scan finished, or its scan read nothing.
+        # A run that could not measure never says that the workspace scan ran: it stopped
+        # before its scan finished, its scan read nothing, or its accepted-findings file
+        # could not be read.
         if report.unmeasured is None:
             lines.append(WORKSPACE_ONLY)
     elif report.participants is not None:
