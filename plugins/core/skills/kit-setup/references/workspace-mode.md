@@ -120,6 +120,29 @@ count): if you keep one at or above the tracked location, your sessions stop rea
 the pointer to the team map included, unless you set **Project instructions** to
 `claude-md-and-agents-md`.
 
+**The API request collection, optional.** After step 4's run, ask the team lead once whether this
+project's services use an API request collection. The rules for it are in
+[human-docs.md](../../spec-driven-dev/references/human-docs.md), "Request collections". When step 3 was
+declined, say that the option needs step 4 and ask nothing. Otherwise read the tracked location's
+`AGENTS.md` with the two commands those rules give, before asking:
+
+- A line already recorded is printed as recorded, and nothing is asked.
+- A result those rules answer "ask the operator" (two lines, no folder, any other text, or an exit
+  of 2) is printed with that answer, and nothing is asked or written.
+- Otherwise ask one question for the whole project, never one per service, naming how many services
+  step 2 found: use the collection for every service, yes or not now.
+
+On a yes, write one line below `### Project rules` of the tracked location's `AGENTS.md`, after the
+last rule, or in place of the italic empty-state line when there is none (kit-setup's Step 3 does the
+same for a real rule), and outside every kit marker: the tool `bruno`, then the default folder
+`docs/api-collection`, which each service reads relative to its own repository root. Put the reason
+on the next line: the line applies to every service of this workspace that has no line of its own,
+and every change that adds, modifies or removes an endpoint adds, edits or deletes its request in the
+same pull request. On a "not now", write nothing and say that running this setup again asks again.
+Nothing is written into a service repository by this question, and the question runs no service's
+code: Bootstrap, which exports a service's OpenAPI document, is the reader's to offer on the first
+endpoint change.
+
 ### 5. Write the map file and the pointer
 
 Before anything is written, settle two things with the team lead. Before a `--write` first writes a

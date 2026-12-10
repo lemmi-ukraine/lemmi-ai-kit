@@ -332,10 +332,15 @@ The skill asks before it writes, in this order:
    affects, then asks one yes before it sets up the tracked location and gives the parent
    folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the tracked location's
    `AGENTS.md`, which holds the pointer to the team map.
-4. **The map file and the pointer.** On a yes, the team map and the overview go into
+4. **One question about an API request collection.** Once the tracked location is set up, the skill
+   asks once, for the whole project and not for each service, whether its services use one. On a
+   yes it writes one line in the tracked location's `AGENTS.md` that every service without a line
+   of its own uses; on "not now" it writes nothing, and asks again the next time you run the setup.
+   It writes nothing into a service.
+5. **The map file and the pointer.** On a yes, the team map and the overview go into
    `.ai/team-map.md` of the tracked location, and its `AGENTS.md` gets a short pointer to that
    file, ahead of the kit's rules. Later runs keep every value your team wrote.
-5. **The services.** Nothing is written into a service you do not approve. For each one whose
+6. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
    offer of its own setup, which you can decline.
