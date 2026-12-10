@@ -132,18 +132,35 @@ tagged `smoke`
 anyway: your own work, or a branch a person has reviewed. Every process the run starts inherits the
 session's environment, credentials included: npm and its configuration, the CLI, the collection's
 scripts, the drift test and the service itself. Reading the collection's files cannot make an
-untrusted branch safe. Run any other branch with no credential variable set. Its requests then go
-out without credentials, and the run shows only that the endpoints answer. The steps below catch
-mistakes in a branch you trust.
+untrusted branch safe. Run any other branch with no credential variable set, in the session or in
+the login shell: the CLI starts the login shell and copies every variable the session lacks
+(Secrets). For each credential name the person gives you, run the login-shell check below, and run
+the branch only when every name answers 1. Its requests then go out without credentials, and the
+run shows only that the endpoints answer. The steps below catch mistakes in a branch you trust.
+
+```bash
+"$SHELL" -ilc env </dev/null 2>/dev/null | grep -q '^NAME='; echo $?
+```
+
+It prints only an exit code: 0 means `NAME` is set in the login shell, 1 that it is not. Run it
+first for `HOME`, which must answer 0: a shell that did not start prints no variables, and every
+name would then answer 1 as if it were unset. The check starts the shell the way the CLI does, so
+it runs the person's startup files and prints nothing of them.
 
 1. **Read what the branch changed.** Before running a branch that changed the collection, list
    its committed changes and anything not yet committed, and read every file the two commands
-   name:
+   name, except a `.env` file: never open one, name it to the person and stop the run, because its
+   values would reach this conversation:
 
    ```bash
    git diff --name-only <base branch>...HEAD -- <folder>
    git status --porcelain --untracked-files=all -- <folder>
    ```
+
+   `<base branch>` is a branch whose changes a person has already reviewed, usually the
+   repository's default branch. When the work forks from a branch with unreviewed commits, the
+   diff does not show them and they are not "your own work": read what they changed too, or run
+   with no credential.
 
    A changed line may go ahead only when it is one of these:
    - a request's `info` block, its `examples` or its `docs`;
@@ -182,6 +199,8 @@ mistakes in a branch you trust.
    (cd <folder> && npx --yes @usebruno/cli@4.4.0 run <path in the collection> -r --env local --sandbox safe --reporter-json "<absolute temporary folder>/report.json" --reporter-skip-all-headers --reporter-skip-body)
    ```
 
+   - **Before the run,** record `git diff HEAD -- <folder> | git hash-object --stdin` and keep what
+     it prints: step 6 compares it.
    - **Why the subshell.** The CLI treats the current folder as the collection root and exits 4
      anywhere else. In the main session, a top-level `cd` in a command that exits 0 moves the
      session's working directory for every later call. The parentheses keep it where it was.
@@ -208,9 +227,12 @@ mistakes in a branch you trust.
    **If every request errored,** with status `error`, `ECONNREFUSED`, and `errorRequests` equal to
    `totalRequests` in the report's summary, the service is not running. Report that, not a list of
    failing endpoints.
-6. **Check the run wrote nothing.** Run step 1's `git status` command again. A path that was not
-   in its first output, or a change to `environments/local.yml`, stops work: do not open, stage or
-   commit it, and tell the person that a script wrote a value back (Secrets).
+6. **Check the run wrote nothing.** Run step 1's `git status` command and step 4's hash command
+   again. A path that was not in the first status output, a different hash, or a change to
+   `environments/local.yml` stops work: a script wrote a value back (Secrets). Do not open, stage,
+   commit or restore the file. Tell the person, who restores it and rotates any credential it may
+   hold. The hash catches a second write to a file that was already changed before the run, which
+   the status line shows the same way twice.
 
 ## Secrets
 
@@ -233,9 +255,11 @@ mistakes in a branch you trust.
   the collection file (CLI source). A value a later request needs goes in a runtime variable
   (`bru.setVar`), which the trial showed staying off disk.
 - **Unset variables.** A variable set nowhere is sent as the literal `{{process.env.NAME}}` text.
-  The CLI also copies the login shell's environment at launch, so a variable the person's shell
-  startup files export is filled even when the session lacks it (CLI source). A credential
-  therefore never goes into a startup file as plain text.
+  The CLI also starts the login shell with `-ilc`, runs `env` and copies every variable the session
+  lacks, so a variable the person's shell startup files export is filled even when the session lacks
+  it (CLI source). A credential therefore never goes into a startup file, as plain text or read
+  from a store: it would reach a run on a branch nobody has reviewed, which "Whose branch" keeps
+  free of credentials.
 - **Who sets it.** The person sets each variable, typed at a prompt that does not echo it or read
   from their credential store, in the shell the agent session is started from, and then starts the
   session from that shell. A variable typed into another shell never reaches a session that is
@@ -243,9 +267,11 @@ mistakes in a branch you trust.
 - **No test, assertion or script reads a credential's value.** A failing check prints the value
   it read, in the report and on the console, and `--reporter-skip-body` does not remove a message.
   Check a token a response issues only for presence; never compare, match, measure or log it.
-- **An agent never sets, asks for or prints a credential.** No `env`, `printenv`, `set` or
-  `echo $NAME`, and no `--verbose` run. To check that one is set, an agent runs
-  `test -n "${NAME:+x}"` and reports only its exit code.
+- **An agent never sets, asks for or prints a credential.** It may ask the person for a
+  credential's name, never its value. No `env`, `printenv`, `set` or `echo $NAME` whose output
+  reaches the console, and no `--verbose` run. To check that one is set, an agent runs
+  `test -n "${NAME:+x}"` and reports only its exit code. The login-shell check under "Whose branch"
+  pipes `env` into `grep -q`, so no value is printed.
 
 ## QA
 
