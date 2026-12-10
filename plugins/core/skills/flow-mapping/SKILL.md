@@ -270,6 +270,10 @@ published claim against the final tree. Snapshot the relevant input set before a
 after a check and rerun if it changed. A fresh shared-corpus edit can invalidate an
 otherwise correct reconciliation within the same session.
 
+Link the map from the README of each module that owns its files, one line naming the map and its
+triggers: an agent draws on that README before a task in the module. When the README is outside
+the declared output paths, propose the line in the report instead.
+
 Return output paths, pinned revision, evidence limits, actual gate results and
 outstanding register IDs. Run Core's post-task-review at every completion event of
 mapping work, whatever its size.
