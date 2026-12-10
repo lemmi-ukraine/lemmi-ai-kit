@@ -148,7 +148,9 @@ PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit publish-check
 
 `pytest` is the check that matters — it is what tells you the pack is real rather
 than merely present. `audit-skills` holds the new skills to the fleet's rules
-(frontmatter, the 500-line cap, resolvable links). `publish-check` refuses while
+(frontmatter, the 500-line cap, resolvable links). Under `--fail-on`, a run that
+found no skill folder to audit exits 2 (could not measure), unless a finding at
+the threshold has already made it exit 1. `publish-check` refuses while
 the payload carries anything git does not track, and your new pack is now part of
 that payload.
 

@@ -286,6 +286,40 @@ def test_audit_skills_gate_exits_1_on_a_finding_with_no_skill_folder(
     assert "exit 2 (--fail-on blocker)" in capsys.readouterr().out
 
 
+def test_audit_skills_gate_exits_2_on_a_ghost_listing_with_no_skills_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no .claude/skills/ directory the registration check does not run, so a ghost
+    listing goes unmeasured and the gate exits 2: it could not measure the fleet. The
+    plant: a CLAUDE.md index listing a skill that is neither on disk nor shipped, and no
+    skill folder. The control: the same project with an EMPTY .claude/skills/ measures
+    the listing as a MAJOR and exits 1, which shows the plant can fire. A missing folder
+    that started exiting 1 (the check running with nothing to scan) fails this test."""
+    ghost = "ghost-skill-never-written"
+    shipped = checks.shipped_skill_names()
+    assert shipped is not None, "the bundled catalog must be readable to plant a ghost"
+    assert ghost not in shipped
+    claude_md = tmp_path / "CLAUDE.md"
+    claude_md.write_text(
+        f"# CLAUDE.md\n\n## Skills\n\n- `{ghost}` -- listed, never written\n",
+        encoding="utf-8",
+    )
+    skills = tmp_path / ".claude" / "skills"
+    assert not skills.exists()
+    gate = ["audit-skills", "--project", str(tmp_path), "--fail-on", "major"]
+
+    assert main(gate) == 2
+    out = capsys.readouterr().out
+    assert "exit 2 (--fail-on major)" in out
+    assert ghost not in out, "a missing skill folder must not report the ghost listing"
+
+    skills.mkdir(parents=True)
+    assert main(gate) == 1
+    out = capsys.readouterr().out
+    assert "exit 1 (--fail-on major)" in out
+    assert ghost in out, "the control must report the ghost listing the plant carries"
+
+
 def test_audit_skills_counts_the_folders_the_audit_walks(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

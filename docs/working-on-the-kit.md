@@ -64,7 +64,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
 | `lint` | validate a project's `.ai/` pipeline data files |
-| `audit-skills` | audit a project's skills directory against the review checklist |
+| `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |

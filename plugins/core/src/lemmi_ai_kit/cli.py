@@ -233,9 +233,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "The mechanical subset of the skill-review checklist. Findings are review "
             "input, not process failures, so the default exit code is 0 -- use --fail-on "
             "to gate on a severity. Under --fail-on, a finding at that severity or worse "
-            "exits 1, even when no skill folder was found; a run that found no skill "
-            "folder and no such finding exits 2: it could not measure the fleet, which "
-            "is never a pass."
+            "exits 1; otherwise a run that found no skill folder to audit exits 2: it "
+            "could not measure the fleet, which is never a pass. An empty .claude/skills/ "
+            "still has CLAUDE.md's index checked, so a ghost listing there is a MAJOR "
+            "finding; with no .claude/skills/ at all (outside a checkout of this kit) no "
+            "check runs, so such a listing goes unmeasured."
         ),
     )
     audit_p.add_argument(
