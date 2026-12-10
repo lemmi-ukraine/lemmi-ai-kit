@@ -154,8 +154,9 @@ up and no list here needs a new line.
 After any Markdown change, and after writing skill, reference, doc or ledger text, run
 the marked tests together before the text is approved or committed. A run of just the six
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
-on the same machine; on 2026-12-09 the marked run took 9 seconds and the full suite 3
-minutes 43 seconds. The full run confirms rather than discovers:
+on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
+suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
+took 10 seconds. The full run confirms rather than discovers:
 
 ```sh
 T=$(mktemp -d)
