@@ -53,6 +53,10 @@ The Python package is **not an installer**. It is the deterministic helper the
 `kit-setup` skill shells out to, and a development tool for this repository.
 Installing the kit does not require it, and nothing in an adopter's project depends
 on it.
+It is never installed as a package: `kit-setup` runs it from the plugin's own `src/`
+folder, a checkout gets the editable install `uv sync --dev` makes, which every gate
+runs on, and `uv build` refuses to make a wheel, on purpose, because a wheel would hold
+none of the skills (they live in the packs, outside the Python package).
 
 ```sh
 uv run python -B -m lemmi_ai_kit list
