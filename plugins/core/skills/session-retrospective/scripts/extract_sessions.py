@@ -45,7 +45,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
+import os
 import re
 import shutil
 import sys
@@ -415,6 +417,57 @@ def _lf(text):
 def _write_lf(path, text):
     """Write `text` to `path` as UTF-8 with LF line endings, on every OS."""
     Path(path).write_text(_lf(text), encoding="utf-8", newline="\n")
+
+
+# --- output path length ----------------------------------------------------------------------
+# A sub-agent digest's path is the output folder, the session id and the helper's relative path
+# joined with __, and under a long output root it passes Windows' path limit: the write raised
+# FileNotFoundError, and a listed session read `processing error (FileNotFoundError)`, as if its
+# transcript were missing. The length is never refused up front, because Windows with long paths
+# enabled, macOS and Linux write such a path fine: only a write that FAILED with a path error, on
+# a path that long, is renamed for its cause.
+# Windows' MAX_PATH counts the closing NUL, so 259 characters is the longest path it can open.
+WINDOWS_PATH_LIMIT = 260
+
+
+class OutputPathTooLong(Exception):
+    """A digest write failed with a path error on a path at or past the Windows path limit.
+
+    The message names the path's length, the limit, the output folder and the original error, and
+    says to run again with a shorter output folder; the original error is the `__cause__`.
+    """
+
+
+# The longest name one folder entry may have on macOS and Linux file systems.
+NAME_LIMIT = 255
+
+
+def _is_path_error(exc, full):
+    """True for the errors a too-long path `full` raises: not found, a name too long for the
+    file system, or Windows' ERROR_FILENAME_EXCED_RANGE (206). A name too long is one only when
+    no part of the path passes NAME_LIMIT: one part that long is not cured by a shorter folder."""
+    if isinstance(exc, FileNotFoundError) or getattr(exc, "winerror", None) == 206:
+        return True
+    return exc.errno == errno.ENAMETOOLONG and all(
+        len(part) <= NAME_LIMIT for part in Path(full).parts
+    )
+
+
+def _write_digest(path, text, limit=WINDOWS_PATH_LIMIT):
+    """`_write_lf`, except that a path error on a path of `limit` characters or more is raised
+    as OutputPathTooLong. Every other error, and any error on a shorter path, is raised as it
+    was."""
+    try:
+        _write_lf(path, text)
+    except OSError as exc:
+        full = os.path.abspath(path)
+        if not _is_path_error(exc, full) or len(full) < limit:
+            raise
+        raise OutputPathTooLong(
+            f"the output path is {len(full)} characters, at or past the path limit of {limit}"
+            f" (Windows' MAX_PATH), in the output folder {os.path.dirname(full)} ({exc}); run"
+            " again with a shorter output folder"
+        ) from exc
 
 
 # --- helpers ---------------------------------------------------------------------------------
@@ -1445,7 +1498,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
                 f"  msgs: {p['msgs']}  errors: {p['errs'] or 'none'}\n\n"
             )
             outp = sub_dir / safe
-            _write_lf(outp, header + p["text"])
+            _write_digest(outp, header + p["text"])
             sess["subAgents"]["highSignal"].append(
                 {
                     "file": safe,
@@ -3019,8 +3072,8 @@ def write_interaction_digest(output_dir, sess, jsonl_path, rereads_min):
 # twice has no value. This file runs stand-alone and imports nothing of the kit, so the rule is
 # restated here, and tests/test_handoff_ledger_agreement.py holds the two readers equal on the same
 # notes. Each pattern below reads a line of many spaces in linear time: the lines are another
-# session's text.
-HANDOFF_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# session's text. Comments are blanked by a scan, not a pattern: `<!--.*?-->` scans to the end of
+# the text again for every opener after the last closer, so its time grew with the square of them.
 HANDOFF_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 HANDOFF_SECTION_RE = re.compile(r"^## (.+)$")
 HANDOFF_LEDGER_KEYS = ("Task", "Sessions")
@@ -3035,10 +3088,32 @@ UNMEASURED_PROCESSING_ERROR = "processing error"
 SUBAGENT_DIGEST_SAMPLES = 2
 
 
+def _blank_handoff_comments(text):
+    """The text with every HTML comment blanked and its newlines kept, as the kit's lint blanks
+    it (lemmi_ai_kit.checks: blank_html_comments): a comment runs from `<!--` to the first `-->`
+    that starts after it, and an opener with no closer after it is left as text. Once no closer
+    follows an opener none follows a later one, so each character is passed a bounded number of
+    times."""
+    parts = []
+    position = 0
+    while True:
+        opener = text.find("<!--", position)
+        if opener == -1:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer == -1:
+            break
+        parts.append(text[position:opener])
+        parts.append("\n" * text.count("\n", opener, closer))
+        position = closer + 3
+    parts.append(text[position:])
+    return "".join(parts)
+
+
 def read_handoff_ledger(text):
     """{'Task': value or None, 'Sessions': value or None} from a hand-off's header block, read
     as the kit's lint reads it (see the comment above). None: no such line, or two."""
-    text = HANDOFF_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = _blank_handoff_comments(text)
     found = {key: [] for key in HANDOFF_LEDGER_KEYS}
     fenced = False
     for line in text.splitlines():

@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-10
+
+### [INFRA-MODIFIED] Fewer hand-offs carry a clock time with no derivation once the lint notes one
+- **Category:** Quality
+- **Hypothesis:** By printing a report-only note for each hand-off line that holds a clock time and no backtick span, we expect the share of hand-offs with at least one such line to fall below the 52% (48 of 93) measured with the note's own function on 2026-12-10 at 11:05 CET, before it shipped.
+- **Signal:** the first 30 hand-offs in a project's `.ai/handoffs/` written after a Core build at or after this batch's stamp is installed, read with the note's own rule (`_clock_time_notes`): the share with at least one note. It holds when the 95% Wilson interval lies wholly below 52% (at 30 notes: 10 or fewer), fails when it lies wholly at or above, and is undecided otherwise.
+- **Risk:** the baseline was read on one maintainer's notes, of which many predate the rule; a note that is ignored lowers nothing; writers may add a backtick span without a real derivation, which this signal cannot tell from one; the baseline moved by one note within the day (47 of 93 at 10:13 with a draft of the same rule), so it is a reading of a changing folder, not a fixed number.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-10 — INFRA-MODIFIED: The hand-off lint reads the status word from the Status line, notes a clock time with no derivation, and blanks comments in linear time
+
 ## 2026-12-09
 
 ### [SKILL-MODIFIED] A Large spec's design gate no longer raises two rows about documents that are written after it

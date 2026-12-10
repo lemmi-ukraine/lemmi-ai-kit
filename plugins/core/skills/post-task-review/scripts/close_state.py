@@ -94,7 +94,12 @@ def lessons_for(root: Path, slug: str) -> int:
 
 
 def push_note(root: Path, fetch: bool) -> str:
-    """How many commits the branch holds that its upstream does not, as a note."""
+    """How many commits on HEAD no remote-tracking ref holds, as a note.
+
+    Counted against every remote, not the upstream: a branch made from `origin/main` and pushed
+    without `-u` still tracks `origin/main`, so a count ahead of the upstream called work the remote
+    held "not pushed". With no remote at all the count is the whole history. A branch with no
+    upstream that holds unpushed commits, or whose count fails, keeps the no-upstream words."""
     if fetch:
         try:
             done = git(root, "fetch", "--quiet", timeout=FETCH_SECONDS)
@@ -103,14 +108,16 @@ def push_note(root: Path, fetch: bool) -> str:
         if done.returncode != 0:
             return "push state unknown (fetch failed)"
     upstream = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    if upstream.returncode != 0:
+    counted = git(root, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    unpushed = counted.stdout.strip() if counted.returncode == 0 else ""
+    if upstream.returncode != 0 and unpushed != "0":
         branch = git(root, "branch", "--show-current").stdout.strip() or "HEAD"
-        return f"{branch} has no upstream, not pushed"
-    counted = git(root, "rev-list", "--count", "@{upstream}..HEAD")
-    ahead = counted.stdout.strip()
-    if counted.returncode != 0 or not ahead.isdigit():
+        note = f"{branch} has no upstream, not pushed"
+    elif not unpushed.isdigit():
         return "push state unknown (rev-list failed)"
-    note = "pushed" if ahead == "0" else f"{ahead} commit(s) not pushed"
+    else:
+        note = "pushed" if unpushed == "0" else f"{unpushed} commit(s) not pushed"
+    # Every note above is read from the remote-tracking refs, so without a fetch each says so.
     return note if fetch else f"{note} (cached, not fetched)"
 
 
