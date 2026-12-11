@@ -2140,6 +2140,35 @@ def test_a_key_a_team_adds_never_passes(tmp_path, capsys):
     ), f"the control: a rule that names a role is judged by it: {out}"
 
 
+def test_a_kind_a_team_adds_counts_as_an_unknown_criterion(tmp_path, capsys):
+    """Only criterion and trigger are read: a Kind a team adds is a key, so the structure
+    check passes it, but its row counts once, as an unknown criterion, whatever its State
+    says, and it decides the outcome."""
+    kinds = _team_keys(tmp_path, "kinds.json", criterion_kinds=["gate"])
+    code, out = _check(
+        capsys, _write(tmp_path, _minimal()), "structure", "--vocabulary", kinds
+    )
+    assert code == 0 and _outcome(out) == f"outcome (provisional): {_GO}", (
+        f"the control: the added Kind, unused, changes nothing: {out}"
+    )
+    added = _plant(_minimal(), "| EC-1 | criterion |", "| EC-1 | gate |")
+    code, out = _check(
+        capsys, _write(tmp_path, added), "structure", "--vocabulary", kinds
+    )
+    lines = out.split("\n")
+    assert _outcome(out) == "outcome (provisional): not-assessed (EC-1 unknown)", out
+    assert code == 1, out
+    assert (
+        "criteria: 1 rows; criteria 1: met 0, not met 0, unknown 1; triggers 0: fired 0, "
+        "not fired 0, unknown 0" in lines
+    ), out
+    assert any(line.startswith("unknown: state not read 1 (EC-1): ") for line in lines)
+    assert "problems: 1" in lines and (
+        "Follow-up: EC-1 decides the outcome and is in the Subject of no before-release entry"
+        in out
+    ), out
+
+
 def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, capsys):
     """S5-D43, AT-9: unknown and none compare ignoring case in Base, Head, Cut-off and
     Environment, a Cut-off that starts with a date in a common form is refused, and so

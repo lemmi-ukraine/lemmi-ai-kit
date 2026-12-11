@@ -117,6 +117,8 @@ UNKNOWN = "unknown"
 MET, NOT_MET = "met", "not-met"
 FIRED, NOT_FIRED = "fired", "not-fired"
 KIND_CRITERION, KIND_TRIGGER = "criterion", "trigger"
+# The Kinds the rules name; a Kind a team adds counts as an unknown criterion.
+NAMED_KINDS = (KIND_CRITERION, KIND_TRIGGER)
 # The states the rules name for each Kind; any other key counts as unknown (S5-D43).
 CRITERION_STATES = (MET, NOT_MET, UNKNOWN)
 TRIGGER_STATES = (NOT_FIRED, FIRED, UNKNOWN)
@@ -1311,21 +1313,24 @@ def parse_rule(ctx: Ctx, text: str) -> Rule | None:
 
 
 def criterion_kind(ctx: Ctx, row: Row) -> str:
-    """A row whose Kind is not a key counts as a criterion (Structure checks), so that
-    every row is counted once under criteria or triggers."""
-    return row["Kind"] if ctx.has("criterion_kinds", row["Kind"]) else KIND_CRITERION
+    """A row whose Kind is not one the rules name counts as a criterion (Structure checks),
+    so that every row is counted once under criteria or triggers: a Kind that is not a
+    key, and a Kind a team added, which is a key the rules do not read."""
+    kind = row["Kind"]
+    named = kind in NAMED_KINDS and ctx.has("criterion_kinds", kind)
+    return kind if named else KIND_CRITERION
 
 
 def criterion_state(ctx: Ctx, row: Row) -> str:
     """The State as the derivation reads it: one that is not a key for the row's Kind
-    counts as unknown, and so does a key a team added (S5-D43), so that only met and
-    not-fired pass."""
+    counts as unknown, and so does a key a team added, and so does any State of a Kind a
+    team added, so that only met and not-fired pass."""
     trigger = row["Kind"] == KIND_TRIGGER
     states = "trigger_states" if trigger else "criterion_states"
     named = TRIGGER_STATES if trigger else CRITERION_STATES
     state = row["State"]
     valid = (
-        ctx.has("criterion_kinds", row["Kind"])
+        criterion_kind(ctx, row) == row["Kind"]
         and ctx.has(states, state)
         and state in named
     )
@@ -3131,7 +3136,8 @@ def unknown_groups(ctx: Ctx, rep: Report) -> dict[str, list[str]]:
 
 # A Criteria row the derivation counts as unknown while its State cell is not unknown has
 # no Reason to print it under: its State is a key a team added, a State its Kind does not
-# take, or its Kind is not read. Such rows are printed on one line of their own.
+# take, or its Kind is not one the rules read: no key, or a key a team added. Such rows
+# are printed on one line of their own.
 STATE_NOT_READ = "state not read"
 STATE_NOT_READ_ACTION = (
     "write the row met or not-met, fired or not-fired for a trigger, "
