@@ -126,7 +126,7 @@ verify on the `central` claims — but verify stays **off by default**; do not a
 "audit framing" guess (that risks a ~15×-cost misfire), the caller opts in per run. When you do verify, spawn 3 refute-briefed
 verifiers per finding (one finding's verifiers per wave) and count them in the run's cap of 6 agents. The
 planner and n owners leave 5 − n, so one finding's 3 verifiers fit only with 2 owners or fewer, and fewer
-still after a Phase 3b wave. When they do not fit, give the operator the token estimate first and verify
+still after a restarted planner or a Phase 3b wave. When they do not fit, give the operator the token estimate first and verify
 only after they agreed; with no operator to ask, verify nothing beyond the cap and list each finding left
 unverified as a Phase 5 caveat (≥2 refutations kill a verified one); use the `importance` rating to target `central` claims
 first (verify *all* `central` findings only if the user wants built-in-style rigor). Verifier agents are

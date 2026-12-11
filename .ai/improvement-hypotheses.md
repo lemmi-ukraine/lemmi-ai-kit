@@ -22,7 +22,7 @@
 ### [WORKFLOW-MODIFIED] A research fan-out is capped at four owners and opens with a decision line
 - **Category:** Speed
 - **Hypothesis:** By capping `parallel-deep-research` at 4 owners and asking before more, we expect the median owner count of its runs to fall from the 5 to 10 or more its sizing gave to at most 4, without a run whose report lists no coverage caveat for a broad question it cut to 4 owners.
-- **Signal:** The `owners` list in the frontmatter of each manifest (`.specs/<topic>/source-manifest.md`) and the run's final report (its coverage caveats and any operator agreement it quotes), written by a run on a build that carries this change: its first 5 runs, or by 2026-12-30, whichever comes first. Confirm if the median is at most 4; refute if it is above 4 or if a run used more than 4 without the operator's agreement.
+- **Signal:** The `owners` list in the frontmatter of each manifest (`.specs/<topic>/source-manifest.md`) and the run's final report (its coverage caveats and any operator agreement it quotes), written by a run on a build that carries this change: its first 5 runs, or by 2026-12-30, whichever comes first. Confirm if the median is at most 4; refute if it is above 4 or if a run used more than 4 owners without the operator's agreement.
 - **Risk:** A broad question cut to 4 owners covers less, and the report may hide it: the skill asks for the angles left out to be listed as coverage caveats, which a session must elect to do. The change is text a session must elect to follow, the mechanism every REFUTED verdict shares.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-11 — A research fan-out is capped at four owners and opens with a decision line
