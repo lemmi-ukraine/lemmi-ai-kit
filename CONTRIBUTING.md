@@ -65,10 +65,16 @@ pack whose payload changed since the commit that set its version, so write one n
 `docs/working-on-the-kit.md`, "Versioning and releasing").
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
-runs in strict mode over `plugins/core/src/` and `tests/` only — the asset tree
-and all packs' skills trees are excluded, since they are prose, not code. The commit
-hook's checker, `tests/check_staged.py`, is type-checked because it lives in `tests/`;
-`.githooks/` holds only the shell wrapper, and basedpyright skips dot-folders.
+runs in strict mode over the folders its `include` list in `pyproject.toml` names,
+`plugins/core/hooks/`, `plugins/core/src/` and `tests/`, less the paths its `exclude`
+list names: the asset tree and the fixtures, which are data; all packs' skills trees,
+since they are prose, not code; and each hook that still fails the check, by its own
+path. It skips every dot-folder, whatever `include` says. The commit hook's checker,
+`tests/check_staged.py`, is type-checked because it lives in `tests/`; `.githooks/`
+holds only the shell wrapper. Every Python file git tracks is checked, named in
+`exclude`, or named with its reason in `EXEMPT` in `tests/test_type_check_surface.py`,
+which fails on a file that is none of the three, so a new script outside those folders
+fails it until one of the lists names it.
 
 **Prefix every one of them with `PYTHONDONTWRITEBYTECODE=1`, or export it once for
 the session.** Every gate imports the package, and each import writes `__pycache__/*.pyc`

@@ -83,11 +83,21 @@ markers = [
 ]
 
 [tool.basedpyright]
-include = ["plugins/core/src", "tests"]
+# `include` names the folders whose Python files are type-checked; basedpyright also skips every
+# folder whose name starts with a dot, whatever `include` says. `exclude` names data, debt and the
+# skills trees, as the comments in it say. A tracked Python file that neither list covers is named,
+# with the reason it stays out, in `EXEMPT` in tests/test_type_check_surface.py, and that test
+# fails on a tracked Python file that is not checked, excluded or exempt.
+include = ["plugins/core/hooks", "plugins/core/src", "tests"]
 exclude = [
+  # Data: files the kit copies or reads as sample input, never runs as its own code.
   "plugins/core/src/lemmi_ai_kit/assets",
-  "plugins/*/skills",
   "tests/fixtures",
+  # Every pack's skills tree, kept out whole.
+  "plugins/*/skills",
+  # Debt: a file that still fails the strict check, named by its own path until it passes.
+  "plugins/core/hooks/gate_learnings_drain.py",
+  "plugins/core/hooks/gate_shell_prefix.py",
 ]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
