@@ -2,7 +2,7 @@
 
 Every test writes real files under tmp_path and drives the script's main() or one of its
 functions, with the script loaded by path. Nothing is mocked and nothing in the code under
-test is monkeypatched; three tests set the working directory, an input the checker reads.
+test is monkeypatched; the tests that need a working directory set it, an input the checker reads.
 One test runs the checker in a child process that simulates Windows' text layer, replacing
 one library function there and nothing in the checker.
 The reference tests read the example report, its Source check, its table example and its
@@ -1435,6 +1435,23 @@ def test_the_review_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
     captured = capsys.readouterr()
     assert code == 0, captured.out
     assert captured.err.rstrip().endswith("from --vocabulary"), captured.err
+
+
+def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
+    tmp_path, capsys, monkeypatch
+):
+    """The vocabulary beside the script is named vocabulary.json, never by its full path,
+    which names the machine's folders. The report is given relative to the working
+    directory, an input the checker reads; chdir sets that process state and replaces no
+    function."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, _reference_example())
+    code = checker.main(["--mode", "structure", "report.md"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert captured.err.rstrip().endswith(scan), captured.err
+    assert str(_SCRIPTS) not in captured.err, captured.err
 
 
 @pytest.mark.parametrize("shape", ["absolute", "over-two-lines"])

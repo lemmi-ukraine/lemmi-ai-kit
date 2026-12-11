@@ -300,9 +300,13 @@ export: .specs/partial-renewals/reviews/requirements-review-2026-12-02-export.js
   gate mode also `export: not written`) after C2 or C3. A C3 line names where the vocabulary came
   from: `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary file are read, the scan
-  surface: `read: <report>, <n> lines; vocabulary: <path>, from <origin>`, the origin being
-  `--vocabulary`, `the Review header` or `the file beside the script`. It is for whoever runs the
-  checker by hand; the skill does not quote it.
+  surface: `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is
+  `--vocabulary` or `the Review header`, with the file named by the path as given, or
+  `the file beside the script`, with the file named `vocabulary.json` alone, because its full path
+  names the machine's folders. A C3 line about a file that cannot be read as JSON or has no
+  `vocabularies` object names that file by the path the checker opened, the shipped file's full
+  path included; any other names the list it is about. It is for whoever runs the checker by hand;
+  the skill does not quote it.
 - `--hash` prints one line, `hash:<12 hex characters>`, and nothing else; on exit 2, only its
   `cannot measure: C2:` line.
 

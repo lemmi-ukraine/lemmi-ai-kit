@@ -2942,6 +2942,23 @@ def test_the_release_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
     assert captured.err.rstrip().endswith("from --vocabulary"), captured.err
 
 
+def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
+    tmp_path, capsys, monkeypatch
+):
+    """The vocabulary beside the script is named vocabulary.json, never by its full path,
+    which names the machine's folders. The report is given relative to the working
+    directory, an input the checker reads; chdir sets that process state and replaces no
+    function."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, _example())
+    code = checker.main(["--mode", "structure", "report.md"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert captured.err.rstrip().endswith(scan), captured.err
+    assert str(_SCRIPTS) not in captured.err, captured.err
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -3330,6 +3347,38 @@ def test_the_three_checkers_write_one_export_alike_as_on_windows(tmp_path):
     }
     assert [name for name, data in exports.items() if b"\r" in data] == []
     assert len(set(exports.values())) == 1, exports
+
+
+def test_the_three_checkers_name_the_shipped_vocabulary_alike(tmp_path):
+    """Three copies of one rule: each checker, run as a program on one report from one
+    folder, prints the same scan line, the shipped vocabulary named by its file name."""
+    root = _skills_root()
+    if root is None:
+        pytest.skip(_NO_LAYOUT)
+
+    def script(skill, file_name):
+        return root / skill / "scripts" / file_name
+
+    scripts = {
+        _REQUIREMENTS_REVIEW: script(_REQUIREMENTS_REVIEW, "check_report.py"),
+        _SKILL.name: _SCRIPTS / "check_release_readiness.py",
+        _TEST_CASE_REVIEW: script(_TEST_CASE_REVIEW, "check_case_review.py"),
+    }
+    (tmp_path / "report.md").write_text("A one-line report\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    lines = {}
+    for name, script in scripts.items():
+        done = subprocess.run(
+            [sys.executable, "-B", str(script), "--mode", "structure", "report.md"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        lines[name] = done.stderr.strip()
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert lines == dict.fromkeys(scripts, f"read: report.md, 1 lines; {scan}"), lines
 
 
 _HASH_LINE = re.compile(r"hash:[0-9a-f]{12}")

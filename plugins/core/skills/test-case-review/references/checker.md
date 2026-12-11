@@ -402,8 +402,9 @@ export: .specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json
   `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
   `the Review header`, with the file named by the path as given, or `the file beside the script`,
   with the file named `vocabulary.json` alone, because its full path names the machine's folders.
-  A C3 line names a file that failed by the path the checker opened, the shipped file's full path
-  included.
+  A C3 line about a file that cannot be read as JSON or has no `vocabularies` object names that
+  file by the path the checker opened, the shipped file's full path included; any other names the
+  list it is about.
 
 The skill quotes these lines as printed and never recounts them.
 

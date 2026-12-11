@@ -5272,7 +5272,8 @@ def choose_vocabulary(
     if named is not None and is_relative_path(named):
         return Path(named), named, ORIGIN_HEADER
     # Shown by its name alone: its full path names the machine's folders, a home folder
-    # among them. A C3 line still names the full path of a file that failed.
+    # among them. A C3 line about a file that cannot be read as JSON or has no
+    # 'vocabularies' object still names its full path.
     default = Path(__file__).resolve().parent / VOCABULARY_FILE
     return default, VOCABULARY_FILE, ORIGIN_SHIPPED
 

@@ -2623,8 +2623,11 @@ def choose_vocabulary(
     named = header_vocabulary(raw_lines) if raw_lines is not None else None
     if named is not None and is_relative_path(named):
         return Path(named), named, ORIGIN_HEADER
+    # Shown by its name alone: its full path names the machine's folders, a home folder
+    # among them. A C3 line about a file that cannot be read as JSON or has no
+    # 'vocabularies' object still names its full path.
     default = Path(__file__).resolve().parent / VOCABULARY_FILE
-    return default, str(default), ORIGIN_SHIPPED
+    return default, VOCABULARY_FILE, ORIGIN_SHIPPED
 
 
 def main(argv: list[str] | None = None) -> int:

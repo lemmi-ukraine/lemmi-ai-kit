@@ -432,8 +432,12 @@ export: .specs/lending-releases/reviews/release-readiness-2026-12-04-export.json
   mode also `export: not written`) after C2 or C3. A C3 line names where the vocabulary came from:
   `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary are read, the scan surface:
-  `read: <report>, <n> lines; vocabulary: <path>, from <origin>`, the origin being `--vocabulary`,
-  `the Release header` or `the file beside the script`. The skill does not quote it.
+  `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
+  `the Release header`, with the file named by the path as given, or `the file beside the script`,
+  with the file named `vocabulary.json` alone, because its full path names the machine's folders.
+  A C3 line about a file that cannot be read as JSON or has no `vocabularies` object names that
+  file by the path the checker opened, the shipped file's full path included; any other names the
+  list it is about. The skill does not quote it.
 
 ## The outcome
 
