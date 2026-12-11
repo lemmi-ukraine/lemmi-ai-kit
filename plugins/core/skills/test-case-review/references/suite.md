@@ -175,8 +175,11 @@ a fixed point is not raised again, an unfixed one is carried once, and the loop 
   both forms of the current file, as [The hash](checker.md#the-hash) says); a case whose stamp
   stands while its hash moved is reviewed again, because a shared step expanded into the body can
   change a case without touching its stamp, and so is a case whose Notes name shared text that is a
-  source row whose marker moved ([intake.md](intake.md), The case register). The rest are
-  `unchanged`: read and hashed, not reviewed again.
+  source row whose marker moved ([intake.md](intake.md), The case register). Shared text inside the
+  reviewed file is compared by its named section's marker, the section cut again as a case is and
+  piped to `--hash -`, so an edit elsewhere in the file sends none of the cases that use it back;
+  a section that can no longer be found counts as moved. The rest are `unchanged`: read and hashed,
+  not reviewed again.
 - **A fresh blind baseline, every iteration.** The earlier report and the comments posted from it
   are forbidden input to the reader, who is told nothing about a report on disk: say in `Reader`
   that one was reachable, and prefer a fresh session started outside the project to a sub-agent

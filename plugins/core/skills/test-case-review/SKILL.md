@@ -169,12 +169,12 @@ never approves a deletion. [references/gate.md](references/gate.md)
 ### Step 8 — Re-check the sources and the cases, pass the gate, export
 
 Read every source's marker again, and the stamp and hash of every case an approved finding cites;
-look for every quote again; write the Recheck. A changed or unreadable row an approved finding cites
-needs the person's choice. Run the checker with `--mode gate --export "<export file>"`. On exit 0,
-render the copy-ready text from the export file alone and show it, a long file by its parts: the
-person posts it or applies it (a re-review with earlier findings and nothing approved: the status
-note alone). [references/gate.md](references/gate.md); the export's fields: The verdict and The
-export file in [references/checker.md](references/checker.md)
+look for every quote again; write the Recheck. A changed, removed or unreadable row an approved
+finding cites needs the person's choice. Run the checker with `--mode gate --export "<export file>"`.
+On exit 0, render the copy-ready text from the export file alone and show it, a long file by its
+parts: the person posts it or applies it (a re-review with earlier findings and nothing approved:
+the status note alone). [references/gate.md](references/gate.md); the export's fields: The verdict
+and The export file in [references/checker.md](references/checker.md)
 
 ### Step 9 — Close with the verdict, the coverage line and a summary
 
@@ -189,9 +189,9 @@ posted. [references/gate.md](references/gate.md)
 The review waits for the intake answer (Step 1); for a baseline reader a person runs, until its
 result is pasted back or the person says stop, which is `did-not-run`; for the person's ruling on
 each leak-check hit and their choice about a case that stays unread (Step 5); for the person's
-decisions (Step 7); and for their choice when a changed or unreadable row backs an approved finding
-(Step 8). Asking is not the control; waiting for the answer is. Nothing is exported while the gate
-exits 1 or 2, and the skill never posts, edits a case or moves one.
+decisions (Step 7); and for their choice when a changed, removed or unreadable row backs an
+approved finding (Step 8). Asking is not the control; waiting for the answer is. Nothing is
+exported while the gate exits 1 or 2, and the skill never posts, edits a case or moves one.
 
 ## Outputs and where they go
 
@@ -215,11 +215,11 @@ personal data.
 
 ## Resume
 
-Resume from the files present and the checker's exit code, never from memory, and read every marker
-again before going past a stop. Nothing is on disk until the draft at Step 5 (written at launch when
-the reader is a colleague), so a session that ends earlier collects again, with the case bodies
-still closed. The table of which file sends you to which step is under Resume in
-[references/gate.md](references/gate.md).
+Resume from the files present and the checker's exit code, never from memory, and read the markers
+again before going past a stop, in the one scope Resume in [references/gate.md](references/gate.md)
+states. Nothing is on disk until the draft at Step 5 (written at launch when the reader is a
+colleague), so a session that ends earlier collects again, with the case bodies still closed. The
+table of which file sends you to which step, a closed or posted review's included, is there too.
 
 ## Calibration
 

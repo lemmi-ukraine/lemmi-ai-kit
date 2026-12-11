@@ -21,6 +21,7 @@ USAGE
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input <file>
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir <folder>
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir <folder> --show-text
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "<location>"
 
 Structure mode checks the grammar and prints the derived counts and a provisional
 verdict; empty decisions are allowed. Gate mode adds the gate checks (every finding
@@ -37,6 +38,9 @@ optional earlier-ids.txt; a file or folder made new and empty, and deleted at on
 holds case text), and reports the signals of the cases that show in the baseline reader's
 reply and not in its input. By default a hit line locates a leaking sequence or value by
 its case, the part read and its word or token numbers; --show-text prints the words.
+--locate takes such a location, words <first> to <last> or token <n>, and the part it
+names on standard input, and prints those words, lowercased and joined by one space, or
+that token, counted as the leak check counts them.
 
 Standard output carries the lines checker.md fixes. Standard error carries the scan
 surface: which report and vocabulary were read, from where, and how many lines.
@@ -44,9 +48,10 @@ surface: which report and vocabulary were read, from where, and how many lines.
 EXIT CODES
     0  clean; in gate mode the export is written ("nothing to export" when no finding
        is approved, and the file is still written); with --hash, the marker is printed;
-       with --leak-check, no leak was found
+       with --leak-check, no leak was found; with --locate, the words or the token are
+       printed
     1  problems, each printed with its line number; with --leak-check, a leak
-    2  cannot measure, which is never a pass (conditions C1 to C11 in checker.md). Exit 2
+    2  cannot measure, which is never a pass (conditions C1 to C12 in checker.md). Exit 2
        takes precedence over exit 1. In gate mode the verdict is printed only on exit 0.
 """
 
@@ -184,12 +189,16 @@ VERDICT_READY = "ready"
 RECHECK_UNCHANGED = "unchanged"
 RECHECK_CHANGED = "changed"
 RECHECK_READ_FAILED = "read-failed"
+RECHECK_REMOVED = "removed"
 RECHECK_NOT_RECHECKED = "not-rechecked"
 # A row in one of these states may differ from what the review read: an approved
 # finding that cites one needs the person's Choice (G3).
-RECHECK_NEEDS_CHOICE = (RECHECK_CHANGED, RECHECK_READ_FAILED)
+RECHECK_NEEDS_CHOICE = (RECHECK_CHANGED, RECHECK_READ_FAILED, RECHECK_REMOVED)
 # The states of a row read during the review, which Step 8 reads again (R15).
 RECHECK_COMPARED = (RECHECK_UNCHANGED, RECHECK_CHANGED, RECHECK_READ_FAILED)
+# A case read during the review may also be gone from its tool or file when the fresh
+# read itself worked; a source that cannot be found stays read-failed (R15).
+RECHECK_CASE_COMPARED = (*RECHECK_COMPARED, RECHECK_REMOVED)
 CHOICE_CONTINUE = "continue"
 CHOICE_REVIEW_AGAIN = "review-again"
 BASE_BUILT = "built"
@@ -355,6 +364,7 @@ NAMED_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
             RECHECK_UNCHANGED,
             RECHECK_CHANGED,
             RECHECK_READ_FAILED,
+            RECHECK_REMOVED,
             RECHECK_NOT_RECHECKED,
         ),
     ),
@@ -1820,8 +1830,9 @@ def case_is_compared(row: CaseRow) -> bool:
 def _state_fits(
     ctx: Context, item: Block, reg: Registers, row_id: str, state: str
 ) -> None:
-    """R15: a compared row takes unchanged, changed or read-failed; any other row takes
-    not-rechecked. A row whose kind or Read is not a key is R3's or R5's problem."""
+    """R15: a compared source takes unchanged, changed or read-failed, a compared case
+    also removed; any other row takes not-rechecked. A row whose kind or Read is not a
+    key is R3's or R5's problem."""
     vocabulary = ctx.vocabulary
     source = reg.sources_by_id.get(row_id)
     if source is not None:
@@ -1830,6 +1841,7 @@ def _state_fits(
         ):
             return
         compared = source_is_compared(source)
+        allowed = RECHECK_COMPARED
         what = f"a {source.kind} read {source.read}"
     else:
         case = reg.cases_by_id[row_id]
@@ -1838,13 +1850,14 @@ def _state_fits(
         ):
             return
         compared = case_is_compared(case)
+        allowed = RECHECK_CASE_COMPARED
         what = f"a case read {case.read}"
-    if compared and state not in RECHECK_COMPARED:
+    if compared and state not in allowed:
+        takes = f"{', '.join(allowed[:-1])} or {allowed[-1]}"
         ctx.problem(
             item.line,
             SECTION_RECHECK,
-            f"{row_id} is {what}, so it takes unchanged, changed or read-failed, "
-            f"not {state!r}",
+            f"{row_id} is {what}, so it takes {takes}, not {state!r}",
         )
     elif not compared and state != RECHECK_NOT_RECHECKED:
         ctx.problem(
@@ -3709,8 +3722,8 @@ def gate_checks(
             ctx.problem(
                 recheck.line,
                 SECTION_RECHECK,
-                f"Choice is required: {', '.join(citing)} {verb} a row checked changed or "
-                "read-failed",
+                f"Choice is required: {', '.join(citing)} {verb} a row checked changed, "
+                "read-failed or removed",
             )
         if recheck.choice == CHOICE_REVIEW_AGAIN:
             ctx.problem(
@@ -4235,11 +4248,14 @@ def condition_export(parsed: Parsed, condition_id: str) -> dict[str, object]:
 def flags_of(
     finding: Finding, reg: Registers, states: dict[str, str]
 ) -> tuple[bool, bool]:
-    """changed, and not_rechecked: a cited row whose fresh read failed, or a ticket,
-    page or file source or a case row checked not-rechecked. Contract reading: a
-    finding cites a row as G3 reads it, in Case, Source, a Quote entry or Location."""
+    """changed: a cited row checked changed or removed; and not_rechecked: a cited row
+    whose fresh read failed, or a ticket, page or file source or a case row checked
+    not-rechecked. Contract reading: a finding cites a row as G3 reads it, in Case,
+    Source, a Quote entry or Location."""
     cited = finding.cited_rows()
-    changed = any(states.get(row_id) == RECHECK_CHANGED for row_id in cited)
+    changed = any(
+        states.get(row_id) in (RECHECK_CHANGED, RECHECK_REMOVED) for row_id in cited
+    )
     not_rechecked = False
     for row_id in cited:
         state = states.get(row_id)
@@ -4642,6 +4658,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="with --leak-check: show each leaking sequence's words and each leaking "
         "value in place of where they stand in the case",
     )
+    parser.add_argument(
+        "--locate",
+        action=_Once,
+        help="print the words or the token a leak line's location ('words <first> to "
+        "<last>' or 'token <n>') points at in the part on standard input",
+    )
     parser.add_argument("report", nargs="?", help="the report file")
     args = parser.parse_args(argv)
     given = [o for o in (args.input, args.input_dir) if o is not None]
@@ -4651,7 +4673,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         raise InvocationError("--show-text goes with --leak-check only")
     if len(given) > 1:
         raise InvocationError("--leak-check takes --input or --input-dir, not both")
-    others = (args.mode, args.export, args.vocabulary, args.report)
+    others = (args.mode, args.export, args.vocabulary, args.report, args.locate)
     if args.leak_check:
         if args.hash_file is not None or any(o is not None for o in others):
             raise InvocationError(
@@ -4663,6 +4685,22 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         if any(o is not None for o in others):
             raise InvocationError(
                 "--hash takes one path or -, and no other option or report"
+            )
+        return args
+    if args.locate is not None:
+        rest = (args.mode, args.export, args.vocabulary, args.report)
+        if any(o is not None for o in rest):
+            raise InvocationError(
+                "--locate takes one location and standard input, and no other option "
+                "or report"
+            )
+        # The form is checked here, once; the argument is not echoed, since a part's
+        # words given in its place would otherwise reach the output.
+        args.location = LOCATION_RE.fullmatch(args.locate)
+        if args.location is None:
+            raise InvocationError(
+                "--locate takes 'words <first> to <last>' or 'token <n>', each number "
+                "counted from 1, as a leak line prints it after the part"
             )
         return args
     if args.vocabulary is not None and args.mode is None:
@@ -4811,6 +4849,11 @@ CASE_FILE_RE = re.compile(r"RC-([1-9]\d*)\.txt")
 # The part of a case a sequence or value line names, so the line need not show its words.
 PART_TITLE = "title"
 PART_BODY = "body"
+# A location as a sequence or value line prints it after the part, which --locate takes:
+# words <first> to <last>, or token <n>, each number counted from 1.
+LOCATION_RE = re.compile(
+    r"words (?P<first>[1-9]\d*) to (?P<last>[1-9]\d*)|token (?P<token>[1-9]\d*)"
+)
 
 
 def words_of(text: str) -> list[str]:
@@ -4822,6 +4865,34 @@ def tokens_of(text: str) -> list[str]:
     """The runs of non-whitespace, with the listed punctuation stripped from both ends."""
     stripped = (raw.strip(TOKEN_PUNCTUATION) for raw in text.split())
     return [token for token in stripped if token]
+
+
+def print_location(location: re.Match[str], stdin: BinaryIO) -> int:
+    """Print what a leak line's location points at in the part on standard input: its
+    words, lowercased and joined by one space, or its token, counted by words_of and
+    tokens_of as the leak check counts them. The input is read as a case file is, UTF-8
+    with a leading byte-order mark dropped; on exit 2 no word of it is printed."""
+    text = _decoded(stdin.read())
+    if text is None:
+        print("cannot measure: C2: standard input is not UTF-8")
+        return EXIT_CANNOT_MEASURE
+    if not text.strip():
+        print("cannot measure: C2: --locate found nothing on standard input")
+        return EXIT_CANNOT_MEASURE
+    if location["token"] is not None:
+        counted, kind = tokens_of(text), "tokens"
+        first = last = int(location["token"])
+    else:
+        counted, kind = words_of(text), "words"
+        first, last = int(location["first"]), int(location["last"])
+    if first > last or last > len(counted):
+        print(
+            f"cannot measure: C12: {location[0]} is not in the {len(counted)} {kind} "
+            "on standard input"
+        )
+        return EXIT_CANNOT_MEASURE
+    print(" ".join(counted[first - 1 : last]))
+    return EXIT_CLEAN
 
 
 class ScannedText:
@@ -5290,6 +5361,8 @@ def main(argv: list[str] | None = None, stdin: BinaryIO | None = None) -> int:
         return run_leak_check(source, args.input, args.input_dir, args.show_text)
     if args.hash_file is not None:
         return print_hash(args.hash_file, source)
+    if args.locate is not None:
+        return print_location(args.location, source)
     raw_lines, read_error = read_report(Path(args.report))
     vocabulary_path, shown, origin = choose_vocabulary(args.vocabulary, raw_lines)
     vocabulary, errors = load_vocabulary(vocabulary_path)

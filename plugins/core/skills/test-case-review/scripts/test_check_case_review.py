@@ -1033,8 +1033,9 @@ _RULE_PLANTS = [
     ("R15-stray-line", _RC, "- S-2: unchanged", "- S-2: unchanged\nA loose paragraph.", 1, "Recheck: not a field line or a list item: A loose paragraph."),
     ("R15-unknown-field-is-an-item", _RC, "- **Choice:** continue", "- **Choice:** continue\n- **Bogus:** planted", 1, "Recheck: the item is not '<S- or RC- id>: <state>': Bogus: planted"),
     ("R15-not-rechecked-on-a-read-page", _RC, "- S-2: unchanged", "- S-2: not-rechecked", 1, "Recheck: S-2 is a page read full, so it takes unchanged, changed or read-failed, not 'not-rechecked'"),
+    ("R15-removed-on-a-source", _RC, "- S-2: unchanged", "- S-2: removed", 1, "Recheck: S-2 is a page read full, so it takes unchanged, changed or read-failed, not 'removed'"),
     ("R15-compared-state-on-an-agreement", _RC, "- S-3: not-rechecked, an agreement cannot be read again", "- S-3: unchanged", 1, "Recheck: S-3 is a verbal read relayed, which has no later version to compare, so it takes not-rechecked, not 'unchanged'"),
-    ("R15-not-rechecked-on-a-read-case", _RC, re.compile(r"(?m)^- RC-2: changed, .*$"), "- RC-2: not-rechecked", 1, "Recheck: RC-2 is a case read full, so it takes unchanged, changed or read-failed, not 'not-rechecked'"),
+    ("R15-not-rechecked-on-a-read-case", _RC, re.compile(r"(?m)^- RC-2: changed, .*$"), "- RC-2: not-rechecked", 1, "Recheck: RC-2 is a case read full, so it takes unchanged, changed, read-failed or removed, not 'not-rechecked'"),
     ("R16-earlier-on-a-first-review", _EX, lambda t: _carry(t, "F-1", "F-1"), None, 1, "F-1: Earlier names F-1, and the report has no Earlier findings table"),
     ("R16-earlier-is-not-one-id", _CR, "- **Earlier:** F-1\n", "- **Earlier:** F-1, F-2\n", 1, "F-9: Earlier 'F-1, F-2' is not one F- or P- id"),
     ("R16-earlier-names-no-row", _CR, "- **Earlier:** F-1\n", "- **Earlier:** F-5\n", 1, "F-9: Earlier names F-5, which is not a row of Earlier findings"),
@@ -1141,7 +1142,8 @@ _GATE_PLANTS = [
     (
         "G3-no-choice",
         lambda: _gate_plant("- **Choice:** continue\n", ""),
-        "Recheck: Choice is required: F-1, F-6 cite a row checked changed or read-failed",
+        "Recheck: Choice is required: F-1, F-6 cite a row checked changed, read-failed "
+        "or removed",
     ),
     (
         "G3-review-again",
@@ -1285,6 +1287,61 @@ def test_a_read_failed_row_needs_a_choice_and_marks_its_findings(tmp_path, capsy
         capsys, tmp_path, _plant(text, "- **Choice:** continue\n", "")
     )
     assert code == 1 and "Choice is required: F-1, F-2, F-6 cite" in out, out
+
+
+def test_a_removed_case_needs_a_choice_and_marks_its_findings(tmp_path, capsys):
+    """A case its author deleted after the review read it is checked removed: its quotes
+    are not looked for again, each finding that cites it is marked changed in the
+    export, whose cases row keeps the state, and an approved one needs the Choice."""
+    text = _apply(
+        _gate_example(),
+        re.compile(r"(?m)^- RC-2: changed, .*$"),
+        "- RC-2: removed, the suite no longer holds QA-302",
+    )
+    text = _plant(
+        text,
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unique]',
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unchecked]',
+    )
+    code, out, export_path = _gate(capsys, tmp_path, text)
+    assert code == 0, out
+    assert "not checked: F-1: quote in RC-2 not looked for again" in out.split("\n")
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    rows = {row["id"]: row["recheck"] for row in export["cases"]}
+    assert rows["RC-2"] == "removed", rows
+    changed = {
+        f["id"]: f["changed"]
+        for group in export["destinations"]
+        for f in group["findings"]
+    }
+    assert changed == {"F-1": True, "F-2": False}, changed
+    assert export["agenda"][0]["changed"] is True, "F-6 cites RC-2"
+    code, out, _export = _gate(
+        capsys, tmp_path, _plant(text, "- **Choice:** continue\n", "")
+    )
+    assert code == 1 and "Choice is required: F-1, F-6 cite" in out, out
+
+
+def test_an_answer_leaves_the_export_bytes_alone(tmp_path, capsys):
+    """A resumed closed review compares the export it posted with a fresh gate run's,
+    written to another file: an Answer is never exported, so the bytes stay the same,
+    and a decision changed after the export changes them (the control)."""
+    report = tmp_path / "report.md"
+
+    def export_of(text, name):
+        report.write_text(text, encoding="utf-8")
+        export = tmp_path / name
+        code, out = _check(capsys, report, "gate", "--export", str(export))
+        assert code == 0, out
+        return export.read_bytes()
+
+    posted = export_of(_gate_example(), "posted.json")
+    assert export_of(_gate_example(), "again.json") == posted
+    answer = "case:QA-302, updated 2026-12-06: expected result 2 rewritten as proposed"
+    answered = _answer(_gate_example(), {"F-1": answer})
+    assert export_of(answered, "answered.json") == posted
+    declined = _decide(_with_recheck(), _EXAMPLE_DECISIONS | {"F-2": "decline"})
+    assert export_of(declined, "declined.json") != posted
 
 
 def test_a_page_quote_is_placed_inline_only_while_unique_and_unchanged(
@@ -2467,6 +2524,104 @@ def test_a_value_is_located_by_its_part_and_token_number(
     code, out = _leak(capsys, payload)
     assert code == 1 and _hits(out) == [line], out
     assert value not in line, line
+
+
+# A body that opens with "Re-check:", two words and one token, and holds a capital, so
+# its word and token numbers differ; _NINE_WORDS copies its words 5 to 13.
+_LOCATE_BODY = (
+    "Re-check: After renewing, the Member receives the confirmation message within "
+    "five minutes of the request, and the loan page, once reloaded, shows Renewed."
+)
+_LOCATE_WORDS = ["renewing", "member", "receives", "confirmation", "message"]
+_LOCATE_WORDS += ["minutes", "request", "loan", "reloaded", "renewed"]
+
+
+def _locate(capsys, stdin, *argv):
+    code = checker.main(["--locate", *argv], stdin=io.BytesIO(stdin))
+    return code, capsys.readouterr().out
+
+
+def test_locate_prints_the_words_a_sequence_line_locates(capsys):
+    """The location a sequence line prints after its part, with that part piped, gives
+    the words --show-text shows for the hit, counted as the leak check counts them; a
+    leading byte-order mark and CRLF line ends in the pipe change nothing."""
+    payload = _one_body_leak(_LOCATE_BODY, _NINE_WORDS)
+    code, out = _leak(capsys, payload)
+    hit = "leak: 9-word sequence from QA-305: body, words 5 to 13"
+    assert code == 1 and _hits(out) == [hit], out
+    location = hit.rsplit(", ", 1)[1]
+    code, out = _leak(capsys, payload, "--show-text")
+    assert code == 1 and len(_hits(out)) == 1, out
+    shown = _hits(out)[0].split(": ", 2)[2]
+    code, out = _locate(capsys, _LOCATE_BODY.encode("utf-8"), location)
+    assert code == 0 and out == f"{shown}\n", (out, shown)
+    piped = "\ufeff" + _LOCATE_BODY.replace(", ", ",\r\n", 3)
+    assert piped.count("\r\n") == 3
+    code, out = _locate(capsys, piped.encode("utf-8"), location)
+    assert code == 0 and out == f"{shown}\n", (out, shown)
+
+
+def test_locate_prints_the_token_a_value_line_locates(capsys):
+    """The location a value line prints gives the token --show-text shows."""
+    body = "Re-check: the loan page shows shelf 598.20."
+    case = {"id": "QA-302", "title": "", "body": body}
+    reply = "A shelf mark of 598.20 is shown."
+    payload = {"format": 1, "baseline": reply, "reader_input": "", "cases": [case]}
+    code, out = _leak(capsys, payload)
+    hit = "leak: value from QA-302: body, token 7"
+    assert code == 1 and _hits(out) == [hit], out
+    code, out = _leak(capsys, payload, "--show-text")
+    assert code == 1 and _hits(out) == ["leak: value 598.20 from QA-302"], out
+    code, out = _locate(capsys, body.encode("utf-8"), hit.rsplit(", ", 1)[1])
+    assert code == 0 and out == "598.20\n", out
+
+
+@pytest.mark.parametrize(
+    ("location", "stdin", "condition"),
+    [
+        ("words 40 to 41", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("token 40", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("words 9 to 3", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("words 1 to 6", b" \r\n\t\n", "C2"),
+        ("words 1 to 6", b"\xff\xfe" + _LOCATE_BODY.encode("utf-8"), "C2"),
+        ("words 0 to 5", _LOCATE_BODY.encode("utf-8"), "C1"),
+        ("word 5", _LOCATE_BODY.encode("utf-8"), "C1"),
+        ("body, words 5 to 13", _LOCATE_BODY.encode("utf-8"), "C1"),
+    ],
+    ids=[
+        "past-the-last-word",
+        "past-the-last-token",
+        "first-after-last",
+        "nothing-piped",
+        "not-utf8",
+        "word-0",
+        "not-a-location",
+        "the-part-left-in",
+    ],
+)
+def test_locate_outside_its_text_is_cannot_measure(capsys, location, stdin, condition):
+    code, out = _locate(capsys, stdin, location)
+    assert code == 2, out
+    assert out.startswith(f"cannot measure: {condition}:") and out.count("\n") == 1, out
+    assert _copied(out, _LOCATE_WORDS) == [], "no word of the text is printed"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["report.md"],
+        ["--hash", "-"],
+        ["--leak-check"],
+        ["--mode", "structure"],
+        ["--locate", "token 3"],
+    ],
+    ids=["a-report", "hash", "leak-check", "mode", "twice"],
+)
+def test_locate_takes_no_other_option(capsys, extra):
+    code, out = _locate(capsys, _LOCATE_BODY.encode("utf-8"), "words 5 to 13", *extra)
+    assert code == 2, out
+    assert out.startswith("cannot measure: C1:") and out.count("\n") == 1, out
+    assert _copied(out, _LOCATE_WORDS) == [], "no word of the text is printed"
 
 
 @pytest.mark.parametrize(
