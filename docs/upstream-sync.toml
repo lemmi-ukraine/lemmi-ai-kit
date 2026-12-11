@@ -285,13 +285,13 @@ upstream = "orchestrate"
 direction = "kit-origin"
 origin = "kit:a836bd5edcf3104a13f69f45b7c1db9fa48df22f"
 upstream_adopted = "aa31c33865a7bd4d6e3403fac871022619d3e7f3"
-note = "Entered this repo 2026-07-03 as `fable-orchestrate` and upstream 2026-07-13 under that same name, byte-identical at 6,775 bytes. Upstream later renamed it after the model-specific name drew zero invocations across 47 sessions, and this repo has taken the rename. Two independent reasons a name-pair map fails on this row: the names differ, and the direction is backwards. Real upstream advance since, once based correctly: +4,094 words, not the +5,120 a two-way gap reports. Local override, 2026-12-11, to re-apply on the next sync: new references/fan-out-budget.md (a Decision line first, one pilot agent, at most 4 agents a wave, Sonnet for claim re-derivation and Opus for judgment, the batch's cold read), a sentence with a pointer to it at the end of the line of SKILL.md section 3 that points at return-note-verification.md, the cap sentence of section 1b reading `no account-wide number and no account-wide default cap` with a pointer, and the read-only analysis workers' line of section 2 pointing at the budget in place of `fan out freely` (all line-neutral at 499). Re-apply on the next sync."
+note = "Entered this repo 2026-07-03 as `fable-orchestrate` and upstream 2026-07-13 under that same name, byte-identical at 6,775 bytes. Upstream later renamed it after the model-specific name drew zero invocations across 47 sessions, and this repo has taken the rename. Two independent reasons a name-pair map fails on this row: the names differ, and the direction is backwards. Real upstream advance since, once based correctly: +4,094 words, not the +5,120 a two-way gap reports. Local override, 2026-12-11, to re-apply on the next sync: new references/fan-out-budget.md (a Decision line first, one pilot agent, at most 4 agents a wave, Sonnet for claim re-derivation and Opus for judgment, the batch's cold read), a sentence with a pointer to it at the end of the line of SKILL.md section 3 that points at return-note-verification.md, the cap sentence of section 1b reading `no account-wide number and no account-wide default cap` with a pointer, and the read-only analysis workers' line of section 2 pointing at the budget in place of `fan out freely` (all line-neutral at 499). Re-apply on the next sync. Local override, 2026-12-11, to re-apply on the next sync: references/fan-out-budget.md ends its section 1 with a paragraph saying the Research pack's parallel-deep-research and research-source-planner carry the same cap of 4 owners and have no pilot. Re-apply on the next sync."
 
 [[skills]]
 name = "parallel-deep-research"
 upstream = "parallel-deep-research"
 direction = "upstream-origin"
-note = "Local override, 2026-12-03: the description adds the agent's own trigger, outside another workflow skill, before fanning out a research or analysis wave over outside sources. Re-apply on the next sync."
+note = "Local override, 2026-12-03: the description adds the agent's own trigger, outside another workflow skill, before fanning out a research or analysis wave over outside sources. Re-apply on the next sync. Local override, 2026-12-11, to re-apply on the next sync: Phase 1 step 3 caps owners at 4 (a starting value; more only after the operator agreed to the token estimate; with no operator to ask, run 4 and list the angles left out as coverage caveats), puts a Decision line first in the planner and owner prompts, and says there is no pilot owner and the usage window is read before Phase 3; Phase 2 passes the owner count; the Phase 3b and Phase 4 waves stay within the cap of 4; references/orchestration.md gains the Decision slot in both prompt templates and the cap on the verifier wave. Re-apply on the next sync."
 
 [[skills]]
 name = "parallel-session-safety"
@@ -356,6 +356,7 @@ direction = "upstream-origin"
 name = "research-source-planner"
 upstream = "research-source-planner"
 direction = "upstream-origin"
+note = "Local override, 2026-12-11, to re-apply on the next sync: the Step 1 sizing table and references/assignment.md cap a broad question at 4 owners (a starting value), more only with the operator's agreement, and name the community practice of 3 to 5 as the kit's reason. Re-apply on the next sync."
 
 [[skills]]
 name = "scout-review"

@@ -19,6 +19,14 @@
 
 ## 2026-12-11
 
+### [WORKFLOW-MODIFIED] A research fan-out is capped at four owners and opens with a decision line
+- **Category:** Speed
+- **Hypothesis:** By capping `parallel-deep-research` at 4 owners and asking before more, we expect the median owner count of its runs to fall from the 5 to 10 or more its sizing gave to at most 4, without a run whose report lists no coverage caveat for a broad question it cut to 4 owners.
+- **Signal:** The `owners` list in the frontmatter of each manifest (`.specs/<topic>/source-manifest.md`) written by a run on a build that carries this change: its first 5 runs, or by 2026-12-30, whichever comes first. Confirm if the median is at most 4; refute if it is above 4 or if a run used more than 4 without the operator's agreement.
+- **Risk:** A broad question cut to 4 owners covers less, and the report may hide it: the skill asks for the angles left out to be listed as coverage caveats, which a session must elect to do. The change is text a session must elect to follow, the mechanism every REFUTED verdict shares.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-11 — A research fan-out is capped at four owners and opens with a decision line
+
 ### [WORKFLOW-MODIFIED] Reviews and fan-outs get a budget, a batch closes in one order, and the seeded AGENTS.md carries a reply rule
 - **Category:** Speed
 - **Hypothesis:** By putting a research wave behind a pilot agent and a cap of 4, claim re-derivation on Sonnet, a batch's close in one order (gates once, one cold read) and a reply's status lines and 150 words into the skills and the seeded checklist, we expect the share of workflow output tokens spent on reviews and research to fall from 69.0% to at most 45%, the Opus share from 90.0% to at most 60%, the median agents of a research run from 8 to at most 4, and the median length of the last reply before an owner turn from 205 words to at most 150, with no Major or worse defect reported in the 7 days after a task closed under the rules.
