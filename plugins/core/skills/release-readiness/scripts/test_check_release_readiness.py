@@ -458,8 +458,8 @@ _S6_COUNTED = "| full | 131 of 131 | returned |"
 
 def _scoped_waiver_without_gap_rows(text):
     """EC-6 cites AR-1 alone, which is exercised, and names WV-3, scoped to AR-1. With net
-    cited too, the row would rest on what no scope names (S5-D31), a case of its own.
-    A passing row alone shows no failure either, so R21 refuses the row (S5-D43)."""
+    cited too, the row would rest on what no scope names, a case of its own.
+    A passing row alone shows no failure either, so R21 refuses the row."""
     text = _with_waivers(text, _WV3_EC6_ROW)
     return _plant(
         text,
@@ -1025,7 +1025,7 @@ _GO_RUN_BINDING = "| B-1 | recorded | staging |"
 
 
 def test_a_run_whose_record_contradicts_its_build_is_bound_none(tmp_path, capsys):
-    """S5-D16: Binding none with the Candidate as its Build, the contradiction in Notes;
+    """Binding none with the Candidate as its Build, the contradiction in Notes;
     the run is then another build's run, and not-on-candidate may cite it."""
     text = _plant(_minimal(), _GO_RUN_BINDING, "| B-1 | none | staging |")
     contradicted = _plant(
@@ -1145,7 +1145,7 @@ def _flaky_rerun(
 
 
 def test_missing_flaky_reads_a_final_only_run_beside_its_rerun(tmp_path, capsys):
-    """S5-D27: a case that failed in a final-only run and passed in a rerun on the same
+    """A case that failed in a final-only run and passed in a rerun on the same
     build is flaky, so no one rewrites final-only as all to pass R5; a run that shows
     every attempt still counts the case in its own flaky number."""
     for text in (_flaky_rerun(), _flaky_rerun(attempts="all, flaky 1")):
@@ -1166,7 +1166,7 @@ def test_missing_flaky_reads_a_final_only_run_beside_its_rerun(tmp_path, capsys)
         assert code == 1 and len(_problems(out)) == 1 and refused in out, out
 
 
-# --- The cold read's plants of round 3: each is red on the checker before its fix ------
+# --- Plants for the defects a cold read found: each failed on the checker before its fix ------
 
 _EC1_ROW = "| by product owner + QA lead | met | | | RUN-1 | |"
 
@@ -1217,7 +1217,7 @@ _WV3_EVERY_GAP = (
 
 
 def test_a_scoped_waiver_never_waives_a_failure_it_does_not_name(tmp_path, capsys):
-    """S5-D31: a row that cites a run, a source, net or range is waived only by a waiver
+    """A row that cites a run, a source, net or range is waived only by a waiver
     of the whole criterion, since no scope can name what failed there; a scoped waiver
     over CH- and AR- gap rows alone still waives."""
     code, out = _check(
@@ -1269,7 +1269,7 @@ _EC7_ROW = (
 
 
 def test_a_freeze_reads_not_fired_only_while_no_change_is_late(tmp_path, capsys):
-    """S5-D32, plant A: range cannot support not-fired while a change is after the
+    """`range` cannot support not-fired while a change is after the
     cut-off; the trigger written unknown, input-not-provided, passes R21."""
     late = _plant(
         _example(),
@@ -1298,7 +1298,7 @@ def test_a_freeze_reads_not_fired_only_while_no_change_is_late(tmp_path, capsys)
 
 
 def test_a_failure_cites_a_row_on_the_candidate(tmp_path, capsys):
-    """S5-D36, plant G: a not-met or fired row whose citations are all runs off the
+    """A not-met or fired row whose citations are all runs off the
     candidate is an R21 problem; one run on the candidate among them is not."""
     on_b305 = (
         "| by product owner + QA lead | not-met | | | RUN-4 | a case failed on B-305 |"
@@ -1359,7 +1359,7 @@ _GAPS = "gaps no criterion cites (report-only, never move the outcome): "
 def test_gaps_no_criterion_cites_are_listed_and_never_move_the_outcome(
     tmp_path, capsys
 ):
-    """S5-D33: a gap row no criterion cites gates nothing, because the standard decides
+    """A gap row no criterion cites gates nothing, because the standard decides
     what gates, so the checker lists it on a report-only line and nowhere else."""
     code, out = _check(capsys, _write(tmp_path, _met_by_omission(_example())))
     assert code == 0, out
@@ -1457,7 +1457,7 @@ def _before_a_base(changes="- not obtained", areas="- not obtained", base="unkno
 def test_a_range_unknown_from_the_start_counts_nothing_it_did_not_list(
     tmp_path, capsys
 ):
-    """S5-D37, plants D1 to D3: while a Base or Head is unknown, Changes and Areas may
+    """While a Base or Head is unknown, Changes and Areas may
     hold - not obtained, and no line counts the range's members, whatever those sections
     hold; with the range known, - not obtained is refused."""
     for changes, areas in (
@@ -1489,7 +1489,7 @@ def test_a_range_unknown_from_the_start_counts_nothing_it_did_not_list(
 def test_an_export_over_an_unknown_range_holds_no_count_of_its_members(
     tmp_path, capsys
 ):
-    """S5-D37: a count that was not made is null, never 0; the item counts stay."""
+    """A count that was not made is null, never 0; the item counts stay."""
     text = _decide(
         _with_recheck(_before_a_base()), {"FU-1": "approve", "FU-2": "approve"}
     )
@@ -1509,7 +1509,7 @@ def test_an_export_over_an_unknown_range_holds_no_count_of_its_members(
     assert export["uncited_gaps"] == [], export["uncited_gaps"]
 
 
-# --- Round 4: the adversarial plants AT-1 to AT-11, each red on the checker before it ---
+# --- The adversarial plants: each failed on the checker before its fix ---
 
 _GO_EC1 = (
     "| EC-1 | criterion | Gate 1: the regression ran in full on the candidate | "
@@ -1538,7 +1538,7 @@ _AFTER_RELEASE_FU1 = """### FU-1 | after-release | major | Watch the app interfa
 
 
 def _unknown_with_a_waiver(reason, covers):
-    """Plant AT-2: EC-2 unknown for a Reason that needs no citation, citing AR-1, which is
+    """EC-2 unknown for a Reason that needs no citation, citing AR-1, which is
     not exercised, and naming WV-1, valid in every cell; FU-1 its after-release entry."""
     ec2 = (
         "| EC-2 | criterion | Gate 4: each critical interface covered on the candidate "
@@ -1563,7 +1563,7 @@ def _unknown_with_a_waiver(reason, covers):
 
 
 def test_an_unknown_that_needs_no_citation_is_waived_only_whole(tmp_path, capsys):
-    """S5-D38, AT-2: no scope can name a missing input, parameter or tier, so a scoped
+    """No scope can name a missing input, parameter or tier, so a scoped
     waiver leaves such a row unknown; a waiver of the whole criterion waives it."""
     for reason in ("parameter-undefined", "tier-not-run", "input-not-provided"):
         scoped = _unknown_with_a_waiver(reason, "EC-2; AR-1")
@@ -1603,7 +1603,7 @@ _NOTHING_PASSED = {
 
 
 def test_a_run_with_no_passed_result_supports_nothing_that_passes(tmp_path, capsys):
-    """S5-D39, AT-1: a cited run that passed nothing never supports met, verified or
+    """A cited run that passed nothing never supports met, verified or
     exercised; the control is the same report with RUN-1's ten passes."""
     code, out = _check(capsys, _write(tmp_path, _minimal()))
     assert code == 0, f"the control: ten passes support all three: {out}"
@@ -1630,7 +1630,7 @@ _RUN2_PER_CASE = (
 
 
 def test_a_totals_only_run_supports_a_criterion_and_no_verdict(tmp_path, capsys):
-    """S5-D39, AT-1: Attempts totals-only, a cell the checker reads, is refused behind
+    """Attempts totals-only, a cell the checker reads, is refused behind
     verified and exercised and allowed for a criterion that reads the run as a whole."""
     totals = _plant(_minimal(), "| none | all, flaky 0 | |", "| none | totals-only | |")
     behind = _plant(totals, "| met | | | RUN-1 | |", "| met | | | CH-1; AR-1 | |")
@@ -1659,7 +1659,7 @@ _FREEZE_MET = (
 
 
 def test_range_holds_no_late_change_whichever_row_cites_it(tmp_path, capsys):
-    """S5-D40, AT-3: the freeze written as a criterion met on range is judged as the
+    """The freeze written as a criterion met on range is judged as the
     trigger is, so a change after the cut-off refuses it."""
     freeze = _plant(_minimal(), _GO_EC1, _GO_EC1 + "\n" + _FREEZE_MET)
     code, out = _check(capsys, _write(tmp_path, freeze))
@@ -1691,7 +1691,7 @@ def _late_reverted_pair(late):
 
 
 def test_a_late_reverted_pair_can_be_confirmed(tmp_path, capsys):
-    """S5-D40, item 1: exception-confirmed takes the Verdict reverted, so the standard's
+    """`exception-confirmed` takes the Verdict reverted, so the standard's
     exception class decides a late pair; unconfirmed, the pair keeps the freeze open."""
     code, out = _check(capsys, _write(tmp_path, _late_reverted_pair("after-cut-off")))
     assert code == 1 and len(_problems(out)) == 1, out
@@ -1715,7 +1715,7 @@ def test_a_late_reverted_pair_can_be_confirmed(tmp_path, capsys):
 
 
 def test_a_placeholder_never_completes_a_waiver(tmp_path, capsys):
-    """S5-D41, AT-4: none, - and n/a read as empty in the seven required cells, and the
+    """`none`, `-` and `n/a` read as empty in the seven required cells, and the
     Record is a reference or a no-test label's form."""
     for value in ("none", "-", "n/a", "None"):
         text = _plant(
@@ -1765,7 +1765,7 @@ _WV3_LABEL = (
 
 
 def _hand_added_waiver(text):
-    """Plant AT-5: a valid WV-3 over EC-6 added by hand, FU-2 made its after-release
+    """A valid WV-3 over EC-6 added by hand, FU-2 made its after-release
     entry, and the Outcome copied, while S-7 still received 2."""
     text = _plant(
         text, _EC6_ROW, "| by engineering lead; separate | not-met | | WV-3 | net |"
@@ -1787,7 +1787,7 @@ def _hand_added_waiver(text):
 
 
 def test_the_waivers_rows_are_held_to_the_waiver_stores_count(tmp_path, capsys):
-    """S5-D42, AT-5: the rows other than no-test labels number S-7's received count, or
+    """The rows other than no-test labels number S-7's received count, or
     the checker cannot measure (C12); - none reads as no row."""
     added = _hand_added_waiver(_example())
     expected = (
@@ -1818,9 +1818,9 @@ def test_the_waivers_rows_are_held_to_the_waiver_stores_count(tmp_path, capsys):
 
 
 def test_a_failure_needs_a_citation_that_could_show_it(tmp_path, capsys):
-    """S5-D43, AT-6: a not-met or fired row is a problem unless one citation could show a
+    """A not-met or fired row is a problem unless one citation could show a
     failure on the candidate: a bound run, a pull, a gap row whose verdict is known, or
-    net or range that fails its test (S5-D47); a document beside another build's run is
+    net or range that fails its test; a document beside another build's run is
     no such citation."""
     for cites, why in (
         ("RUN-4; S-3", "RUN-4: bound source-only; S-3: not a pull"),
@@ -1860,7 +1860,7 @@ _QUERIES_OF_OTHER_USES = (
 
 
 def test_a_query_is_read_as_a_pull_whatever_its_use(tmp_path, capsys):
-    """S5-D44, AT-7: a query: reference is read as a pull whatever its Use, so its Count
+    """A query: reference is read as a pull whatever its Use, so its Count
     and Control are required and a zero it counts needs its control; a query of the
     history or a deployment record is valid with them, and a paste may be a document."""
     query = _plant(
@@ -1899,7 +1899,7 @@ def test_a_query_is_read_as_a_pull_whatever_its_use(tmp_path, capsys):
     assert code == 0, f"the control: a paste may be a document: {out}"
 
 
-# --- Round 5: the round-4 verifier's items, each red on the checker before it ----------
+# --- A verifier's further items: each failed on the checker before its fix ----------
 
 _EC8_NOT_FIRED = "| not-waivable | not-fired | | | S-3 | |"
 
@@ -1907,7 +1907,7 @@ _EC8_NOT_FIRED = "| not-waivable | not-fired | | | S-3 | |"
 def test_a_document_read_in_full_shows_a_failure_only_for_a_row_citing_no_run(
     tmp_path, capsys
 ):
-    """S5-D45: a fired or not-met row that cites no run may rest on a Sources row read
+    """A fired or not-met row that cites no run may rest on a Sources row read
     full, since such a document can show the failure; read in part it cannot, and beside
     another build's run the row still needs a citation on the candidate."""
     fired = _plant(_example(), _EC8_NOT_FIRED, "| not-waivable | fired | | | S-3 | |")
@@ -1952,7 +1952,7 @@ def _trigger_on_a_second_run(counts):
 
 
 def test_a_run_with_no_passed_result_supports_no_trigger_not_fired(tmp_path, capsys):
-    """S5-D46: a run that passed nothing never supports not-fired either; the control is
+    """A run that passed nothing never supports not-fired either; the control is
     the same trigger on a run with ten passes."""
     code, out = _check(
         capsys, _write(tmp_path, _trigger_on_a_second_run(_GO_RUN1_COUNTS))
@@ -1982,7 +1982,7 @@ _FREEZE_FIRED = (
 
 
 def test_an_unknown_never_shows_a_failure(tmp_path, capsys):
-    """S5-D47: net shows a failure only through an element not-met, range only through a
+    """`net` shows a failure only through an element not-met, `range` only through a
     change after the cut-off, and a gap row only through a verdict other than unknown, so
     a not-met or fired row resting only on unknowns is refused: it reads unknown."""
     flag = _plant(
@@ -2042,7 +2042,7 @@ _RUN2_READ = (
 
 
 def test_a_citation_never_read_never_shows_a_failure(tmp_path, capsys):
-    """S5-D47, completed by the main session: a pull or a run read could-not-read,
+    """A pull or a run read could-not-read,
     not-opened or beyond-retention received nothing, so it is an unknown and never shows a
     failure; a not-met row resting only on it is refused, and it reads unknown."""
     not_met = _plant(_example(), _EC4_MET, _EC4_MET.replace("| met |", "| not-met |"))
@@ -2083,7 +2083,7 @@ def _team_keys(tmp_path, name, **added):
 
 
 def test_a_key_a_team_adds_never_passes(tmp_path, capsys):
-    """S5-D43, AT-8: only met and not-fired pass, a state a team adds counts as unknown,
+    """Only met and not-fired pass, a state a team adds counts as unknown,
     and a rule key other than not-waivable reads undefined, since it names no role."""
     states = _team_keys(
         tmp_path,
@@ -2170,7 +2170,7 @@ def test_a_kind_a_team_adds_counts_as_an_unknown_criterion(tmp_path, capsys):
 
 
 def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, capsys):
-    """S5-D43, AT-9: unknown and none compare ignoring case in Base, Head, Cut-off and
+    """Unknown and none compare ignoring case in Base, Head, Cut-off and
     Environment, a Cut-off that starts with a date in a common form is refused, and so
     is the Candidate none."""
     base = _plant(_minimal(), _GO_RANGE, "| app | Unknown | r2 | r2 | 0 |")
@@ -2338,7 +2338,7 @@ def test_a_state_a_team_adds_is_listed_among_the_unknowns(tmp_path, capsys):
 
 
 def test_a_table_row_that_opens_a_comment_is_a_problem(tmp_path, capsys):
-    """S5-D43, AT-10: a comment opened in a row hides from the checker cells a reader still
+    """A comment opened in a row hides from the checker cells a reader still
     sees, here inside code spans, so the row is refused; a comment line is not."""
     hidden = (
         "| EC-1 | criterion | Gate 1 `<!--` | not-waivable | not-met | `-->` | "
@@ -2358,7 +2358,7 @@ def test_a_table_row_that_opens_a_comment_is_a_problem(tmp_path, capsys):
 
 
 def test_a_no_test_label_waives_a_change_never_a_whole_criterion(tmp_path, capsys):
-    """S5-D43, AT-11: a waiver whose Record is a label needs a CH- id in Covers, and its
+    """A waiver whose Record is a label needs a CH- id in Covers, and its
     S- id names a Sources row; scoped to CH-4, the label is valid."""
     named = _plant(_example(), _EC2_ROW, "| by QA lead | not-met | | WV-3 |")
     whole = _plant(
@@ -2432,7 +2432,7 @@ def _delimiters(text, cell):
 
 
 def test_both_delimiter_styles_read_the_same(tmp_path, capsys):
-    """S5-D20: the report's tables use | --- |; |---| reads the same."""
+    """The report's tables use | --- |; |---| reads the same."""
     expected = _reference(_CONTRACT, "text", "mode: structure")
     counts = set()
     for cell in (" --- ", "---"):
@@ -3213,7 +3213,7 @@ def test_every_marked_table_matches_vocabulary_json(tmp_path):
 
 
 def test_the_parity_test_reads_both_delimiter_styles(tmp_path):
-    """S5-D20: a marked table's delimiter row may be | --- | or |---|; any other second
+    """A marked table's delimiter row may be | --- | or |---|; any other second
     row is reported. Fired first at a planted second row that is no delimiter row."""
 
     def not_a_delimiter(lines, at):

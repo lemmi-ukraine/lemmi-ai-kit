@@ -385,7 +385,7 @@ def test_an_undecided_finding_fails_the_gate_and_is_named(tmp_path, capsys):
 def test_structure_mode_counts_an_answered_finding_apart_from_an_open_one(
     tmp_path, capsys
 ):
-    """test-case-review-follow-ups#AC-09: the closed Resume row reads structure mode's
+    """The closed Resume row reads structure mode's
     state line, so an approved finding with an Answer counts as answered, one without it
     as open, and a declined one as declined."""
     answered = {"F-1": "applied 2026-12-06", "F-2": "applied 2026-12-06"}
@@ -626,7 +626,7 @@ def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
 
 
 def test_an_accepted_gap_off_a_critical_step_takes_a_minor_question(tmp_path, capsys):
-    """H1, S4-D22: a not-covered High-band condition the artifact records as accepted
+    """A not-covered High-band condition the artifact records as accepted
     carries accepted: <its row>, <the accepting role>, or none named where the row names
     none. Off every critical step its finding is a minor question, which R7's blocker
     rule allows only on such a row, and the coverage line counts it."""
@@ -654,7 +654,7 @@ def test_an_accepted_gap_off_a_critical_step_takes_a_minor_question(tmp_path, ca
 
 
 def test_an_accepted_gap_on_a_touched_step_is_a_major_question(tmp_path, capsys):
-    """S4-D22: test-planner's Step 6 lets a Non-Coverage row naming who accepted the gap
+    """`test-planner`'s Step 6 lets a Non-Coverage row naming who accepted the gap
     stand for a touched step's case, so the gap's question carries the step in Step and
     is graded at the major floor R12 holds for every finding with a Step, the whole
     rule: graded major it passes, graded minor it is refused."""
@@ -1751,7 +1751,7 @@ def test_a_wrong_invocation_is_cannot_measure(capsys, argv):
     ],
 )
 def test_show_text_without_the_leak_check_is_cannot_measure(capsys, argv, named):
-    """test-case-review-follow-ups#AC-13: --show-text goes with --leak-check only, and its
+    """--show-text goes with --leak-check only, and its
     C1 line names both; given with --hash, which takes no other option, it is still C1 and
     the line names it. Without the flag, these rows would be C2 for a missing file."""
     code = checker.main(argv, stdin=io.BytesIO(b""))
@@ -1947,7 +1947,7 @@ def test_the_review_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
 def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
     tmp_path, capsys, monkeypatch
 ):
-    """test-case-review-follow-ups#AC-14: the vocabulary beside the script is named
+    """The vocabulary beside the script is named
     vocabulary.json, never by its full path, which names the machine's folders. The report
     is given relative to the working directory, an input the checker reads; chdir sets that
     process state and replaces no function."""
@@ -2294,7 +2294,7 @@ def _one_body_leak(body, baseline):
 
 
 def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
-    """RR-17: one copied phrase of nine words is four overlapping 6-word sequences, and
+    """One copied phrase of nine words is four overlapping 6-word sequences, and
     one hit for the person to rule: its length and its words. A phrase past twelve words
     shows its first and last six; two phrases apart stay two hits."""
     body = (
@@ -2330,7 +2330,7 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
 
 
 # A body of 34 words shaped as the test above's, and the reply that copies its words 3 to
-# 11: the input of test-case-review-follow-ups#AC-11.
+# 11: the input of the tests below that report a leak's location.
 _RR17_BODY = (
     "After renewing, the member receives the confirmation message within five "
     "minutes of the request, and the loan page then shows the status Renewed "
@@ -2351,7 +2351,7 @@ def _copied(line, words):
 
 
 def test_a_leak_is_reported_by_its_location(capsys):
-    """test-case-review-follow-ups#AC-11: a reply that copies nine words of QA-305's body
+    """A reply that copies nine words of QA-305's body
     is one line naming the case, the part read and the words' numbers, counted from 1 with
     both ends included, and no word of the hit, so the check's own output carries no case
     text."""
@@ -2422,7 +2422,7 @@ def test_a_leak_is_reported_by_its_location(capsys):
 def test_a_sequence_is_located_by_its_part_and_word_numbers(
     capsys, case, reply, lines, words
 ):
-    """test-case-review-follow-ups#AC-11: the range runs from the first copied word to the
+    """The range runs from the first copied word to the
     last, counted in words from 1 and including both ends, within the title or the body
     that holds it: not in tokens ("Re-check 598.20" is four words and two tokens), not from
     0, and not only to the start of the last six-word sequence. A title copied in part is a
@@ -2459,7 +2459,7 @@ def test_a_sequence_is_located_by_its_part_and_word_numbers(
 def test_a_value_is_located_by_its_part_and_token_number(
     capsys, case, reply, line, value
 ):
-    """test-case-review-follow-ups#AC-11: a value's line gives its part and its number
+    """A value's line gives its part and its number
     among the part's tokens, counted from 1: 598.20 is token 7 of that body, where its
     number among the words would be 8 and a count from 0 would give 6. The line holds
     neither the value nor the whole number in front of its point."""
