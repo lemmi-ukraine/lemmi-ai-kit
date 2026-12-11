@@ -3,7 +3,8 @@
 Step 5 of the review says to re-run the review over the diff the fixes produced. Three rules say how,
 for a round of fixes to a document, plan, rule or report that others will act on, and the third also
 for the checks of any change. The first costs only reading order and the third only running order.
-The second is one more agent run, so it is kept for a round that rewrote claims. Notes under it
+The second is one more agent run, so it is kept for a round that rewrote claims; how many such readers
+a round gets is in section 2 of effort-weights.md. Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 the one fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
 test (2d). Section 4 is a fourth rule of another kind: it says how a text that goes outward is written

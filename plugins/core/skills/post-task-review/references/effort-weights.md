@@ -48,9 +48,11 @@ patch costs a full run each time and finds what the first integrated run finds.
   diff of the fixes and the findings it answers. A reader of the whole code finds what was wrong before
   the fixes and hardly ever what a round of fixes broke.
 - The fix rounds of a patch that was itself 300 or more changed lines (counted as above, on the patch,
-  not on one round's diff) are read together, as one batch, by two independent blind readers instead:
-  each as the bullet above says, neither shown the other's findings, each given its own planted claim.
-  One round of fixes is usually small, which is why the 300 is counted on the patch it belongs to.
+  not on one round's diff) are read in one pass instead, by two independent blind readers: after the
+  last fix round of step 3 of section 1, and again over the fixes of step 6 that touch that patch. Each
+  reads as the bullet above says, neither is shown the other's findings, and each is given its own
+  planted claim. One round of fixes is usually small, which is why the 300 is counted on the patch it
+  belongs to.
 - A reviewer that stops (a usage limit, an error), or returns nothing on its planted claim, has not
   reviewed the patch: resume or relaunch it, and never record the patch as clean.
 
@@ -70,5 +72,7 @@ each round's diff and the defects it answered, and the same three findings to re
 reading the diff, found a second only by its sweep beyond the diff and rated it Minor, and missed the third;
 readers without the diff had recovered none. It also found two Major defects that no old review had logged.
 Each of the three rounds was under 300 changed code lines, so the rule counts the patch the rounds belong
-to and reads the rounds together with two readers. A script of mutants run beside that reader caught weak
-tests and none of the three findings, so it does not stand in for the second reader.
+to and reads the rounds together with two readers. A script of mutants run beside that reader caught 22
+of its 23 mutants, which showed one weak test and none of the three findings, so it does not stand in for
+the second reader. The follow-up ran one reader, so two readers on fix rounds were not themselves tested:
+that part is chosen, as the 300 is.
