@@ -1,261 +1,417 @@
 # Skills shipped by lemmi-ai-kit.
 # profile: core | skill-authoring | research | orchestration | python
 # invocation: user (slash command) | auto (background reference) | internal (pipeline skill)
+# id: a stable registry id, never reused. LAK-S + 3 digits for a skill, LAK-C + 3 digits for a
+#   support-CLI subcommand. A rename keeps the id and lists the old name in `aliases`.
+# aliases: other names this entity answered to (a list, empty when none).
+# [[commands]] rows below the skills: one per subcommand of the support CLI.
 
 [[skills]]
 name = "kit-setup"
+id = "LAK-S001"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Seed or refresh project-owned AGENTS.md/CLAUDE.md/.ai files from plugin templates, placeholders filled from the detected project"
 
 [[skills]]
 name = "commit-message"
+id = "LAK-S002"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Generate conventional commit messages from the working diff"
 
 [[skills]]
 name = "branch-switch"
+id = "LAK-S003"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Safely stash, switch branch, and re-apply with conflict detection"
 
 [[skills]]
 name = "spec-driven-dev"
+id = "LAK-S004"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates"
 
 [[skills]]
 name = "test-planner"
+id = "LAK-S005"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR"
 
 [[skills]]
 name = "post-task-review"
+id = "LAK-S006"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Post-task review pipeline: blast radius, code review, documentation impact, learnings extraction, and a mandatory close self-challenge"
 
 [[skills]]
 name = "learning-consolidator"
+id = "LAK-S007"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Periodically drain .ai/learnings.md intake into rules, skills, READMEs, and comments"
 
 [[skills]]
 name = "session-retrospective"
+id = "LAK-S008"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Analyze Claude Code session history for behavioral patterns and workflow friction"
 
 [[skills]]
 name = "product-brief"
+id = "LAK-S009"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Shape a product idea into a team-readable task brief with assumption challenges and UX content"
 
 [[skills]]
 name = "requirements-review"
+id = "LAK-S010"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts"
 
 [[skills]]
 name = "test-case-review"
+id = "LAK-S011"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts"
 
 [[skills]]
 name = "release-readiness"
+id = "LAK-S012"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides"
 
 [[skills]]
 name = "plan-critic"
+id = "LAK-S013"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Self-review specs and plans for gaps before presenting them"
 
 [[skills]]
 name = "task-learnings"
+id = "LAK-S014"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Extract and record project learnings after task completion"
 
 [[skills]]
 name = "ai-changelog"
+id = "LAK-S015"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Append structured entries to the AI infrastructure changelog"
 
 [[skills]]
 name = "consolidation-critic"
+id = "LAK-S016"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Adversarial gate on a consolidation plan before it executes: challenges every promotion, archive and new-skill proposal, and audits that no drained entry lost its knowledge"
 
 [[skills]]
 name = "hypothesis-validator"
+id = "LAK-S017"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Close the improvement-hypothesis loop: window guardrail, evidence for and against, CONFIRMED/REFUTED/INCONCLUSIVE/SUPERSEDED verdicts, a ledger-state report each pass (terminal entries stay put; no archive) and meta-synthesis"
 
 [[skills]]
 name = "ai-improvement-tracker"
+id = "LAK-S018"
+aliases = []
 profile = "core"
 invocation = "internal"
 summary = "Record testable improvement hypotheses for AI infrastructure changes"
 
 [[skills]]
 name = "ai-docs-lookup"
+id = "LAK-S019"
+aliases = []
 profile = "core"
 invocation = "auto"
 summary = "Fetch official AI provider docs before answering questions about model internals"
 
 [[skills]]
 name = "skill-creator"
+id = "LAK-S020"
+aliases = []
 profile = "skill-authoring"
 invocation = "user"
 summary = "Interactive guide for building new Claude Code skills"
 
 [[skills]]
 name = "skill-creation-workflow"
+id = "LAK-S021"
+aliases = []
 profile = "skill-authoring"
 invocation = "user"
 summary = "Research-backed skill creation pipeline (research, build, structural and content review)"
 
 [[skills]]
 name = "skill-reviewer"
+id = "LAK-S022"
+aliases = []
 profile = "skill-authoring"
 invocation = "user"
 summary = "Audit skills against the Agent Skills spec and determine workflow placement"
 
 [[skills]]
 name = "skill-researcher"
+id = "LAK-S023"
+aliases = []
 profile = "skill-authoring"
 invocation = "internal"
 summary = "Deep domain research producing a brief for skill creation"
 
 [[skills]]
 name = "skill-content-reviewer"
+id = "LAK-S024"
+aliases = []
 profile = "skill-authoring"
 invocation = "internal"
 summary = "Verify skill content quality against its research brief"
 
 [[skills]]
 name = "research-source-planner"
+id = "LAK-S025"
+aliases = []
 profile = "research"
 invocation = "user"
 summary = "Build a deduplicated, single-owner source manifest before parallel research"
 
 [[skills]]
 name = "research-source-claim"
+id = "LAK-S026"
+aliases = []
 profile = "research"
 invocation = "user"
 summary = "Consumer protocol for fan-out agents: work only your assigned manifest sources"
 
 [[skills]]
 name = "parallel-deep-research"
+id = "LAK-S027"
+aliases = []
 profile = "research"
 invocation = "user"
 summary = "One-command parallel deep research with disjoint source ownership and a cited report"
 
 [[skills]]
 name = "orchestrate"
+id = "LAK-S028"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Orchestrator mode: decompose, delegate to native/external workers (codex, cursor-agent, grok), verify, synthesize"
 
 [[skills]]
 name = "agent-delegate"
+id = "LAK-S029"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Delegate one scoped, verified task to a named worker (codex, cursor, grok, deep-reasoner, fast-worker)"
 
 [[skills]]
 name = "scout-review"
+id = "LAK-S030"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "DoorDash-style three-stage review: cheap lead scout, strong deep reviewers, adversarial disprove-it pass (fable or opus combo)"
 
 [[skills]]
 name = "parallel-session-safety"
+id = "LAK-S031"
+aliases = []
 profile = "orchestration"
 invocation = "auto"
 summary = "One-tree/many-writers coordination: file-ownership partitioning, shared-artifact collisions, verify-don't-reapply, and why a suite verdict is untrustworthy in a contended checkout"
 
 [[skills]]
 name = "initiative-cleanup"
+id = "LAK-S032"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Retire a finished initiative's artifacts safely: per-file partition and exhaustiveness census, artifact-kind classification, evidence and reference gates before any delete, and a self-review gate"
 
 [[skills]]
 name = "branch-diff-review"
+id = "LAK-S033"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Review a branch's committed diff against its base and emit a findings report: gates with exit codes and scope, explicit not-reviewed section, and per-finding verification that bans re-rating from judgment"
 
 [[skills]]
 name = "pr-comment-resolver"
+id = "LAK-S034"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Resolve reviewer comments in the layer that owns the code: per-thread verdict, owning-layer lookup by introducing commit, backup tags and preflight before any authorized cascade"
 
 [[skills]]
 name = "pr-review-concise"
+id = "LAK-S035"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Adversarially review a pull request under an enforced comment-length budget: severity-labelled inline findings routed to the PR that owns the code, posted in one atomic call"
 
 [[skills]]
 name = "initiative-planner"
+id = "LAK-S036"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Plan a multi-session initiative before work starts: level-1 charter (PDR or ADR), typed session decomposition, derived concurrency, capability-tier routing, and the operator-only blockers"
 
 [[skills]]
 name = "stacked-pr-planner"
+id = "LAK-S037"
+aliases = []
 profile = "orchestration"
 invocation = "user"
 summary = "Plan branch/PR topology before the first commit: classify each deliverable by risk class and review lane, assign it to exactly one layer, emit a checkable layer table with re-plan triggers"
 
 [[skills]]
 name = "python-conventions"
+id = "LAK-S038"
+aliases = []
 profile = "python"
 invocation = "auto"
 summary = "Python coding conventions (one class per file, typed models, DI at boundaries)"
 
 [[skills]]
 name = "vertical-slice"
+id = "LAK-S039"
+aliases = []
 profile = "core"
 invocation = "auto"
 summary = "Vertical slice architecture patterns for feature-oriented codebases"
 
 [[skills]]
 name = "test-conventions"
+id = "LAK-S040"
+aliases = []
 profile = "python"
 invocation = "auto"
 summary = "Testing conventions: Testcontainers integration tests, fakes only at sanctioned seams, test-first red then green"
 
 [[skills]]
 name = "analyze-logs"
+id = "LAK-S041"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation"
 
 [[skills]]
 name = "metric-validity-check"
+id = "LAK-S042"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT"
 
 [[skills]]
 name = "flow-mapping"
+id = "LAK-S043"
+aliases = []
 profile = "core"
 invocation = "user"
 summary = "Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings"
+
+[[commands]]
+name = "scaffold"
+id = "LAK-C001"
+aliases = []
+
+[[commands]]
+name = "list"
+id = "LAK-C002"
+aliases = []
+
+[[commands]]
+name = "lint"
+id = "LAK-C003"
+aliases = []
+
+[[commands]]
+name = "audit-skills"
+id = "LAK-C004"
+aliases = []
+
+[[commands]]
+name = "publish-check"
+id = "LAK-C005"
+aliases = []
+
+[[commands]]
+name = "new-pack"
+id = "LAK-C006"
+aliases = []
+
+[[commands]]
+name = "brief-check"
+id = "LAK-C007"
+aliases = []
+
+[[commands]]
+name = "spec-check"
+id = "LAK-C008"
+aliases = []
+
+[[commands]]
+name = "service-index"
+id = "LAK-C009"
+aliases = []
+
+[[commands]]
+name = "team-map"
+id = "LAK-C010"
+aliases = []
+
+[[commands]]
+name = "cite-check"
+id = "LAK-C011"
+aliases = []
+
+# Retired entities. The shipped file holds no [[retired]] row (TOML cannot express an empty
+# array of tables); the loader reads an absent `retired` key as zero rows. To retire an
+# entity, move its row here as a [[retired]] row and never reuse its id:
+#
+# [[retired]]
+# id = "LAK-S000"          # the entity's own id, never reused by a live row
+# name = "old-name"        # the name it had when it was retired
+# kind = "skill"           # "skill" or "command"; the letter of the id must agree
+# retired = "2026-01-01"   # ISO date YYYY-MM-DD
+# replaced_by = "LAK-S000" # optional: the live id that took its place
