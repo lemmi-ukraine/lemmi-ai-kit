@@ -80,8 +80,8 @@ session picks for itself becomes the default.
 5. The script sees the repositories and workspace folders recorded at the start. Work built in a separate
    clone, in an export or on another machine is outside it: run the full review. It also misses a commit
    made on the detached HEAD of a worktree that was then removed, and a commit that no branch, tag,
-   stash entry or worktree HEAD holds when no reflog names it any more or its committer date is before
-   the start.
+   stash entry or worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, and
+   a commit dated before the start is dated so in its reflog). Commits a fetch brings in do not count.
 
 The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
