@@ -5,14 +5,14 @@ metadata:
 description: >
   Comprehensive post-task review including code review, convention compliance, documentation
   impact analysis, and learnings extraction. Use at every completion event: a finished task of
-  any size, a precondition stop, a gate report, a hand-off.
+  any size, a precondition stop, a gate report, a hand-off, at the weight review_weight.py prints.
 ---
 
 # Post-Task Review — Comprehensive Completion Process
 
 ## When This Skill Activates
 
-Run this review at every completion event, whatever the task's size or kind:
+Run this review at every completion event, whatever the task's size or kind, at the weight `scripts/review_weight.py` prints ([references/effort-weights.md](references/effort-weights.md) § 3):
 
 - A task of any size or kind is finished (code, a plan, an audit, a report, a migration)
 - A task stops at a precondition it could not meet
@@ -21,8 +21,8 @@ Run this review at every completion event, whatever the task's size or kind:
   inside another
 - The human explicitly requests a review
 
-A close with no changed files still runs every step, reading the report's claims where there is no
-diff, and always Step 9. A stage report may defer a gate only as the staged-delivery note under
+A close with no changed files still runs every step at the task's close, reading the report's claims where there is no
+diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
 that counts for any step a gate left out.

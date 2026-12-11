@@ -272,6 +272,6 @@ otherwise correct reconciliation within the same session.
 
 Return output paths, pinned revision, evidence limits, actual gate results and
 outstanding register IDs. Run Core's post-task-review at every completion event of
-mapping work, whatever its size.
+mapping work, whatever its size, at the weight its `review_weight.py` prints.
 Do not claim a structural pass proves runtime truth, commit/push without user
 authorization, or leave actionable findings only in temporary session notes.

@@ -221,7 +221,7 @@ concurrently at all.
 ### Every session ends the same way: post-task-review, **then** the handoff
 
 At every completion event (a finished task of any size, a precondition stop, a gate report, a
-hand-off), a session's last two acts are fixed and **ordered**: **`post-task-review`** — the AGENTS.md
+hand-off), a session's last two acts are fixed and **ordered**: **`post-task-review`** (at the weight `review_weight.py` prints) — the AGENTS.md
 task-completion checklist (code/artifact review, doc impact, learnings extraction) — **then** write
 `.ai/handoffs/{date}-{slug}.md`.
 

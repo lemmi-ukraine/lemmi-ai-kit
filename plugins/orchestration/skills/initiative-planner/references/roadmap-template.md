@@ -143,7 +143,7 @@ The lines worth repeating per initiative, because they are initiative-specific:
   a returned finding contradicts a recorded learning, the learning wins until the contradiction is
   reproduced in the shape this codebase actually uses.
 - **The completion checklist runs BEFORE the handoff is written, at every completion event** (a
-  finished task of any size, a precondition stop, a gate report, a hand-off). Every brief states this
+  finished task of any size, a precondition stop, a gate report, a hand-off), at the weight `review_weight.py` prints. Every brief states this
   explicitly, naming the events and never a size threshold. A handoff written first carries whatever
   the review would have corrected, and it is the only artifact the next session reads — so the error
   propagates as fact rather than as a claim. A session stopped by the usage wall inverts this on

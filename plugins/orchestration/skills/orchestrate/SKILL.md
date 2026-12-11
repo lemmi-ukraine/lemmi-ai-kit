@@ -81,7 +81,7 @@ Every delegation gets a written brief. A good brief has exactly:
    [references/brief-template.md](references/brief-template.md)).
 5. **The completion gates ride in the DoD, run BEFORE the handoff, and operator questions are
    self-addressed.** An implementation brief's definition of done includes the AGENTS.md
-   task-completion checklist (post-task-review at every completion event: a finished task of any
+   task-completion checklist (post-task-review at every completion event, at the weight its script prints: a finished task of any
    size, a precondition stop, a gate report, a hand-off; and learnings extraction) — **and the brief
    must state that it runs before the worker writes its return handoff, not after.** The handoff is
    the only thing you will read; one written first carries whatever the review would have corrected,

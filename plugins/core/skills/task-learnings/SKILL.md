@@ -18,7 +18,7 @@ description: >
 
 Run the learnings extraction process when any of these occur:
 
-- A task of any kind or size is completed, or stops at a gate or a hand-off
+- A task of any kind or size is completed, or stops at a gate or a hand-off (a light stop that a later session will close defers this run to that close)
 - A surprising or non-obvious behavior is discovered in the codebase
 - The human corrects the AI's approach or assumption
 - An external API or service behaves unexpectedly
