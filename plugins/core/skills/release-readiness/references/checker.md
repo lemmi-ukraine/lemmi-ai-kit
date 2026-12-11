@@ -252,7 +252,8 @@ other: a Criteria row whose Kind is not a key counts as an unknown criterion, so
 trigger counts add up to the row count, and one whose State is not a key for its Kind counts as
 `unknown`; a change or area row whose Verdict is not a key counts as `unknown`; a run or source
 whose Read or Binding is not a key is not admissible; a waiver row whose cells cannot be read is not
-valid. A key a team adds is read the same way where a rule names the keys: a criterion or trigger
+valid. A key a team adds is read the same way where a rule names the keys: a Criteria row whose
+Kind is neither `criterion` nor `trigger` counts as an unknown criterion, a criterion or trigger
 State other than the three the rules name counts as `unknown`, so only `met` and `not-fired`
 pass, and a Waiver rule key other than `not-waivable` reads `undefined`, since it names no role.
 
@@ -432,8 +433,12 @@ export: .specs/lending-releases/reviews/release-readiness-2026-12-04-export.json
   mode also `export: not written`) after C2 or C3. A C3 line names where the vocabulary came from:
   `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary are read, the scan surface:
-  `read: <report>, <n> lines; vocabulary: <path>, from <origin>`, the origin being `--vocabulary`,
-  `the Release header` or `the file beside the script`. The skill does not quote it.
+  `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
+  `the Release header`, with the file named by the path as given, or `the file beside the script`,
+  with the file named `vocabulary.json` alone, because its full path names the machine's folders.
+  A C3 line about a file that cannot be read as JSON or has no `vocabularies` object names that
+  file by the path the checker opened, the shipped file's full path included; any other names the
+  list it is about. The skill does not quote it.
 
 ## The outcome
 
@@ -538,7 +543,7 @@ printed only when it is above zero.
 | `candidate:` | `<Candidate>, release <Release>` |
 | `standard:` | With the Standard row read `full`: `<S-id> <Version read> applies; <pin>; <revisit>; <changed>`. `<pin>`: `no pinned version`, `the profile pins it` when Pinned equals the Version read, else `the profile pins <Pinned>: divergence`. `<revisit>`: `no revisit date`; `revisit <date>`; or, for a date earlier than the date of the computation, `revisit <date> has passed: a finding for its owner; the standard still applies`. `<changed>`: `changed since the cut-off: none`, `changed since the cut-off: not compared`, or `changed since the cut-off: <ids>, for the person's ruling`. With the row not read in full: `<S-id> not read in full (<Read>): the outcome is not-assessed until it is read`, as the subject `standard` makes it (The outcome); the rows keep the states written. With no valid Standard in the header: `unknown: the Release header did not name a valid Standard row` |
 | `criteria:` | `<x> rows; criteria <x>: met <x>, not met <x>, unknown <x>; triggers <x>: fired <x>, not fired <x>, unknown <x>`; with `- standard not read`: `none listed (standard not read)` |
-| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas; then `state not read <x> (<ids>): <action>` for the Criteria rows that count as `unknown` while their State is not `unknown`, which have no Reason, reached three ways: a State a team added, a State its Kind does not take, and a row whose Kind is not read. Its action is `write the row met or not-met, fired or not-fired for a trigger, or unknown with its reason` |
+| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas; then `state not read <x> (<ids>): <action>` for the Criteria rows that count as `unknown` while their State is not `unknown`, which have no Reason, reached four ways: a State a team added, a State its Kind does not take, a row whose Kind is not a key, and a row whose Kind a team added. Its action is `write the row met or not-met, fired or not-fired for a trigger, or unknown with its reason` |
 | `waivers:` | `read <x>; valid <x> (<ids>); not valid <x> (<ids>); waived rows <x> (<waived>)`; with `- none`: `none read` |
 | `changes:` | `<x> (<repository> <x> in <Base>..<Head>, ...); verified <x>, partial <x>, not verified <x>, unknown <x>, reverted <x>`; with `- none`: `none (every range holds 0 changes)` |
 | `late changes:` | `after the cut-off <x> (<ids>), exception confirmed <x> (<ids>), unknown <x> (<ids>)` |
@@ -586,9 +591,9 @@ A signal never enters the list: its own line travels with every outcome.
 
 ## The export file
 
-Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
-the gate run under What it prints, run from the project root with the report at
-`.specs/lending-releases/reviews/release-readiness-2026-12-04.md`.
+Written in gate mode on exit 0, as UTF-8 JSON with LF line ends on every system, to the `--export`
+path. The example is the export of the gate run under What it prints, run from the project root
+with the report at `.specs/lending-releases/reviews/release-readiness-2026-12-04.md`.
 
 ```json
 {
@@ -873,8 +878,9 @@ version markers, and `prefix` on id prefixes. A project may change labels and ad
 copy; it never renames or removes a key, because reports and the rules refer to keys. A key a team
 adds takes effect wherever the grammar reads the whole list: a safety-net element or a signal then
 needs its item, a result status or a skip reason its count in every run's cell. Where a rule names
-the keys, a key a team adds never passes: a criterion or trigger state counts as `unknown`, and a
-Waiver rule key other than `not-waivable` reads `undefined` (Structure checks).
+the keys, a key a team adds never passes: a criterion or trigger state counts as `unknown`, a
+criterion Kind other than `criterion` and `trigger` counts as an unknown criterion, and a Waiver
+rule key other than `not-waivable` reads `undefined` (Structure checks).
 
 The file is broken (C3) when it is missing or not JSON; has no `vocabularies` object; lacks a
 vocabulary this file or report-format.md names, or holds one empty; has an entry without a string
@@ -1086,7 +1092,9 @@ store would have returned it, because C12 holds the two to one count.
   `unknown: state not read 1 (EC-1): <action>` and no `unknown: none`, and an export `unknowns`
   entry whose `reason` is `null`; with an EC-2 `unknown` for `tier-not-run` beside it, its Notes,
   its entry, the count and the Outcome naming both: the `tier-not-run` line first, then the
-  `state not read` line.
+  `state not read` line. With a team vocabulary adding the Kind `gate` and EC-1 written `gate`
+  with the State `met`: the outcome `not-assessed (EC-1 unknown)`, the criteria line counting EC-1
+  as one unknown criterion, and the line `unknown: state not read 1 (EC-1): <action>`.
 - The example with WV-2's Condition and Record `none`, `-`, `n/a` or `None`, its Approver `QA lead`
   and its Expiry `this-candidate`: exit 0, the line `waiver not valid: WV-2 (EC-2): incomplete
   (Condition, Record)`, and the outcome unchanged; with the Record `an email from the QA lead`:

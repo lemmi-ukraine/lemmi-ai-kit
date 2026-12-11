@@ -173,18 +173,30 @@ failing text through at least four times between 2026-11-28 and 2026-12-02, and 
 a full run or a cold read's run found it, so the first full run on the integrated tree
 stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
 
-## Checking a skill script the gates exclude
+## Checking a skill script a gate leaves out
 
-`pyproject.toml` keeps `plugins/*/skills/` out of ruff and basedpyright, so the project
-run says nothing about a skill script, and the two tools behave differently when one is
-named by path. `uv run ruff check <script>` still lints it: it reported both errors
-planted in a copy beside the scripts. `uv run basedpyright <script>` printed "0 errors,
-0 warnings, 0 notes" for a planted `int` holding a string, so its zero for a skill script
-is blind: never quote the project run's zero for a file under `plugins/*/skills/`. To
-type-check a changed skill script, run basedpyright with a temporary config whose
-`include` names it (Python 3.11, strict), at the base and at the tip, and compare the two
-lists. With such a config it found 32 errors in three flow-mapping scripts, the same 32
-before a linting round and after it.
+The skill scripts and hooks are in every gate they pass. A gate leaves one out only by
+naming it, by its own path, in that gate's list in `pyproject.toml`: basedpyright's
+`exclude`, `[tool.ruff.lint] exclude` or `[tool.ruff.format] exclude`, each list headed by
+a comment that says which entries are data and which are debt.
+`tests/test_type_check_surface.py` asks each gate which shipped scripts it reads, on a
+planted copy, and fails when one is left out by anything but an entry equal to its path,
+when a named script passes its gate, or when an entry names a file that is gone.
+
+The project run says nothing about a named script, and the two tools behave differently
+when one is given by path. `uv run ruff check <script>` and `uv run ruff format --check
+<script>` still read it: the check reported both errors planted in a copy beside the
+scripts. `uv run basedpyright <script>` printed "0 errors, 0 warnings, 0 notes" for a
+planted `int` holding a string, and again for a named script that a strict config faults,
+so its zero for a named script is blind: never quote the project run's zero for a file a
+list names. To type-check one, run basedpyright with a temporary config whose `include`
+names it, whose `exclude` is empty and whose other settings are `pyproject.toml`'s, at the
+base and at the tip, and compare the two lists. With such a config it found 32 errors in
+three flow-mapping scripts, the same 32 before a linting round and after it.
+
+To take a script off a list, fix it until its gate passes it given by path (the temporary
+config for basedpyright), then delete its entry in the same change: the test fails while
+an entry outlives its debt.
 
 ## Running a skill's eval prompts
 
