@@ -26,8 +26,14 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# A wheel of this project would hold none of the kit's skills (they live in plugins/<pack>/skills/,
+# outside this package), so hatch_build.py refuses to build one. `uv sync --dev` still works: it
+# builds the editable install, which the hook lets through. `packages` stays because hatchling
+# derives that install's .pth line from it.
 [tool.hatch.build.targets.wheel]
 packages = ["plugins/core/src/lemmi_ai_kit"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.ruff]
 src = ["plugins/core/src"]
