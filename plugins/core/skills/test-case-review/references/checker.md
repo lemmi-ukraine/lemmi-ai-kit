@@ -501,9 +501,9 @@ suite outside it adds no item either; only a suite inside Scope that the scan di
 
 ## The export file
 
-Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
-the example report with the Recheck shown in report-format.md, F-1, F-2 and F-6 approved, and the
-rest declined, run from the project root with the report at
+Written in gate mode on exit 0, as UTF-8 JSON with LF line ends on every system, to the `--export`
+path. The example is the export of the example report with the Recheck shown in report-format.md,
+F-1, F-2 and F-6 approved, and the rest declined, run from the project root with the report at
 `.specs/loan-renewal/reviews/test-case-review-2026-12-03.md`.
 
 ```json

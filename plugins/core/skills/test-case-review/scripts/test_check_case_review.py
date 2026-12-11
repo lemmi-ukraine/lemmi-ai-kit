@@ -3,7 +3,9 @@
 Every test writes real files under tmp_path and drives the script's main() or one of its
 functions, with the script loaded by path. Nothing is mocked and nothing in the code under
 test is monkeypatched; the tests that need a working directory set it, an input the
-checker reads, and standard input is passed to main() as bytes. The reference tests read
+checker reads, and standard input is passed to main() as bytes. One test runs the checker
+in a child process that simulates Windows' text layer, replacing one library function
+there and nothing in the checker. The reference tests read
 the complete example, its Recheck, the re-review's Earlier findings and the fill-in
 template from references/report-format.md, and the printed lines, the export and the leak
 lines from references/checker.md, so the contract's own examples stay in step with the
@@ -286,6 +288,85 @@ def test_the_export_records_the_report_path_from_the_working_directory(
     assert code == 0, out
     produced = json.loads(export_path.read_text(encoding="utf-8"))
     assert produced["report"] == full, "the control: outside it, the path as given"
+
+
+# Windows' text layer, simulated in a child process. No Windows machine runs these tests, so
+# the child stands in for one: it sets os.linesep to Windows' "\r\n" and replaces one library
+# function, io.open, under its two names (io.open, which Path.write_text calls, and the
+# builtin open) with CPython's own reference implementation, _pyio.open, which ends a text
+# write's lines with os.linesep as CPython built for Windows does. It writes one control
+# file through each name, so a test can require both to hold CRLF: a simulation that stopped
+# simulating fails there instead of letting the test pass blind. Nothing in the checker is
+# replaced, and this process sets nothing.
+_WINDOWS_TEXT_LAYER = r"""
+import _pyio, builtins, io, os, runpy, sys
+from pathlib import Path
+
+os.linesep = "\r\n"
+io.open = builtins.open = _pyio.open
+controls = Path(sys.argv[1])
+(controls / "control-write-text.txt").write_text("a\nb\n", encoding="utf-8")
+with open(controls / "control-open.txt", "w", encoding="utf-8") as handle:
+    handle.write("a\nb\n")
+"""
+_RUN_THE_CHECKER = """
+script = sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def _assert_the_simulation_is_live(controls):
+    for name in ("control-write-text.txt", "control-open.txt"):
+        assert (controls / name).read_bytes() == b"a\r\nb\r\n", (
+            f"the control: {name} must end its lines with CRLF under the simulation"
+        )
+
+
+def test_the_export_keeps_lf_line_ends_where_windows_would_write_crlf(tmp_path):
+    """Gate mode writes the export's bytes alike under Windows' text layer and this
+    system's: no CR, and equal to the plain run's. The controls are read first."""
+    report = tmp_path / _EXAMPLE_REPORT
+    report.parent.mkdir(parents=True)
+    report.write_text(_gate_example(), encoding="utf-8")
+    export = tmp_path / _EXAMPLE_EXPORT
+    script = str(_SCRIPTS / "check_case_review.py")
+    argv = ["--mode", "gate", "--export", _EXAMPLE_EXPORT, _EXAMPLE_REPORT]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    plain = subprocess.run(
+        [sys.executable, "-B", script, *argv],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    plain_bytes = export.read_bytes()
+    export.unlink()
+    controls = tmp_path / "controls"
+    controls.mkdir()
+    windows = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _RUN_THE_CHECKER,
+            str(controls),
+            script,
+            *argv,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert windows.returncode == 0, windows.stdout + windows.stderr
+    _assert_the_simulation_is_live(controls)
+    windows_bytes = export.read_bytes()
+    assert b"\r" not in windows_bytes, windows_bytes[:60]
+    assert windows_bytes == plain_bytes
 
 
 def test_an_undecided_finding_fails_the_gate_and_is_named(tmp_path, capsys):

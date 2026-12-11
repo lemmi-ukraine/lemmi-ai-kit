@@ -12,7 +12,9 @@ input reaches), and a guard keeps one plant per id. The parity tests compare the
 vocabulary tables in references/ with vocabulary.json in both directions and two copied
 vocabularies with the sibling skills' files, a seam test runs requirements-review's --hash,
 whose marker the Sources table records, and the link test resolves every link of the
-skill's Markdown as installed; each fires at a plant first.
+skill's Markdown as installed; each fires at a plant first. Two tests run in a child
+process that simulates Windows' text layer, replacing one library function there and
+nothing in a checker.
 
 Run with:
 
@@ -276,6 +278,85 @@ def test_the_export_records_the_report_path_from_the_working_directory(
     assert code == 0, out
     produced = json.loads(export_path.read_text(encoding="utf-8"))
     assert produced["report"] == full, "the control: outside it, the path as given"
+
+
+# Windows' text layer, simulated in a child process. No Windows machine runs these tests, so
+# the child stands in for one: it sets os.linesep to Windows' "\r\n" and replaces one library
+# function, io.open, under its two names (io.open, which Path.write_text calls, and the
+# builtin open) with CPython's own reference implementation, _pyio.open, which ends a text
+# write's lines with os.linesep as CPython built for Windows does. It writes one control
+# file through each name, so a test can require both to hold CRLF: a simulation that stopped
+# simulating fails there instead of letting the test pass blind. Nothing in a checker is
+# replaced, and this process sets nothing.
+_WINDOWS_TEXT_LAYER = r"""
+import _pyio, builtins, io, os, runpy, sys
+from pathlib import Path
+
+os.linesep = "\r\n"
+io.open = builtins.open = _pyio.open
+controls = Path(sys.argv[1])
+(controls / "control-write-text.txt").write_text("a\nb\n", encoding="utf-8")
+with open(controls / "control-open.txt", "w", encoding="utf-8") as handle:
+    handle.write("a\nb\n")
+"""
+_RUN_THE_CHECKER = """
+script = sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def _assert_the_simulation_is_live(controls):
+    for name in ("control-write-text.txt", "control-open.txt"):
+        assert (controls / name).read_bytes() == b"a\r\nb\r\n", (
+            f"the control: {name} must end its lines with CRLF under the simulation"
+        )
+
+
+def test_the_export_keeps_lf_line_ends_where_windows_would_write_crlf(tmp_path):
+    """Gate mode writes the export's bytes alike under Windows' text layer and this
+    system's: no CR, and equal to the plain run's. The controls are read first."""
+    report = tmp_path / _EXAMPLE_REPORT
+    report.parent.mkdir(parents=True)
+    report.write_text(_gate_example(), encoding="utf-8")
+    export = tmp_path / _EXAMPLE_EXPORT
+    script = str(_SCRIPTS / "check_release_readiness.py")
+    argv = ["--mode", "gate", "--export", _EXAMPLE_EXPORT, _EXAMPLE_REPORT]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    plain = subprocess.run(
+        [sys.executable, "-B", script, *argv],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    plain_bytes = export.read_bytes()
+    export.unlink()
+    controls = tmp_path / "controls"
+    controls.mkdir()
+    windows = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _RUN_THE_CHECKER,
+            str(controls),
+            script,
+            *argv,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert windows.returncode == 0, windows.stdout + windows.stderr
+    _assert_the_simulation_is_live(controls)
+    windows_bytes = export.read_bytes()
+    assert b"\r" not in windows_bytes, windows_bytes[:60]
+    assert windows_bytes == plain_bytes
 
 
 def test_an_undecided_entry_fails_the_gate_and_is_named(tmp_path, capsys):
@@ -3196,6 +3277,59 @@ def test_version_markers_equal_requirements_reviews():
     assert [(k, not v) for k, v in mine] != theirs, (
         "the control: a flipped takes_value differs"
     )
+
+
+_CALL_THE_WRITE_EXPORTS = """
+import importlib.util
+
+for index, script in enumerate(sys.argv[2:]):
+    spec = importlib.util.spec_from_file_location(f"checker_{index}", script)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    export = {"format": 1, "rows": ["a", "b"]}
+    assert module.write_export(controls / f"export-{index}.json", export, None)
+"""
+
+
+def test_the_three_checkers_write_one_export_alike_as_on_windows(tmp_path):
+    """Three copies of one function: each write_export writes the same bytes under
+    Windows' text layer, with no CR. The controls are read first."""
+    root = _skills_root()
+    if root is None:
+        pytest.skip(_NO_LAYOUT)
+
+    def script(skill, file_name):
+        return root / skill / "scripts" / file_name
+
+    scripts = {
+        _REQUIREMENTS_REVIEW: script(_REQUIREMENTS_REVIEW, "check_report.py"),
+        _SKILL.name: _SCRIPTS / "check_release_readiness.py",
+        _TEST_CASE_REVIEW: script(_TEST_CASE_REVIEW, "check_case_review.py"),
+    }
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _CALL_THE_WRITE_EXPORTS,
+            str(tmp_path),
+            *map(str, scripts.values()),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    _assert_the_simulation_is_live(tmp_path)
+    exports = {
+        name: (tmp_path / f"export-{index}.json").read_bytes()
+        for index, name in enumerate(scripts)
+    }
+    assert [name for name, data in exports.items() if b"\r" in data] == []
+    assert len(set(exports.values())) == 1, exports
 
 
 _HASH_LINE = re.compile(r"hash:[0-9a-f]{12}")

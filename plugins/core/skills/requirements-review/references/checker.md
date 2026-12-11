@@ -358,9 +358,9 @@ never goes in the report's Not checked section.
 
 ## The export file
 
-Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
-the example report in report-format.md with the Source check shown there, F-2 and F-5 approved, and
-the rest declined.
+Written in gate mode on exit 0, as UTF-8 JSON with LF line ends on every system, to the `--export`
+path. The example is the export of the example report in report-format.md with the Source check
+shown there, F-2 and F-5 approved, and the rest declined.
 
 ```json
 {

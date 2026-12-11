@@ -586,9 +586,9 @@ A signal never enters the list: its own line travels with every outcome.
 
 ## The export file
 
-Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
-the gate run under What it prints, run from the project root with the report at
-`.specs/lending-releases/reviews/release-readiness-2026-12-04.md`.
+Written in gate mode on exit 0, as UTF-8 JSON with LF line ends on every system, to the `--export`
+path. The example is the export of the gate run under What it prints, run from the project root
+with the report at `.specs/lending-releases/reviews/release-readiness-2026-12-04.md`.
 
 ```json
 {

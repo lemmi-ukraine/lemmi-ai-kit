@@ -4061,6 +4061,7 @@ def write_export(path: Path, export: dict[str, object], ctx: Ctx) -> bool:
         path.write_text(
             json.dumps(export, indent=JSON_INDENT, ensure_ascii=False) + "\n",
             encoding="utf-8",
+            newline="\n",
         )
     except OSError as exc:
         ctx.cannot_measure(
