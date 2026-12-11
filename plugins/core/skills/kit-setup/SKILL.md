@@ -326,13 +326,15 @@ user pick keep/replace/merge per block. Never touch anything outside markers. A
 `skills-index` block in `CLAUDE.md` is regenerated with the
 `scaffold --print-skills-index` command Step 3 names.
 
-The `team-map`, `workspace-overview` and `workspace-import` blocks belong to
-workspace mode, and so does the map file, `.ai/team-map.md`, so refresh leaves
-them unchanged. Print this command instead, with the folder that holds the
-services as the workspace; it shows the proposal, and the move of the table into
-the map file when the tracked location's `AGENTS.md` still holds it, and writes
-nothing (`--write` writes it, once every member of the team has updated the kit:
-an older kit stops on a moved map):
+The `team-map`, `workspace-overview`, `workspace-provenance` and
+`workspace-import` blocks belong to workspace mode, and so does the map file,
+`.ai/team-map.md`, so refresh leaves them unchanged. Print this command instead,
+with the folder that holds the services as the workspace; it shows the proposal,
+and the move of the table into the map file when the tracked location's
+`AGENTS.md` still holds it, and writes nothing (`--write` writes it, once every
+member of the team has updated the kit, whether or not a map file exists yet: an
+older kit stops on a moved map, and one that predates the provenance block stops
+its way back at that block):
 
 ```bash
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>"
@@ -363,14 +365,19 @@ print and what each host loads. In short:
   anything: the workspace folder made a git repository, or a specs repository
   directly inside it.
 - Run `service-index` without `--write` and show the team lead the proposed team
-  map and overview, the pointer that `AGENTS.md` would hold, every command a row
-  would carry, the fields left to fill and the sources it could not read.
+  map, overview and provenance block, the pointer that `AGENTS.md` would hold,
+  every command a row would carry, each kit value the write would rewrite or
+  remove and each interface it would add to a filled Produces cell
+  (`kit values changed`), which a yes approves too, the fields left to fill
+  and the sources it could not read.
 - List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
   one yes to set the tracked location up with Steps 0 to 6 above, run inline with
   it as the root of every step.
-- On a yes, first tell the team lead to have every member update the kit, because
-  an older kit stops on a moved map, and, when the tracked location's `AGENTS.md`
-  holds the table, let them choose: a table an earlier run wrote into `AGENTS.md`
+- On a yes, first tell the team lead to have every member update the kit before
+  the first `--write` with this kit, map file or not, because an older kit stops
+  on a moved map, and one that predates the provenance block stops its way back
+  at that block. When the tracked location's `AGENTS.md` holds the table, let
+  them choose: a table an earlier run wrote into `AGENTS.md`
   moves into the map file on the plain `--write`, and `--in-agents-md` keeps or
   returns to the old layout. Then run the chosen command: `service-index` again with
   `--write`, and `--in-agents-md` too for the old layout. The plain one puts the
