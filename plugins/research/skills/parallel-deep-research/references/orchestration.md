@@ -7,6 +7,7 @@ shared contract.
 ## Phase 2 — planner sub-agent prompt
 
 ```
+Decision: {{DECISION}}
 You are building a deduplicated source manifest for a parallel research run. READ and FOLLOW these
 files as your spec, then execute their pipeline:
 - ../../research-source-planner/SKILL.md
@@ -17,7 +18,7 @@ files as your spec, then execute their pipeline:
 Question: {{QUESTION}}
 Angles (pre-decomposed): {{ANGLES}}
 mode: workflow
-Owner count: {{N}}  (owners O1..O{{N}})
+Owner count: {{N}}  (owners O1..O{{N}}); use exactly this count
 Write the manifest to: {{MANIFEST_PATH}}
 
 Assign EVERY kept source to exactly one owner — **full static assignment; do NOT leave an unclaimed
@@ -32,7 +33,8 @@ assign (so the orchestrator can resolve it).
 
 ## Phase 3 — owner sub-agent prompt
 
-Substitute `{{OWNER_ID}}`, `{{MANIFEST_PATH}}`, `{{QUESTION}}`, then paste the **consumer prompt block**
+Start the prompt with the line `Decision: {{DECISION}}`, substitute `{{OWNER_ID}}`, `{{MANIFEST_PATH}}`,
+`{{QUESTION}}`, then paste the **consumer prompt block**
 from `research-source-claim/assets/consumer-prompt-block.md` (it carries the read-only / work-only-your-
 rows / never-touch-others rules), followed by this return spec:
 
@@ -90,7 +92,7 @@ under `handoffs` (do NOT analyze it — it is not yours); the orchestrator will 
 
 Verification is **off by default** — this tool's differentiator is dedup/coverage, not fact-checking, so
 don't multiply cost by verifying everything. Verify on request, or selectively: any `low`-confidence
-finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents
+finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents (one finding's verifiers per wave, counted in the run's cap of 6 agents; a run that would pass the cap needs the operator to agree to the token estimate first)
 briefed to **refute** it (≥2 refutations kill the finding); the `importance` rating lets you target
 `central` claims first (verify all `central` findings only if the user wants built-in-style rigor).
 Verifiers are a **read-only exception** to single-owner fetching: they may re-fetch the disputed source
