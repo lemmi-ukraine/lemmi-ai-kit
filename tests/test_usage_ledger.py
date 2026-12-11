@@ -1160,3 +1160,30 @@ def test_tc_56_a_killed_holder_leaves_no_lock_behind(
 
     assert outcome.status is AppendStatus.WRITTEN, outcome
     assert seconds < 1.0, seconds
+
+
+def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
+    """The lesson parser and `lint learnings` take one entry's Entity lines the same way: every
+    unfenced line in order, a fenced example never, and the first line is not the only one (a
+    double append keeps its second line)."""
+    fenced_example = "- **Finding**: shown below\n```\n- **Entity**: LAK-S999\n```\n"
+    entry = (
+        "### [2026-11-02] quorum rhythm\n"
+        "- **Context**: zz-note\n"
+        f"{fenced_example}"
+        "- **Impact**: none at all\n"
+        "- **Entity**: plan-critic\n"
+        "- **Entity**: task-learnings, cc:Bash\n\n"
+    )
+    (parsed,) = parse_learning_entries(_buffer(entry))
+
+    entities, derived = lesson_entities(parsed, _REGISTRY)
+
+    assert (derived, entities) == (False, ("plan-critic", "task-learnings", "cc:Bash"))
+    only_fenced = entry.replace(
+        "- **Entity**: plan-critic\n- **Entity**: task-learnings, cc:Bash\n", ""
+    )
+    (without_real_lines,) = parse_learning_entries(_buffer(only_fenced))
+    assert (
+        without_real_lines.entity == ""
+    )  # the fenced example is not the entry's Entity

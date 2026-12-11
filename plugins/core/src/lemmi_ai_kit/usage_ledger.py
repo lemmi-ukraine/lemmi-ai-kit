@@ -41,7 +41,12 @@ from enum import Enum
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit.checks import LEARNING_TITLE_RE, fields_of, parse_blocks
+from lemmi_ai_kit.checks import (
+    LEARNING_TITLE_RE,
+    entity_values,
+    fields_of,
+    parse_blocks,
+)
 from lemmi_ai_kit.manifest import KINDS, Registry
 
 # --- where the ledger lives ---------------------------------------------------------------------
@@ -778,7 +783,10 @@ def parse_learning_entries(text: str) -> list[LearningEntry]:
                     impact=fields.get("Impact", ""),
                     home=fields.get("Home", ""),
                     verify_at=fields.get("Verify-at", ""),
-                    entity=fields.get("Entity", ""),
+                    # The Entity lines are read as `lint learnings` reads them: every unfenced
+                    # line, in order, never a fenced example (`fields_of` keeps the first line
+                    # only and does not skip a fence).
+                    entity=", ".join(entity_values(entry.body)),
                 )
             )
     return entries
