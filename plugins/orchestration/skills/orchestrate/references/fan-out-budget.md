@@ -22,10 +22,11 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a run.
    planted false claim as its control. A Sonnet reader that does not refute its control: rerun that
    brief on Opus, because its confirmations cannot be trusted.
 
-The `parallel-deep-research` skill (Research pack) applies the same cap of 4 owners and the `Decision:`
-line in its Phase 1, and the sizing table of `research-source-planner` carries the same cap. Neither has
-a pilot: the planner assigns every source first and all owners start in one message, so check the usage
-window before they start.
+The `parallel-deep-research` skill (Research pack) applies the same cap in its Phase 1: at most 4 owners
+and at most 6 agents in the whole run, the planner, the owners and any follow-up or verification agents
+counted together, with the `Decision:` line first. The sizing table of `research-source-planner` carries
+the cap of 4 owners. Neither has a pilot: the planner assigns every source first and all owners start in
+one message, so check the usage window before they start.
 
 ## 2. Review agents and the close of a batch
 

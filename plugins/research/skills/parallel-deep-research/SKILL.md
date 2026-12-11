@@ -52,9 +52,11 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 1. If the question is underspecified (no scope/region/timeframe), ask 2–3 clarifying questions first —
    same discipline as the built-in deep-research.
 2. Decompose the question into sub-questions / angles.
-3. Size the owner count by complexity, at most 4 owners (a starting value, not calibrated; the
-   Orchestration pack's `orchestrate/references/fan-out-budget.md` sets the same cap). More than 4 only
-   after you gave the operator the token estimate and the decision and they agreed. An owner may carry
+3. Size the owner count by complexity, at most 4 owners, and at most 6 agents in the whole run: the
+   planner, the owners and any follow-up or verification agents count together (starting values, not
+   calibrated; the Orchestration pack's `orchestrate/references/fan-out-budget.md` sets the same run
+   cap). More than 4 owners, or more than 6 agents in the run, only after you gave the operator the
+   token estimate and the decision and they agreed. An owner may carry
    several related angles. If the angles cannot be grouped into 4 coherent owners and no operator can
    answer in this run, keep the angles the decision depends on most, as many as 4 owners can carry,
    pass only those to the planner, and list each angle left out as a coverage caveat in Phase 5. Simple fact-finding → 1; direct comparison / a few
@@ -107,7 +109,8 @@ canonicalize the URL (planner dedup L1) and check it against the manifest's exis
 **if it already exists as any row, discard it** (it's already covered; handoffs are expected to be
 mostly no-ops *because* the manifest is already deduplicated). Append only genuinely-new survivors as
 new Sources rows (you, the orchestrator, are the single writer). If a survivor is worth analyzing, run
-**one** smaller disjoint fan-out wave (within the same cap of 4) over just those rows — append each new row already populated with
+**one** smaller disjoint fan-out wave (within the run's cap of 6 agents, with the planner and the owners
+counted) over just those rows — append each new row already populated with
 its assigned `owner` (static path; the wave owners write nothing); otherwise record them as coverage
 caveats for Phase 5. Never analyze a handoff inline, and never give
 two owners the same new row.
@@ -120,8 +123,8 @@ look equivalent). Run it when the user asks for rigor, or selectively on finding
 source-credibility** run (goal = a trusted-source backbone, not just coverage), the caller SHOULD enable
 verify on the `central` claims — but verify stays **off by default**; do not auto-trigger it from a fuzzy
 "audit framing" guess (that risks a ~15×-cost misfire), the caller opts in per run. When you do verify, spawn 3 refute-briefed
-verifiers per finding, at most 4 agents in a wave (one finding's verifiers per wave) and more only after
-the operator agreed to the token estimate (≥2 refutations kill it); use the `importance` rating to target `central` claims
+verifiers per finding (one finding's verifiers per wave, counted in the run's cap of 6 agents) and more
+only after the operator agreed to the token estimate (≥2 refutations kill it); use the `importance` rating to target `central` claims
 first (verify *all* `central` findings only if the user wants built-in-style rigor). Verifier agents are
 an explicit **read-only exception** to single-owner fetching: they MAY re-fetch the disputed source to
 check it, but do not own it, write no analysis, and emit only a refute/uphold vote — verification, not a
