@@ -6,7 +6,8 @@ event runs the full review.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
-and starts no patch reviewer; the fresh reader of [fix-rounds.md](fix-rounds.md) section 2 and the reader of its section 4 still apply. Blocker, Major and Minor are the severities of plan-critic's
+and starts no patch reviewer; the fresh reader of [fix-rounds.md](fix-rounds.md) section 2 and the reader of its section 4 still apply; the readers of section 2 below, a large patch's fix rounds included, are the
+coordinator's. Blocker, Major and Minor are the severities of plan-critic's
 `references/finding-format.md`.
 
 ## 1. The close sequence of a batch
@@ -48,9 +49,10 @@ patch costs a full run each time and finds what the first integrated run finds.
   diff of the fixes and the findings it answers. A reader of the whole code finds what was wrong before
   the fixes and hardly ever what a round of fixes broke.
 - The fix rounds of a patch that was itself 300 or more changed lines (counted as above, on the patch,
-  not on one round's diff) are read in one pass instead, by two independent blind readers: after the
-  last fix round of step 3 of section 1, and again over the fixes of step 6 that touch that patch. Each
-  reads as the bullet above says, neither is shown the other's findings, and each is given its own
+  not on one round's diff) are read in one pass instead, by two independent blind readers: once after the
+  fixes of step 3 of section 1 are made, and again after the fixes of step 6 that touch that patch. A
+  fix that answers those readers' own findings gets one reviewer, as the bullet above says. Each of the
+  two reads as that bullet says, neither is shown the other's findings, and each is given its own
   planted claim. One round of fixes is usually small, which is why the 300 is counted on the patch it
   belongs to.
 - A reviewer that stops (a usage limit, an error), or returns nothing on its planted claim, has not
