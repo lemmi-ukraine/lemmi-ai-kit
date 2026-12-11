@@ -88,6 +88,7 @@
       {"key": "unchanged", "label": "Unchanged"},
       {"key": "changed", "label": "Changed"},
       {"key": "read-failed", "label": "Read before; fresh read failed or could not be attempted"},
+      {"key": "removed", "label": "Case read before; its tool or file no longer holds it"},
       {"key": "not-rechecked", "label": "Not re-checked"}
     ],
     "recheck_choices": [

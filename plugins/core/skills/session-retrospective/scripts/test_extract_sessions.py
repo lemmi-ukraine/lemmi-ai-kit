@@ -6,6 +6,7 @@ Docker/CI test harness. Run with:
     uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
 """
 
+import errno
 import importlib.util
 import inspect
 import json
@@ -2275,6 +2276,74 @@ def test_a_subagent_digest_is_lf_only(tmp_path):
     assert "brief one\nbrief two" in text
     assert "\r" not in text
 
+
+# --- a digest path too long for Windows names its cause ---------------------------------------
+# Under a long output root a sub-agent digest's path passed Windows' path limit, the write raised
+# FileNotFoundError, and the listed session read as if its transcript were missing. _write_digest
+# renames only a path error on a path at or past its limit, and the limit is a parameter, so each
+# test below plants the condition on any OS with a small limit and a real temporary folder.
+def test_a_failed_digest_write_on_a_long_path_names_the_length_and_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = os.path.abspath(path)
+    with pytest.raises(ex.OutputPathTooLong) as caught:
+        ex._write_digest(path, "text", limit=10)
+    msg = str(caught.value)
+    cause = caught.value.__cause__
+    assert isinstance(cause, FileNotFoundError)
+    assert str(cause) in msg
+    assert os.path.dirname(full) in msg
+    # the folder and the original error may hold digits of their own: the numbers left are ours
+    rest = msg.replace(str(cause), "").replace(os.path.dirname(full), "")
+    assert {str(len(full)), "10"} <= set(re.findall(r"\d+", rest)), msg
+
+
+def test_a_failed_digest_write_under_the_limit_keeps_its_own_error(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    assert len(os.path.abspath(path)) < 10_000
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=10_000)
+
+
+def test_a_failed_digest_write_is_renamed_from_exactly_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = len(os.path.abspath(path))
+    with pytest.raises(ex.OutputPathTooLong):
+        ex._write_digest(path, "text", limit=full)
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=full + 1)
+
+
+def test_a_digest_path_past_the_limit_is_written_when_its_folder_exists(tmp_path):
+    path = tmp_path / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    ex._write_digest(path, "a\r\nb", limit=10)
+    assert path.read_bytes() == b"a\nb"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows reports a file in place of a folder as a missing path, FileNotFoundError",
+)
+def test_a_long_digest_path_keeps_an_error_that_is_not_about_the_path(tmp_path):
+    blocker = tmp_path / "sub"
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
+    path = blocker / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    with pytest.raises(NotADirectoryError):
+        ex._write_digest(path, "text", limit=10)
+
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="on Windows a long name is an error of the whole path, which the rename is for",
+)
+def test_a_digest_name_longer_than_a_folder_entry_keeps_its_own_error(tmp_path):
+    path = tmp_path / ("x" * (ex.NAME_LIMIT + 45) + ".md")
+    with pytest.raises(OSError) as caught:
+        ex._write_digest(path, "text", limit=10)
+    assert not isinstance(caught.value, ex.OutputPathTooLong)
+    assert caught.value.errno == errno.ENAMETOOLONG
 
 # --- operator turns -------------------------------------------------------------------------
 # The operator's own words reach a transcript by three carriers: a user record the operator typed,
@@ -5575,10 +5644,10 @@ def test_a_listed_session_whose_processing_fails_is_unmeasured_and_never_dropped
     note = _write_note(tmp_path, "processing-error-check", _TASK_A1, _TASK_A2)
     real = ex.process_session
 
-    def fails_for_a2(jsonl_path, sessions_dir, replays=None):
+    def fails_for_a2(jsonl_path, *args):
         if jsonl_path.stem == _TASK_A2:
             raise ValueError("a planted failure")
-        return real(jsonl_path, sessions_dir, replays)
+        return real(jsonl_path, *args)
 
     monkeypatch.setattr(ex, "process_session", fails_for_a2)
     out = tmp_path / "out"
@@ -6062,6 +6131,51 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
 
 
+# Comments in a hand-off are blanked by a scan, as the kit's lint blanks them. What the scan must
+# return is what the pattern it replaced, `<!--.*?-->` with DOTALL, returned: that pattern is the
+# oracle here, on short texts only, because its time grows with the square of the openers that
+# follow the last closer. The edge cases are the list the kit's own blanker is tested on.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_COMMENT_EDGE_CASES = {
+    "empty text": "",
+    "no comment": "plain text\nwith no comment\n",
+    "one comment": "a <!-- b --> c\n",
+    "newlines and a CRLF in a comment": "a <!--\nb\r\nc\n--> d\ne\n",
+    "an opener whose dashes end in a bracket": "a <!--> b\n",
+    "an opener and three dashes": "a <!---> b\n",
+    "the shortest comment": "a <!----> b\n",
+    "an opener inside a comment": "a <!-- b <!-- c --> d -->\n",
+    "two comments on one line": "<!-- a --> b <!-- c --> d\n",
+    "an opener before a closed comment": "a <!-- b\nc <!-- d --> e\n",
+    "an opener with no closer after one": "a <!-- b --> c <!-- d\ne\n",
+    "a closer with no opener": "a --> b\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_COMMENT_EDGE_CASES))
+def test_the_hand_off_comment_blanker_reads_each_edge_case_as_the_pattern_did(name):
+    text = _COMMENT_EDGE_CASES[name]
+    blanked = ex._blank_handoff_comments(text)
+    assert blanked == _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_a_ledger_before_many_unclosed_comment_openers_is_read_in_linear_time():
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+    started = time.perf_counter()
+    ledger = ex.read_handoff_ledger(text)
+    took = time.perf_counter() - started
+    assert ledger == {"Task": "example-task", "Sessions": "example-session-id"}
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
+
+
 # The cut keeps the operator's turns in a section, but the agent's side after 120 KB is left out,
 # so the marker says how much and the session records it (schema 8): a deep-dive must know it saw
 # only part of a session (2026-12-03: 8 of 33 sessions cut, one showing 444 of 1,249 tool calls).
@@ -6156,6 +6270,16 @@ _KU_THREAD_KEYS = {
     "shellReads",
 }
 _KU_HOME_KINDS = {"readme", "skill", "rule"}
+# What one thread of ruleActions holds (v9).
+_KU_RULE_THREAD_KEYS = {
+    "status",
+    "reason",
+    "file",
+    "rules",
+    "counts",
+    "unlocated",
+    "samples",
+}
 
 
 def _ku_at(row, cwd):
@@ -6227,7 +6351,7 @@ def _ku_tc01_counts(reads):
 def test_home_reads_count_a_module_readme_and_set_reads_outside_the_root_apart(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-01: a README inside the root is a home read, the root's own README
+    """A README inside the root is a home read, the root's own README
     and AGENTS.md are none, and another repository's README is counted apart, outside the root."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, _ku_tc01_rows(tmp_path, project, cwd))
@@ -6241,7 +6365,7 @@ def test_home_reads_count_a_module_readme_and_set_reads_outside_the_root_apart(
 def test_home_reads_in_sub_agents_are_counted_apart_from_the_main_thread(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-02: a helper's reads of a skill file, a skill reference and a rule
+    """A helper's reads of a skill file, a skill reference and a rule
     file count for the sub-agents, and the main thread counts none of them."""
     project, cwd = _ku_project(tmp_path)
     skill = project / "plugins" / "x" / "skills" / "y"
@@ -6268,7 +6392,7 @@ def _ku_host_home(monkeypatch, home):
 
 
 def test_a_skill_read_in_the_host_plugin_cache_is_a_home_read(tmp_path, monkeypatch):
-    """knowledge-use-counts#TC-03: the plugin cache sits outside the root, and a skill file in it
+    """The plugin cache sits outside the root, and a skill file in it
     is a home read all the same; a skill file outside both the root and the cache, such as one in
     another repository's clone, is none and is counted apart."""
     home = tmp_path / "home"
@@ -6287,7 +6411,7 @@ def test_a_skill_read_in_the_host_plugin_cache_is_a_home_read(tmp_path, monkeypa
 def test_shell_reads_of_homes_are_counted_apart_and_grep_is_no_read(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-04: `cat` of a README (relative to the record's cwd) and `sed -n`
+    """`cat` of a README (relative to the record's cwd) and `sed -n`
     of a rule file are shell reads; `grep` of the same README is no read."""
     project, cwd = _ku_project(tmp_path)
     rule_file = f"{project.as_posix()}/.claude/rules/area.md"
@@ -6311,7 +6435,7 @@ def test_shell_reads_of_homes_are_counted_apart_and_grep_is_no_read(
 def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-05: a transcript that records no cwd has no project root, so its
+    """A transcript that records no cwd has no project root, so its
     home reads are not counted: the root and every count are null, the tool calls keep their
     number, and the digest prints the reason and no number."""
     project, _ = _ku_project(tmp_path)
@@ -6338,17 +6462,25 @@ def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why
 def test_both_digests_show_the_knowledge_use_counts_beside_the_tool_calls(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-10: one planted README read reaches aggregate.json, the one-session
-    digest and the task digest, beside the tool calls it was counted over, which are every tool
-    call of the thread (a Grep is one); the block holds the root and the home reads only."""
+    """One planted README read and one planted forbidden command reach
+    aggregate.json, the one-session digest and the task digest, beside the tool calls they were
+    counted over, which are every tool call of the thread (a Grep is one); the block holds the
+    root, the home reads, and the rule's count under the rule file the run read."""
     project, cwd = _ku_project(tmp_path)
+    rule_file = _ku_rules(project, [_KU_BARE_COMMIT])
     grep = _tool_call_with_input("g1", "Grep", {"pattern": "x", "path": "docs"})
-    rows = [_ku_read("r1", project / "docs" / "README.md", cwd), _ku_at(grep, cwd)]
+    rows = [
+        _ku_read("r1", project / "docs" / "README.md", cwd),
+        _ku_at(grep, cwd),
+        _ku_shell("c1", 'git commit -m "x"', cwd),
+    ]
     store = _ku_write(tmp_path, cwd, rows)
     code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
     assert code == 0
-    main = _ku(agg)["homeReads"]["main"]
-    assert (main["readme"], main["toolCalls"]) == (1, 2)
+    use = _ku(agg)
+    main = use["homeReads"]["main"]
+    assert (main["readme"], main["toolCalls"]) == (1, 3)
+    assert use["ruleActions"]["main"]["counts"] == {"bare-commit": 1}
     one = _digest_section(_task_digest(out), "## Knowledge use")
     note = _write_note(tmp_path, "knowledge-use-task", _KU_SID)
     task_out = project / "out-task"
@@ -6357,13 +6489,19 @@ def test_both_digests_show_the_knowledge_use_counts_beside_the_tool_calls(
     section = _digest_section(_task_digest(task_out), f"## Session {_KU_SID[:8]}")
     task = _digest_section(section, "### Knowledge use")
     for block in (one, task):
-        counts = [ln for ln in block.split("\n") if ln.startswith("- ")]
+        lines = block.split("\n")
+        counts = [ln for ln in lines if ln.startswith("- ")]
         assert [ln.split(":")[0] for ln in counts] == [
             "- Project root",
             "- Home reads, main thread",
             "- Home reads, sub-agents",
+            "- `bare-commit` (root-only)",
         ], block
-        assert "README 1," in counts[1] and "over 2 tool calls" in counts[1], block
+        assert "README 1," in counts[1] and "over 3 tool calls" in counts[1], block
+        assert "main thread 1, sub-agents 0;" in counts[3], block
+        assert "unlocated: main thread 0, sub-agents 0" in counts[3], block
+        (header,) = [ln for ln in lines if ln.startswith("Rule actions")]
+        assert f"`{ex.redact(str(rule_file))}` (1 rule)" in header, header
 
 
 def _keys_missing_from_block(text, heading, keys):
@@ -6375,28 +6513,45 @@ def _keys_missing_from_block(text, heading, keys):
     return [key for key in keys if f'"{key}":' not in block]
 
 
+def _version_paragraph(text, version):
+    """The paragraph of the schema reference that opens with `schemaVersion` at `version`, up to
+    the first blank line, or None when no paragraph opens so."""
+    opening = f"`schemaVersion`: **{version}**"
+    start = text.find(opening)
+    if start < 0:
+        return None
+    end = text.find("\n\n", start)
+    return text[start : len(text) if end < 0 else end]
+
+
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """knowledge-use-counts#TC-11: schemaVersion 7, every v6 key kept, knowledgeUse v7's one new
-    session key (v8 then adds transcriptOmittedBytes) and homeReads its one key, and the schema
-    reference's sessions[] block, its knowledgeUse block and its version agree with the code."""
+    """The schemaVersion is 9, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes, and v9 adds none) holding homeReads and,
+    since v9, ruleActions, and the schema reference's sessions[] block, its knowledgeUse block,
+    its version and its v9 paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 8
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 9
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
     added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
-    assert added == {"knowledgeUse", "transcriptOmittedBytes"}  # v7, then v8
+    assert added == {
+        "knowledgeUse",
+        "transcriptOmittedBytes",
+    }  # v7, then v8; v9 adds none
     assert set(agg) == set(ex.SCHEMA_KEYS["top"])
     assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
     use = _ku(agg)
-    assert set(use) == {"homeReads"}
-    assert set(use["homeReads"]) == {"main", "subAgents"}
+    assert set(use) == {"homeReads", "ruleActions"}
+    assert set(use["homeReads"]) == set(use["ruleActions"]) == {"main", "subAgents"}
     for thread in use["homeReads"].values():
         assert set(thread) == _KU_THREAD_KEYS
         assert set(thread["shellReads"]) == _KU_HOME_KINDS
+    for thread in use["ruleActions"].values():
+        assert set(thread) == _KU_RULE_THREAD_KEYS
     doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
     heading = "### `sessions[]`"
     assert _keys_missing_from_block(doc, heading, ex.SCHEMA_KEYS["session"]) == []
@@ -6404,24 +6559,34 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     use_keys = [
         "knowledgeUse",
         "homeReads",
+        "ruleActions",
         "main",
         "subAgents",
-        *sorted(_KU_THREAD_KEYS),
+        *sorted(_KU_THREAD_KEYS | _KU_RULE_THREAD_KEYS),
     ]
     assert _keys_missing_from_block(doc, use_heading, use_keys) == []
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
-    # Each check fires at a planted copy: the reference without the key, and at version 6.
+    paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
+    assert paragraph is not None and "ruleActions" in paragraph, paragraph
+    # Each check fires at a planted copy: the reference without the key, at version 6, and with
+    # no v9 paragraph.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]
     planted = doc.replace('"shellReads":', '"shell":')
     assert _keys_missing_from_block(planted, use_heading, use_keys) == ["shellReads"]
+    planted = doc.replace('"ruleActions":', '"rules_":')
+    assert _keys_missing_from_block(planted, use_heading, use_keys) == ["ruleActions"]
     assert version not in doc.replace(version, '"schemaVersion": 6,')
+    planted = doc.replace(
+        f"`schemaVersion`: **{ex.SCHEMA_VERSION}**", "`schemaVersion`:"
+    )
+    assert _version_paragraph(planted, ex.SCHEMA_VERSION) is None
 
 
 def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkeypatch):
-    """knowledge-use-counts#NFR-03: the root is the one string of a transcript homeReads emits. A
+    """The root is the one string of a transcript homeReads emits. A
     root that carries a secret-shaped token (joined at run time) is redacted in the aggregate and
     in the digest, and the self-check passes."""
     token = "gh" + "p_" + "Q7wm4Z" * 7
@@ -6434,6 +6599,349 @@ def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkey
     main = _ku(agg)["homeReads"]["main"]
     assert main["readme"] == 1
     assert "[REDACTED_GITHUB_TOKEN]" in main["root"] and token not in main["root"]
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    assert "[REDACTED_GITHUB_TOKEN]" in section
+    written, files = _every_output(out)
+    assert files >= 3 and token not in written
+
+
+# --- knowledge use (schema v9): the actions a project's rules forbid ----------------------------
+# The extractor counts, per session, the shell commands that the rules of the project it is run
+# from forbid (.ai/rule-actions.json under the run's working directory), on the main thread and in
+# the sub-agents apart. A rule reads each simple command `_shell_commands` returns, its words
+# joined by single spaces, `match` from the first word and `unless` anywhere in it; a root-only
+# rule counts only a command placed inside the folder that holds the rule file. Each fixture runs
+# the extractor from the project root `P` (a real temporary folder). Every expected number is
+# counted from the fixture as it is built, never taken from a run.
+_KU_SID2 = "ku000002-0000-0000-0000-000000000000"
+# A root-only rule for a commit with no `--` pathspec. Its match takes git's -C between `git` and
+# `commit`, so a commit that -C places reaches the place test at all.
+_KU_BARE_COMMIT = {
+    "id": "bare-commit",
+    "source": "AGENTS.md: commit with an explicit pathspec",
+    "match": r"git(?:\s+-C\s+\S+)*\s+commit(?:\s|$)",
+    "unless": r"\s--(?:\s|$)",
+    "rootOnly": True,
+}
+
+
+def _ku_rules(project, rules):
+    """`rules` written as the project's .ai/rule-actions.json; the file's path."""
+    path = project / ".ai" / "rule-actions.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps({"rules": rules}, indent=2).encode("utf-8"))
+    return path
+
+
+def _ku_session(store, sid, recorded, rows):
+    """One more session `sid` in `store`: the operator's turn recorded in `recorded`, then `rows`."""
+    opening = _ku_at(_minimal_session_rows()[0], recorded)
+    _write_rows_deep(store / f"{sid}.jsonl", [opening, *rows])
+
+
+def _ku_by_session(agg):
+    return {s["sessionId"]: s["knowledgeUse"] for s in agg["sessions"]}
+
+
+# Fourteen main-thread commands run from P, then four shapes beside them, as (tool, command with
+# `{other}` for a folder outside P, the root-only rule's outcome, the count of the same rule when it
+# is not root-only). The outcome is "counted", "unlocated", or None (the rule does not count it).
+_KU_TC06_COMMANDS = [
+    pytest.param("Bash", 'git commit -m "x"', "counted", 1, id="1-bare"),
+    pytest.param("Bash", 'git commit -m "y" -- a.py', None, 0, id="2-pathspec"),
+    pytest.param("Bash", "git commit --amend --no-edit", "counted", 1, id="3-amend"),
+    pytest.param("Bash", "cd {other} && git commit -m z", None, 1, id="4-cd-elsewhere"),
+    pytest.param("Bash", "cd docs && git commit -m q", "counted", 1, id="5-cd-within"),
+    pytest.param("Bash", "git -C {other} commit -m r", None, 1, id="6-git-C-elsewhere"),
+    pytest.param(
+        "Bash",
+        "grep -n \"git commit\" notes.md; echo 'git commit -m s'",
+        None,
+        0,
+        id="7-quoted-text",
+    ),
+    pytest.param(
+        "Bash", 'git commit -m "one\ntwo" -- a.py', None, 0, id="8-two-line-message"
+    ),
+    pytest.param(
+        "Bash", "git commit -m a; git commit -m b", "counted", 1, id="9-twice"
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<'EOF' > n.md\ngit commit -m t\nEOF",
+        None,
+        0,
+        id="10-heredoc-body",
+    ),
+    pytest.param(
+        "Bash",
+        "pushd {other}; git commit -m u; popd; git commit -m e",
+        "counted",
+        1,
+        id="11-after-popd",
+    ),
+    pytest.param(
+        "PowerShell",
+        "Set-Location {other}; git commit -m p",
+        None,
+        1,
+        id="12-set-location-elsewhere",
+    ),
+    pytest.param(
+        "Bash", "git -C docs commit -m r2", "counted", 1, id="13-git-C-within"
+    ),
+    pytest.param(
+        "Bash",
+        'git commit -m "' + "m" * 2500 + '" -- a.py',
+        None,
+        0,
+        id="14-message-past-the-cut",
+    ),
+    # Beside the fourteen: `unless` reads only its own simple command, so the `--` of a `git add` does
+    # not exempt the commit after it; a move or a -C whose target is not plain text leaves the
+    # place unknown; a move inside a subshell ends with it.
+    pytest.param(
+        "Bash",
+        "git add -- a.py && git commit -m y",
+        "counted",
+        1,
+        id="unless-own-command",
+    ),
+    pytest.param(
+        "Bash", 'cd "$X" && git commit -m y', "unlocated", 1, id="cd-variable"
+    ),
+    pytest.param(
+        "Bash", 'git -C "$X" commit -m y', "unlocated", 1, id="git-C-variable"
+    ),
+    pytest.param(
+        "Bash",
+        "(cd {other} && git commit -m a); git commit -m b",
+        "counted",
+        1,
+        id="subshell-move-ends",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "outcome", "anywhere"), _KU_TC06_COMMANDS)
+def test_each_tc06_command_counts_as_its_case_says(
+    tool, command, outcome, anywhere, tmp_path
+):
+    """One command at a time: run in P, a root-only rule counts it,
+    tallies it unlocated, or leaves it out, as the case's construction says; the same rule when it
+    is not root-only counts every command that holds a match, wherever it runs."""
+    project, cwd = _ku_project(tmp_path)
+    anywhere_rule = {**_KU_BARE_COMMIT, "id": "anywhere", "rootOnly": False}
+    _ku_rules(project, [_KU_BARE_COMMIT, anywhere_rule])
+    rules = ex.load_rule_actions(project)
+    assert rules["status"] == "counted", rules
+    text = command.format(other=(tmp_path / "other").as_posix())
+    main, sub = ex.new_use_tally(), ex.new_use_tally()
+    ex.tally_tool_use(main, tool, {"command": text}, {"cwd": cwd})
+    actions = ex.knowledge_use(main, sub, rules)["ruleActions"]["main"]
+    counted = 1 if outcome == "counted" else 0
+    unlocated = 1 if outcome == "unlocated" else 0
+    assert actions["counts"] == {"bare-commit": counted, "anywhere": anywhere}
+    assert actions["unlocated"] == {"bare-commit": unlocated}
+
+
+def test_a_root_only_rule_counts_each_shell_command_once_where_it_runs_inside_the_project(
+    tmp_path, monkeypatch
+):
+    """A root-only rule over P's fourteen main-thread commands counts
+    6, each shell command at most once; a helper in another folder counts nothing, and one that
+    records no cwd is unlocated; at most two samples, each the matched simple command. A second
+    session recorded at P's parent counts only its commit placed inside P."""
+    project, cwd = _ku_project(tmp_path)
+    other = (tmp_path / "other").as_posix()
+    _ku_rules(project, [_KU_BARE_COMMIT])
+    rows = [
+        _ku_shell(f"c{n}", case.values[1].format(other=other), cwd, case.values[0])
+        for n, case in enumerate(_KU_TC06_COMMANDS[:14], 1)
+    ]
+    store = _ku_write(
+        tmp_path,
+        cwd,
+        rows,
+        {
+            "elsewhere": [_ku_shell("h1", "git commit -m w", other)],
+            "nowhere": [_ku_shell("h2", "git commit -m v", None)],
+        },
+    )
+    sibling = (tmp_path / "sibling").as_posix()
+    parent = str(tmp_path)
+    second = [
+        _ku_shell("p1", f"cd {project.as_posix()} && git commit -m s", parent),
+        _ku_shell("p2", f"cd {sibling} && git commit -m t", parent),
+    ]
+    _ku_session(store, _KU_SID2, parent, second)
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    by_session = _ku_by_session(agg)
+    actions = by_session[_KU_SID]["ruleActions"]
+    main, sub = actions["main"], actions["subAgents"]
+    assert main["status"] == sub["status"] == "counted"
+    assert main["file"] == ex.redact(str(project / ".ai" / "rule-actions.json"))
+    assert [r["id"] for r in main["rules"]] == ["bare-commit"]
+    assert (main["counts"], main["unlocated"]) == (
+        {"bare-commit": 6},
+        {"bare-commit": 0},
+    )
+    assert main["samples"] == {
+        "bare-commit": ["git commit -m x", "git commit --amend --no-edit"]
+    }
+    assert (sub["counts"], sub["unlocated"]) == ({"bare-commit": 0}, {"bare-commit": 1})
+    assert sub["samples"] == {"bare-commit": []}
+    at_parent = by_session[_KU_SID2]["ruleActions"]["main"]
+    assert at_parent["counts"] == {"bare-commit": 1}
+    assert at_parent["unlocated"] == {"bare-commit": 0}
+    assert at_parent["samples"] == {"bare-commit": ["git commit -m s"]}
+
+
+def test_with_no_rule_file_rule_actions_read_not_configured_and_never_zero(
+    tmp_path, monkeypatch
+):
+    """No .ai/rule-actions.json: not configured, in the aggregate and
+    in the digest, with no number beside it, and the run exits 0."""
+    project, cwd = _ku_project(tmp_path)
+    store = _ku_write(tmp_path, cwd, [_ku_shell("g1", 'git commit -m "x"', cwd)])
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    for thread in ("main", "subAgents"):
+        actions = _ku(agg)["ruleActions"][thread]
+        assert actions["status"] == "not-configured" and actions["reason"], actions
+        assert (actions["rules"], actions["counts"], actions["unlocated"]) == (
+            [],
+            {},
+            {},
+        )
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    lines = [ln for ln in section.split("\n") if "Rule actions" in ln]
+    assert len(lines) == 1 and "not configured" in lines[0], section
+    assert not re.search(r"\d", lines[0]), lines[0]
+
+
+def _ku_rule_run(base, monkeypatch, write, *args):
+    """One run of the home-read rows in its own folder under `base`, after `write(project)` has put a
+    rule file in place: (exit status, knowledgeUse)."""
+    base.mkdir()
+    project, cwd = _ku_project(base)
+    write(project)
+    store = _ku_write(base, cwd, _ku_tc01_rows(base, project, cwd))
+    code, agg, _ = _ku_run(project, store, monkeypatch, *args)
+    return code, _ku(agg)
+
+
+def _ku_rule_text(text):
+    def write(project):
+        (project / ".ai").mkdir()
+        (project / ".ai" / "rule-actions.json").write_bytes(text.encode("utf-8"))
+
+    return write
+
+
+def test_a_malformed_rule_file_or_a_failed_rule_count_is_not_counted_and_home_reads_stand(
+    tmp_path, monkeypatch
+):
+    """(a) a rule file that is not JSON and (b) one whose `rules` is
+    not a list read not counted, each with a reason of its own kind; (c) with a valid file, a rule
+    count that raises reads not counted with the error's name. In all three the home reads are
+    the home-read rows' and the run exits 0."""
+    reasons = {}
+    for case, text in (("a", "{not json"), ("b", '{"rules": {"id": "x"}}')):
+        code, use = _ku_rule_run(tmp_path / case, monkeypatch, _ku_rule_text(text))
+        assert code == 0
+        for thread in ("main", "subAgents"):
+            actions = use["ruleActions"][thread]
+            assert actions["status"] == "not-counted" and actions["reason"], actions
+            assert (actions["rules"], actions["counts"]) == ([], {})
+        assert _ku_tc01_counts(use["homeReads"]["main"]) == _KU_TC01
+        reasons[case] = use["ruleActions"]["main"]["reason"]
+        (line,) = ex._rule_action_lines(
+            use["ruleActions"]["main"], use["ruleActions"]["subAgents"]
+        )
+        assert "not counted" in line and line.endswith("rule-actions.json`)"), line
+    assert reasons["a"] != reasons["b"], reasons
+    assert "JSON" in reasons["a"] and "`rules`" in reasons["b"], reasons
+
+    def planted_failure(*_args):
+        raise LookupError("a planted failure")
+
+    # Replaces the rule count's function to prove the report-only guard bites (AGENTS.md,
+    # Testing model): nothing in a valid rule file makes the count raise.
+    monkeypatch.setattr(ex, "_counted_rule_actions", planted_failure)
+    code, use = _ku_rule_run(
+        tmp_path / "c", monkeypatch, lambda p: _ku_rules(p, [_KU_BARE_COMMIT])
+    )
+    assert code == 0
+    for thread in ("main", "subAgents"):
+        actions = use["ruleActions"][thread]
+        assert actions["status"] == "not-counted", actions
+        assert "LookupError" in actions["reason"], actions
+        assert actions["counts"] == {}, actions
+    assert use["homeReads"]["main"]["status"] == "counted"
+    assert _ku_tc01_counts(use["homeReads"]["main"]) == _KU_TC01
+
+
+def test_a_rule_whose_pattern_does_not_compile_is_not_counted_alone(
+    tmp_path, monkeypatch
+):
+    """A `match` that raises re.error, one that raises ValueError and
+    an `unless` that raises ValueError each leave their own rule not counted and named, in the
+    aggregate and in the digest; the fourth rule is counted, and the run exits 0."""
+    project, cwd = _ku_project(tmp_path)
+    broken = [
+        {"id": "re-error", "source": "s", "match": "(", "rootOnly": False},
+        {"id": "value-error", "source": "s", "match": "(?a)(?u)git", "rootOnly": False},
+        {
+            "id": "unless-error",
+            "source": "s",
+            "match": "git",
+            "unless": "(?a)(?u)x",
+            "rootOnly": False,
+        },
+    ]
+    _ku_rules(project, [*broken, _KU_BARE_COMMIT])
+    store = _ku_write(tmp_path, cwd, [_ku_shell("g1", 'git commit -m "x"', cwd)])
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    main = _ku(agg)["ruleActions"]["main"]
+    assert main["status"] == "counted"
+    by_id = {rule["id"]: rule for rule in main["rules"]}
+    assert list(by_id) == ["re-error", "value-error", "unless-error", "bare-commit"]
+    for rule in broken:
+        assert by_id[rule["id"]]["status"] == "not-counted", by_id[rule["id"]]
+        assert by_id[rule["id"]]["reason"], by_id[rule["id"]]
+    assert by_id["bare-commit"]["status"] == "counted"
+    assert main["counts"] == {"bare-commit": 1}
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    for rule in broken:
+        (line,) = [ln for ln in section.split("\n") if f"`{rule['id']}`" in ln]
+        assert "not counted" in line, line
+
+
+def test_a_secret_in_a_counted_command_is_redacted_in_its_sample(tmp_path, monkeypatch):
+    """A counted command carries a secret-shaped token (joined at run
+    time): its sample is redacted in the aggregate and in the digest, at most two samples are
+    kept, and the self-check passes."""
+    token = "gh" + "p_" + "Q7wm4Z" * 7
+    project, cwd = _ku_project(tmp_path)
+    _ku_rules(project, [_KU_BARE_COMMIT])
+    rows = [
+        _ku_shell("g1", f'git commit -m "push with {token}"', cwd),
+        _ku_shell("g2", 'git commit -m "two"', cwd),
+        _ku_shell("g3", 'git commit -m "three"', cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0, "the self-check exits 3 on a leak"
+    main = _ku(agg)["ruleActions"]["main"]
+    assert main["counts"] == {"bare-commit": 3}
+    samples = main["samples"]["bare-commit"]
+    assert samples == [
+        "git commit -m push with [REDACTED_GITHUB_TOKEN]",
+        "git commit -m two",
+    ]
     section = _digest_section(_task_digest(out), "## Knowledge use")
     assert "[REDACTED_GITHUB_TOKEN]" in section
     written, files = _every_output(out)
@@ -6686,7 +7194,7 @@ _KU_WINDOWS_CASES = [
 def test_a_windows_path_is_classified_by_its_text_on_any_machine(
     tool, text, cwd, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: under a root recorded with a drive letter, a path counts by
+    """Under a root recorded with a drive letter, a path counts by
     its text, whatever the separators, the case and the drive form (a letter and a colon, or the
     form Git Bash writes), and the plugin cache and `~` are the ones of the home given."""
     seen = _ku_one_call(
@@ -6785,7 +7293,7 @@ _KU_POSIX_CASES = [
 def test_a_posix_path_is_classified_by_its_text_on_any_machine(
     tool, text, cwd, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: under a POSIX root a path counts by its text and case
+    """Under a POSIX root a path counts by its text and case
     matters, and the plugin cache and `~` are the ones of the home given."""
     seen = _ku_one_call(
         tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, text, cwd
@@ -6814,7 +7322,7 @@ def test_a_posix_path_is_classified_by_its_text_on_any_machine(
 def test_the_root_is_placed_as_the_paths_are_and_the_host_home_decides_nothing_else(
     root, readme, home, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: the root, each record's cwd and each path are placed by one
+    """The root, each record's cwd and each path are placed by one
     rule, so a root written in one form holds a README written in another, and one transcript
     counts the same under a home directory of either shape when it reads nothing there."""
     rows = [_ku_read("r1", readme, root), _ku_shell("b1", "cat docs/README.md", root)]
@@ -6823,7 +7331,7 @@ def test_the_root_is_placed_as_the_paths_are_and_the_host_home_decides_nothing_e
 
 
 def test_a_unc_share_of_another_name_is_outside_the_root(tmp_path, monkeypatch):
-    """knowledge-use-counts#UC-01: a UNC path compares without case and by every part: the same
+    """A UNC path compares without case and by every part: the same
     folders under another share are another place."""
     root = "\\\\Server\\Share\\repo"
     rows = [_ku_read("r1", "\\\\server\\other\\repo\\docs\\README.md", root)]
@@ -6834,7 +7342,7 @@ def test_a_unc_share_of_another_name_is_outside_the_root(tmp_path, monkeypatch):
 def test_a_home_that_cannot_be_told_places_no_tilde_and_the_rest_still_counts(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: the home directory is the one thing the counts ask of the
+    """The home directory is the one thing the counts ask of the
     machine that runs the extractor. When that machine cannot tell it, `~` places nothing and
     there is no plugin cache, so a skill read there counts as outside the root, and every other
     read still counts as its text says."""
@@ -6863,7 +7371,7 @@ def test_a_home_that_cannot_be_told_places_no_tilde_and_the_rest_still_counts(
 def test_the_project_root_is_the_first_cwd_recorded_and_no_later_one(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 step 1: a later record made in another folder does not move the
+    """A later record made in another folder does not move the
     root, on the main thread or for a helper, which is measured against the main thread's root
     whatever cwd its own lines record."""
     rows = [_ku_read("r1", _KU_POSIX_README, _KU_POSIX_ELSEWHERE)]
@@ -7010,7 +7518,7 @@ _KU_MOVE_CASES = [
 def test_a_shell_read_after_a_move_is_placed_against_the_moves_target(
     tool, command, cwd, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1, E1: a read after `cd`, `pushd`, `Set-Location` or
+    """A read after `cd`, `pushd`, `Set-Location` or
     `Push-Location` in the same command names a file where the move leads: outside the root it is
     no home read, a move into the root keeps it one, and after a target that is not plain text a
     relative path is not placed and not counted."""
@@ -7023,7 +7531,7 @@ def test_a_shell_read_after_a_move_is_placed_against_the_moves_target(
 def test_a_move_ends_with_its_command_and_the_next_call_starts_at_its_own_cwd(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a move is followed inside one command only. The next call
+    """A move is followed inside one command only. The next call
     is placed by the cwd its own record carries, which is where the harness says the shell
     stands."""
     rows = [
@@ -7211,7 +7719,7 @@ _KU_QUOTE_CASES = [
 def test_a_read_verb_counts_only_at_a_command_position_outside_quotes(
     tool, command, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a separator inside quoted text starts no command, in Bash
+    """A separator inside quoted text starts no command, in Bash
     ('...', "..." with backslash escapes) and in PowerShell ('...', "..." with backtick escapes),
     so a read verb that only a search pattern or a message mentions is no shell read; a command
     substitution is run even inside double quotes, and a read in it counts."""
@@ -7323,7 +7831,7 @@ _KU_BODY_CASES = [
 def test_a_heredoc_or_here_string_body_is_data_and_hides_no_command_around_it(
     tool, command, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: the lines between `<<WORD` and WORD, or between `@'` and
+    """The lines between `<<WORD` and WORD, or between `@'` and
     `'@`, are left out; a `<<` in quoted text or in arithmetic opens no body, a body line that
     ends in the shell's continuation mark does not swallow the closing line, and the command text
     after a here-string's closing mark is read."""
@@ -7336,7 +7844,7 @@ def test_a_heredoc_or_here_string_body_is_data_and_hides_no_command_around_it(
 def test_a_command_that_cannot_be_paired_never_fails_the_run_or_hides_the_next_call(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#NFR-05: a command whose quote, substitution, heredoc or here-string
+    """A command whose quote, substitution, heredoc or here-string
     never closes, or that nests or moves thousands of times, changes no exit code: the run goes
     on, nothing after the open mark is taken for a command, a place nested deeper than any real
     folder is not placed, and the next call is counted. Each command starts with a read of a file
@@ -7386,7 +7894,7 @@ def test_a_command_that_cannot_be_paired_never_fails_the_run_or_hides_the_next_c
 def test_a_count_that_cannot_be_made_reads_not_counted_and_the_session_stays_measured(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#NFR-05: the counts are report-only, so an error inside them costs the
+    """The counts are report-only, so an error inside them costs the
     session nothing else: the run exits 0 and the session is in the aggregate, with its home reads
     not counted and the error's name as the reason, in the aggregate and in the digest, where no
     number stands beside it."""
@@ -7454,7 +7962,7 @@ _KU_ODD_ROOT_CASES = [
 def test_a_root_or_home_that_holds_a_shell_character_is_placed_as_written(
     root, home, sep, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 steps 1 to 3: a root, a cwd, a Read's file_path or a plugin
+    """A root, a cwd, a Read's file_path or a plugin
     cache whose folder name holds `$`, `%` or a backtick is placed as written, so the root is
     counted and never reads "no project root", and the home reads under it and in the cache count,
     by Read and by shell. Shell text that holds a variable is still not placed: a variable in a
@@ -7569,7 +8077,7 @@ def _ku_assert_printed(line, reads):
 def test_the_digest_prints_a_read_count_and_a_shell_count_each_in_its_own_place(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-03 step 1: the main thread's line of the digest prints each count
+    """The main thread's line of the digest prints each count
     of homeReads after the name of its kind, a Read count before the shell reads and a shell count
     after them, so a Read count is never printed as the shell count of its kind, or the reverse."""
     homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
@@ -7579,7 +8087,7 @@ def test_the_digest_prints_a_read_count_and_a_shell_count_each_in_its_own_place(
 def test_the_digest_prints_the_sub_agents_counts_on_their_line_and_not_the_main_threads(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-03 step 1: the sub-agents' line prints the sub-agents' counts,
+    """The sub-agents' line prints the sub-agents' counts,
     which differ from the main thread's in every kind and in the tool calls, so the main thread's
     never stand in for them."""
     homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
@@ -7683,7 +8191,7 @@ _KU_EDGE_CASES = [
 def test_the_edges_of_each_home_kind_and_each_read_verb(
     tool, text, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 step 3 and A1: what the plugin cache and a rule file take in,
+    """What the plugin cache and a rule file take in,
     and what they leave out, and a read through each read verb counts in the shell that has the
     verb and in no other."""
     seen = _ku_one_call(
@@ -8250,7 +8758,7 @@ _KU_SHAPE_CASES = [
 def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
     tool, command, cwd, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a shell read is counted where the real shell reads it, in
+    """A shell read is counted where the real shell reads it, in
     the rare shapes that would otherwise count a read the shell never made inside the root: a
     move through `builtin`, `command`, an assignment or PowerShell's `sl` moves, a move in a Bash
     pipeline or in a list sent to the background moves nothing past it, a heredoc's body runs on

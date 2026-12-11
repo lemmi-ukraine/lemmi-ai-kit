@@ -45,23 +45,36 @@ reason the person gives for a decline is written as that finding's `Private note
 Sources and cases move while a review waits, and an author's time is wasted by a comment about text
 they have already changed. Re-check every source row as requirements-review does
 ([Re-check the sources](../../requirements-review/references/gate.md#re-check-the-sources-step-7)),
-and every case an approved finding cites in `Case`, `Quote` or `Location`:
+with this skill's script in place of the one its command names: a `file:` source is hashed with
+`--hash <file>` over the whole file, even when only part of it was read (its Notes cell says which
+part), and the re-check computes both forms of the file as it is now, `--hash <file>` and the file
+piped to `--hash -`, and reads the source as unchanged when the recorded marker equals either
+([The hash](checker.md#the-hash)). Case-side shared text inside the reviewed file is the
+exception: its marker is that of its named section, so cut that section again as a case in a file
+is cut, pipe it to `--hash -` and compare; a section that can no longer be found is `read-failed`
+([intake.md](intake.md), The requirement sources). Re-check every case an approved finding cites in
+`Case`, `Quote` or `Location` as follows:
 
-1. **Read its stamp again, and hash its body again** with `--hash -`, as at Step 4. A fresh read that
-   fails or cannot be attempted is `read-failed`, with the reason: the case may have changed, so never
-   call it unchanged.
+1. **Read its stamp again, and hash its body again,** piped to `--hash -` as at Step 4. A fresh read
+   that fails or cannot be attempted is `read-failed`, with the reason: the case may have changed, so
+   never call it unchanged.
 2. **Same stamp and same hash:** look for each quote from it again. All found: `unchanged`. A quote
    missing from an unchanged case was never its text: fix it and record it under Corrections, which
    clears that finding's decision, or ask the person to decline it.
 3. **Stamp or hash moved:** `changed`, with the new stamp and hash. Read what changed, look for each
    quote again and update its tag, and say in the item's detail, for each finding that cites the
    case, whether the change fixes it, alters it or leaves it standing.
-4. **A quote you fix or re-anchor clears its finding's decision,** and the finding goes back to the
+4. **Gone:** the fresh read worked and the tool or file no longer holds the case's id: `removed`,
+   with what the read found. Look for none of its quotes and tag each `unchecked`, which the
+   not-checked list names, and say in the detail, for each finding that cites the case, whether
+   the removal settles it (a duplicate deleted as asked) or leaves it without a case. A source that
+   cannot be found is never `removed`: it is `read-failed`, since it may have moved.
+5. **A quote you fix or re-anchor clears its finding's decision,** and the finding goes back to the
    person (Step 7) before anything is exported.
-5. **A changed or read-failed row cited by an approved finding:** show the person the rows, the
-   findings that cite them and what the change does to each, and ask: continue (export, with those
-   findings marked), review again, or drop findings (decline them, then continue). Record the answer
-   as `Choice`, and wait for it.
+6. **A changed, read-failed or removed row cited by an approved finding:** show the person the rows,
+   the findings that cite them and what the change does to each, and ask: continue (export, with
+   those findings marked), review again, or drop findings (decline them, then continue). Record the
+   answer as `Choice`, and wait for it.
 
 Write the `## Recheck` section (grammar under The Recheck in [report-format.md](report-format.md)),
 then run gate mode from the project root, both paths relative to it:
@@ -125,6 +138,10 @@ and nor does a re-review whose earlier review had no findings.
   its quotes included, never cut down to the quotes from that comment's case.
 - A finding marked `changed`: "Written against version <stamp>; the case has changed since, so please
   check that this still applies." Marked `not_rechecked`: "Could not be re-checked before posting."
+- A finding marked `changed` that cites a case whose `cases` row in the export has the `recheck`
+  `removed`, in place of the line above: "Written against version <stamp>; the case was removed
+  after this review read it, so please check whether this still applies." A `case:` group of a
+  removed case is posted where that case's content now lives, or not at all, as the person decides.
 - A blocker rework too large for the author to absorb: say so, and propose it as its own task.
 
 **A `suite:` group** becomes one note for the suite's owner, built the same way: new cases for
@@ -144,19 +161,19 @@ For the export example under The export file in [checker.md](checker.md), the ca
 
 ```text
 Test case review of QA-302, 2026-12-03. Reviewed QA-302 at updated:2026-11-21T14:05Z,
-hash:5be8d1f04a62, against ticket SHOP-210, version updated:2026-11-25T08:30Z.
+hash:5be8d1f04a62, against ticket LIB-210, version updated:2026-11-25T08:30Z.
 
 Must fix
-1. F-1, blocker, "The refund is checked against the table the cancellation writes", a proposal for
-   the case author. Expected result 2: "the refund amount equals the value in the refunds table".
-   The expected refund is read from the table the case verifies, so the case passes whatever
-   amount the cancellation writes there. It misses a refund of the wrong amount, because expected
-   and actual come from the same table. Replace expected result 2 with values taken from the order
-   and from criterion 2? Proposed: Expected result 2 reads: "The order page shows Refund: EUR 25.00
-   (criterion 3), and the refund stored for the order is EUR 25.00, the total of its two lines at
-   EUR 10.00 and EUR 15.00 in precondition 3, paid back to the card used for the order (criterion
-   2)." Written against version updated:2026-11-21T14:05Z; the case has changed since, so please
-   check that this still applies.
+1. F-1, blocker, "The due date is checked against the table the renewal writes", a proposal for
+   the case author. Expected result 2: "the new due date equals the value in the loans table".
+   The expected due date is read from the table the case verifies, so the case passes whatever
+   date the renewal writes there. It misses a renewal to the wrong due date, because expected
+   and actual come from the same table. Replace expected result 2 with values taken from the loan
+   and from criterion 2? Proposed: Expected result 2 reads: "The loan page shows Renewals: 1 of 2
+   (criterion 3), and the due date stored for the loan is 15 December 2026, its due date of
+   1 December 2026 in precondition 3 plus the renewal period of 14 days in precondition 4
+   (criterion 2)." Written against version updated:2026-11-21T14:05Z; the case has changed since,
+   so please check that this still applies.
 
 Please reply here once it is changed, or say if it should stay as it is.
 ```
@@ -190,20 +207,75 @@ share decides it. It is never posted and never a stage gate.
 
 ## Resume
 
-Resume from the files present and the checker's exit code, never from memory, and read the markers
-of sources and cited cases again before going past any stop.
+Resume from the files present and the checker's exit code, never from memory. Before going past any
+stop, read again the marker of every source row and the stamp and hash of every case an approved
+finding cites, as Step 8 does: a `file:` source's against both forms of the file as
+[The hash](checker.md#the-hash) says, and case-side shared text inside the reviewed file by its
+section. That is the one scope of a resume's re-read, and each row below says what it does with
+it. Rows 2 to 4 are drafts, told apart by reading the report itself, its Baseline's `Reader` and
+`State` and whether a `## Coverage` heading is there; structure mode runs from row 5 on.
 
 | Files in `reviews/` for the latest review of these cases | Resume at |
 |---|---|
 | None | Step 1. The registers and Step 1's answers lived only in the session until the draft: collect again and re-confirm the answers before the baseline launch, with the case bodies still closed, and on a re-review the earlier report still unread. First ask whether a reader a person runs, launched before the session ended, is still running, and wait for it rather than launch a second |
-| A report draft whose Baseline names a `Reader` but no valid `State`, beside a saved `case-baseline-<YYYY-MM-DD>.md` of this review | Step 5, at its stop: the reader's result was verified and saved, so it is neither lost nor relaunched. Put each hit the draft's `Leak check` lists, and any case that stays unread, to the person again and wait for the rulings; then write the `State` and go on to the matrix |
+| A report draft whose Baseline names a `Reader` but no valid `State`, beside a saved `case-baseline-<YYYY-MM-DD>.md` of this review | Step 5, at its stop: the reader's result was verified and saved, so it is neither lost nor relaunched. Put each hit the draft's `Leak check` lists, with its words read again from its case as [The leak check](coverage.md#the-leak-check) says, and any case that stays unread, to the person again and wait for the rulings; then write the `State` and go on to the matrix |
 | A report draft whose Baseline names a `Reader` but no valid `State`, with no such file | The reader's result was not verified. A reader a person runs: ask for its result to be pasted back, and wait. A sub-agent's result that was lost: record `did-not-run` (result lost before verification), or relaunch it with the text inline and no folder path, told nothing about the draft, noting in `Reader` that the draft was reachable and giving the leak check the draft's ids in `earlier-ids.txt`. Then Step 5 |
 | A report draft with a valid `State` and no `## Coverage` section | Step 5, from the matrix: the rulings were made. Build the matrix and the backward pass, and run the control, where the state keeps conditions; then Step 6. Structure mode is not run on the draft, which has no Coverage section until then |
 | A report that structure mode does not pass | Step 6: fix the report |
-| A report that passes, with a decision empty | Re-read the markers, tell the person what moved, and stop (Step 7) |
+| A report that passes, with a decision empty | Re-read the markers (the scope above), tell the person what moved, and stop (Step 7) |
+| A report with every decision made and at least one approved finding with an `Answer`, whose structure-mode `state:` line reads `undecided 0` and `answered` 1 or more, beside its export file | Closed, or posted when approved findings are still open: the comments were posted and the answers written after the export, so the report is newer than it by design. Follow Closed and posted reviews, below: never Step 8 for its answers, never a `Choice` |
 | A report with every decision made, and no export or an export older than the report | Step 8: the gate never removes an earlier export, so one older than its report is stale |
-| An export newer than its report | Show it. Export again only when the person asks, after a fresh re-check |
+| An export newer than its report | Run gate mode on the report as it stands. On exit 0, show the export it writes, with the Recheck's `Checked` date when the report has one, since its rows were last read then; on exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8 handles its gate run. After an exit 0, run Step 8 again only when the person asks |
 
-Take the first row that fits, from the top. The cost of keeping the reader blind is that nothing is
-on disk until the draft (written at launch when the reader is a colleague), so a session that ends
-before it collects again; the draft is the checkpoint after that.
+Take the first row that fits, from the top. Older and newer compare the two files' modification
+times. A copy, a move or a checkout can reorder them, since git keeps no file times, so when the
+person says the files were copied, moved or checked out, or the two times are equal to the second,
+take the export as older (Step 8). The rows for an older and a newer export show an export only
+after gate mode exits 0, so a
+wrong order costs a re-check, never a stale export shown. The cost of keeping the reader blind is
+that nothing is on disk until the draft (written at launch when the reader is a colleague), so a
+session that ends before it collects again; the draft is the checkpoint after that.
+
+### Closed and posted reviews
+
+The comments were posted from the export beside the report. Check that the export a gate run
+writes now is still the one they were posted from, without overwriting it:
+
+1. Take the export's marker: the file piped to `--hash -`, so line ends and a byte-order mark do
+   not count ([The hash](checker.md#the-hash)):
+
+   ```text
+   uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<export file>"
+   ```
+
+2. Run gate mode as Step 8 does, from the project root with the same report path, but with
+   `--export` naming a new file in a new temporary folder outside the project, never the export the
+   comments were posted from. The export records the report's path, not its own, so the new file
+   holds the bytes the posted one would:
+
+   ```text
+   uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<temporary folder>/export.json" "<report>"
+   ```
+
+   On exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8
+   handles its gate run: a missing Recheck item is that row's re-check, an undecided id goes back to
+   the person, and C3, C8 or C9 stops you as it does there.
+3. On exit 0, take the new file's marker the same way. The same marker: the export is the one the
+   comments were posted from; delete the new file and its folder. A different marker: the export
+   the gate writes now differs from the one posted, because a decision changed after posting or the
+   checker or its vocabulary changed since. Say so, show the new file, ask the person which, and
+   delete the new file and its folder once they answer. A changed decision sends the report to Step
+   8, whose gate run writes the export; otherwise the posted export stays as it is.
+4. Quote the gate's `state:` and `verdict:` lines as printed, and name the export the comments
+   were posted from (the gate's `export:` line names the new file). Unless the report went to Step
+   8, the review is closed when `state:` reads `open 0`; otherwise it is posted, and you name each
+   approved finding still without an `Answer`, whose comment still waits for one.
+5. Say what moved since the Recheck's `Checked` date, from the re-read above: each source and each
+   cited case whose marker moved, and the approved findings that cite it. A moved row is judged by a
+   re-review, a new iteration ([Re-review in suite.md](suite.md#re-review)). A `file:` source whose
+   recorded marker equals neither form of the file, whose Notes say only part of it was read and
+   which is not case-side shared text compared by its section, reads as changed because that
+   marker covered only that part; say so: the next Step 8 or re-review records the whole-file
+   marker.
+6. Write nothing into the report, and never send it to Step 8 for its answers or ask for a
+   `Choice`: an `Answer` is never exported, so the report is newer than its export by design.

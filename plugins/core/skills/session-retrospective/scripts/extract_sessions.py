@@ -45,7 +45,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
+import os
 import re
 import shutil
 import sys
@@ -53,7 +55,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -74,6 +76,10 @@ SCHEMA_VERSION = 8
 # bytes of transcript lines the 120 KB cap left out of the session digest (0 under the cap), and
 # the cut's marker says how many lines and KB it left out: a deep-dive must know it read part of a
 # session.
+# v9 renames and removes no key and moves no count. It adds sessions[].knowledgeUse.ruleActions
+# beside homeReads, so SCHEMA_KEYS gains no key: the shell commands that the rules of the project
+# the run is started from forbid (its .ai/rule-actions.json), main thread and sub-agents apart,
+# counted beside the classes (see the rule-action comment below knowledge_use).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -415,6 +421,57 @@ def _lf(text):
 def _write_lf(path, text):
     """Write `text` to `path` as UTF-8 with LF line endings, on every OS."""
     Path(path).write_text(_lf(text), encoding="utf-8", newline="\n")
+
+
+# --- output path length ----------------------------------------------------------------------
+# A sub-agent digest's path is the output folder, the session id and the helper's relative path
+# joined with __, and under a long output root it passes Windows' path limit: the write raised
+# FileNotFoundError, and a listed session read `processing error (FileNotFoundError)`, as if its
+# transcript were missing. The length is never refused up front, because Windows with long paths
+# enabled, macOS and Linux write such a path fine: only a write that FAILED with a path error, on
+# a path that long, is renamed for its cause.
+# Windows' MAX_PATH counts the closing NUL, so 259 characters is the longest path it can open.
+WINDOWS_PATH_LIMIT = 260
+
+
+class OutputPathTooLong(Exception):
+    """A digest write failed with a path error on a path at or past the Windows path limit.
+
+    The message names the path's length, the limit, the output folder and the original error, and
+    says to run again with a shorter output folder; the original error is the `__cause__`.
+    """
+
+
+# The longest name one folder entry may have on macOS and Linux file systems.
+NAME_LIMIT = 255
+
+
+def _is_path_error(exc, full):
+    """True for the errors a too-long path `full` raises: not found, a name too long for the
+    file system, or Windows' ERROR_FILENAME_EXCED_RANGE (206). A name too long is one only when
+    no part of the path passes NAME_LIMIT: one part that long is not cured by a shorter folder."""
+    if isinstance(exc, FileNotFoundError) or getattr(exc, "winerror", None) == 206:
+        return True
+    return exc.errno == errno.ENAMETOOLONG and all(
+        len(part) <= NAME_LIMIT for part in Path(full).parts
+    )
+
+
+def _write_digest(path, text, limit=WINDOWS_PATH_LIMIT):
+    """`_write_lf`, except that a path error on a path of `limit` characters or more is raised
+    as OutputPathTooLong. Every other error, and any error on a shorter path, is raised as it
+    was."""
+    try:
+        _write_lf(path, text)
+    except OSError as exc:
+        full = os.path.abspath(path)
+        if not _is_path_error(exc, full) or len(full) < limit:
+            raise
+        raise OutputPathTooLong(
+            f"the output path is {len(full)} characters, at or past the path limit of {limit}"
+            f" (Windows' MAX_PATH), in the output folder {os.path.dirname(full)} ({exc}); run"
+            " again with a shorter output folder"
+        ) from exc
 
 
 # --- helpers ---------------------------------------------------------------------------------
@@ -876,12 +933,14 @@ def iter_jsonl(path, left_out=None):
         print(f"  ! cannot read {path}: {exc}", file=sys.stderr)
 
 
-def process_session(jsonl_path, sessions_dir, replays=None):
+def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
     """Walk one main-session transcript and the transcripts of its helpers.
 
     `replays`, when given, is a dict that receives {session id: number of repeated events left out}
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
-    it). The caller reports the number: it is not part of the returned session."""
+    it). The caller reports the number: it is not part of the returned session. `rules` is the
+    run's rule-action file (load_rule_actions), which sessions[].knowledgeUse.ruleActions counts
+    against; with none, the rule actions say that no file was given."""
     sid = jsonl_path.stem
     sess = {
         "sessionId": sid,
@@ -1166,7 +1225,7 @@ def process_session(jsonl_path, sessions_dir, replays=None):
     # sub-agents (nested per parent session): aggregate metrics + an error taxonomy, and emit
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
-    sess["knowledgeUse"] = knowledge_use(uses, sub_uses)
+    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
     if replays is not None and left_out:
         replays[sid] = len(left_out)
 
@@ -1445,7 +1504,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
                 f"  msgs: {p['msgs']}  errors: {p['errs'] or 'none'}\n\n"
             )
             outp = sub_dir / safe
-            _write_lf(outp, header + p["text"])
+            _write_digest(outp, header + p["text"])
             sess["subAgents"]["highSignal"].append(
                 {
                     "file": safe,
@@ -1478,7 +1537,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
 #     which quoted text never is (_shell_commands), and a relative path is placed where the
 #     command stands when the read runs: the record's cwd, then each move before it in the same
 #     command (SHELL_MOVE_VERBS) that still holds there, because a move in a Bash subshell, in a
-#     command of a pipeline or in a list sent to the background ends with it (_shell_read_paths).
+#     command of a pipeline or in a list sent to the background ends with it (_shell_places).
 #     After a move whose target is not plain text the place is not known, and a relative path
 #     read from there is not counted.
 #   * Every path is placed from its own text (_path_key): the root, a record's cwd, a path read
@@ -2117,7 +2176,7 @@ def _bash_runs(words):
 
 
 def _shell_frame(state):
-    """Where the walk of one list of commands is (_shell_read_paths), each state being (the
+    """Where the walk of one list of commands is (_shell_places), each state being (the
     place, the chain of places to go back to). `scope` is the state the list started with,
     which a Bash subshell or substitution leaves with. `start` is the state its pipeline
     started with: once a pipe shows the pipeline has two commands, each of them starts there
@@ -2134,30 +2193,29 @@ def _shell_frame(state):
     }
 
 
-def _shell_read_paths(tool, command, place, home):
-    """(path, place) for each path the read verbs of one shell command name: every word after a
-    verb of the command's shell (_SHELL_VERBS) that is the first word of a simple command and is
-    no option (`sed` names them only with -n), left out when it holds text the shell may replace
-    (_SHELL_UNKNOWN_RE), with the placed directory the command stands in when the read runs, or
-    None when that is not known. It starts at `place` (the record's cwd, placed) and follows each
-    move before the read that still holds there: a target is resolved as text against the place
-    it is reached from, a target that cannot be placed (or none) leaves the place unknown, and
-    `popd` and `Pop-Location` go back to where the last `pushd` or `Push-Location` started. A
-    move counts behind an assignment and behind Bash's `builtin` and `command` (_bash_runs).
-    Bash runs a subshell, a substitution, each command of a pipeline of two or more (a compound
-    command is one command) and a list it sends to the background apart from the shell that
-    reads the command, so a move inside one ends with it. PowerShell runs them all where they are
-    written, and there a Get-Content that a pipe feeds reads none of the paths it names."""
+def _shell_places(tool, command, place, home):
+    """(words, place, fed, moves) for each simple command of one shell command, in the order
+    written (_shell_commands): its words; the placed directory the command stands in when it
+    runs, or None when that is not known; whether a PowerShell pipe feeds it; and whether it is a
+    move or a return, which takes effect once it has been yielded. Bash's reserved words that
+    open, part or close a compound command are no simple command and are not yielded. The walk
+    starts at `place` (the record's cwd, placed) and follows each move before a command that still
+    holds there: a target is resolved as text against the place it is reached from, a target that
+    cannot be placed (or none) leaves the place unknown, and `popd` and `Pop-Location` go back to
+    where the last `pushd` or `Push-Location` started. A move counts behind an assignment and
+    behind Bash's `builtin` and `command` (_bash_runs). Bash runs a subshell, a substitution,
+    each command of a pipeline of two or more (a compound command is one command) and a list it
+    sends to the background apart from the shell that reads the command, so a move inside one
+    ends with it. PowerShell runs them all where they are written. The shell reads
+    (_shell_read_paths) and the rule actions (_rule_hits) are placed by this one walk."""
     shell = "PowerShell" if tool == "PowerShell" else "Bash"
-    if not _SHELL_READ_HINT_RE[shell].search(command):
-        return []
     bash = shell == "Bash"
-    reads, moves, goes_back = _SHELL_VERBS[shell]
+    _, moves, goes_back = _SHELL_VERBS[shell]
     # `state` is (the place, the chain of places to go back to, newest first: (place, the chain
     # before it), or None). A frame keeps states as they were, so going back to one copies
     # nothing. `waiting` says a pipe, `&&` or `||` has no command after it yet, so the end of a
     # line does not end its pipeline; `fed` says a PowerShell pipe feeds the next command.
-    found, state = [], (place, None)
+    state = (place, None)
     frames = [_shell_frame(state)]
     waiting = fed = False
 
@@ -2209,12 +2267,9 @@ def _shell_read_paths(tool, command, place, home):
             return False
         return True
 
-    def run(item):
-        """One simple command: a move, a return, or a read of each path it names."""
+    def move(runs, verb):
+        """A move or a return, once its simple command has been yielded."""
         nonlocal state
-        runs = _bash_runs(item) if bash else item
-        verb = runs[0].casefold() if runs else ""
-        first = item[0].casefold()
         if verb in moves:
             here, back = state
             named = [word for word in runs[1:] if word and not word.startswith("-")]
@@ -2223,24 +2278,46 @@ def _shell_read_paths(tool, command, place, home):
             state = (_shell_word_key(named[0], here, home) if named else None, back)
         elif verb in goes_back:
             state = state[1] or (None, None)
-        elif first in reads and not (fed and first in POWERSHELL_GET_CONTENT):
-            quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
-            if first != "sed" or quiet:
-                found.extend(
-                    (word, state[0])
-                    for word in item[1:]
-                    if word
-                    and not word.startswith("-")
-                    and not _SHELL_UNKNOWN_RE.search(word)
-                )
 
     for item in _shell_commands(tool, command):
         if isinstance(item, str):
             mark(item)
             continue
         if not (bash and reserved(item[0])):
-            run(item)
+            runs = _bash_runs(item) if bash else item
+            verb = runs[0].casefold() if runs else ""
+            yield item, state[0], fed, verb in moves or verb in goes_back
+            move(runs, verb)
         waiting = fed = False
+
+
+def _shell_read_paths(tool, command, place, home):
+    """(path, place) for each path the read verbs of one shell command name: every word after a
+    verb of the command's shell (_SHELL_VERBS) that is the first word of a simple command and is
+    no option (`sed` names them only with -n), left out when it holds text the shell may replace
+    (_SHELL_UNKNOWN_RE), with the placed directory the command stands in when the read runs, or
+    None when that is not known. It starts at `place` (the record's cwd, placed) and follows each
+    move before the read that still holds there, by the walk the rule actions use too
+    (_shell_places). In PowerShell a Get-Content that a pipe feeds reads none of the paths it
+    names. A command that holds no read verb of its shell as a word is not walked at all."""
+    shell = "PowerShell" if tool == "PowerShell" else "Bash"
+    if not _SHELL_READ_HINT_RE[shell].search(command):
+        return []
+    reads = _SHELL_VERBS[shell][0]
+    found = []
+    for item, here, fed, moving in _shell_places(tool, command, place, home):
+        first = item[0].casefold()
+        if moving or first not in reads or (fed and first in POWERSHELL_GET_CONTENT):
+            continue
+        quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
+        if first != "sed" or quiet:
+            found.extend(
+                (word, here)
+                for word in item[1:]
+                if word
+                and not word.startswith("-")
+                and not _SHELL_UNKNOWN_RE.search(word)
+            )
     return found
 
 
@@ -2307,10 +2384,12 @@ def _counted_home_reads(main, sub):
     }
 
 
-def knowledge_use(main, sub):
-    """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally).
-    It is report-only, so a count that cannot be made never costs the session its place in the
-    run: both threads then read not counted, with the error's name as the reason."""
+def knowledge_use(main, sub, rules=None):
+    """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally),
+    and the run's rule-action file (load_rule_actions; None when the walk was given none). It is
+    report-only, so a count that cannot be made never costs the session its place in the run:
+    both threads of that count then read not counted, with the error's name as the reason. The
+    home reads and the rule actions are guarded apart, so either stands when the other fails."""
     try:
         reads = _counted_home_reads(main, sub)
     except Exception as exc:  # report-only: the session is measured without this count
@@ -2319,7 +2398,268 @@ def knowledge_use(main, sub):
             name: _home_reads_not_counted(tally["toolCalls"], reason)
             for name, tally in (("main", main), ("subAgents", sub))
         }
-    return {"homeReads": reads}
+    try:
+        actions = _counted_rule_actions(main, sub, rules)
+    except Exception as exc:  # report-only, apart from the home reads
+        reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
+        actions = {
+            name: _rule_actions_not_counted(rules or _RULES_NOT_GIVEN, reason)
+            for name in ("main", "subAgents")
+        }
+    return {"homeReads": reads, "ruleActions": actions}
+
+
+# --- knowledge use (v9): the actions a project's rules forbid ---------------------------------
+# A rule works only when sessions stop doing what it forbids. sessions[].knowledgeUse.ruleActions
+# counts, per session, on the main thread and in the sub-agents apart, the shell commands that
+# the rules of the project the run is started from forbid. It is report-only, as homeReads is,
+# and extractor-output-schema.md says where each count stops.
+#   * The rules are RULE_ACTIONS_FILE under the run's working directory, read and compiled once
+#     per run (load_rule_actions, from main()) and given to every session. The kit ships no rule:
+#     one project's rules read as every project's would be wrong for the rest, so a project
+#     writes its own.
+#   * A rule reads each simple command of a Bash or PowerShell call as _shell_commands returns it:
+#     its words, quotes removed, each cut at RULE_WORD_CAP characters, joined by single spaces.
+#     `match` matches from the first word (re.match), so quoted text, a comment and the body of a
+#     heredoc or a here-string never start an action; `unless` is searched in the same text, and
+#     in no other simple command. A shell command counts at most once per rule.
+#   * A rootOnly rule counts a command only where it runs inside the folder that holds the rule
+#     file (the run's working directory, not the session's root): the record's cwd, then the moves
+#     before it (_shell_places, the walk the shell reads use), and for a git command its own -C
+#     options (_git_place). A command whose place is not known is tallied as unlocated.
+#   * The cap bounds the text a pattern reads, not the time it takes: a pattern with nested
+#     quantifiers can still stall a run.
+KNOWLEDGE_NOT_CONFIGURED = "not-configured"
+RULE_ACTIONS_FILE = (".ai", "rule-actions.json")
+RULE_ACTIONS_ABSENT = "no .ai/rule-actions.json in the working directory of the run"
+RULE_ACTIONS_NOT_GIVEN = "no rule-action file was given to this walk"
+RULE_WORD_CAP = 2000
+RULE_SAMPLES_PER_RULE = 2
+RULE_SAMPLE_CHARS = 200
+# A git word: its name, whatever folder holds it; and git's options before the subcommand that
+# take the next word as their value.
+GIT_NAMES = frozenset(("git", "git.exe"))
+GIT_VALUE_OPTIONS = frozenset(
+    ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")
+)
+_RULES_NOT_GIVEN = {
+    "status": KNOWLEDGE_NOT_CONFIGURED,
+    "reason": RULE_ACTIONS_NOT_GIVEN,
+    "file": None,
+    "root": None,
+    "rules": [],
+    "compiled": [],
+}
+
+
+def _rule_entries(data):
+    """(reason, rules): the rules of a parsed rule-action file, or why the file is malformed."""
+    if not isinstance(data, dict):
+        return "the file is not a JSON object", []
+    rules = data.get("rules")
+    if not isinstance(rules, list):
+        return "`rules` is not a list", []
+    seen = set()
+    for n, rule in enumerate(rules, 1):
+        if not isinstance(rule, dict):
+            return f"rule {n} is not a JSON object", []
+        for key in ("id", "source", "match"):
+            if not isinstance(rule.get(key), str) or not rule[key].strip():
+                return f"rule {n}: `{key}` is not a non-empty string", []
+        unless = rule.get("unless")
+        if unless is not None and not (isinstance(unless, str) and unless):
+            return f"rule {n}: `unless` is not a non-empty string", []
+        if not isinstance(rule.get("rootOnly"), bool):
+            return f"rule {n}: `rootOnly` is not true or false", []
+        if rule["id"] in seen:
+            return f"rule {n}: the id `{rule['id']}` is used twice", []
+        seen.add(rule["id"])
+    return None, rules
+
+
+def _compiled_rule(rule):
+    """(public, compiled): what the aggregate shows of a rule, and (id, match, unless, rootOnly)
+    for the count, or None in its place when a pattern does not compile (re.error, or ValueError
+    for flags that cannot go together): that rule alone is then not counted, named."""
+    public = {
+        "id": redact(rule["id"]),
+        "source": redact(rule["source"]),
+        "rootOnly": rule["rootOnly"],
+        "status": KNOWLEDGE_COUNTED,
+        "reason": None,
+    }
+    patterns = {}
+    for key in ("match", "unless"):
+        try:
+            patterns[key] = None if rule.get(key) is None else re.compile(rule[key])
+        except (re.error, ValueError, RecursionError, OverflowError) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            reason = f"the `{key}` pattern does not compile ({error})"
+            public.update(status=KNOWLEDGE_NOT_COUNTED, reason=redact(reason))
+            return public, None
+    compiled = (public["id"], patterns["match"], patterns["unless"], rule["rootOnly"])
+    return public, compiled
+
+
+def load_rule_actions(directory):
+    """The rule-action file of the project at `directory`, the run's working directory, read and
+    compiled once per run: {status, reason, file, root, rules, compiled}. `file` is its path,
+    redacted; `root` is `directory` placed (_path_key), the folder a rootOnly rule counts in;
+    `rules` is what the aggregate shows of each rule and `compiled` what the count matches with.
+    An absent file is not configured; one that cannot be read, is not UTF-8 JSON or is not in the
+    format is not counted, each with a reason of its own; a rule whose pattern does not compile
+    is not counted alone."""
+    path = Path(directory).joinpath(*RULE_ACTIONS_FILE)
+    config = {
+        "status": KNOWLEDGE_NOT_COUNTED,
+        "reason": None,
+        "file": redact(str(path)),
+        "root": _path_key(str(directory)),
+        "rules": [],
+        "compiled": [],
+    }
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return {
+            **config,
+            "status": KNOWLEDGE_NOT_CONFIGURED,
+            "reason": RULE_ACTIONS_ABSENT,
+        }
+    except OSError as exc:
+        return {**config, "reason": f"the file cannot be read ({type(exc).__name__})"}
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        return {**config, "reason": "the file is not UTF-8 text"}
+    except json.JSONDecodeError as exc:
+        where = f"{exc.msg}, line {exc.lineno}, column {exc.colno}"
+        return {**config, "reason": redact(f"the file is not JSON ({where})")}
+    except RecursionError:
+        return {**config, "reason": "the file is not JSON (nested too deep to read)"}
+    reason, rules = _rule_entries(data)
+    if reason is not None:
+        return {**config, "reason": redact(reason)}
+    for rule in rules:
+        public, compiled = _compiled_rule(rule)
+        config["rules"].append(public)
+        if compiled is not None:
+            config["compiled"].append(compiled)
+    return {**config, "status": KNOWLEDGE_COUNTED}
+
+
+def _git_place(words, here, home):
+    """Where the simple command `words`, standing at `here` (placed, or None), runs: `here`, or,
+    when it runs git (its first word named git, GIT_NAMES), the folder git's -C options before
+    the subcommand name, each placed against the one before it as git does; None when that is
+    not known (a target that holds `$`, `%` or a backtick, or a relative one from nowhere)."""
+    at = next((i for i, word in enumerate(words) if _is_git_word(word)), None)
+    if at is None:
+        return here
+    at += 1
+    while at < len(words) and words[at].startswith("-") and words[at] != "--":
+        option = words[at]
+        if option in GIT_VALUE_OPTIONS and at + 1 < len(words):
+            if option == "-C":
+                here = _shell_word_key(words[at + 1], here, home)
+            at += 2
+        else:
+            at += 1
+    return here
+
+
+def _is_git_word(word):
+    return word.replace("\\", "/").rsplit("/", 1)[-1].casefold() in GIT_NAMES
+
+
+def _rule_hits(tool, command, place, home, compiled, root):
+    """What one shell command, run at `place`, does to each compiled rule: {rule id: (outcome,
+    the matched simple command's text)}, where the outcome is 'counted', or 'unlocated' for a
+    rootOnly rule whose command has no known place. A rule is tested against each simple command
+    until one counts, so the shell command counts at most once per rule; a command placed outside
+    `root` is left out."""
+    hits = {}
+    for words, here, _, _ in _shell_places(tool, command, place, home):
+        text = " ".join(word[:RULE_WORD_CAP] for word in words)
+        where = None
+        placed = False
+        for rid, match, unless, root_only in compiled:
+            if hits.get(rid, ("",))[0] == "counted":
+                continue
+            if not match.match(text) or (unless is not None and unless.search(text)):
+                continue
+            outcome = "counted"
+            if root_only:
+                if not placed:
+                    where, placed = _git_place(words, here, home), True
+                if where is None or root is None:
+                    outcome = "unlocated"
+                elif not _is_inside(where, root):
+                    continue
+            if rid not in hits or outcome == "counted":
+                hits[rid] = (outcome, text)
+    return hits
+
+
+def _rule_actions_shell(config):
+    """One thread's ruleActions before any count: the file's status, reason and path, what the
+    aggregate shows of each rule, and no count."""
+    return {
+        "status": config["status"],
+        "reason": config["reason"],
+        "file": config["file"],
+        "rules": [dict(rule) for rule in config["rules"]],
+        "counts": {},
+        "unlocated": {},
+        "samples": {},
+    }
+
+
+def _rule_actions_failed(reason):
+    """The run's rule-action file when reading it raised: not counted, with `reason`."""
+    return {**_RULES_NOT_GIVEN, "status": KNOWLEDGE_NOT_COUNTED, "reason": reason}
+
+
+def _rule_actions_not_counted(config, reason):
+    """One thread's ruleActions when counting them raised: not counted, with `reason`."""
+    out = _rule_actions_shell(config)
+    return {**out, "status": KNOWLEDGE_NOT_COUNTED, "reason": reason}
+
+
+def _rule_actions(thread, config, home):
+    """One thread's ruleActions (`thread` from _prepared): per counted rule the shell commands it
+    counted (counts), for a rootOnly rule the ones with no known place (unlocated), and up to
+    RULE_SAMPLES_PER_RULE of the matched simple commands, redacted (samples). A file that is not
+    counted, or not configured, gives its status and reason and no count."""
+    out = _rule_actions_shell(config)
+    if config["status"] != KNOWLEDGE_COUNTED:
+        return out
+    compiled = config["compiled"]
+    for rid, _, _, root_only in compiled:
+        out["counts"][rid] = 0
+        out["samples"][rid] = []
+        if root_only:
+            out["unlocated"][rid] = 0
+    for tool, command, place in thread["commands"] if compiled else ():
+        hits = _rule_hits(tool, command, place, home, compiled, config["root"])
+        for rid, (outcome, text) in hits.items():
+            if outcome == "unlocated":
+                out["unlocated"][rid] += 1
+                continue
+            out["counts"][rid] += 1
+            if len(out["samples"][rid]) < RULE_SAMPLES_PER_RULE:
+                out["samples"][rid].append(redact(text)[:RULE_SAMPLE_CHARS])
+    return out
+
+
+def _counted_rule_actions(main, sub, rules):
+    """ruleActions of both threads, each counted against the run's rule-action file."""
+    config = rules or _RULES_NOT_GIVEN
+    home = _host_home()
+    return {
+        name: _rule_actions(_prepared(tally, home), config, home)
+        for name, tally in (("main", main), ("subAgents", sub))
+    }
 
 
 # --- session-dir derivation -------------------------------------------------------------------
@@ -2903,24 +3243,73 @@ def _home_read_line(label, reads):
     )
 
 
+def _rule_line(rule, main, sub):
+    """One rule's line: its count on the main thread and in the sub-agents, and for a rootOnly
+    rule the commands with no known place, or the reason it was not counted."""
+    rid = rule.get("id")
+    if rule.get("status") != KNOWLEDGE_COUNTED:
+        return f"- `{rid}`: not counted: {rule.get('reason')}"
+    counts = [(thread.get("counts") or {}).get(rid) for thread in (main, sub)]
+    line = f"main thread {counts[0]}, sub-agents {counts[1]}"
+    if not rule.get("rootOnly"):
+        return f"- `{rid}`: {line}"
+    lost = [(thread.get("unlocated") or {}).get(rid) for thread in (main, sub)]
+    unlocated = f"unlocated: main thread {lost[0]}, sub-agents {lost[1]}"
+    return f"- `{rid}` (root-only): {line}; {unlocated}"
+
+
+def _rule_action_lines(main, sub):
+    """The rule actions of one session (sessions[].knowledgeUse.ruleActions): the file and its
+    number of rules, then each rule's line and up to two samples per thread; or the one line that
+    says why no rule was counted. Both threads read the one file, so its status is the main
+    thread's. The lines that are no rule's start with no bullet."""
+    status = main.get("status")
+    if status is None:
+        return []
+    if status == KNOWLEDGE_NOT_CONFIGURED:
+        return [f"Rule actions: not configured: {main.get('reason')}"]
+    if status != KNOWLEDGE_COUNTED:
+        where = f" (`{main['file']}`)" if main.get("file") else ""
+        return [f"Rule actions: not counted: {main.get('reason')}{where}"]
+    rules = main.get("rules") or []
+    size = f"{len(rules)} rule" + ("" if len(rules) == 1 else "s")
+    L = [f"Rule actions from `{main.get('file')}` ({size}):"]
+    for rule in rules:
+        L.append(_rule_line(rule, main, sub))
+        for label, thread in (("main thread", main), ("sub-agents", sub)):
+            for sample in (thread.get("samples") or {}).get(rule.get("id")) or []:
+                flat = " ".join(sample.split())[:DIGEST_USER_MSG_CHARS]
+                L.append(f"  - sample, {label}: {flat}")
+    return L
+
+
 def _knowledge_use_lines(heading, use):
     """The Knowledge use block of one session (sessions[].knowledgeUse): its home reads by kind,
-    on the main thread and in the sub-agents. A status other than counted prints its reason and
-    never a number."""
+    on the main thread and in the sub-agents, then each rule's count. A status other than counted
+    prints its reason and never a number."""
     use = use or {}
     homes = use.get("homeReads") or {}
+    actions = use.get("ruleActions") or {}
     L = [heading, ""]
     root = (homes.get("main") or {}).get("root")
     if root:
         L.append(f"- Project root: `{root}` (the first working directory recorded)")
     L.append(_home_read_line("main thread", homes.get("main") or {}))
     L.append(_home_read_line("sub-agents", homes.get("subAgents") or {}))
+    rules = _rule_action_lines(
+        actions.get("main") or {}, actions.get("subAgents") or {}
+    )
+    if rules:
+        L.append("")
+        L.extend(rules)
     L.append("")
     L.append(
         "> Report-only, beside the error classes and never in them. A home read is a Read of a "
         "README inside the project (not the root's own), a skill file, or a file under "
         "`.claude/rules/`; such files read elsewhere are counted apart, and a shell read verb "
-        "is counted apart again. Each count is a floor: see `knowledgeUse` in "
+        "is counted apart again. Each home count is a floor. A rule counts each shell command "
+        "it matches once, and a root-only rule only inside the project its file is in; a rule's "
+        "count can miss a shape or take one in: see `knowledgeUse` in "
         "extractor-output-schema.md."
     )
     L.append("")
@@ -3019,8 +3408,8 @@ def write_interaction_digest(output_dir, sess, jsonl_path, rereads_min):
 # twice has no value. This file runs stand-alone and imports nothing of the kit, so the rule is
 # restated here, and tests/test_handoff_ledger_agreement.py holds the two readers equal on the same
 # notes. Each pattern below reads a line of many spaces in linear time: the lines are another
-# session's text.
-HANDOFF_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# session's text. Comments are blanked by a scan, not a pattern: `<!--.*?-->` scans to the end of
+# the text again for every opener after the last closer, so its time grew with the square of them.
 HANDOFF_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 HANDOFF_SECTION_RE = re.compile(r"^## (.+)$")
 HANDOFF_LEDGER_KEYS = ("Task", "Sessions")
@@ -3035,10 +3424,32 @@ UNMEASURED_PROCESSING_ERROR = "processing error"
 SUBAGENT_DIGEST_SAMPLES = 2
 
 
+def _blank_handoff_comments(text):
+    """The text with every HTML comment blanked and its newlines kept, as the kit's lint blanks
+    it (lemmi_ai_kit.checks: blank_html_comments): a comment runs from `<!--` to the first `-->`
+    that starts after it, and an opener with no closer after it is left as text. Once no closer
+    follows an opener none follows a later one, so each character is passed a bounded number of
+    times."""
+    parts = []
+    position = 0
+    while True:
+        opener = text.find("<!--", position)
+        if opener == -1:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer == -1:
+            break
+        parts.append(text[position:opener])
+        parts.append("\n" * text.count("\n", opener, closer))
+        position = closer + 3
+    parts.append(text[position:])
+    return "".join(parts)
+
+
 def read_handoff_ledger(text):
     """{'Task': value or None, 'Sessions': value or None} from a hand-off's header block, read
     as the kit's lint reads it (see the comment above). None: no such line, or two."""
-    text = HANDOFF_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = _blank_handoff_comments(text)
     found = {key: [] for key in HANDOFF_LEDGER_KEYS}
     fenced = False
     for line in text.splitlines():
@@ -3471,6 +3882,14 @@ def main():
     since = None if selectors or notes else args.since
     until = None if selectors or notes else args.until
 
+    # v9: the rule-action file of the project the run is started from, read once per run (see the
+    # rule-action comment below knowledge_use). Report-only: nothing in it stops the run.
+    try:
+        rule_actions = load_rule_actions(Path.cwd())
+    except Exception as exc:  # report-only: the rule actions read not counted
+        reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
+        rule_actions = _rule_actions_failed(reason)
+
     unmeasured = []  # task mode: (session id, reason) for each listed id that was not measured
     if task is not None:
         files, unmeasured = resolve_task_sessions(session_dir, task["ids"])
@@ -3518,7 +3937,7 @@ def main():
                 continue
         try:
             sess, local_errors, rejected, hooked = process_session(
-                f, sessions_dir, replays
+                f, sessions_dir, replays, rule_actions
             )
             if task is not None and args.digest:
                 digest_inputs[sess["sessionId"]] = (

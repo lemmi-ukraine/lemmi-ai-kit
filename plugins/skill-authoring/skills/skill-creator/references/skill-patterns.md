@@ -39,9 +39,10 @@ In Step 1, Gather Context:
   answers the questions it raises, how long it may take, an environment with test data, and what it
   leaves out. Skip what the request or an upstream artifact already holds, and name the artifacts
   reused. One question at a time turns intake into ping-pong, and work started before the answers are
-  in builds on a partial picture. A blocking question in the middle of the work stays one per turn
-  (Orchestration pack: `orchestrate` skill, `references/operator-questions.md`), because it comes
-  while work is under way and its answer can change what is asked next.
+  in builds on a partial picture. A blocking question in the middle of the work follows the
+  operator-question rule instead, at most three questions a dialog (Orchestration pack: `orchestrate`
+  skill, `references/operator-questions.md`), because it comes while work is under way and its answer
+  can change what is asked next.
 - **After discovery, list the sources found and ask what is missing**: pages out of reach, unlinked
   items, other repositories. Record the answers as sources. Discovery finds only what is linked, so a
   list nobody checked reads as complete.
@@ -215,24 +216,27 @@ tooling) to persist trigger tests (skill-creator Phase 5) and behavioural cases 
 official plugin is ever installed, add a disambiguation note to our skill-creator description (plugin skills are
 namespaced `skill-creator:...`, but description-level routing can still confuse).
 
-**A workflow skill gets one eval per way in.** A trigger case (skill-creator Phase 5) needs only
-`id`, `prompt` and `expected_output`, and never reaches the resume, gate or diagnostic paths, where
-workflow skills regress. Add one behavioural case for each way a run can start (from nothing, from a
-state file whose decisions are filled in, as a diagnostic only), not one per state a resume can meet.
-List its fixture files under `files` (paths such as `evals/files/<name>`) and put at least one thing
-that must not happen in `assertions`, one sentence each: nothing is posted before an explicit yes,
-nothing is collected again on a resume, an exit 2 is never presented as ready. A "must not" inside
-`expected_output` is not an assertion: grading reads only `assertions`. Where the outputs cannot show
-the thing, grade from the run's transcript of tool calls or from the target's state: an output folder
-looks the same whether or not a comment was posted. This goes past agentskills.io, which grades
-"against the actual outputs"; the grader of the skill-creator it links reads "an execution
-transcript and outputs".
+**Start with routing cases.** Every skill keeps the 2-3 trigger cases of skill-creator Phase 5:
+`id`, `prompt`, and an `expected_output` that starts with "Trigger" or "Do not trigger". This kit's
+converter (`tests/eval_suite.py`) turns that clause into a check that the Skill tool did or did not
+load the skill, and judges `expected_output` from the final answer only, so write it as what the skill's first
+stop can show, and know that a "must not" about an action the answer cannot show passes in both arms. With
+`--ablation none` the runner scores the routing check; a run with and without the plugin reports it beside the
+score. A run measured on 2026-12-07
+(`docs/research/2026-12-07-test-case-review-routing-eval-run.md` in the kit's repository) loaded
+test-case-review on a review request and on a resume-phrased one, and failed a planted case on both
+checks, for under a dollar.
 
-**An eval prompt shows a skill's effect only when its right answer needs the skill's own rules and
-the run holds the project it asks about.** A prompt the base model already answers scores the same
-with and without the skill, and a prompt about a project can fail in both arms when each run starts in
-an empty folder: give the second kind a fixture under `files`, and add prompts only the skill
-answers.
+**A behavioural case, an assertion or a fixture waits for a run that can use it.** A workflow skill
+regresses on its resume, gate and diagnostic paths, which a trigger case never reaches, but a
+converted run is one prompt in an empty folder: it stops at the skill's first stop for a person's
+decision, is given nothing listed under `files`, and fails in both arms on a prompt about a project
+it does not hold, while a prompt the base model already answers scores the same in both. So add a
+behavioural case, an `assertions` entry or a fixture only after one run has shown it can separate the
+skill from the model alone, and seed files only through what the runner delivers: a script that a case's
+`case.yaml` names in `context.scaffold_script`, run only with `--scaffold`
+(<https://code.claude.com/docs/en/plugin-evals>), which the converter does not write yet. Before trusting any score, plant a case
+the skill must fail and check that it fails.
 
 ## Pattern 6: Parameterized Skill (Claude Code)
 

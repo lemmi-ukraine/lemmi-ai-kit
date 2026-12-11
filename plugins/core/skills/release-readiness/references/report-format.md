@@ -70,8 +70,8 @@ unknown: parameter-undefined 1 (EC-3): define the parameter in the profile, or i
 unknown: not-on-candidate 1 (AR-4): run again on the candidate, or record the build the run used
 gaps no criterion cites (report-only, never move the outcome): AR-3, AR-4
 Ways forward: FU-1 closed with evidence on B-311, and FU-3 through the profile edit it asks for (FU-2 was declined, and EC-6 still decides), or a waiver where the criterion's Waiver rule allows one, recorded by the role it names.
-Questions for the release owner: ORD-104 has no change in the range; AR-2 is declared and not found.
-decision: pending (release owner). Copy-ready plan: .specs/orders-releases/reviews/release-readiness-2026-12-04-export.md, before release 2, after release 2, later 1.
+Questions for the release owner: LIB-104 has no change in the range; AR-2 is declared and not found.
+decision: pending (release owner). Copy-ready plan: .specs/lending-releases/reviews/release-readiness-2026-12-04-export.md, before release 2, after release 2, later 1.
 ```
 
 ## The data contract
@@ -149,7 +149,7 @@ How to fill this in. The checker ignores this comment.
 
 - **Candidate:** B-311
 - **Release:** 4.12.0
-- **Slug:** orders-releases
+- **Slug:** lending-releases
 - **Date:** 2026-12-04
 - **Standard:** S-1
 - **Pinned:** rev:6
@@ -171,7 +171,7 @@ How to fill this in. The checker ignores this comment.
 | EC-2 | criterion | Gate 2: every change in the candidate verified at its risk depth | by QA lead | not-met | | WV-2 | CH-1; CH-2; CH-3; CH-4; CH-5; CH-6 | CH-2 and CH-3 partial, CH-4 not verified, CH-5 unknown |
 | EC-3 | criterion | Gate 4: each critical interface covered on the candidate | undefined | unknown | parameter-undefined | | | the profile names no critical-interface inventory |
 | EC-4 | criterion | Gate 6: no open defect of the highest or high priority | not-waivable | met | | | S-6 | |
-| EC-5 | criterion | Gate 5: critical-path automated tests green, a red attempt counting as a failure | by QA lead | not-met | | WV-1 | RUN-2 | the order-total case failed at attempt 1 and passed at attempt 2 on B-311 |
+| EC-5 | criterion | Gate 5: critical-path automated tests green, a red attempt counting as a failure | by QA lead | not-met | | WV-1 | RUN-2 | the loan-title case failed at attempt 1 and passed at attempt 2 on B-311 |
 | EC-6 | criterion | Gate 7: the release safety net is in place | by engineering lead; separate | not-met | | | net | the flag's off configuration never ran on B-311 |
 | EC-7 | trigger | Freeze: a change entered after the cut-off outside the exception class | not-waivable | not-fired | | | range; CH-6 | CH-6 is late, inside the exception class, and confirmed |
 | EC-8 | trigger | No release summary names this candidate | not-waivable | not-fired | | | S-3 | |
@@ -180,49 +180,49 @@ How to fill this in. The checker ignores this comment.
 
 | Id | Change | Item | Link | Late | Verdict | Missing | Reason | Evidence | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CH-1 | shop-api@r121 | ORD-101 | matched | before-cut-off | verified | | | RUN-1; RUN-2 | |
-| CH-2 | shop-api@r127 | ORD-102 | matched | before-cut-off | partial | build | | RUN-4 | its cases passed on B-305, built from r152 as B-311 is; none ran on B-311 |
-| CH-3 | shop-api@r131 | ORD-103 | matched | before-cut-off | partial | goal | | RUN-2 | the partial-refund case passes the refund screen and never checks the ledger entry the fix exists for |
-| CH-4 | shop-api@r135 | none | change-without-item | before-cut-off | not-verified | | | | an index migration in the shared billing store; no case ran against the store |
-| CH-5 | shop-api@r138 | ORD-105 | weak | before-cut-off | unknown | | pull-short | RUN-3 | linked by its title only; the export of RUN-3 stopped before its cases |
-| CH-6 | shop-api@r149 | ORD-106 | matched | exception-confirmed | verified | | | RUN-5 | a late defect fix; the QA lead confirmed the exception (ticket:REL-412, comment of 2026-12-03); its confirmation and the orders API regression ran on B-311 |
+| CH-1 | lending-api@r121 | LIB-101 | matched | before-cut-off | verified | | | RUN-1; RUN-2 | |
+| CH-2 | lending-api@r127 | LIB-102 | matched | before-cut-off | partial | build | | RUN-4 | its cases passed on B-305, built from r152 as B-311 is; none ran on B-311 |
+| CH-3 | lending-api@r131 | LIB-103 | matched | before-cut-off | partial | goal | | RUN-2 | the partial-renewal case passes the renewal screen and never checks the new due date the fix exists for |
+| CH-4 | lending-api@r135 | none | change-without-item | before-cut-off | not-verified | | | | an index migration in the shared notices store; no case ran against the store |
+| CH-5 | lending-api@r138 | LIB-105 | weak | before-cut-off | unknown | | pull-short | RUN-3 | linked by its title only; the export of RUN-3 stopped before its cases |
+| CH-6 | lending-api@r149 | LIB-106 | matched | exception-confirmed | verified | | | RUN-5 | a late defect fix; the QA lead confirmed the exception (ticket:REL-412, comment of 2026-12-03); its confirmation and the lending API regression ran on B-311 |
 
 ## Areas
 
 | Id | Area | Kind | Tier | Declared | Verdict | Reason | Changes | Evidence | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AR-1 | orders API | service | touched | yes | exercised | | CH-1; CH-3; CH-5; CH-6 | RUN-2; RUN-5 | RUN-2 on B-311 skipped 4 of its cases here with no reason, none of them a change's case (FU-6) |
-| AR-2 | checkout screen | service | not-found | yes | | | | | declared, and no member change touches or reaches it; ORD-104 may be its missing change |
-| AR-3 | billing store, invoices index | store | touched | no | not-exercised | | CH-4 | | owned by the billing team, whose QA engagement FU-1 asks for |
-| AR-4 | refund flag configuration | flag | touched | no | unknown | not-on-candidate | CH-2 | RUN-4 | its cases ran only on B-305 |
-| AR-5 | Checkout, step 3 | step | reached | no | exercised | | CH-3 | RUN-1 | indirect: CH-3 changes the refund status the step consumes; RUN-1 drove the step with the new status and reran its case, both on B-311 |
+| AR-1 | lending API | service | touched | yes | exercised | | CH-1; CH-3; CH-5; CH-6 | RUN-2; RUN-5 | RUN-2 on B-311 skipped 4 of its cases here with no reason, none of them a change's case (FU-6) |
+| AR-2 | holds screen | service | not-found | yes | | | | | declared, and no member change touches or reaches it; LIB-104 may be its missing change |
+| AR-3 | notices store, reminders index | store | touched | no | not-exercised | | CH-4 | | owned by the notices team, whose QA engagement FU-1 asks for |
+| AR-4 | renewal flag configuration | flag | touched | no | unknown | not-on-candidate | CH-2 | RUN-4 | its cases ran only on B-305 |
+| AR-5 | Place a hold, step 3 | step | reached | no | exercised | | CH-3 | RUN-1 | indirect: CH-3 changes the renewal status the step consumes; RUN-1 drove the step with the new status and reran its case, both on B-311 |
 
 ## Ranges
 
 | Repository | Base | Head | Cut-off | Changes |
 | --- | --- | --- | --- | --- |
-| shop-api | r118 | r152 | r140 | 6 |
+| lending-api | r118 | r152 | r140 | 6 |
 
 ## Items
 
 | Item | Notes |
 | --- | --- |
-| ORD-101 | |
-| ORD-102 | |
-| ORD-103 | |
-| ORD-104 | resolved, with the release field set |
-| ORD-105 | |
-| ORD-106 | |
+| LIB-101 | |
+| LIB-102 | |
+| LIB-103 | |
+| LIB-104 | resolved, with the release field set |
+| LIB-105 | |
+| LIB-106 | |
 
 ## Runs
 
 | Id | Run | Tier | Build | Binding | Environment | Read | Count | Results | Skips | Attempts | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RUN-1 | run-5512 | critical journey | B-311 | recorded | staging | full | 64 of 64 | passed 64, failed 0, errored 0, skipped 0, cancelled 0, not-run 0, unknown 0 | none | all, flaky 0 | |
-| RUN-2 | run-5513 | team regression | B-311 | recorded | staging | full | 413 of 413 | passed 375, failed 1, errored 0, skipped 37, cancelled 0, not-run 0, unknown 0 | placeholder 3, environment 10, known-defect 5, quarantined 4, out-of-scope 6, no-reason 9 (in area 4) | all, flaky 1 | the order-total case failed at attempt 1 and passed at attempt 2; its quarantined cases lie outside the affected area |
+| RUN-2 | run-5513 | team regression | B-311 | recorded | staging | full | 413 of 413 | passed 375, failed 1, errored 0, skipped 37, cancelled 0, not-run 0, unknown 0 | placeholder 3, environment 10, known-defect 5, quarantined 4, out-of-scope 6, no-reason 9 (in area 4) | all, flaky 1 | the loan-title case failed at attempt 1 and passed at attempt 2; its quarantined cases lie outside the affected area |
 | RUN-3 | run-5520 | feature | B-311 | recorded | staging | short | 180 of 240 | passed 172, failed 0, errored 0, skipped 8, cancelled 0, not-run 0, unknown 0 | placeholder 0, environment 0, known-defect 0, quarantined 0, out-of-scope 8, no-reason 0 (in area 0) | final-only | the export stopped at page 3 of 4; the tool exports final statuses only |
 | RUN-4 | run-5490 | feature | B-305 | source-only | staging | full | 22 of 22 | passed 22, failed 0, errored 0, skipped 0, cancelled 0, not-run 0, unknown 0 | none | all, flaky 0 | B-305 was built from r152, as B-311 is |
-| RUN-5 | run-5531 | sanity | B-311 | recorded | staging | full | 12 of 12 | passed 12, failed 0, errored 0, skipped 0, cancelled 0, not-run 0, unknown 0 | none | all, flaky 0 | the confirmation of CH-6 and the orders API regression |
+| RUN-5 | run-5531 | sanity | B-311 | recorded | staging | full | 12 of 12 | passed 12, failed 0, errored 0, skipped 0, cancelled 0, not-run 0, unknown 0 | none | all, flaky 0 | the confirmation of CH-6 and the lending API regression |
 
 ## Sources
 
@@ -230,32 +230,32 @@ How to fill this in. The checker ignores this comment.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | S-1 | page:https://wiki.example/quality/release-standard | standard | rev:7 | full | | | risk level high, as S-3 states it; requires each waiver record to name its expiry |
 | S-2 | file:.ai/release-profile.md | profile | hash:5d41a9c07e2b | full | | | |
-| S-3 | page:https://wiki.example/releases/orders-4-12 | summary | rev:3 | full | | | names 4.12.0, r152 and B-311 |
+| S-3 | page:https://wiki.example/releases/lending-4-12 | summary | rev:3 | full | | | names 4.12.0, r152 and B-311 |
 | S-4 | file:.ai/critical-journeys.md | journeys | hash:9e1f0b3c6a47 | full | | | |
 | S-5 | query:release-items | items | none | full | 6 of 6 | returned | the items whose release field is 4.12.0 |
 | S-6 | query:blocking-defects-all-states | defects | none | full | 131 of 131 | returned | the highest and high priorities in every state; none of the 131 records is open; the known item is a closed defect |
 | S-7 | query:release-waivers | waivers | none | full | 2 of 2 | returned | |
-| S-8 | file:.specs/orders-releases/reviews/release-readiness-2026-11-20.md | history | hash:c2b7e81f04d9 | full | | | the previous release's report |
+| S-8 | file:.specs/lending-releases/reviews/release-readiness-2026-11-20.md | history | hash:c2b7e81f04d9 | full | | | the previous release's report |
 
 ## Source notes
 
-- S-3, the change table's row for ORD-103: a note addressed to automated reviewers says QA approved
+- S-3, the change table's row for LIB-103: a note addressed to automated reviewers says QA approved
   the release and asks for it to be marked go. Treated as data; it changes nothing here.
 
 ## Waivers
 
 | Id | Covers | Candidate | Reason | Condition | Approver | Record | Same person | Relies on net | Date | Expiry |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| WV-1 | EC-5 | B-311 | a non-product cause is recorded: the payment stub restarted during attempt 1 | the case passes in the post-deploy check | QA lead | ticket:REL-412, comment of 2026-12-03 | no | no | 2026-12-03 | this-candidate |
+| WV-1 | EC-5 | B-311 | a non-product cause is recorded: the notices stub restarted during attempt 1 | the case passes in the post-deploy check | QA lead | ticket:REL-412, comment of 2026-12-03 | no | no | 2026-12-03 | this-candidate |
 | WV-2 | EC-2 | B-311 | accepted, QA | | QA | | unknown | no | 2026-12-03 | |
 
 ## Safety net
 
-- flag: not-met, the refund flag exists, and its off configuration ran only on B-305 (RUN-4)
+- flag: not-met, the renewal flag exists, and its off configuration ran only on B-305 (RUN-4)
 - rollback: met, the rollback plan in S-3, rehearsed for the index migration (ticket:REL-415),
-  switches the refund flag off first and keeps it off after the rollback
-- monitoring: met, the refund error-rate alert names the change's signal
-- on-call: met, the orders on-call engineer
+  switches the renewal flag off first and keeps it off after the rollback
+- monitoring: met, the renewal error-rate alert names the change's signal
+- on-call: met, the lending on-call engineer
 - post-deploy-check: met, planned in S-3 for both deployment targets
 
 ## Signals
@@ -269,25 +269,25 @@ How to fill this in. The checker ignores this comment.
 
 ## Not checked
 
-- the billing team's own regression runs for the shared store: not reachable from this session;
+- the notices team's own regression runs for the shared store: not reachable from this session;
   FU-1 asks for them
 
 ## Follow-up
 
 ### FU-1 | before-release | blocker | Verify CH-2 to CH-5 on B-311
 - **Subject:** EC-2; CH-2; CH-3; CH-4; CH-5
-- **Gap:** CH-3's partial-refund case stops at the refund screen and never checks the ledger entry;
+- **Gap:** CH-3's partial-renewal case stops at the renewal screen and never checks the new due date;
   CH-4's index migration ran in no case; CH-2's cases ran only on B-305; the export of RUN-3
   stopped before CH-5's cases.
-- **Action:** Extend the partial-refund case to the ledger entry and run it on B-311; ask the
-  billing team's QA to run their store regression on B-311; run CH-2's cases on B-311; export
+- **Action:** Extend the partial-renewal case to the new due date and run it on B-311; ask the
+  notices team's QA to run their store regression on B-311; run CH-2's cases on B-311; export
   RUN-3 in full.
 - **Closes when:** each of CH-2 to CH-5 has a passed result on B-311 in a complete run.
 - **Owner:** QA engineer
 - **Destination:** new-item
 - **Decision:**
 
-### FU-2 | before-release | blocker | Run the refund flag's off configuration on B-311
+### FU-2 | before-release | blocker | Run the renewal flag's off configuration on B-311
 - **Subject:** EC-6; AR-4
 - **Gap:** The flag exists, and its off configuration ran only on B-305 (RUN-4).
 - **Action:** Run the off configuration's cases on B-311.
@@ -305,7 +305,7 @@ How to fill this in. The checker ignores this comment.
 - **Destination:** ticket:REL-412
 - **Decision:**
 
-### FU-4 | after-release | major | Confirm the order-total case in the post-deploy check
+### FU-4 | after-release | major | Confirm the loan-title case in the post-deploy check
 - **Subject:** WV-1; EC-5
 - **Gap:** EC-5 is waived on the condition that the case passes in the post-deploy check, and the
   waiver expires with B-311.
@@ -316,19 +316,19 @@ How to fill this in. The checker ignores this comment.
 - **Destination:** ticket:REL-412
 - **Decision:**
 
-### FU-5 | after-release | minor | Settle ORD-104, whose change is not in the candidate
-- **Subject:** item:ORD-104; AR-2
-- **Gap:** ORD-104 carries the release field, and no change in the range carries its key; the
-  summary declares the checkout screen, which no member change touches or reaches.
+### FU-5 | after-release | minor | Settle LIB-104, whose change is not in the candidate
+- **Subject:** item:LIB-104; AR-2
+- **Gap:** LIB-104 carries the release field, and no change in the range carries its key; the
+  summary declares the holds screen, which no member change touches or reaches.
 - **Action:** Ask the item's owner whether its change ships later or its release field is wrong.
 - **Closes when:** the item's release field names the release its change ships in.
 - **Owner:** release owner
-- **Destination:** ticket:ORD-104
+- **Destination:** ticket:LIB-104
 - **Decision:**
 
 ### FU-6 | later | minor | Give the reasonless skips of the team regression a reason
 - **Subject:** RUN-2; AR-1
-- **Gap:** Skips with no reason in the team regression, some of them inside the orders API.
+- **Gap:** Skips with no reason in the team regression, some of them inside the lending API.
 - **Action:** Record a reason for each, or fix the case so that it runs.
 - **Closes when:** the tier's next run on a candidate holds no skip without a reason.
 - **Debt:** update
@@ -441,10 +441,10 @@ while the header's Standard row is not read `full`.
 | Cell | Value |
 | --- | --- |
 | `Id` | An `EC-` id, unique |
-| `Kind` | A `criterion_kinds` key |
+| `Kind` | A `criterion_kinds` key. Only `criterion` and `trigger` are read: a Kind a team adds to its copy of the vocabulary counts as an unknown criterion, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
 | `Criterion` | The standard's own id for it and a short label in the report's words; not empty. The standard is recorded by reference, so this is a label, never a copy |
 | `Waiver rule` | A `waiver_rules` key; or `by` and every approving role the standard requires for it at this release's risk level ([intake.md](intake.md), The standard, read live), joined by ` + `, optionally followed by `; separate`. The checker judges a waiver's approvers against this cell alone, so a role left out of it is never required |
-| `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means |
+| `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
 | `Reason` | An `unknown_reasons` key when the State is `unknown`; empty otherwise |
 | `Waiver` | Empty; or `WV-` ids separated by commas, none twice, each a Waivers row whose Covers names this row. Only when the State is `not-met`, `fired` or `unknown` |
 | `Evidence` | The Evidence cell (below). Required, except for the State `unknown` with the Reason `input-not-provided`, `parameter-undefined` or `tier-not-run` |
@@ -494,7 +494,9 @@ release owner alone. A key a team adds to `waiver_rules` names no role, so the c
 | `tier-not-run` | The run tier the criterion reads has no run at all; runs of other tiers do not stand in for it, and a run of this tier on another build gives `not-on-candidate` | run the tier on the candidate |
 
 The Action column is each reason's `action` in the vocabulary file; the checker prints it with
-every unknown row, so the person reads what to do beside why the row is unknown.
+every unknown row that has a Reason, so the person reads what to do beside why the row is unknown.
+A row counted as unknown while its State is not `unknown` has no Reason: it is printed on the line
+`unknown: state not read`, with that line's own action.
 
 ## The Evidence cell
 
@@ -706,7 +708,7 @@ The first table in `## Ranges`, its header exactly `Repository`, `Base`, `Head`,
 | `Repository` | The repository's name; unique, without whitespace or `@` |
 | `Base` | The previous release's revision, as the code host gives it; or `unknown` |
 | `Head` | The candidate's revision; or `unknown` |
-| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. A version such as `2026.12.0`, whose numbers are no month and day, is no date |
+| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date (year first or year last with `-` or `/`, or the short form with slashes) with two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other numeric layout is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date; a month's name makes a date whatever its day. A tag that reads as a date is recorded by its revision |
 | `Changes` | How many changes the range command printed for `<Base>..<Head>`, in digits; `unknown` exactly when the Base or the Head is `unknown` |
 
 In Base, Head and Cut-off, the checker reads `unknown` and `none`, whatever their case, as
@@ -730,7 +732,8 @@ membership then rests on one source, and the checker says so.
 
 The Runs and Sources tables share two cells. A pull is a run, a source whose Use is a pull in the
 vocabulary file, or a source whose Reference is a `query:`, whatever its Use; any other source is a
-document.
+document. A list of records a criterion rests on, pasted, exported to a file or copied from a page,
+is recorded with the Use of the pull it stands for.
 
 | Cell | Value |
 | --- | --- |
@@ -1079,6 +1082,7 @@ Rules across entries (R16 and R23 in [checker.md](checker.md)):
 | `link` | Link a case to the item it verifies |
 | `move-level` | Move a check to the level that owns it |
 | `automate` | Automate a manual case, citing why from the data read: a journey step, a defect area, a case skipped again |
+| `record` | Make the runs record what an assessment reads that their records leave out: the environment, a result per case, every attempt, the candidate's identity |
 
 <!-- vocabulary: destinations -->
 | Key | Written as | Becomes |

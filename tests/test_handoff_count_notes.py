@@ -241,7 +241,7 @@ def test_each_exemption_is_what_silences_its_line(
     quiet: str, loud: str, claim: str
 ) -> None:
     assert quiet != loud
-    assert _findings(_with(quiet)) == []
+    assert [f for f in _findings(_with(quiet)) if _WORDS in f.message] == []
     _assert_one_note(_with(loud), loud, claim)
 
 

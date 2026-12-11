@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
 from pathlib import Path, PureWindowsPath
-from typing import NoReturn
+from typing import NoReturn, cast
 
 VOCABULARY_FILE = "vocabulary.json"
 ORIGIN_OPTION = "--vocabulary"
@@ -117,7 +117,9 @@ UNKNOWN = "unknown"
 MET, NOT_MET = "met", "not-met"
 FIRED, NOT_FIRED = "fired", "not-fired"
 KIND_CRITERION, KIND_TRIGGER = "criterion", "trigger"
-# The states the rules name for each Kind; any other key counts as unknown (S5-D43).
+# The Kinds the rules name; a Kind a team adds counts as an unknown criterion.
+NAMED_KINDS = (KIND_CRITERION, KIND_TRIGGER)
+# The states the rules name for each Kind; any other key counts as unknown.
 CRITERION_STATES = (MET, NOT_MET, UNKNOWN)
 TRIGGER_STATES = (NOT_FIRED, FIRED, UNKNOWN)
 WAIVABLE_STATES = (NOT_MET, FIRED, UNKNOWN)
@@ -149,7 +151,7 @@ BEYOND, COULD_NOT_READ, NOT_OPENED = "beyond-retention", "could-not-read", "not-
 PULL_ONLY_READS = (SHORT, BEYOND)
 DOCUMENT_ONLY_READS = (PARTIAL_READ, NOT_OPENED)
 NOT_RECHECKED_READS = (COULD_NOT_READ, NOT_OPENED)
-# Reads that received nothing: such a run or pull is an unknown, never a failure (S5-D47).
+# Reads that received nothing: such a run or pull is an unknown, never a failure.
 NOTHING_RECEIVED_READS = (BEYOND, COULD_NOT_READ, NOT_OPENED)
 PASSED, FAILED, ERRORED, SKIPPED = "passed", "failed", "errored", "skipped"
 NO_REASON = "no-reason"
@@ -299,7 +301,7 @@ WAIVER_REQUIRED = (
     "Date",
     "Expiry",
 )
-# S5-D41: a placeholder in one of those cells completes nothing, so it reads as empty.
+# A placeholder in one of those cells completes nothing, so it reads as empty.
 PLACEHOLDERS = ("none", "-", "n/a")
 ITEM_NONE, ITEM_NOT_READ, ITEM_NOT_OBTAINED = (
     "none",
@@ -317,8 +319,14 @@ CONTINUATION_RE = re.compile(r"^(?:  |\t)")
 DELIMITER_CELL_RE = re.compile(r"^[-:]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?!\d)")
-# S5-D43: the common forms a date takes at the start of a Cut-off. The numbers are then
-# judged as a month and a day, so a version such as 2026.12.0 reads as no date.
+# The common forms a date takes at the start of a Cut-off. Laid out as a full date (year
+# first or year last with - or /, or the short form with slashes) with two digits in each of
+# its month and day fields, it is a date whatever its numbers, so 2026-13-45 is refused. Any
+# other numeric match is a date only when its numbers read as a month and a day, so a version
+# such as 2026.12.0 and a tag such as 2026-49-1 are not; a month's name makes a date whatever
+# its day.
+FULL_DATE_SEPARATORS = ("-", "/")
+FULL_DATE_FIELD_DIGITS = 2
 YEAR_FIRST_RE = re.compile(r"^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)")
 YEAR_LAST_RE = re.compile(r"^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?!\d)")
 SHORT_SLASHED_RE = re.compile(r"^(\d{1,2})(/)(\d{1,2})/(\d{2})(?!\d)")
@@ -377,6 +385,7 @@ class Vocabulary:
 def _entry_errors(name: str, index: int, entry: object, seen: set[str]) -> list[str]:
     if not isinstance(entry, dict):
         return [f"{name}[{index}] is not an object"]
+    entry = cast("dict[str, object]", entry)
     key = entry.get("key")
     if not isinstance(key, str) or not key:
         return [f"{name}[{index}] has no string key"]
@@ -403,15 +412,20 @@ def load_vocabulary(path: Path) -> tuple[Vocabulary | None, list[str]]:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return None, [f"{path} could not be read as JSON ({exc.__class__.__name__})"]
-    vocabularies = raw.get("vocabularies") if isinstance(raw, dict) else None
+    vocabularies = (
+        cast("dict[str, object]", raw).get("vocabularies")
+        if isinstance(raw, dict)
+        else None
+    )
     if not isinstance(vocabularies, dict):
         return None, [f"{path} has no 'vocabularies' object"]
     errors: list[str] = []
     for name in VOCABULARY_NAMES:
-        entries = vocabularies.get(name)
+        entries = cast("dict[str, object]", vocabularies).get(name)
         if not isinstance(entries, list) or not entries:
             errors.append(f"the vocabulary {name!r} is missing or empty")
             continue
+        entries = cast("list[object]", entries)
         seen: set[str] = set()
         for index, entry in enumerate(entries):
             errors.extend(_entry_errors(name, index, entry, seen))
@@ -706,14 +720,30 @@ def could_be_month_and_day(month: int, day: int) -> bool:
     return 1 <= month <= MONTHS_IN_A_YEAR and 1 <= day <= LONGEST_MONTH
 
 
+def laid_out_as_a_full_date(separator: str, one: str, two: str) -> bool:
+    """Written with - or / and two digits in each of the two short fields."""
+    return (
+        separator in FULL_DATE_SEPARATORS
+        and len(one) == FULL_DATE_FIELD_DIGITS
+        and len(two) == FULL_DATE_FIELD_DIGITS
+    )
+
+
 def starts_with_a_date(text: str) -> bool:
-    """A value that starts with a date in a common form (S5-D43): year first, year last,
-    the short form with slashes, eight digits, or a month's name."""
+    """A value that starts with a date in a common form: year first, year last, the short
+    form with slashes, eight digits, or a month's name. One laid out as a full date with
+    two-digit month and day fields is a date whatever its numbers, and one with a month's
+    name whatever its day; any other is a date only when its numbers read as a month and
+    a day."""
     first = YEAR_FIRST_RE.match(text)
     if first is not None:
+        if laid_out_as_a_full_date(first.group(2), first.group(3), first.group(4)):
+            return True
         return could_be_month_and_day(int(first.group(3)), int(first.group(4)))
     last = YEAR_LAST_RE.match(text) or SHORT_SLASHED_RE.match(text)
     if last is not None:
+        if laid_out_as_a_full_date(last.group(2), last.group(1), last.group(3)):
+            return True
         one, two = int(last.group(1)), int(last.group(3))
         return could_be_month_and_day(one, two) or could_be_month_and_day(two, one)
     compact = COMPACT_DATE_RE.match(text)
@@ -723,7 +753,7 @@ def starts_with_a_date(text: str) -> bool:
 
 
 def reads_unknown(text: str) -> bool:
-    """unknown or none in any letter case (S5-D43): in Base, Head and Cut-off it reads as
+    """unknown or none in any letter case: in Base, Head and Cut-off it reads as
     unknown, and in Environment as no environment recorded."""
     return text.casefold() in (UNKNOWN, NONE_WORD)
 
@@ -1037,7 +1067,7 @@ def table_rows(
     ctx: Ctx, lines: list[Line], header: tuple[str, ...], where: str
 ) -> list[Row]:
     for line in lines:
-        # S5-D43: a comment opened in a row would show the checker other cells than a
+        # A comment opened in a row would show the checker other cells than a
         # reader sees, so the row is a problem whatever the cells read.
         if COMMENT_OPEN in line.raw:
             ctx.problem(line.number, where, COMMENT_IN_ROW)
@@ -1165,7 +1195,7 @@ def parse_report(ctx: Ctx, lines: list[Line]) -> Report:
                 (row_id.strip(), rest.split(",", 1)[0].strip(), item.line, text)
             )
         recheck = Recheck(found[S_RECHECK].line, fields, parsed)
-    # S5-D37: Changes and Areas may hold - not obtained while a range is unknown (R5, R6).
+    # Changes and Areas may hold - not obtained while a range is unknown (R5, R6).
     member_items = (ITEM_NONE, ITEM_NOT_OBTAINED)
     tables = {
         S_CRITERIA: parse_table(
@@ -1289,21 +1319,24 @@ def parse_rule(ctx: Ctx, text: str) -> Rule | None:
 
 
 def criterion_kind(ctx: Ctx, row: Row) -> str:
-    """A row whose Kind is not a key counts as a criterion (Structure checks), so that
-    every row is counted once under criteria or triggers."""
-    return row["Kind"] if ctx.has("criterion_kinds", row["Kind"]) else KIND_CRITERION
+    """A row whose Kind is not one the rules name counts as a criterion (Structure checks),
+    so that every row is counted once under criteria or triggers: a Kind that is not a
+    key, and a Kind a team added, which is a key the rules do not read."""
+    kind = row["Kind"]
+    named = kind in NAMED_KINDS and ctx.has("criterion_kinds", kind)
+    return kind if named else KIND_CRITERION
 
 
 def criterion_state(ctx: Ctx, row: Row) -> str:
     """The State as the derivation reads it: one that is not a key for the row's Kind
-    counts as unknown, and so does a key a team added (S5-D43), so that only met and
-    not-fired pass."""
+    counts as unknown, and so does a key a team added, and so does any State of a Kind a
+    team added, so that only met and not-fired pass."""
     trigger = row["Kind"] == KIND_TRIGGER
     states = "trigger_states" if trigger else "criterion_states"
     named = TRIGGER_STATES if trigger else CRITERION_STATES
     state = row["State"]
     valid = (
-        ctx.has("criterion_kinds", row["Kind"])
+        criterion_kind(ctx, row) == row["Kind"]
         and ctx.has(states, state)
         and state in named
     )
@@ -1325,8 +1358,8 @@ def is_query(row: Row) -> bool:
 
 def is_pull(ctx: Ctx, row: Row, kind: str) -> bool | None:
     """A run is a pull; a source is one when its Use is, or when its Reference is a query,
-    which returns records whatever its Use says, so its Count and Control are required
-    (S5-D44); None for an unknown Use."""
+    which returns records whatever its Use says, so its Count and Control are required;
+    None for an unknown Use."""
     if kind == ID_RUN or is_query(row):
         return True
     return ctx.vocabulary.pull.get(row["Use"])
@@ -1401,7 +1434,7 @@ def check_header(ctx: Ctx, rep: Report) -> None:
     for name in (H_CANDIDATE, H_SLUG):
         if name in value and (not value[name] or WHITESPACE_RE.search(value[name])):
             bad(name, f"{value[name]!r} is empty or holds whitespace")
-    # S5-D43: a run whose Build is none would otherwise read as bound to the candidate.
+    # A run whose Build is none would otherwise read as bound to the candidate.
     if value.get(H_CANDIDATE, "").casefold() == NONE_WORD:
         bad(
             H_CANDIDATE,
@@ -1633,13 +1666,13 @@ def check_change_item(ctx: Ctx, rep: Report, row: Row, where: str) -> None:
 
 
 def base_or_head_unknown(row: Row) -> bool:
-    """A Ranges row's Base or Head reads unknown, in any letter case (S5-D43)."""
+    """A Ranges row's Base or Head reads unknown, in any letter case."""
     return reads_unknown(row["Base"]) or reads_unknown(row["Head"])
 
 
 def range_unknown(rep: Report) -> bool:
-    """A Ranges row's Base or Head is unknown, so the range's members are not established
-    (S5-D37): - not obtained is allowed, and no line counts them."""
+    """A Ranges row's Base or Head is unknown, so the range's members are not established:
+    `- not obtained` is allowed, and no line counts them."""
     return any(base_or_head_unknown(r) for r in rep.rows(S_RANGES))
 
 
@@ -1721,7 +1754,7 @@ def check_changes(ctx: Ctx, rep: Report) -> None:
         ):
             require(ctx, row, where, "Notes")
         if row["Late"] == EXCEPTION_CONFIRMED:
-            # S5-D40: a late reverted pair can be confirmed too, so the standard's
+            # A late reverted pair can be confirmed too, so the standard's
             # exception class decides it, never the freeze alone.
             if verdict not in (VERIFIED, REVERTED):
                 say("exception-confirmed needs the Verdict verified or reverted")
@@ -2081,7 +2114,7 @@ def check_source_notes(ctx: Ctx, rep: Report) -> None:
 
 
 def waiver_cell(row: Row, name: str) -> str:
-    """A Waivers cell as read: a placeholder in a required cell reads as empty (S5-D41)."""
+    """A Waivers cell as read: a placeholder in a required cell reads as empty."""
     value = row[name]
     if name in WAIVER_REQUIRED and value.casefold() in PLACEHOLDERS:
         return ""
@@ -2089,7 +2122,7 @@ def waiver_cell(row: Row, name: str) -> str:
 
 
 def record_problems(ctx: Ctx, rep: Report, record: str, scope: list[str]) -> list[str]:
-    """R12 on Record (S5-D41, S5-D43): a reference, or a no-test label whose S- id is a
+    """R12 on Record: a reference, or a no-test label whose S- id is a
     Sources row and whose Covers names a CH- id, since a label waives a change's row."""
     label = ctx.label.fullmatch(record)
     if label is None:
@@ -2415,13 +2448,13 @@ GAP_VERDICTS = {
     ID_CHANGE: ("change_verdicts", (PARTIAL, NOT_VERIFIED, UNKNOWN)),
     ID_AREA: ("area_verdicts", (NOT_EXERCISED, UNKNOWN)),
 }
-# A gap row shows a failure only through a verdict other than unknown (S5-D47).
+# A gap row shows a failure only through a verdict other than unknown.
 FAILING_VERDICTS = {
     kind: tuple(v for v in verdicts if v != UNKNOWN)
     for kind, (_vocabulary, verdicts) in GAP_VERDICTS.items()
 }
 # The states a cited run must hold a passed result behind, and those it must also show
-# a result per case behind (S5-D39, S5-D46).
+# a result per case behind.
 PASSING = (MET, NOT_FIRED, VERIFIED, EXERCISED)
 TRACED = (VERIFIED, EXERCISED)
 
@@ -2454,7 +2487,7 @@ def why_not_admissible(
             not row["Environment"] or reads_unknown(row["Environment"])
         ):
             reasons.append("no environment")
-        # S5-D39, S5-D46: a run that passed nothing shows nothing that holds, and totals
+        # A run that passed nothing shows nothing that holds, and totals
         # cannot show which case reached which change or area.
         if kind == ID_RUN and judged in PASSING and result_count(ctx, row, PASSED) == 0:
             reasons.append("no passed result")
@@ -2483,7 +2516,7 @@ def net_faults(ctx: Ctx, safety: dict[str, tuple[str, str]]) -> list[str]:
 
 def range_faults(rep: Report) -> list[str]:
     """What keeps range from showing the freeze held: a Base, Head or Cut-off not recorded,
-    no range, or a change after the cut-off. S5-D32, S5-D40: a late change outside the
+    no range, or a change after the cut-off. A late change outside the
     exception class fails the freeze, and one inside it not yet confirmed leaves it
     unknown, whichever row cites range."""
     reasons = [
@@ -2512,9 +2545,9 @@ def why_no_failure(
     """Why one citation of a not-met or fired row cannot show a failure on the candidate;
     None when it can: a run bound attested or recorded, a pull, either of them read, a
     document read full when the row cites no run, a gap row whose verdict is known, net
-    with an element not-met, or range with a change after the cut-off (S5-D36, S5-D43,
-    S5-D45, S5-D47). An unknown never shows a failure, a run or pull that received nothing
-    among them, so a row resting only on unknowns reads unknown."""
+    with an element not-met, or range with a change after the cut-off. An unknown never
+    shows a failure, a run or pull that received nothing among them, so a row resting only
+    on unknowns reads unknown."""
     if entry == NET:
         failing = any(
             safety.get(e, ("", ""))[0] == NOT_MET for e in ctx.keys("safety_elements")
@@ -2534,7 +2567,7 @@ def why_no_failure(
     if kind == ID_SOURCE:
         if is_pull(ctx, row, kind):
             return None
-        # S5-D45: a document read in full can show the failure, but only for a row that
+        # A document read in full can show the failure, but only for a row that
         # cites no run, so another build's run beside it still needs a citation.
         if runs_cited:
             return "not a pull"
@@ -2575,7 +2608,7 @@ def check_admissible(ctx: Ctx, rep: Report, safety: dict[str, tuple[str, str]]) 
         elif state in (NOT_MET, FIRED) and (
             off := failure_not_shown(ctx, rep, row, safety)
         ):
-            # S5-D36, S5-D43, S5-D45, S5-D47: a failure needs a citation that could show
+            # A failure needs a citation that could show
             # it on the candidate; another build's run, a document beside a run, a
             # passing row or an unknown never does.
             ctx.problem(
@@ -2693,7 +2726,7 @@ def judge_waiver(
     criterion_row = rep.row(ID_CRITERION, criterion or "")
     if criterion_row is not None:
         # Contract reading: a criterion's rule that cannot be read counts as undefined,
-        # and S5-D43: so does a key other than not-waivable, since it names no role.
+        # and so does a key other than not-waivable, since it names no role.
         rule = parse_rule(ctx, criterion_row["Waiver rule"]) or Rule(
             RULE_UNDEFINED, (), False
         )
@@ -2767,14 +2800,14 @@ def waiving(ctx: Ctx, rep: Report, row: Row, infos: dict[str, WaiverInfo]) -> Wa
         return Waiving([], [], [], [])
     whole = [w for w in named if not infos[w].scope]
     scoped = [w for w in named if infos[w].scope]
-    # S5-D38: no scope can name a missing input, parameter or tier, so an unknown row
+    # No scope can name a missing input, parameter or tier, so an unknown row
     # whose Reason needs no citation is waived only by a waiver of the whole criterion.
     free = (
         row["Reason"]
         if state == UNKNOWN and row["Reason"] in EVIDENCE_FREE_REASONS
         else ""
     )
-    # S5-D31: a scoped waiver never waives a failure it does not name. A row that cites a
+    # A scoped waiver never waives a failure it does not name. A row that cites a
     # run, a source, net or range rests on evidence no scope can name, so only a waiver
     # of the whole criterion waives it.
     unscoped = [
@@ -3019,7 +3052,7 @@ def check_counts(ctx: Ctx, rep: Report) -> None:
                 "C9",
                 f"the Items table holds {rows} rows, and {source.id} received {count.received}",
             )
-    # S5-D42: the waiver store's rows against its pull, a no-test label being read from
+    # The waiver store's rows against its pull, a no-test label being read from
     # another source; - none reads as no row.
     source = rep.use_row(USE_WAIVERS)
     count = parse_count(source["Count"]) if source is not None else None
@@ -3107,6 +3140,26 @@ def unknown_groups(ctx: Ctx, rep: Report) -> dict[str, list[str]]:
     return grouped(pairs, ctx.keys("unknown_reasons"))
 
 
+# A Criteria row the derivation counts as unknown while its State cell is not unknown has
+# no Reason to print it under: its State is a key a team added, a State its Kind does not
+# take, or its Kind is not one the rules read: no key, or a key a team added. Such rows
+# are printed on one line of their own.
+STATE_NOT_READ = "state not read"
+STATE_NOT_READ_ACTION = (
+    "write the row met or not-met, fired or not-fired for a trigger, "
+    "or unknown with its reason"
+)
+
+
+def state_not_read_rows(ctx: Ctx, rep: Report) -> list[str]:
+    """The Criteria rows that count as unknown while their State cell is not unknown."""
+    return [
+        row.id
+        for row in rep.rows(S_CRITERIA)
+        if criterion_state(ctx, row) == UNKNOWN and row["State"] != UNKNOWN
+    ]
+
+
 def item_classes(rep: Report) -> dict[str, list[str]]:
     """Each Items row with a matched change, weak only, or without a change."""
     classes: dict[str, list[str]] = {MATCHED: [], WEAK: [], NONE_WORD: []}
@@ -3153,7 +3206,7 @@ def impact_groups(rep: Report) -> dict[str, list[str]]:
 
 
 def uncited_gaps(ctx: Ctx, rep: Report) -> list[str]:
-    """S5-D33: the gap rows no Criteria row cites, in report order: each change partial,
+    """The gap rows no Criteria row cites, in report order: each change partial,
     not verified or unknown, and each touched or reached area not exercised or unknown. A
     reverted change ships nothing, and a suggested or not-found area holds no Verdict."""
     cited = {e for r in rep.rows(S_CRITERIA) for e in entries_of(r["Evidence"], ";")}
@@ -3171,7 +3224,7 @@ def uncited_gaps(ctx: Ctx, rep: Report) -> list[str]:
 
 
 GAPS_LABEL = "gaps no criterion cites (report-only, never move the outcome)"
-# S5-D37: while a range is unknown, no line counts its members.
+# While a range is unknown, no line counts its members.
 NOT_ESTABLISHED = "not established (range unknown)"
 
 
@@ -3352,7 +3405,13 @@ def summary_lines(ctx: Ctx, rep: Report, d: Derived, outcome_text: str) -> list[
         out.append(
             f"unknown: {reason} {len(ids)} ({', '.join(ids)}): {ctx.vocabulary.actions[reason]}"
         )
-    if not unknowns:
+    not_read = state_not_read_rows(ctx, rep)
+    if not_read:
+        out.append(
+            f"unknown: {STATE_NOT_READ} {len(not_read)} ({', '.join(not_read)}): "
+            f"{STATE_NOT_READ_ACTION}"
+        )
+    if not unknowns and not not_read:
         out.append("unknown: none")
     out.extend(waiver_lines(ctx, rep, d))
     out.extend(change_lines(ctx, rep))
@@ -3675,7 +3734,7 @@ def build_export(
     count = parse_count(source["Count"]) if source is not None else None
     # The export file (checker.md): items is null when the items were not obtained, and
     # results, skips and flaky are null when no run is bound to the candidate. While a
-    # range is unknown, every count of its members is null (S5-D37).
+    # range is unknown, every count of its members is null.
     members = not range_unknown(rep)
 
     def made(value: object) -> object:
@@ -3705,7 +3764,16 @@ def build_export(
         block = rep.decision.get(name)
         return null(block.value) if block is not None else None
 
-    unknowns = unknown_groups(ctx, rep)
+    unknowns: list[dict[str, object]] = [
+        {"reason": k, "action": ctx.vocabulary.actions[k], "rows": v}
+        for k, v in unknown_groups(ctx, rep).items()
+        if v
+    ]
+    not_read = state_not_read_rows(ctx, rep)
+    if not_read:
+        unknowns.append(
+            {"reason": None, "action": STATE_NOT_READ_ACTION, "rows": not_read}
+        )
     export: dict[str, object] = {
         "format": EXPORT_FORMAT,
         "report": report_path,
@@ -3748,11 +3816,7 @@ def build_export(
             "waived": [{"criterion": c, "waivers": ws} for c, ws in outcome.waived],
             "subjects": outcome.subjects,
         },
-        "unknowns": [
-            {"reason": k, "action": ctx.vocabulary.actions[k], "rows": v}
-            for k, v in unknowns.items()
-            if v
-        ],
+        "unknowns": unknowns,
         "waivers": [
             {
                 "id": w.id,
@@ -4009,6 +4073,7 @@ def write_export(path: Path, export: dict[str, object], ctx: Ctx) -> bool:
         path.write_text(
             json.dumps(export, indent=JSON_INDENT, ensure_ascii=False) + "\n",
             encoding="utf-8",
+            newline="\n",
         )
     except OSError as exc:
         ctx.cannot_measure(
@@ -4083,8 +4148,11 @@ def choose_vocabulary(
     named = header_vocabulary(raw_lines) if raw_lines is not None else None
     if named and is_relative_path(named):
         return Path(named), named, ORIGIN_HEADER
+    # Shown by its name alone: its full path names the machine's folders, a home folder
+    # among them. A C3 line about a file that cannot be read as JSON or has no
+    # 'vocabularies' object still names its full path.
     default = Path(__file__).resolve().parent / VOCABULARY_FILE
-    return default, str(default), ORIGIN_SHIPPED
+    return default, VOCABULARY_FILE, ORIGIN_SHIPPED
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -4114,5 +4182,5 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(errors="replace")
+        cast("io.TextIOWrapper", sys.stdout).reconfigure(errors="replace")
     raise SystemExit(main())

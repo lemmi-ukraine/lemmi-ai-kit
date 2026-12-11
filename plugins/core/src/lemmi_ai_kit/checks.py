@@ -914,6 +914,36 @@ def lint_hypotheses(
     return findings + _meta_synthesis_notes(text, where, terminal)
 
 
+# The host's session-id shape: a UUID whose third group opens with a version digit and whose
+# fourth opens with a variant digit. A commit id, a date and a UUID-like token with other digits
+# in those two places are not that shape and draw nothing. The payload scan of the test suite
+# holds the same pattern for shipped files, and a test fails when the two differ.
+SESSION_ID_SHAPE_RE = re.compile(
+    r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b"
+)
+
+
+def check_session_id_notes(blocks: Sequence[Block], where: str) -> list[LintFinding]:
+    """One note per entry whose title or body holds a token shaped like a host session id.
+
+    An intake entry is written for readers who never saw the session, and a session id names one
+    machine's session and means nothing to them. Report-only: a note is printed and never fails
+    the run, it changes no other finding, and it does not repeat the token it found.
+    """
+    return [
+        LintFinding(
+            where,
+            entry.line,
+            "NOTE: entry holds a token shaped like a host session id; generalise the entry "
+            "before it is shared (reported, never a failure)",
+            note=True,
+        )
+        for block in blocks
+        for entry in block.entries
+        if any(SESSION_ID_SHAPE_RE.search(line) for line in (entry.title, *entry.body))
+    ]
+
+
 def lint_learnings(
     text: str, where: str, since: date | None = None
 ) -> list[LintFinding]:
@@ -981,7 +1011,7 @@ def lint_learnings(
                         f"{len(LEARNINGS_SECTIONS)}",
                     )
                 )
-    return findings
+    return findings + check_session_id_notes(blocks, where)
 
 
 # --- hand-offs ----------------------------------------------------------------------------
@@ -990,7 +1020,6 @@ def lint_learnings(
 # hand-offs are deliberately local. That is exactly why the contract exists -- an untracked
 # note must be a POINTER to git, never the only copy of a fact.
 
-HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 # A git-resolvable anchor: a SHA-ish hex run, or anything path- or branch-shaped.
 GIT_ANCHOR_RE = re.compile(r"^(?:[0-9a-f]{7,40}|[^\s`]*/[^\s`]*)$")
@@ -999,9 +1028,30 @@ PATH_LINE_SUFFIX_RE = re.compile(r":\d+$")
 SECTION_RE = re.compile(r"^## (.+)$")
 
 
-def _blank_comments(text: str) -> str:
-    """The text with every HTML comment blanked and its newlines kept, so line numbers stay true."""
-    return HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+def blank_html_comments(text: str) -> str:
+    """The text with every HTML comment blanked and its newlines kept, so line numbers stay true.
+
+    A comment runs from `<!--` to the first `-->` that starts after it, so `<!-->` is not one and
+    `<!---->` is; an opener with no closer after it is left as text. That is what the pattern
+    `<!--.*?-->` with DOTALL reads, but the pattern scans to the end of the text again for every
+    opener after the last closer, so its time grew with the square of such openers. This scan
+    passes each character a bounded number of times: once no closer follows an opener, none
+    follows a later one either, and the rest is kept as it is.
+    """
+    parts: list[str] = []
+    position = 0
+    while True:
+        opener = text.find("<!--", position)
+        if opener == -1:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer == -1:
+            break
+        parts.append(text[position:opener])
+        parts.append("\n" * text.count("\n", opener, closer))
+        position = closer + 3
+    parts.append(text[position:])
+    return "".join(parts)
 
 
 def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list[str]]:
@@ -1012,7 +1062,7 @@ def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list
     than silently overwritten: a second `## Status` would otherwise hide the first from
     every check, the same defect `check_entry_body_integrity` catches elsewhere.
     """
-    text = _blank_comments(text)
+    text = blank_html_comments(text)
     sections: dict[str, list[tuple[int, str]]] = {}
     duplicates: list[str] = []
     current: str | None = None
@@ -1895,7 +1945,7 @@ def _ledger_lines(text: str) -> dict[str, list[tuple[int, str]]]:
     A ledger line starts with its key and a colon; its value is the rest of the line, stripped.
     A line inside a comment or a fence, or below the first `## ` heading, is not one.
     """
-    lines = _blank_comments(text).splitlines()
+    lines = blank_html_comments(text).splitlines()
     fenced = _fence_mask(lines)
     found: dict[str, list[tuple[int, str]]] = {key: [] for key in _LEDGER_KEYS}
     for index, line in enumerate(lines):
@@ -2337,7 +2387,7 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     inside a code fence is skipped. A line with a span anywhere on it is skipped whole, and the
     note quotes the first count of a line that is not.
     """
-    lines = _blank_comments(text).splitlines()
+    lines = blank_html_comments(text).splitlines()
     fenced = _fence_mask(lines)
     # A `Lessons:` value is learnings-buffer titles copied verbatim: a count in a title cannot
     # take a span without breaking the title match, so its author could never clear the note.
@@ -2368,6 +2418,111 @@ def _count_notes(text: str, where: str) -> list[LintFinding]:
     return notes
 
 
+# --- a clock time with no derivation ------------------------------------------------------------
+#
+# The rule "take a clock time from `date` or a file's mtime, never from a sense of elapsed time"
+# was written as prose too, and a time typed from memory is among the items most often found
+# wrong in a hand-off later. So a line of a hand-off that holds a clock time and no backtick span
+# draws one NOTE, asking for `date` or the file whose mtime it is beside the time; any span on the
+# line is enough, as for a count. It is a NOTE and never an error, for the count note's reason.
+#
+# A time is `H:MM` or `HH:MM`, hours 0 to 23 and minutes 00 to 59, standing as a token of its own:
+# not after a word character, `.`, `:`, `/`, `#`, `+` or `-`, and not before a word character or
+# `:`. That leaves out an ISO date-time (`2026-12-10T09:28`), a time zone offset (`+01:00`), a
+# path or line reference (`a:12:30`, `/12:30`), a version (`v1.12:30`), a port mapping
+# (`8080:80`), a time with seconds (`12:30:45`) and a placeholder such as `06:4x`: each of the
+# first six is usually pasted from a tool's output. The lines the count note leaves alone are left
+# alone here (comments, fences, the `Lessons:` line, the Orchestrator summary, text in angle
+# brackets), and so is every line that starts with `Written:`, in the header block or below it:
+# the ledger line carries a time by the contract and its form is checked above, and a misplaced
+# one already draws its ledger finding. Noting it would fire on every v3 note and teach readers
+# to skip the note. The pattern has fixed-width lookarounds and no nested quantifier, so it reads
+# another session's line in linear time.
+_CLOCK_TIME_RE = re.compile(
+    r"(?<![\w.:/#+-])(?:[01]?\d|2[0-3]):[0-5]\d(?![\w:])", re.ASCII
+)
+_WRITTEN_PREFIX = "Written:"
+
+
+def _clock_time_notes(text: str, where: str) -> list[LintFinding]:
+    """A note for each line of a hand-off that holds a clock time and no backtick span.
+
+    The note is read as `_count_notes` reads one, with the same lines left alone and every line
+    that starts with `Written:` too; it quotes the first time of a line.
+    """
+    lines = blank_html_comments(text).splitlines()
+    fenced = _fence_mask(lines)
+    copied = {lineno for lineno, _ in _ledger_lines(text).get("Lessons", [])}
+    copied |= {
+        lineno
+        for lineno, _ in _handoff_sections(text)[0].get("Orchestrator summary", [])
+    }
+    notes: list[LintFinding] = []
+    for index, line in enumerate(lines):
+        if (
+            fenced[index]
+            or index + 1 in copied
+            or line.startswith(_WRITTEN_PREFIX)
+            or BACKTICK_RE.search(line) is not None
+        ):
+            continue
+        clock = _CLOCK_TIME_RE.search(_ANGLE_PLACEHOLDER_RE.sub(" ", line))
+        if clock is None:
+            continue
+        notes.append(
+            LintFinding(
+                where,
+                index + 1,
+                f"clock time without its derivation: {clock.group(0)!r} (put `date` or "
+                "the file whose mtime it is beside it in backticks)",
+                note=True,
+            )
+        )
+    return notes
+
+
+# The status word is read from the first non-blank line of `## Status`, after an optional
+# `**Status:**` label and the spaces after it. Read from anywhere in the section, `**Status:**
+# done - shipped` passed beside a later line saying the build is not blocked. The word ends at
+# the end of the line, a space, `.`, `:`, `,` or `*`, so `in-progressive` is not `in-progress`. A word
+# wrapped in bold (`**ready-for-review.**`, as two research records under `docs/research/` open
+# their Status) is read as the word.
+_STATUS_LABEL = "**Status:**"
+# Not `re.ASCII`: the found word is cut with `str.split`, which splits at any Unicode space, so
+# the word's end reads the same spaces (a no-break space after an allowed word ends it).
+_STATUS_WORD_RE = re.compile(
+    rf"(?:{'|'.join(re.escape(status) for status in HANDOFF_STATUSES)})(?:$|[\s.:,*])"
+)
+# How many characters of the word it found a message quotes: a line is untrusted text.
+_SHOWN_STATUS_CHARACTERS = 40
+
+
+def _status_finding(body: list[tuple[int, str]], where: str) -> LintFinding | None:
+    """The finding for a `## Status` body whose first non-blank line does not open with a status
+    word, reported at that line (line 1 when the body has none); None when it does."""
+    first = next(
+        ((lineno, line.strip()) for lineno, line in body if line.strip()), None
+    )
+    if first is None:
+        lineno, found = 1, "nothing"
+    else:
+        lineno, line = first
+        if line.startswith(_STATUS_LABEL):
+            line = line[len(_STATUS_LABEL) :].lstrip()
+        line = line.removeprefix("**")
+        if _STATUS_WORD_RE.match(line) is not None:
+            return None
+        words = line.split()
+        found = (
+            repr(words[0].strip("*")[:_SHOWN_STATUS_CHARACTERS]) if words else "nothing"
+        )
+    return LintFinding(
+        where,
+        lineno,
+        f"'## Status' must state one of {'/'.join(HANDOFF_STATUSES)}, found {found}",
+    )
+
+
 def lint_handoff(
     text: str,
     where: str,
@@ -2389,7 +2544,8 @@ def lint_handoff(
     `lint_handoff_file` always passes them.
 
     A line that states a count and holds no backtick span draws a note, whatever the version
-    and with no `root` needed (see "a count with no derivation" above).
+    and with no `root` needed (see "a count with no derivation" above), and so does a line that
+    holds a clock time (see "a clock time with no derivation").
 
     A run over several hand-offs passes one `resolver`, so git is asked once what the run asks
     once, and reads `resolver.not_checked` afterwards: a call that makes its own resolver has
@@ -2492,16 +2648,11 @@ def lint_handoff(
                     findings.append(LintFinding(where, lineno, message, note=True))
 
     if "Status" in sections:
-        body = " ".join(line for _, line in sections["Status"])
-        if not any(status in body for status in HANDOFF_STATUSES):
-            findings.append(
-                LintFinding(
-                    where,
-                    1,
-                    f"'## Status' must state one of {'/'.join(HANDOFF_STATUSES)}",
-                )
-            )
+        status = _status_finding(sections["Status"], where)
+        if status is not None:
+            findings.append(status)
     findings.extend(_count_notes(text, where))
+    findings.extend(_clock_time_notes(text, where))
     return findings
 
 
@@ -2888,7 +3039,7 @@ def read_digest_lines(text: str) -> tuple[DigestLine, ...]:
     key is read in any letter case, and a bullet may wrap as a command bullet does.
     """
     sections, _ = _handoff_sections(text)
-    fenced = _fence_mask(_blank_comments(text).splitlines())
+    fenced = _fence_mask(blank_html_comments(text).splitlines())
     body = [
         (lineno, line)
         for lineno, line in sections.get("Durable anchors", [])
@@ -2941,6 +3092,137 @@ def check_handoff_digests(
                 )
             )
     return tuple(results)
+
+
+# --- the other notes of a note's task (`lint handoffs FILE --check-digests`) ---------------
+#
+# A changed digest says the note was written against a document that has since moved, and the
+# usual reason is that the task moved on and a later note says where. On 2026-12-10 a session
+# followed a note whose check failed on two changed digests while three later notes of its task
+# existed, and nothing in the failure named them. So a run that finds a changed digest also
+# names the note's task's other notes: the slug comes from the note's `Task:` line, and a note
+# of the task is a file in `.ai/handoffs/` named `<YYYY-MM-DD>-<slug>.md` or
+# `<YYYY-MM-DD>-<slug>--<part>.md`, the name the lint already requires of a v3 note. Names are
+# compared and no other note is opened. A name's date orders days, never two notes of one day
+# (one task has held nine): notes that share a later date are listed by name, which is not the
+# order they were written in, and a note of the checked note's own day is named as such and
+# never as newer. A folder that is there but cannot be listed is reported as such, never as a
+# folder with no newer note. Only a name that fits the form is printed, so it holds digits,
+# lowercase letters, `-` and `.`, nothing a terminal acts on, and the path shown is the fixed
+# folder name and the file's name, never resolved: `Path.resolve()` raises `RuntimeError` on a
+# link loop on Python 3.11, and a folder that links outside the root would show a path that
+# does not exist under it.
+
+SameTaskOrder = Literal["later", "same day"]
+
+
+@dataclass(frozen=True)
+class SameTaskNote:
+    """Another note of the checked note's task: its path relative to the project root, the
+    date its name carries, and whether that date is later than the checked note's or the
+    same."""
+
+    path: str
+    day: str
+    order: SameTaskOrder
+
+
+@dataclass(frozen=True)
+class SameTaskNotes:
+    """What `same_task_notes` found.
+
+    `notes` holds the later notes, latest date first and then by name, and after them the
+    notes of the checked note's own day, by name. When `problem` is set nothing was looked for:
+    `slug` is empty, `notes` is empty, `scanned` is 0 and `problem` says why. `line` is the
+    note's `Task:` line, else 1. `folder` is `.ai/handoffs` as shown, and `scanned` is how many
+    hand-offs it holds, README excluded: the surface the search read.
+    """
+
+    slug: str
+    line: int
+    notes: tuple[SameTaskNote, ...]
+    folder: str
+    scanned: int
+    problem: str
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Whether two paths name one file; a path that cannot be read, such as a dangling link
+    or a link loop, names no file the other does."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def _task_slug_problem(tasks: list[tuple[int, str]]) -> str:
+    """Why the `Task:` lines of a header block name no one task, or "" when they name one."""
+    if not tasks:
+        return "the note has no 'Task:' line above its first '## ' heading"
+    if len(tasks) > 1:
+        return f"the note has {len(tasks)} 'Task:' lines, so it names no one task"
+    if not _task_slug_is_valid(tasks[0][1]):
+        return "the note's 'Task:' line does not hold a task's slug"
+    return ""
+
+
+def _listing_problem(directory: Path) -> str:
+    """Why `directory` cannot be listed, or "" when it can or is not there.
+
+    `handoff_files` reads a folder it cannot list as an empty one, which is right for the
+    lint's own walk but would make "no newer note" out of a listing that failed. A missing
+    folder holds no note, so it is no problem.
+    """
+    try:
+        with os.scandir(directory):
+            return ""
+    except FileNotFoundError:
+        return ""
+    except OSError as error:
+        return f"{_HANDOFF_DIR}/ could not be listed ({type(error).__name__})"
+
+
+def same_task_notes(text: str, path: Path, root: Path) -> SameTaskNotes:
+    """The other notes in `.ai/handoffs/` of the task the note at `path` names.
+
+    `text` is that note's text. Its slug is read from the one `Task:` line of its header
+    block, whatever its version label, and its day from the date its file name opens with. A
+    note dated earlier is never named, nor the note itself, nor a file whose name does not fit
+    the form for the slug.
+    """
+    folder = _HANDOFF_DIR
+    tasks = _ledger_lines(text)["Task"]
+    line = tasks[0][0] if tasks else 1
+    day = _handoff_name_day(path.name)
+    problem = _task_slug_problem(tasks)
+    if not problem and day is None:
+        problem = "the note's file name does not open with a YYYY-MM-DD date"
+    if not problem:
+        problem = _listing_problem(target_path("handoffs", root))
+    if problem or day is None:
+        return SameTaskNotes("", line, (), folder, 0, problem)
+    files = handoff_files(root)
+    slug = tasks[0][1]
+    later: list[SameTaskNote] = []
+    same_day: list[SameTaskNote] = []
+    for candidate in files:
+        other = _handoff_name_day(candidate.name)
+        if (
+            other is None
+            or other < day
+            or not _handoff_name_fits(candidate.name, slug)
+            or _is_same_file(candidate, path)
+        ):
+            continue
+        shown = f"{folder}/{candidate.name}"
+        if other > day:
+            later.append(SameTaskNote(shown, other, "later"))
+        else:
+            same_day.append(SameTaskNote(shown, other, "same day"))
+    later.sort(key=lambda note: note.path)
+    later.sort(key=lambda note: note.day, reverse=True)
+    same_day.sort(key=lambda note: note.path)
+    return SameTaskNotes(slug, line, (*later, *same_day), folder, len(files), "")
 
 
 # --- hand-off command listing (`lint handoffs --list-commands`) ---------------------------

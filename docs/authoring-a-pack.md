@@ -22,13 +22,18 @@ rule written down twice drifts:
 PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit new-pack rust --skill rust-conventions
 ```
 
-Three files, in `plugins/rust/`:
+Four files, in `plugins/rust/`:
 
 ```
 plugins/rust/.claude-plugin/plugin.json
 plugins/rust/.codex-plugin/plugin.json
+plugins/rust/README.md
 plugins/rust/skills/rust-conventions/SKILL.md
 ```
+
+The pack's `README.md` is written from the template's `PACK_README.md`: the suite
+requires the file in every pack, and the template's own `README.md` documents the
+template and is not copied.
 
 Add `--dry-run` to see that list without writing it. `--help` shows the rest;
 the two that matter are `--plugin-name` and `--author`, and **a pack this
@@ -99,29 +104,34 @@ announce itself:
 because the failure mode is editing them later — by hand, from memory of the other
 host's shape.
 
-## 2. Register it — seven edits `new-pack` does not make
+## 2. Register it — nine edits `new-pack` does not make
 
-The command prints this list and performs none of it. That is deliberate: adding
-a plugin to a published marketplace listing is a decision somebody reviews, not a
-side effect of scaffolding. **A pack is not real until all seven are done**; until
-then it is a directory the tooling cannot see.
+The command prints this list and performs none of it. That is deliberate: adding a
+plugin to a published marketplace listing is a decision somebody reviews, not a side
+effect of scaffolding. The pack's own `README.md`, which the suite also requires, is
+not on the list because `new-pack` writes that one itself (§1). **A pack is not real
+until every step that applies to it is done**; until then it is a directory the
+tooling cannot see.
 
 | # | File | What to add |
 |---|---|---|
 | 1 | `.claude-plugin/marketplace.json` | an entry with `"source": "./plugins/<pack>"` — a bare string |
 | 2 | `.agents/plugins/marketplace.json` | the same pack with `"source": {"source": "local", "path": "./plugins/<pack>"}`, plus `policy` and `category` |
-| 3 | `plugins/core/src/lemmi_ai_kit/manifest.py` | the pack name in `Pack`, `PACKS` and `PACK_PLUGIN_NAMES`; the pack's **profile** in `PROFILES`; and that profile mapped in `pack_for_profile()` |
-| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, with the profile from step 3 |
-| 5 | `docs/upstream-sync.toml` | one row per skill, **sorted by name**, each with an explicit `upstream` (`""` when there is no counterpart) |
+| 3 | `plugins/core/src/lemmi_ai_kit/manifest.py` | the pack name in `Pack`, `PACKS` and `PACK_PLUGIN_NAMES`; and the pack's **profile**, which is its own name, in `PROFILES` (`pack_for_profile()` needs no edit) |
+| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, the profile from step 3, `invocation` and `summary` |
+| 5 | `docs/upstream-sync.toml` | one row per skill, **sorted by name**, each with an explicit `upstream` (`""` when there is no counterpart) and a `direction` (`"kit-origin"` when `upstream` is empty) |
 | 6 | `README.md` | the skill counts |
-| 7 | `tests/test_upstream_sync.py` | only for a `kit-origin` skill: one line in the pinned set |
+| 7 | `tests/test_upstream_sync.py` | each `kit-origin` skill: one line in the pinned set of `test_the_kit_origin_set_is_the_measured_one` |
+| 8 | `plugins/<pack>/.claude-plugin/plugin.json` and `tests/test_plugin.py` | only for a pack that needs Core: its `dependencies` entry, as skill-authoring's manifest has it, and the pack in the set of `test_claude_native_pack_dependencies` |
+| 9 | `plugins/core/.claude-plugin/plugin.json` and `plugins/core/.codex-plugin/plugin.json` | a restamp: steps 3 and 4 change Core's payload, and `publish-check` blocks until both manifests carry one new version |
 
-Three of these have a trap that costs a debugging cycle if you meet it cold, and
-each was met while writing this document rather than imagined:
+Five of these have a trap that costs a debugging cycle if you meet it cold, and
+each was met rather than imagined:
 
-- **Step 3 is five edits, not four.** `PROFILES` is separate from `PACKS`, and a
-  profile missing from it makes `load_manifest()` reject the skill entry you just
-  added in step 4 — with an error about the profile, not about the pack.
+- **Step 3's `PROFILES` is separate from `PACKS`.** A profile missing from it makes
+  `load_manifest()` reject the skill entry you just added in step 4 — with an error
+  about the profile, not about the pack. `pack_for_profile()` needs no edit: it
+  accepts any profile that is a pack.
 - **Step 5's rows must be sorted**, and `upstream` is required rather than
   optional. The record refuses an unsorted table on the grounds that it makes
   every future diff unreviewable, and refuses a missing `upstream` because an
@@ -133,6 +143,16 @@ each was met while writing this document rather than imagined:
   by definition, so **step 7 applies to every skill in it.** The `kit-origin` set is
   pinned as a literal so that a future edit quietly flipping a direction has to
   argue with a test. A genuinely new kit-origin skill costs one deliberate line.
+- **Step 8's two edits stand or fall together.** `test_claude_native_pack_dependencies`
+  asserts that the packs in its set declare Core in `dependencies` and no other pack
+  does: a pack that declares it and is not in the set fails, and so does a pack that
+  is in the set and does not declare it. A pack that does not need Core makes neither
+  edit.
+- **Step 9 is a restamp, and it comes last.** Steps 3 and 4 edit files inside Core's
+  payload, so `publish-check`, a CI gate, blocks a registered pack that passes
+  `pytest` until both of Core's manifests carry one new version, written in one
+  commit after the last edit to Core's payload: a new build suffix on the same
+  release, `<release>+codex.<UTC time>`.
 
 The registration files are the reason there is no `--register` flag. Each is a
 place a reviewer looks; automating them would move the decision to the moment
@@ -148,7 +168,9 @@ PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit publish-check
 
 `pytest` is the check that matters — it is what tells you the pack is real rather
 than merely present. `audit-skills` holds the new skills to the fleet's rules
-(frontmatter, the 500-line cap, resolvable links). `publish-check` refuses while
+(frontmatter, the 500-line cap, resolvable links). Under `--fail-on`, a run that
+found no skill folder to audit exits 2 (could not measure), unless a finding at
+the threshold has already made it exit 1. `publish-check` refuses while
 the payload carries anything git does not track, and your new pack is now part of
 that payload.
 
@@ -180,10 +202,12 @@ declare — the pattern `tests/test_license.py` and `publish.payload_roots()` al
 used. **If your pack makes a test fail for a reason that has nothing to do with your
 pack, suspect a hardcoded enumeration before you suspect your work.**
 
-With those derived, a generated-and-registered third pack leaves the suite green and
-`tests/test_plugin.py` at 7 of 7. **Establish your own baseline before you start** —
-run `pytest` on a clean checkout and write the number down — rather than comparing
-against a figure printed here, which rots on the next test anyone adds.
+**Establish your own baseline before you start** — run `pytest` on a clean checkout
+and write the number down: a figure printed in a guide rots on the next test anyone
+adds.
+Measured on 2026-12-10 at `fd67fe4`: a pack registered by exactly the steps `new-pack` prints, with
+the README it writes, left the full suite with 0 failures, `publish-check` passed and
+`audit-skills --fail-on major` reported 0 findings.
 
 ## 4. What goes in the pack
 
@@ -222,9 +246,9 @@ skill. The approved families now map one-to-one: `core`, `research`,
 `orchestration`, `skill-authoring`, and `python`. Keep this mapping explicit so
 the manifest remains the source of truth for skill ownership.
 
-For a new pack, **add one profile named after your pack and map it to that pack**
-in `pack_for_profile()`. Unknown profiles must fail validation; do not let them
-fall through to Core.
+For a new pack, **add one profile named after your pack** to `PROFILES`:
+`pack_for_profile()` accepts any profile that is a pack, so it needs no edit.
+Unknown profiles must fail validation; do not let them fall through to Core.
 
 This kit now permits shared workflow families as well as language conventions
 packs. A proposed family should have a clear optional capability and a native

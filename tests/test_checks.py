@@ -29,6 +29,9 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from test_content_safety import (
+    _INTERNAL_IDS,  # pyright: ignore[reportPrivateUsage]
+)
 from upstream_sync import (
     ENV_VAR,
     SyncRecordError,
@@ -1146,6 +1149,194 @@ def test_a_non_canonical_section_is_a_note_not_a_failure() -> None:
     assert not [f for f in findings if not f.note]
 
 
+# A synthetic session id, built from pieces so that no line of this file holds a token of that
+# shape: a UUID whose third group opens with a version digit and whose fourth opens with a
+# variant digit. Never a fragment of a real id.
+_SESSION_ID_PARTS = ("12345678", "1234", "4abc", "8abc", "123456789abc")
+_PLANTED_SESSION_ID = "-".join(_SESSION_ID_PARTS)
+_NO_ID = "an earlier session"
+
+
+def test_the_lint_reads_the_session_id_shape_the_payload_scan_reads() -> None:
+    """Two copies of one fact: the shape the payload scan forbids in shipped files and the shape
+    the lint notes in an entry. The package cannot import the tests, so it holds its own copy."""
+    scanned = {why: pattern for pattern, why in _INTERNAL_IDS}["a host session id"]
+
+    assert checks.SESSION_ID_SHAPE_RE.pattern == scanned.pattern
+    assert checks.SESSION_ID_SHAPE_RE.flags == scanned.flags
+    assert scanned.search(f"recorded by {_PLANTED_SESSION_ID}")
+
+
+def _learnings_with(*contexts: str, title: str = "A second thing") -> str:
+    """An intake of well-formed entries in one canonical section, one entry per Context given.
+    The last entry carries `title`; the others are numbered."""
+    entries = [
+        f"### [2026-08-22] {title if number == len(contexts) else f'Entry {number}'}\n"
+        f"- **Context**: {context}\n"
+        "- **Finding**: it bites\n"
+        "- **Impact**: do not do that\n"
+        "- **Category**: pitfall\n"
+        for number, context in enumerate(contexts, start=1)
+    ]
+    return "# Project Learnings\n\n---\n\n## Common Pitfalls\n\n" + "\n".join(entries)
+
+
+def _planted_entry_without_its_impact(text: str) -> str:
+    """The intake with the Impact field taken out of the entry that holds the planted id, and
+    out of no other entry."""
+    kept = f"seen in {_PLANTED_SESSION_ID}\n- **Finding**: it bites\n"
+    assert text.count(kept + "- **Impact**: do not do that\n") == 1
+    broken = text.replace(kept + "- **Impact**: do not do that\n", kept)
+    assert broken.count("- **Impact**") == text.count("- **Impact**") - 1
+    return broken
+
+
+def _entry_line(text: str, number: int) -> int:
+    """The line of the `number`th entry heading of an intake."""
+    headings = [
+        index
+        for index, line in enumerate(text.splitlines(), start=1)
+        if line.startswith("### ")
+    ]
+    return headings[number - 1]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "the body",
+        "the body in upper case",
+        "the title",
+        "the body twice and the title",
+        "a fenced line",
+    ],
+)
+def test_an_entry_that_holds_a_session_id_shape_draws_one_note_with_its_line(
+    place: str,
+) -> None:
+    """Two well-formed entries: the second holds the planted id and draws one note with its own
+    line, the first draws none, and the same text without the id draws nothing at all."""
+    planted = {
+        "the body": _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID} once"),
+        "the body in upper case": _learnings_with(
+            "plain", f"seen in {_PLANTED_SESSION_ID.upper()} once"
+        ),
+        "the title": _learnings_with(
+            "plain", "plain too", title=f"Found in {_PLANTED_SESSION_ID}"
+        ),
+        "the body twice and the title": _learnings_with(
+            "plain",
+            f"{_PLANTED_SESSION_ID} and {_PLANTED_SESSION_ID.upper()}",
+            title=f"Found in {_PLANTED_SESSION_ID}",
+        ),
+        "a fenced line": _learnings_with("plain", "plain too")
+        + f"\n```text\nresume {_PLANTED_SESSION_ID}\n```\n",
+    }[place]
+    assert _PLANTED_SESSION_ID in planted.lower()
+    assert checks.lint_learnings(_learnings_with("plain", "plain too"), "x.md") == []
+
+    findings = checks.lint_learnings(planted, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(planted, 2), True)]
+    assert _PLANTED_SESSION_ID.lower() not in findings[0].message.lower(), (
+        "the note repeats the token it reports"
+    )
+    without = planted.replace(_PLANTED_SESSION_ID.upper(), _NO_ID).replace(
+        _PLANTED_SESSION_ID, _NO_ID
+    )
+    assert checks.lint_learnings(without, "x.md") == []
+
+
+@pytest.mark.parametrize(
+    "near_miss",
+    [
+        "0123456789abcdef" * 2 + "01234567",
+        "2026-08-22",
+        "2026-08-22T10:15:30",
+        "-".join(("12345678", "1234", "0abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "9abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "7abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "cabc", "123456789abc")),
+        _PLANTED_SESSION_ID + "0",
+        "0" + _PLANTED_SESSION_ID,
+    ],
+    ids=[
+        "a 40-character commit id",
+        "a date",
+        "a date and time",
+        "a UUID-like token with version digit 0",
+        "a UUID-like token with version digit 9",
+        "a UUID-like token with variant digit 7",
+        "a UUID-like token with variant digit c",
+        "the id with one more digit after it",
+        "the id with one more digit before it",
+    ],
+)
+def test_a_token_near_the_session_id_shape_draws_no_note(near_miss: str) -> None:
+    """The planted id fires in the same text, in the second entry, so the third entry's silence
+    is the token's and not the check's."""
+    text = _learnings_with(
+        "plain", f"seen in {_PLANTED_SESSION_ID}", f"seen in {near_miss} once"
+    )
+
+    findings = checks.lint_learnings(text, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(text, 2), True)]
+
+
+def test_the_session_id_note_neither_hides_nor_replaces_a_finding_the_lint_already_reports() -> (
+    None
+):
+    """The planted entry also lacks a required field. What fails the run is exactly what fails it
+    for the same text without the id, and the note is there as well."""
+    broken = _planted_entry_without_its_impact(
+        _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    )
+
+    with_id = checks.lint_learnings(broken, "x.md")
+    without_id = checks.lint_learnings(
+        broken.replace(_PLANTED_SESSION_ID, _NO_ID), "x.md"
+    )
+
+    assert without_id and not [f for f in without_id if f.note]
+    assert [f for f in with_id if not f.note] == without_id
+    assert [(f.line, f.note) for f in with_id if f.note] == [
+        (_entry_line(broken, 2), True)
+    ]
+
+
+def test_lint_learnings_prints_the_session_id_note_and_keeps_its_exit_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the command: the note alone leaves the exit code at 0; beside a missing field the
+    exit code is 1 as it is today, the missing-field line is printed and the note is too."""
+    sound = _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    broken = _planted_entry_without_its_impact(sound)
+    line = _entry_line(sound, 2)
+
+    def lines_of(root: Path) -> list[str]:
+        """The printed lines that name the planted entry's line, without their location."""
+        where = checks.display_path(checks.target_path("learnings", root), root)
+        prefix = f"{where}:{line}: "
+        printed = capsys.readouterr().out.splitlines()
+        assert _PLANTED_SESSION_ID not in "\n".join(printed)
+        return [
+            text.removeprefix(prefix) for text in printed if text.startswith(prefix)
+        ]
+
+    first = _project(tmp_path / "sound", learnings=sound)
+    assert main(["lint", "learnings", "--project", str(first)]) == 0
+    notes = lines_of(first)
+    assert len(notes) == 1 and not notes[0].startswith("ERROR ")
+
+    second = _project(tmp_path / "broken", learnings=broken)
+    assert main(["lint", "learnings", "--project", str(second)]) == 1
+    printed = lines_of(second)
+    assert sorted(printed) == sorted(
+        ["ERROR entry missing required field 'Impact'", notes[0]]
+    )
+
+
 # --- hand-offs ----------------------------------------------------------------------------
 
 
@@ -1256,12 +1447,168 @@ def test_a_status_outside_the_vocabulary_is_rejected() -> None:
     assert any("must state one of" in m for m in messages)
 
 
+_STATUS_WORDS = "'## Status' must state one of"
+
+
+def _with_status(body: str) -> str:
+    """`_GOOD_HANDOFF` with `body` as the text of its `## Status`, its last section."""
+    text = _GOOD_HANDOFF.replace("in-progress. The second half is not done.\n", body)
+    assert text != _GOOD_HANDOFF, "the plant must change the status"
+    return text
+
+
+def _status_findings_of(text: str) -> list[checks.LintFinding]:
+    return [f for f in checks.lint_handoff(text, "h.md") if _STATUS_WORDS in f.message]
+
+
+def test_a_status_word_lower_in_the_section_does_not_pass_its_first_line() -> None:
+    first = "**Status:** done - shipped"
+    text = _with_status(f"{first}\n\nThe build is green and building is not blocked.\n")
+
+    found = _status_findings_of(text)
+
+    assert [f.line for f in found] == [text.splitlines().index(first) + 1]
+    assert not found[0].note
+    assert found[0].message.endswith(", found 'done'"), found[0].message
+
+
+@pytest.mark.parametrize("after", ["", " - the rest of the line", ".", ":", ","])
+@pytest.mark.parametrize("label", ["", "**Status:** ", "**Status:**"])
+@pytest.mark.parametrize("word", ["in-progress", "blocked", "ready-for-review"])
+def test_each_status_word_opens_the_section_with_or_without_its_label(
+    word: str, label: str, after: str
+) -> None:
+    assert _status_findings_of(_with_status(f"{label}{word}{after}\n")) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "found"),
+    [
+        ("in-progressive", "'in-progressive'"),
+        ("**Status:** in-progressive work", "'in-progressive'"),
+        ("**Status:**", "nothing"),
+        ("x" * 50, repr("x" * 40)),
+        ("**done**", "'done'"),
+    ],
+)
+def test_a_first_line_that_does_not_open_with_a_status_word_fails_at_that_line(
+    first: str, found: str
+) -> None:
+    text = _with_status(f"\n{first}\nblocked\n")
+
+    found_at = [
+        (f.line, f.message.endswith(f", found {found}"))
+        for f in _status_findings_of(text)
+    ]
+
+    assert found_at == [(text.splitlines().index(first) + 1, True)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["**ready-for-review.**", "**blocked**", "**Status:** **in-progress** - the rest"],
+)
+def test_a_status_word_wrapped_in_bold_is_read_as_the_word(first: str) -> None:
+    assert _status_findings_of(_with_status(f"{first}\n")) == []
+
+
+def test_a_no_break_space_after_a_status_word_ends_the_word() -> None:
+    assert (
+        _status_findings_of(_with_status("**Status:** in-progress\u00a0- the rest\n"))
+        == []
+    )
+
+
+def test_a_status_section_with_no_line_fails_at_line_one() -> None:
+    found_at = [
+        (f.line, f.message.endswith(", found nothing"))
+        for f in _status_findings_of(_with_status("\n"))
+    ]
+
+    assert found_at == [(1, True)]
+
+
 def test_handoff_examples_inside_html_comments_are_ignored() -> None:
     """Comments hold deliberately-bad teaching examples, but line numbers must stay true."""
     text = _GOOD_HANDOFF.replace(
         "## Scope", "<!--\n## Status\nnot a real section\n-->\n\n## Scope"
     )
     assert checks.lint_handoff(text, "h.md") == []
+
+
+# What the comment blanker must return, as the pattern it replaced read it: the oracle of the tests
+# below. It runs on short texts only, because its time grows with the square of the openers that
+# follow the last closer.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _blanked_by_the_pattern(text: str) -> str:
+    return _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+# Each case is one edge of what a comment is; the same list is kept beside the session extractor's
+# own copy of the blanker.
+_COMMENT_EDGE_CASES = (
+    pytest.param("", id="empty text"),
+    pytest.param("plain text\nwith no comment\n", id="no comment"),
+    pytest.param("a <!-- b --> c\n", id="one comment"),
+    pytest.param("a <!--\nb\r\nc\n--> d\ne\n", id="newlines and a CRLF in a comment"),
+    pytest.param("a <!--> b\n", id="an opener whose dashes end in a bracket"),
+    pytest.param("a <!---> b\n", id="an opener and three dashes"),
+    pytest.param("a <!----> b\n", id="the shortest comment"),
+    pytest.param("a <!-- b <!-- c --> d -->\n", id="an opener inside a comment"),
+    pytest.param("<!-- a --> b <!-- c --> d\n", id="two comments on one line"),
+    pytest.param("a <!-- b\nc <!-- d --> e\n", id="an opener before a closed comment"),
+    pytest.param("a <!-- b --> c <!-- d\ne\n", id="an opener with no closer after one"),
+    pytest.param("a --> b\n", id="a closer with no opener"),
+)
+
+
+@pytest.mark.parametrize("text", _COMMENT_EDGE_CASES)
+def test_the_comment_blanker_reads_each_edge_case_as_the_pattern_did(text: str) -> None:
+    blanked = checks.blank_html_comments(text)
+
+    assert blanked == _blanked_by_the_pattern(text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_the_comment_blanker_equals_the_pattern_on_every_short_text() -> None:
+    """Every text of 0 to 7 characters over the four characters of a comment's marks and a
+    newline, compared with the pattern one by one."""
+    alphabet = "<!->\n"
+    texts = [""]
+    longest = [""]
+    for _ in range(7):
+        longest = [text + mark for text in longest for mark in alphabet]
+        texts.extend(longest)
+    assert len(texts) == (len(alphabet) ** 8 - 1) // (len(alphabet) - 1)
+
+    differ = [
+        text
+        for text in texts
+        if checks.blank_html_comments(text) != _blanked_by_the_pattern(text)
+    ]
+
+    assert differ == [], differ[:5]
+
+
+def test_a_note_of_many_unclosed_comment_openers_is_read_in_linear_time() -> None:
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+
+    started = time.perf_counter()
+    ledger = checks.parse_handoff_ledger(text)
+    took = time.perf_counter() - started
+
+    assert ledger["Task"] == "example-task"
+    assert ledger["Sessions"] == "example-session-id"
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
 
 
 def test_a_missing_handoff_directory_is_a_no_op(tmp_path: Path) -> None:

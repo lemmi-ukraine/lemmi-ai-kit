@@ -350,11 +350,14 @@ cost attached is the first one dropped.
   so running the checks is enough to make `publish-check` refuse afterwards, with a
   failure naming files you never wrote. `export` is bash; PowerShell needs
   `$env:PYTHONDONTWRITEBYTECODE = "1"`, and getting that wrong sets nothing silently.
-- **ruff and basedpyright exclude `plugins/*/skills/`.** `pyproject.toml` keeps that tree out of
-  both, so their green says nothing about a skill script, and `ruff format` given such a file by
-  path still reads it and rewrites lines nobody changed: 11 in the session extractor's test file.
-  Check only the hunks you added, or pass `--force-exclude`; pytest still runs those scripts' own
-  tests.
+- **The gates leave out, by name, the skill scripts and hooks that still fail them.** Each gate's
+  list in `pyproject.toml` (basedpyright's `exclude`, `[tool.ruff.lint] exclude`,
+  `[tool.ruff.format] exclude`) names such a file by its own path, so that gate's green says
+  nothing about a named file, and `tests/test_type_check_surface.py` fails when a named file
+  passes its gate or a shipped script is left out any other way: fix a named file and delete its
+  entry in the same change. `ruff format` given a named file by path still reads it and rewrites
+  lines nobody changed: 11 in the session extractor's test file. Check only the hunks you added,
+  or pass `--force-exclude`; pytest still runs those scripts' own tests.
 - **Size a SKILL.md edit against 500 lines with every pending patch applied.** `audit-skills` counts
   lines as `wc -l` does and fails above 500, so `wc -l` 500 is the last passing size, and two patches
   that each fit `post-task-review/SKILL.md` crossed the cap together. State each touched skill's spare
@@ -462,8 +465,9 @@ paths and nothing else" above is about sessions that write here.
 - **Ask only what you cannot settle, in words that need none of your context.** Settle routine
   choices and log them; before the dialog, post the build list in text (each item: what it changes,
   where it lands, its status); at most three questions a dialog, each standalone, leading with what
-  goes wrong and defining every id in one plain sentence. 7 answers in 5 sessions said a question
-  was not understood (2026-12-03).
+  goes wrong and defining in one plain sentence every id or name the operator may not know (a
+  package, a project, a version). 7 answers in 5 sessions said a question was not understood
+  (2026-12-03).
 
 #### This repository is public
 

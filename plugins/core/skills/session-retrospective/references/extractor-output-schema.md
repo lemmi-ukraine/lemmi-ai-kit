@@ -6,7 +6,14 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **8**. v8 renames and removes no key and moves no count. It adds
+`schemaVersion`: **9**. v9 renames and removes no key and moves no count. It adds
+`sessions[].knowledgeUse.ruleActions` beside `homeReads`: per session, main thread and sub-agents
+apart, the shell commands that the rules of the project the run is started from forbid, read from
+that project's `.ai/rule-actions.json` (§ `sessions[].knowledgeUse`, below). `SCHEMA_KEYS` gains no
+key, since the new one sits inside `knowledgeUse`. **A report that compares a window with one built
+by v8 must say so:** that window has no rule counts, so they read "not measured" there, never 0.
+
+v8 renames and removes no key and moves no count. It adds
 `sessions[].transcriptOmittedBytes`, the bytes of transcript lines the 120 KB cap left out of the
 session digest (0 under the cap; the operator's turns, kept in the section after the marker,
 are not counted), and the cut's marker now says how many lines and KB it left out:
@@ -79,7 +86,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -250,7 +257,7 @@ taxonomies.
   "userRejected": 0,             // v4 (additive) — per-session count of user-rejected results (see `errorTaxonomy`); kept out of errorsByCategory and NOT capped like the samples
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
-  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
+  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -303,12 +310,13 @@ used a skill, set against sessions that did not, can also differ in model (`mode
 (`counts`, `transcriptBytes`) and kind of work (`toolsUsed`), so match the two groups on those
 fields first.
 
-### `sessions[].knowledgeUse` (v7)
+### `sessions[].knowledgeUse` (v7; `ruleActions` v9)
 
-Whether the knowledge the kit records gets read: per session, the reads of the kit's **homes** (a
-module README, a skill file, a rule file), on the main thread and in the sub-agents apart, each
-beside the tool calls it was counted over. It is report-only: the counts sit beside the classes,
-never in them, so no error class, exit code or digest gate moves.
+Whether the knowledge the kit records gets used: per session, the reads of the kit's **homes** (a
+module README, a skill file, a rule file) and, since v9, the shell commands a project's own rules
+forbid, on the main thread and in the sub-agents apart, the home reads beside the tool calls they
+were counted over. It is report-only: the counts sit beside the classes, never in them, so no
+error class, exit code or digest gate moves.
 
 ```jsonc
 "knowledgeUse": {
@@ -323,6 +331,18 @@ never in them, so no error class, exit code or digest gate moves.
       "shellReads": { "readme": 1, "skill": 0, "rule": 0 }   // shell reads of a home, by kind
     },
     "subAgents": { … }             // the same keys, over every sub-agent of the session together
+  },
+  "ruleActions": {                 // v9
+    "main": {
+      "status": "counted",         // or "not-configured" / "not-counted", with the reason
+      "reason": null,
+      "file": "~/…/project/.ai/rule-actions.json",   // the file the run read, redacted
+      "rules": [ { "id": "no-force-push", "source": "CONTRIBUTING.md, …", "rootOnly": true, "status": "counted", "reason": null } ],
+      "counts": { "no-force-push": 1 },      // per counted rule: the shell commands it counted
+      "unlocated": { "no-force-push": 0 },   // per counted rootOnly rule: commands with no known place
+      "samples": { "no-force-push": ["git push --force origin main"] }   // up to 2 per rule, redacted
+    },
+    "subAgents": { … }             // the same keys, over every sub-agent of the session together
   }
 }
 ```
@@ -333,6 +353,14 @@ the error's name); the session stays in the run and the exit code does not chang
 `readme`, `skill`, `rule`, `outsideRoot` and `shellReads` are then `null`, and `toolCalls` keeps its
 number, because counting tool calls needs no root. Write the reason, never a 0. Both threads carry
 the same status: the sub-agents are measured against the main thread's root.
+
+Rule actions are `not-configured` when the run's working directory holds no
+`.ai/rule-actions.json`, and `not-counted` when the file cannot be read, is not UTF-8 JSON or is not
+in the format below, each with a reason of its own, or when counting them raised (`could not be
+counted`, with the error's name); `counts`, `unlocated` and `samples` are then empty, and the home
+reads stand. A rule whose `match` or `unless` does not compile (`re.error`, or `ValueError` for
+flags that cannot go together) is `not-counted` in `rules`, with its reason, and has no key in
+`counts`; the others are counted. Both threads carry the same status: they read one file.
 
 **Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
 either thread, does not move it.
@@ -393,8 +421,56 @@ as `outsideRoot`.
 The text cannot tell what a run did, so a read that an `&&` skipped, or one after a move that
 failed, is counted where the text places it.
 
-The root, the one string `homeReads` holds, passes `redact()`, and `--self-check` scans the
-aggregate and the digests it reaches.
+**Rule actions (v9).** A project lists the actions its rules forbid in `.ai/rule-actions.json`,
+read once per run from the **working directory of the run**: the project the extractor is started
+from, whatever folder a session started in. The kit ships no list: one project's rules read as
+every project's would be wrong for the rest, so a project writes its own, for example:
+
+```json
+{
+  "rules": [
+    {
+      "id": "no-force-push",
+      "source": "CONTRIBUTING.md, Branches: never force-push a shared branch",
+      "match": "git(?:\\s+-C\\s+\\S+)*\\s+push(?=\\s).*\\s(?:-f|--force)(?:\\s|$)",
+      "rootOnly": true
+    }
+  ]
+}
+```
+
+- Each rule has `id` (a non-empty string, used once), `source` (the rule it stands for), `match` (a
+  Python `re` pattern) and `rootOnly` (`true` or `false`); `unless` (a pattern) is optional. A file
+  that breaks this is not counted as a whole, with the rule and key named.
+- A rule applies to `Bash` and `PowerShell` calls only, and reads each **simple command** of a call
+  as the shell reads it (the parser of the shell reads above): its words, quotes removed, each word
+  cut at 2,000 characters, joined by single spaces. The body of a heredoc or of a PowerShell
+  here-string, a `#` comment and the words after a redirect are not in it. `match` must match from
+  the first word (`re.match`), so a quoted argument (an `echo`'s, a `grep`'s, a commit message)
+  never starts a match, though a quoted verb (`"git" commit`) does, and a wrapper or an assignment
+  before the verb (`timeout 60` before `git …`, `X=1` before `uv run …`) is the pattern's to allow.
+  `unless` is searched in the same simple command, every word of it, and in no other: a `--` in a
+  `git add` before a commit does not exempt the commit, and neither does an `export` earlier in the
+  call; and a quoted word that holds ` -- ` (a commit message) exempts a commit, an undercount. A
+  call counts at most once per rule, however many of its simple commands match.
+- The 2,000-character cut bounds the length a pattern reads, not the time it takes: a pattern with
+  nested quantifiers (`(a+)+`) can still stall a run, so keep patterns linear.
+- A `rootOnly` rule counts a command only where it runs inside the folder that holds the rule file
+  (the run's working directory), not the session's root: the record's `cwd`, then each move before
+  the command that still holds there, followed as for the shell reads above, and for a git command
+  its own `-C` options before the subcommand, each placed against the one before. A move into that
+  folder or within it keeps the command there; a command placed elsewhere counts nowhere. One
+  whose place is not known (no `cwd`, a move or `-C` to a target that is not plain text, or a
+  `popd` or `Pop-Location` with nothing to go back to) is tallied in `unlocated`, beside the
+  count and never in it.
+- `samples` keep up to two matched simple commands per rule and thread, cut at 200 characters, to
+  audit what a pattern matched. A pattern can match a command that is not the action, or miss one
+  that is: the words after a redirect are dropped, so a `--` written after one is not seen, and a
+  command run through a script or an alias is not seen at all. Read the samples.
+
+The root, the one string `homeReads` holds, the rule file's path, each rule's id, source and
+reason, and every sample pass `redact()`, and `--self-check` scans the aggregate and the digests
+they reach.
 
 ## Redaction & privacy
 
@@ -491,8 +567,11 @@ reached `aggregate.json` only, which `task-learnings` never reads. The digest's 
 **The Knowledge use block** (`## Knowledge use`, between the sub-agent block and the operator turns,
 v7) prints `sessions[].knowledgeUse`: the project root, then for the main thread and for the
 sub-agents the home reads by kind with the tool calls beside them, the reads outside the root, and
-the shell reads by kind. A status other than `counted` prints its reason and no number. It never
-moves the `Gate`.
+the shell reads by kind. Since v9 a line after them names the rule file the run read and its number
+of rules, and each rule follows with its count on the main thread and in the sub-agents, a
+root-only rule's unlocated commands beside it, and up to two redacted samples per thread; a file
+that is not configured or not counted prints one line with its reason instead. A status other than
+`counted` prints its reason and no number. It never moves the `Gate`.
 
 **Re-asks are deliberately NOT detected.** Corrections have lexical markers that
 `sweep_user_corrections.py` can grep; a re-ask is the same request restated in different words and
@@ -540,6 +619,10 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
   project's folder. `--since` and `--until` are ignored, as with one `--session`.
 - **Every listed id ends measured or unmeasured, with its reason:** `no transcript in this
   project's session folder`, `transcript unreadable`, or `processing error (<exception type>)`.
+  `processing error (OutputPathTooLong)` means a sub-agent digest's path reached Windows' path
+  limit, 260 characters, and could not be written (stderr gives its length and folder): run again
+  with a shorter output folder. An output folder so long that the session's `sub` folder itself
+  cannot be created still reads `processing error (FileNotFoundError)`; the cure is the same.
   An unmeasured id is printed on stderr and listed in the digest, and nothing else is written about
   it (what a failed session left in `sessions/` is removed). A listed session with no operator turn,
   even one with no user message at all, is measured, because its helpers may have done the task's

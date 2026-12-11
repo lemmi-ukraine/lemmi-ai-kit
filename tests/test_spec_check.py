@@ -123,6 +123,13 @@ def _remove_tree(path: Path) -> None:
 # written out here so the cases owe the place to the design, not to the search they check.
 MAP_FILE = Path(".ai", "team-map.md")
 MAP_SHOWN = MAP_FILE.as_posix()  # the map file as every check prints it, root-relative
+# How the pointer's sentence names the map file in each layout, from the folder each path starts
+# from (team-map-lookup-follow-ups#D-01, AC-01's Examples), written out for the same reason.
+MAP_NAMED_PARENT = "`.ai/team-map.md` in the workspace folder"
+MAP_NAMED_SPECS = (
+    "`.ai/team-map.md` in the specs repository `specs`, "
+    "`specs/.ai/team-map.md` from the workspace folder"
+)
 
 
 def to_specs_layout(ws: Path) -> Path:
@@ -130,8 +137,11 @@ def to_specs_layout(ws: Path) -> Path:
 
     `<ws>` stops being a repository and loses its `AGENTS.md`; a new child repository
     `specs/` takes it, the pointer in it, and the map file `.ai/team-map.md` beside it, each
-    with the Spec location line naming `specs`. Given `to_old_layout` first, there is no map
-    file, and `specs/AGENTS.md` holds both blocks. The spec moves to `specs/.specs/<slug>/`.
+    with the Spec location line naming `specs`, and the pointer's sentence naming the map file
+    as the specs layout names it, so the pointer is the one service-index writes there
+    (team-map-lookup-follow-ups#TC-05). Given `to_old_layout` first, there is no map file and
+    no pointer, and `specs/AGENTS.md` holds both blocks. The spec moves to
+    `specs/.specs/<slug>/`.
     """
     _remove_tree(ws / ".git")
     specs = ws / "specs"
@@ -143,9 +153,15 @@ def to_specs_layout(ws: Path) -> Path:
     for part in moved:
         text = (ws / part).read_text(encoding="utf-8")
         assert parent_line in text, f"the Spec location line of {part.as_posix()} moved"
+        if service_index.POINTER_BEGIN in text:
+            assert MAP_NAMED_PARENT in text, f"the pointer of {part.as_posix()} moved"
         (specs / part).parent.mkdir(exist_ok=True)
         (specs / part).write_text(
-            text.replace(parent_line, specs_line), encoding="utf-8", newline="\n"
+            text.replace(parent_line, specs_line).replace(
+                MAP_NAMED_PARENT, MAP_NAMED_SPECS
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
         (ws / part).unlink()
     if (ws / MAP_FILE.parent).is_dir() and not any((ws / MAP_FILE.parent).iterdir()):
@@ -5139,11 +5155,12 @@ def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
 # --- the shipped modules cite no id of the plan they were built from --------------------------
 
 # The ids a plan numbers its parts with: an acceptance criterion, a requirement, a
-# clarification, a test case or a decision (`multi-service-specs#AC-21`), a design section and a
-# question or a risk. That plan is never committed here, so an id of it in a shipped module
-# points at a document no reader can open; a module says the rule in plain words instead.
+# clarification, a test case or a decision (`multi-service-specs#AC-21`), a design section, a
+# question or a risk, and a stream's decision (`S<n>-D<n>`, a stream id and a decision id joined
+# by a hyphen). That plan is never committed here, so an id of it in a shipped module points at
+# a document no reader can open; a module says the rule in plain words instead.
 SPEC_ID_RE = re.compile(
-    r"\b(?:AC|NFR|CL|TC|D)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b"
+    r"\b(?:AC|NFR|CL|TC|D)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b|\bS\d+-D\d+\b"
 )
 # One of each form of id, built from parts so that this file holds none of them bare.
 PLANTED_IDS = tuple(
@@ -5159,16 +5176,22 @@ PLANTED_IDS = tuple(
         ("design", " 13"),
         ("Q", "6"),
         ("R", "15"),
+        ("S", "5-D43"),
     )
 )
 # Text that sits beside an id's shape in the modules and is none: a file name, a gate, an
-# example heading, ids of the contracts and streams a spec declares, an encoding.
+# example heading, ids of the contracts and streams a spec declares, an encoding, a stream id
+# or a decision number on its own, and a stream's decision id with a letter run into either end.
 NOT_IDS = (
     "reads `design.md` and the design gate",
     "an example heading `### Task 1: <title>`",
     "`C1 v2 OrderPlaced` and the stream S1",
     "the file is not UTF-8 text",
     "wave 2 and step 4",
+    "the stream S5, then a bare D43",
+    "stream S5 and decision D 43",
+    "the tag X" + "S" + "5-D43" + " in a hash",
+    "the tag " + "S" + "5-D43" + "x in a hash",
 )
 # The one id-shaped example the shipped sources carry on purpose: `checks.py` says a count is
 # never read out of an id, and shows one.
@@ -5214,14 +5237,76 @@ def spec_id_lines(source: str) -> list[tuple[int, str]]:
     return found
 
 
-# The skill scripts this plan added: shipped like the modules under `src/`, so held to the same
-# rule. The older skill scripts are not: they cite earlier plans' ids from before the rule.
-ADDED_SCRIPTS = ("code_index.py", "ts_symbols.py")
+# Every skill script is held to the same rule: it ships like the modules under `src/`, and an
+# adopter reads it in the same public repository. A script is named here, by its path from the
+# repository root, only while it holds an id the scan flags: a test fails once it holds none, so
+# a name cannot outlive its ids. When a script exempt for a plan's ids is next edited,
+# rewrite its ids as plain statements and take its name out of this mapping in that change.
+# The two scripts exempt for a report format's own `D-<n>` ids hold test data, not a plan's
+# ids: they leave the mapping when a rule names that defined form, as the `[QR]<n>` rule does.
+EXEMPT_SKILL_SCRIPTS = {
+    "plugins/core/skills/flow-mapping/scripts/generate_flow_projections.py": (
+        "decision ids (`D-<n>`) of a plan no reader can open"
+    ),
+    "plugins/core/skills/flow-mapping/scripts/validate_register.py": (
+        "a finding of an earlier review cited by its id (`P<n>-R<n> F<n>`), a review no reader can open"
+    ),
+    "plugins/core/skills/requirements-review/scripts/test_check_report.py": (
+        "test data holds the report format's own `D-<n>` discard ids, which "
+        "`references/report-format.md` defines: not a plan's ids, but the scan cannot tell them apart"
+    ),
+    "plugins/core/skills/test-case-review/scripts/test_check_case_review.py": (
+        "test data holds the report format's own `D-<n>` discard ids, which "
+        "`references/report-format.md` defines: not a plan's ids, but the scan cannot tell them apart"
+    ),
+}
+# A skill's checkers number their own rules `R<n>`, and its `references/checker.md` defines
+# them: such an id is no plan's, so a skill script may hold one that file names.
+RULE_ID_RE = re.compile(r"[QR]\d+")
 
 
 def shipped_sources() -> list[Path]:
     """Every Python module under a pack's `src/`, the code an adopter installs."""
     return sorted(REPO_ROOT.glob("plugins/*/src/**/*.py"))
+
+
+def skill_scripts() -> list[Path]:
+    """Every skill script, the code a skill ships beside its `SKILL.md`."""
+    return sorted(REPO_ROOT.glob("plugins/*/skills/*/scripts/*.py"))
+
+
+def undefined_ids(text: str, checker: str | None) -> list[str]:
+    """The ids of a plan in `text`, a `[QR]<n>` rule id that `checker` names left out.
+
+    `checker` is the text of the skill's `references/checker.md`, or None for a skill with
+    none. An id is named when it stands in that file as a word of its own. That proves the id
+    is defined somewhere a reader can open, not that the script uses it as defined.
+    """
+    return [
+        found.group()
+        for found in SPEC_ID_RE.finditer(text)
+        if not (
+            checker is not None
+            and RULE_ID_RE.fullmatch(found.group())
+            and re.search(rf"\b{found.group()}\b", checker)
+        )
+    ]
+
+
+def skill_script_id_lines(path: Path) -> list[tuple[int, str]]:
+    """The lines of a skill script that hold an id of a plan.
+
+    The scan of `spec_id_lines`, with one difference that holds for skill scripts only: a
+    line whose every `[QR]<n>` id is defined in the same skill's `references/checker.md` is
+    no finding (see `undefined_ids`). A module under `src/` keeps the whole pattern.
+    """
+    reference = path.parents[1] / "references" / "checker.md"
+    checker = reference.read_text(encoding="utf-8") if reference.is_file() else None
+    return [
+        (number, text)
+        for number, text in spec_id_lines(path.read_text(encoding="utf-8"))
+        if undefined_ids(text, checker)
+    ]
 
 
 @pytest.mark.parametrize("planted", PLANTED_IDS)
@@ -5259,12 +5344,78 @@ def test_the_id_scan_leaves_the_text_beside_an_id_alone(text: str) -> None:
         assert spec_id_lines(broken) == [], broken
 
 
+# Three rule ids and one other id, built from parts as the planted ids above are.
+PLANT_R12, PLANT_R99, PLANT_Q3, PLANT_AC = (
+    "R" + "12",
+    "R" + "99",
+    "Q" + "3",
+    "AC" + "-07",
+)
+# The text of a skill's checker reference (None: the skill has none), a skill script's comment
+# and whether the scan flags the line, in the order of the test's parameters.
+RULE_ID_CASES = (
+    pytest.param(f"`{PLANT_R12}` rejects a gap", PLANT_R12, False, id="defined"),
+    pytest.param(f"`{PLANT_Q3}` asks one", PLANT_Q3, False, id="defined-question"),
+    pytest.param(f"`{PLANT_R12}` rejects", PLANT_R99, True, id="not-defined"),
+    pytest.param(
+        f"`{PLANT_R12}0` rejects", PLANT_R12, True, id="defined-only-as-a-prefix"
+    ),
+    pytest.param(None, PLANT_R12, True, id="no-checker-reference"),
+    pytest.param(
+        f"{PLANT_R12} and {PLANT_AC}", PLANT_AC, True, id="other-form-not-excused"
+    ),
+    pytest.param(
+        f"{PLANT_R12} and {PLANT_AC}",
+        f"{PLANT_R12} and {PLANT_AC}",
+        True,
+        id="rule-id-shelters-no-other-id",
+    ),
+)
+
+
+@pytest.mark.parametrize(("checker", "comment", "flagged"), RULE_ID_CASES)
+def test_the_id_scan_reads_a_skill_scripts_rule_ids_by_their_checker(
+    tmp_path: Path, checker: str | None, comment: str, flagged: bool
+) -> None:
+    """multi-service-specs#NFR-13
+
+    For a skill script only, a `[QR]<n>` id is no finding when the same skill's
+    `references/checker.md` names it as a word of its own, and any other id, or one that file
+    does not name, is. That proves the id is defined somewhere a reader can open, not that the
+    script uses it as defined. A module under `src/` keeps the whole pattern. The planted
+    positives are the ids the reference does not define, the controls the ones it does.
+    """
+    skill = tmp_path / "plugins" / "core" / "skills" / "demo"
+    (skill / "scripts").mkdir(parents=True)
+    script = skill / "scripts" / "check_demo.py"
+    line = f"x = 1  # {comment}"
+    script.write_text(f"import os\n{line}\n", encoding="utf-8")
+    if checker is not None:
+        (skill / "references").mkdir()
+        (skill / "references" / "checker.md").write_text(checker, encoding="utf-8")
+    assert skill_script_id_lines(script) == ([(2, line)] if flagged else [])
+    # The whole pattern still sees the line, so only the skill-script rule lets it through.
+    assert spec_id_lines(script.read_text(encoding="utf-8")) == [(2, line)]
+
+
+@pytest.mark.parametrize("script", sorted(EXEMPT_SKILL_SCRIPTS))
+def test_the_id_scan_still_flags_an_exempt_script(script: str) -> None:
+    """multi-service-specs#NFR-13: an exemption names a script that holds an id, or it is removed."""
+    path = REPO_ROOT / script
+    assert path.is_file(), f"{script} is gone: take it out of EXEMPT_SKILL_SCRIPTS"
+    assert skill_script_id_lines(path), (
+        f"{script} holds no id: take it out of EXEMPT_SKILL_SCRIPTS"
+    )
+
+
 def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
     """multi-service-specs#NFR-13
 
     An adopter reads these modules in a public repository that never holds the plan, so a
     docstring or a comment that points at the plan by id leaves the rule it carried out of
-    reach. The scan surface is printed and held to a second count of the same files.
+    reach. Every module under a pack's `src/` and every skill script is scanned, the skill
+    scripts but for the few named in `EXEMPT_SKILL_SCRIPTS`; the scan surface is printed and
+    each list is held to a second count of the same files.
     """
     sources = shipped_sources()
     walked = sorted(
@@ -5277,22 +5428,40 @@ def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
     assert sources == walked, "two counts of the shipped modules disagree"
     named = {"spec_check.py", "spec_tables.py", "mermaid.py", "workspace.py"}
     assert named <= {path.name for path in sources}, "a spec module is outside the scan"
-    # multi-service-specs#TF-9: the skill scripts this plan added ship too, outside any `src/`.
-    added = [
-        REPO_ROOT / "plugins/core/skills/flow-mapping/scripts" / name
-        for name in ADDED_SCRIPTS
-    ]
-    assert all(path.is_file() for path in added), added
-    sources = [*sources, *added]
-    print(
-        f"\nshipped modules scanned: {len(sources)}, {len(added)} of them skill scripts"
+    # The skill scripts ship too, outside any `src/`: one folder of scripts under each skill.
+    scripts = skill_scripts()
+    walked_scripts = sorted(
+        Path(folder, name)
+        for pack in (REPO_ROOT / "plugins").iterdir()
+        for folder, _, names in os.walk(pack / "skills")
+        if Path(folder).name == "scripts"
+        and Path(folder).parent.parent == pack / "skills"
+        for name in names
+        if name.endswith(".py")
     )
+    assert scripts == walked_scripts, "two counts of the skill scripts disagree"
+    # Two scan surfaces, each judged by its own rule: they must share no file.
+    assert not set(sources) & set(scripts), "a file is in both scan surfaces"
+    scanned = {path.relative_to(REPO_ROOT).as_posix() for path in scripts}
+    assert set(EXEMPT_SKILL_SCRIPTS) <= scanned, "an exempt script is outside the scan"
+    flow_mapping = "plugins/core/skills/flow-mapping/scripts/"
+    assert {flow_mapping + "code_index.py", flow_mapping + "ts_symbols.py"} <= scanned
+    print(
+        f"\nshipped modules scanned: {len(sources) + len(scripts)}, {len(scripts)} of them skill scripts"
+    )
+    print(f"skill scripts exempt by name: {len(EXEMPT_SKILL_SCRIPTS)}")
     found: list[str] = []
     for path in sources:
         example = ID_EXAMPLES.get(path.name)
         for number, text in spec_id_lines(path.read_text(encoding="utf-8")):
             if example is None or example not in text:
-                found.append(f"{path.name}:{number}: {text}")
+                found.append(
+                    f"{path.relative_to(REPO_ROOT).as_posix()}:{number}: {text}"
+                )
+    for path in scripts:
+        name = path.relative_to(REPO_ROOT).as_posix()
+        if name not in EXEMPT_SKILL_SCRIPTS:
+            found.extend(f"{name}:{n}: {t}" for n, t in skill_script_id_lines(path))
     assert found == [], f"{len(found)} lines cite a plan's id:\n" + "\n".join(found)
 
 

@@ -45,7 +45,7 @@ at once rather than pointing at the thing you just did.
 `pack_for_profile()` resolves it to one native plugin. The current five
 profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
-[Authoring a pack](authoring-a-pack.md#2-register-it--seven-edits-new-pack-does-not-make).
+[Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
 
 ## The support CLI
 
@@ -53,6 +53,10 @@ The Python package is **not an installer**. It is the deterministic helper the
 `kit-setup` skill shells out to, and a development tool for this repository.
 Installing the kit does not require it, and nothing in an adopter's project depends
 on it.
+It is never installed as a package: `kit-setup` runs it from the plugin's own `src/`
+folder, a checkout gets the editable install `uv sync --dev` makes, which every gate
+runs on, and `uv build` refuses to make a wheel, on purpose, because a wheel would hold
+none of the skills (they live in the packs, outside the Python package).
 
 ```sh
 uv run python -B -m lemmi_ai_kit list
@@ -64,7 +68,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
 | `lint` | validate a project's `.ai/` pipeline data files |
-| `audit-skills` | audit a project's skills directory against the review checklist |
+| `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |
@@ -144,38 +148,23 @@ environment also exposes the package to `uv run python -m lemmi_ai_kit`.
 A targeted test run that picks the files naming the paths an edit touched leaves out the
 tests that read every shipped file by surface, not by name. New skill, reference, doc or
 ledger text can fail one of them whatever the edit is about, and a sentence that no test
-pins can still be read by one:
-
-- `tests/test_content_safety.py`: every pack's text and scripts, for instruction-injection
-  shapes and for ids and paths an adopter cannot follow (it read a template's example
-  findings, numbered in the shape of an internal request id, as one).
-- `tests/test_publication_hygiene.py`: every file git would publish, for machine paths
-  and source-project names.
-- `tests/test_repo_path_references.py`: a bare reference to the support package (a
-  changelog Files line that named it without its `plugins/core/` prefix failed).
-- `tests/test_doc_references.py`: the names and paths in the README, the FAQ and the
-  contributor documents (a host manifest named as if it sat at the repository root
-  failed, and so did a README note that put the subcommand `audit-skills` alone in a code
-  span, which it reads as a skill name).
-- `tests/test_markdown_structure.py`: every tracked Markdown file under `plugins/` and
-  `docs/`, plus the README and CONTRIBUTING.md (it counts a `-->` directly under a table
-  row as a one-cell row, which is how a table row written inside an HTML comment failed).
-- `tests/test_printed_commands.py`: each inline span in a shipped Markdown file that
-  starts with a kit subcommand and has an argument, parsed with the kit's own parser (a
-  sentence that quoted `service-index` with only `--write` failed it, because the
-  subcommand requires `--workspace`; split such a span, as `service-index` with `--write`).
+pins can still be read by one. Those test modules carry the pytest marker `whole_surface`
+on every test they hold: each holds a scan of a whole surface of the repository (every
+published or shipped text file, or every contributor document) that fails on what any one
+file holds. A new scanner joins the set by putting the line
+`pytestmark = pytest.mark.whole_surface` after its imports, so the command below picks it
+up and no list here needs a new line.
 
 After any Markdown change, and after writing skill, reference, doc or ledger text, run
-them together before the text is approved or committed. A run of just these took 22
-seconds on 2026-12-04, where the full suite took more than 11 minutes on the same machine,
-so the full run confirms rather than discovers:
+the marked tests together before the text is approved or committed. A run of just the six
+files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
+on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
+suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
+took 10 seconds. The full run confirms rather than discovers:
 
 ```sh
 T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" \
-  tests/test_content_safety.py tests/test_publication_hygiene.py \
-  tests/test_repo_path_references.py tests/test_doc_references.py \
-  tests/test_markdown_structure.py tests/test_printed_commands.py
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
 rm -rf "$T"
 ```
 
@@ -184,26 +173,50 @@ failing text through at least four times between 2026-11-28 and 2026-12-02, and 
 a full run or a cold read's run found it, so the first full run on the integrated tree
 stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
 
-## Checking a skill script the gates exclude
+## Checking a skill script a gate leaves out
 
-`pyproject.toml` keeps `plugins/*/skills/` out of ruff and basedpyright, so the project
-run says nothing about a skill script, and the two tools behave differently when one is
-named by path. `uv run ruff check <script>` still lints it: it reported both errors
-planted in a copy beside the scripts. `uv run basedpyright <script>` printed "0 errors,
-0 warnings, 0 notes" for a planted `int` holding a string, so its zero for a skill script
-is blind: never quote the project run's zero for a file under `plugins/*/skills/`. To
-type-check a changed skill script, run basedpyright with a temporary config whose
-`include` names it (Python 3.11, strict), at the base and at the tip, and compare the two
-lists. With such a config it found 32 errors in three flow-mapping scripts, the same 32
-before a linting round and after it.
+The skill scripts and hooks are in every gate they pass. A gate leaves one out only by
+naming it, by its own path, in that gate's list in `pyproject.toml`: basedpyright's
+`exclude`, `[tool.ruff.lint] exclude` or `[tool.ruff.format] exclude`, each list headed by
+a comment that says which entries are data and which are debt.
+`tests/test_type_check_surface.py` asks each gate which shipped scripts it reads, on a
+planted copy, and fails when one is left out by anything but an entry equal to its path,
+when a named script passes its gate, or when an entry names a file that is gone.
+
+The project run says nothing about a named script, and the two tools behave differently
+when one is given by path. `uv run ruff check <script>` and `uv run ruff format --check
+<script>` still read it: the check reported both errors planted in a copy beside the
+scripts. `uv run basedpyright <script>` printed "0 errors, 0 warnings, 0 notes" for a
+planted `int` holding a string, and again for a named script that a strict config faults,
+so its zero for a named script is blind: never quote the project run's zero for a file a
+list names. To type-check one, run basedpyright with a temporary config whose `include`
+names it, whose `exclude` is empty and whose other settings are `pyproject.toml`'s, at the
+base and at the tip, and compare the two lists. With such a config it found 32 errors in
+three flow-mapping scripts, the same 32 before a linting round and after it.
+
+To take a script off a list, fix it until its gate passes it given by path (the temporary
+config for basedpyright), then delete its entry in the same change: the test fails while
+an entry outlives its debt.
 
 ## Running a skill's eval prompts
 
 Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
-`expected_output`, and nothing in CI runs them. Claude Code's plugin eval runner, `claude plugin
-eval` (2.1.327 or newer), runs prompts with and without a plugin loaded and grades both, but it
-reads one folder per case, not that file. `tests/eval_suite.py` builds those folders from it. It is
-maintainer tooling, outside every payload, and it writes nothing when the eval file is malformed.
+`expected_output`, may have `assertions` and `files`, and nothing in CI runs them. Claude Code's
+plugin eval runner, `claude plugin eval` (2.1.327 or newer), runs prompts with and without a plugin
+loaded and grades both, but it reads one folder per case, not that file. `tests/eval_suite.py`
+builds those folders from it. It is maintainer tooling, outside every payload, and it writes
+nothing when the eval file is malformed.
+
+The converter reads those five keys. Each entry of `assertions` is one sentence stating what the
+run does or never does, and becomes a grader of its own, `graders/assertion-<n>.md`, that reads the
+run's trace and judges that one sentence; `graders/expected.md` still judges `expected_output` from
+the final answer, and an `expected_output` that starts with "Trigger" or "Do not trigger" adds a
+check that the Skill tool did or did not load the skill. Each path in `files` is checked and
+not copied: a converted run starts in an empty folder and receives no fixtures. The converter
+refuses, with exit 2 and a line that names the eval and the key or path, any other key, a `files` or
+`assertions` that is not a non-empty list of non-blank strings, and a `files` path that is absolute,
+leaves the skill folder, does not exist, names a folder or is listed twice in one eval. Its
+docstring also states what an assertion cannot show.
 
 Measure an export, never this checkout: make a `git archive` export of the commit, write the suite
 below its plugin, and give the runner that plugin folder. The suite holds files git does not track,
@@ -216,7 +229,8 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
 
 - **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
   runs by default (three with the plugin, three without) plus three judge calls per `llm` grader in
-  each run; run one case with `--runs 1 --ablation none` first and scale its cost. `--max-cost-usd`
+  each run, and each entry of `assertions` is one more `llm` grader, so it adds three judge calls to
+  every run; run one case with `--runs 1 --ablation none` first and scale its cost. `--max-cost-usd`
   stops the suite with exit 2.
 - **Results.** `--output-dir` gets `aggregate-result.json` and `--report` the HTML report; without
   them the runner writes below the plugin, inside the payload. `--no-publish` keeps the report on
@@ -225,13 +239,16 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
   run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
   usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
-  folder, and the log prints the command that removes it.
+  folder, and the log prints the command that removes it. Read each grader's `scored` field too: with
+  `--ablation none` the routing checks are scored, while a run with and without the plugin keeps them
+  out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
 - **Before any score.** Add a case the skill must fail, and check that it fails first.
 
 [flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
-its cost, and the cases that need a project to measure more.
+its cost, and the cases that need a project to measure more; [test-case-review's routing
+run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted routing failure failing.
 
 ## Versioning and releasing
 
