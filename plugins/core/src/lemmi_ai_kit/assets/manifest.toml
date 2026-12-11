@@ -405,13 +405,15 @@ name = "cite-check"
 id = "LAK-C011"
 aliases = []
 
-# Retired entities. The shipped file holds no [[retired]] row (TOML cannot express an empty
-# array of tables); the loader reads an absent `retired` key as zero rows. To retire an
-# entity, move its row here as a [[retired]] row and never reuse its id:
+# Retired entities. The shipped file holds no [[retired]] row and no `retired` key: a
+# `retired = []` line would have to be deleted before the first [[retired]] row, since TOML
+# forbids defining the key twice, so the table stays absent until the first row exists, and
+# an absent key means zero rows. To retire an entity, move its row here as a [[retired]] row
+# and never reuse its id:
 #
 # [[retired]]
 # id = "LAK-S000"          # the entity's own id, never reused by a live row
 # name = "old-name"        # the name it had when it was retired
 # kind = "skill"           # "skill" or "command"; the letter of the id must agree
 # retired = "2026-01-01"   # ISO date YYYY-MM-DD
-# replaced_by = "LAK-S000" # optional: the live id that took its place
+# replaced_by = "LAK-S001" # optional: the live id that took its place

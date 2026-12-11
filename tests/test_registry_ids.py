@@ -1,14 +1,15 @@
 """Registry ids, aliases, the retired table and the name lookup (assets/manifest.toml).
 
-Synthetic manifests are plain dicts handed to `registry_from_data`; skill folders and CLI
-subcommands are plain sets. Every check that can fail is fired at a planted positive in
-this file (the "fail" rows), and every positive has a control that passes from the same
-base dict with one change.
+Synthetic manifests are plain dicts handed to `registry_from_data`, or to
+`manifest_from_data` with the installed packs and the shipped skill folders as plain
+arguments; skill folders and CLI subcommands are plain sets. Every check that can fail is
+fired at a planted positive in this file (the "fail" rows), and every positive has a
+control that passes from the same base dict with one change.
 """
 
 import tomllib
 from datetime import date, datetime
-from typing import cast
+from typing import NamedTuple, cast
 
 import pytest
 
@@ -19,11 +20,14 @@ from lemmi_ai_kit.manifest import (
     CommandEntry,
     Kind,
     ManifestError,
+    Pack,
+    Registry,
     assets_root,
     available_packs,
     check_commands_against_cli,
     check_skill_folders,
     load_manifest,
+    manifest_from_data,
     registry_from_data,
     repository_root,
     shipped_skill_dirs,
@@ -99,9 +103,66 @@ def _fails(data: dict[str, object]) -> str:
     return str(info.value)
 
 
+def _manifest_fails(
+    data: dict[str, object], present_packs: tuple[Pack, ...], folders: set[str]
+) -> str:
+    """The ManifestError message of a manifest that `manifest_from_data` must reject."""
+    with pytest.raises(ManifestError) as info:
+        manifest_from_data(data, present_packs, folders)
+    return str(info.value)
+
+
 def _offence_lines(message: str) -> list[str]:
     """The offence lines of a registry error: its header line is dropped."""
     return message.splitlines()[1:]
+
+
+class _Compared(NamedTuple):
+    """How many lookups `_assert_every_name_maps` made, by kind of name."""
+
+    names: int
+    foreign_prefix_hits: int
+    aliases: int
+    retired: int
+
+
+def _assert_every_name_maps(registry: Registry, prefixes: tuple[str, ...]) -> _Compared:
+    """Every live name, alias and retired name of `registry`, bare and with each prefix,
+    maps to its own row; returns how many names of each kind were compared."""
+    compared = 0
+    foreign_prefix_hits = 0
+    aliases = 0
+    retired = 0
+    for row in registry.skills:
+        for known in (row.name, *row.aliases):
+            for prefix in prefixes:
+                hit = registry.lookup(prefix + known, "skill")
+                compared += 1
+                aliases += known != row.name
+                assert hit is not None, f"no hit for skill {prefix + known!r}"
+                assert (hit.id, hit.name, hit.retired) == (row.id, row.name, False)
+                if prefix and prefix != f"{PACK_PLUGIN_NAMES[row.pack]}:":
+                    foreign_prefix_hits += 1
+    for command in registry.commands:
+        for known in (command.name, *command.aliases):
+            for prefix in prefixes:
+                hit = registry.lookup(prefix + known, "command")
+                compared += 1
+                aliases += known != command.name
+                assert hit is not None, f"no hit for command {prefix + known!r}"
+                assert (hit.id, hit.name, hit.retired) == (
+                    command.id,
+                    command.name,
+                    False,
+                )
+    for entry in registry.retired:
+        for prefix in prefixes:
+            hit = registry.lookup(prefix + entry.name, entry.kind)
+            compared += 1
+            retired += 1
+            assert hit is not None, f"no hit for retired {entry.kind} {entry.name!r}"
+            assert (hit.id, hit.name, hit.retired) == (entry.id, entry.name, True)
+    return _Compared(compared, foreign_prefix_hits, aliases, retired)
 
 
 # --- the real repository ---------------------------------------------------------------------
@@ -137,6 +198,16 @@ def test_tc01_real_manifest_matches_real_skill_folders_and_cli_subcommands() -> 
     globbed = _globbed_skill_folders()
     subcommands = _cli_subcommands()
     sizes = f"{len(folders)} skill folders, {len(subcommands)} subcommands"
+    alias_count = sum(
+        len(row.aliases) for row in (*registry.skills, *registry.commands)
+    )
+    print(
+        f"TC-01 scan surface: {sizes}, {len(registry.skills)} skill rows,"
+        f" {len(registry.commands)} command rows, {alias_count} aliases,"
+        f" {len(registry.retired)} retired rows in the shipped file"
+        " (while the aliases and the retired rows are 0, the checks on them are vacuous"
+        " on the shipped file; the synthetic base in TC-10 runs them)"
+    )
 
     # Guard: a scan that saw nothing would pass every comparison below.
     assert folders, f"no skill folder found ({sizes})"
@@ -221,43 +292,34 @@ def test_tc10_lookup_maps_every_known_name_and_rejects_an_unknown_one() -> None:
     registry = load_manifest().registry
     prefixes = ("", *(f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS))
     installed = available_packs()
-    compared = 0
-    foreign_prefix_hits = 0
-    for row in registry.skills:
-        for known in (row.name, *row.aliases):
-            for prefix in prefixes:
-                hit = registry.lookup(prefix + known, "skill")
-                compared += 1
-                assert hit is not None, f"no hit for skill {prefix + known!r}"
-                assert (hit.id, hit.name, hit.retired) == (row.id, row.name, False)
-                if prefix and prefix != f"{PACK_PLUGIN_NAMES[row.pack]}:":
-                    foreign_prefix_hits += 1
-    for command in registry.commands:
-        for known in (command.name, *command.aliases):
-            for prefix in prefixes:
-                hit = registry.lookup(prefix + known, "command")
-                compared += 1
-                assert hit is not None, f"no hit for command {prefix + known!r}"
-                assert (hit.id, hit.name, hit.retired) == (
-                    command.id,
-                    command.name,
-                    False,
-                )
-    for entry in registry.retired:
-        for prefix in prefixes:
-            hit = registry.lookup(prefix + entry.name, entry.kind)
-            compared += 1
-            assert hit is not None, f"no hit for retired {entry.kind} {entry.name!r}"
-            assert (hit.id, hit.name, hit.retired) == (entry.id, entry.name, True)
+    real = _assert_every_name_maps(registry, prefixes)
+    # The shipped file has no alias and no retired row today, so those two loops compared
+    # nothing there: the synthetic base, which has both, runs them for real.
+    synthetic = _assert_every_name_maps(registry_from_data(_base()), prefixes)
+    print(
+        f"TC-10 names compared: shipped file {real.names} names"
+        f" ({real.aliases} alias lookups, {real.retired} retired lookups;"
+        f" {real.foreign_prefix_hits} with a foreign pack's prefix);"
+        f" synthetic base {synthetic.names} names"
+        f" ({synthetic.aliases} alias lookups, {synthetic.retired} retired lookups;"
+        f" {synthetic.foreign_prefix_hits} with a foreign pack's prefix)"
+    )
 
-    assert compared > len(registry.skills), (
-        f"{compared} names compared for {len(registry.skills)} skill rows"
+    assert real.names > len(registry.skills), (
+        f"{real.names} names compared for {len(registry.skills)} skill rows"
+    )
+    assert synthetic.aliases > 0, (
+        "the alias loop compared nothing on the synthetic base"
+    )
+    assert synthetic.retired > 0, (
+        "the retired loop compared nothing on the synthetic base"
     )
     # The prefix of a pack that is not the row's own, and of every pack in PACKS whether
     # or not it is installed here, maps: lookup reads no filesystem.
-    assert foreign_prefix_hits > 0, (
-        f"no foreign-pack prefix compared ({compared} names, installed {installed})"
+    assert real.foreign_prefix_hits > 0, (
+        f"no foreign-pack prefix compared ({real.names} names, installed {installed})"
     )
+    assert synthetic.foreign_prefix_hits > 0
     for prefix in prefixes:
         assert registry.lookup(prefix + UNKNOWN_NAME, "skill") is None
         assert registry.lookup(prefix + UNKNOWN_NAME, "command") is None
@@ -331,7 +393,8 @@ def test_ex_a_subcommand_with_two_live_rows_fails_naming_both_rows() -> None:
 def test_tc04_the_id_shape_and_the_aliases_list_are_enforced_per_row() -> None:
     """TC-04 (function): LAK-S007 on a skill row and LAK-C012 on a command row pass; the
     seven fail rows (LAK-S07, LAK-S0007, LAK-X007, LAK-C007 on a skill row, lak-s007, no
-    id, no aliases key) and a few more fail, each naming its row and no other."""
+    id, no aliases key) and a few more fail, each naming its row and no other: an empty
+    alias, an `aliases` that is not a list and an `id` that is not a string too."""
     passing = _base()
     _rows(passing, "skills")[0]["id"] = "LAK-S007"
     _rows(passing, "commands")[0]["id"] = "LAK-C012"
@@ -348,6 +411,21 @@ def test_tc04_the_id_shape_and_the_aliases_list_are_enforced_per_row() -> None:
         assert repr(bad) in message, f"{bad!r} not quoted: {message}"
         assert "beta-skill" not in message, f"{bad!r}: another row named: {message}"
         assert len(_offence_lines(message)) == 1, f"{bad!r}: {message}"
+
+    wrong_types: tuple[tuple[str, object, str], ...] = (
+        ("aliases", [""], "aliases must hold non-empty strings only"),
+        ("aliases", "x", "aliases is not a list"),
+        ("id", 7, "id 7 is not a string"),
+    )
+    for key, value, expected in wrong_types:
+        data = _base()
+        _rows(data, "skills")[0][key] = value
+        message = _fails(data)
+        assert "alpha-skill" in message and expected in message, (
+            f"{key}={value!r}: {message}"
+        )
+        assert "beta-skill" not in message, f"{key}={value!r}: {message}"
+        assert len(_offence_lines(message)) == 1, f"{key}={value!r}: {message}"
 
     for table, row_name, bad in (
         ("commands", "alpha", "LAK-S012"),
@@ -494,7 +572,8 @@ def test_ex_a_replaced_by_that_is_not_a_live_id_fails_naming_the_row() -> None:
 
 def test_ex_an_absent_retired_key_and_an_empty_one_are_zero_rows() -> None:
     """EX-06 (function): no `retired` key and `retired = []` both load with zero retired
-    rows (TOML cannot write an empty array of tables); the base has one."""
+    rows (the shipped file leaves the key out: a `retired = []` line would have to go
+    before the first `[[retired]]` row); the base has one."""
     assert len(registry_from_data(_base()).retired) == 1  # the control
 
     absent = _base()
@@ -649,3 +728,252 @@ def test_ex_a_registry_is_a_value_and_lookup_does_not_change_it() -> None:
     registry = registry_from_data(_base())
     assert registry.lookup("old-beta", "skill") == registry.lookup("old-beta", "skill")
     assert registry == registry_from_data(_base())
+
+
+# --- rows that make the lookup ambiguous or unreadable ----------------------------------------
+
+
+def test_ex_a_row_that_is_not_a_table_fails_with_the_array_of_tables_error() -> None:
+    """EX-12 (function): an item of `skills`, `commands` or `retired` that is not a table
+    raises the ManifestError the CLI catches, not an AttributeError: alone, or after a
+    valid row; the base, whose items are all tables, passes."""
+    registry_from_data(_base())  # the control: passes
+    for table in ("skills", "commands", "retired"):
+        expected = f"manifest.toml: {table} must be an array of tables"
+        for bad in ("x", 7, ["x"]):
+            alone = _base()
+            alone[table] = [bad]
+            assert _fails(alone) == expected, f"{table} = [{bad!r}]"
+            after_a_row = _base()
+            after_a_row[table] = [*_rows(after_a_row, table), bad]
+            assert _fails(after_a_row) == expected, f"{table} = [row, {bad!r}]"
+
+
+def test_ex_a_repeated_skill_name_keeps_its_old_message_and_is_raised_first() -> None:
+    """EX-13 (function): two live skill rows with one name, whole row or with a new id, in
+    one pack or in two, raise `duplicate skill names in manifest.toml` at once, before any
+    collected offence; `manifest_from_data` raises it too, also when the second row's pack
+    is not installed. The base passes."""
+    old_message = "duplicate skill names in manifest.toml"
+    registry_from_data(_base())  # the control: passes
+
+    whole_row = _base()
+    first_row = _rows(whole_row, "skills")[0]
+    _rows(whole_row, "skills").append(dict(first_row))
+    assert _fails(whole_row) == old_message
+
+    new_id = _base()
+    _rows(new_id, "skills").append(_skill_row("alpha-skill", "LAK-S009"))
+    assert _fails(new_id) == old_message
+
+    other_pack = _base()
+    python_row = _skill_row("alpha-skill", "LAK-S010")
+    python_row["profile"] = "python"
+    _rows(other_pack, "skills").append(python_row)
+    assert _fails(other_pack) == old_message
+
+    # With a second offence in the file, the repeated name still comes alone and first.
+    with_other_offence = _base()
+    _rows(with_other_offence, "skills").append(_skill_row("alpha-skill", "LAK-S011"))
+    _rows(with_other_offence, "skills")[1]["id"] = "LAK-S07"
+    assert _fails(with_other_offence) == old_message
+
+    folders = {"alpha-skill", "beta-skill", "delta-skill"}
+    assert _manifest_fails(new_id, ("core",), folders) == old_message
+    assert _manifest_fails(other_pack, ("core",), folders) == old_message
+
+
+def test_ex_two_live_commands_with_one_name_fail_naming_both_rows() -> None:
+    """EX-14 (function): a second live command named alpha fails naming both ids and
+    nothing else; a skill and a command with one name are two kinds and pass."""
+    registry_from_data(_base())  # the control: passes
+    data = _base()
+    _rows(data, "commands").append(_command_row("alpha", "LAK-C002"))
+    message = _fails(data)
+    assert "LAK-C001" in message and "LAK-C002" in message, message
+    assert "alpha" in message and "skill" not in message, message
+    assert len(_offence_lines(message)) == 1, message
+
+    same_name_other_kind = _base()
+    _rows(same_name_other_kind, "commands")[0]["name"] = "alpha-skill"
+    registry = registry_from_data(same_name_other_kind)
+    skill_hit = registry.lookup("alpha-skill", "skill")
+    command_hit = registry.lookup("alpha-skill", "command")
+    assert skill_hit is not None and skill_hit.id == "LAK-S001"
+    assert command_hit is not None and command_hit.id == "LAK-C001"
+
+
+def test_ex_two_retired_rows_of_one_kind_and_name_fail_naming_both_rows() -> None:
+    """EX-15 (function): a second retired skill named gamma-skill fails naming both ids and
+    nothing else; the same name on a retired command, or a second retired skill with
+    another name, passes."""
+    registry_from_data(_base())  # the control: passes
+    data = _base()
+    _rows(data, "retired").append(
+        _retired_row("gamma-skill", "skill", "LAK-S005", "2026-02-02")
+    )
+    message = _fails(data)
+    assert "LAK-S003" in message and "LAK-S005" in message, message
+    assert "gamma-skill" in message and "alpha-skill" not in message, message
+    assert len(_offence_lines(message)) == 1, message
+
+    other_kind = _base()
+    _rows(other_kind, "retired").append(
+        _retired_row("gamma-skill", "command", "LAK-C005", "2026-02-02")
+    )
+    registry = registry_from_data(other_kind)
+    skill_hit = registry.lookup("gamma-skill", "skill")
+    command_hit = registry.lookup("gamma-skill", "command")
+    assert skill_hit is not None and skill_hit.id == "LAK-S003"
+    assert command_hit is not None and command_hit.id == "LAK-C005"
+
+    other_name = _base()
+    _rows(other_name, "retired").append(
+        _retired_row("epsilon-skill", "skill", "LAK-S005", "2026-02-02")
+    )
+    assert len(registry_from_data(other_name).retired) == 2
+
+
+def test_ex_an_alias_that_lookup_could_never_match_fails_naming_row_and_alias() -> None:
+    """EX-16 (function): an alias with leading or trailing whitespace, or one that starts
+    with the plugin prefix of any pack in PACKS, fails naming its row and the alias, on a
+    skill and on a command; look-alikes that lookup can match pass and map."""
+    registry_from_data(_base())  # the control: passes
+    prefixes = tuple(f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS)
+    assert len(prefixes) == len(PACKS) > 1  # the scan surface
+    bad_aliases = (
+        " old",
+        "old ",
+        "\told",
+        "old\n",
+        " ",
+        *(f"{prefix}old" for prefix in prefixes),
+        prefixes[0],
+    )
+    for table, row_name, other_row in (
+        ("skills", "alpha-skill", "beta-skill"),
+        ("commands", "alpha", "LAK-S002"),
+    ):
+        for bad in bad_aliases:
+            data = _base()
+            _rows(data, table)[0]["aliases"] = [bad]
+            message = _fails(data)
+            assert row_name in message and repr(bad) in message, f"{bad!r}: {message}"
+            assert other_row not in message, f"{bad!r}: {message}"
+            assert len(_offence_lines(message)) == 1, f"{bad!r}: {message}"
+
+    look_alikes = (
+        "old name",
+        "x-lemmi-ai-kit-core:y",
+        "lemmi-ai-kit-core",
+        "lemmi-ai-kit-core-extra:y",
+        "not-a-plugin:old",
+    )
+    for table in ("skills", "commands"):
+        data = _base()
+        _rows(data, table)[0]["aliases"] = list(look_alikes)
+        registry = registry_from_data(data)
+        kind: Kind = "skill" if table == "skills" else "command"
+        for alias in look_alikes:
+            hit = registry.lookup(alias, kind)
+            assert hit is not None, f"{table}: alias {alias!r} does not map"
+            assert hit.id in ("LAK-S001", "LAK-C001"), f"{table}: {alias!r}: {hit}"
+
+
+# --- manifest_from_data: the installed packs and the shipped folders --------------------------
+
+
+def _core_and_python_base() -> dict[str, object]:
+    """The base with one more skill, py-skill (alias old-py), in the python pack."""
+    data = _base()
+    python_row = _skill_row("py-skill", "LAK-S005", ["old-py"])
+    python_row["profile"] = "python"
+    _rows(data, "skills").append(python_row)
+    return data
+
+
+def test_manifest_from_data_splits_the_registry_from_the_installed_skills() -> None:
+    """With only the core pack installed, `Manifest.skills` holds core's skills and the
+    registry holds all rows: py-skill, of the python pack, and its alias map, bare and
+    with either plugin prefix. With both packs installed the two lists are equal."""
+    data = _core_and_python_base()
+    core_folders = {"alpha-skill", "beta-skill", "delta-skill"}
+
+    manifest = manifest_from_data(data, ("core",), core_folders)
+    assert [s.name for s in manifest.skills] == [
+        "alpha-skill",
+        "beta-skill",
+        "delta-skill",
+    ]
+    assert [s.name for s in manifest.registry.skills] == [
+        "alpha-skill",
+        "beta-skill",
+        "delta-skill",
+        "py-skill",
+    ]
+    assert manifest.registry == registry_from_data(data)
+    for asked in (
+        "py-skill",
+        "old-py",
+        "lemmi-ai-kit-python:py-skill",
+        "lemmi-ai-kit-python:old-py",
+        "lemmi-ai-kit-core:py-skill",
+    ):
+        hit = manifest.registry.lookup(asked, "skill")
+        assert hit is not None, f"{asked!r}: no hit"
+        assert (hit.id, hit.name, hit.retired) == ("LAK-S005", "py-skill", False)
+
+    both = manifest_from_data(data, ("core", "python"), core_folders | {"py-skill"})
+    assert both.skills == both.registry.skills
+    assert len(both.skills) == 4
+
+
+def test_manifest_from_data_checks_the_rows_against_the_shipped_folders() -> None:
+    """A shipped folder with no row fails naming it, a row with no folder fails naming the
+    row, each with the message `load_manifest` always had; a pack that is not installed
+    needs no folder for its rows, an installed one does; matching sets pass."""
+    data = _core_and_python_base()
+    folders = {"alpha-skill", "beta-skill", "delta-skill"}
+    prefix = "manifest.toml out of sync with plugin skill dirs:"
+
+    manifest_from_data(data, ("core",), folders)  # the control: passes
+
+    assert _manifest_fails(data, ("core",), folders | {"zzsent-extra-folder"}) == (
+        f"{prefix} unlisted dirs [zzsent-extra-folder], stale entries [-]"
+    )
+    assert _manifest_fails(data, ("core",), folders - {"beta-skill"}) == (
+        f"{prefix} unlisted dirs [-], stale entries [beta-skill]"
+    )
+    # The python pack installed: py-skill needs its folder, and a core one still does.
+    assert _manifest_fails(data, ("core", "python"), folders) == (
+        f"{prefix} unlisted dirs [-], stale entries [py-skill]"
+    )
+    assert _manifest_fails(data, ("python",), {"py-skill", "alpha-skill"}) == (
+        f"{prefix} unlisted dirs [alpha-skill], stale entries [-]"
+    )
+
+
+def test_manifest_from_data_keeps_its_check_order_and_its_old_messages() -> None:
+    """No installed pack is `no plugin skill roots found`; an unreadable or invalid
+    manifest is reported before it, whatever the packs; a repeated name among the
+    installed skills keeps the old message."""
+    data = _base()
+    folders = {"alpha-skill", "beta-skill", "delta-skill"}
+
+    assert _manifest_fails(data, (), folders) == "no plugin skill roots found"
+    assert _manifest_fails(data, (), set()) == "no plugin skill roots found"
+
+    empty = _base()
+    empty["skills"] = []
+    assert _manifest_fails(empty, (), folders) == (
+        "manifest.toml must contain a non-empty [[skills]] list"
+    )
+    bad_id = _base()
+    _rows(bad_id, "skills")[0]["id"] = "LAK-S07"
+    assert "alpha-skill" in _manifest_fails(bad_id, (), folders)
+
+    repeated = _base()
+    _rows(repeated, "skills").append(_skill_row("alpha-skill", "LAK-S009"))
+    assert _manifest_fails(repeated, ("core",), folders) == (
+        "duplicate skill names in manifest.toml"
+    )

@@ -49,6 +49,11 @@ PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "orchestration": "lemmi-ai-kit-orchestration",
     "python": "lemmi-ai-kit-python",
 }
+# `<plugin-name>:` of every pack in PACKS, installed or not: the prefixes `Registry.lookup`
+# strips from a query.
+_PLUGIN_PREFIXES: tuple[str, ...] = tuple(
+    f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS
+)
 
 KINDS: tuple[Kind, ...] = ("skill", "command")
 # The letter after `LAK-` in a registry id: S for a skill, C for a support-CLI subcommand.
@@ -264,8 +269,7 @@ def normalize_profiles(raw: list[str], *, include_all: bool = False) -> tuple[st
 
 def _strip_plugin_prefix(name: str) -> str:
     """Drop one leading `<plugin-name>:` of any pack in PACKS, installed or not."""
-    for pack in PACKS:
-        prefix = f"{PACK_PLUGIN_NAMES[pack]}:"
+    for prefix in _PLUGIN_PREFIXES:
         if name.startswith(prefix):
             return name[len(prefix) :]
     return name
@@ -324,7 +328,12 @@ def _read_id(
 def _read_aliases(
     raw: Mapping[str, object], label: str, problems: list[str]
 ) -> tuple[str, ...]:
-    """The row's aliases; a missing or malformed list is recorded in `problems`."""
+    """The row's aliases; a missing or malformed list is recorded in `problems`.
+
+    An alias that `Registry.lookup` could never match is recorded too, and left out: one
+    with leading or trailing whitespace, and one that starts with the plugin prefix of
+    any pack in PACKS (lookup strips that prefix from the query before it looks).
+    """
     if "aliases" not in raw:
         problems.append(f"{label}: has no aliases list")
         return ()
@@ -336,7 +345,21 @@ def _read_aliases(
     if not all(isinstance(item, str) and item for item in items):
         problems.append(f"{label}: aliases must hold non-empty strings only")
         return ()
-    return tuple(cast(list[str], items))
+    kept: list[str] = []
+    for alias in cast(list[str], items):
+        prefix = next((p for p in _PLUGIN_PREFIXES if alias.startswith(p)), None)
+        if alias != alias.strip():
+            problems.append(
+                f"{label}: alias {alias!r} has leading or trailing whitespace"
+            )
+        elif prefix is not None:
+            problems.append(
+                f"{label}: alias {alias!r} starts with the plugin prefix {prefix!r},"
+                " which lookup strips from the query, so it could never match"
+            )
+        else:
+            kept.append(alias)
+    return tuple(kept)
 
 
 def _read_retired_date(
@@ -428,14 +451,49 @@ def _parse_retired(
     )
 
 
-def _table_rows(data: Mapping[str, object], key: str) -> list[dict[str, object]]:
-    """The rows of one `[[key]]` table; an absent key is zero rows."""
+def _table_rows(data: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
+    """The rows of one `[[key]]` table; an absent key is zero rows, and a value that is
+    not a list of tables is an error."""
     value = data.get(key)
     if value is None:
         return []
     if not isinstance(value, list):
         raise ManifestError(f"manifest.toml: {key} must be an array of tables")
-    return cast(list[dict[str, object]], value)
+    items = cast(list[object], value)
+    if not all(isinstance(item, Mapping) for item in items):
+        raise ManifestError(f"manifest.toml: {key} must be an array of tables")
+    return cast(list[Mapping[str, object]], items)
+
+
+def _same_name_offences(
+    commands: Sequence[CommandEntry], retired: Sequence[RetiredEntry]
+) -> list[str]:
+    """Offences for one name on two live commands, or on two retired rows of one kind.
+
+    `Registry.lookup` takes a name, and its kind, to one id: a second row with the same
+    name and kind would be silently shadowed. Skills are not checked here:
+    `registry_from_data` rejects a repeated skill name before it collects any offence.
+    """
+    problems: list[str] = []
+    live: dict[str, list[str]] = {}
+    for command in commands:
+        live.setdefault(command.name, []).append(
+            _label("command", command.name, command.id)
+        )
+    problems.extend(
+        f"live command name {name!r} is on {' and '.join(labels)}"
+        for name, labels in live.items()
+        if len(labels) > 1
+    )
+    gone: dict[tuple[Kind, str], list[str]] = {}
+    for entry in retired:
+        gone.setdefault((entry.kind, entry.name), []).append(_retired_label(entry))
+    problems.extend(
+        f"retired {kind} name {name!r} is on {' and '.join(labels)}"
+        for (kind, name), labels in gone.items()
+        if len(labels) > 1
+    )
+    return problems
 
 
 def _collisions(
@@ -475,34 +533,42 @@ def _collisions(
         if len(claimants) > 1:
             names = " and ".join(row.label for row in claimants)
             problems.append(f"alias {alias!r} is claimed by two {kind}s: {names}")
+
+    problems.extend(_same_name_offences(commands, retired))
     return problems
 
 
 def registry_from_data(data: Mapping[str, object]) -> Registry:
     """Parse and validate a manifest dict (no file access): every skill, command and retired row.
 
-    Row shapes that cannot be read at all keep their own error, raised at once. Every
-    offence against the id and alias rules is collected, and one ManifestError lists them
-    all, each naming its row by kind and name (and id). The rules: every live row has an
-    `aliases` list and an id `LAK-S` or `LAK-C` plus 3 digits whose letter fits its kind;
-    no id is on two rows, live or retired; no name is both a live name and an alias of
-    another entity; no alias is claimed by two entities of one kind; a retired row has a
-    valid date and kind, a kind letter that agrees with its id, and a `replaced_by` that
-    is a live id.
+    Row shapes that cannot be read at all keep their own error, raised at once: a row
+    that is not a table, or a skill, command or retired row without a valid name. A
+    repeated skill name is the next one raised, on its own, before any offence is
+    collected. Every offence against the id, alias and name rules is then collected, and
+    one ManifestError lists them all, each naming its row by kind and name (and id). The
+    rules: every live row has an `aliases` list whose items are non-empty, have no
+    leading or trailing whitespace and do not start with a plugin prefix, and an id
+    `LAK-S` or `LAK-C` plus 3 digits whose letter fits its kind; no id is on two rows,
+    live or retired; no name is both a live name and an alias of another entity; no
+    alias is claimed by two entities of one kind; no command name is on two live rows;
+    a retired row has a valid date and kind, a kind letter that agrees with its id, and a
+    `replaced_by` that is a live id, and no two retired rows of one kind share a name.
     """
     raw_skills = data.get("skills")
     if not isinstance(raw_skills, list) or not raw_skills:
         raise ManifestError("manifest.toml must contain a non-empty [[skills]] list")
 
     problems: list[str] = []
-    skills = tuple(
-        _parse_skill(raw, problems) for raw in cast(list[dict[str, object]], raw_skills)
-    )
+    skills = tuple(_parse_skill(raw, problems) for raw in _table_rows(data, "skills"))
     commands = tuple(
         _parse_command(raw, problems) for raw in _table_rows(data, "commands")
     )
     parsed = (_parse_retired(raw, problems) for raw in _table_rows(data, "retired"))
     retired = tuple(entry for entry in parsed if entry is not None)
+
+    names = [skill.name for skill in skills]
+    if len(names) != len(set(names)):
+        raise ManifestError("duplicate skill names in manifest.toml")
 
     problems.extend(_collisions(skills, commands, retired))
     live_ids = {row.id for row in _live_rows(skills, commands)}
@@ -549,30 +615,42 @@ def check_commands_against_cli(
     _raise_problems("manifest.toml commands out of sync with the CLI", problems)
 
 
+def manifest_from_data(
+    data: Mapping[str, object],
+    present_packs: Collection[Pack],
+    shipped_folders: Collection[str],
+) -> Manifest:
+    """Validate a manifest dict against the installed packs and the shipped skill folders.
+
+    No file access: `load_manifest` reads the file and the filesystem and passes in the
+    packs whose skill roots are present and the names of the skill folders shipped. The
+    whole registry is built (every row, whatever packs are installed) and the installed
+    packs' skills are kept as `Manifest.skills`.
+    """
+    registry = registry_from_data(data)
+
+    if not present_packs:
+        raise ManifestError("no plugin skill roots found")
+
+    # A repeated skill name is already refused over every row by registry_from_data.
+    entries = tuple(s for s in registry.skills if s.pack in present_packs)
+    names = [e.name for e in entries]
+
+    check_skill_folders(set(names), set(shipped_folders))
+
+    return Manifest(skills=entries, registry=registry)
+
+
 def load_manifest() -> Manifest:
     """Load and validate assets/manifest.toml against the shipped skill dirs.
 
-    Builds the whole registry (every row, whatever packs are installed) and keeps the
-    installed packs' skills as `Manifest.skills`. The subcommand half of the registry
-    check is `check_commands_against_cli`: it needs the CLI parser, which this module
-    cannot import.
+    Reads the file and the filesystem, then `manifest_from_data` does the checking. The
+    subcommand half of the registry check is `check_commands_against_cli`: it needs the
+    CLI parser, which this module cannot import.
     """
     root = assets_root()
     manifest_path = root / "manifest.toml"
     with manifest_path.open("rb") as fh:
         data = tomllib.load(fh)
 
-    registry = registry_from_data(data)
-
-    present_packs = set(available_packs())
-    if not present_packs:
-        raise ManifestError("no plugin skill roots found")
-
-    entries = tuple(s for s in registry.skills if s.pack in present_packs)
-    names = [e.name for e in entries]
-    if len(names) != len(set(names)):
-        raise ManifestError("duplicate skill names in manifest.toml")
-
-    check_skill_folders(set(names), set(shipped_skill_dirs()))
-
-    return Manifest(skills=entries, registry=registry)
+    return manifest_from_data(data, set(available_packs()), set(shipped_skill_dirs()))
