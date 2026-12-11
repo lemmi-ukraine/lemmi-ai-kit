@@ -27,10 +27,15 @@ and a 30-second limit (a fetch that fails or times out says the push state is un
 buffer uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
 another session's work in a shared checkout, is not the task's and does not count.
 
+A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) is not measured: git can
+never commit it, and it stays on disk when the session ends. It is named in the notes ("N task
+path(s) git-ignored, kept on disk, not checked"), and the verdict comes from the other paths and
+`--running`. With every path ignored, no `git status` runs: the verdict comes from `--running` alone.
+
 EXIT CODES
     0  the line was printed
-    2  could not measure: not a git repository, no --paths, a task path that matches nothing or
-       that git ignores, git missing, failing or slower than its limit (nothing is printed)
+    2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
+       missing, failing or slower than its limit (nothing is printed)
 """
 
 from __future__ import annotations
@@ -68,19 +73,30 @@ def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProces
         raise Unmeasured("git is not installed") from exc
 
 
-def unmatched_paths(root: Path, paths: list[str]) -> list[str]:
-    """Task paths git cannot answer for: absent from disk and index, or ignored.
+def classify_paths(
+    root: Path, paths: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """Split the task's paths into (unmatched, ignored, measurable).
 
-    `git status -- <path>` prints nothing for a path that matches nothing, so a mistyped path
-    read as clean and the line said yes (the cold read of 2026-12-03 fired it)."""
-    out: list[str] = []
+    Unmatched: absent from disk and index. `git status -- <path>` prints nothing for a path that
+    matches nothing, so a mistyped path read as clean and the line said yes (the cold read of
+    2026-12-03 fired it). Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
+    ruling): git can never commit it, so it is named in the notes and not measured, where it used
+    to refuse the whole line. Measurable: everything else."""
+    unmatched: list[str] = []
+    ignored: list[str] = []
+    measurable: list[str] = []
     for path in paths:
         if not (root / path).exists():
             if git(root, "ls-files", "--error-unmatch", "--", path).returncode != 0:
-                out.append(path)
+                unmatched.append(path)
+            else:
+                measurable.append(path)
         elif git(root, "check-ignore", "-q", "--", path).returncode == 0:
-            out.append(f"{path} (ignored by git)")
-    return out
+            ignored.append(path)
+        else:
+            measurable.append(path)
+    return unmatched, ignored, measurable
 
 
 def lessons_for(root: Path, slug: str) -> int:
@@ -151,14 +167,17 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    missing = unmatched_paths(root, args.paths)
+    missing, ignored, measurable = classify_paths(root, args.paths)
     if missing:
         raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
-    status = git(root, "status", "--porcelain", "--untracked-files=all", "--", *args.paths)
-    if status.returncode != 0:
-        raise Unmeasured(f"git status failed: {status.stderr.strip()}")
-
-    dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+    dirty: list[str] = []
+    if measurable:  # with no path left, `git status --` would scan the whole repository
+        status = git(
+            root, "status", "--porcelain", "--untracked-files=all", "--", *measurable
+        )
+        if status.returncode != 0:
+            raise Unmeasured(f"git status failed: {status.stderr.strip()}")
+        dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
@@ -168,6 +187,10 @@ def report(args: argparse.Namespace) -> int:
         push_note(root, fetch=not args.no_fetch),
         f"{lessons_for(root, args.slug)} lesson(s) for {args.slug} in .ai/learnings.md",
     ]
+    if ignored:
+        notes.insert(
+            0, f"{len(ignored)} task path(s) git-ignored, kept on disk, not checked"
+        )
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:

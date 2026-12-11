@@ -252,3 +252,40 @@ def test_without_a_fetch_the_push_note_says_it_is_cached(tmp_path: Path) -> None
     _git(root, "push", "-q", "-u", "origin", "HEAD")
     done = _run(root, "--paths", "task.py", "--no-fetch")
     assert "pushed (cached, not fetched)" in done.stdout, done.stdout
+
+
+def test_ignored_task_paths_are_named_and_not_measured(tmp_path: Path) -> None:
+    """TC-19 (review-weight-predicate): a task whose paths git ignores still gets a line.
+
+    `.specs/` is ignored here by ruling, so a stop that changed only a spec used to exit 2 with
+    nothing printed. The uncommitted tracked file outside `--paths` is planted so that a build
+    that hands git an empty pathspec (which scans the whole repository) cannot pass."""
+    root = _repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text(".specs/\n", encoding="utf-8")
+    (root / ".specs").mkdir()
+    (root / ".specs" / "a.md").write_text("a spec\n", encoding="utf-8", newline="\n")
+    (root / "task.py").write_text("x = 9\n", encoding="utf-8", newline="\n")
+    done = _run(root, "--paths", ".specs/a.md", "--no-fetch")
+    assert done.returncode == 0, done.stderr
+    line = done.stdout.strip()
+    assert line.startswith("Safe to close: yes - "), line
+    assert "1 task path(s) git-ignored, kept on disk, not checked" in line, line
+    assert "task.py" not in line, line
+
+
+def test_a_dirty_tracked_path_still_says_no_beside_an_ignored_one(
+    tmp_path: Path,
+) -> None:
+    """TC-20 (review-weight-predicate): the ignored path is named, the tracked one is measured."""
+    root = _repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text(".specs/\n", encoding="utf-8")
+    (root / ".specs").mkdir()
+    (root / ".specs" / "a.md").write_text("a spec\n", encoding="utf-8", newline="\n")
+    (root / "task.py").write_text("x = 9\n", encoding="utf-8", newline="\n")
+    done = _run(root, "--paths", "task.py", ".specs/a.md", "--no-fetch")
+    assert done.returncode == 0, done.stderr
+    line = done.stdout.strip()
+    assert line.startswith("Safe to close: no - 1 uncommitted task path(s): task.py"), (
+        line
+    )
+    assert "1 task path(s) git-ignored, kept on disk, not checked" in line, line
