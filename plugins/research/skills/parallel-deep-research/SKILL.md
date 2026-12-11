@@ -54,16 +54,17 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 2. Decompose the question into sub-questions / angles.
 3. Size the owner count by complexity, at most 4 owners (a starting value, not calibrated; the
    Orchestration pack's `orchestrate/references/fan-out-budget.md` sets the same cap). More than 4 only
-   after you gave the operator the token estimate and the decision and they agreed. If more are needed
-   and no operator can answer in this run, run 4 on the angles the decision depends on most and list the
-   angles left out as coverage caveats in Phase 5. Simple fact-finding → 1; direct comparison / a few
+   after you gave the operator the token estimate and the decision and they agreed. An owner may carry
+   several related angles. If the angles cannot be grouped into 4 coherent owners and no operator can
+   answer in this run, keep the angles the decision depends on most, as many as 4 owners can carry,
+   pass only those to the planner, and list each angle left out as a coverage caveat in Phase 5. Simple fact-finding → 1; direct comparison / a few
    facets → 2–4; broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed
    at **≥2 owners**.
    Write one line, `Decision: <what this report informs>`, and put it first in the planner prompt
    (Phase 2) and in every owner prompt (Phase 3): a fan-out with no decision to inform has no point at
    which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
-   owners in one message, so read the usage window before Phase 3 and lower the owner count if it
-   cannot hold them.
+   owners in one message, so read the usage window before Phase 3 where the host shows one (with no reading,
+   say so in Phase 5's caveats) and lower the owner count if it cannot hold them.
    **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
@@ -72,7 +73,7 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 ### Phase 2 — Plan sources (build the manifest)
 Spawn **one** planner sub-agent (Agent tool, `general-purpose`) that **reads and follows**
 `research-source-planner/SKILL.md` + its references on the question (do not Skill-tool-invoke it — read
-and follow, to avoid skill nesting). Pass: the question, the angles from Phase 1, the owner count from Phase 1 (the planner adds no owner), `mode: workflow`, the
+and follow, to avoid skill nesting). Pass: the question, the angles kept in Phase 1, the owner count from Phase 1 (the planner adds no owner), `mode: workflow`, the
 fixed manifest path, and this constraint — **assign every kept source to exactly one owner (full static
 assignment); do NOT leave an unclaimed pool**, because this orchestrator dispatches owners as subagents
 and does not run the dynamic CAS claim loop, so a pooled row would silently go unworked. It returns the
@@ -128,7 +129,7 @@ second analysis, so ownership disjointness is unaffected.
 
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite
-sources by `id` → `canonical_url`, and list caveats (unresolved `needs-more`/`blocked` sources, weak
+sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, unresolved `needs-more`/`blocked` sources, weak
 `quality_tier`s). When owners disagree, apply the conflict rule **verified evidence outranks prior
 assertion**. Finally set the manifest `status: done` (this orchestrator is the manifest's single writer
 once fan-out completes).
