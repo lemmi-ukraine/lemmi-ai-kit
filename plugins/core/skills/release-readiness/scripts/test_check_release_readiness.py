@@ -470,7 +470,9 @@ def _scoped_waiver_without_gap_rows(text):
 
 def _reached_declared_and_suggested(text):
     """AR-5, a reached row, declared yes; AR-6 added as a suggested row declared no."""
-    text = _plant(text, _AR5_ROW, "| AR-5 | Place a hold, step 3 | step | reached | yes |")
+    text = _plant(
+        text, _AR5_ROW, "| AR-5 | Place a hold, step 3 | step | reached | yes |"
+    )
     return _with_suggested_ar6(text, "no")
 
 

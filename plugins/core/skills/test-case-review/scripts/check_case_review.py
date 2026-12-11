@@ -63,10 +63,11 @@ import io
 import json
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PureWindowsPath
-from typing import BinaryIO, NoReturn
+from typing import BinaryIO, NoReturn, cast
 
 VOCABULARY_FILE = "vocabulary.json"
 # Where the vocabulary came from, as the scan line on standard error names it.
@@ -661,9 +662,12 @@ def _criteria_errors(
     anchors = entry.get("anchors")
     valid = (
         isinstance(anchors, list)
-        and bool(anchors)
-        and all(isinstance(anchor, str) for anchor in anchors)
-        and (anchor_keys is None or all(anchor in anchor_keys for anchor in anchors))
+        and bool(cast("list[object]", anchors))
+        and all(isinstance(anchor, str) for anchor in cast("list[object]", anchors))
+        and (
+            anchor_keys is None
+            or all(anchor in anchor_keys for anchor in cast("list[object]", anchors))
+        )
     )
     if not valid:
         errors.append(
@@ -681,6 +685,7 @@ def _entry_errors(
 ) -> list[str]:
     if not isinstance(entry, dict):
         return [f"{name}[{index}] is not an object"]
+    entry = cast("dict[str, object]", entry)
     key = entry.get("key")
     if not isinstance(key, str) or not key:
         return [f"{name}[{index}] has no string key"]
@@ -704,10 +709,12 @@ def _anchor_keys(vocabularies: dict[str, object]) -> set[str] | None:
     entries = vocabularies.get("anchor_types")
     if not isinstance(entries, list) or not entries:
         return None
+    entries = cast("list[object]", entries)
     return {
-        str(entry["key"])
+        str(cast("dict[str, object]", entry)["key"])
         for entry in entries
-        if isinstance(entry, dict) and isinstance(entry.get("key"), str)
+        if isinstance(entry, dict)
+        and isinstance(cast("dict[str, object]", entry).get("key"), str)
     }
 
 
@@ -719,6 +726,7 @@ def _vocabulary_errors(vocabularies: dict[str, object]) -> list[str]:
         if not isinstance(entries, list) or not entries:
             errors.append(f"the vocabulary {name!r} is missing or empty")
             continue
+        entries = cast("list[object]", entries)
         seen: set[str] = set()
         for index, entry in enumerate(entries):
             errors.extend(_entry_errors(name, index, entry, seen, anchor_keys))
@@ -741,7 +749,9 @@ def _build_vocabulary(vocabularies: dict[str, list[dict[str, object]]]) -> Vocab
     for entry in criteria:
         listed = entry["anchors"]
         anchors[str(entry["key"])] = (
-            tuple(str(a) for a in listed) if isinstance(listed, list) else ()
+            tuple(str(a) for a in cast("list[object]", listed))
+            if isinstance(listed, list)
+            else ()
         )
     prefixes = {str(e["key"]): str(e["prefix"]) for e in vocabularies["id_prefixes"]}
     return Vocabulary(keys, takes_value, scope, settled_by, anchors, prefixes)
@@ -753,13 +763,21 @@ def load_vocabulary(path: Path) -> tuple[Vocabulary | None, list[str]]:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return None, [f"{path} could not be read as JSON ({exc.__class__.__name__})"]
-    vocabularies = raw.get("vocabularies") if isinstance(raw, dict) else None
+    vocabularies = (
+        cast("dict[str, object]", raw).get("vocabularies")
+        if isinstance(raw, dict)
+        else None
+    )
     if not isinstance(vocabularies, dict):
         return None, [f"{path} has no 'vocabularies' object"]
+    vocabularies = cast("dict[str, object]", vocabularies)
     errors = _vocabulary_errors(vocabularies)
     if errors:
         return None, errors
-    vocabulary = _build_vocabulary(vocabularies)
+    # No error above means every named vocabulary is a list of objects.
+    vocabulary = _build_vocabulary(
+        cast("dict[str, list[dict[str, object]]]", vocabularies)
+    )
     missing = [
         f"{name} lacks the key {key!r}, which a rule names"
         for name, named in NAMED_KEYS
@@ -1928,7 +1946,7 @@ def judge_table_quote(
     ctx: Context,
     quote: QuoteEntry,
     where: str,
-    register: tuple[re.Pattern[str], dict[str, object], str],
+    register: tuple[re.Pattern[str], Mapping[str, object], str],
     states: dict[str, str],
 ) -> None:
     """A quote entry outside a finding: its id names a row of the right register,
@@ -4963,15 +4981,21 @@ def _leak_input(loaded: dict[str, object]) -> LeakInput:
     raw_cases = loaded["cases"]
     cases = [
         LeakCase(
-            str(case["id"]),
-            str(case["title"]),
+            str(cast("dict[str, object]", case)["id"]),
+            str(cast("dict[str, object]", case)["title"]),
             case["body"] if isinstance(case["body"], str) else None,
         )
-        for case in (raw_cases if isinstance(raw_cases, list) else [])
+        for case in (
+            cast("list[object]", raw_cases) if isinstance(raw_cases, list) else []
+        )
         if isinstance(case, dict)
     ]
     earlier = loaded.get("earlier_ids")
-    earlier_ids = [str(e) for e in earlier] if isinstance(earlier, list) else []
+    earlier_ids = (
+        [str(e) for e in cast("list[object]", earlier)]
+        if isinstance(earlier, list)
+        else []
+    )
     return LeakInput(
         str(loaded["baseline"]), str(loaded["reader_input"]), cases, earlier_ids
     )
@@ -4988,6 +5012,7 @@ def leak_input_errors(
         return None, [f"C10: {source} is not JSON"]
     if not isinstance(loaded, dict):
         return None, [f"C10: {source} is not one JSON object"]
+    loaded = cast("dict[str, object]", loaded)
     errors: list[str] = []
     for key in ("format", "baseline", "reader_input", "cases"):
         if key not in loaded:
@@ -5004,11 +5029,12 @@ def leak_input_errors(
     if "cases" in loaded and not isinstance(cases, list):
         errors.append("cases is not a list")
     elif isinstance(cases, list):
-        for index, case in enumerate(cases):
+        for index, case in enumerate(cast("list[object]", cases)):
             errors.extend(_case_errors(index, case))
     earlier = loaded.get("earlier_ids")
     if "earlier_ids" in loaded and (
-        not isinstance(earlier, list) or not all(isinstance(e, str) for e in earlier)
+        not isinstance(earlier, list)
+        or not all(isinstance(e, str) for e in cast("list[object]", earlier))
     ):
         errors.append("earlier_ids is not a list of strings")
     if errors:
@@ -5384,5 +5410,5 @@ def main(argv: list[str] | None = None, stdin: BinaryIO | None = None) -> int:
 
 if __name__ == "__main__":
     if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(errors="replace")
+        cast("io.TextIOWrapper", sys.stdout).reconfigure(errors="replace")
     raise SystemExit(main())

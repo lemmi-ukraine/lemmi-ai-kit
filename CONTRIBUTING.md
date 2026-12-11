@@ -66,15 +66,23 @@ pack whose payload changed since the commit that set its version, so write one n
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
 runs in strict mode over the folders its `include` list in `pyproject.toml` names,
-`plugins/core/hooks/`, `plugins/core/src/` and `tests/`, less the paths its `exclude`
-list names: the asset tree and the fixtures, which are data; all packs' skills trees,
-since they are prose, not code; and each hook that still fails the check, by its own
-path. It skips every dot-folder, whatever `include` says. The commit hook's checker,
-`tests/check_staged.py`, is type-checked because it lives in `tests/`; `.githooks/`
-holds only the shell wrapper. Every Python file git tracks is checked, named in
-`exclude`, or named with its reason in `EXEMPT` in `tests/test_type_check_surface.py`,
-which fails on a file that is none of the three, so a new script outside those folders
-fails it until one of the lists names it.
+`plugins/core/hooks/`, `plugins/core/skills/`, `plugins/core/src/`,
+`plugins/orchestration/skills/` and `tests/`, less the paths its `exclude` list names:
+the asset trees and the fixtures, which are data, and each hook or skill script that
+still fails the check, by its own path. It skips every dot-folder, whatever `include`
+says. The commit hook's checker, `tests/check_staged.py`, is type-checked because it
+lives in `tests/`; `.githooks/` holds only the shell wrapper. Every Python file git
+tracks is checked, named in `exclude`, or named with its reason in `EXEMPT` in
+`tests/test_type_check_surface.py`, which fails on a file that is none of the three, so
+a new script outside those folders fails it until one of the lists names it.
+
+The skill folders are in the lint and format gates as well. The type, lint and format
+gates each leave out only the data trees, the skills' Markdown (the format gate) and the
+scripts the gate's own list in `pyproject.toml` names as still failing it
+(basedpyright's `exclude`, `[tool.ruff.lint] exclude`, `[tool.ruff.format] exclude`),
+each by its own path. The same test fails when a named script passes its gate, when a
+script is left out by anything but an entry equal to its path, or when an entry names a
+file that is gone, so a fix to a named script deletes its entry in the same change.
 
 **Prefix every one of them with `PYTHONDONTWRITEBYTECODE=1`, or export it once for
 the session.** Every gate imports the package, and each import writes `__pycache__/*.pyc`
@@ -150,7 +158,10 @@ git config --unset core.hooksPath       # opt out
 - **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
   it reads each one from the index git hands the hook, never from the working tree, and
   runs `ruff format --check` and `ruff check` on that content with the settings and
-  exclusions of `pyproject.toml`. A ruff finding refuses the commit and names the file,
+  exclusions of `pyproject.toml`, but one: ruff 0.16.7 does not apply `[tool.ruff.format]
+  exclude` to content it reads from standard input, which is how the hook hands it a
+  file, so the hook still format-checks a file named only in that list and refuses a
+  commit that stages it unformatted. A ruff finding refuses the commit and names the file,
   and the rule for a lint finding. A commit that names paths (`git commit -- <paths>`)
   is judged on those paths only, so another session's staged file is neither checked
   nor committed, and a staged deletion is not checked.

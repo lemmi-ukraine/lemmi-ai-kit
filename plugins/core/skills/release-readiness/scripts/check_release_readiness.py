@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
 from pathlib import Path, PureWindowsPath
-from typing import NoReturn
+from typing import NoReturn, cast
 
 VOCABULARY_FILE = "vocabulary.json"
 ORIGIN_OPTION = "--vocabulary"
@@ -385,6 +385,7 @@ class Vocabulary:
 def _entry_errors(name: str, index: int, entry: object, seen: set[str]) -> list[str]:
     if not isinstance(entry, dict):
         return [f"{name}[{index}] is not an object"]
+    entry = cast("dict[str, object]", entry)
     key = entry.get("key")
     if not isinstance(key, str) or not key:
         return [f"{name}[{index}] has no string key"]
@@ -411,15 +412,20 @@ def load_vocabulary(path: Path) -> tuple[Vocabulary | None, list[str]]:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return None, [f"{path} could not be read as JSON ({exc.__class__.__name__})"]
-    vocabularies = raw.get("vocabularies") if isinstance(raw, dict) else None
+    vocabularies = (
+        cast("dict[str, object]", raw).get("vocabularies")
+        if isinstance(raw, dict)
+        else None
+    )
     if not isinstance(vocabularies, dict):
         return None, [f"{path} has no 'vocabularies' object"]
     errors: list[str] = []
     for name in VOCABULARY_NAMES:
-        entries = vocabularies.get(name)
+        entries = cast("dict[str, object]", vocabularies).get(name)
         if not isinstance(entries, list) or not entries:
             errors.append(f"the vocabulary {name!r} is missing or empty")
             continue
+        entries = cast("list[object]", entries)
         seen: set[str] = set()
         for index, entry in enumerate(entries):
             errors.extend(_entry_errors(name, index, entry, seen))
@@ -4176,5 +4182,5 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(errors="replace")
+        cast("io.TextIOWrapper", sys.stdout).reconfigure(errors="replace")
     raise SystemExit(main())

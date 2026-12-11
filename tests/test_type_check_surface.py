@@ -34,6 +34,23 @@ could not see a plant never passes it, and the plant test shows both failure cla
 first two land in no class, the dotted one also as named in the lists but skipped by basedpyright,
 and the control is checked. That re-probes the dot-folder skip at whatever basedpyright version
 `uv.lock` pins.
+
+THE RATCHET. A shipped script (a `.py` file at any depth under a skill's `scripts/` folder or a
+pack's `hooks/` folder) is in every gate it passes. For each gate (basedpyright, ruff check, ruff
+format) the ratchet asserts, in this order: its scan surface in numbers, the shipped scripts
+listed twice and the two listings equal; its planted control, before any report of the gate is
+read: a file holding the gate's defect fails the gate and the first shipped script no entry names
+passes it, so the reading of the gate's report is shown able to answer both ways; every shipped
+script the gate does not read is named by an entry equal to its path; every shipped script an
+entry names still fails the gate when the gate is made to read it; every entry without a glob
+character names a tracked file or folder. Which scripts a gate reads is the gate's own report on
+a planted copy, never a reading of the entries: basedpyright's is the census's run, and each ruff
+gate's is one run over a folder made a git repository, since ruff reads `.gitignore` only inside
+one, holding the files ruff takes its settings and ignores from and every shipped script's path
+with the gate's defect. A script whose defect is not reported is one the gate does not read. So
+a folder, a pattern, a bare file name (which ruff matches at any depth) or `.gitignore` cannot
+keep a shipped script out unnoticed, and a named file that passes, or an entry naming a file
+that is gone, fails the ratchet until its entry is taken out.
 """
 
 import json
@@ -41,7 +58,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -348,3 +365,319 @@ def test_the_census_reports_a_file_outside_every_root_and_one_in_a_dot_folder(
     assert list(census.in_no_class) == sorted([PLANT_OUTSIDE, PLANT_DOTTED])
     assert list(census.named_but_skipped) == [PLANT_DOTTED]
     assert list(census.checked_but_not_named) == []
+
+
+# The shipped scripts, by a git pathspec; `is_shipped` is the second listing's filter.
+SHIPPED_PATHSPECS = (
+    ":(glob)plugins/*/skills/*/scripts/**/*.py",
+    ":(glob)plugins/*/hooks/**/*.py",
+)
+# An entry holding one of these is a pattern; any other entry names one path.
+GLOB_CHARACTERS = frozenset("*?[{")
+# The files ruff takes its settings and its ignores from, copied into its planted copy.
+RUFF_SETTING_FILES = frozenset(
+    {".gitignore", ".ignore", "pyproject.toml", "ruff.toml", ".ruff.toml"}
+)
+PLANTED_DEFECT = "planted_defect.py"
+
+
+@dataclass(frozen=True)
+class Gate:
+    """One CI gate as the ratchet asks it: the lists in `pyproject.toml` that keep a file out of
+    it, each a key path under `[tool]`, its ruff subcommand, and the defect it reports."""
+
+    name: str
+    lists: tuple[tuple[str, ...], ...]
+    command: tuple[str, ...]
+    defect: str
+
+
+BASEDPYRIGHT = Gate(
+    "basedpyright",
+    (("basedpyright", "exclude"), ("basedpyright", "ignore")),
+    (),
+    PLANT,
+)
+GATES = (
+    BASEDPYRIGHT,
+    Gate(
+        "ruff check",
+        (("ruff", "exclude"), ("ruff", "extend-exclude"), ("ruff", "lint", "exclude")),
+        ("check",),
+        "import os\n",
+    ),
+    Gate(
+        "ruff format",
+        (
+            ("ruff", "exclude"),
+            ("ruff", "extend-exclude"),
+            ("ruff", "format", "exclude"),
+        ),
+        ("format", "--check"),
+        "planted_defect=1\n",
+    ),
+)
+
+
+def is_shipped(path: str) -> bool:
+    """Whether a tracked path is a shipped script: a `.py` file at any depth under a skill's
+    `scripts/` folder or a pack's `hooks/` folder."""
+    parts = PurePosixPath(path).parts
+    if not path.endswith(".py") or len(parts) < 4 or parts[0] != "plugins":
+        return False
+    if parts[2] == "hooks":
+        return True
+    return len(parts) >= 6 and parts[2] == "skills" and parts[4] == "scripts"
+
+
+def normalized(entry: str) -> str:
+    return entry.removeprefix("./").rstrip("/")
+
+
+def gate_entries(gate: Gate) -> tuple[str, ...]:
+    """Every entry of the gate's lists, as `pyproject.toml` writes it; a list it lacks is empty."""
+    with PYPROJECT.open("rb") as handle:
+        parsed: object = tomllib.load(handle)
+    entries: list[str] = []
+    for keys in gate.lists:
+        value = member(parsed, "tool")
+        for key in keys:
+            value = member(value, key)
+        if value is None:
+            continue
+        where = f"[tool.{'.'.join(keys[:-1])}] {keys[-1]}"
+        if not isinstance(value, list):
+            pytest.fail(f"{where} is not a list")
+        items = cast("list[object]", value)
+        strings = [item for item in items if isinstance(item, str)]
+        if len(strings) != len(items):
+            pytest.fail(f"{where} holds an entry that is not a string")
+        entries.extend(strings)
+    return tuple(entries)
+
+
+def names_tracked(entry: str, tracked: Collection[str]) -> bool:
+    """Whether an entry names a tracked file, or a folder that holds one."""
+    folder = f"{entry}/"
+    return entry in tracked or any(path.startswith(folder) for path in tracked)
+
+
+def ruff() -> str:
+    """The ruff beside this interpreter, so the version `uv.lock` pins runs; a missing one is a
+    ratchet that cannot measure, never a pass."""
+    suffix = ".exe" if sys.platform == "win32" else ""
+    candidate = Path(sys.executable).parent / f"ruff{suffix}"
+    if not candidate.is_file():
+        pytest.fail(
+            f"ruff is not installed beside {sys.executable}: run `uv sync --dev`"
+        )
+    return str(candidate)
+
+
+def toml_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, list):
+        items = cast("list[object]", value)
+        return "[" + ", ".join(toml_value(item) for item in items) + "]"
+    pytest.fail(
+        f"[tool.basedpyright] holds a value no temporary config can copy: {value!r}"
+    )
+
+
+def finished(gate: Gate, argv: Sequence[str], cwd: Path) -> object:
+    """The gate's JSON report; exit 0 or 1 is a gate that ran, anything else cannot measure."""
+    done = subprocess.run(
+        list(argv),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if done.returncode not in (0, 1):
+        pytest.fail(
+            f"{gate.name} exited {done.returncode}: {done.stderr.strip()} "
+            f"{done.stdout[:500]}"
+        )
+    try:
+        report: object = json.loads(done.stdout)
+    except json.JSONDecodeError as error:
+        pytest.fail(f"{gate.name} printed no JSON report: {error}")
+    return report
+
+
+def run_ruff(gate: Gate, arguments: Sequence[str], cwd: Path) -> object:
+    argv = [ruff(), *gate.command, "--no-cache", "--output-format", "json", *arguments]
+    return finished(gate, argv, cwd)
+
+
+def made_to_read(gate: Gate, paths: Sequence[Path], folder: Path) -> object:
+    """The gate's report on `paths`, each read whatever the lists say: basedpyright through a
+    config in `folder` whose `include` holds their absolute paths, whose `exclude` and `ignore`
+    are empty and whose other settings are `pyproject.toml`'s; ruff given them on the command
+    line, which reads a file its settings exclude."""
+    if gate != BASEDPYRIGHT:
+        return run_ruff(gate, [str(path) for path in paths], REPO_ROOT)
+    with PYPROJECT.open("rb") as handle:
+        parsed: object = tomllib.load(handle)
+    settings = member(member(parsed, "tool"), "basedpyright")
+    if not isinstance(settings, dict):
+        pytest.fail("pyproject.toml has no [tool.basedpyright] table to copy")
+    lines = [
+        "[tool.basedpyright]",
+        f"include = {toml_value([str(path) for path in paths])}",
+        "exclude = []",
+        "ignore = []",
+    ]
+    for key, value in cast("dict[str, object]", settings).items():
+        if key not in ("include", "exclude", "ignore"):
+            lines.append(f"{json.dumps(key)} = {toml_value(value)}")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pyproject.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    argv = [
+        basedpyright(),
+        "--outputjson",
+        "--pythonpath",
+        sys.executable,
+        "--project",
+        str(folder),
+    ]
+    return finished(gate, argv, folder)
+
+
+def faults(gate: Gate, report: object, cwd: Path) -> frozenset[Path]:
+    """The files the gate's report faults, as resolved paths: basedpyright's error
+    diagnostics, and every diagnostic of ruff's JSON report."""
+    if gate == BASEDPYRIGHT:
+        diagnostics = member(report, "generalDiagnostics")
+        key = "file"
+    else:
+        diagnostics = report
+        key = "filename"
+    if not isinstance(diagnostics, list):
+        pytest.fail(f"{gate.name}'s report holds no list of diagnostics")
+    found: set[Path] = set()
+    for diagnostic in cast("list[object]", diagnostics):
+        if gate == BASEDPYRIGHT and member(diagnostic, "severity") != "error":
+            continue
+        reported = member(diagnostic, key)
+        if not isinstance(reported, str):
+            pytest.fail(
+                f"{gate.name} reported a diagnostic that names no file: {diagnostic}"
+            )
+        found.add((cwd / reported).resolve())
+    return frozenset(found)
+
+
+def passing(paths: Collection[Path], faulted: frozenset[Path]) -> set[Path]:
+    """The files of `paths` whose defect the gate did not report: the ones it passes."""
+    return {path for path in paths if path not in faulted}
+
+
+def ruff_planted_copy(
+    root: Path, gate: Gate, shipped: Sequence[str], tracked: Sequence[str]
+) -> Path:
+    """A folder made a git repository, holding the tracked files ruff takes its settings and
+    ignores from and every shipped script's path with the gate's defect."""
+    root.mkdir()
+    done = subprocess.run(
+        ["git", "init", "-q"], cwd=root, capture_output=True, check=False
+    )
+    if done.returncode != 0:
+        pytest.fail(f"`git init` exited {done.returncode} in the planted copy")
+    for path in tracked:
+        if PurePosixPath(path).name in RUFF_SETTING_FILES:
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / path, target)
+    for path in shipped:
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(gate.defect, encoding="utf-8")
+    return root.resolve()
+
+
+@pytest.mark.parametrize("gate", GATES, ids=[gate.name for gate in GATES])
+def test_a_shipped_script_is_kept_out_of_a_gate_only_by_name_and_only_while_it_fails(
+    gate: Gate, census_run: CensusRun, tmp_path: Path
+) -> None:
+    # The scan surface: two listings of the shipped scripts agree, and are not empty.
+    shipped = git_listing("--", *SHIPPED_PATHSPECS)
+    tracked = git_listing()
+    by_parts = [path for path in tracked if is_shipped(path)]
+    assert shipped == by_parts, (
+        f"two listings of the shipped scripts disagree: {len(shipped)} by pathspec, "
+        f"{len(by_parts)} by path parts; in one only: {sorted(set(shipped) ^ set(by_parts))}"
+    )
+    assert shipped, "git lists 0 shipped scripts: nothing was measured"
+    entries = gate_entries(gate)
+    exact = {normalized(entry) for entry in entries}
+    named = [path for path in shipped if path in exact]
+    numbers = f"{len(shipped)} shipped scripts; {gate.name}: {len(named)} named"
+
+    # The planted control, before any report of the gate is read: a planted defect fails the
+    # gate, and the first shipped script no entry names passes it.
+    unnamed = [path for path in shipped if path not in exact]
+    assert unnamed, f"{numbers}; no shipped script is left for the control to pass"
+    control = tmp_path / "control"
+    control.mkdir()
+    shutil.copyfile(PYPROJECT, control / "pyproject.toml")
+    planted = control / PLANTED_DEFECT
+    planted.write_text(gate.defect, encoding="utf-8")
+    covered = (REPO_ROOT / unnamed[0]).resolve()
+    pair = [planted.resolve(), covered]
+    report = made_to_read(gate, pair, tmp_path / "control-config")
+    assert passing(pair, faults(gate, report, REPO_ROOT)) == {covered}, (
+        f"{numbers}, reads not yet measured; the planted control: {gate.name} must fault "
+        f"{PLANTED_DEFECT} and pass {unnamed[0]}, or its report is read wrong"
+    )
+
+    # Which shipped scripts the gate reads: its own report on a planted copy.
+    if gate == BASEDPYRIGHT:
+        copy = census_run.root.resolve()
+        report = census_run.report
+    else:
+        copy = ruff_planted_copy(tmp_path / "planted-copy", gate, shipped, tracked)
+        report = run_ruff(gate, ["."], copy)
+    by_copy = {copy / path: path for path in shipped}
+    not_read = sorted(
+        by_copy[path] for path in passing(by_copy, faults(gate, report, copy))
+    )
+    numbers = (
+        f"{len(shipped)} shipped scripts; {gate.name} reads {len(shipped) - len(not_read)}, "
+        f"does not read {len(not_read)}, {len(named)} named"
+    )
+    print(f"\n{numbers}")
+    hidden = [path for path in not_read if path not in exact]
+    assert not hidden, (
+        f"{numbers}; kept out of {gate.name} by something other than an entry equal to its "
+        f"path (a folder, a pattern, a bare file name or .gitignore): {hidden}"
+    )
+
+    # Every named shipped script still fails the gate when the gate is made to read it.
+    if named:
+        by_repo = {(REPO_ROOT / path).resolve(): path for path in named}
+        report = made_to_read(gate, list(by_repo), tmp_path / "named-config")
+        clean = sorted(
+            by_repo[path] for path in passing(by_repo, faults(gate, report, REPO_ROOT))
+        )
+        assert not clean, (
+            f"{numbers}; named in {gate.name}'s list but passing it, so take the entry "
+            f"out: {clean}"
+        )
+
+    # Every entry without a glob character names a tracked file or folder.
+    stale = [
+        entry
+        for entry in entries
+        if not GLOB_CHARACTERS & set(entry)
+        and not names_tracked(normalized(entry), tracked)
+    ]
+    assert not stale, (
+        f"{numbers}; {gate.name} entries that name no tracked path: {stale}"
+    )

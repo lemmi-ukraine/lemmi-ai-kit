@@ -238,9 +238,7 @@ def test_the_example_prints_the_structure_lines_checker_md_shows(tmp_path, capsy
 
 # Where the example's report and export file sit, from the project root.
 _EXAMPLE_REPORT = ".specs/loan-renewal/reviews/test-case-review-2026-12-03.md"
-_EXAMPLE_EXPORT = (
-    ".specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json"
-)
+_EXAMPLE_EXPORT = ".specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json"
 
 
 def _example_gate_run(tmp_path, capsys, monkeypatch, report_argument=None):
@@ -599,9 +597,7 @@ def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
             "- **Reason:** BC-2 is High band and lies on a directly touched critical step.",
             "- **Reason:** BC-2 is High band, and its gap was accepted before this change.",
         )
-    text = re.sub(
-        r"(?m)^- \*\*Misses:\*\* a renewal accepted after .*\n", "", text
-    )
+    text = re.sub(r"(?m)^- \*\*Misses:\*\* a renewal accepted after .*\n", "", text)
     kept = "- **Step:** Loan renewal, step 1\n" if step else ""
     text = _plant(
         text,
@@ -2639,6 +2635,10 @@ def test_locate_takes_no_other_option(capsys, extra):
             {"format": True, "baseline": "x", "reader_input": "", "cases": _LEAK_CASES},
             "C10",
         ),
+        (
+            {"format": 1.0, "baseline": "x", "reader_input": "", "cases": _LEAK_CASES},
+            "C10",
+        ),
         ({"format": 1, "baseline": 7, "reader_input": "", "cases": _LEAK_CASES}, "C10"),
         (
             {
@@ -2695,6 +2695,7 @@ def test_locate_takes_no_other_option(capsys, extra):
         "key-missing",
         "format-2",
         "format-true",
+        "format-float",
         "baseline-not-a-string",
         "case-id-empty",
         "case-body-a-number",
