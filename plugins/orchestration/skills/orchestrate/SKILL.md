@@ -278,7 +278,7 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   guard, so never presume a reading exists; a project that opts out accepts the risk the gate
   protects against (waves killed at the limit, duplicate dispatch after a re-run). Such a project
   still states its own cap on simultaneous agents and counts every live session on the account
-  toward it; the kit sets no number and no default cap. A wave that dies at the wall costs
+  toward it; the kit sets no account-wide number and no account-wide default cap (a research run's cap is in [fan-out-budget.md](references/fan-out-budget.md)). A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
   item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh, in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Epic implementation slices leave the session by default** — the plan-time rule, now owned by
@@ -359,7 +359,7 @@ A changed cross-repository contract is a named contended input too: the streams 
   re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel
   writers must be isolated by **declared disjoint file sets** (never new git worktrees — standing
   user rule 2026-08-07, see `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes:
-  `spec-driven-dev` reference); opinion/analysis workers run read-only and can fan out freely.
+  `spec-driven-dev` reference); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
 - **Partition by inventory, not by batch.** Enumerate the FULL file inventory first and assert
   every file class has an owner — or an explicit not-in-scope entry. A fix fan-out partitioned by
   audit batch left `workflows/*.md` belonging to no batch, so two live dead references survived all
@@ -443,7 +443,7 @@ results is unverified. Keep the key out of every file the verifier can open (the
 pinned source) gets a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the
 repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
 A note's status line and update time, and a workflow's findings, are claims too: [references/reading-returns.md](references/reading-returns.md).
-To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md).
+To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md). How many agents a fan-out or a review may use, on which model, and how a batch closes: [references/fan-out-budget.md](references/fan-out-budget.md).
 
 **The review loop has three skills and none is optional:**
 

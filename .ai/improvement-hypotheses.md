@@ -19,6 +19,14 @@
 
 ## 2026-12-11
 
+### [WORKFLOW-MODIFIED] Reviews and fan-outs get a budget, a batch closes in one order, and the seeded AGENTS.md carries a reply rule
+- **Category:** Speed
+- **Hypothesis:** By putting a research run behind a pilot agent and a cap of 6 agents (the pilot, one wave of up to 4, one writer), claim re-derivation on Sonnet, a batch's close in one order (gates once, one cold read) and a reply's status lines and 150 words into the skills and the seeded checklist, we expect the share of workflow output tokens spent on reviews and research to fall from 69.0% to at most 45%, the Opus share from 90.0% to at most 60%, the median agents of a research run from 8 to at most 4 (the bar stays at 4, below the cap of 6), and the median length of the last reply before an owner turn from 205 words to at most 150, with no Major or worse defect reported in the 7 days after a task closed under the rules.
+- **Signal:** Over the first 5 tasks closed on a build that carries this change, or by 2026-12-24, whichever comes first: the four figures above counted from the session logs by a local script that is not in this repository, each against its bar; and the count of Major or worse defects logged in the 7 days after each close. A task closed on an earlier installed build does not count.
+- **Risk:** One reviewer per patch misses what a second reader finds: a replay of the kit's own past reviews found that on one state of a large patch one blind reader recovered two of four known Blocker and Major findings and two readers three of four, so the budget keeps two readers for a code patch of 300 or more changed lines and, after a follow-up test in which one reader recovered one of three known findings of its fix rounds, for that patch's fix rounds. The change is text a session must elect to follow, the mechanism every REFUTED verdict shares. The lighter weight of the same initiative is not shipped, so its saving is not part of this prediction.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-11 — Reviews and fan-outs get a budget, a batch closes in one order, and the seeded AGENTS.md carries a reply rule
+
 ### [SKILL-MODIFIED] A resumed test-case review names what moved and asks only what it must
 - **Category:** Quality
 - **Hypothesis:** By making the closed row a sequence (the export a fresh gate run writes is compared by marker with the one posted, the gate's lines are quoted, what moved is named) and by giving the checker `--locate` for a leak hit's words, we expect the next real resume of a closed or partly answered test-case review to take the closed row without a Step 8 or a `Choice`, and the next real leak hit to show words that came from `--locate`
@@ -803,6 +811,7 @@
 - **Risk:** More review runs on small tasks for every consumer, because the description decides when the model calls the skill; a project whose own AGENTS.md keeps the size limit is not reached by this change.
 - **Status:** CONFIRMED
 - **Resolution (2026-11-10):** The 2026-11-08 retrospective is the first over sessions run under this text. In 3 of the 22 kit sessions started after the change (14%), the operator typed a request for the completion review or the self-challenge, under half of the earlier 23 of 66 (35%). Against: that baseline came from another project's retrospective; the requests were found by a pattern over the operator's typed turns (it found 7 over all 41 sessions); and until 2026-11-05 the review skill ran from the 2026-09-14 installed build, so for most of the 22 only the AGENTS.md checklist, read from the checkout, carried the change.
+- **Later change (2026-12-11):** the weight of the review at a stop that changed no shipped file is the subject of a later initiative, and its lighter weight is not shipped yet. This entry stands: the review still runs at every completion event.
 - **Changelog ref:** 2026-10-30 — Review at every completion event, a project switch for the usage gate, a named writer for ledger entries, a sequencing check, a re-plan sweep and a fetch-summary rule
 
 ### [INFRA-MODIFIED] A proceed is classified before it is counted as feedback
