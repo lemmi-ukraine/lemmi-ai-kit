@@ -92,7 +92,7 @@ under `handoffs` (do NOT analyze it — it is not yours); the orchestrator will 
 
 Verification is **off by default** — this tool's differentiator is dedup/coverage, not fact-checking, so
 don't multiply cost by verifying everything. Verify on request, or selectively: any `low`-confidence
-finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents (one finding's verifiers per wave, counted in the run's cap of 6 agents, more only after the operator agreed to the token estimate)
+finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents (one finding's verifiers per wave, counted in the run's cap of 6 agents; a run that would pass the cap needs the operator to agree to the token estimate first)
 briefed to **refute** it (≥2 refutations kill the finding); the `importance` rating lets you target
 `central` claims first (verify all `central` findings only if the user wants built-in-style rigor).
 Verifiers are a **read-only exception** to single-owner fetching: they may re-fetch the disputed source
