@@ -25,7 +25,8 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a run.
 
 The `parallel-deep-research` skill (Research pack) applies the same cap in its Phase 1: at most 4 owners
 and at most 6 agents in the whole run, the planner, the owners and any follow-up or verification agents
-counted together, with the `Decision:` line first. The sizing table of `research-source-planner` carries
+counted together, with the `Decision:` line first. Its Phase 3b follow-up wave and its Phase 4 verifier
+wave belong to that run and need no further word while the run stays within the 6. The sizing table of `research-source-planner` carries
 the cap of 4 owners. Neither has a pilot: the planner assigns every source first and all owners start in
 one message, so check the usage window before they start.
 
