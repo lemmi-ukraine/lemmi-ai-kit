@@ -107,6 +107,11 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 3. **Documentation updates** — If any modified files affect docs (per the project's own code-to-docs matrix, else the sample in `references/doc-impact-matrix.md` in the `post-task-review` skill), update the affected documentation.
 4. **Rebuild/restart** — TODO(project): if the project runs long-lived services, list the rebuild/restart command needed after code changes.
 
+### Replying to the operator
+- Open every reply that ends a turn with `Done:`, `Left:` and `Needed from you:` (or "nothing"), and at a close the line `close_state.py` prints (see the `post-task-review` skill). When the operator asked a direct question, answer it first, then these lines.
+- Keep it to 150 words unless the operator asked for detail; put the rest in a file the reply links.
+- When the close line cannot be computed, say "close state unknown" with its first error line. Never type "safe to close" by hand.
+
 ### Learnings system
 - `.ai/learnings.md` is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim `.ai/learnings.md` itself only for not-yet-promoted intake entries.
 - After completing a task, extract and record new learnings using the `task-learnings` skill — it appends to the `.ai/learnings.md` intake buffer under the matching category.
