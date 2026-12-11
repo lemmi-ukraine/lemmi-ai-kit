@@ -19,6 +19,14 @@
 
 ## 2026-12-11
 
+### [WORKFLOW-MODIFIED] The review's weight at a stop is computed by a script, and the close line works on git-ignored paths
+- **Category:** Speed
+- **Hypothesis:** By computing a stop's weight from a recorded start, we expect a session that records one to close at least half of its hand-offs, gate reports and precondition stops light, with no Major or worse defect reported in the 7 days after a light close.
+- **Signal:** The `Close weight:` lines and `review_weight.py start` calls in the session transcripts of the first 5 tasks run on a build that carries this change, or by 2026-12-30, whichever comes first: confirm if at least half of those tasks' stops printed light and no defect was logged within 7 days of a light close; refute if fewer than a quarter did, or if one light close was followed by a Major. Count only tasks that have a start record, and report the share of tasks that have one apart: a task with none closes full and measures forgetting, not the stops.
+- **Risk:** The text must be followed to run `start` at all, the mechanism every REFUTED verdict shares, so a low share may measure forgetting and not the stops; the script cannot see work built in a separate clone, an export or on another machine.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-11 — The review's weight at a stop is computed by a script, and the close line works on git-ignored paths
+
 ### [WORKFLOW-MODIFIED] A research fan-out is capped at four owners and opens with a decision line
 - **Category:** Speed
 - **Hypothesis:** By capping `parallel-deep-research` at 4 owners and asking before more, we expect the median owner count of its runs to fall from the 5 to 10 or more its sizing gave to at most 4, without a run whose report lists no coverage caveat for a broad question it cut to 4 owners.
@@ -819,7 +827,7 @@
 - **Risk:** More review runs on small tasks for every consumer, because the description decides when the model calls the skill; a project whose own AGENTS.md keeps the size limit is not reached by this change.
 - **Status:** CONFIRMED
 - **Resolution (2026-11-10):** The 2026-11-08 retrospective is the first over sessions run under this text. In 3 of the 22 kit sessions started after the change (14%), the operator typed a request for the completion review or the self-challenge, under half of the earlier 23 of 66 (35%). Against: that baseline came from another project's retrospective; the requests were found by a pattern over the operator's typed turns (it found 7 over all 41 sessions); and until 2026-11-05 the review skill ran from the 2026-09-14 installed build, so for most of the 22 only the AGENTS.md checklist, read from the checkout, carried the change.
-- **Later change (2026-12-11):** the weight of the review at a stop that changed no shipped file is the subject of a later initiative, and its lighter weight is not shipped yet. This entry stands: the review still runs at every completion event.
+- **Later change (2026-12-11):** a stop that changed no shipped file since its task began closes light when `review_weight.py` says so (see the entry of that date). This entry stands: the review still runs at every completion event, and the task's own close runs every step.
 - **Changelog ref:** 2026-10-30 — Review at every completion event, a project switch for the usage gate, a named writer for ledger entries, a sequencing check, a re-plan sweep and a fetch-summary rule
 
 ### [INFRA-MODIFIED] A proceed is classified before it is counted as feedback
