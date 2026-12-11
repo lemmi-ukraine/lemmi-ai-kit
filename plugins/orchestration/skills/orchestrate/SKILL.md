@@ -443,7 +443,7 @@ results is unverified. Keep the key out of every file the verifier can open (the
 pinned source) gets a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the
 repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
 A note's status line and update time, and a workflow's findings, are claims too: [references/reading-returns.md](references/reading-returns.md).
-To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md).
+To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md). How many agents a fan-out or a review may use, on which model, and how a batch closes: [references/fan-out-budget.md](references/fan-out-budget.md).
 
 **The review loop has three skills and none is optional:**
 
