@@ -18,10 +18,11 @@ sends you here; read this page whole before step 1.
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 
 Every write waits for the team lead's yes. Only the `service-index` command writes the map file and
-the pointer; it keeps the values the team wrote and, in the map file, updates the ones it recorded
-as its own, except in the run that moves the table there and for a service with a source it could
-not read (the merge rule, below); every path it takes is absolute. The fields it leaves empty are
-filled by the team lead, never from a guess and never from the parent's own `CLAUDE.md`.
+the pointer; it keeps the values the team wrote; in the map file, one equal to what its source
+declares becomes the kit's, and the ones it recorded as its own follow their sources, except in the
+run that moves the table there and for a service with a source it could not read (the merge rule,
+below); every path it takes is absolute. The fields it leaves empty are filled by the team
+lead, never from a guess and never from the parent's own `CLAUDE.md`.
 
 ## The six steps
 
@@ -134,8 +135,11 @@ kit (Update the kit first, below).
 And the plain command below also moves a table that an earlier run wrote into `AGENTS.md` (below):
 when the tracked location's `AGENTS.md` holds the table, print the same command with
 `--in-agents-md` beside it, as the way to keep the old layout (the same option is the way back to
-it, below), and let the team lead choose. Then, on the team lead's yes to step 2's proposal, run the
-chosen command, the plain `--write` when there is no choice to make:
+it, below), and let the team lead choose. Say what the old layout now costs: it records no
+provenance block, so while it lasts every service's freshness reads `unknown`, the workspace scan
+exits 2 with no finding left, and its `--write-baseline` writes nothing. Then, on the team lead's
+yes to step 2's proposal, run the chosen command, the plain `--write` when there is no choice to
+make:
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --write
@@ -227,7 +231,8 @@ it is, but its way back stops with exit 2 at the block's first line, as at text 
 The workspace scan (`spec-check` with `--workspace` and no `--spec`) judges each service's freshness
 as the lookup does (below). A service that reads `changed since read` is a Major
 `changed-since-read` finding at its first row of the table; the services that read `unknown` are
-named on the scan's first line, which says it could not measure their freshness, and with no finding
+named on one line above the findings (the first, or the second when the run could not measure for
+another reason), which says it could not measure their freshness, and with no finding
 left that run exits 2. The scan line counts the verdicts, and the same sentence on what freshness
 cannot see follows it. So until this kit's first `--write` records the provenance block, a scan with
 no finding left exits 2. While a service the scan judges reads `unknown`, `--write-baseline` writes
@@ -374,7 +379,9 @@ cell. A new repository gets a new row. A row whose folder is gone is kept and re
 of the Language, Rules file, Test command and Produces cells are the kit's: one it wrote, or one it
 found equal to what a source declares. A kit value follows its source: when the declaration changes,
 the write rewrites it, and when no source declares it any more, the write removes it; an interface a
-source newly declares is added to Produces. The dry run lists each of these under
+source declares that the cell lacks is added to Produces, unless the cell holds a team interface of
+that name, so the first write after the move, or the first with this kit over a map file an older
+kit wrote, can add one beside the team's value. The dry run lists each of these under
 `kit values changed`, and a yes approves them with the rest. Every other value is the team's, Owner
 and Consumes always: it stays, because the team map is the master, and the run reports the
 difference as `kept as`. A cell the team clears is handed back: the next write fills it from its

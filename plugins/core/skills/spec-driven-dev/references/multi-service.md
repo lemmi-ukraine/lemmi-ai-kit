@@ -41,13 +41,18 @@ missing map below, and draw no graph from guesses. Exit 1 and exit 2 print one l
 freshness. A workspace set up before the map file existed still holds the table in its `AGENTS.md`,
 and the lookup reads it there until the next `--write` moves it.
 
-**Freshness** says whether the files the kit read to fill a row have changed since the last
-`service-index` with `--write`. Below the `read from` line comes one `freshness <service>:` line per
-printed service, in the order of its first row and once however many rows name it, then one
-sentence on what freshness cannot see. Each line gives one of three verdicts:
+**Freshness** says whether the source files the kit reads to fill a row have changed since the
+last `service-index` with `--write`: by content for each file whose content can change a value, by
+presence for a file the kit counts by its name. Below the `read from` line comes one
+`freshness <service>:` line per printed service, in the order of its first row and once however many
+rows name it, then one sentence on what freshness cannot see. Each line gives one of three verdicts:
 
-- `unchanged`: no file the kit read for that row has changed. As the sentence says, a change
-  anywhere else in the service, its code included, also reads as unchanged.
+- `unchanged`: the service's source files are the ones the last write listed, and each file whose
+  content can change a value (an OpenAPI document, a `.proto` file, a `package.json`, the root
+  `AGENTS.md`, `README.md` or `Makefile`) still has the digest that write recorded; a file counted
+  by its name, such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or a GraphQL
+  schema, is compared by its presence only. As the sentence says, a change anywhere else in the
+  service, its code included, also reads as unchanged.
 - `changed since read`, then each changed file with `(edited)`, `(appeared)` or `(gone)`, and after
   `could not read:` each file or folder that the last write could not read or that cannot be listed
   or read now. It means that a file the kit read to fill the row has changed, not that a value has:
@@ -60,8 +65,11 @@ sentence on what freshness cannot see. Each line gives one of three verdicts:
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
   `service-index` stops on it too, deleting the block lets the next write start over, and if not,
-  the next write replaces it; no service repository directly inside the workspace is named as the
-  row's service; the block has no entry for the service; the last write could not read one of the
+  the next write replaces it; no service repository directly inside the workspace has the row's
+  exact name (the line reads
+  `no service repository directly inside the workspace is named <service>`: no such folder, a folder
+  that is no git repository, the specs repository, a child link, or a name in another form such as
+  another case); the block has no entry for the service; the last write could not read one of the
   service's files or folders; a folder of the service cannot be listed now; a file the kit read
   cannot be read now; or the service has no source file to compare.
 
@@ -498,7 +506,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   line and counts no finding, so go by the exit code: exit 2 is never a pass.
 
   Without `--spec`, a run with no finding also exits 2 when a service's freshness reads `unknown`.
-  Its first line, `<map file>: could not measure: the freshness of <services>: <reason>`, names the
+  Its first line (the second when the run could not measure for another reason),
+  `<file that holds the table>: could not measure: the freshness of <services>: <reason>`, names the
   services and why. A finding the accepted-findings file accepts does not count, so the run exits 2
   under `--baseline` too, and `--write-baseline` writes nothing and exits 2 while a service's
   freshness reads `unknown`. A reason that lasts, the table kept in `AGENTS.md` or a service with no

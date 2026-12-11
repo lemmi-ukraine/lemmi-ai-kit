@@ -363,10 +363,12 @@ location has no `.ai/` folder yet, the write creates it and says so.
 A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
 every value your team wrote, on the next write, and the proposal shows the move first. Adding
 `--in-agents-md` to the `service-index` command keeps that old layout, or returns to it and
-removes the file. Have every teammate update the kit before anyone writes with a newer version,
-whether or not that write moves a map: an older kit stops on a moved map and writes nothing, and
-once a write has added the provenance block, an older kit's way back (`--in-agents-md` with
-`--write`) stops at that block and writes nothing.
+removes the file. The old layout records no provenance block: while it lasts, every service's
+freshness reads `unknown`, `spec-check`'s workspace scan exits 2 with no finding left, and its
+`--write-baseline` writes nothing. Have every teammate update the kit before anyone writes with a
+newer version, whether or not that write moves a map: an older kit stops on a moved map and writes
+nothing, and once a write has added the provenance block, an older kit's way back (`--in-agents-md`
+with `--write`) stops at that block and writes nothing.
 
 [The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
 the detail and quotes each host's own documentation for what it loads; hosts change, so read

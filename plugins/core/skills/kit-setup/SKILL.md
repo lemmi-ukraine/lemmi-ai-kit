@@ -342,7 +342,10 @@ uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_k
 
 When the tracked location's `AGENTS.md` holds the table itself, not a pointer to
 the map file, print the same command with `--in-agents-md` beside it, as the way
-to keep the old layout, which the same option also restores after a move:
+to keep the old layout, which the same option also restores after a move; the
+old layout records no provenance block, so while it lasts every service's
+freshness reads `unknown`, the workspace scan exits 2 with no finding left, and
+its `--write-baseline` writes nothing:
 
 ```bash
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --in-agents-md
@@ -377,13 +380,15 @@ print and what each host loads. In short:
   the first `--write` with this kit, map file or not, because an older kit stops
   on a moved map, and one that predates the provenance block stops its way back
   at that block. When the tracked location's `AGENTS.md` holds the table, let
-  them choose: a table an earlier run wrote into `AGENTS.md`
-  moves into the map file on the plain `--write`, and `--in-agents-md` keeps or
-  returns to the old layout. Then run the chosen command: `service-index` again with
-  `--write`, and `--in-agents-md` too for the old layout. The plain one puts the
-  team map and the overview into `.ai/team-map.md` of the tracked location, and a
-  short pointer to that file first in its `AGENTS.md`, so only the pointer loads in
-  every session.
-  Never write into a service repository: print its one-line `CLAUDE.md` or its
-  refresh command instead. The one exception is a service never set up, on its
-  own yes.
+  them choose: a table an earlier run wrote into `AGENTS.md` moves into the map
+  file on the plain `--write`, and `--in-agents-md` keeps or returns to the old
+  layout, which records no provenance block: while it lasts, every service's
+  freshness reads `unknown`, `spec-check`'s workspace scan exits 2 with no
+  finding left, and its `--write-baseline` writes nothing. Then run the chosen
+  command: `service-index` again with `--write`, and `--in-agents-md` too for
+  the old layout. The plain one puts the team map, the overview and the
+  provenance block into `.ai/team-map.md` of the tracked location, and a short
+  pointer to that file first in its `AGENTS.md`, so only the pointer loads in
+  every session. Never write into a service repository: print its one-line
+  `CLAUDE.md` or its refresh command instead. The one exception is a service
+  never set up, on its own yes.
