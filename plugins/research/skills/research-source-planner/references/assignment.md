@@ -7,13 +7,14 @@ property you *engineer toward*, not one clustering gives you for free.
 
 ## Owner sizing (recap)
 
-Size owners to the question, not the source count (Anthropic multi-agent heuristics):
+Size owners to the question, not the source count (Anthropic multi-agent heuristics, capped at this
+kit's starting value of 4):
 
 - Simple fact-finding → 1 owner (consider skipping the manifest entirely).
 - Direct comparison / a few facets → 2–4 owners.
-- Broad/complex → 4 owners; more only with the operator's agreement (the kit's fan-out budget).
+- Broad/complex → 4 owners (a starting value); more only with the operator's agreement.
 
-Settled community practice is ~3–5 parallel owners for most research. Multi-agent runs cost ~15× the
+Community practice is ~3–5 parallel owners for most research; this kit starts at no more than 4. Multi-agent runs cost ~15× the
 tokens of a single pass — **don't fan out a trivial question.**
 
 ## Step 1 — Cluster into coherent buckets

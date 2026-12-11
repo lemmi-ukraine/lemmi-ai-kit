@@ -14,6 +14,7 @@ files as your spec, then execute their pipeline:
 - ../../research-source-planner/references/challenge-and-dedup.md
 - ../../research-source-planner/references/assignment.md
 
+Decision: {{DECISION}}
 Question: {{QUESTION}}
 Angles (pre-decomposed): {{ANGLES}}
 mode: workflow
@@ -38,6 +39,7 @@ rows / never-touch-others rules), followed by this return spec:
 
 ```
 ## Your job
+Decision: {{DECISION}}
 Research question: {{QUESTION}}
 You are owner {{OWNER_ID}}. Work ONLY your assigned rows in {{MANIFEST_PATH}} (see the rules above).
 You are on the **static read path**: do NOT edit the manifest at all — report completion in the JSON
@@ -90,7 +92,7 @@ under `handoffs` (do NOT analyze it — it is not yours); the orchestrator will 
 
 Verification is **off by default** — this tool's differentiator is dedup/coverage, not fact-checking, so
 don't multiply cost by verifying everything. Verify on request, or selectively: any `low`-confidence
-finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents
+finding or one where two owners conflict on the same `id`/topic. When you do, spawn 3 verifier agents (at most 4 agents in a wave, one finding's verifiers per wave)
 briefed to **refute** it (≥2 refutations kill the finding); the `importance` rating lets you target
 `central` claims first (verify all `central` findings only if the user wants built-in-style rigor).
 Verifiers are a **read-only exception** to single-owner fetching: they may re-fetch the disputed source

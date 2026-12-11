@@ -24,7 +24,8 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a wave.
 
 The `parallel-deep-research` skill (Research pack) applies the same cap of 4 owners and the `Decision:`
 line in its Phase 1, and the sizing table of `research-source-planner` carries the same cap. Neither has
-a pilot: the planner assigns every source to an owner before any owner runs.
+a pilot: the planner assigns every source first and all owners start in one message, so check the usage
+window before they start.
 
 ## 2. Review agents and the close of a batch
 

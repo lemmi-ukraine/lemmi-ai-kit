@@ -52,14 +52,18 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 1. If the question is underspecified (no scope/region/timeframe), ask 2–3 clarifying questions first —
    same discipline as the built-in deep-research.
 2. Decompose the question into sub-questions / angles.
-3. Size the owner count by complexity (Anthropic multi-agent heuristic), at most 4 owners (the kit's
-   fan-out budget, a starting value; more only after you gave the operator the token estimate and the
-   decision and they agreed): simple fact-finding → 1; direct comparison / a few facets → 2–4;
-   broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed at **≥2 owners**.
+3. Size the owner count by complexity, at most 4 owners (a starting value, not calibrated; the
+   Orchestration pack's `orchestrate/references/fan-out-budget.md` sets the same cap). More than 4 only
+   after you gave the operator the token estimate and the decision and they agreed. If more are needed
+   and no operator can answer in this run, run 4 on the angles the decision depends on most and list the
+   angles left out as coverage caveats in Phase 5. Simple fact-finding → 1; direct comparison / a few
+   facets → 2–4; broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed
+   at **≥2 owners**.
    Write one line, `Decision: <what this report informs>`, and put it first in the planner prompt
    (Phase 2) and in every owner prompt (Phase 3): a fan-out with no decision to inform has no point at
-   which to stop. There is no pilot owner here, because the planner assigns every source to an owner
-   before any owner runs.
+   which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
+   owners in one message, so read the usage window before Phase 3 and lower the owner count if it
+   cannot hold them.
    **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
@@ -115,7 +119,8 @@ look equivalent). Run it when the user asks for rigor, or selectively on finding
 source-credibility** run (goal = a trusted-source backbone, not just coverage), the caller SHOULD enable
 verify on the `central` claims — but verify stays **off by default**; do not auto-trigger it from a fuzzy
 "audit framing" guess (that risks a ~15×-cost misfire), the caller opts in per run. When you do verify, spawn 3 refute-briefed
-verifiers per finding (≥2 refutations kill it); use the `importance` rating to target `central` claims
+verifiers per finding, at most 4 agents in a wave (one finding's verifiers per wave) and more only after
+the operator agreed to the token estimate (≥2 refutations kill it); use the `importance` rating to target `central` claims
 first (verify *all* `central` findings only if the user wants built-in-style rigor). Verifier agents are
 an explicit **read-only exception** to single-owner fetching: they MAY re-fetch the disputed source to
 check it, but do not own it, write no analysis, and emit only a refute/uphold vote — verification, not a

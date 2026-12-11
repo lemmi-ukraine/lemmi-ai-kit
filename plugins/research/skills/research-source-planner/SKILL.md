@@ -78,14 +78,14 @@ skill provides is **explicit, deduplicated, disjoint ownership across *distinct*
 State the research question in one line. Decompose it into the **sub-questions / angles** it
 naturally splits into — these become the topic clusters in Step 5.
 
-Size the **number of owners** to the question's complexity (Anthropic multi-agent heuristics),
-not to the source count:
+Size the **number of owners** to the question's complexity (Anthropic multi-agent heuristics, capped
+at this kit's starting value of 4), not to the source count:
 
 | Question shape | Owners |
 |---|---|
 | Simple fact-finding | 1 (no fan-out needed — consider skipping this skill) |
 | Direct comparison / a few facets | 2–4 |
-| Broad/complex, many facets | 4; more only with the operator's agreement (the kit's fan-out budget) |
+| Broad/complex, many facets | 4 (a starting value); more only with the operator's agreement |
 
 > Multi-agent research costs ~15× the tokens of a single pass. **Do not fan out a trivial
 > question.** If 1 owner suffices, say so and stop — the manifest adds no value there.
