@@ -8,8 +8,8 @@ description: >
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
   Automatically updates .ai/learnings.md and relevant project rules. Use at the close of
   every task, whatever its kind or size (code, documentation, a plan, an audit, a report),
-  at a stop or hand-off before it that no later session will close, and when the AI discovers something non-obvious about
-  the project.
+  at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
+  discovers something non-obvious about the project.
 ---
 
 # Task Learnings — Extract and Record Project Knowledge

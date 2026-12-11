@@ -62,20 +62,26 @@ session picks for itself becomes the default.
    Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
    `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
-   finds it by the slug. The record holds absolute paths of this machine: never commit it (git-ignore
-   `.ai/tmp/`).
+   finds it by the slug. The record holds absolute paths of this machine: never commit it. Add `.ai/tmp/`
+   to `.git/info/exclude` (or to `.gitignore`) before `start`, or the record itself shows as a change.
+   Files already modified or untracked at `start` make every stop full, so start on a clean tree.
 2. At each hand-off, gate report or precondition stop, run the command with `check` in place of `start`,
    from the repository where `start` ran and with only `--slug` (the record holds the repositories and
-   workspace folders), and read its last line. Only `Close weight: light` (exit 0) is light. `full` (exit 1) lists the
-   paths that made it full. `could not measure` (exit 2), a missing record included, is full too. A
-   `start` run after the work began covers later stops only.
+   workspace folders), and read its last line. Only `Close weight: light` (exit 0) is light. `full`
+   (exit 1) lists the paths that made it full. `could not measure` (exit 2), a missing record included,
+   is full too. A `start` run after the work began covers later stops only. The folders that count as
+   light are fixed (`.ai/`, `.specs/`, `tasks/`): a project that keeps code in one of them gets a light
+   weight for a code change, so it should not rely on this weight.
 3. A light close runs Step 9 (the close self-challenge), the checkpoint (a short note of what is done and
    left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
    included.
 5. The script sees the repositories and workspace folders recorded at the start. Work built in a separate
-   clone, in an export or on another machine is outside it: run the full review.
+   clone, in an export or on another machine is outside it: run the full review. It also misses a commit
+   made on the detached HEAD of a worktree that was then removed, and a commit that no branch, tag,
+   stash entry or worktree HEAD holds when no reflog names it any more or its committer date is before
+   the start.
 
 The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
