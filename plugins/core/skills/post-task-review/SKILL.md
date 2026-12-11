@@ -290,7 +290,7 @@ If no documentation was affected, explicitly state: "No documentation updates ne
 
 ### Step 8: Learnings Extraction & Changelog
 
-After the full review is complete, extract and record learnings.
+After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close).
 
 Invoke the `task-learnings` skill to:
 
@@ -393,7 +393,7 @@ Present the review results using this structure:
 
 ## Important Notes
 
-- Do NOT skip any step, even if the implementation seems perfect
+- Do NOT skip any step, even if the implementation seems perfect; only a light stop (effort-weights.md § 3) leaves Steps 0 to 8 to the task's close
 - Step 7 (docs) must read actual file content before deciding — never assume docs are up-to-date
 - Step 8 (learnings) should capture findings from the review itself, not just the implementation
 - **Section 9 exists because prose did not work.** Four surfaces were told on one day that this

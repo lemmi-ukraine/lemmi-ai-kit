@@ -3,7 +3,8 @@
 The review runs at every completion event, and its steps are in SKILL.md. This file holds what decides
 how many agents a batch of work spends on being checked, the order of its close, and the weight of a
 stop (section 3). The review runs at every completion event; a stop before the task's close that changed
-no shipped file closes light, and the task's own close always runs every step.
+nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, and the task's
+own close always runs every step.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
@@ -58,21 +59,26 @@ session picks for itself becomes the default.
 
 1. At the task's start, before its first edit, run
    `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>`.
-   Add `--repo <dir>` for each other repository the task touches and `--workspace <dir>` for a folder with
-   no commit of its own. It writes one record per task, in the main worktree of the repository
-   (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task finds it by the slug.
-2. At each hand-off, gate report or precondition stop, run the same command with `check` in place of
-   `start` and read its last line. Only `Close weight: light` (exit 0) is light. `full` (exit 1) lists the
+   Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
+   `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
+   worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
+   finds it by the slug. The record holds absolute paths of this machine: never commit it (git-ignore
+   `.ai/tmp/`).
+2. At each hand-off, gate report or precondition stop, run the command with `check` in place of `start`,
+   from the repository where `start` ran and with only `--slug` (the record holds the repositories and
+   workspace folders), and read its last line. Only `Close weight: light` (exit 0) is light. `full` (exit 1) lists the
    paths that made it full. `could not measure` (exit 2), a missing record included, is full too. A
    `start` run after the work began covers later stops only.
 3. A light close runs Step 9 (the close self-challenge), the checkpoint (a short note of what is done and
    left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
-4. Run `task-learnings` at a light stop too when no later session will close the task.
+4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
+   included.
 5. The script sees the repositories and workspace folders recorded at the start. Work built in a separate
    clone, in an export or on another machine is outside it: run the full review.
 
-The task's own close always runs every step, whatever `check` prints.
+The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
+level of `spec-driven-dev`'s phased execution.
 
 ## 4. What these numbers rest on
 
