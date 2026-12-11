@@ -35,7 +35,7 @@ uncertainty, which is invisible unless the plan carries both numbers. Derived fr
 1. {disjoint-file-set constraint}
 2. {the chokepoint}
 3. {the usage window — or "not applied: project opt-out" when the project's AGENTS.md or its override documents say it is not a gate; the cap is then the minimum of the other two}
-   {when opted out, the project still states its own cap on simultaneous agents and counts every live session on the account toward it; the kit sets no account-wide number and no default cap}
+   {when opted out, the project still states its own cap on simultaneous agents and counts every live session on the account toward it; the kit sets no account-wide number and no account-wide default cap}
 
 ## 2. The session tree
 

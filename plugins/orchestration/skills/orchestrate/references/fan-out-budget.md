@@ -4,8 +4,8 @@ Read this before you launch a Workflow or several native sub-agents for research
 a measured two-day window (2026-12-09 and 2026-12-10), 69% of workflow output tokens went to reviews and
 research fan-outs, 90% ran on Opus, and that included jobs that only re-derived a claim by command. The
 reviews found real defects, so the budget below keeps them and limits how many agents and rounds each one
-uses. Every number in the rules below is a starting value, not calibrated, and a project that states its
-own cap (`SKILL.md` § 1b) uses that one.
+uses. Every number in the rules below is a starting value, not calibrated. A project's own cap on
+simultaneous agents (`SKILL.md` § 1b) bounds the account, not a wave.
 
 ## 1. A research or analysis fan-out you plan yourself
 
@@ -37,5 +37,5 @@ How many readers a patch gets, and the order of a batch's close, are in the `pos
   what the first integrated gate run and the batch's read already find.
 - A reviewer that stops, or returns nothing on its planted claim, leaves its patch unreviewed. Resume or
   relaunch it; never record the patch as clean.
-- A text that goes to GitHub or the operator is written after the code is frozen, from generated facts,
-  and read by one agent (`post-task-review`, `references/fix-rounds.md`, section 4).
+- A pull-request body, a runbook or a review guide is written after the code is frozen, from generated
+  facts, and read by one agent (`post-task-review`, `references/fix-rounds.md`, section 4).

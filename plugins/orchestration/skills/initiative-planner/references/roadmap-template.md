@@ -92,7 +92,7 @@ override documents say the usage window is not a gate, the row reads "usage wind
 never defer, shrink or skip verification on a wave because of it. The project accepts the risk the
 gate protects against: waves killed at the limit, and duplicate dispatch after a re-run.
 It still states its own cap on simultaneous agents and counts every live session on the
-account toward it; the kit sets no account-wide number and no default cap.
+account toward it; the kit sets no account-wide number and no account-wide default cap.
 
 ### §3 Operator critical path
 **External blockers no session can resolve.** A dependency between two deliverables is not one —
