@@ -6,7 +6,8 @@ for the checks of any change. The first costs only reading order and the third o
 The second is one more agent run, so it is kept for a round that rewrote claims. Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 the one fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
-test (2d). A fourth rule, section 4, covers a text that goes outward.
+test (2d). Section 4 is a fourth rule of another kind: it says how a text that goes outward is written
+and read, so that it needs few rounds.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -147,6 +148,10 @@ references).
    the frozen tree, not patched.
 2. Every count, commit id and range in it comes from a command run when the text is written, or the
    text names the command and gives no number.
-3. One reader checks it, given a planted false claim as in section 2.
-4. A second round runs only when the first found a Major or worse. When the second round still finds
-   one, stop and hand the owner the open findings: a third round is not started.
+3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
+   claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
+   command produced them.
+4. A second round runs only when the first found a Major or worse. For an outward text this replaces
+   section 2's re-review: after a first round that found only Minors, the author re-derives by command
+   each fact a fix changed. When the second round still finds a Major or worse, stop and hand the
+   operator the open findings: a third round is not started.
