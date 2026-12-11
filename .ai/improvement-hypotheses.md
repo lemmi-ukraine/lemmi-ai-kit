@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-11
+
+### [WORKFLOW-MODIFIED] Reviews and fan-outs get a budget, a batch closes in one order, and the seeded AGENTS.md carries a reply rule
+- **Category:** Speed
+- **Hypothesis:** By putting a research wave behind a pilot agent and a cap of 4, claim re-derivation on Sonnet, a batch's close in one order (gates once, one cold read) and a reply's status lines and 150 words into the skills and the seeded checklist, we expect the share of workflow output tokens spent on reviews and research to fall from 69.0% to at most 45%, the Opus share from 90.0% to at most 60%, the median agents of a research run from 8 to at most 4, and the median length of the last reply before an owner turn from 205 words to at most 150, with no Major or worse defect reported in the 7 days after a task closed under the rules.
+- **Signal:** Over the first 5 tasks closed on a build that carries this change, or by 2026-12-24, whichever comes first: the effort trial's runner (`research/scripts/runner.py` in the `effort-proportional-to-risk` spec folder) on the window from the change, each figure against its bar above; and the count of Major or worse defects logged in the 7 days after each close. A task closed on an earlier installed build does not count.
+- **Risk:** One reviewer per patch misses what a second reader finds: a replay of the kit's own past reviews recovered half of a large patch's known Blocker and Major findings with one reader and three quarters with two, so the budget keeps two readers for a code patch of 300 or more changed lines. The change is text a session must elect to follow, the mechanism every REFUTED verdict shares. The lighter weight of the same initiative is not shipped, so its saving is not part of this prediction.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-11 — Reviews and fan-outs get a budget, a batch closes in one order, and the seeded AGENTS.md carries a reply rule
+
 ## 2026-12-04
 
 ### [SKILL-MODIFIED] A plan-critic run's record quotes each fix and states its post-fix diff
@@ -680,6 +690,7 @@
 - **Risk:** More review runs on small tasks for every consumer, because the description decides when the model calls the skill; a project whose own AGENTS.md keeps the size limit is not reached by this change.
 - **Status:** CONFIRMED
 - **Resolution (2026-11-10):** The 2026-11-08 retrospective is the first over sessions run under this text. In 3 of the 22 kit sessions started after the change (14%), the operator typed a request for the completion review or the self-challenge, under half of the earlier 23 of 66 (35%). Against: that baseline came from another project's retrospective; the requests were found by a pattern over the operator's typed turns (it found 7 over all 41 sessions); and until 2026-11-05 the review skill ran from the 2026-09-14 installed build, so for most of the 22 only the AGENTS.md checklist, read from the checkout, carried the change.
+- **Later change (2026-12-11):** the weight of the review at a stop that changed no shipped file is the subject of a later initiative, and its lighter weight is not shipped yet. This entry stands: the review still runs at every completion event.
 - **Changelog ref:** 2026-10-30 — Review at every completion event, a project switch for the usage gate, a named writer for ledger entries, a sequencing check, a re-plan sweep and a fetch-summary rule
 
 ### [INFRA-MODIFIED] A proceed is classified before it is counted as feedback
