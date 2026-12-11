@@ -325,6 +325,21 @@ def _read_id(
     return value
 
 
+def _unreachable_name_problem(name: str) -> str | None:
+    """Why `Registry.lookup` could never match `name`, or None when it can: it has leading or
+    trailing whitespace, or it starts with the plugin prefix of a pack in PACKS (lookup strips
+    that prefix from the query before it looks)."""
+    if name != name.strip():
+        return "has leading or trailing whitespace"
+    prefix = next((p for p in _PLUGIN_PREFIXES if name.startswith(p)), None)
+    if prefix is not None:
+        return (
+            f"starts with the plugin prefix {prefix!r}, which lookup strips from the "
+            "query, so it could never match"
+        )
+    return None
+
+
 def _read_aliases(
     raw: Mapping[str, object], label: str, problems: list[str]
 ) -> tuple[str, ...]:
@@ -347,18 +362,11 @@ def _read_aliases(
         return ()
     kept: list[str] = []
     for alias in cast(list[str], items):
-        prefix = next((p for p in _PLUGIN_PREFIXES if alias.startswith(p)), None)
-        if alias != alias.strip():
-            problems.append(
-                f"{label}: alias {alias!r} has leading or trailing whitespace"
-            )
-        elif prefix is not None:
-            problems.append(
-                f"{label}: alias {alias!r} starts with the plugin prefix {prefix!r},"
-                " which lookup strips from the query, so it could never match"
-            )
-        else:
+        problem = _unreachable_name_problem(alias)
+        if problem is None:
             kept.append(alias)
+        else:
+            problems.append(f"{label}: alias {alias!r} {problem}")
     return tuple(kept)
 
 
@@ -442,6 +450,9 @@ def _parse_retired(
         )
         return None
     label = _label(f"retired {kind}", name, "")
+    name_problem = _unreachable_name_problem(name)
+    if name_problem is not None:
+        problems.append(f"{label}: name {name!r} {name_problem}")
     return RetiredEntry(
         id=_read_id(raw, kind, label, problems),
         name=name,
@@ -538,13 +549,31 @@ def _collisions(
     return problems
 
 
+def _refuse_repeated_skill_names(skills: Sequence[SkillEntry]) -> None:
+    """Raise, naming the rows, when two skill rows share a name. The text starts with the words
+    the loader has always used for it."""
+    rows_by_name: dict[str, list[SkillEntry]] = {}
+    for skill in skills:
+        rows_by_name.setdefault(skill.name, []).append(skill)
+    repeated = [
+        " and ".join(_label("skill", row.name, row.id) for row in rows)
+        for rows in rows_by_name.values()
+        if len(rows) > 1
+    ]
+    if repeated:
+        raise ManifestError(
+            f"duplicate skill names in manifest.toml: {'; '.join(repeated)}"
+        )
+
+
 def registry_from_data(data: Mapping[str, object]) -> Registry:
     """Parse and validate a manifest dict (no file access): every skill, command and retired row.
 
     Row shapes that cannot be read at all keep their own error, raised at once: a row
     that is not a table, or a skill, command or retired row without a valid name. A
-    repeated skill name is the next one raised, on its own, before any offence is
-    collected. Every offence against the id, alias and name rules is then collected, and
+    repeated skill name is the next one raised, on its own, naming its rows, before any
+    collected offence is reported (offences met while reading the rows are not reported
+    with it). Every offence against the id, alias and name rules is then collected, and
     one ManifestError lists them all, each naming its row by kind and name (and id). The
     rules: every live row has an `aliases` list whose items are non-empty, have no
     leading or trailing whitespace and do not start with a plugin prefix, and an id
@@ -566,9 +595,7 @@ def registry_from_data(data: Mapping[str, object]) -> Registry:
     parsed = (_parse_retired(raw, problems) for raw in _table_rows(data, "retired"))
     retired = tuple(entry for entry in parsed if entry is not None)
 
-    names = [skill.name for skill in skills]
-    if len(names) != len(set(names)):
-        raise ManifestError("duplicate skill names in manifest.toml")
+    _refuse_repeated_skill_names(skills)
 
     problems.extend(_collisions(skills, commands, retired))
     live_ids = {row.id for row in _live_rows(skills, commands)}

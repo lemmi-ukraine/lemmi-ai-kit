@@ -755,32 +755,47 @@ def test_ex_a_repeated_skill_name_keeps_its_old_message_and_is_raised_first() ->
     collected offence; `manifest_from_data` raises it too, also when the second row's pack
     is not installed. The base passes."""
     old_message = "duplicate skill names in manifest.toml"
+
+    def repeats(message: str, *row_ids: str) -> bool:
+        """The message starts with the old words, holds nothing but the repeated name's rows,
+        and names each of them by its id."""
+        names_two_rows = message.count("'alpha-skill'") == len(row_ids) == 2
+        return (
+            message.startswith(f"{old_message}: ")
+            and names_two_rows
+            and all(f"({row_id})" in message for row_id in row_ids)
+            and message.count("\n") == 0
+        )
+
     registry_from_data(_base())  # the control: passes
 
     whole_row = _base()
     first_row = _rows(whole_row, "skills")[0]
     _rows(whole_row, "skills").append(dict(first_row))
-    assert _fails(whole_row) == old_message
+    assert repeats(_fails(whole_row), str(first_row["id"]), str(first_row["id"]))
 
     new_id = _base()
     _rows(new_id, "skills").append(_skill_row("alpha-skill", "LAK-S009"))
-    assert _fails(new_id) == old_message
+    assert repeats(_fails(new_id), "LAK-S001", "LAK-S009")
+    assert _fails(new_id) != _fails(whole_row)  # the rows named differ with their ids
 
     other_pack = _base()
     python_row = _skill_row("alpha-skill", "LAK-S010")
     python_row["profile"] = "python"
     _rows(other_pack, "skills").append(python_row)
-    assert _fails(other_pack) == old_message
+    assert repeats(_fails(other_pack), "LAK-S001", "LAK-S010")
 
     # With a second offence in the file, the repeated name still comes alone and first.
     with_other_offence = _base()
     _rows(with_other_offence, "skills").append(_skill_row("alpha-skill", "LAK-S011"))
     _rows(with_other_offence, "skills")[1]["id"] = "LAK-S07"
-    assert _fails(with_other_offence) == old_message
+    assert repeats(_fails(with_other_offence), "LAK-S001", "LAK-S011")
 
     folders = {"alpha-skill", "beta-skill", "delta-skill"}
-    assert _manifest_fails(new_id, ("core",), folders) == old_message
-    assert _manifest_fails(other_pack, ("core",), folders) == old_message
+    assert repeats(_manifest_fails(new_id, ("core",), folders), "LAK-S001", "LAK-S009")
+    assert repeats(
+        _manifest_fails(other_pack, ("core",), folders), "LAK-S001", "LAK-S010"
+    )
 
 
 def test_ex_two_live_commands_with_one_name_fail_naming_both_rows() -> None:
@@ -974,8 +989,8 @@ def test_manifest_from_data_keeps_its_check_order_and_its_old_messages() -> None
 
     repeated = _base()
     _rows(repeated, "skills").append(_skill_row("alpha-skill", "LAK-S009"))
-    assert _manifest_fails(repeated, ("core",), folders) == (
-        "duplicate skill names in manifest.toml"
+    assert _manifest_fails(repeated, ("core",), folders).startswith(
+        "duplicate skill names in manifest.toml: "
     )
 
 
@@ -1065,3 +1080,38 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
     # another pack's prefix maps for Registry.lookup and not for the extractor.
     wrong, _, _ = disagreements(_base())
     assert f"{PACK_PLUGIN_NAMES['python']}:alpha-skill" in wrong
+
+
+def test_ex_a_retired_name_that_lookup_could_never_match_fails_naming_row_and_name() -> (
+    None
+):
+    """EX-17 (function): a retired row whose name has leading or trailing whitespace, or
+    starts with the plugin prefix of any pack in PACKS, fails naming the row and the name,
+    for a skill and for a command; a plain retired name, and one that only holds a prefix
+    inside it, pass and map as retired."""
+    prefixes = tuple(f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS)
+    assert len(prefixes) == len(PACKS) > 1  # the scan surface
+    for kind, letter in (("skill", "S"), ("command", "C")):
+        control = _base()
+        _rows(control, "retired").append(
+            _retired_row("old-name", kind, f"LAK-{letter}099", "2026-02-02")
+        )
+        registry = registry_from_data(control)  # the control: passes
+        hit = registry.lookup("old-name", "skill" if kind == "skill" else "command")
+        assert hit is not None and hit.retired, hit
+        for bad in (" old", "old ", "\told", *(f"{p}old" for p in prefixes)):
+            data = _base()
+            _rows(data, "retired").append(
+                _retired_row(bad, kind, f"LAK-{letter}099", "2026-02-02")
+            )
+            message = _fails(data)
+            assert f"retired {kind} {bad!r}" in message, f"{bad!r}: {message}"
+            assert "could never match" in message or "whitespace" in message, message
+            assert len(_offence_lines(message)) == 1, f"{bad!r}: {message}"
+        inside = _base()
+        _rows(inside, "retired").append(
+            _retired_row(
+                "x-lemmi-ai-kit-core:y", kind, f"LAK-{letter}099", "2026-02-02"
+            )
+        )
+        registry_from_data(inside)  # a prefix inside a name is not a prefix
