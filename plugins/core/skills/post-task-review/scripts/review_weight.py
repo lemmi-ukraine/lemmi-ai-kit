@@ -42,13 +42,16 @@ An offender is a path outside `.ai/`, `.specs/` and `tasks/` that: git status sh
 worktree (staged, unstaged, deleted, untracked, both paths of a rename); differs between a recorded
 worktree's HEAD at the start and its working tree now; differs between a branch or tag at the start
 and now, or whose branch or tag is gone; was touched by a commit reachable now from any branch, tag,
-stash entry or worktree HEAD that the recorded tips did not hold; or sits in a file marked
+stash entry or worktree HEAD that the recorded tips did not hold, or that a reflog still names and was
+committed after the start; or sits in a file marked
 `assume-unchanged` (and so cannot be measured). A worktree of a recorded repository that the record
 does not hold is an offender, and so is, in a recorded workspace folder, an entry that is new
 (other than `.ai`, `.specs` and `tasks`), removed, or a regular file whose modification or change time
 is after the start. Git-ignored files are outside the weight. Work done in a separate clone, an export
-or on another machine, and a commit made only on a detached HEAD in a worktree that was then removed
-(git no longer holds it), is not seen: run the full review then.
+or on another machine, a commit made only on a detached HEAD in a worktree that was then removed,
+and a commit that no branch, tag, stash entry or worktree HEAD holds when no reflog names it any more
+(reflogs expire, and `git reflog expire` empties them) or when its committer date is before the start,
+is not seen: run the full review then.
 
 EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
@@ -229,7 +232,7 @@ def start(args: argparse.Namespace) -> int:
         if existing is not None and evaluate(existing, here):
             raise Unmeasured(
                 f"{target} shows changes since its start, and --force would hide them: "
-                "delete the record by hand if you mean to start again"
+                "this task's stops stay full until its close runs every step"
             )
     folders = [Path(top_of(here))]
     repo_args: list[str] = args.repo or []
@@ -477,10 +480,15 @@ def hidden_paths(worktree: Path) -> list[str]:
 
 
 def committed_paths(
-    folder: Path, heads: list[str], recorded_tips: list[str]
+    folder: Path, heads: list[str], recorded_tips: list[str], epoch: float
 ) -> list[str]:
-    """Paths of every commit reachable now that the recorded tips did not hold."""
-    command = [
+    """Paths of every commit made since the start that the recorded tips did not hold.
+
+    Two walks: the commits reachable now from a branch, tag, stash entry or worktree HEAD, and the
+    commits the reflogs still name that were committed after the start, which finds work on a branch
+    that was created, committed on and deleted (a pushed one included) before this check.
+    """
+    common = [
         "log",
         "-z",
         "--diff-merges=separate",
@@ -489,14 +497,15 @@ def committed_paths(
         "--name-only",
         "--no-renames",
         "--format=",
-        *heads,
-        "--branches",
-        "--tags",
-        *stashes(folder),
-        "--not",
-        *recorded_tips,
     ]
-    return nul_fields(git(folder, *command))
+    reachable = [*common, *heads, "--branches", "--tags", *stashes(folder)]
+    since = f"--since=@{max(int(epoch) - 1, 0)}"
+    # `--branches` is only there so that a repository with no commit yet is not read as "walk HEAD"
+    reflogs = [*common, "--reflog", "--branches", since]
+    out: list[str] = []
+    for walk in (reachable, reflogs):
+        out += nul_fields(git(folder, *walk, "--not", *recorded_tips))
+    return out
 
 
 def workspace_offenders(folder: Path, recorded: list[str], epoch: float) -> list[str]:
@@ -558,7 +567,7 @@ def evaluate(record: Start, here: Path) -> list[tuple[str, str]]:
             *repo.stashes,
             *[head for _, head in repo.trees if head is not None],
         ]
-        for name in committed_paths(first, heads, tips):
+        for name in committed_paths(first, heads, tips, record.epoch):
             if not allowed(name):
                 add(f"committed since the start in {first}", name)
     for folder, entries in record.workspaces:

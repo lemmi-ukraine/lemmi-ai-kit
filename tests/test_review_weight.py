@@ -748,10 +748,13 @@ def test_a_record_with_a_bad_start_time_or_version_is_refused(tmp_path: Path) ->
         json.dumps({**good, "started_epoch": time.time() + 10_000}),
         json.dumps({**good, "version": True}),
     ]
-    for body in bodies:
+    for body, reason in zip(
+        bodies, ("start time", "start time", "version"), strict=True
+    ):
         _record(root).write_text(body, encoding="utf-8")
         done = _check(root)
         assert done.returncode == 2, (body[:60], done.stdout)
+        assert reason in done.stdout, (body[:60], done.stdout)
 
 
 def test_force_cannot_hide_a_change_but_replaces_a_clean_record(tmp_path: Path) -> None:
@@ -761,6 +764,9 @@ def test_force_cannot_hide_a_change_but_replaces_a_clean_record(tmp_path: Path) 
     _write(root, "src/a.py", "a = 7\n")
     refused = _start(root, "--force")
     assert refused.returncode == 2, refused
+    assert "by hand" not in refused.stdout + refused.stderr, (
+        "the refusal must not teach the bypass"
+    )
     assert _check(root).returncode == 1
     _record(root).write_text("not json {", encoding="utf-8")
     assert _start(root, "--force").returncode == 0
@@ -797,6 +803,101 @@ def test_a_renaming_commit_on_a_new_branch_lists_the_old_path(tmp_path: Path) ->
     _git(root, "mv", "src/a.py", ".ai/a.py")
     _git(root, "commit", "-q", "-m", "move it")
     _git(root, "switch", "-q", "-")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_a_branch_deleted_before_the_check_is_seen(tmp_path: Path) -> None:
+    """TC-60: only a reflog still names the commit; branch, tag, stash and worktree walks do not."""
+    root = _started(_repo(tmp_path))
+    _git(root, "switch", "-q", "-c", "short-lived")
+    _write(root, "src/a.py", "a = 8\n")
+    _git(root, "commit", "-q", "-am", "work")
+    _git(root, "switch", "-q", "-")
+    _git(root, "branch", "-q", "-D", "short-lived")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+_LONG_AGO = "2020-01-01T00:00:00Z"
+
+
+def _git_dated_long_ago(root: Path, *args: str) -> None:
+    """Run git with both commit dates set to before any task in these tests begins."""
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_COMMITTER_DATE": _LONG_AGO,
+            "GIT_AUTHOR_DATE": _LONG_AGO,
+        },
+    )
+
+
+def _old_unreferenced_commit(root: Path) -> str:
+    """A commit on `src/a.py` dated long ago whose branch is deleted: only a reflog names it."""
+    _git(root, "switch", "-q", "-c", "old-work")
+    _write(root, "src/a.py", "a = 9\n")
+    _git_dated_long_ago(root, "commit", "-q", "-am", "old work")
+    sha = _git(root, "rev-parse", "HEAD").strip()
+    _git(root, "switch", "-q", "-")
+    _git(root, "branch", "-q", "-D", "old-work")
+    return sha
+
+
+def test_a_commit_on_a_branch_deleted_before_the_start_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    """TC-61: the reflog still names it, but it was made before the task began."""
+    root = _repo(tmp_path)
+    sha = _old_unreferenced_commit(root)
+    assert sha in _git(root, "log", "--reflog", "--format=%H"), "the plant must show"
+    root = _started(root)
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+
+
+def test_a_branch_made_after_the_start_at_an_old_commit_is_counted(
+    tmp_path: Path,
+) -> None:
+    """TC-62: no recorded tip held that commit and a reflog filter on the date would drop it."""
+    root = _repo(tmp_path)
+    sha = _old_unreferenced_commit(root)
+    root = _started(root)
+    assert _check(root).returncode == 0
+    _git(root, "branch", "late", sha)
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_stash_made_after_the_start_is_counted_whatever_its_date(
+    tmp_path: Path,
+) -> None:
+    """TC-63: the stash is walked by its commit id, not through the date-filtered reflog."""
+    root = _started(_repo(tmp_path))
+    _write(root, "src/a.py", "a = 10\n")
+    _git_dated_long_ago(root, "stash", "push", "-q")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_a_removed_worktree_head_is_counted_whatever_its_date(
+    tmp_path: Path,
+) -> None:
+    """TC-64: a worktree folder deleted by hand is still a walk start, dated or not."""
+    root = _started(_repo(tmp_path))
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "--detach", str(scratch))
+    _write(scratch, "src/a.py", "a = 11\n")
+    _git_dated_long_ago(scratch, "commit", "-q", "-am", "detached work")
+    shutil.rmtree(scratch)
     done = _check(root)
     assert done.returncode == 1, done.stdout
     assert _listed(done, "src/a.py"), done.stdout

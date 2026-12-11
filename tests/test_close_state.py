@@ -192,6 +192,7 @@ def test_outside_a_repository_it_cannot_measure(tmp_path: Path) -> None:
 
 
 def test_without_task_paths_it_cannot_measure(tmp_path: Path) -> None:
+    """TC-22 (review-weight-predicate): no `--paths` is still exit 2."""
     root = _repo(tmp_path)
     done = _run(root, "--no-fetch")
     assert done.returncode == 2, (done.stdout, done.stderr)
@@ -204,6 +205,7 @@ def test_without_task_paths_it_cannot_measure(tmp_path: Path) -> None:
 
 
 def test_a_task_path_that_matches_nothing_cannot_be_measured(tmp_path: Path) -> None:
+    """TC-21 (review-weight-predicate): a path that matches nothing is still exit 2."""
     root = _repo(tmp_path)
     done = _run(root, "--paths", "task.py", "no/such/tsak.py", "--no-fetch")
     assert done.returncode == 2, (done.stdout, done.stderr)
@@ -254,12 +256,12 @@ def test_without_a_fetch_the_push_note_says_it_is_cached(tmp_path: Path) -> None
     assert "pushed (cached, not fetched)" in done.stdout, done.stdout
 
 
-def test_ignored_task_paths_are_named_and_not_measured(tmp_path: Path) -> None:
+def test_ignored_task_paths_are_named_and_still_measured(tmp_path: Path) -> None:
     """TC-19 (review-weight-predicate): a task whose paths git ignores still gets a line.
 
     `.specs/` is ignored here by ruling, so a stop that changed only a spec used to exit 2 with
     nothing printed. The uncommitted tracked file outside `--paths` is planted so that a build
-    that hands git an empty pathspec (which scans the whole repository) cannot pass."""
+    that scans the whole repository instead of the task's paths cannot pass."""
     root = _repo(tmp_path)
     (root / ".git" / "info" / "exclude").write_text(".specs/\n", encoding="utf-8")
     (root / ".specs").mkdir()
