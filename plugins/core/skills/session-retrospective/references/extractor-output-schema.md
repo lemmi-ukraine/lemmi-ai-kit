@@ -6,7 +6,13 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **9**. v9 renames and removes no key and moves no count. It adds
+`schemaVersion`: **10**. v10 renames and removes no key and moves no count. It adds
+`sessions[].kitUsage`: per session, the use of the kit's skills and of Claude Code's tools, by
+registry id and by thread (§ `sessions[].kitUsage`, below). `SCHEMA_KEYS` gains that session key.
+**A report that compares a window with one built by v9 must say so:** that window has no kit-use
+counts, so they read "not measured" there, never 0.
+
+v9 renames and removes no key and moves no count. It adds
 `sessions[].knowledgeUse.ruleActions` beside `homeReads`: per session, main thread and sub-agents
 apart, the shell commands that the rules of the project the run is started from forbid, read from
 that project's `.ai/rule-actions.json` (§ `sessions[].knowledgeUse`, below). `SCHEMA_KEYS` gains no
@@ -86,7 +92,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 9,
+  "schemaVersion": 10,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -258,6 +264,7 @@ taxonomies.
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
   "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
+  "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted (see § sessions[].kitUsage)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -471,6 +478,25 @@ every project's would be wrong for the rest, so a project writes its own, for ex
 The root, the one string `homeReads` holds, the rule file's path, each rule's id, source and
 reason, and every sample pass `redact()`, and `--self-check` scans the aggregate and the digests
 they reach.
+
+### `sessions[].kitUsage` (v10)
+
+How much of the kit and of Claude Code each session used, counted by registry id and by thread, in a
+pass of its own that reads the main transcript and every sub-agent and Workflow-agent transcript
+once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
+sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
+are written; a reader takes a missing one as 0. The object holds no message text, command argument,
+path or user name.
+
+| Key | Holds |
+|---|---|
+| `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName`) |
+| `ccVersions` | the sorted distinct `version` strings of the session's records |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except on an id repeated under two uuids or a block with no name |
+| `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file |
+| `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
+| `unregistered` | `{ "skills": { name: n } }`: a skill the registry does not hold, by its bare name, never dropped |
+| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name), `unreadableLines`, `unmappedNames`: what the pass could not count, each with its number |
 
 ## Redaction & privacy
 

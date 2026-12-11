@@ -6525,15 +6525,15 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 9, every v6 key kept, knowledgeUse v7's one new
-    session key (v8 then adds transcriptOmittedBytes, and v9 adds none) holding homeReads and,
-    since v9, ruleActions, and the schema reference's sessions[] block, its knowledgeUse block,
-    its version and its v9 paragraph agree with the code."""
+    """The schemaVersion is 10, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
+    homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
+    knowledgeUse block, its version and its v10 paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 9
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 10
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
@@ -6541,7 +6541,8 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     assert added == {
         "knowledgeUse",
         "transcriptOmittedBytes",
-    }  # v7, then v8; v9 adds none
+        "kitUsage",
+    }  # v7, then v8; v9 adds none; v10 adds kitUsage
     assert set(agg) == set(ex.SCHEMA_KEYS["top"])
     assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
     use = _ku(agg)
@@ -6568,9 +6569,9 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
-    assert paragraph is not None and "ruleActions" in paragraph, paragraph
+    assert paragraph is not None and "kitUsage" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
-    # no v9 paragraph.
+    # no v10 paragraph.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]
@@ -8768,3 +8769,578 @@ def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
         tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command, cwd
     )
     assert seen == ({"shell readme": readmes} if readmes else {})
+
+
+# --- kit usage (schema v10): sessions[].kitUsage --------------------------------------------------
+# The kit-usage spec's cases TC-11 to TC-22, TC-30 to TC-33 and TC-36. Every expected number is
+# counted by hand from the store its test builds (the store helpers are at the end of the file).
+# The ids are the manifest's stable registry ids, which a rename keeps.
+_PLAN_CRITIC_ID = "LAK-S013"
+_TASK_LEARNINGS_ID = "LAK-S014"
+_KIT_SID = "kitu0001-0000-0000-0000-000000000000"
+_KIT_TC15_SID = "kitu015a-0000-0000-0000-000000000000"
+
+
+def test_tc11_kit_usage_counts_tools_in_three_threads(tmp_path, monkeypatch):
+    """TC-11: Bash, Bash and Read on the main thread, Grep twice in an Agent-tool helper and Bash
+    once in a Workflow agent are three threads, not a main thread and one sub-agent bucket."""
+    agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["tools"] == {
+        "main": {"Bash": 2, "Read": 1},
+        "agent": {"Grep": 2},
+        "workflow": {"Bash": 1},
+    }
+
+
+def test_tc12_one_tool_use_id_in_two_records_is_one_call(tmp_path, monkeypatch):
+    """TC-12: one tool_use id written in two assistant records (two uuids, so iter_jsonl keeps
+    both) is one call. toolsUsed, which counts every block of a new uuid, reads 2 on the same
+    store: the count this guard tells apart (CH-13)."""
+    call = _kit_call("t1", "Bash", "10:00:10", {"command": "ls"})
+    rows = [_kit_prompt("10:00:00"), {**call, "uuid": "a1"}, {**call, "uuid": "a2"}]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    (sess,) = agg["sessions"]
+    assert sess["kitUsage"]["tools"]["main"] == {"Bash": 1}
+    assert sess["toolsUsed"] == {"Bash": 2}
+
+
+def test_tc13_a_tool_use_block_in_a_user_record_is_not_a_call(tmp_path, monkeypatch):
+    """TC-13: a tool_use-shaped block inside a user record, beside one real Bash call: Bash 1."""
+    planted = {
+        "type": "user",
+        "timestamp": _kit_clock("10:00:05"),
+        "message": {
+            "content": [{"type": "tool_use", "id": "u1", "name": "Bash", "input": {}}]
+        },
+    }
+    rows = [
+        _kit_prompt("10:00:00"),
+        planted,
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["tools"]["main"] == {"Bash": 1}
+
+
+def test_tc14_main_thread_tools_equal_tools_used(tmp_path, monkeypatch):
+    """TC-14: on TC-11's store, which holds no repeated id and no nameless block, the main
+    thread's tools equal the existing toolsUsed per tool name (NFR-08)."""
+    agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
+    (sess,) = agg["sessions"]
+    assert sess["kitUsage"]["tools"]["main"] == sess["toolsUsed"]
+    assert sess["toolsUsed"] == {"Bash": 2, "Read": 1}
+
+
+def test_tc15_skill_loads_are_counted_by_source(tmp_path, monkeypatch):
+    """TC-15: plan-critic loaded once each by an operator's slash command, a harness's slash
+    command, the Skill tool on the main thread, in an Agent-tool helper and in a Workflow agent:
+    one load per source under its id, not three model loads."""
+    agg = _run(_kit_tc15_store(tmp_path), tmp_path / "out", monkeypatch)
+    skills = _kit_usage_of(agg)["skills"]
+    assert list(skills) == [_PLAN_CRITIC_ID]
+    assert skills[_PLAN_CRITIC_ID]["loads"] == {
+        "operator": 1,
+        "harness": 1,
+        "model": 1,
+        "agent": 1,
+        "workflow": 1,
+    }
+    assert len(skills[_PLAN_CRITIC_ID]["spans"]) == 5
+
+
+def test_tc16_a_span_is_timed_to_its_last_record_not_the_turn_that_ends_it(
+    tmp_path, monkeypatch
+):
+    """TC-16: a model load at 10:00:00, calls with results at 10:01:00 and 10:02:00, the last
+    result at 10:02:30 an error, the operator's turn at 10:05:00: [3, 150, 1], not [3, 300, 1]."""
+    rows = [
+        _kit_prompt("09:59:00"),
+        _kit_skill("k1", "plan-critic", "10:00:00"),
+        _kit_result("k1", "10:00:00"),
+        _kit_call("c1", "Bash", "10:01:00", {"command": "ls"}),
+        _kit_result("c1", "10:01:00"),
+        _kit_call("c2", "Read", "10:02:00", {"file_path": "a.py"}),
+        _kit_result("c2", "10:02:00"),
+        _kit_call("c3", "Bash", "10:02:00", {"command": "false"}),
+        _kit_result("c3", "10:02:30", is_error=True),
+        _kit_prompt("10:05:00", "next step please"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[3, 150, 1]]
+
+
+def test_tc17_the_next_load_in_the_same_thread_ends_a_span(tmp_path, monkeypatch):
+    """TC-17: load A, 2 calls, load B, 1 call, end of file: A [2, 25, 0] (10:00:10 to the last
+    result at 10:00:35; load B's record at 10:00:40 is not in it), B [1, 15, 0]."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:25"),
+        _kit_call("c2", "Bash", "10:00:30", {"command": "pwd"}),
+        _kit_result("c2", "10:00:35"),
+        _kit_skill("k2", "task-learnings", "10:00:40"),
+        _kit_result("k2", "10:00:40"),
+        _kit_call("c3", "Read", "10:00:50", {"file_path": "a.py"}),
+        _kit_result("c3", "10:00:55"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    skills = _kit_usage_of(agg)["skills"]
+    assert skills[_PLAN_CRITIC_ID]["spans"] == [[2, 25, 0]]
+    assert skills[_TASK_LEARNINGS_ID]["spans"] == [[1, 15, 0]]
+
+
+def test_tc18_a_helpers_load_does_not_end_the_main_threads_span(tmp_path, monkeypatch):
+    """TC-18: a main-thread load at 10:00:10 with calls at 10:00:20 and 10:00:40, and a Skill
+    load inside an Agent-tool helper at 10:00:30, between them: the main span holds both calls
+    ([2, 31, 0]), and the helper's load has its own span ([1, 6, 0])."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    helper = [
+        {**_A_TASK, "timestamp": _kit_clock("10:00:25")},
+        _kit_skill("s1", "task-learnings", "10:00:30"),
+        _kit_result("s1", "10:00:30"),
+        _kit_call("g1", "Grep", "10:00:35", {"pattern": "x"}),
+        _kit_result("g1", "10:00:36"),
+    ]
+    sdir = _kit_store(tmp_path, main, agents={"a": helper})
+    skills = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))["skills"]
+    assert skills[_PLAN_CRITIC_ID] == {"loads": {"model": 1}, "spans": [[2, 31, 0]]}
+    assert skills[_TASK_LEARNINGS_ID] == {"loads": {"agent": 1}, "spans": [[1, 6, 0]]}
+
+
+def test_tc19_only_an_operator_turn_or_a_load_ends_a_span(tmp_path, monkeypatch):
+    """TC-19: (a) load, 2 calls, a task notification, a peer's message, 1 call, an operator turn:
+    one span of 3 calls, 10:00:10 to 10:01:01; (b) load, 1 call (the question), the answer, 1
+    call: a span of 1 call, 10:00:10 to 10:00:20; (c) load, 1 call, a harness-typed skill
+    command, 1 call: a span of 1 call, and the harness command's own span of 1 call."""
+    notification = {
+        **_injected(
+            "<task-notification>\n<task-id>t1</task-id>\n<summary>done</summary>\n</task-notification>",
+            origin={"kind": "task-notification"},
+            turnOrigin="task_notification",
+            promptSource="system",
+        ),
+        "timestamp": _kit_clock("10:00:40"),
+    }
+    peer = {
+        **_injected([_text(f"{_PEER_LEAD} the build is green")], **_PEER),
+        "timestamp": _kit_clock("10:00:50"),
+    }
+    rows_a = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        _kit_call("c2", "Bash", "10:00:30", {"command": "pwd"}),
+        _kit_result("c2", "10:00:31"),
+        notification,
+        peer,
+        _kit_call("c3", "Bash", "10:01:00", {"command": "ls"}),
+        _kit_result("c3", "10:01:01"),
+        _kit_prompt("10:02:00", "looks right, go on"),
+    ]
+    question = "which option?"
+    rows_b = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        {**_question("q1", question), "timestamp": _kit_clock("10:00:20")},
+        {**_answered("q1", question, "A"), "timestamp": _kit_clock("10:00:30")},
+        _kit_call("c1", "Bash", "10:00:40", {"command": "ls"}),
+        _kit_result("c1", "10:00:41"),
+    ]
+    harness = _command("task-learnings", origin={"kind": "coordinator"})
+    rows_c = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        {**harness, "timestamp": _kit_clock("10:00:30")},
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    sids = {
+        "a": "kitu019a-0000-0000-0000-000000000000",
+        "b": "kitu019b-0000-0000-0000-000000000000",
+        "c": "kitu019c-0000-0000-0000-000000000000",
+    }
+    sdir = _kit_store(tmp_path, rows_a, sid=sids["a"])
+    _kit_store(tmp_path, rows_b, sid=sids["b"])
+    _kit_store(tmp_path, rows_c, sid=sids["c"])
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    skills = {row: _kit_usage_of(agg, sid)["skills"] for row, sid in sids.items()}
+    assert skills["a"][_PLAN_CRITIC_ID]["spans"] == [[3, 51, 0]]
+    assert skills["b"][_PLAN_CRITIC_ID]["spans"] == [[1, 10, 0]]
+    assert skills["c"][_PLAN_CRITIC_ID]["spans"] == [[1, 11, 0]]
+    assert skills["c"][_TASK_LEARNINGS_ID] == {
+        "loads": {"harness": 1},
+        "spans": [[1, 11, 0]],
+    }
+
+
+def test_tc20_a_load_that_is_the_files_last_record_has_an_empty_span(
+    tmp_path, monkeypatch
+):
+    """TC-20: a load that is the transcript's last record: span [0, 0, 0]."""
+    rows = [_kit_prompt("10:00:00"), _kit_skill("k1", "plan-critic", "10:00:10")]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID] == {
+        "loads": {"model": 1},
+        "spans": [[0, 0, 0]],
+    }
+
+
+def test_tc21_exposure_holds_the_ids_of_the_listed_kit_skills(tmp_path, monkeypatch):
+    """TC-21: a skill listing naming plan-critic, lemmi-ai-kit-core:task-learnings and
+    my-local-skill exposes the two kit ids; my-local-skill has none and is not a use."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_listing(
+            "10:00:01",
+            "plan-critic",
+            "lemmi-ai-kit-core:task-learnings",
+            "my-local-skill",
+        ),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["exposure"] == sorted([_PLAN_CRITIC_ID, _TASK_LEARNINGS_ID])
+    assert usage["unregistered"] == {"skills": {}}
+
+
+def test_tc22_a_session_is_exposed_to_a_skill_once(tmp_path, monkeypatch):
+    """TC-22: two skill listings in one session, both naming plan-critic: exposure names it once,
+    because exposure is a number of sessions."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_listing("10:00:01", "plan-critic"),
+        _kit_listing("10:00:02", "plan-critic"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["exposure"] == [_PLAN_CRITIC_ID]
+
+
+def test_tc30_a_name_maps_to_its_id_or_stays_a_name():
+    """TC-30: with a registry holding alpha-skill (alias old-alpha), the name, the prefixed name
+    and the alias map to alpha's id; my-local-skill and pm-sample-skill stay unregistered by
+    name; the tool Bash keeps its name. Matching is exact, and only a kit prefix is stripped."""
+    row = {"name": "alpha-skill", "id": "LAK-S001", "aliases": ["old-alpha"]}
+    registry = ex.kit_registry_from_data({"skills": [{**row, "profile": "core"}]})
+    skill_names = [
+        "alpha-skill",
+        "lemmi-ai-kit-core:alpha-skill",
+        "old-alpha",
+        "my-local-skill",
+        "pm-sample-skill",
+    ]
+    assert [ex.map_kit_name(registry, name) for name in skill_names] == [
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_UNREGISTERED, "my-local-skill"),
+        (ex.KIT_UNREGISTERED, "pm-sample-skill"),
+    ]
+    assert ex.map_kit_name(registry, "Bash", ex.KIT_TOOL) == (ex.KIT_TOOL, "Bash")
+    # Controls: a changed case and the prefix of no kit pack do not map.
+    for name in ("Alpha-Skill", "pm-kit:alpha-skill"):
+        assert ex.map_kit_name(registry, name) == (ex.KIT_UNREGISTERED, name)
+
+
+def test_tc31_an_unregistered_skill_is_counted_by_name_per_session(
+    tmp_path, monkeypatch
+):
+    """TC-31: my-local-skill loaded 3 times in session A and twice in session B: unregistered
+    A {my-local-skill: 3}, B {my-local-skill: 2}, one unmapped name each, never dropped."""
+    sid_a = "kitu031a-0000-0000-0000-000000000000"
+    sid_b = "kitu031b-0000-0000-0000-000000000000"
+    for sid, loads in ((sid_a, 3), (sid_b, 2)):
+        rows = [_kit_prompt("10:00:00")]
+        for i in range(loads):
+            clock = f"10:00:{10 + i:02d}"
+            rows += [
+                _kit_skill(f"k{i}", "my-local-skill", clock),
+                _kit_result(f"k{i}", clock),
+            ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid, loads in ((sid_a, 3), (sid_b, 2)):
+        usage = _kit_usage_of(agg, sid)
+        assert usage["unregistered"] == {"skills": {"my-local-skill": loads}}
+        assert usage["skills"] == {}
+        assert usage["notCounted"] == {"unmappedNames": 1}
+
+
+def test_tc32_an_unknown_record_shape_is_counted_not_dropped(tmp_path, monkeypatch):
+    """TC-32: an assistant record whose content is a string and one whose tool_use block has no
+    name are 2 unknown shapes; the 2 readable Bash calls are counted (the walk read the file),
+    and the run returns as the run without the two records does. toolsUsed counts the nameless
+    block under "?" (CH-13)."""
+    readable = [
+        _kit_prompt("10:00:00"),
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+        _kit_call("t2", "Bash", "10:00:20", {"command": "pwd"}),
+    ]
+    odd = [
+        {
+            "type": "assistant",
+            "timestamp": _kit_clock("10:00:30"),
+            "message": {"content": "a string where blocks belong"},
+        },
+        {
+            "type": "assistant",
+            "timestamp": _kit_clock("10:00:40"),
+            "message": {"content": [{"type": "tool_use", "id": "t3", "input": {}}]},
+        },
+    ]
+    clean_store = _kit_store(tmp_path, readable, folder="clean")
+    clean = _kit_usage_of(_run(clean_store, tmp_path / "o1", monkeypatch))
+    agg = _run(_kit_store(tmp_path, readable + odd), tmp_path / "o2", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["notCounted"] == {"unknownShapes": 2}
+    assert usage["tools"]["main"] == {"Bash": 2}
+    assert agg["sessions"][0]["toolsUsed"] == {"Bash": 2, "?": 1}
+    assert clean["notCounted"] == {}
+    assert clean["tools"]["main"] == {"Bash": 2}
+
+
+def test_tc33_an_unseen_record_type_and_a_line_that_is_not_json_are_counted(
+    tmp_path, monkeypatch
+):
+    """TC-33: a record of a type the extractor has never seen and a line that is not JSON are
+    each counted under notCounted, by type name and as an unreadable line, and the Bash call
+    beside them is still counted. A request blob, a type the walk leaves alone on purpose,
+    is neither an unknown type nor a call, though it carries a tool_use block."""
+    blob = {
+        "type": "api-request-blob",
+        "message": {
+            "content": [{"type": "tool_use", "id": "t9", "name": "Read", "input": {}}]
+        },
+    }
+    rows = [
+        _kit_prompt("10:00:00"),
+        {"type": "zz-never-seen", "timestamp": _kit_clock("10:00:05")},
+        blob,
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    with open(sdir / f"{_KIT_SID}.jsonl", "a", encoding="utf-8") as fh:
+        fh.write("THIS LINE IS NOT JSON {{{\n")
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["notCounted"] == {
+        "unknownTypes": {"zz-never-seen": 1},
+        "unreadableLines": 1,
+    }
+    assert usage["tools"]["main"] == {"Bash": 1}
+
+
+def test_tc36_an_unreadable_registry_keeps_counts_by_name_and_every_other_key(
+    tmp_path,
+):
+    """TC-36: a copy of the extractor in a plugin layout whose manifest is (a) absent, (b) not
+    valid TOML: kitUsage reads "not read" with a fixed reason, keeps the counts by name and
+    writes no id-keyed key, and every other key and the exit code equal a run with the manifest
+    present. The store is TC-11's, with TC-15's session beside it, so loads are kept too."""
+    sdir = _kit_tc11_store(tmp_path)
+    _kit_tc15_store(tmp_path, sid=_KIT_TC15_SID)
+    plugin = tmp_path / "layout" / "plugins" / "core"
+    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "extract_sessions.py"
+    shutil.copyfile(ex.__file__, script)
+    manifest = plugin / ex.KIT_MANIFEST
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(Path(ex.__file__).parents[3] / ex.KIT_MANIFEST, manifest)
+    cwd = tmp_path / "cwd"
+    runs = {"present": _kit_run_copy(script, sdir, cwd)}
+    manifest.unlink()
+    runs["manifest absent"] = _kit_run_copy(script, sdir, cwd)
+    manifest.write_text('[[skills]\nname = "unclosed', encoding="utf-8")
+    runs["manifest not valid TOML"] = _kit_run_copy(script, sdir, cwd)
+
+    code, present = runs.pop("present")
+    assert code == 0
+    read = {s["sessionId"]: s["kitUsage"] for s in present["sessions"]}
+    assert read[_KIT_SID]["registry"] == "read"
+    # The guard below fires on the run with the manifest: it holds id-keyed keys.
+    assert any(key.startswith("LAK-") for key in _kit_keys(read[_KIT_TC15_SID]))
+    for reason, (code, agg) in runs.items():
+        assert code == 0, reason
+        assert _kit_without_usage(agg) == _kit_without_usage(present), reason
+        for sess in agg["sessions"]:
+            usage = sess["kitUsage"]
+            assert usage["registry"] == "not read", reason
+            assert usage["registryReason"] == reason
+            assert not {"skills", "exposure", "unregistered"} & set(usage), reason
+            assert not any(key.startswith("LAK-") for key in _kit_keys(usage)), reason
+            assert usage["tools"] == read[sess["sessionId"]]["tools"], reason
+        loads = _kit_usage_of(agg, _KIT_TC15_SID)["skillsByName"]
+        assert {name: entry["loads"] for name, entry in loads.items()} == {
+            "lemmi-ai-kit-core:plan-critic": {"harness": 1, "model": 1},
+            "plan-critic": {"operator": 1, "agent": 1, "workflow": 1},
+        }, reason
+
+
+def _kit_clock(clock):
+    """A timestamp on the cases' one day, from a time of day."""
+    return f"2026-12-10T{clock}Z"
+
+
+def _kit_prompt(clock, text="please do the task"):
+    """An operator turn: a prompt the operator typed, at `clock`."""
+    return {**_human(text), "timestamp": _kit_clock(clock)}
+
+
+def _kit_call(call_id, name, clock, tool_input=None):
+    """An assistant record with one tool_use block, at `clock`."""
+    record = _tool_call_with_input(call_id, name, tool_input or {})
+    return {**record, "timestamp": _kit_clock(clock)}
+
+
+def _kit_skill(call_id, skill, clock):
+    """A Skill-tool load, at `clock`."""
+    return _kit_call(call_id, "Skill", clock, {"skill": skill})
+
+
+def _kit_result(call_id, clock, is_error=False):
+    """The result of a call, at `clock`; an error when `is_error`."""
+    record = _tool_result(call_id, "Exit code 1" if is_error else "ok", is_error)
+    return {**record, "timestamp": _kit_clock(clock)}
+
+
+def _kit_listing(clock, *names):
+    """A skill_listing attachment naming `names`, with the keys the harness writes."""
+    return {
+        "type": "attachment",
+        "timestamp": _kit_clock(clock),
+        "attachment": {
+            "type": "skill_listing",
+            "content": "listed skills",
+            "skillCount": len(names),
+            "isInitial": True,
+            "names": list(names),
+        },
+    }
+
+
+def _kit_store(
+    tmp_path, main_rows, agents=None, workflows=None, sid=_KIT_SID, folder="src"
+):
+    """A session store in tmp_path/folder: the main transcript, each Agent-tool helper's under
+    subagents/, and each Workflow agent's under subagents/workflows/wf_run/."""
+    sdir = tmp_path / folder
+    _write_rows_deep(sdir / f"{sid}.jsonl", main_rows)
+    for name, rows in (agents or {}).items():
+        _write_rows_deep(sdir / sid / "subagents" / f"agent-{name}.jsonl", rows)
+    for name, rows in (workflows or {}).items():
+        run = sdir / sid / "subagents" / "workflows" / "wf_run"
+        _write_rows_deep(run / f"agent-{name}.jsonl", rows)
+    return sdir
+
+
+def _kit_usage_of(agg, sid=_KIT_SID):
+    """sessions[].kitUsage of the session `sid`."""
+    (sess,) = [s for s in agg["sessions"] if s["sessionId"] == sid]
+    return sess["kitUsage"]
+
+
+def _kit_tc11_store(tmp_path):
+    """TC-11's store: Bash, Bash, Read on the main thread; Grep, Grep in subagents/agent-a.jsonl;
+    Bash in subagents/workflows/wf_run/agent-b.jsonl."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_call("m1", "Bash", "10:00:01", {"command": "ls"}),
+        _kit_result("m1", "10:00:02"),
+        _kit_call("m2", "Bash", "10:00:03", {"command": "pwd"}),
+        _kit_result("m2", "10:00:04"),
+        _kit_call("m3", "Read", "10:00:05", {"file_path": "a.py"}),
+        _kit_result("m3", "10:00:06"),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_call("g1", "Grep", "10:00:07", {"pattern": "x"}),
+        _kit_result("g1", "10:00:08"),
+        _kit_call("g2", "Grep", "10:00:09", {"pattern": "y"}),
+        _kit_result("g2", "10:00:10"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_call("w1", "Bash", "10:00:11", {"command": "ls"}),
+        _kit_result("w1", "10:00:12"),
+    ]
+    return _kit_store(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+
+
+def _kit_tc15_store(tmp_path, sid=_KIT_SID):
+    """TC-15's store: plan-critic loaded by an operator's slash command, a harness's slash command
+    (prefixed), the Skill tool on the main thread (prefixed), and the Skill tool in an Agent-tool
+    helper and in a Workflow agent."""
+    typed = _command("/plan-critic", origin={"kind": "human"})
+    injected = _command(
+        "/lemmi-ai-kit-core:plan-critic", origin={"kind": "coordinator"}
+    )
+    main = [
+        _kit_prompt("10:00:00"),
+        {**typed, "timestamp": _kit_clock("10:00:10")},
+        {**injected, "timestamp": _kit_clock("10:00:20")},
+        _kit_skill("k1", "lemmi-ai-kit-core:plan-critic", "10:00:30"),
+        _kit_result("k1", "10:00:30"),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_skill("s1", "plan-critic", "10:00:40"),
+        _kit_result("s1", "10:00:40"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_skill("w1", "plan-critic", "10:00:50"),
+        _kit_result("w1", "10:00:50"),
+    ]
+    return _kit_store(
+        tmp_path, main, agents={"a": agent}, workflows={"b": workflow}, sid=sid
+    )
+
+
+def _kit_run_copy(script, sdir, cwd):
+    """(exit code, aggregate) of a run of the extractor copy `script` over `sdir`, started in
+    `cwd` with the output folder `out`, which each run replaces."""
+    cwd.mkdir(exist_ok=True)
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), str(sdir), "out"],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    agg = json.loads((cwd / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    return done.returncode, agg
+
+
+def _kit_without_usage(agg):
+    """The aggregate with every kitUsage and the run's own clock taken out."""
+    rest = json.loads(json.dumps(agg))
+    del rest["generatedFor"]["generatedAt"]
+    for sess in rest["sessions"]:
+        del sess["kitUsage"]
+    return rest
+
+
+def _kit_keys(value):
+    """Every key at any depth of a JSON value."""
+    if isinstance(value, dict):
+        return [k for key, item in value.items() for k in (key, *_kit_keys(item))]
+    if isinstance(value, list):
+        return [k for item in value for k in _kit_keys(item)]
+    return []

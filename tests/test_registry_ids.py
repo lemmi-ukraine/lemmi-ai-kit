@@ -977,3 +977,91 @@ def test_manifest_from_data_keeps_its_check_order_and_its_old_messages() -> None
     assert _manifest_fails(repeated, ("core",), folders) == (
         "duplicate skill names in manifest.toml"
     )
+
+
+def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> None:
+    """TC-10 (repository, second half): the session extractor's own name lookup, which
+    cannot import this package, gives the id Registry.lookup gives for a skill, and none
+    where it gives none. Compared on the real manifest, read from the extractor's own
+    plugin, and on a synthetic one with an alias, a retired skill, a command and a skill in
+    every pack; for every name bare and under every pack's prefix, and for unknown,
+    case-changed, twice-prefixed and foreign-prefixed names. The extractor takes its pack
+    prefixes from the profiles its skill rows name, so the two agree while every pack in
+    PACKS names one; a manifest whose rows name one pack is the planted disagreement."""
+    import importlib.util
+    import sys
+    from collections.abc import Callable
+
+    script = (
+        repository_root()
+        / "plugins"
+        / "core"
+        / "skills"
+        / "session-retrospective"
+        / "scripts"
+        / "extract_sessions.py"
+    )
+    spec = importlib.util.spec_from_file_location("extract_sessions_registry", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    load = cast(Callable[[], tuple[object, str | None]], module.load_kit_registry)
+    from_data = cast(Callable[[object], object], module.kit_registry_from_data)
+    map_name = cast(Callable[[object, str], tuple[str, str]], module.map_kit_name)
+    id_verdict = cast(str, module.KIT_SKILL_ID)
+
+    def disagreements(data: dict[str, object] | None) -> tuple[list[str], int, int]:
+        """The names the two lookups answer differently, and how many each kind of
+        answer (an id, none) was compared."""
+        if data is None:
+            registry = load_manifest().registry
+            extracted, reason = load()
+            assert reason is None, reason
+        else:
+            registry = registry_from_data(data)
+            extracted = from_data(data)
+        known = {row.name for row in registry.skills}
+        known |= {alias for row in registry.skills for alias in row.aliases}
+        known |= {entry.name for entry in registry.retired}
+        known |= {row.name for row in registry.commands} | {UNKNOWN_NAME}
+        prefixes = ("", *(f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS))
+        asked = {prefix + name for prefix in prefixes for name in known}
+        asked |= {name.upper() for name in known}
+        asked |= {f"{PACK_PLUGIN_NAMES['core']}:" * 2 + name for name in known}
+        asked |= {f"lemmi-ai-kit-zzsent:{name}" for name in known}
+        wrong: list[str] = []
+        hits = misses = 0
+        for name in sorted(asked):
+            hit = registry.lookup(name, "skill")
+            verdict, key = map_name(extracted, name)
+            if (key if verdict == id_verdict else None) != (hit.id if hit else None):
+                wrong.append(name)
+            if hit:
+                hits += 1
+            else:
+                misses += 1
+        return wrong, hits, misses
+
+    real_profiles = {row.profile for row in load_manifest().registry.skills}
+    assert real_profiles == set(PACKS), (
+        f"profiles {sorted(real_profiles)}, packs {PACKS}"
+    )
+    every_pack = _base()
+    _rows(every_pack, "skills").extend(
+        {**_skill_row(f"{pack}-only-skill", f"LAK-S1{n:02d}"), "profile": pack}
+        for n, pack in enumerate(PACKS)
+        if pack != "core"
+    )
+    for data in (None, every_pack):
+        wrong, hits, misses = disagreements(data)
+        assert wrong == [], wrong[:10]
+        assert hits and misses, f"{hits} names with an id, {misses} without"
+    # The planted disagreement: the base manifest's rows name only `core`, so a name under
+    # another pack's prefix maps for Registry.lookup and not for the extractor.
+    wrong, _, _ = disagreements(_base())
+    assert f"{PACK_PLUGIN_NAMES['python']}:alpha-skill" in wrong
