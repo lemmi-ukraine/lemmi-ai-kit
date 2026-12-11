@@ -11037,7 +11037,7 @@ def block_refused(line: int, defect: str, map_file: str = SHOWN_MAP) -> str:
 def no_folder(service: str) -> str:
     """Reason 4's verdict text, naming the service's folder."""
     return (
-        f"unknown: its folder, {service}, is not a git repository directly inside the "
+        f"unknown: its folder, {service}, is not a service repository directly inside the "
         "workspace"
     )
 

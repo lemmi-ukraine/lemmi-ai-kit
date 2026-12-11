@@ -407,7 +407,7 @@ _REASON_TEXTS = {
         "write start over"
     ),
     Reason.NO_FOLDER: (
-        "its folder, {service}, is not a git repository directly inside the workspace"
+        "its folder, {service}, is not a service repository directly inside the workspace"
     ),
     Reason.NO_ENTRY: "the provenance block has no entry for {service}",
     Reason.UNREAD: "the last service-index --write could not read {paths}",
@@ -436,8 +436,8 @@ class Facts:
 
     `whole_map` is the reason that holds for every service, when one does: the old layout, a
     map file with no block, or the block's defect. `folder_found` says that the service's
-    folder is a git repository directly inside the workspace, and `entry` is the block's entry
-    for the service. `listed` holds every source file the walk lists now, `unlisted` every
+    folder is a service repository directly inside the workspace, a git repository there that
+    is not the specs repository, and `entry` is the block's entry for the service. `listed` holds every source file the walk lists now, `unlisted` every
     folder of the service the walk cannot list now (`.` for the folder itself), and `digests`
     the digest now, in the form a record keeps (`digest_prefix`), of each stamped file with a
     digest that the walk lists, None for one whose bytes cannot be read now.
