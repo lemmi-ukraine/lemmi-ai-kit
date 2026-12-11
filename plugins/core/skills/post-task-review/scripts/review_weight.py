@@ -42,16 +42,17 @@ An offender is a path outside `.ai/`, `.specs/` and `tasks/` that: git status sh
 worktree (staged, unstaged, deleted, untracked, both paths of a rename); differs between a recorded
 worktree's HEAD at the start and its working tree now; differs between a branch or tag at the start
 and now, or whose branch or tag is gone; was touched by a commit reachable now from any branch, tag,
-stash entry or worktree HEAD that the recorded tips did not hold, or that a reflog still names and was
-committed after the start; or sits in a file marked
+stash entry or worktree HEAD that the recorded tips did not hold, or that a worktree's HEAD reflog
+recorded after the start; or sits in a file marked
 `assume-unchanged` (and so cannot be measured). A worktree of a recorded repository that the record
 does not hold is an offender, and so is, in a recorded workspace folder, an entry that is new
 (other than `.ai`, `.specs` and `tasks`), removed, or a regular file whose modification or change time
 is after the start. Git-ignored files are outside the weight. Work done in a separate clone, an export
 or on another machine, a commit made only on a detached HEAD in a worktree that was then removed,
-and a commit that no branch, tag, stash entry or worktree HEAD holds when no reflog names it any more
-(reflogs expire, and `git reflog expire` empties them) or when its committer date is before the start,
-is not seen: run the full review then.
+and a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since
+the start (reflogs expire, `git reflog expire` empties them, a removed worktree takes its own away, and a
+commit dated before the start is dated so in its reflog), is not seen: run the full review then. Commits
+that a fetch brings in are not the task's work and do not count.
 
 EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
@@ -479,13 +480,31 @@ def hidden_paths(worktree: Path) -> list[str]:
     return out
 
 
+def reflog_commits(trees: list[Tree], epoch: float) -> list[str]:
+    """Commits that the HEAD reflog of each live worktree recorded since the start.
+
+    Only HEAD reflogs are read: `git log --reflog` also reads the reflogs of remote-tracking refs,
+    and a `git fetch` after the start would then turn every stop full.
+    """
+    since = f"--since=@{max(int(epoch) - 1, 0)}"
+    seen: dict[str, None] = {}
+    for tree in trees:
+        if tree.prunable or tree.head is None:
+            continue
+        for sha in text(
+            git(tree.path, "reflog", "show", "--format=%H", since, "HEAD")
+        ).split():
+            seen[sha] = None
+    return list(seen)
+
+
 def committed_paths(
-    folder: Path, heads: list[str], recorded_tips: list[str], epoch: float
+    folder: Path, trees: list[Tree], recorded_tips: list[str], epoch: float
 ) -> list[str]:
     """Paths of every commit made since the start that the recorded tips did not hold.
 
     Two walks: the commits reachable now from a branch, tag, stash entry or worktree HEAD, and the
-    commits the reflogs still name that were committed after the start, which finds work on a branch
+    commits that a worktree's HEAD reflog recorded after the start, which finds work on a branch
     that was created, committed on and deleted (a pushed one included) before this check.
     """
     common = [
@@ -498,12 +517,13 @@ def committed_paths(
         "--no-renames",
         "--format=",
     ]
-    reachable = [*common, *heads, "--branches", "--tags", *stashes(folder)]
-    since = f"--since=@{max(int(epoch) - 1, 0)}"
-    # `--branches` is only there so that a repository with no commit yet is not read as "walk HEAD"
-    reflogs = [*common, "--reflog", "--branches", since]
+    heads = [tree.head for tree in trees if tree.head is not None]
+    walks = [[*common, *heads, "--branches", "--tags", *stashes(folder)]]
+    logged = reflog_commits(trees, epoch)
+    if logged:  # a walk with no commit named would start from HEAD
+        walks.append([*common, *logged])
     out: list[str] = []
-    for walk in (reachable, reflogs):
+    for walk in walks:
         out += nul_fields(git(folder, *walk, "--not", *recorded_tips))
     return out
 
@@ -561,13 +581,12 @@ def evaluate(record: Start, here: Path) -> list[tuple[str, str]]:
                 for path in diff_paths(first, old, new):
                     if not allowed(path):
                         add(f"{name} moved since the start", path)
-        heads = [tree.head for tree in now if tree.head is not None]
         tips = [
             *repo.refs.values(),
             *repo.stashes,
             *[head for _, head in repo.trees if head is not None],
         ]
-        for name in committed_paths(first, heads, tips, record.epoch):
+        for name in committed_paths(first, now, tips, record.epoch):
             if not allowed(name):
                 add(f"committed since the start in {first}", name)
     for folder, entries in record.workspaces:

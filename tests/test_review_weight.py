@@ -901,3 +901,27 @@ def test_a_commit_on_a_removed_worktree_head_is_counted_whatever_its_date(
     done = _check(root)
     assert done.returncode == 1, done.stdout
     assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_commits_a_fetch_brings_in_are_not_the_tasks_work(tmp_path: Path) -> None:
+    """TC-65: a remote-tracking ref's reflog is not read, so another person's push cannot turn a stop full."""
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", str(remote))
+    _git(root, "push", "-q", "origin", "HEAD")
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(remote), str(other))
+    _git(other, "config", "user.name", "teammate")
+    _git(other, "config", "user.email", "teammate@example.invalid")
+    root = _started(root)
+    _write(other, "src/a.py", "a = 12\n")
+    _git(other, "commit", "-q", "-am", "teammate work")
+    _git(other, "push", "-q", "origin", "HEAD")
+    _git(root, "fetch", "-q", "origin")
+    fetched = _git(root, "log", "--reflog", "--format=%s", "--remotes", "^HEAD")
+    assert "teammate work" in fetched, (
+        "the plant must be visible to a walk of every reflog"
+    )
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
