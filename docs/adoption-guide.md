@@ -324,8 +324,11 @@ The skill asks before it writes, in this order:
    `.gitignore` that ignores every service folder (a service added later needs no edit), or a
    specs repository you name inside it. Specs live there once, never as a copy in each service.
 2. **A proposal.** It reads what each service declares and shows the team map, the workspace
-   overview, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
-   carry, the fields left for your team (each service's owner and consumed interfaces, always,
+   overview, the provenance block that records which values are the kit's and each service's source
+   files, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
+   carry, every value of the kit's own that it would now rewrite or remove and every interface it
+   would add beside others, which your yes also
+   approves, the fields left for your team (each service's owner and consumed interfaces, always,
    because no file declares them) and each source it could not read.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
@@ -334,7 +337,11 @@ The skill asks before it writes, in this order:
    `AGENTS.md`, which holds the pointer to the team map.
 4. **The map file and the pointer.** On a yes, the team map and the overview go into
    `.ai/team-map.md` of the tracked location, and its `AGENTS.md` gets a short pointer to that
-   file, ahead of the kit's rules. Later runs keep every value your team wrote.
+   file, ahead of the kit's rules. Later runs keep each value your team put in a cell, though one
+   that equals what its source declares becomes the kit's; a value of the kit's follows its source,
+   and a cell you clear is filled again. In the old layout, on the run that moves a map (below) and
+   for a service with a source the run could not read, they keep every value and only fill empty
+   cells.
 5. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
@@ -342,17 +349,24 @@ The skill asks before it writes, in this order:
 
 Only the pointer loads in every session. The table sits in a file that no instruction file
 loads, so a session reads it when it needs it: the pointer says where it is, and the kit's
-`team-map` command prints the whole table or one service's row and writes nothing. The cost is
-that a session which does not look may plan without facts the table holds, which is why
-spec-driven-dev's multi-service reference tells a session to print the whole table before it
-classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the
-write creates it and says so.
+`team-map` command prints the whole table or one service's row and writes nothing. Below the
+table it gives each printed service's freshness: `unchanged`, `changed since read` with the files
+that changed, or `unknown` with the reason it could not compare, then one sentence on what
+freshness cannot see, such as a change to the service's code. `changed since read` means that a
+file the kit read to fill the row has changed since the last write, not that a value has: a
+prose-only edit of a service's root `AGENTS.md` or `README.md` reads `changed since read` until the
+next `service-index` with `--write`. The cost is that a session which does not look may plan
+without facts the table holds, which is why spec-driven-dev's multi-service reference tells a
+session to print the whole table before it classifies a task under the workspace. If the tracked
+location has no `.ai/` folder yet, the write creates it and says so.
 
 A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
 every value your team wrote, on the next write, and the proposal shows the move first. Adding
 `--in-agents-md` to the `service-index` command keeps that old layout, or returns to it and
-removes the file. Have every teammate update the kit before the first write that moves a map:
-an older kit stops on a moved map and writes nothing.
+removes the file. Have every teammate update the kit before anyone writes with a newer version,
+whether or not that write moves a map: an older kit stops on a moved map and writes nothing, and
+once a write has added the provenance block, an older kit's way back (`--in-agents-md` with
+`--write`) stops at that block and writes nothing.
 
 [The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
 the detail and quotes each host's own documentation for what it loads; hosts change, so read
@@ -460,18 +474,20 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-Eight block ids are used: `commands`, `conventions`, `restart`, `project-rules`
-and `skills-index`, and the three that
-[workspace mode](#several-service-repositories-workspace-mode) adds: `team-map` and
-`workspace-overview`, which the kit's `service-index` command writes into `.ai/team-map.md`,
-with a pointer under the id `team-map` in the tracked location's `AGENTS.md`, and
-`workspace-import`, which imports that `AGENTS.md`, the one that holds the pointer, into a parent
-`CLAUDE.md`.
+Nine block ids are used: `commands`, `conventions`, `restart`, `project-rules`
+and `skills-index`, and the four that
+[workspace mode](#several-service-repositories-workspace-mode) adds: `team-map`,
+`workspace-overview` and `workspace-provenance`, which the kit's `service-index` command writes
+into `.ai/team-map.md`, with a pointer under the id `team-map` in the tracked location's
+`AGENTS.md`, and `workspace-import`, which imports that `AGENTS.md`, the one that holds the
+pointer, into a parent `CLAUDE.md`.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
-still plain markdown you may edit; content **outside** every block is never
-touched by a refresh.
+still plain markdown you may edit, except the provenance block, which only
+`service-index` writes: a hand edit there can make every service's freshness
+`unknown` and stop the next write until the block is deleted. Content
+**outside** every block is never touched by a refresh.
 
 To re-run detection later — you changed package manager, added CI, renamed your
 test command:
@@ -483,8 +499,8 @@ test command:
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
 keep, replace, or merge. The workspace blocks and the map file are the exception:
-refresh leaves them unchanged and prints the command that regenerates the team map
-and the overview.
+refresh leaves them unchanged and prints the command that regenerates the team map,
+the overview and the provenance block.
 
 ### An honest note on how the seam is enforced
 
