@@ -954,7 +954,8 @@ def _repo_unmapped(context: Context) -> Iterator[Finding]:
 
 
 def _row_without_folder(context: Context) -> Iterator[Finding]:
-    """A team-map row whose folder is no child repository."""
+    """A team-map row whose Service names no repository of the scan: no service repository
+    directly inside the workspace has that exact name."""
     folders = {repository.name for repository in context.scan.repositories}
     for row in context.team_rows:
         if row.service not in folders:

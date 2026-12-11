@@ -11035,11 +11035,8 @@ def block_refused(line: int, defect: str, map_file: str = SHOWN_MAP) -> str:
 
 
 def no_folder(service: str) -> str:
-    """Reason 4's verdict text, naming the service's folder."""
-    return (
-        f"unknown: its folder, {service}, is not a service repository directly inside the "
-        "workspace"
-    )
+    """Reason 4's verdict text, naming the service."""
+    return f"unknown: no service repository directly inside the workspace is named {service}"
 
 
 def opened_under(seen: Sequence[Path], folder: Path) -> set[str]:

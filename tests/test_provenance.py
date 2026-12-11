@@ -757,7 +757,7 @@ NO_BLOCK = (
     "the map file holds no digests yet; the next service-index --write the team lead "
     "approves records them"
 )
-NO_FOLDER = "its folder, {}, is not a service repository directly inside the workspace"
+NO_FOLDER = "no service repository directly inside the workspace is named {}"
 NO_ENTRY = "the provenance block has no entry for {}"
 NOTHING = "no source file of {} to compare: neither the block nor the folder lists one"
 UNREAD = "the last service-index --write could not read {}"
