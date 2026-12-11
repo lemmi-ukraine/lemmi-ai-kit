@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-11
+
+### [SKILL-MODIFIED] A resumed test-case review names what moved and asks only what it must
+- **Category:** Quality
+- **Hypothesis:** By making the closed row a sequence (the export a fresh gate run writes is compared by marker with the one posted, the gate's lines are quoted, what moved is named) and by giving the checker `--locate` for a leak hit's words, we expect the next real resume of a closed or partly answered test-case review to take the closed row without a Step 8 or a `Choice`, and the next real leak hit to show words that came from `--locate`
+- **Signal:** The next real resume of a closed or partly answered test-case review, and the next real leak hit, in any project, read from the session's transcript or the hand-off that reports it, or 2027-03-11, whichever comes first. Confirm if the resumed review takes the closed row, runs no Step 8, asks for no `Choice`, names what moved and says whether the export equals the one posted, and a shown hit's words came from `--locate` and stand in the reader's reply; refute if such a review is sent to Step 8 or asked for a `Choice`, or a shown hit's words are not in the reply. No such run leaves it dormant, then INCONCLUSIVE at the window's end.
+- **Risk:** The rows are prose a session must elect to follow, the mechanism every refuted verdict so far shares; `--locate` is a script, but the agent has to call it. Real resumes are rare (one measured so far), so the sample may be one run, and the evidence reaches the kit only through a hand-off from another machine.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-11 — SKILL-MODIFIED: test-case-review's resume and re-check rules read one way, and its checker gains a removed state and --locate
+
 ## 2026-12-10
 
 ### [INFRA-MODIFIED] A changed hand-off digest names the newer notes of the same task
