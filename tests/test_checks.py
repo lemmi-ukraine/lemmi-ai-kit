@@ -4059,14 +4059,26 @@ def _entity_registry() -> manifest_module.Registry:
         "cc: Bash",
         "none",
         "LAK-skill",
+        # A known id with text around it is still a known id.
+        "LAK-S001 (the cause)",
+        "LAK-S001.",
+        "**LAK-S001**",
+        "[LAK-S001]",
+        "LAK-S001; LAK-C001",
+        # Not a token: a name that holds an id-shaped run joined to other word characters or hyphens.
+        "LAK-S001-foo",
+        "old-LAK-S999",
+        "xLAK-S999",
+        "LAK-S12abc",
     ],
 )
 def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing(
     value: str,
 ) -> None:
     """TC-85, function level: a live id of either kind, a retired id, a name, an alias, a retired
-    name, a backticked id, a list, a Claude Code tool, `none` and a bare name the registry does not
-    list all pass with no finding and no note."""
+    name, a backticked id, a list, a Claude Code tool, `none`, a bare name the registry does not
+    list, a known id with text around it, and a name that merely contains an id-shaped run all pass
+    with no finding and no note."""
     text = _learnings_with_entity(value)
 
     assert checks.lint_learnings(text, "x.md", registry=_entity_registry()) == []
@@ -4076,7 +4088,33 @@ def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing
     ("value", "problems"),
     [
         (_ENTITY_STRAY_ID, (_ENTITY_STRAY_NOTE,)),
-        ("lak-s001", ("Entity id 'lak-s001' is shaped like a kit id",)),
+        # A held id written in other case is reported as a spelling, not as an id no row holds.
+        (
+            "lak-s001",
+            ("Entity id 'lak-s001' is not written as the registry id LAK-S001",),
+        ),
+        (
+            "Lak-C001",
+            ("Entity id 'Lak-C001' is not written as the registry id LAK-C001",),
+        ),
+        # The control: the same shape, held by no row in any case.
+        (
+            "lak-s999",
+            (
+                "Entity id 'lak-s999' is shaped like a kit id but no registry row holds it",
+            ),
+        ),
+        # An id with text around it is still an id: one note, for the token.
+        ("LAK-S999 (the cause)", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S999.", (_ENTITY_STRAY_NOTE,)),
+        ("**LAK-S999**", (_ENTITY_STRAY_NOTE,)),
+        ("[LAK-S999]", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S999; LAK-S001", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S001 (see LAK-S999)", (_ENTITY_STRAY_NOTE,)),
+        (
+            "LAK-S999 and LAK-S998",
+            ("Entity id 'LAK-S999' is", "Entity id 'LAK-S998' is"),
+        ),
         ("LAK-X001", ("Entity id 'LAK-X001' is shaped like a kit id",)),
         ("LAK-S12", ("Entity id 'LAK-S12' is shaped like a kit id",)),
         (
@@ -4096,10 +4134,15 @@ def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing
 def test_entity_problems_are_notes_one_per_entry_per_problem(
     value: str, problems: tuple[str, ...]
 ) -> None:
-    """TC-85, function level: an id-shaped item no row holds (any letter, either case), an empty
-    value, an empty item and a bare `cc:` each give ONE note naming the entry and its line, however
-    often the problem repeats in the value; none of them is a finding."""
-    text = _learnings_with_entity(value)
+    """TC-85, function level: an id-shaped token no row holds (any letter, either case, with or
+    without text around it), an empty value, an empty item and a bare `cc:` each give ONE note
+    naming the entry and its line, however often the problem repeats in the value; none of them is
+    a finding."""
+    _assert_entity_notes(_learnings_with_entity(value), problems)
+
+
+def _assert_entity_notes(text: str, problems: tuple[str, ...]) -> None:
+    """The first entry of `text` draws exactly these notes, in order, and no finding."""
     findings = checks.lint_learnings(text, "x.md", registry=_entity_registry())
 
     assert [f for f in findings if not f.note] == []
@@ -4109,6 +4152,45 @@ def test_entity_problems_are_notes_one_per_entry_per_problem(
         assert problem in finding.message
         assert "[2026-08-22] A thing that bites" in finding.message
         assert finding.line == _entry_line(text, 1)
+
+
+def test_an_entity_line_inside_a_code_fence_is_an_example_and_is_not_read() -> None:
+    """TC-85, function level: a fenced `- **Entity**:` example in an entry's body is not the
+    entry's Entity. The control is the same line unfenced, which gives its note; beside a real
+    Entity line, only the real one is read."""
+    example = "```\n- **Entity**: LAK-S999\n```\n"
+
+    _assert_entity_notes(_GOOD_LEARNINGS + example, ())
+    _assert_entity_notes(
+        _GOOD_LEARNINGS + "- **Entity**: LAK-S999\n", (_ENTITY_STRAY_NOTE,)
+    )
+    _assert_entity_notes(
+        _GOOD_LEARNINGS + example + "- **Entity**: LAK-S998\n",
+        ("Entity id 'LAK-S998' is",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "problems"),
+    [
+        # A double append: the stray id is on the second line, which `fields_of` would not see.
+        (("LAK-S001", "LAK-S999"), (_ENTITY_STRAY_NOTE,)),
+        # The controls: on the first line, and nothing wrong on either line.
+        (("LAK-S999", "LAK-S001"), (_ENTITY_STRAY_NOTE,)),
+        (("LAK-S001", "lint"), ()),
+        # The same problem on both lines is one note; different problems are one note each.
+        (("LAK-S999", "LAK-S999"), (_ENTITY_STRAY_NOTE,)),
+        (("", "LAK-S999"), (_ENTITY_EMPTY_NOTE, _ENTITY_STRAY_NOTE)),
+    ],
+)
+def test_every_entity_line_of_an_entry_is_checked_once_per_distinct_problem(
+    values: tuple[str, ...], problems: tuple[str, ...]
+) -> None:
+    """TC-85, function level: an entry with several `- **Entity**:` lines (a double append) has
+    each of them checked, and a problem that repeats across them gives one note."""
+    lines = "".join(f"- **Entity**: {value}".rstrip() + "\n" for value in values)
+
+    _assert_entity_notes(_GOOD_LEARNINGS + lines, problems)
 
 
 def test_a_retired_id_is_a_known_id_and_an_unlisted_one_is_not() -> None:
@@ -4226,7 +4308,8 @@ def test_lint_learnings_notes_a_stray_entity_id_and_a_malformed_line_and_no_more
     """TC-85: through the command, a buffer with Entity values of every form prints one note for the
     stray `LAK-S999` and one for the malformed line, naming their entries, and none for the others;
     the exit code, the finding count and the findings are those of the same buffer without its
-    Entity lines, on a passing buffer and on a failing one."""
+    Entity lines, on a passing buffer and on a failing one. The shipped registry holds no alias, so
+    the alias form of the case is a live name here, and aliases are covered at function level."""
     registry = manifest_module.load_manifest().registry
     assert _ENTITY_STRAY_ID not in {
         row.id for row in (*registry.skills, *registry.commands, *registry.retired)

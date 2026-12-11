@@ -944,9 +944,12 @@ def check_session_id_notes(blocks: Sequence[Block], where: str) -> list[LintFind
     ]
 
 
-# An Entity item that reads as a registry id: `LAK-`, one letter, digits. Any letter and either
-# case count, so a mistyped id is reported and not taken for a skill's name.
-ENTITY_ID_SHAPE_RE = re.compile(r"(?i)lak-[a-z][0-9]+")
+# An id-shaped token in an Entity item: `LAK-`, one letter, digits, standing alone, with no word
+# character or hyphen on either side (so `old-LAK-S999` and `LAK-S001-foo` are names, not ids).
+# Any letter and either case count, so a mistyped id is reported and not taken for a skill's name.
+# A search, not a full match: an id with text around it (`LAK-S999 (the cause)`, `[LAK-S999]`) is
+# still an id the entry names.
+ENTITY_ID_TOKEN_RE = re.compile(r"(?i)(?<![\w-])lak-[a-z][0-9]+(?![\w-])")
 ENTITY_TOOL_PREFIX = "cc:"
 
 
@@ -957,28 +960,55 @@ def _registry_ids(registry: Registry) -> frozenset[str]:
     )
 
 
-def _entity_problems(value: str, known_ids: frozenset[str]) -> list[str]:
-    """What is wrong with one Entity value, once each, in the order met.
+def entity_values(body: tuple[str, ...]) -> list[str]:
+    """The value of every `Entity` field line in an entry body, in order, fenced lines left out.
 
-    The value is a comma-separated list. Only three things are problems: an empty value or an
-    empty item, a `cc:` with no tool after it, and an item shaped like a registry id that no row
-    holds. A name, an alias, a retired name, `none` and `cc:<Tool>` are all fine, and so is a bare
-    name the registry does not list: such a skill is written by its name.
+    `fields_of` keeps only the first value of a field and does not skip a fenced example, so a
+    double append would hide its second `Entity` line and a fenced `- **Entity**:` example in a
+    Finding would be read as the entry's own. The mask is the one `check_entry_body_integrity`
+    reads the same body with.
     """
-    if not value.strip().strip("`").strip():
-        return ["value is empty"]
+    fenced = _fence_mask(body)
+    values: list[str] = []
+    for line, inside in zip(body, fenced, strict=True):
+        match = None if inside else FIELD_RE.match(line.strip())
+        if match is not None and match.group(1).rstrip(":") == "Entity":
+            values.append(match.group(2))
+    return values
+
+
+def _entity_problems(values: Sequence[str], known_ids: frozenset[str]) -> list[str]:
+    """What is wrong with the Entity values of one entry, once each, in the order met.
+
+    A value is a comma-separated list. Only these are problems: an empty value or an empty item,
+    a `cc:` with no tool after it, an id-shaped token that no registry row holds, and one written
+    in other case than the registry writes it. A name, an alias, a retired name, `none` and
+    `cc:<Tool>` are all fine, and so is a bare name the registry does not list: such a skill is
+    written by its name.
+    """
     problems: list[str] = []
-    for raw in value.split(","):
-        item = raw.strip().strip("`").strip()
-        if not item:
-            problems.append("list has an empty item between commas")
-        elif item[: len(ENTITY_TOOL_PREFIX)].lower() == ENTITY_TOOL_PREFIX:
-            if not item[len(ENTITY_TOOL_PREFIX) :].strip():
+    for value in values:
+        if not value.strip().strip("`").strip():
+            problems.append("value is empty")
+            continue
+        for raw in value.split(","):
+            item = raw.strip().strip("`").strip()
+            tokens = ENTITY_ID_TOKEN_RE.findall(item)
+            if not item:
+                problems.append("list has an empty item between commas")
+            elif item.lower() == ENTITY_TOOL_PREFIX:
                 problems.append(f"item '{item}' names no tool, write 'cc:<Tool>'")
-        elif ENTITY_ID_SHAPE_RE.fullmatch(item) and item not in known_ids:
-            problems.append(
-                f"id '{item}' is shaped like a kit id but no registry row holds it"
-            )
+            for token in tokens:
+                if token in known_ids:
+                    continue
+                if token.upper() in known_ids:
+                    problems.append(
+                        f"id '{token}' is not written as the registry id {token.upper()}"
+                    )
+                else:
+                    problems.append(
+                        f"id '{token}' is shaped like a kit id but no registry row holds it"
+                    )
     return list(dict.fromkeys(problems))
 
 
@@ -991,11 +1021,13 @@ def _registry_unreadable_reason(error: OSError | ValueError) -> str:
 
 
 def check_entity_notes(
-    entries: Sequence[tuple[Entry, str]], where: str, registry: Registry | None
+    entries: Sequence[tuple[Entry, Sequence[str]]],
+    where: str,
+    registry: Registry | None,
 ) -> list[LintFinding]:
-    """One note per entry per problem in its `Entity` value, never a failure.
+    """One note per entry per distinct problem in its `Entity` values, never a failure.
 
-    `entries` pairs each entry with the value of its first `Entity` field. A `registry` of
+    `entries` pairs each entry with the values of all its unfenced `Entity` lines. A `registry` of
     `None` is read from the shipped manifest, and only when some entry has an Entity value to
     check; when it cannot be read there is ONE note saying the check did not run, and nothing
     else about Entity. A retired id is a known id.
@@ -1024,8 +1056,8 @@ def check_entity_notes(
             f"NOTE: entry '{entry.title[:60]}' Entity {problem} (reported, never a failure)",
             note=True,
         )
-        for entry, value in entries
-        for problem in _entity_problems(value, known_ids)
+        for entry, values in entries
+        for problem in _entity_problems(values, known_ids)
     ]
 
 
@@ -1041,7 +1073,7 @@ def lint_learnings(
     reported as notes only: it adds no finding and changes no verdict.
     """
     blocks = parse_blocks(text)
-    entities: list[tuple[Entry, str]] = []
+    entities: list[tuple[Entry, list[str]]] = []
     findings = check_orphan_entries(text, where)
     findings += check_entry_body_integrity(blocks, where, LEARNINGS_REQUIRED_FIELDS)
     for block in blocks:
@@ -1078,8 +1110,8 @@ def lint_learnings(
                 )
             if not _in_policy(entry_date, since):
                 continue
-            if "Entity" in present:
-                entities.append((entry, present["Entity"]))
+            if values := entity_values(entry.body):
+                entities.append((entry, values))
             if title_match is None:
                 findings.append(
                     LintFinding(
