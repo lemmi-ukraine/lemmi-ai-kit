@@ -6,7 +6,7 @@ event runs the full review.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
-and starts no reviewer. Blocker, Major and Minor are the severities of plan-critic's
+and starts no patch reviewer; the fresh reader of [fix-rounds.md](fix-rounds.md) section 2 and the reader of its section 4 still apply. Blocker, Major and Minor are the severities of plan-critic's
 `references/finding-format.md`.
 
 ## 1. The close sequence of a batch
@@ -19,9 +19,10 @@ A batch is the patches one piece of work delivers together. Check and close it i
    coordinator disputes goes to one skeptic agent: a fresh agent that tries to refute that finding and
    nothing else.
 4. Run the project's gates once, on the first integrated tree, as an early check. It is not the long
-   validation of [fix-rounds.md](fix-rounds.md) section 3, which is step 7.
+   validation of [fix-rounds.md](fix-rounds.md) section 3, which is step 7, and it departs from that
+   section's order of checks on purpose: it finds how the patches combine before the cold read is spent.
 5. One cold read of the whole batch: one fresh agent over the integrated tree, not one per patch.
-6. Fix what it found, and re-check only the claims the fixes changed.
+6. Fix what it found; the fix round's one reviewer (section 2) re-checks only the claims the fixes changed.
 7. Run the gates once more, on the frozen tree: files that no longer change. This is that long validation.
 8. Write the outward texts (a pull-request body, a runbook, a review guide) last, by section 4 of
    [fix-rounds.md](fix-rounds.md).
