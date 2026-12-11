@@ -6,7 +6,7 @@ for the checks of any change. The first costs only reading order and the third o
 The second is one more agent run, so it is kept for a round that rewrote claims. Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 the one fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
-test (2d).
+test (2d). A fourth rule, section 4, covers a text that goes outward.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -135,3 +135,18 @@ dearest, and fix what each one finds before you start the next:
 A review fix made after the long validation sends you back to it, which is why the cheap checks
 come first. When the validation has finished, compare each touched file's modified time with the
 run's start time (`reading-gate-output.md`, section 3).
+
+## 4. A text that goes outward: written after the freeze, its facts generated, one reader
+
+A pull-request body, a runbook or a review guide written while the code is still moving holds counts,
+ids and ranges that go stale, and each re-read of the stale text costs a round (observed once, in a
+sample of eight Major findings from reviews of such texts: four were stale hand-written facts or
+references).
+
+1. Write it after the batch's code is frozen, never before. A draft written earlier is rewritten from
+   the frozen tree, not patched.
+2. Every count, commit id and range in it comes from a command run when the text is written, or the
+   text names the command and gives no number.
+3. One reader checks it, given a planted false claim as in section 2.
+4. A second round runs only when the first found a Major or worse. When the second round still finds
+   one, stop and hand the owner the open findings: a third round is not started.
