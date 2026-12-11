@@ -38,7 +38,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Literal
 
-from lemmi_ai_kit.manifest import ManifestError, load_manifest
+from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -944,11 +944,104 @@ def check_session_id_notes(blocks: Sequence[Block], where: str) -> list[LintFind
     ]
 
 
-def lint_learnings(
-    text: str, where: str, since: date | None = None
+# An Entity item that reads as a registry id: `LAK-`, one letter, digits. Any letter and either
+# case count, so a mistyped id is reported and not taken for a skill's name.
+ENTITY_ID_SHAPE_RE = re.compile(r"(?i)lak-[a-z][0-9]+")
+ENTITY_TOOL_PREFIX = "cc:"
+
+
+def _registry_ids(registry: Registry) -> frozenset[str]:
+    """The id of every registry row: live skills, live subcommands and retired rows."""
+    return frozenset(
+        row.id for row in (*registry.skills, *registry.commands, *registry.retired)
+    )
+
+
+def _entity_problems(value: str, known_ids: frozenset[str]) -> list[str]:
+    """What is wrong with one Entity value, once each, in the order met.
+
+    The value is a comma-separated list. Only three things are problems: an empty value or an
+    empty item, a `cc:` with no tool after it, and an item shaped like a registry id that no row
+    holds. A name, an alias, a retired name, `none` and `cc:<Tool>` are all fine, and so is a bare
+    name the registry does not list: such a skill is written by its name.
+    """
+    if not value.strip().strip("`").strip():
+        return ["value is empty"]
+    problems: list[str] = []
+    for raw in value.split(","):
+        item = raw.strip().strip("`").strip()
+        if not item:
+            problems.append("list has an empty item between commas")
+        elif item[: len(ENTITY_TOOL_PREFIX)].lower() == ENTITY_TOOL_PREFIX:
+            if not item[len(ENTITY_TOOL_PREFIX) :].strip():
+                problems.append(f"item '{item}' names no tool, write 'cc:<Tool>'")
+        elif ENTITY_ID_SHAPE_RE.fullmatch(item) and item not in known_ids:
+            problems.append(
+                f"id '{item}' is shaped like a kit id but no registry row holds it"
+            )
+    return list(dict.fromkeys(problems))
+
+
+def _registry_unreadable_reason(error: OSError | ValueError) -> str:
+    """A short reason, with no path in it: `str()` of an OSError names the file by its absolute
+    path, and lint output is pasted where an absolute path means one machine."""
+    reason = type(error).__name__
+    first_line = str(error).partition("\n")[0] if isinstance(error, ValueError) else ""
+    return f"{reason}: {first_line[:80]}" if first_line else reason
+
+
+def check_entity_notes(
+    entries: Sequence[tuple[Entry, str]], where: str, registry: Registry | None
 ) -> list[LintFinding]:
-    """Lint the intake buffer. Sections are topic names here, not dates."""
+    """One note per entry per problem in its `Entity` value, never a failure.
+
+    `entries` pairs each entry with the value of its first `Entity` field. A `registry` of
+    `None` is read from the shipped manifest, and only when some entry has an Entity value to
+    check; when it cannot be read there is ONE note saying the check did not run, and nothing
+    else about Entity. A retired id is a known id.
+    """
+    if not entries:
+        return []
+    if registry is None:
+        try:
+            registry = load_manifest().registry
+        except (ManifestError, OSError, ValueError) as error:
+            return [
+                LintFinding(
+                    where,
+                    entries[0][0].line,
+                    "NOTE: Entity check did not run, registry unreadable "
+                    f"({_registry_unreadable_reason(error)}); every Entity value in this "
+                    "buffer is unchecked (reported, never a failure)",
+                    note=True,
+                )
+            ]
+    known_ids = _registry_ids(registry)
+    return [
+        LintFinding(
+            where,
+            entry.line,
+            f"NOTE: entry '{entry.title[:60]}' Entity {problem} (reported, never a failure)",
+            note=True,
+        )
+        for entry, value in entries
+        for problem in _entity_problems(value, known_ids)
+    ]
+
+
+def lint_learnings(
+    text: str,
+    where: str,
+    since: date | None = None,
+    registry: Registry | None = None,
+) -> list[LintFinding]:
+    """Lint the intake buffer. Sections are topic names here, not dates.
+
+    The optional `Entity` field is checked against `registry`, the shipped one when `None`, and
+    reported as notes only: it adds no finding and changes no verdict.
+    """
     blocks = parse_blocks(text)
+    entities: list[tuple[Entry, str]] = []
     findings = check_orphan_entries(text, where)
     findings += check_entry_body_integrity(blocks, where, LEARNINGS_REQUIRED_FIELDS)
     for block in blocks:
@@ -985,6 +1078,8 @@ def lint_learnings(
                 )
             if not _in_policy(entry_date, since):
                 continue
+            if "Entity" in present:
+                entities.append((entry, present["Entity"]))
             if title_match is None:
                 findings.append(
                     LintFinding(
@@ -1011,7 +1106,11 @@ def lint_learnings(
                         f"{len(LEARNINGS_SECTIONS)}",
                     )
                 )
-    return findings + check_session_id_notes(blocks, where)
+    return (
+        findings
+        + check_entity_notes(entities, where, registry)
+        + check_session_id_notes(blocks, where)
+    )
 
 
 # --- hand-offs ----------------------------------------------------------------------------
