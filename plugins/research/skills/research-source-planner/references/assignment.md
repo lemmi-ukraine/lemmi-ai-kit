@@ -11,7 +11,7 @@ Size owners to the question, not the source count (Anthropic multi-agent heurist
 
 - Simple fact-finding → 1 owner (consider skipping the manifest entirely).
 - Direct comparison / a few facets → 2–4 owners.
-- Broad/complex → 5–10+ owners.
+- Broad/complex → 4 owners; more only with the operator's agreement (the kit's fan-out budget).
 
 Settled community practice is ~3–5 parallel owners for most research. Multi-agent runs cost ~15× the
 tokens of a single pass — **don't fan out a trivial question.**

@@ -85,7 +85,7 @@ not to the source count:
 |---|---|
 | Simple fact-finding | 1 (no fan-out needed — consider skipping this skill) |
 | Direct comparison / a few facets | 2–4 |
-| Broad/complex, many facets | 5–10+ |
+| Broad/complex, many facets | 4; more only with the operator's agreement (the kit's fan-out budget) |
 
 > Multi-agent research costs ~15× the tokens of a single pass. **Do not fan out a trivial
 > question.** If 1 owner suffices, say so and stop — the manifest adds no value there.

@@ -22,8 +22,9 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a wave.
    planted false claim as its control. A Sonnet reader that does not refute its control: rerun that
    brief on Opus, because its confirmations cannot be trusted.
 
-The `parallel-deep-research` skill (Research pack) keeps its own Phase 1 sizing of its owners; this
-budget covers a fan-out you plan yourself.
+The `parallel-deep-research` skill (Research pack) applies the same cap of 4 owners and the `Decision:`
+line in its Phase 1, and the sizing table of `research-source-planner` carries the same cap. Neither has
+a pilot: the planner assigns every source to an owner before any owner runs.
 
 ## 2. Review agents and the close of a batch
 

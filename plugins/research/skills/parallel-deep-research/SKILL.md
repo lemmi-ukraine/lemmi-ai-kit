@@ -52,9 +52,14 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 1. If the question is underspecified (no scope/region/timeframe), ask 2–3 clarifying questions first —
    same discipline as the built-in deep-research.
 2. Decompose the question into sub-questions / angles.
-3. Size the owner count by complexity (Anthropic multi-agent heuristic): simple fact-finding → 1;
-   direct comparison / a few facets → 2–4; broad/complex → 5–10+. Fanning out costs ~15× the tokens of
-   a single pass, so only proceed at **≥2 owners**.
+3. Size the owner count by complexity (Anthropic multi-agent heuristic), at most 4 owners (the kit's
+   fan-out budget, a starting value; more only after you gave the operator the token estimate and the
+   decision and they agreed): simple fact-finding → 1; direct comparison / a few facets → 2–4;
+   broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed at **≥2 owners**.
+   Write one line, `Decision: <what this report informs>`, and put it first in the planner prompt
+   (Phase 2) and in every owner prompt (Phase 3): a fan-out with no decision to inform has no point at
+   which to stop. There is no pilot owner here, because the planner assigns every source to an owner
+   before any owner runs.
    **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
@@ -63,7 +68,7 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 ### Phase 2 — Plan sources (build the manifest)
 Spawn **one** planner sub-agent (Agent tool, `general-purpose`) that **reads and follows**
 `research-source-planner/SKILL.md` + its references on the question (do not Skill-tool-invoke it — read
-and follow, to avoid skill nesting). Pass: the question, the angles from Phase 1, `mode: workflow`, the
+and follow, to avoid skill nesting). Pass: the question, the angles from Phase 1, the owner count from Phase 1 (the planner adds no owner), `mode: workflow`, the
 fixed manifest path, and this constraint — **assign every kept source to exactly one owner (full static
 assignment); do NOT leave an unclaimed pool**, because this orchestrator dispatches owners as subagents
 and does not run the dynamic CAS claim loop, so a pooled row would silently go unworked. It returns the
@@ -97,7 +102,7 @@ canonicalize the URL (planner dedup L1) and check it against the manifest's exis
 **if it already exists as any row, discard it** (it's already covered; handoffs are expected to be
 mostly no-ops *because* the manifest is already deduplicated). Append only genuinely-new survivors as
 new Sources rows (you, the orchestrator, are the single writer). If a survivor is worth analyzing, run
-**one** smaller disjoint fan-out wave over just those rows — append each new row already populated with
+**one** smaller disjoint fan-out wave (within the same cap of 4) over just those rows — append each new row already populated with
 its assigned `owner` (static path; the wave owners write nothing); otherwise record them as coverage
 caveats for Phase 5. Never analyze a handoff inline, and never give
 two owners the same new row.
