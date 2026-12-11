@@ -27,10 +27,10 @@ and a 30-second limit (a fetch that fails or times out says the push state is un
 buffer uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
 another session's work in a shared checkout, is not the task's and does not count.
 
-A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) is not measured: git can
-never commit it, and it stays on disk when the session ends. It is named in the notes ("N task
-path(s) git-ignored, kept on disk, not checked"), and the verdict comes from the other paths and
-`--running`. With every path ignored, no `git status` runs: the verdict comes from `--running` alone.
+A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
+stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
+disk, never committed): <paths>") and does not make the line `no` by itself. Git status still runs
+over it, so a staged change of an ignored path counts like any other uncommitted change.
 
 EXIT CODES
     0  the line was printed
@@ -81,8 +81,9 @@ def classify_paths(
     Unmatched: absent from disk and index. `git status -- <path>` prints nothing for a path that
     matches nothing, so a mistyped path read as clean and the line said yes (the cold read of
     2026-12-03 fired it). Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
-    ruling): git can never commit it, so it is named in the notes and not measured, where it used
-    to refuse the whole line. Measurable: everything else."""
+    ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
+    line. Measurable: every path that is not unmatched, ignored ones included, because git status
+    still lists a staged change of an ignored path and never lists an untracked ignored file."""
     unmatched: list[str] = []
     ignored: list[str] = []
     measurable: list[str] = []
@@ -92,9 +93,9 @@ def classify_paths(
                 unmatched.append(path)
             else:
                 measurable.append(path)
-        elif git(root, "check-ignore", "-q", "--", path).returncode == 0:
-            ignored.append(path)
         else:
+            if git(root, "check-ignore", "-q", "--", path).returncode == 0:
+                ignored.append(path)
             measurable.append(path)
     return unmatched, ignored, measurable
 
@@ -171,7 +172,7 @@ def report(args: argparse.Namespace) -> int:
     if missing:
         raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
     dirty: list[str] = []
-    if measurable:  # with no path left, `git status --` would scan the whole repository
+    if measurable:  # an empty pathspec would make `git status --` scan the whole repository
         status = git(
             root, "status", "--porcelain", "--untracked-files=all", "--", *measurable
         )
@@ -188,8 +189,12 @@ def report(args: argparse.Namespace) -> int:
         f"{lessons_for(root, args.slug)} lesson(s) for {args.slug} in .ai/learnings.md",
     ]
     if ignored:
+        shown = ", ".join(ignored[:3]) + (
+            f" and {len(ignored) - 3} more" if len(ignored) > 3 else ""
+        )
         notes.insert(
-            0, f"{len(ignored)} task path(s) git-ignored, kept on disk, not checked"
+            0,
+            f"{len(ignored)} task path(s) git-ignored (kept on disk, never committed): {shown}",
         )
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")

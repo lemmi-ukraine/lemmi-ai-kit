@@ -53,7 +53,7 @@ def _write(root: Path, rel: str, content: str) -> None:
 
 
 def _repo(tmp_path: Path, name: str = "repo") -> Path:
-    """A repository with a shipped file, a tracked `.ai/` file and `.specs/` ignored by ruling."""
+    """A repository with a shipped file, a tracked `.ai/` file, and `.specs/` and `.ai/tmp/` ignored."""
     root = tmp_path / name
     root.mkdir()
     _git(root, "init", "-q")
@@ -61,7 +61,9 @@ def _repo(tmp_path: Path, name: str = "repo") -> Path:
     _git(root, "config", "user.email", "fixture@example.invalid")
     _write(root, "src/a.py", "a = 1\n")
     _write(root, ".ai/keep.md", "keep\n")
-    (root / ".git" / "info" / "exclude").write_text(".specs/\n", encoding="utf-8")
+    (root / ".git" / "info" / "exclude").write_text(
+        ".specs/\n.ai/tmp/\n", encoding="utf-8"
+    )
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "base")
     return root
@@ -513,3 +515,288 @@ def test_the_script_imports_only_the_standard_library() -> None:
             imported.add(node.module.split(".")[0])
     assert imported, "the parse found no import at all"
     assert imported <= set(sys.stdlib_module_names) | {"__future__"}, imported
+
+
+def _branch_with(root: Path, name: str, rel: str, content: str) -> str:
+    """A branch holding one more commit than the current one; the checkout is left where it was."""
+    _git(root, "switch", "-q", "-c", name)
+    _write(root, rel, content)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", f"work on {name}")
+    sha = _git(root, "rev-parse", "HEAD").strip()
+    _git(root, "switch", "-q", "-")
+    return sha
+
+
+def _listed(done: subprocess.CompletedProcess[str], name: str) -> bool:
+    return any(line.endswith(name) for line in _offenders(done))
+
+
+def test_a_fast_forward_to_a_commit_that_already_existed_is_seen(
+    tmp_path: Path,
+) -> None:
+    """TC-40: no new commit is made, yet the shipped files changed."""
+    root = _repo(tmp_path)
+    _branch_with(root, "feature", "src/b.py", "b = 1\n")
+    _started(root)
+    _git(root, "merge", "-q", "--ff-only", "feature")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+
+
+def test_a_reset_to_an_earlier_commit_is_seen(tmp_path: Path) -> None:
+    """TC-41."""
+    root = _repo(tmp_path)
+    _write(root, "src/a.py", "a = 2\n")
+    _git(root, "commit", "-q", "-am", "second")
+    _started(root)
+    _git(root, "reset", "-q", "--hard", "HEAD~1")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_switching_to_another_existing_branch_is_seen(tmp_path: Path) -> None:
+    """TC-42."""
+    root = _repo(tmp_path)
+    _branch_with(root, "other", "src/a.py", "a = 3\n")
+    _started(root)
+    _git(root, "switch", "-q", "other")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_branch_deleted_since_the_start_is_an_offender(tmp_path: Path) -> None:
+    """TC-43."""
+    root = _repo(tmp_path)
+    _git(root, "branch", "old")
+    _started(root)
+    _git(root, "branch", "-q", "-D", "old")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any("deleted since the start" in line for line in _offenders(done))
+
+
+def test_a_branch_moved_to_an_existing_commit_is_seen(tmp_path: Path) -> None:
+    """TC-44: a ref that is not checked out moves to a commit made before the start."""
+    root = _repo(tmp_path)
+    _git(root, "branch", "other")
+    _branch_with(root, "feature", "src/b.py", "b = 2\n")
+    _started(root)
+    _git(root, "branch", "-q", "-f", "other", "feature")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+
+
+def test_git_settings_that_change_log_output_do_not_hide_a_commit(
+    tmp_path: Path,
+) -> None:
+    """TC-45: `log.showRoot=false` hides a root commit's files and `log.diffMerges=combined` a clean merge's."""
+    root = _repo(tmp_path)
+    _git(root, "config", "log.showRoot", "false")
+    _git(root, "config", "log.diffMerges", "combined")
+    _branch_with(root, "feature", "src/b.py", "b = 3\n")
+    _started(root)
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "-b", "merged", str(scratch))
+    _git(scratch, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+    _git(root, "worktree", "remove", str(scratch))
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+    _git(root, "branch", "-q", "-D", "merged")
+    _started(root, "--force")
+    _git(root, "switch", "-q", "--orphan", "fresh")
+    _write(root, "src/z.py", "z = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "a root commit")
+    _git(root, "switch", "-q", "-f", "-")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/z.py"), done.stdout
+
+
+def test_a_staged_move_into_an_allowed_folder_lists_the_old_path(
+    tmp_path: Path,
+) -> None:
+    """TC-46: both paths of a rename count."""
+    root = _started(_repo(tmp_path))
+    _git(root, "mv", "src/a.py", ".ai/a.py")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_the_head_of_a_worktree_deleted_by_hand_is_seen(
+    tmp_path: Path,
+) -> None:
+    """TC-47: only that worktree's detached HEAD holds the commit, and its folder is gone."""
+    root = _started(_repo(tmp_path))
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "--detach", str(scratch))
+    _write(scratch, "src/a.py", "a = 4\n")
+    _git(scratch, "commit", "-q", "-am", "detached work")
+    shutil.rmtree(scratch)
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+@pytest.mark.parametrize("name", ["tasks.py", ".aifile", ".specs-old/x.md"])
+def test_an_allowed_prefix_needs_its_trailing_slash(tmp_path: Path, name: str) -> None:
+    """TC-48: `tasks.py` is not under `tasks/`."""
+    root = _started(_repo(tmp_path))
+    _write(root, name, "x\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, name), done.stdout
+
+
+def test_a_hand_edited_ref_value_is_refused_and_writes_nothing(tmp_path: Path) -> None:
+    """TC-49: a value that is not an object id never reaches git as an option."""
+    root = _started(_repo(tmp_path))
+    body = json.loads(_record(root).read_text(encoding="utf-8"))
+    target = tmp_path / "written-by-git.txt"
+    first = next(iter(body["repos"][0]["refs"]))
+    body["repos"][0]["refs"][first] = f"--output={target}"
+    _record(root).write_text(json.dumps(body), encoding="utf-8")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert not target.exists()
+
+
+def test_a_workspace_entry_removed_since_the_start_is_an_offender(
+    tmp_path: Path,
+) -> None:
+    """TC-50."""
+    root = _repo(tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    old = time.time() - 1000
+    os.utime(workspace / "CLAUDE.md", (old, old))
+    _started(root, "--workspace", str(workspace))
+    (workspace / "CLAUDE.md").unlink()
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any(line.endswith("CLAUDE.md (removed)") for line in _offenders(done))
+
+
+def test_the_current_repository_is_recorded_whatever_repo_says(tmp_path: Path) -> None:
+    """TC-51: `--repo` adds a repository; a plain folder inside one is refused."""
+    first = _repo(tmp_path, "first")
+    second = _repo(tmp_path, "second")
+    _started(first, "--repo", str(second))
+    _write(first, "src/a.py", "a = 5\n")
+    assert _check(first).returncode == 1
+    inside = first / "src"
+    done = _start(first, "--repo", str(inside), "--force")
+    assert done.returncode == 2, done
+
+
+def test_a_bare_repository_needs_an_explicit_record_file(tmp_path: Path) -> None:
+    """TC-52: the parent of its git folder is shared by every sibling."""
+    root = _repo(tmp_path)
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    bare = tmp_path / "bare.git"
+    _git(tmp_path, "clone", "-q", "--bare", str(root), str(bare))
+    work = tmp_path / "work"
+    _git(bare, "worktree", "add", "-q", str(work), branch)
+    refused = _start(work)
+    assert refused.returncode == 2, refused
+    assert not (tmp_path / ".ai").exists()
+    record = tmp_path / "chosen.json"
+    accepted = _start(work, "--record", str(record))
+    assert accepted.returncode == 0, accepted.stderr
+    assert record.is_file()
+
+
+def test_a_repository_that_is_not_in_the_record_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    """TC-53: a record is read from the repository that wrote it."""
+    first = _started(_repo(tmp_path, "first"))
+    second = _repo(tmp_path, "second")
+    done = _run(second, "check", "--slug", _SLUG, "--record", str(_record(first)))
+    _assert_contract(done)
+    assert done.returncode == 2
+    assert "not one of the record's repositories" in done.stdout
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_an_edit_that_git_is_told_not_to_show_is_not_light(
+    tmp_path: Path, flag: str
+) -> None:
+    """TC-54."""
+    root = _started(_repo(tmp_path))
+    _git(root, "update-index", flag, "src/a.py")
+    _write(root, "src/a.py", "a = 6\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_record_with_a_bad_start_time_or_version_is_refused(tmp_path: Path) -> None:
+    """TC-55: NaN, a time in the future and `true` for the version."""
+    root = _started(_repo(tmp_path))
+    good = json.loads(_record(root).read_text(encoding="utf-8"))
+    bodies = [
+        json.dumps({**good, "started_epoch": float("nan")}),
+        json.dumps({**good, "started_epoch": time.time() + 10_000}),
+        json.dumps({**good, "version": True}),
+    ]
+    for body in bodies:
+        _record(root).write_text(body, encoding="utf-8")
+        done = _check(root)
+        assert done.returncode == 2, (body[:60], done.stdout)
+
+
+def test_force_cannot_hide_a_change_but_replaces_a_clean_record(tmp_path: Path) -> None:
+    """TC-56: a flag must not turn a full into a light."""
+    root = _started(_repo(tmp_path))
+    assert _start(root, "--force").returncode == 0
+    _write(root, "src/a.py", "a = 7\n")
+    refused = _start(root, "--force")
+    assert refused.returncode == 2, refused
+    assert _check(root).returncode == 1
+    _record(root).write_text("not json {", encoding="utf-8")
+    assert _start(root, "--force").returncode == 0
+
+
+@pytest.mark.parametrize("flags", [["--bogus"], []])
+def test_an_argument_error_still_ends_with_a_weight_line(
+    tmp_path: Path, flags: list[str]
+) -> None:
+    """TC-57: NFR-04 holds for a bad command line too."""
+    root = _repo(tmp_path)
+    done = _run(root, "check", *flags)
+    _assert_contract(done)
+    assert done.returncode == 2
+
+
+def test_an_unborn_repository_can_start_and_is_light_until_it_changes(
+    tmp_path: Path,
+) -> None:
+    """TC-58: HEAD is all zeros before the first commit."""
+    root = tmp_path / "empty"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _started(root)
+    assert _check(root).returncode == 0
+    _write(root, "src/x.py", "x = 1\n")
+    assert _check(root).returncode == 1
+
+
+def test_a_renaming_commit_on_a_new_branch_lists_the_old_path(tmp_path: Path) -> None:
+    """TC-59: only the commit listing sees a branch made after the start; renames must stay off."""
+    root = _started(_repo(tmp_path))
+    _git(root, "switch", "-q", "-c", "side")
+    _git(root, "mv", "src/a.py", ".ai/a.py")
+    _git(root, "commit", "-q", "-m", "move it")
+    _git(root, "switch", "-q", "-")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout

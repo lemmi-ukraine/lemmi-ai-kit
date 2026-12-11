@@ -269,7 +269,10 @@ def test_ignored_task_paths_are_named_and_not_measured(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     line = done.stdout.strip()
     assert line.startswith("Safe to close: yes - "), line
-    assert "1 task path(s) git-ignored, kept on disk, not checked" in line, line
+    assert (
+        "1 task path(s) git-ignored (kept on disk, never committed): .specs/a.md"
+        in line
+    ), line
     assert "task.py" not in line, line
 
 
@@ -288,4 +291,27 @@ def test_a_dirty_tracked_path_still_says_no_beside_an_ignored_one(
     assert line.startswith("Safe to close: no - 1 uncommitted task path(s): task.py"), (
         line
     )
-    assert "1 task path(s) git-ignored, kept on disk, not checked" in line, line
+    assert (
+        "1 task path(s) git-ignored (kept on disk, never committed): .specs/a.md"
+        in line
+    ), line
+
+
+def test_a_staged_change_of_an_ignored_path_still_says_no(tmp_path: Path) -> None:
+    """TC-39 (review-weight-predicate): ignored is not the same as clean.
+
+    A file that was tracked, then removed from the index and excluded, shows as a staged deletion;
+    an exit 0 that said `yes` there was the defect a blind reader found."""
+    root = _repo(tmp_path)
+    (root / "local.env").write_text("A=1\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "--", "local.env")
+    _git(root, "commit", "-q", "-m", "track it", "--", "local.env")
+    _git(root, "rm", "-q", "--cached", "--", "local.env")
+    (root / ".git" / "info" / "exclude").write_text("local.env\n", encoding="utf-8")
+    done = _run(root, "--paths", "local.env", "--no-fetch")
+    assert done.returncode == 0, done.stderr
+    line = done.stdout.strip()
+    assert line.startswith(
+        "Safe to close: no - 1 uncommitted task path(s): local.env"
+    ), line
+    assert "1 task path(s) git-ignored" in line, line
