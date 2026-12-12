@@ -14,6 +14,7 @@ registry rows are synthetic.
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import importlib.util
 import json
@@ -23,13 +24,15 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import NoReturn, cast
 
 import pytest
 
-from lemmi_ai_kit import __version__, checks, usage_commands, usage_ledger
+from lemmi_ai_kit import __version__, checks, usage_commands, usage_ledger, usage_sweep
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import (
     Manifest,
@@ -3757,3 +3760,750 @@ def test_a_key_may_start_with_a_dot_a_colon_or_a_dash_but_never_with_a_slash() -
         ), name
     reason = {"registry": "not read", "registryReason": "manifest not valid TOML"}
     assert usage_ledger.counts_problem(reason) is None
+
+
+# --- the ledger read through `usage table` (TC-40 to TC-42, TC-52) -------------------------------
+#
+# These cases append with the real `usage append` and read with the real `usage table`, whose
+# Markdown they read by row: a tool's row in the context tables, Coverage's lines.
+
+_WINDOW = ("--since", "2026-12-01", "--until", "2026-12-31")
+
+
+def _table_argv(folder: Path, *window: str) -> list[str]:
+    return ["usage", "table", "--project", str(folder), *(window or _WINDOW)]
+
+
+def _md_row(lines: Sequence[str], first: str) -> list[str]:
+    """The one Markdown table row whose first cell is `first`, as its cells."""
+    rows = [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in lines
+        if line.startswith("|")
+    ]
+    found = [row for row in rows if row[0] == first]
+    assert len(found) == 1, (first, found)
+    return found[0]
+
+
+def _bash_aggregate(path: Path, bash: int, session: str = _SESSION_A) -> Path:
+    return _aggregate(path, [_entry_of(session, _kit_usage({"Bash": bash}))])
+
+
+def test_tc_40_a_close_after_a_handoff_supersedes_it_in_the_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-40: append A as `handoff` with Bash 2, then as `close` with Bash 5: the file holds 2
+    records and the table counts A's Bash as 5, not 7 (a sum) and not 2 (the first)."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    two = _bash_aggregate(tmp_path / "two.json", 2)
+    five = _bash_aggregate(tmp_path / "five.json", 5)
+
+    _run(capsys, _append_argv(two, folder, event="handoff"))
+    _run(capsys, _append_argv(five, folder, event="close"))
+    code, lines = _run(capsys, _table_argv(folder))
+
+    assert code == 0
+    assert len(_records(folder)) == 2
+    assert _md_row(lines, "Bash")[1] == "5"
+    assert "- sessions measured: 1; not measured: 0" in lines
+
+
+def test_tc_41_a_measured_false_record_supersedes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-41: A's `close` record with Bash 5, then A again with `measured: false`: the file holds
+    the new record (the positive), the append prints appended 0, already present 0, not measured
+    1, and the table still counts 5, with A measured."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    _run(capsys, _append_argv(_bash_aggregate(tmp_path / "five.json", 5), folder))
+    gone = _aggregate(
+        tmp_path / "gone.json",
+        [],
+        [{"sessionId": _SESSION_A, "reason": "no transcript"}],
+    )
+
+    _, appended = _run(capsys, _append_argv(gone, folder))
+    _, lines = _run(capsys, _table_argv(folder))
+
+    records = _records(folder)
+    assert [record["measured"] for record in records] == [True, False]
+    assert appended[0] == "usage: appended 0, already present 0, not measured 1"
+    assert _md_row(lines, "Bash")[1] == "5"
+    assert "- sessions measured: 1; not measured: 0" in lines
+
+
+def test_tc_42_one_session_under_two_slugs_keeps_both_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-42: A appended for `sample-task`, then for `other-task`: both rows are read, neither
+    supersedes the other; the session counts once in the totals (Bash 1)."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    aggregate = _bash_aggregate(tmp_path / "one.json", 1)
+
+    _run(capsys, _append_argv(aggregate, folder, slug="sample-task"))
+    _run(capsys, _append_argv(aggregate, folder, slug="other-task"))
+    _, lines = _run(capsys, _table_argv(folder))
+
+    assert set(newest_session_records(_records(folder))) == {
+        (_SESSION_A, "sample-task"),
+        (_SESSION_A, "other-task"),
+    }
+    assert _md_row(lines, "Bash")[1:] == [
+        "1",
+        "0",
+        "0",
+        "2: other-task (1), sample-task (1)",
+    ]
+
+
+def test_tc_52_a_record_of_an_unknown_version_is_counted_and_the_append_still_writes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-52: a record with `"v": 99`: the table skips and counts it (1 of an unknown version,
+    never read as 0 uses), and `usage append` then writes, the line being one JSON object."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    future = {**_session(), "v": 99}
+    _ledger(folder, _lines(future))
+
+    _, lines = _run(capsys, _table_argv(folder))
+    _, appended = _run(capsys, _append_argv(_one_session(tmp_path / "a.json"), folder))
+
+    assert (
+        "- ledger lines not counted: malformed 0, of an unknown version 1, of an unknown "
+        "shape 0" in lines
+    )
+    assert appended[0] == "usage: appended 1, already present 0, not measured 0"
+    assert len(read_ledger(folder).records) == 1
+
+
+# --- `usage sweep` (UC-03 steps 1 to 4) ----------------------------------------------------------
+#
+# The sweep runs the REAL extractor as a subprocess on a synthetic store. The store lives in a
+# fake home: HOME (and USERPROFILE) are set with `monkeypatch.setenv`, an input the extractor
+# reads, and its folder is named by the extractor's own path encoding, loaded by path.
+
+_S1 = "11111111-1111-4111-8111-111111111111"
+_S2 = "22222222-2222-4222-8222-222222222222"
+_S3 = "33333333-3333-4333-8333-333333333333"
+_S4 = "44444444-4444-4444-8444-444444444444"
+_S5 = "55555555-5555-4555-8555-555555555555"
+_S6 = "66666666-6666-4666-8666-666666666666"
+_SWEEP_WINDOW = ("2027-01-04", "2027-01-17")
+
+
+@functools.cache
+def _extractor() -> ModuleType:
+    """The session extractor, imported by path without leaving bytecode in the payload."""
+    spec = importlib.util.spec_from_file_location("extract_sessions_sweep", _EXTRACTOR)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def _store(home: Path, folder: Path) -> Path:
+    """`folder`'s session store under `home`, named as the extractor names it."""
+    encode = cast(Callable[[Path], str], _extractor()._encode_repo_path)
+    store = home / ".claude" / "projects" / encode(folder.resolve())
+    store.mkdir(parents=True, exist_ok=True)
+    return store
+
+
+def _stored(
+    store: Path, session: str, day: str, tools: Sequence[str] = ("Bash",)
+) -> None:
+    """A synthetic transcript: one operator turn on `day`, then one call of each tool."""
+    version = {"version": "9.9.1"}
+    rows: list[dict[str, object]] = [
+        {
+            "type": "user",
+            "message": {"role": "user", "content": "zz task"},
+            "origin": {"kind": "human"},
+            "turnOrigin": "human",
+            "promptSource": "sdk",
+            "timestamp": f"{day}T10:00:00Z",
+            **version,
+        }
+    ]
+    no_input: dict[str, object] = {}
+    shell_input: dict[str, object] = {
+        "command": "true"
+    }  # a Bash call with no text is an unknown shape
+    for number, tool in enumerate(tools):
+        call = f"t{number}"
+        use: dict[str, object] = {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": call,
+                        "name": tool,
+                        "input": shell_input if tool == "Bash" else no_input,
+                    }
+                ]
+            },
+            "timestamp": f"{day}T10:01:{number:02d}Z",
+            **version,
+        }
+        result: dict[str, object] = {
+            "type": "user",
+            "message": {
+                "content": [
+                    {"type": "tool_result", "tool_use_id": call, "content": "ok"}
+                ]
+            },
+            "timestamp": f"{day}T10:02:{number:02d}Z",
+            **version,
+        }
+        rows += [use, result]
+    _write(store / f"{session}.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
+
+
+def _handoff_note(folder: Path, name: str, task: str, sessions: Sequence[str]) -> Path:
+    text = f"# Hand-off\n\nTask: {task}\nSessions: {', '.join(sessions)}\n\n## Scope\n"
+    return _write(folder / ".ai" / "handoffs" / f"{name}.md", text)
+
+
+@dataclass(frozen=True)
+class _Workspace:
+    """Workspace W with repository R inside, both ignoring `.ai/usage/`, and the fake home."""
+
+    w: Path
+    r: Path
+    home: Path
+
+
+def _workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Workspace:
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    w = _repo(tmp_path / "ws", ignores_usage=True)
+    r = _repo(w / "repo-r", ignores_usage=True)
+    return _Workspace(w, r, home)
+
+
+def _sweep_argv(folder: Path, since: str = "", until: str = "") -> list[str]:
+    return [
+        "usage",
+        "sweep",
+        "--project",
+        str(folder),
+        "--since",
+        since or _SWEEP_WINDOW[0],
+        "--until",
+        until or _SWEEP_WINDOW[1],
+    ]
+
+
+def _rows_of(folder: Path) -> set[tuple[str, str, str]]:
+    """(session, slug, event) of every record of `folder`'s ledger."""
+    return {
+        (_text_of(r, "session"), _text_of(r, "slug"), _text_of(r, "event"))
+        for r in _records(folder)
+    }
+
+
+def _tc_59(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Workspace:
+    """TC-59's workspace: S1 and S2 in W's store, S1 named by R's hand-off; S3 and S6 in R's
+    store, S3 with a row in R's ledger."""
+    space = _workspace(tmp_path, monkeypatch)
+    w_store, r_store = _store(space.home, space.w), _store(space.home, space.r)
+    _stored(w_store, _S1, "2027-01-08")
+    _stored(w_store, _S2, "2027-01-09")
+    _stored(r_store, _S3, "2027-01-10")
+    _stored(r_store, _S6, "2027-01-11")
+    _handoff_note(space.r, "2027-01-08-sample-task", "sample-task", [_S1])
+    _ledger(space.r, _lines(_session(_S3, slug="third-task")))
+    return space
+
+
+def test_tc_59_the_sweep_records_each_stores_sessions_in_that_folders_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-59: W's ledger gains S1 under `sample-task` (R's hand-off names it) and S2 under
+    `unattributed`, both event `sweep`; R's ledger gains nothing for S3 (it has a row) and S6
+    under `unattributed`; W's ledger has no S6 and R's no S1. Counted by hand: W found 2,
+    appended 2 (attributed 1, unattributed 1); R found 2, appended 1, covered 1."""
+    space = _tc_59(tmp_path, monkeypatch)
+
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    assert _rows_of(space.w) == {
+        (_S1, "sample-task", "sweep"),
+        (_S2, UNATTRIBUTED, "sweep"),
+    }
+    assert _rows_of(space.r) == {
+        (_S3, "third-task", "close"),
+        (_S6, UNATTRIBUTED, "sweep"),
+    }
+    assert out == [
+        "usage sweep: .: sessions found 2 (measured 2, not measured 0); appended 2 "
+        "record(s) (attributed 1, unattributed 1); already covered 0; records not counted 0; "
+        "names unmapped 0",
+        "usage sweep: repo-r: sessions found 2 (measured 2, not measured 0); appended 1 "
+        "record(s) (attributed 0, unattributed 1); already covered 1; records not counted 0; "
+        "names unmapped 0",
+        "usage sweep: total: folders swept 2, skipped 0, not measured 0; sessions found 4 "
+        "(measured 4, not measured 0); appended 3 record(s) (attributed 1, unattributed 2); "
+        "already covered 1; records not counted 0; names unmapped 0",
+    ]
+    (s1,) = [r for r in _records(space.w) if r["session"] == _S1]
+    assert list(s1) == list(SESSION_FIELDS)
+    assert (s1["measured"], s1["kit"], s1["cc"], s1["date"]) == (
+        True,
+        __version__,
+        ["9.9.1"],
+        "2027-01-08",
+    )
+    counts = cast(dict[str, object], s1["counts"])
+    assert counts["tools"] == {"main": {"Bash": 1}, "agent": {}, "workflow": {}}
+    assert "ccVersions" not in counts and "notCounted" not in counts
+
+
+def test_tc_60_a_session_two_hand_offs_name_gets_a_row_per_slug(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-60: S4, in W's store, named by `sample-task` in R's hand-offs and `other-task` in W's
+    own: two rows for S4 in W's ledger, appended as 2 attributed records."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S4, "2027-01-08")
+    _handoff_note(space.r, "2027-01-08-sample-task", "sample-task", [_S4])
+    _handoff_note(space.w, "2027-01-09-other-task", "other-task", [_S2, _S4])
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    assert _rows_of(space.w) == {
+        (_S4, "sample-task", "sweep"),
+        (_S4, "other-task", "sweep"),
+    }
+    assert "appended 2 record(s) (attributed 2, unattributed 0)" in out[0], out
+
+
+def test_tc_61_a_task_value_that_is_no_slug_is_skipped_and_only_its_length_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-61: a hand-off with `Task: Zzsent_Task` (11 characters) naming S5, no other hand-off:
+    S5 goes under `unattributed`; the output holds the length, never the text."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S5, "2027-01-08")
+    _handoff_note(space.w, "2027-01-08-zz", "Zzsent_Task", [_S5])
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    text = "\n".join(out)
+    assert _rows_of(space.w) == {(_S5, UNATTRIBUTED, "sweep")}
+    assert (
+        "usage sweep: hand-off Task: values that are no task slug, skipped: 1 (lengths 11)"
+        in out
+    )
+    assert "Zzsent" not in text and "zzsent" not in text.lower()
+
+
+def test_tc_62_a_folder_with_no_session_store_is_named_and_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-62: R has no session store: R is named as skipped, W is swept, and R gets no ledger."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    assert "usage sweep: repo-r: skipped: no session store of its own" in out
+    assert out[-1].startswith(
+        "usage sweep: total: folders swept 1, skipped 1, not measured 0"
+    )
+    assert _rows_of(space.w) == {(_S1, UNATTRIBUTED, "sweep")}
+    assert not ledger_path(space.r).exists()
+
+
+def test_the_no_store_marker_is_the_extractors_own_refusal(tmp_path: Path) -> None:
+    """The sweep tells "no store" from a failure by the extractor's refusal text: the refusal of
+    `_derive_session_dir` holds `NO_STORE_MARKER`; the positive, a folder with a store, gets it."""
+    derive = cast(Callable[..., Path], _extractor()._derive_session_dir)
+    folder, home = tmp_path / "folder", tmp_path / "home"
+    folder.mkdir()
+    with pytest.raises(SystemExit) as refused:
+        derive(cwd=folder, home=home)
+    assert usage_sweep.NO_STORE_MARKER in str(refused.value.code)
+    store = _store(home, folder)
+    assert derive(cwd=folder.resolve(), home=home) == store
+
+
+def test_the_sweep_runs_the_extractor_beside_its_package() -> None:
+    """Decision: the plugin root holds `src/`, the package's parent, beside `skills/`, so the
+    sweep's extractor is this checkout's (and an installed plugin's own)."""
+    assert usage_sweep.EXTRACTOR == _EXTRACTOR
+    assert usage_sweep.EXTRACTOR.is_file()
+
+
+def _stand_in(tmp_path: Path, target: Path, action: str) -> Path:
+    """A script that does `action` when its working folder is `target`, then (if it is still
+    running) runs the real extractor with its own arguments."""
+    script = (
+        "import subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        f"if Path.cwd().resolve() == Path({str(target.resolve())!r}):\n"
+        f"    {action}\n"
+        f"sys.exit(subprocess.call([sys.executable, '-B', {str(_EXTRACTOR)!r}, *sys.argv[1:]]))\n"
+    )
+    return _write(tmp_path / "stand_in.py", script)
+
+
+def test_tc_63_a_failing_extractor_marks_its_folder_not_measured_and_the_rest_go_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-63: the extractor exits 3 in W: W reads not measured with the reason and gets nothing;
+    R is swept; exit 0."""
+    space = _tc_59(tmp_path, monkeypatch)
+    # Replaced to prove the guard bites: a stand-in that fails in W only.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(3)")
+    )
+
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    assert (
+        "usage sweep: .: not measured: the extractor exited 3; nothing appended" in out
+    )
+    assert not ledger_path(space.w).exists()
+    assert (_S6, UNATTRIBUTED, "sweep") in _rows_of(space.r)
+    assert out[-1].startswith(
+        "usage sweep: total: folders swept 1, skipped 0, not measured 1"
+    )
+
+
+def test_tc_64_an_extractor_past_its_time_marks_its_folder_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-64: the limit lowered to 1 s and the extractor sleeping 5 s in W: as TC-63."""
+    space = _tc_59(tmp_path, monkeypatch)
+    # Replaced to prove the guard bites: a lower limit and a stand-in that overruns it in W.
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "time.sleep(5)")
+    )
+
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    assert (
+        "usage sweep: .: not measured: the extractor did not finish within 1 s; nothing "
+        "appended" in out
+    )
+    assert not ledger_path(space.w).exists()
+    assert (_S6, UNATTRIBUTED, "sweep") in _rows_of(space.r)
+
+
+def test_tc_65_the_extractor_writes_under_the_folder_never_the_working_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-65: run from an empty working folder: the output lands under W/.ai/tmp/usage-sweep/
+    and the working folder stays empty."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    _run(capsys, _sweep_argv(space.w))
+
+    assert (space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json").is_file()
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_tc_97_a_close_that_lands_while_the_extractor_runs_keeps_the_session_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-97: TC-59's workspace; the extractor stand-in first runs `usage append` for S2 under
+    `sample-task`, then the real extractor. W's ledger holds S2 under `sample-task` only, with no
+    `sweep` record: the sweep re-read the ledger under the lock (CH-12). S1 is still swept."""
+    space = _tc_59(tmp_path, monkeypatch)
+    aggregate = _aggregate(
+        tmp_path / "s2.json", [_entry_of(_S2, _kit_usage({"Bash": 1}))]
+    )
+    close = [
+        sys.executable,
+        "-B",
+        "-m",
+        "lemmi_ai_kit",
+        *_append_argv(aggregate, space.w),
+    ]
+    # Replaced to prove the guard bites: a close lands between the extractor's start and the
+    # sweep's append.
+    monkeypatch.setattr(
+        usage_sweep,
+        "EXTRACTOR",
+        _stand_in(tmp_path, space.w, f"subprocess.run({close!r}, check=True)"),
+    )
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    assert [row for row in _rows_of(space.w) if row[0] == _S2] == [
+        (_S2, "sample-task", "close")
+    ]
+    assert (_S1, "sample-task", "sweep") in _rows_of(space.w)
+    assert "already covered 1" in out[0], out
+
+
+def test_a_session_with_only_a_measured_false_record_is_still_swept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 s2, CH-12: S1's only record is `measured: false`: the sweep appends its measured
+    record; a second sweep finds it covered and appends nothing (the file is unchanged)."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    _ledger(space.w, _lines(_session(_S1, slug=UNATTRIBUTED, measured=False)))
+
+    _, first = _run(capsys, _sweep_argv(space.w))
+    before = _sha(ledger_path(space.w))
+    _, second = _run(capsys, _sweep_argv(space.w))
+
+    assert (
+        "appended 1 record(s) (attributed 0, unattributed 1); already covered 0"
+        in first[0]
+    )
+    assert (
+        "appended 0 record(s) (attributed 0, unattributed 0); already covered 1"
+        in second[0]
+    )
+    assert _sha(ledger_path(space.w)) == before
+
+
+def test_tc_58_each_step_only_appends_and_the_sweeps_clearing_leaves_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-58: a store of A and B, a hand-off naming A, a buffer entry not yet recorded; the
+    appends cover A. `append handoff`, `append close`, `usage lessons`, `usage sweep`: after each
+    the file is longer and the bytes before it are its prefix (NFR-03 c). The sweep cleared its
+    output folder of an older run (the planted transcript and aggregate are gone) and the ledger
+    is still a prefix-extension (NFR-03 f). The sweep wrote B only."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored(store, _SESSION_A, "2027-01-08")
+    _stored(store, _SESSION_B, "2027-01-09")
+    _handoff_note(space.w, "2027-01-08-sample-task", "sample-task", [_SESSION_A])
+    _buffer_file(
+        space.w,
+        _entry("[2027-01-08] zz entry", {"Context": "sample-task", "Entity": "none"}),
+    )
+    old = space.w / ".ai" / "tmp" / "usage-sweep"
+    _write(old / "sessions" / "old.md", "an older run\n")
+    _write(old / "aggregate.json", "{}")
+    aggregate = _bash_aggregate(tmp_path / "a.json", 1)
+    steps = [
+        _append_argv(aggregate, space.w, event="handoff"),
+        _append_argv(aggregate, space.w, event="close"),
+        _lessons_argv(space.w),
+        _sweep_argv(space.w),
+    ]
+    path = ledger_path(space.w)
+
+    for argv in steps:
+        before = path.read_bytes() if path.exists() else b""
+        code, _ = _run(capsys, argv)
+        after = path.read_bytes()
+        assert code == 0 and len(after) > len(before) and after.startswith(before), argv
+
+    assert not (old / "sessions" / "old.md").exists()
+    sweeps = [r for r in _records(space.w) if r.get("event") == "sweep"]
+    assert [(r["session"], r["slug"]) for r in sweeps] == [(_SESSION_B, UNATTRIBUTED)]
+
+
+def test_tc_75_days_with_no_transcript_are_named_and_counted_from_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-75: ledger records for 2027-01-04 to 2027-01-06; the store holds transcripts from
+    2027-01-07 only. Sweep, then the table for 2027-01-04 to 2027-01-17: those three days are
+    counted from the ledger (3 + 2 sessions measured) and named as days with no transcript."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored(store, _S1, "2027-01-07")
+    _stored(store, _S2, "2027-01-09")
+    old = [
+        session_record(
+            session=session,
+            slug="sample-task",
+            event="close",
+            date=day,
+            at=f"{day}T12:00:00Z",
+            measured=True,
+            kit="0.0.0-test",
+            cc=["9.9.1"],
+            counts={"tools": {"main": {"Bash": 1}}},
+            not_counted={},
+        )
+        for session, day in (
+            (_S3, "2027-01-04"),
+            (_S4, "2027-01-05"),
+            (_S5, "2027-01-06"),
+        )
+    ]
+    _ledger(space.w, _lines(*old))
+
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(
+        capsys, _table_argv(space.w, "--since", "2027-01-04", "--until", "2027-01-17")
+    )
+
+    assert (
+        "- days with no transcript left (counted from ledger records only): 2027-01-04 to "
+        "2027-01-06" in lines
+    )
+    assert "- sessions measured: 5; not measured: 0" in lines
+    assert "- days with no data (not measured): none" in lines
+
+
+def test_tc_76_with_no_ledger_the_table_is_this_runs_and_names_where_the_ledger_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-76: no ledger file; the store's sessions start on 2027-01-11. Sweep, then the table for
+    2027-01-04 to 2027-01-17: built from this run's records (2 sessions), Coverage states
+    `ledger: none before 2027-01-11`, and 2027-01-04 to 2027-01-10 read not measured."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored(store, _S1, "2027-01-11")
+    _stored(store, _S2, "2027-01-13")
+    assert not ledger_path(space.w).exists()
+
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(
+        capsys, _table_argv(space.w, "--since", "2027-01-04", "--until", "2027-01-17")
+    )
+
+    assert "- ledger: none before 2027-01-11 (folder .)" in lines
+    assert "- days with no data (not measured): 2027-01-04 to 2027-01-10" in lines
+    assert "- sessions measured: 2; not measured: 0" in lines
+    assert _md_row(lines, "Bash")[1] == "2"
+
+
+def test_since_after_until_and_a_date_that_does_not_parse_are_usage_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 1: `--since` after `--until` exits 2 and writes nothing; a date that does not
+    parse is argparse's usage error (exit 2). The control, an equal pair, runs (exit 0)."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    for command in ("sweep", "table"):
+        code, out = _run(
+            capsys,
+            [
+                "usage",
+                command,
+                "--project",
+                str(folder),
+                "--since",
+                "2027-01-10",
+                "--until",
+                "2027-01-04",
+            ],
+        )
+        assert code == 2 and out == [
+            "error: --since 2027-01-10 is after --until 2027-01-04"
+        ]
+        for bad in ("2027-1-4", "2027-02-30", "today"):
+            with pytest.raises(SystemExit) as refused:
+                main(
+                    [
+                        "usage",
+                        command,
+                        "--project",
+                        str(folder),
+                        "--since",
+                        bad,
+                        "--until",
+                        "2027-01-04",
+                    ]
+                )
+            assert refused.value.code == 2
+            assert "not a calendar date" in capsys.readouterr().err
+    assert not (folder / ".ai").exists()
+    code, _ = _run(
+        capsys, _table_argv(folder, "--since", "2027-01-04", "--until", "2027-01-04")
+    )
+    assert code == 0
+
+
+# --- the hand-off reader agrees with the extractor's ----------------------------------------------
+
+_ID_A = "aaaaaaaa-1111"
+_ID_B = "bbbbbbbb-2222"
+_HANDOFF_SHAPES: dict[str, str] = {
+    "plain": f"# H\n\nTask: sample-task\nSessions: {_ID_A}, {_ID_B}\n\n## Scope\n",
+    "spaces and a trailing comma": f"Task: sample-task\nSessions:  {_ID_A} ,{_ID_B},\n",
+    "a repeated id": f"Task: sample-task\nSessions: {_ID_A}, {_ID_A}\n",
+    "in a comment": f"<!-- Task: hidden-task -->\nTask: sample-task\nSessions: {_ID_A}\n",
+    "a comment over lines": f"<!--\nTask: hidden-task\n-->\nSessions: {_ID_B}\n",
+    "fenced": f"```\nTask: fenced-task\n```\nTask: sample-task\nSessions: {_ID_A}\n",
+    "below a section": f"Sessions: {_ID_A}\n\n## Scope\n\nTask: late-task\n",
+    "written twice": f"Task: a-task\nTask: b-task\nSessions: {_ID_A}\n",
+    "no sessions line": "Task: sample-task\n",
+    "not a slug": f"Task: Zzsent_Task\nSessions: {_ID_A}\n",
+    "space separated": f"Task: sample-task\nSessions: {_ID_A} {_ID_B}\n",
+    "two hundred ids": "Task: sample-task\nSessions: "
+    + ", ".join(f"zzid{n:04d}-x" for n in range(200))
+    + "\n",
+}
+
+
+def _extractors_reading(text: str) -> tuple[str | None, tuple[str, ...]]:
+    """The extractor's `read_handoff_ledger` and `ledger_session_ids`, each id then split at
+    whitespace: the one difference by design, since the sweep also reads space-separated ids."""
+    module = _extractor()
+    values = cast(Callable[[str], dict[str, str | None]], module.read_handoff_ledger)(
+        text
+    )
+    ids = cast(Callable[[str | None], tuple[str, ...]], module.ledger_session_ids)(
+        values["Sessions"]
+    )
+    split = tuple(dict.fromkeys(part for item in ids for part in item.split()))
+    return values["Task"], split
+
+
+def test_the_sweeps_hand_off_reader_agrees_with_the_extractors_on_every_shape() -> None:
+    """`usage_sweep.read_handoff` and the extractor's reader give the same `Task:` value and the
+    same ids on every shape of the table. Guard: a naive reader (the first `Task:` line anywhere)
+    disagrees on the multi-line comment, fence, section and twice-written shapes."""
+    for name, text in _HANDOFF_SHAPES.items():
+        mine = usage_sweep.read_handoff(text)
+        assert (mine.task, mine.sessions) == _extractors_reading(text), name
+    assert (
+        len(usage_sweep.read_handoff(_HANDOFF_SHAPES["two hundred ids"]).sessions)
+        == 200
+    )
+    assert usage_sweep.read_handoff(_HANDOFF_SHAPES["space separated"]).sessions == (
+        _ID_A,
+        _ID_B,
+    )
+
+    def naive(text: str) -> str | None:
+        return next(
+            (
+                line[5:].strip()
+                for line in text.splitlines()
+                if line.startswith("Task:")
+            ),
+            None,
+        )
+
+    differ = {
+        name
+        for name, text in _HANDOFF_SHAPES.items()
+        if naive(text) != _extractors_reading(text)[0]
+    }
+    assert differ == {
+        "a comment over lines",
+        "fenced",
+        "below a section",
+        "written twice",
+    }

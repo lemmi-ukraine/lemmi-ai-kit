@@ -1,0 +1,538 @@
+"""`usage sweep`: record the sessions of a window that no hand-off or close recorded (UC-03 steps 1
+to 4).
+
+session-retrospective runs it every two weeks, before `usage table`. The folders are `--project`
+and each directory directly inside it that holds a `.git` entry (D-09). Per folder it runs the
+session extractor over the window on that folder's own session store, then appends, under the
+ledger's lock, one `sweep` record per (session, slug) for each session the ledger still holds no
+measured record of (CH-12): the slugs are the `Task:` values of every hand-off, in any of the
+folders, whose `Sessions:` line names the session, and a session no hand-off names goes under
+`unattributed`. A listed session the extractor could not measure gets one `measured: false`
+record under `unattributed`.
+
+A folder with no session store of its own is named and skipped. An extractor that fails or runs
+past its time marks that folder not measured, with the reason, and nothing is appended for it
+(UC-03 E2). Every outcome is a printed line and the command exits 0: only a usage error exits 2.
+Nothing printed holds text from a session: slugs, folder names, counts and dates only.
+
+A sweep record's `date` is the day the session belongs to (its last day, else its first, else
+the day of the run), kept within the window; its `at` is one reading of the clock for the run.
+"""
+
+from __future__ import annotations
+
+import datetime
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import cast
+
+from lemmi_ai_kit import checks
+from lemmi_ai_kit.usage_commands import (
+    HANDOFFS_RELATIVE_PATH,
+    NOT_RECORDED,
+    _Candidate,  # pyright: ignore[reportPrivateUsage]
+    _clock,  # pyright: ignore[reportPrivateUsage]
+    _holds_kit_usage,  # pyright: ignore[reportPrivateUsage]
+    _items,  # pyright: ignore[reportPrivateUsage]
+    _measured_candidate,  # pyright: ignore[reportPrivateUsage]
+    _read_aggregate,  # pyright: ignore[reportPrivateUsage]
+    _refused,  # pyright: ignore[reportPrivateUsage]
+    _short,  # pyright: ignore[reportPrivateUsage]
+    _Stamp,  # pyright: ignore[reportPrivateUsage]
+    _unmeasured_candidate,  # pyright: ignore[reportPrivateUsage]
+    _writer_refused,  # pyright: ignore[reportPrivateUsage]
+)
+from lemmi_ai_kit.usage_ledger import (
+    UNATTRIBUTED,
+    AppendStatus,
+    LedgerRead,
+    LedgerRecord,
+    append_records,
+    sessions_with_measured_record,
+    slug_is_valid,
+)
+
+# The extractor ships in Core's payload beside this package: the plugin root holds `src/`, this
+# package's parent, and `skills/`, in a checkout (`plugins/core/`) and in an installed plugin alike.
+EXTRACTOR = (
+    Path(__file__).resolve().parents[2]
+    / "skills"
+    / "session-retrospective"
+    / "scripts"
+    / "extract_sessions.py"
+)
+EXTRACTOR_TIMEOUT_SECONDS = 600.0
+# Passed relative and run with `cwd=<folder>`: the extractor refuses an output path that starts
+# with /tmp, and a path relative to the CLI's own working folder would land in the plugin.
+SWEEP_OUTPUT = ".ai/tmp/usage-sweep/"
+AGGREGATE_NAME = "aggregate.json"
+# What the extractor says when the folder has no session store of its own (`_derive_session_dir`
+# raises SystemExit with it, exit 1): the one refusal that is a skip, not a failure.
+NO_STORE_MARKER = "could not derive the Claude session dir"
+_NO_STORE_EXIT = 1
+
+PREFIX = "usage sweep: "
+_TASK_KEY = "Task"
+_SESSIONS_KEY = "Sessions"
+_ID_SEPARATORS = re.compile(r"[\s,]+")
+_SESSION_ID = "sessionId"
+_KIT_USAGE = "kitUsage"
+_SESSIONS = "sessions"
+_UNMEASURED = "unmeasured"
+_END_TIME = "endTime"
+_START_TIME = "startTime"
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+# --- folders and hand-offs ----------------------------------------------------------------------
+
+
+def usage_folders(project: Path) -> list[Path]:
+    """`project`, then each directory directly inside it that holds a `.git` entry, by name (D-09)."""
+    children = sorted(
+        child
+        for child in project.iterdir()
+        if child.is_dir() and os.path.lexists(child / ".git")
+    )
+    return [project, *children]
+
+
+def folder_label(folder: Path, project: Path) -> str:
+    """`.` for the project itself, else the repository's directory name: never a full path."""
+    return "." if folder == project else folder.name
+
+
+@dataclass(frozen=True)
+class HandoffLines:
+    """A hand-off's `Task:` value (None when absent or written twice) and its session ids."""
+
+    task: str | None
+    sessions: tuple[str, ...]
+
+
+def read_handoff(text: str) -> HandoffLines:
+    """The `Task:` value and the ids of the `Sessions:` line of a hand-off's header block.
+
+    The two lines are read as the hand-off lint reads them (`checks.parse_handoff_ledger`, which
+    the extractor's `read_handoff_ledger` mirrors): a line inside a comment or a fence, or below
+    the first `## ` heading, is no line, and a line written twice is none. The ids are separated
+    by commas and/or whitespace, each kept once, in order.
+    """
+    values = checks.parse_handoff_ledger(text)
+    sessions = values.get(_SESSIONS_KEY)
+    ids = (
+        ()
+        if sessions is None
+        else tuple(dict.fromkeys(i for i in _ID_SEPARATORS.split(sessions) if i))
+    )
+    return HandoffLines(values.get(_TASK_KEY), ids)
+
+
+@dataclass
+class Attribution:
+    """The task slugs each session id is named under, from every hand-off of the folders, and
+    what could not be used: the lengths of `Task:` values that are no slug, unreadable notes."""
+
+    slugs: dict[str, set[str]] = field(default_factory=lambda: {})
+    refused_lengths: list[int] = field(default_factory=lambda: [])
+    unreadable: int = 0
+
+
+def handoff_attribution(folders: Sequence[Path]) -> Attribution:
+    """Read `<folder>/.ai/handoffs/*.md` of every folder. A `Task:` value that fails the slug
+    rule is skipped as if the hand-off named no task; only its length is kept (NFR-02 b)."""
+    found = Attribution()
+    for folder in folders:
+        notes = folder.joinpath(*HANDOFFS_RELATIVE_PATH)
+        if not notes.is_dir():
+            continue
+        for note in sorted(notes.glob("*.md")):
+            try:
+                lines = read_handoff(note.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                found.unreadable += 1
+                continue
+            if lines.task is None:
+                continue
+            if not slug_is_valid(lines.task):
+                found.refused_lengths.append(len(lines.task))
+                continue
+            for session in lines.sessions:
+                found.slugs.setdefault(session, set()).add(lines.task)
+    return found
+
+
+# --- the extractor run --------------------------------------------------------------------------
+
+
+class RunState(Enum):
+    """How one extractor run over one folder ended."""
+
+    MEASURED = "measured"
+    NO_STORE = "no_store"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class ExtractorRun:
+    state: RunState
+    reason: str = ""
+
+
+def run_extractor(
+    folder: Path, since: datetime.date, until: datetime.date
+) -> ExtractorRun:
+    """Run the extractor over the window on `folder`'s own store, its output under `folder`.
+
+    A stale aggregate is removed first, so an older run's is never read as this one's. The reason
+    of a failure is the exit code or the time limit, never the extractor's own text, which can
+    quote a path or a session."""
+    output = folder / SWEEP_OUTPUT
+    try:
+        (output / AGGREGATE_NAME).unlink(missing_ok=True)
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(EXTRACTOR),
+                SWEEP_OUTPUT,
+                "--since",
+                since.isoformat(),
+                "--until",
+                until.isoformat(),
+            ],
+            cwd=folder,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=EXTRACTOR_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return ExtractorRun(
+            RunState.FAILED,
+            f"the extractor did not finish within {EXTRACTOR_TIMEOUT_SECONDS:g} s",
+        )
+    except OSError as error:
+        return ExtractorRun(
+            RunState.FAILED, f"the extractor could not be run: {_short(error)}"
+        )
+    if done.returncode == 0:
+        return ExtractorRun(RunState.MEASURED)
+    if done.returncode == _NO_STORE_EXIT and NO_STORE_MARKER in done.stderr:
+        return ExtractorRun(RunState.NO_STORE)
+    return ExtractorRun(RunState.FAILED, f"the extractor exited {done.returncode}")
+
+
+# --- the records --------------------------------------------------------------------------------
+
+
+def _day_of(value: object) -> datetime.date | None:
+    if not isinstance(value, str) or _DAY_RE.match(value) is None:
+        return None
+    try:
+        return datetime.date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def session_day(
+    entry: object, since: datetime.date, until: datetime.date, today: datetime.date
+) -> str:
+    """The `date` of a sweep record: the session's last day, else its first, else the day of the
+    run, kept within the window so that the table of that window reads it."""
+    fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
+    day = _day_of(fields.get(_END_TIME)) or _day_of(fields.get(_START_TIME)) or today
+    return min(max(day, since), until).isoformat()
+
+
+@dataclass(frozen=True)
+class _Offer:
+    """What the sweep may append for one session: its records, one per slug, and whether the
+    session was measured (a `measured: false` record is the only record otherwise)."""
+
+    session: str
+    candidates: tuple[_Candidate, ...]
+    measured: bool
+    attributed: bool
+
+
+@dataclass(frozen=True)
+class _Window:
+    since: datetime.date
+    until: datetime.date
+    today: datetime.date
+    at: str
+
+
+def _stamp(slug: str, day: str, window: _Window) -> _Stamp:
+    return _Stamp(slug=slug, event="sweep", date=day, at=window.at)
+
+
+def _measured_offer(
+    entry: object, attribution: Attribution, window: _Window
+) -> _Offer | None:
+    """The records of one `sessions[]` entry with a usable `kitUsage`: one per slug."""
+    fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
+    session = fields.get(_SESSION_ID)
+    if not isinstance(session, str) or _KIT_USAGE not in fields:
+        return None
+    day = session_day(fields, window.since, window.until, window.today)
+    slugs = sorted(attribution.slugs.get(session, ())) or [UNATTRIBUTED]
+    candidates: list[_Candidate] = []
+    for slug in slugs:
+        candidate = _measured_candidate(fields, _stamp(slug, day, window))
+        if candidate is None:
+            return None
+        candidates.append(candidate)
+    return _Offer(session, tuple(candidates), True, slugs != [UNATTRIBUTED])
+
+
+def _unmeasured_offer(item: object, window: _Window) -> _Offer | None:
+    """The `measured: false` record of a session the run named and could not measure."""
+    day = session_day(item, window.since, window.until, window.today)
+    candidate = _unmeasured_candidate(item, _stamp(UNATTRIBUTED, day, window))
+    if candidate is None:
+        return None
+    return _Offer(candidate.session, (candidate,), False, False)
+
+
+def _offers(
+    aggregate: dict[str, object], attribution: Attribution, window: _Window
+) -> tuple[list[_Offer], int]:
+    """Every session the aggregate names, as offers, and how many entries name no usable id.
+
+    An entry whose `kitUsage` is missing or of an unknown shape is a session the run could not
+    measure: it is offered as `measured: false`, as an `unmeasured` item is."""
+    offers: list[_Offer] = []
+    unusable = 0
+    for entry in _items(aggregate, _SESSIONS):
+        offer = _measured_offer(entry, attribution, window) or _unmeasured_offer(
+            entry, window
+        )
+        if offer is None:
+            unusable += 1
+        else:
+            offers.append(offer)
+    for item in _items(aggregate, _UNMEASURED):
+        offer = _unmeasured_offer(item, window)
+        if offer is None:
+            unusable += 1
+        else:
+            offers.append(offer)
+    return offers, unusable
+
+
+@dataclass
+class SweepTally:
+    """The figures of one folder's line, or of the total line."""
+
+    found: int = 0
+    attributed: int = 0
+    unattributed: int = 0
+    covered: int = 0
+    not_measured: int = 0
+    uncounted: int = 0
+    unmapped: int = 0
+    unusable: int = 0
+
+    def add(self, other: SweepTally) -> None:
+        self.found += other.found
+        self.attributed += other.attributed
+        self.unattributed += other.unattributed
+        self.covered += other.covered
+        self.not_measured += other.not_measured
+        self.uncounted += other.uncounted
+        self.unmapped += other.unmapped
+        self.unusable += other.unusable
+
+
+def _unmeasured_held(read: LedgerRead) -> set[str]:
+    """The sessions that already have a `measured: false` record under `unattributed`."""
+    return {
+        session
+        for record in read.records
+        if record.get("measured") is False
+        and record.get("slug") == UNATTRIBUTED
+        and isinstance(session := record.get("session"), str)
+    }
+
+
+def _decide(
+    read: LedgerRead, offers: Sequence[_Offer], tally: SweepTally
+) -> list[LedgerRecord]:
+    """Under the lock: what the ledger read now still lacks (CH-12).
+
+    A session with a measured record under any slug is already covered: a close that landed
+    while the extractor ran keeps the session out. A session with only `measured: false` records
+    is still swept. A session the run could not measure gets its `measured: false` record once.
+    """
+    covered = sessions_with_measured_record(read.records)
+    unmeasured = _unmeasured_held(read)
+    records: list[LedgerRecord] = []
+    for offer in offers:
+        if offer.session in covered:
+            tally.covered += 1
+            continue
+        if not offer.measured:
+            tally.not_measured += 1
+            if offer.session not in unmeasured:
+                unmeasured.add(offer.session)
+                records.extend(candidate.record for candidate in offer.candidates)
+            continue
+        covered.add(offer.session)
+        records.extend(candidate.record for candidate in offer.candidates)
+        written = len(offer.candidates)
+        if offer.attributed:
+            tally.attributed += written
+        else:
+            tally.unattributed += written
+        tally.uncounted += offer.candidates[0].uncounted
+        tally.unmapped += offer.candidates[0].unmapped
+    return records
+
+
+# --- one folder, and the whole sweep ------------------------------------------------------------
+
+
+def _figures(tally: SweepTally) -> str:
+    measured = tally.found - tally.not_measured
+    return (
+        f"sessions found {tally.found} (measured {measured}, not measured "
+        f"{tally.not_measured}); appended {tally.attributed + tally.unattributed} record(s) "
+        f"(attributed {tally.attributed}, unattributed {tally.unattributed}); already covered "
+        f"{tally.covered}; records not counted {tally.uncounted}; names unmapped "
+        f"{tally.unmapped}"
+    )
+
+
+@dataclass
+class _Outcome:
+    """One folder's state for the total line."""
+
+    state: RunState
+    tally: SweepTally
+    lines: list[str]
+
+
+def _record_folder(
+    folder: Path, label: str, attribution: Attribution, window: _Window
+) -> _Outcome:
+    """Read `folder`'s fresh aggregate and append what its ledger lacks."""
+    data, reason = _read_aggregate(folder / SWEEP_OUTPUT / AGGREGATE_NAME)
+    if data is None:
+        return _failed(label, reason)
+    sessions = _items(data, _SESSIONS)
+    if sessions and not _holds_kit_usage(data) and not _items(data, _UNMEASURED):
+        return _failed(label, "the aggregate holds no sessions[].kitUsage")
+    offers, unusable = _offers(data, attribution, window)
+    tally = SweepTally(found=len(offers), unusable=unusable)
+    if offers:  # with nothing to offer, the ledger is not touched at all
+        try:
+            outcome = append_records(folder, lambda read: _decide(read, offers, tally))
+        except (ValueError, RecursionError) as error:
+            # A record the ledger gate refuses is the sweep's own outcome, never an exit 2.
+            lines = [f"{PREFIX}{label}: {line}" for line in _writer_refused(error)]
+            return _Outcome(RunState.FAILED, SweepTally(found=len(offers)), lines)
+        if outcome.status not in (
+            AppendStatus.WRITTEN,
+            AppendStatus.NOTHING_TO_WRITE,
+        ):
+            lines = [f"{PREFIX}{label}: {line}" for line in _refused(outcome)]
+            return _Outcome(RunState.FAILED, SweepTally(found=len(offers)), lines)
+    lines = [f"{PREFIX}{label}: {_figures(tally)}"]
+    if unusable:
+        lines.append(
+            f"{PREFIX}{label}: aggregate entries with no usable session id: {unusable}"
+        )
+    return _Outcome(RunState.MEASURED, tally, lines)
+
+
+def _failed(label: str, reason: str) -> _Outcome:
+    return _Outcome(
+        RunState.FAILED,
+        SweepTally(),
+        [f"{PREFIX}{label}: not measured: {reason}; nothing appended"],
+    )
+
+
+def _sweep_folder(
+    folder: Path, label: str, attribution: Attribution, window: _Window
+) -> _Outcome:
+    run = run_extractor(folder, window.since, window.until)
+    if run.state is RunState.NO_STORE:
+        return _Outcome(
+            RunState.NO_STORE,
+            SweepTally(),
+            [f"{PREFIX}{label}: skipped: no session store of its own"],
+        )
+    if run.state is RunState.FAILED:
+        return _failed(label, run.reason)
+    try:
+        return _record_folder(folder, label, attribution, window)
+    except OSError as error:
+        return _failed(label, _short(error))
+
+
+def _attribution_lines(attribution: Attribution) -> list[str]:
+    lines: list[str] = []
+    if attribution.refused_lengths:
+        lengths = ", ".join(str(length) for length in attribution.refused_lengths)
+        lines.append(
+            f"{PREFIX}hand-off Task: values that are no task slug, skipped: "
+            f"{len(attribution.refused_lengths)} (lengths {lengths})"
+        )
+    if attribution.unreadable:
+        lines.append(
+            f"{PREFIX}hand-offs that could not be read: {attribution.unreadable}"
+        )
+    return lines
+
+
+def _total_line(outcomes: Sequence[_Outcome]) -> str:
+    total = SweepTally()
+    for outcome in outcomes:
+        total.add(outcome.tally)
+    states = [outcome.state for outcome in outcomes]
+    return (
+        f"{PREFIX}total: folders swept {states.count(RunState.MEASURED)}, skipped "
+        f"{states.count(RunState.NO_STORE)}, not measured {states.count(RunState.FAILED)}; "
+        f"{_figures(total)}"
+    )
+
+
+def _sweep(project: str, since: datetime.date, until: datetime.date) -> list[str]:
+    root = Path(project).resolve()
+    if not root.is_dir():
+        return [f"{PREFIX}{NOT_RECORDED}--project is not a folder: {root}"]
+    folders = usage_folders(root)
+    attribution = handoff_attribution(folders)
+    today, at = _clock()
+    window = _Window(since, until, datetime.date.fromisoformat(today), at)
+    outcomes = [
+        _sweep_folder(folder, folder_label(folder, root), attribution, window)
+        for folder in folders
+    ]
+    lines = _attribution_lines(attribution)
+    for outcome in outcomes:
+        lines.extend(outcome.lines)
+    lines.append(_total_line(outcomes))
+    return lines
+
+
+def sweep_usage(
+    *, project: str, since: datetime.date, until: datetime.date
+) -> list[str]:
+    """The lines `usage sweep` prints. A failure is a printed reason, never an exception."""
+    try:
+        return _sweep(project, since, until)
+    except OSError as error:
+        return [f"{PREFIX}{NOT_RECORDED}{_short(error)}"]

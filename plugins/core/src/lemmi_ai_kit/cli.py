@@ -35,7 +35,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `usage` — record a task's kit usage in the usage ledger: `usage append` takes the counts of an
   extractor aggregate, `usage lessons` the entries of the learnings buffer. Appends to
   `.ai/usage/ledger.jsonl` and writes nothing else; exits 0 when nothing was recorded, printing why.
-  See `usage_commands.py` and `usage_ledger.py`.
+  `usage sweep` records a window's sessions no hand-off or close recorded (the extractor writes
+  its output under `.ai/tmp/usage-sweep/`), and `usage table` prints the window's usage table,
+  writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py` and
+  `usage_report.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -68,6 +71,8 @@ from lemmi_ai_kit import (
     spec_check,
     spec_tables,
     usage_commands,
+    usage_report,
+    usage_sweep,
     workspace,
 )
 from lemmi_ai_kit.manifest import (
@@ -576,8 +581,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "lesson links that outlive the 30-day transcript sweep and the learnings buffer's "
             "drains. Run inside another step (task-learnings), so it exits 0 whenever it ran, "
             "printing 'usage not recorded: <reason>' when it wrote nothing; only a usage error "
-            "exits 2. It writes nothing else, and nothing at all when git would track the "
-            "ledger (it prints the line to add to .gitignore). Every path is absolute."
+            "exits 2. It writes nothing else (but the extractor output of 'usage sweep', "
+            "under .ai/tmp/usage-sweep/), and nothing at all when git would track the "
+            "ledger (it prints the line to add to .gitignore). 'usage table' only reads. "
+            "Every path is absolute."
         ),
     )
     usage_sub = usage_p.add_subparsers(dest="usage_command", required=True)
@@ -650,7 +657,59 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    usage_sweep_p = usage_sub.add_parser(
+        "sweep",
+        help="record the window's sessions that no hand-off or close recorded",
+        description=(
+            "For the project and each repository directly inside it, runs the session "
+            "extractor over the window on that folder's own session store (output under "
+            ".ai/tmp/usage-sweep/) and appends a sweep record per session its ledger holds no "
+            "measured record of: under the Task: slug of each hand-off naming it, else under "
+            "'unattributed'. A folder with no session store is named and skipped; a failed "
+            "extractor run is named with its reason and appends nothing."
+        ),
+    )
+    _add_usage_window(usage_sweep_p, "whose folders are swept")
+    usage_table_p = usage_sub.add_parser(
+        "table",
+        help="print the window's per-entity usage table as Markdown",
+        description=(
+            "Reads the ledgers and learnings buffers of the project and of each repository "
+            "directly inside it, and prints the window's usage table: kit entities, mandated "
+            "skills, never used, unregistered names, context tables and coverage. Writes "
+            "nothing."
+        ),
+    )
+    _add_usage_window(usage_table_p, "whose folders are read")
+
     return parser
+
+
+def _add_usage_window(parser: argparse.ArgumentParser, project_role: str) -> None:
+    """`--project`, `--since` and `--until` of `usage sweep` and `usage table`."""
+    parser.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=f"the project {project_role}: it and each repository directly inside it",
+    )
+    for flag, side in (("--since", "first"), ("--until", "last")):
+        parser.add_argument(
+            flag,
+            required=True,
+            metavar="YYYY-MM-DD",
+            type=_usage_day,
+            help=f"the {side} day of the window, included",
+        )
+
+
+def _usage_day(text: str) -> date:
+    try:
+        return usage_report.parse_day(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not a calendar date in the form YYYY-MM-DD: {text!r}"
+        ) from None
 
 
 def _project_root(raw: str | None) -> Path:
@@ -2073,9 +2132,40 @@ def _cmd_usage_lessons(args: argparse.Namespace) -> int:
     return _print_usage(usage_commands.record_lessons(project=cast(str, args.project)))
 
 
+def _usage_window(args: argparse.Namespace) -> tuple[date, date]:
+    since, until = cast(date, args.since), cast(date, args.until)
+    if since > until:
+        raise _UsageError(
+            f"--since {since.isoformat()} is after --until {until.isoformat()}"
+        )
+    return since, until
+
+
+def _cmd_usage_sweep(args: argparse.Namespace) -> int:
+    since, until = _usage_window(args)
+    return _print_usage(
+        usage_sweep.sweep_usage(
+            project=cast(str, args.project), since=since, until=until
+        )
+    )
+
+
+def _cmd_usage_table(args: argparse.Namespace) -> int:
+    since, until = _usage_window(args)
+    return _print_usage(
+        usage_report.usage_table(
+            project=cast(str, args.project), since=since, until=until
+        )
+    )
+
+
 def _cmd_usage(args: argparse.Namespace) -> int:
     if args.usage_command == "append":
         return _cmd_usage_append(args)
+    if args.usage_command == "sweep":
+        return _cmd_usage_sweep(args)
+    if args.usage_command == "table":
+        return _cmd_usage_table(args)
     return _cmd_usage_lessons(args)
 
 

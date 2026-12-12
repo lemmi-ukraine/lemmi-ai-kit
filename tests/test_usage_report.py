@@ -1,0 +1,994 @@
+"""`usage table` (`lemmi_ai_kit.usage_report`): the per-entity usage table of a window (Story 1,
+AC-01 to AC-10; UC-03 steps 5 and 6), and TC-51 and TC-88.
+
+WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders: the ledger is
+written as JSON lines built by the ledger's own `session_record`, the learnings buffer as Markdown,
+and the one case that records lessons runs the real `usage lessons` in a real git repository.
+Each expected figure is counted by hand from the case text, and each case carries the positive
+that shows its check can fire (a row it finds, a figure that would differ under the wrong rule).
+Session ids and slugs are synthetic; kit skills are the shipped registry's, named by name.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+from test_spec_check import imported_names, non_standard_imports
+from test_usage_ledger import (  # the usage cases' shared fixture and builders
+    _buffer,  # pyright: ignore[reportPrivateUsage]
+    _entry,  # pyright: ignore[reportPrivateUsage]
+    _git_home,  # noqa: F401  # pyright: ignore[reportPrivateUsage, reportUnusedImport]
+    _repo,  # pyright: ignore[reportPrivateUsage]
+    _run,  # pyright: ignore[reportPrivateUsage]
+    _write,  # pyright: ignore[reportPrivateUsage]
+)
+
+from lemmi_ai_kit import usage_report
+from lemmi_ai_kit.manifest import load_manifest, repository_root
+from lemmi_ai_kit.usage_ledger import (
+    UNATTRIBUTED,
+    LedgerRecord,
+    ledger_path,
+    session_record,
+)
+
+_SINCE = "2027-01-04"
+_UNTIL = "2027-01-17"
+_DAY = "2027-01-08"
+
+
+# --- builders -----------------------------------------------------------------------------------
+
+
+def _id(name: str) -> str:
+    """The shipped registry's id of a kit skill or command: the table reads the real registry."""
+    registry = load_manifest().registry
+    hit = registry.lookup(name, "skill") or registry.lookup(name, "command")
+    assert hit is not None, name
+    return hit.id
+
+
+def _sid(number: int) -> str:
+    return f"zzsession-{number:04d}"
+
+
+def _rec(
+    session: str,
+    slug: str,
+    *,
+    day: str = _DAY,
+    event: str = "close",
+    measured: bool = True,
+    counts: Mapping[str, object] | None = None,
+    not_counted: Mapping[str, object] | None = None,
+    at: str | None = None,
+) -> LedgerRecord:
+    return session_record(
+        session=session,
+        slug=slug,
+        event=event,
+        date=day,
+        at=at or f"{day}T12:00:00Z",
+        measured=measured,
+        kit="0.0.0-test",
+        cc=["9.9.1"],
+        counts={} if counts is None else counts,
+        not_counted={} if not_counted is None else not_counted,
+    )
+
+
+def _lesson(
+    slug: str, entities: Sequence[str], key: str, day: str = _DAY
+) -> LedgerRecord:
+    return {
+        "v": 1,
+        "type": "lesson",
+        "key": key,
+        "slug": slug,
+        "entryDate": day,
+        "entities": list(entities),
+        "derived": False,
+        "at": f"{day}T13:00:00Z",
+    }
+
+
+def _loads(
+    *,
+    main: int = 0,
+    agent: int = 0,
+    workflow: int = 0,
+    spans: Sequence[tuple[int, int, int]] = (),
+) -> dict[str, object]:
+    """One skill's entry of `kitUsage.skills`: its loads by source and its spans."""
+    loads = {"operator": main, "agent": agent, "workflow": workflow}
+    return {"loads": loads, "spans": [list(span) for span in spans]}
+
+
+def _skill(
+    skill: str,
+    *,
+    main: int = 0,
+    agent: int = 0,
+    workflow: int = 0,
+    spans: Sequence[tuple[int, int, int]] = (),
+) -> dict[str, object]:
+    entry = _loads(main=main, agent=agent, workflow=workflow, spans=spans)
+    return {"skills": {skill: entry}}
+
+
+def _project(tmp_path: Path) -> Path:
+    return _repo(tmp_path / "proj", ignores_usage=True)
+
+
+def _ledger(folder: Path, *records: Mapping[str, object]) -> Path:
+    return _write(
+        ledger_path(folder), "".join(json.dumps(record) + "\n" for record in records)
+    )
+
+
+def _table(
+    capsys: pytest.CaptureFixture[str],
+    folder: Path,
+    since: str = _SINCE,
+    until: str = _UNTIL,
+) -> list[str]:
+    code, out = _run(
+        capsys,
+        [
+            "usage",
+            "table",
+            "--project",
+            str(folder),
+            "--since",
+            since,
+            "--until",
+            until,
+        ],
+    )
+    assert code == 0, out
+    return out
+
+
+def _part(lines: Sequence[str], heading: str) -> list[str]:
+    """The lines of one `###` part, its heading excluded."""
+    start = lines.index(f"### {heading}")
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("### ")),
+        len(lines),
+    )
+    return list(lines[start + 1 : end])
+
+
+def _cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _row(lines: Sequence[str], first: str) -> list[str]:
+    """The one table row whose first cell is `first`."""
+    found = [
+        _cells(line)
+        for line in lines
+        if line.startswith("|") and _cells(line)[0] == first
+    ]
+    assert len(found) == 1, (first, found)
+    return found[0]
+
+
+def _coverage(lines: Sequence[str], start: str) -> str:
+    found = [line for line in _part(lines, "Coverage") if line.startswith(start)]
+    assert len(found) == 1, (start, found)
+    return found[0]
+
+
+def test_the_row_and_part_readers_find_what_they_name() -> None:
+    """Guard: the readers every case leans on find a planted row and part, and refuse a miss."""
+    lines = ["### A", "| x | 1 |", "| y | 2 |", "### B", "- z: 3"]
+    assert _row(_part(lines, "A"), "y") == ["y", "2"]
+    assert _part(lines, "B") == ["- z: 3"]
+    with pytest.raises(AssertionError):
+        _row(_part(lines, "A"), "z")
+
+
+def test_the_table_has_exactly_the_six_parts_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Design "The table": six `###` parts, in order, and no other heading."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts=_skill(_id("orchestrate"), main=1))
+    )
+    headings = [line for line in _table(capsys, folder) if line.startswith("#")]
+    assert headings == [
+        "### Kit entities",
+        "### Mandated skills",
+        "### Never used",
+        "### Unregistered names",
+        "### Context tables",
+        "### Coverage",
+    ]
+
+
+# --- AC-01: an entity's row ---------------------------------------------------------------------
+
+_SEVEN = ("aa-task", "bb-task", "cc-task", "dd-task", "ee-task", "ff-task", "gg-task")
+
+
+def test_tc_66_a_skills_row_shows_uses_errors_median_span_tasks_and_lesson_tasks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-66: X in sessions of 7 tasks; uses main 5, agent 3, workflow 2; spans [3,60,0],
+    [5,120,1], [9,600,0]; lessons of 2 of the 7 tasks name X (and one of a task outside them,
+    which is no lesson-task of X). Counted by hand: uses 5, 3, 2; errors 1; median span 5 calls
+    and 2.0 minutes (the mean would be 4.3); 7 tasks; 2 of 7 lesson-tasks, 29%."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    loads: list[dict[str, object]] = [
+        _skill(x, main=1, workflow=1, spans=[(3, 60, 0)]),  # aa-task: 2 uses
+        _skill(x, main=1, workflow=1, spans=[(5, 120, 1)]),  # bb-task: 2
+        _skill(x, main=1, spans=[(9, 600, 0)]),  # cc-task: 1
+        _skill(x, main=1),  # dd-task: 1
+        _skill(x, main=1),  # ee-task: 1
+        _skill(x, agent=1),  # ff-task: 1
+        _skill(x, agent=2),  # gg-task: 2
+    ]
+    records: list[Mapping[str, object]] = [
+        _rec(_sid(n), slug, counts=counts)
+        for n, (slug, counts) in enumerate(zip(_SEVEN, loads, strict=True))
+    ]
+    records += [
+        _lesson("aa-task", [x], "0000000000000001"),
+        _lesson("cc-task", [x, "cc:Bash"], "0000000000000002"),
+        _lesson("cc-task", [x], "0000000000000003"),  # one task, two lessons
+        _lesson("outside-task", [x], "0000000000000004"),  # not one of X's tasks
+    ]
+    _ledger(folder, *records)
+
+    row = _row(_part(_table(capsys, folder), "Kit entities"), x)
+
+    assert row == [
+        x,
+        "orchestrate",
+        "5",
+        "3",
+        "2",
+        "1",
+        "5 calls, 2.0 min",
+        "7: aa-task (2), bb-task (2), cc-task (1), dd-task (1), ee-task (1), ff-task (1), "
+        "gg-task (2)",
+        "2 of 7 tasks (29%)",
+    ]
+    assert "4.3" not in " ".join(row)
+
+
+def test_tc_67_ten_tasks_are_all_named_and_the_eleventh_is_counted_as_one_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-67: X in 10 tasks gives 10 slugs and no "and N more"; in 11, the first 10 sorted and
+    "and 1 more"."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    slugs = [f"task-{number:02d}" for number in range(1, 12)]
+    records = [
+        _rec(_sid(n), slug, counts=_skill(x, main=1)) for n, slug in enumerate(slugs)
+    ]
+    _ledger(folder, *records[:10])
+
+    ten = _row(_part(_table(capsys, folder), "Kit entities"), x)[7]
+    _ledger(folder, *records)
+    eleven = _row(_part(_table(capsys, folder), "Kit entities"), x)[7]
+
+    named = ", ".join(f"{slug} (1)" for slug in slugs[:10])
+    assert ten == f"10: {named}"
+    assert "more" not in ten
+    assert eleven == f"11: {named}, and 1 more"
+
+
+# --- AC-02 and AC-10: mandated skills ------------------------------------------------------------
+
+
+def test_tc_68_a_mandated_skill_reads_as_closed_tasks_that_loaded_it_with_no_rank(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-68: no `.ai/kit-usage.toml`; 9 tasks closed in the window, 7 with a post-task-review
+    load; 2 tasks with hand-off records only, both with a load; 1 task closed the day before the
+    window, with a load. Counted by hand: 7 of 9 (not 9 of 11, not 7 of 10, not 8 of 10). The
+    kit entities are ordered by id, never by load count: plan-critic has more loads than
+    post-task-review and still comes after it."""
+    folder = _project(tmp_path)
+    review, critic = _id("post-task-review"), _id("plan-critic")
+    closed = [
+        f"closed-{word}"
+        for word in ("aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii")
+    ]
+    records: list[Mapping[str, object]] = []
+    for number, slug in enumerate(closed):
+        counts = (
+            _skill(review, main=1) if number < 7 else {"tools": {"main": {"Bash": 1}}}
+        )
+        if number == 0:
+            counts = {"skills": {review: _loads(main=1), critic: _loads(main=20)}}
+        records.append(_rec(_sid(number), slug, day="2027-01-10", counts=counts))
+    records += [
+        _rec(
+            _sid(20),
+            "handoff-aa",
+            event="handoff",
+            day="2027-01-10",
+            counts=_skill(review, main=1),
+        ),
+        _rec(
+            _sid(21),
+            "handoff-bb",
+            event="handoff",
+            day="2027-01-10",
+            counts=_skill(review, main=1),
+        ),
+        _rec(_sid(22), "early-task", day="2027-01-03", counts=_skill(review, main=1)),
+    ]
+    _ledger(folder, *records)
+
+    lines = _table(capsys, folder)
+    mandated = _part(lines, "Mandated skills")
+
+    assert _row(mandated, review)[2] == "7 of 9 closed tasks"
+    assert _row(mandated, critic)[2] == "1 of 9 closed tasks"
+    assert _row(mandated, _id("task-learnings"))[2] == "recorded by construction"
+    assert "List: the kit's default (no .ai/kit-usage.toml)." in mandated
+    entity_ids = [
+        _cells(line)[0]
+        for line in _part(lines, "Kit entities")
+        if line.startswith("| LAK-")
+    ]
+    assert entity_ids == sorted(entity_ids) and entity_ids.index(
+        review
+    ) < entity_ids.index(critic)
+    # The load counts run the other way, so an order by count would have put plan-critic first.
+    entities = _part(lines, "Kit entities")
+    assert int(_row(entities, critic)[2]) > int(_row(entities, review)[2])
+
+
+def test_tc_69_the_projects_list_replaces_the_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-69: `mandated = ["spec-driven-dev"]`: spec-driven-dev is in the mandated table and
+    post-task-review, a default, is not (D-12)."""
+    folder = _project(tmp_path)
+    _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["spec-driven-dev"]\n')
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("spec-driven-dev"), main=1)),
+    )
+
+    mandated = _part(_table(capsys, folder), "Mandated skills")
+
+    assert _row(mandated, _id("spec-driven-dev"))[2] == "1 of 1 closed tasks"
+    assert not any(_id("post-task-review") in line for line in mandated)
+    assert "List: .ai/kit-usage.toml." in mandated
+
+
+def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-70: `.ai/kit-usage.toml` that is not TOML: the mandated table reads not measured with
+    the reason, and no default skill appears in its place (CH-06). So does a file with no list
+    of strings. The control, a valid file, shows its row."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)),
+    )
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+
+    for text, reason in (
+        (
+            "mandated = [unclosed\n",
+            ".ai/kit-usage.toml could not be read: not valid TOML",
+        ),
+        (
+            "mandated = [1, 2]\n",
+            ".ai/kit-usage.toml holds no `mandated` list of strings",
+        ),
+        ("other = 1\n", ".ai/kit-usage.toml holds no `mandated` list of strings"),
+    ):
+        _write(folder / ".ai" / "kit-usage.toml", text)
+        mandated = _part(_table(capsys, folder), "Mandated skills")
+        assert (
+            f"not measured: {reason}; no default list is used in its place." in mandated
+        )
+        assert not any(skill in line for line in mandated for skill in defaults), (
+            mandated
+        )
+
+    _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["post-task-review"]\n')
+    control = _part(_table(capsys, folder), "Mandated skills")
+    assert _row(control, _id("post-task-review"))[2] == "1 of 1 closed tasks"
+
+
+def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_newest_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-100: 12 tasks with session records in the window, 10 with a close record; the other 2
+    have their newest records 3 and 9 days before `--until` (2027-01-14 and 2027-01-08). One of
+    them closes after the window ends, which is no close for this window; the other has an older
+    record too, so the newest decides. Counted by hand: 2 tasks, 3 and 9 days."""
+    folder = _project(tmp_path)
+    records: list[Mapping[str, object]] = [
+        _rec(_sid(n), f"done-{n:02d}", day="2027-01-09") for n in range(10)
+    ]
+    records += [
+        _rec(_sid(20), "late-task", event="handoff", day="2027-01-14"),
+        _rec(_sid(21), "late-task", day="2027-01-20"),  # its close, after the window
+        _rec(_sid(22), "stale-task", event="handoff", day="2027-01-05"),
+        _rec(_sid(23), "stale-task", event="handoff", day="2027-01-08"),
+    ]
+    _ledger(folder, *records)
+
+    mandated = _part(_table(capsys, folder), "Mandated skills")
+
+    assert "Tasks with session records in the window and no close record: 2" in mandated
+    assert _row(mandated, "late-task") == ["late-task", "3"]
+    assert _row(mandated, "stale-task") == ["stale-task", "9"]
+    assert _row(mandated, _id("post-task-review"))[2] == "0 of 10 closed tasks"
+
+
+# --- AC-03: never used ----------------------------------------------------------------------------
+
+
+def test_tc_71_a_skill_never_used_is_listed_with_the_sessions_that_listed_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-71: Y has no load in the window and 13 of the window's sessions listed it (a session
+    before the window listed it too, and is not counted). Counted by hand: listed in 13; a skill
+    no session listed reads listed in 0, a measured 0; the line against retiring is there."""
+    folder = _project(tmp_path)
+    y, used = _id("flow-mapping"), _id("orchestrate")
+    records = [
+        _rec(_sid(n), "sample-task", counts={"exposure": [used, y]}) for n in range(13)
+    ]
+    records.append(
+        _rec(_sid(30), "sample-task", day="2027-01-02", counts={"exposure": [y]})
+    )
+    records.append(_rec(_sid(31), "sample-task", counts=_skill(used, main=1)))
+    _ledger(folder, *records)
+
+    never = _part(_table(capsys, folder), "Never used")
+
+    assert _row(never, y) == [y, "flow-mapping", "listed in 13 sessions"]
+    assert _row(never, _id("plan-critic"))[2] == "listed in 0 sessions"
+    assert not any(line.startswith(f"| {used} ") for line in never)
+    assert usage_report.NO_RETIREMENT in never
+
+
+def test_tc_72_with_no_skill_listing_in_the_window_exposure_reads_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-72: no session of the window recorded a skill listing: Y's exposure reads not measured,
+    never `listed in 0`."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts=_skill(_id("orchestrate"), main=1))
+    )
+
+    never = _part(_table(capsys, folder), "Never used")
+
+    assert _row(never, _id("flow-mapping"))[2].startswith("not measured")
+    assert not any("listed in" in line for line in never)
+
+
+# --- AC-04: too few tasks for a lesson rate -------------------------------------------------------
+
+
+def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-73: skill A in 4 tasks, lessons of 1 name it; skill B in 5 tasks, lessons of 1. Counted
+    by hand: A reads `1 of 4 tasks, too few for a rate`; B reads `1 of 5 tasks (20%)`."""
+    folder = _project(tmp_path)
+    a, b = _id("orchestrate"), _id("flow-mapping")
+    records: list[Mapping[str, object]] = [
+        _rec(_sid(n), f"a-task-{n}", counts=_skill(a, main=1)) for n in range(4)
+    ]
+    records += [
+        _rec(_sid(10 + n), f"b-task-{n}", counts=_skill(b, main=1)) for n in range(5)
+    ]
+    records += [
+        _lesson("a-task-0", [a], "00000000000000a1"),
+        _lesson("b-task-0", [b], "00000000000000b1"),
+    ]
+    _ledger(folder, *records)
+
+    entities = _part(_table(capsys, folder), "Kit entities")
+
+    assert _row(entities, a)[8] == "1 of 4 tasks, too few for a rate"
+    assert _row(entities, b)[8] == "1 of 5 tasks (20%)"
+
+
+# --- AC-05: not measured, never 0 -----------------------------------------------------------------
+
+
+def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-74: the ledger's first record is dated 2027-01-11, and no transcript is left: the table
+    for 2027-01-04 to 2027-01-17 names exactly 2027-01-04 to 2027-01-10 as not measured, with no
+    0 beside them; 2027-01-11 is measured."""
+    folder = _project(tmp_path)
+    tools = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-11", counts=tools),
+        _rec(_sid(2), "sample-task", day="2027-01-15", counts=tools),
+    )
+
+    lines = _table(capsys, folder)
+
+    no_data = _coverage(lines, "- days with no data")
+    assert no_data == "- days with no data (not measured): 2027-01-04 to 2027-01-10"
+    assert (
+        _coverage(lines, "- ledger: none before")
+        == "- ledger: none before 2027-01-11 (folder .)"
+    )
+    assert _coverage(lines, "- days with no transcript left").endswith(
+        "not measured (no usage sweep output covers the window)"
+    )
+    naming = [line for line in lines if "2027-01-0" in line or "2027-01-10" in line]
+    assert naming and not any(re.search(r"\b0\b", line) for line in naming), naming
+    assert (
+        _coverage(lines, "- sessions measured")
+        == "- sessions measured: 2; not measured: 0"
+    )
+
+
+def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AC-05 for a whole window: no ledger in any folder. Every figure of the window reads not
+    measured; the positive, a ledger with one record, prints its numbers."""
+    folder = _project(tmp_path)
+
+    lines = _table(capsys, folder)
+
+    coverage = _part(lines, "Coverage")
+    assert "- sessions measured: not measured; not measured: not measured" in coverage
+    assert "- uses with and without a task: not measured" in coverage
+    assert "- days with no data (not measured): 2027-01-04 to 2027-01-17" in coverage
+    assert "- ledger: none before 2027-01-18 (folder .: no ledger file)" in coverage
+    assert not any(line.startswith("|") for line in coverage)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 2}}})
+    )
+    assert "- sessions measured: 1; not measured: 0" in _part(
+        _table(capsys, folder), "Coverage"
+    )
+
+
+# --- AC-06: unregistered names --------------------------------------------------------------------
+
+
+def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-77: a project-local skill loaded 3 times in one session and 2 in another. Counted by
+    hand: one `unregistered` row with that name and 5 uses (not 2, not 3)."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            counts={"unregistered": {"skills": {"zz-local-skill": 3}}},
+        ),
+        _rec(
+            _sid(2),
+            UNATTRIBUTED,
+            counts={"unregistered": {"skills": {"zz-local-skill": 2}}},
+        ),
+    )
+
+    part = _part(_table(capsys, folder), "Unregistered names")
+
+    assert _row(part, "skill") == ["skill", "zz-local-skill", "5"]
+
+
+# --- AC-07: uses with and without a task ----------------------------------------------------------
+
+
+def _tc_78_records(x: str) -> list[Mapping[str, object]]:
+    """10 sessions, 7 with a slug: main uses 60 with a task and 40 without; sub-agent uses 10
+    with (agent) and 30 without (20 agent, 10 workflow)."""
+    linked = [10, 10, 10, 10, 10, 5, 5]
+    records: list[Mapping[str, object]] = [
+        _rec(
+            _sid(n),
+            f"task-{n:02d}",
+            counts=_skill(x, main=main, agent=10 if n == 0 else 0),
+        )
+        for n, main in enumerate(linked)
+    ]
+    records += [
+        _rec(_sid(20), UNATTRIBUTED, counts=_skill(x, main=20, agent=10)),
+        _rec(_sid(21), UNATTRIBUTED, counts=_skill(x, main=10, agent=10)),
+        _rec(_sid(22), UNATTRIBUTED, counts=_skill(x, main=10, workflow=10)),
+    ]
+    return records
+
+
+def test_tc_78_the_share_of_uses_with_a_task_is_of_uses_not_of_sessions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-78: counted by hand: with a task main 60 of 100 = 60%, sub-agents 10 of 40 = 25%; the
+    unattributed row main 40, sub-agents 30. Must not be 70% (the share of sessions)."""
+    folder = _project(tmp_path)
+    _ledger(folder, *_tc_78_records(_id("orchestrate")))
+
+    coverage = _part(_table(capsys, folder), "Coverage")
+
+    assert _row(coverage, "with a task")[1:3] == ["60", "10"]
+    assert _row(coverage, UNATTRIBUTED)[1:3] == ["40", "30"]
+    assert _row(coverage, "share with a task")[1:3] == ["60%", "25%"]
+    assert "70%" not in " ".join(_row(coverage, "share with a task"))
+
+
+def test_tc_82_coverage_prints_each_denominator_as_its_own_number(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-82: 3 sessions measured and 1 not; not counted 2 unknown shapes and 5 unparsed
+    commands; 4 names unmapped; uses with a task main 60, sub-agents 10, without 40 and 30."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "a-task",
+            counts=_skill(x, main=30, agent=10),
+            not_counted={"unknownShapes": 2, "unmappedNames": 4},
+        ),
+        _rec(
+            _sid(2),
+            "b-task",
+            counts=_skill(x, main=30),
+            not_counted={"unparsedCommands": 5},
+        ),
+        _rec(_sid(3), UNATTRIBUTED, counts=_skill(x, main=40, agent=20, workflow=10)),
+        _rec(_sid(4), UNATTRIBUTED, measured=False),
+    )
+
+    coverage = _part(_table(capsys, folder), "Coverage")
+
+    assert "- sessions measured: 3; not measured: 1" in coverage
+    assert (
+        "- records not counted in the sessions' transcripts: unknownShapes 2, "
+        "unparsedCommands 5" in coverage
+    )
+    assert "- names unmapped: 4" in coverage
+    assert _row(coverage, "with a task")[1:3] == ["60", "10"]
+    assert _row(coverage, UNATTRIBUTED)[1:3] == ["40", "30"]
+
+
+# --- UC-03 step 5: count once ---------------------------------------------------------------------
+
+
+def test_tc_79_a_session_under_two_slugs_counts_once_in_totals_and_under_each_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-79: session S with 12 uses of X under sample-task and other-task: X's total 12, not 24;
+    each task's cell 12; one session measured."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(x, main=12)),
+        _rec(
+            _sid(1), "other-task", counts=_skill(x, main=12), at="2027-01-08T13:00:00Z"
+        ),
+    )
+
+    lines = _table(capsys, folder)
+    row = _row(_part(lines, "Kit entities"), x)
+
+    assert row[2] == "12"
+    assert row[7] == "2: other-task (12), sample-task (12)"
+    assert (
+        _coverage(lines, "- sessions measured")
+        == "- sessions measured: 1; not measured: 0"
+    )
+
+
+# --- AC-08: context tables ------------------------------------------------------------------------
+
+
+def test_tc_80_context_tables_split_threads_carry_no_id_and_sum_past_fifteen(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-80: Bash main 4, sub-agents 6 (agent 4, workflow 2); Workflow kind `build` 2 runs;
+    program `git` main 3, agent 1; 15 programs in all, then 16. Counted by hand: each table has
+    main, agent and workflow columns; no cell holds an id; 15 programs give 15 rows; 16 give 15
+    rows and a row summing the one left (the last by name among the 1-use programs)."""
+    folder = _project(tmp_path)
+    programs: dict[str, object] = {"git": {"main": 3, "agent": 1}}
+    programs.update({f"prog-{n:02d}": {"main": 1} for n in range(1, 15)})
+    counts = {
+        "tools": {"main": {"Bash": 4}, "agent": {"Bash": 4}, "workflow": {"Bash": 2}},
+        "workflows": {"build": {"main": 2}},
+        "programs": programs,
+    }
+    _ledger(folder, _rec(_sid(1), "sample-task", counts=counts))
+
+    context = _part(_table(capsys, folder), "Context tables")
+
+    assert _row(context, "Bash")[:4] == ["Bash", "4", "4", "2"]
+    assert _row(context, "build")[:4] == ["build", "2", "0", "0"]
+    assert _row(context, "git")[:5] == ["git", "3", "1", "0", "0"]
+    headers = [
+        _cells(line)
+        for line in context
+        if line.startswith(("| tool", "| kind", "| program"))
+    ]
+    assert [header[1:4] for header in headers] == [["main", "agent", "workflow"]] * 3
+    table_lines = [line for line in context if line.startswith("|")]
+    assert table_lines and not any(
+        re.search(r"LAK-[SC][0-9]{3}", line) for line in table_lines
+    )
+    program_rows = [
+        line for line in table_lines if line.startswith(("| git", "| prog-"))
+    ]
+    assert len(program_rows) == 15
+
+    programs["prog-15"] = {"main": 1}
+    _ledger(folder, _rec(_sid(1), "sample-task", counts=counts))
+    sixteen = _part(_table(capsys, folder), "Context tables")
+    shown = [line for line in sixteen if line.startswith(("| git", "| prog-"))]
+    assert len(shown) == 15
+    assert "| prog-15 " not in "\n".join(sixteen)
+    assert _row(sixteen, "the other 1, summed")[:5] == [
+        "the other 1, summed",
+        "1",
+        "0",
+        "0",
+        "0",
+    ]
+
+
+def test_tc_99_each_context_row_names_the_tasks_it_served(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-99: Bash in sessions of sample-task (2) and other-task (1); Workflow kind `build` in
+    sample-task only; program `git` (4) in an unattributed session only. Counted by hand: Bash
+    names 2 tasks, `build` 1, `git` none, and git's 4 uses sit in the unattributed row."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            counts={
+                "tools": {"main": {"Bash": 2}},
+                "workflows": {"build": {"main": 1}},
+            },
+        ),
+        _rec(_sid(2), "other-task", counts={"tools": {"main": {"Bash": 1}}}),
+        _rec(_sid(3), UNATTRIBUTED, counts={"programs": {"git": {"main": 4}}}),
+    )
+
+    lines = _table(capsys, folder)
+    context = _part(lines, "Context tables")
+
+    assert _row(context, "Bash")[-1] == "2: other-task (1), sample-task (2)"
+    assert _row(context, "build")[-1] == "1: sample-task (1)"
+    assert _row(context, "git")[-1] == "none"
+    header = _cells(
+        next(line for line in _part(lines, "Coverage") if line.startswith("|  |"))
+    )
+    programs_main = header.index("programs main")
+    assert _row(_part(lines, "Coverage"), UNATTRIBUTED)[programs_main] == "4"
+    assert _row(_part(lines, "Coverage"), "with a task")[programs_main] == "0"
+
+
+# --- AC-09 and the buffer: lesson-tasks -----------------------------------------------------------
+
+
+def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-81: a buffer with 2 entries naming X, Context sample-task, which closed in the window;
+    X is used in sample-task and other-task. `usage lessons`; table: 1 lesson-task of 2 (the
+    positive); the buffer drained; table: still 1 (AC-09); an unrecorded entry naming X for
+    other-task; table: 2."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(x, main=1)),
+        _rec(_sid(2), "other-task", event="handoff", counts=_skill(x, main=1)),
+    )
+    naming = {"Context": "sample-task", "Finding": "zz", "Entity": "orchestrate"}
+    buffer = folder / ".ai" / "learnings.md"
+    _write(
+        buffer,
+        _buffer(
+            _entry("[2027-01-08] first zz", naming),
+            _entry("[2027-01-09] second zz", naming),
+        ),
+    )
+
+    _, recorded = _run(capsys, ["usage", "lessons", "--project", str(folder)])
+    before = _row(_part(_table(capsys, folder), "Kit entities"), x)[8]
+    _write(buffer, _buffer())
+    after = _row(_part(_table(capsys, folder), "Kit entities"), x)[8]
+    other = {"Context": "other-task", "Finding": "zz", "Entity": "orchestrate"}
+    _write(buffer, _buffer(_entry("[2027-01-10] third zz", other)))
+    unrecorded = _row(_part(_table(capsys, folder), "Kit entities"), x)[8]
+
+    assert recorded == ["usage lessons: recorded 2, already recorded 0"]
+    assert before == "1 of 2 tasks, too few for a rate"
+    assert after == "1 of 2 tasks, too few for a rate"
+    assert unrecorded == "2 of 2 tasks, too few for a rate"
+
+
+def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-83: a buffer with 4 entries without Entity, 3 naming `task-learnings` in their Finding
+    and 1 naming nothing derivable: the share 1 of 4."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+    )
+    named = {
+        "Context": "zz-note",
+        "Finding": "the task-learnings step ran",
+        "Impact": "zz",
+    }
+    plain = {"Context": "zz-note", "Finding": "nothing named here", "Impact": "zz"}
+    _write(
+        folder / ".ai" / "learnings.md",
+        _buffer(
+            *(_entry(f"[2027-01-0{n}] named zz {n}", named) for n in (5, 6, 7)),
+            _entry("[2027-01-08] plain zz", plain),
+        ),
+    )
+
+    lines = _table(capsys, folder)
+
+    assert (
+        _coverage(lines, "- lessons counted under")
+        == "- lessons counted under none (derived): 1 of 4 lessons of the window"
+    )
+
+
+# --- UC-03 step 6: the join diagnostics -----------------------------------------------------------
+
+
+def test_tc_84_coverage_lists_the_seven_join_diagnostics_by_their_headings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-84: the 7 numbered headings of metric-validity-check's `join-diagnostics.md` are the 7
+    diagnostics Coverage lists, in order (the file's sign `≥` printed as `>=`); gap distribution
+    and window sensitivity read not applicable; the spot-read is left to the reader."""
+    reference = (
+        repository_root()
+        / "plugins/core/skills/metric-validity-check/references/join-diagnostics.md"
+    )
+    headings = re.findall(
+        r"^### ([0-9]) — (.+)$", reference.read_text(encoding="utf-8"), re.M
+    )
+    assert [number for number, _ in headings] == [str(n) for n in range(1, 8)]
+    names = [title.replace("≥", ">=") for _, title in headings]
+    folder = _project(tmp_path)
+    tools = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=tools),
+        _rec(_sid(2), UNATTRIBUTED, event="sweep", counts=tools),
+    )
+
+    coverage = _part(_table(capsys, folder), "Coverage")
+
+    listed = [line for line in coverage if re.match(r"  [0-9]\. ", line)]
+    assert [line.split(". ", 1)[1].split(": ", 1)[0] for line in listed] == names
+    assert listed[1].endswith(usage_report.NO_TIME_WINDOW)
+    assert listed[5].endswith(usage_report.NO_TIME_WINDOW)
+    assert "left to the person reading" in listed[3]
+    assert "by store folder and by thread" in listed[4]
+
+
+def test_records_of_two_kit_versions_are_both_read_and_a_missing_key_is_0_uses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Design §Table, "a record whose `counts` lacks a key reads as 0 uses": an older kit's record
+    holds `tools` and no `skills`; a newer one holds both. Counted by hand: Bash 3 + 4 = 7, X 2
+    (the older record adds none), and both versions are named."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    older = {
+        **_rec(_sid(1), "a-task", counts={"tools": {"main": {"Bash": 3}}}),
+        "kit": "0.1.0",
+    }
+    newer = _rec(
+        _sid(2), "b-task", counts={"tools": {"main": {"Bash": 4}}, **_skill(x, main=2)}
+    )
+    _ledger(folder, older, newer)
+
+    lines = _table(capsys, folder)
+
+    assert _row(_part(lines, "Context tables"), "Bash")[1] == "7"
+    assert _row(_part(lines, "Kit entities"), x)[2:5] == ["2", "0", "0"]
+    assert (
+        _coverage(lines, "- kit versions")
+        == "- kit versions that counted: 0.0.0-test, 0.1.0"
+    )
+
+
+# --- TC-51: a malformed ledger line ----------------------------------------------------------------
+
+
+def test_tc_51_a_malformed_line_is_skipped_counted_and_named_with_the_last_good_date(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-51: TC-49's ledger, a good record, a line that is not JSON, a good record (both dated
+    2026-12-11): line 2 is skipped and counted, and Coverage names the block at line 2 with the
+    date of the last good record. The good records still count: one row."""
+    folder = _project(tmp_path)
+    good = json.dumps(
+        _rec(
+            _sid(1),
+            "other-task",
+            day="2026-12-11",
+            counts={"tools": {"main": {"Bash": 1}}},
+        )
+    )
+    _write(ledger_path(folder), f"{good}\nthis is not json\n{good}\n")
+
+    lines = _table(capsys, folder, "2026-12-05", "2026-12-12")
+
+    assert (
+        _coverage(lines, "- ledger blocked")
+        == "- ledger blocked at line 2; appends stopped since 2026-12-11 (folder .)"
+    )
+    assert _coverage(lines, "- ledger lines not counted") == (
+        "- ledger lines not counted: malformed 1, of an unknown version 0, of an unknown shape 0"
+    )
+    assert (
+        _coverage(lines, "- sessions measured")
+        == "- sessions measured: 1; not measured: 0"
+    )
+
+
+# --- TC-88: the modules import the standard library only ----------------------------------------
+
+_NETWORK = ("socket", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc")
+_SOURCE = repository_root() / "plugins" / "core"
+_MODULES = (
+    _SOURCE / "src" / "lemmi_ai_kit" / "usage_ledger.py",
+    _SOURCE / "src" / "lemmi_ai_kit" / "usage_report.py",
+    _SOURCE / "src" / "lemmi_ai_kit" / "usage_sweep.py",
+    _SOURCE / "skills" / "session-retrospective" / "scripts" / "extract_sessions.py",
+)
+
+
+def _import_problems(source: str) -> tuple[list[str], int]:
+    """Imports outside the standard library and the kit's own package, and network modules."""
+    outside, count = non_standard_imports(source)
+    network = [name.name for name in imported_names(source) if name.name in _NETWORK]
+    return [name.name for name in outside] + network, count
+
+
+def test_tc_88_the_ledger_report_sweep_and_extractor_import_the_standard_library_only() -> (
+    None
+):
+    """TC-88: every import of the four modules is in `sys.stdlib_module_names` (or the kit's own
+    package), and none is a network module. Guard: each module's import count is printed and
+    above 0; a planted `urllib.request` import and a planted third-party import are caught."""
+    for module in _MODULES:
+        problems, count = _import_problems(module.read_text(encoding="utf-8"))
+        print(f"TC-88: {module.name} reads {count} import(s)")
+        assert count > 0, module
+        assert problems == [], (module.name, problems)
+    assert _import_problems("import urllib.request\n")[0] == ["urllib"]
+    assert _import_problems("import requests\n")[0] == ["requests"]
+    assert _import_problems("from http import client\n")[0] == ["http"]

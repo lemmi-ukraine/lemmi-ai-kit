@@ -294,6 +294,8 @@ def _dummy(name: str) -> str:
         ("file", "HANDOFF.md"),
         ("project", "PROJECT"),
         ("skills", "SKILLS"),
+        # `usage sweep` and `usage table` parse `--since` and `--until` as dates.
+        ("yyyy-mm-dd", "2027-01-04"),
     ):
         if marker in lowered:
             return value
@@ -1580,6 +1582,45 @@ def test_the_usage_line_count_sees_each_shape_a_file_prints() -> None:
     prose = "The `usage` subcommand records a task's counts.\n"
     counts = [len(_usage_lines(text)) for text in (fenced, span, lint, prose)]
     assert counts == [1, 1, 0, 0], counts
+
+
+# `usage sweep` and `usage table` (kit-usage-analytics T7): the lines session-retrospective will
+# print. `--since` and `--until` are dates, printed as the `<YYYY-MM-DD>` placeholder.
+_USAGE_WINDOW = (
+    '--project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>'
+)
+_USAGE_SWEEP = f"{_UV} usage sweep {_USAGE_WINDOW}"
+_USAGE_TABLE = f"{_UV} usage table {_USAGE_WINDOW}"
+
+
+def test_the_sweep_and_table_lines_parse_and_their_plants_are_caught() -> None:
+    """A printed `usage sweep` or `usage table` line parses with the real parser and raises no
+    finding, and its window reads as two dates; the plants are caught: no `--project` (the
+    parser refuses it), a relative project root, a `--since` that is no date, and no `--until`."""
+    for text in (_USAGE_SWEEP, _USAGE_TABLE):
+        words, namespace, error = _cli_namespace(text)
+        assert namespace is not None, error
+        assert words[:2] in (["usage", "sweep"], ["usage", "table"])
+        assert (str(namespace.since), str(namespace.until)) == (
+            "2027-01-04",
+            "2027-01-04",
+        )
+        clean = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(text))]
+        assert not clean, f"clean text was flagged: {text!r}\n" + "\n".join(clean)
+        assert len(_usage_lines(_fence(text))) == 1
+        plants = {
+            "parse --project": text.replace('--project "<absolute project root>" ', ""),
+            "relative-project": text.replace("<absolute project root>", "proj"),
+            "parse --since": text.replace(
+                "--since <YYYY-MM-DD>", "--since <window start>"
+            ),
+            "parse --until": text.replace(" --until <YYYY-MM-DD>", ""),
+        }
+        for expected, plant in plants.items():
+            rule, _, flag = expected.partition(" ")
+            found = _findings(_CORE, _fence(plant))
+            assert [finding.rule for finding in found] == [rule], (plant, found)
+            assert flag in found[0].message, found[0].message
 
 
 def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> None:
