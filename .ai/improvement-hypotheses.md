@@ -17,6 +17,56 @@
 
 ---
 
+## 2026-12-12
+
+### [INFRA-ADDED] Kit changes are reordered by an id-keyed usage and lesson table
+- **Category:** Observability
+- **Hypothesis:** By giving each kit-owned skill, workflow and CLI subcommand a stable id and producing, per id, its uses per task, its never-used status with exposure and the distinct tasks whose lessons name it, we expect planned kit changes to be reordered, added or dropped because of that table at decision points, because today nothing counts sub-agent use (67% of tool calls), use per task or lessons per entity, so those choices are made without it.
+- **Signal:** 8 weeks from the first run of the phase-1 extractor on an installed build that carries it. Decision points: each learning-consolidator plan, each spec gate of a kit change, and each re-order of the backlog plan. At each one the coordinator first writes the planned list in order to the decision log of the kit-usage-analytics spec (`research/decision-log.md`, local to the maintainer's workspace), then reads the table, then records each item reordered, added or dropped with the table row and column (usage or lesson-tasks) that caused it. A citation of a figure with no change in the list does not count. Confirm: at least 3 table-caused changes across at least 2 decision points. Refute: fewer than 3 table-caused changes when at least 3 decision points were recorded (CH-23; fewer than 3 recorded points: INCONCLUSIVE, extend 4 weeks); freeze at the phase-1 report: phase 2 is not built, or, if H0 already let it be built, it is retired. 3 or more at a single decision point: INCONCLUSIVE; extend the window by 4 weeks. Baseline: 0 (no table exists).
+- **Risk:** The coordinator that builds the table also records what it caused, which leans toward confirmation; writing the list first limits this, and the owner reads the log at each gate. Loads of mandated skills follow rules, not value. The data comes from the kit's development machine, so it describes building the kit more than using it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
+### [INFRA-ADDED] Existing transcripts and hand-offs attribute most kit use to a task
+- **Category:** Coverage
+- **Hypothesis:** By giving each session the Task: slugs of the hand-offs that name it, and letting its sub-agents and Workflow runs inherit them, we expect most uses of kit entities to carry a task with no new runtime capture, because on the 2026-12-11 baseline that join already covers 94% of sub-agent files and 97% of Workflow runs.
+- **Signal:** The first phase-1 extractor run after 4 weeks of use on a build that carries it, or 8 weeks, whichever comes first. Measure the share of kit-entity uses (Skill loads, kit CLI calls, Workflow runs) with at least one slug, main thread and sub-agents apart, with the seven join diagnostics. Confirm: at least 50% in each thread, and attributed and unattributed uses do not differ by session kind. Refute: under 50% in either thread; then add a machine-written task stamp before any per-task statistic ships. Baseline, by file count: 52% of main sessions, 94% of sub-agent files, 97% of runs; by uses: not measured.
+- **Risk:** The main thread starts at the 50% floor. Multi-task coordinators credit every task they touched.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
+### [INFRA-ADDED] Lessons per entity separate known-bad entities from known-fine ones
+- **Category:** Observability
+- **Hypothesis:** By counting, per entity, the distinct tasks whose lessons name it as the cause, divided by the distinct tasks that used it and split by invocation source, we expect entities known to have problems to score higher than entities known to be fine, because a lesson is written when an entity caused trouble.
+- **Signal:** A metric-validity-check known-groups test, run once on the entities derived from the existing buffer before the Entity field ships, and again on 8 weeks of written Entity data. Known-bad: entities in a REFUTED hypothesis, a trial-log `defect` line or an open BUG- task. Known-fine: entities with a CONFIRMED hypothesis and no defect. Confirm: SEPARATES on the written data. Refute: DOES NOT SEPARATE or UNDERPOWERED; then publish no per-entity rank, and the table stays descriptive (counts, compliance rates, the never-used list).
+- **Risk:** Lessons follow interest, not cost (an error class with 359 occurrences produced 2 entries, one with 4 produced 26). One busy task can dominate an entity. The model writes the field itself.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
+### [INFRA-ADDED] The never-used list, read with exposure, finds broken or overlapping skills
+- **Category:** Coverage
+- **Hypothesis:** By listing kit skills with no load in a 4-week window beside the number of sessions that listed them, we expect a review of that list to find skills whose trigger or caller is broken or that overlap another skill, because hypothesis-validator sat at zero loads for four retrospective windows because its caller delegated to it by prose.
+- **Signal:** The first never-used list that covers 4 weeks on a build carrying the change, or 8 weeks, whichever comes first; each listed skill is reviewed (description, callers). Confirm: at least 3 skills get a fix, merge or retire change whose stated cause is not "low use". Refute: none; then the list stays in the retrospective report only. Baseline: 30 of 43 lemmi-ai-kit skills had no load in the 2.1-day window of 2026-12-09 to 2026-12-11, and 29 of them were listed in all 44 sessions.
+- **Risk:** Retiring something rare but critical. Low use alone is never a reason to remove.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
+### [INFRA-ADDED] Transcript parsing keeps counting through Claude Code upgrades
+- **Category:** Quality
+- **Hypothesis:** By parsing transcripts with a version-checked parser that reports any unknown record shape as not counted, we expect counts to stay complete across Claude Code upgrades with no runtime hook, because on the baseline the parser agreed exactly with the extractor and parsed 24,582 Bash calls with no error.
+- **Signal:** Every phase-1 extractor run in the 8 weeks after ship. Confirm: each run marks at most 1% of tool-call records as not counted, and the parser's self-tests pass on every new Claude Code version seen. Refute: an upgrade leaves a count not counted or wrong for 2 runs in a row; then build the async hook logger. Baseline: 2 versions (2.1.340 and 2.1.341), 0 differences over 12,041 main-thread calls, 0 parse errors.
+- **Risk:** A change that keeps a record's shape but changes its meaning passes the check, as attributionSkill's meaning would have.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
+### [INFRA-ADDED] Hypotheses that read a table count reach a verdict more often
+- **Category:** Observability
+- **Hypothesis:** By letting new hypothesis entries name a per-id count from the phase-1 table as their Signal, we expect them to reach CONFIRMED or REFUTED more often than comparable entries written before it, because earlier INCONCLUSIVE verdicts often named an instrument that did not exist (4 of 6, `ai-improvement-tracker/SKILL.md:102-103`).
+- **Signal:** Set: entries written in the first 6 weeks after phase 1 ships whose Signal names a table count, their status read 12 weeks after ship. Comparison: entries written in the 6 weeks before ship, matched by category, their status read 6 weeks after ship, so both have 6 to 12 weeks to close; both counted with hypothesis-validator's Step 7 greps when read. Confirm: the set's terminal share (CONFIRMED or REFUTED) is at least 15 points higher. Refute: less than 15 points higher, or lower. Under 5 entries in the set: INCONCLUSIVE.
+- **Risk:** Small numbers; the 2026-12-04 Signal-rule change already pushes the same way, so the comparison set must also post-date it where it can.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-12 — Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+
 ## 2026-12-11
 
 ### [WORKFLOW-MODIFIED] The review's weight at a stop is computed by a script, and the close line works on git-ignored paths

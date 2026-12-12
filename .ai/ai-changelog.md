@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-12
+
+### INFRA-ADDED: Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
+- **What:** each `[[skills]]` row of `manifest.toml` gains an `id` (`LAK-S` plus three digits) and an `aliases` list, the file gains a `[[commands]]` row per subcommand of the support CLI (`LAK-C` ids) and a documented `[[retired]]` table, and `manifest.py` validates them and looks any name, alias or namespaced name up to its id. The session extractor (schema 10) emits `sessions[].kitUsage`: Claude Code tools by thread, skill loads by source with a span per load, the skills listed as available, support-CLI runs by subcommand (with `lint` per target), skill-script runs, shell programs and Workflow runs by kind, the Claude Code versions seen, what it could not count, and a top-level `unmeasured` list. A new `usage` subcommand records those counts per task in `.ai/usage/ledger.jsonl` (`append`, at every hand-off and close; `lessons`; `sweep`, for the sessions no close covered) and prints the usage table (`table`). `lint learnings` notes an `Entity` id the registry does not hold. `task-learnings` counts at every hand-off and close and records its lessons' entities; `session-retrospective` sweeps and prints the table in its report.
+- **Why:** sub-agents made 67% of the tool calls in the measured window and no count saw them, and none of 318 lessons named the entity it was about, so which skill or command to fix, merge or retire could not be read from evidence. The ledger is append-only, locked against two writers, checked against git before every write, and holds counts, ids, slugs and dates only; low use is never a reason to retire on its own.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/manifest.toml`, `manifest.py`, `checks.py`, `cli.py`, `usage_ledger.py`, `usage_commands.py`, `usage_report.py`, `usage_sweep.py`; `plugins/core/skills/session-retrospective/scripts/extract_sessions.py` and its tests, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/report-template.md`, `SKILL.md`; `plugins/core/skills/task-learnings/SKILL.md` and `references/learnings-format.md`; `docs/working-on-the-kit.md`, `docs/authoring-a-pack.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.gitignore`, `docs/upstream-sync.toml`
+- **Affected workflows:** `task-learnings` Steps 0 and 5, `session-retrospective` Phases 6 and 7, `lint learnings`, the pack-authoring steps (a skill row now needs an `id`), the session extractor's output; an adopter's project records nothing until it ignores `.ai/usage/`
+
 ## 2026-12-11
 
 ### WORKFLOW-MODIFIED: The review's weight at a stop is computed by a script, and the close line works on git-ignored paths
