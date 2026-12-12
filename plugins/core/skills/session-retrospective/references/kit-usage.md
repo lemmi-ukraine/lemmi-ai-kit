@@ -76,6 +76,11 @@ window with no ledger yet (`ledger: none before <date>`: the earlier days read "
 A 0 means a thing was measured and not used. Copy "not measured" as printed and never write it as 0, as "unused"
 or as a reason to remove anything.
 
+A ledger record carries the date of the event that wrote it. A hand-off or a close dates its sessions' records by
+that event, so a task's sessions count in the window of its close: a window that ends before the close reads their
+days as "not measured" until a sweep (which dates a record by the session's own day) or the next window covers
+them. A sweep dates each record it writes by the day of its session, clamped to the window.
+
 ## The ledger, in words
 
 Each folder keeps `.ai/usage/ledger.jsonl`: one JSON object per line, appended and never rewritten, and

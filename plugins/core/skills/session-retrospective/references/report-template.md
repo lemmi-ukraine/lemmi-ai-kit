@@ -95,8 +95,7 @@ post-date occurrence count, and the escalation verdict when the trap recurs desp
 {from stats.skillsUsed / skillsBlocked}
 
 ### Skills Never Used
-{Exist but not invoked in the period. The usage table's Never used part gives each skill's exposure; the
-cause (§4f) is still found here.}
+{Exist but not invoked in the period}
 
 ### Missing Skills (Repeated Manual Work)
 {Tasks done manually ≥2× that could be a skill}

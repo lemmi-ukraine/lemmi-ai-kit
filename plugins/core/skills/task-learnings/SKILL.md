@@ -174,7 +174,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    else from the task's document; a run with no slug appends nothing and says so.
 
    - Run it only after item 3 confirmed the pick (counts of another session's transcript would land
-     under your slug) and only when item 2's extractor exited **0, 3 or 5**. Exit 5 counts, whatever its
+     under your slug) and only when item 2's extractor exited **0, 3 or 5** (the code of the last run, after any re-run item 4 asks for). Exit 5 counts, whatever its
      stderr says: a listed session was not measured, the aggregate still names it under `unmeasured`, and
      the command records it as not measured. Item 4's "write nothing about them" binds the interaction
      entries, not this command. Exit 3 deleted the digest and kept the aggregate.
@@ -190,7 +190,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    ("usage not recorded: <reason>") or how many sessions it appended, found already recorded (a close's
    newer record supersedes a hand-off's, so a session counts once for its slug) and could not measure:
    put that line in your report. Its failure never stops this step: run it as its own command, never
-   joined to another with &&, and go on to Step 1 whatever it prints.
+   joined to another with &&, and go on whatever it prints (to item 6, or to Step 1 when the gate held).
 
 6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the
