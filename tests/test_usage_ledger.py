@@ -13,6 +13,7 @@ registry rows are synthetic.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ from typing import cast
 
 import pytest
 
-from lemmi_ai_kit import __version__, checks, usage_commands
+from lemmi_ai_kit import __version__, checks, usage_commands, usage_ledger
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import (
     Manifest,
@@ -319,6 +320,82 @@ def test_dubious_ownership_is_unknown_naming_git_exit_128(
     assert not (folder / ".ai").exists()
 
 
+def test_a_subfolder_of_a_repository_that_would_track_the_ledger_is_refused(
+    tmp_path: Path,
+) -> None:
+    """NFR-02 (a), "or above": the `.git` sits one folder up from the folder the ledger lives in."""
+    repo = _repo(tmp_path / "repo", ignores_usage=False)
+    folder = repo / "sub"
+    folder.mkdir()
+    # Guard: no `.git` in the folder itself, so only the walk up can find the repository.
+    assert not (folder / ".git").exists()
+
+    check = check_ignore(folder)
+    outcome = append_records(folder, _returning(_session())[1])
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
+    assert not (folder / ".ai").exists()
+    # The control, and the advice in the reason: the line in the folder's own `.gitignore` works.
+    assert str(folder / ".gitignore") in outcome.reason
+    _write(folder / ".gitignore", ".ai/usage/\n")
+    assert append_records(folder, _returning(_session())[1]).written == 1
+
+
+def test_a_rule_that_ignores_the_ledger_but_not_its_lock_is_refused_naming_the_lock(
+    tmp_path: Path,
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    _write(
+        folder / ".gitignore", "*.jsonl\n"
+    )  # covers ledger.jsonl, not ledger.jsonl.lock
+    # Guard: git agrees the ledger alone is ignored, so only the lock can make this refusal.
+    assert (
+        _git(folder, "check-ignore", "-q", "--", LEDGER_RELATIVE_PATH).returncode == 0
+    )
+    seen, decide = _returning(_session())
+
+    check = check_ignore(folder)
+    outcome = append_records(folder, decide)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert ".ai/usage/ledger.jsonl.lock" in check.detail
+    assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
+    assert ".ai/usage/ledger.jsonl.lock" in outcome.reason
+    assert seen == []
+    assert not (folder / ".ai").exists()  # no usage folder, so no lock file either
+    # The control: a rule for both paths lets the same append through.
+    _write(folder / ".gitignore", "*.jsonl\n*.lock\n")
+    assert append_records(folder, decide).status is AppendStatus.WRITTEN
+
+
+def test_a_path_git_already_tracks_is_told_to_untrack_not_to_add_the_line_it_has(
+    tmp_path: Path,
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = _ledger(folder, _lines(_session()))
+    # Tracks the file although the ignore line is there: an ignore line never untracks a file.
+    assert _git(folder, "add", "-f", "--", LEDGER_RELATIVE_PATH).returncode == 0
+    before = _sha(path)
+    seen, decide = _returning(_session(_SESSION_B))
+
+    check = check_ignore(folder)
+    outcome = append_records(folder, decide)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert f"git rm --cached {LEDGER_RELATIVE_PATH}" in check.detail
+    assert "add the line" not in check.detail
+    assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
+    assert "git rm --cached" in outcome.reason
+    assert seen == []
+    assert _sha(path) == before
+    # The control: once the file is out of the index the same folder is ignored and written.
+    assert (
+        _git(folder, "rm", "--cached", "-q", "--", LEDGER_RELATIVE_PATH).returncode == 0
+    )
+    assert append_records(folder, decide).status is AppendStatus.WRITTEN
+
+
 # --- malformed lines stop appends ---------------------------------------------------------------
 
 
@@ -389,12 +466,89 @@ def test_the_reader_skips_and_counts_what_it_cannot_use(tmp_path: Path) -> None:
     read = read_ledger(tmp_path)
 
     assert read.exists
-    assert read.malformed_lines == (3, 4)
+    assert read.malformed_lines == (3,)  # line 4 is empty: skipped, not malformed
     assert read.unknown_version == 2
-    assert read.unknown_shape == 2
-    # Line 9 holds a U+2028 inside a string: lines split on LF only, so it is one record.
-    assert len(read.records) == 3
+    # Line 9 holds a U+2028 in `kit`, which is no name, so it is a third unknown shape. Lines
+    # split on LF only: a split there would have made two more malformed lines.
+    assert read.unknown_shape == 3
+    assert len(read.records) == 2
     assert read_ledger(tmp_path / "nowhere").exists is False
+
+
+_BOM = chr(0xFEFF)
+
+
+@pytest.mark.parametrize(
+    "layout",
+    ["trailing-blank-line", "blank-between-records", "whitespace-only-line"],
+)
+def test_a_blank_line_is_neither_a_record_nor_malformed_and_does_not_stop_appends(
+    tmp_path: Path, layout: str
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    one, two = _lines(_session()), _lines(_session(_SESSION_B))
+    text = {
+        "trailing-blank-line": one + two + "\n",
+        "blank-between-records": one + "\n" + two,
+        "whitespace-only-line": one + " \t\r\n" + two,
+    }[layout]
+    _ledger(folder, text)
+
+    read = read_ledger(folder)
+    outcome = append_records(folder, _returning(_session(slug="other-task"))[1])
+
+    assert read.malformed_lines == ()
+    assert len(read.records) == 2  # the blank line is no record
+    assert (read.unknown_version, read.unknown_shape) == (0, 0)
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert len(read_ledger(folder).records) == 3
+
+
+def test_a_blank_line_keeps_the_line_numbers_of_the_malformed_lines_after_it(
+    tmp_path: Path,
+) -> None:
+    _ledger(tmp_path, _lines(_session()) + "\n" + "not json\n" + _lines(_session()))
+
+    assert read_ledger(tmp_path).malformed_lines == (3,)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ['{"v": 1, "type": "sess', json.dumps(_session())],
+    ids=["cut-mid-record", "whole-object-no-newline"],
+)
+def test_a_torn_last_line_is_still_malformed_after_a_blank_line(
+    tmp_path: Path, tail: str
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    _ledger(folder, _lines(_session()) + "\n" + tail)
+
+    read = read_ledger(folder)
+    outcome = append_records(folder, _returning(_session(_SESSION_B))[1])
+
+    assert read.malformed_lines == (3,)
+    assert outcome.status is AppendStatus.REFUSED_MALFORMED, outcome
+
+
+def test_one_leading_bom_is_ignored_in_the_ledger_and_in_the_buffer(
+    tmp_path: Path,
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    _ledger(folder, _BOM + _lines(_session()))
+    entry = _entry(_HEADING, _NEUTRAL)
+
+    read = read_ledger(folder)
+    outcome = append_records(folder, _returning(_session(_SESSION_B))[1])
+    # The buffer's first line is a `## ` heading, which a BOM in front would hide.
+    from_buffer = parse_learning_entries(_BOM + "## Common Pitfalls\n\n" + entry)
+
+    assert read.malformed_lines == ()
+    assert len(read.records) == 1
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert [e.heading for e in from_buffer] == [_HEADING]
+    # Only one is ignored: a second BOM is part of the first line, which is then no record.
+    _ledger(folder, _BOM + _BOM + _lines(_session()))
+    assert read_ledger(folder).malformed_lines == (1,)
 
 
 # --- append-only versions: the newest measured record wins --------------------------------------
@@ -598,6 +752,7 @@ _SKILL_ROWS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("spec-driven-dev", "LAK-S003", ()),
     ("post-task-review", "LAK-S004", ()),
     ("alpha-skill", "LAK-S005", ("old-alpha",)),
+    ("orchestrate", "LAK-S006", ("conduct",)),  # names with no hyphen: ordinary words
 )
 _NO_ALIASES: list[str] = []
 _REGISTRY = registry_from_data(
@@ -613,7 +768,11 @@ _REGISTRY = registry_from_data(
             }
             for name, row_id, aliases in _SKILL_ROWS
         ],
-        "commands": [{"name": "zz-report", "id": "LAK-C001", "aliases": _NO_ALIASES}],
+        "commands": [
+            {"name": "zz-report", "id": "LAK-C001", "aliases": _NO_ALIASES},
+            {"name": "list", "id": "LAK-C002", "aliases": _NO_ALIASES},
+            {"name": "lint", "id": "LAK-C003", "aliases": _NO_ALIASES},
+        ],
         "retired": [
             {
                 "id": "LAK-S009",
@@ -696,6 +855,142 @@ _TC_47: tuple[tuple[str, str, Mapping[str, str], tuple[str, ...]], ...] = (
         {**_NEUTRAL, "Context": "zz-note: ran zz-report"},
         ("LAK-S009", "LAK-C001"),
     ),
+    # Rule a: a registry id as a whole token.
+    (
+        "rule-a-id-token",
+        "[2026-11-02] zz r1",
+        {**_NEUTRAL, "Finding": "the rule sits in LAK-S004 and (LAK-C001)"},
+        ("LAK-S004", "LAK-C001"),
+    ),
+    (
+        "rule-a-near-miss-id-glued-to-more",
+        "[2026-11-02] zz r2",
+        {**_NEUTRAL, "Finding": "LAK-S0041 and old-LAK-S004 and LAK-S004-x"},
+        (NONE_DERIVED,),
+    ),
+    # Rule b: a name or alias with a hyphen, as a whole word, in plain prose.
+    (
+        "rule-b-hyphen-name-and-alias",
+        "[2026-11-02] zz r3",
+        {**_NEUTRAL, "Finding": "ran post-task-review, then old-alpha"},
+        ("LAK-S004", "LAK-S005"),
+    ),
+    (
+        "rule-b-near-miss-hyphen-name-glued-to-more",
+        "[2026-11-02] zz r4",
+        {**_NEUTRAL, "Finding": "post-task-review-v2 and not-old-alpha"},
+        (NONE_DERIVED,),
+    ),
+    # Rule c: a name or alias with no hyphen, only in backticks or after the CLI's name.
+    (
+        "rule-c-backticks",
+        "[2026-11-02] zz r5",
+        {**_NEUTRAL, "Finding": "`lint` failed and `conduct` helped"},
+        ("LAK-C003", "LAK-S006"),
+    ),
+    (
+        "rule-c-after-the-cli-name",
+        "[2026-11-02] zz r6",
+        {
+            **_NEUTRAL,
+            "Finding": "ran lemmi_ai_kit lint learnings, then lemmi-ai-kit list",
+        },
+        ("LAK-C003", "LAK-C002"),
+    ),
+    (
+        "rule-c-near-miss-plain-prose",
+        "[2026-11-02] zz r7",
+        {
+            **_NEUTRAL,
+            "Finding": "list the entries, lint them, orchestrate the rest; conduct a review",
+        },
+        (NONE_DERIVED,),
+    ),
+    (
+        "rule-c-near-miss-not-the-cli-name-and-not-the-whole-word",
+        "[2026-11-02] zz r8",
+        {
+            **_NEUTRAL,
+            "Finding": "the lemmi-ai-kit-core list, python -m lemmi_ai_kit, lint it; "
+            "`listing`, `lint2` and ` lint`",
+        },
+        (NONE_DERIVED,),
+    ),
+    # Rule d: a tool as `cc:<Tool>`, in backticks, or before ` tool`, ` call` or ` calls`.
+    (
+        "rule-d-cc-prefix",
+        "[2026-11-02] zz r9",
+        {**_NEUTRAL, "Finding": "see cc:Task and cc:Bash"},
+        ("cc:Task", "cc:Bash"),
+    ),
+    (
+        "rule-d-backticks",
+        "[2026-11-02] zz r10",
+        {**_NEUTRAL, "Finding": "`Read` came first, then `Write`"},
+        ("cc:Read", "cc:Write"),
+    ),
+    (
+        "rule-d-tool-call-and-calls",
+        "[2026-11-02] zz r11",
+        {**_NEUTRAL, "Finding": "the Bash tool, a Task call and two Grep calls"},
+        ("cc:Bash", "cc:Task", "cc:Grep"),
+    ),
+    (
+        "rule-d-near-miss-task-number-and-label",
+        "[2026-11-02] zz r12",
+        {**_NEUTRAL, "Context": "Task 5", "Finding": "Task: split it. Task-3 too"},
+        (NONE_DERIVED,),
+    ),
+    (
+        "rule-d-near-miss-sentence-starting-with-a-tool-name",
+        "[2026-11-02] zz r13",
+        {**_NEUTRAL, "Finding": "Write the report. Read the file. Edit it."},
+        (NONE_DERIVED,),
+    ),
+    (
+        "rule-d-near-miss-lower-case-prose",
+        "[2026-11-02] zz r14",
+        {**_NEUTRAL, "Finding": "read the file, then write the task"},
+        (NONE_DERIVED,),
+    ),
+    (
+        "rule-d-near-miss-lower-case-in-the-tool-forms",
+        "[2026-11-02] zz r15",
+        {**_NEUTRAL, "Finding": "the read tool, a write call, `bash` and cc:bash"},
+        (NONE_DERIVED,),
+    ),
+    (
+        "rule-d-near-miss-glued-to-more",
+        "[2026-11-02] zz r16",
+        {
+            **_NEUTRAL,
+            "Finding": "Bashed it, a Bash called, `Bash2`, cc:Bashful, Bash tools",
+        },
+        (NONE_DERIVED,),
+    ),
+    # Position order across the rules, the first being the cause.
+    (
+        "order-hyphen-name-then-backtick-name",
+        "[2026-11-02] zz r17",
+        {**_NEUTRAL, "Finding": "plan-critic ran `lint` and the Bash tool"},
+        ("LAK-S001", "LAK-C003", "cc:Bash"),
+    ),
+    (
+        "order-backtick-name-then-hyphen-name",
+        "[2026-11-02] zz r18",
+        {**_NEUTRAL, "Finding": "the Bash tool, `lint`, then plan-critic"},
+        ("cc:Bash", "LAK-C003", "LAK-S001"),
+    ),
+    # One entity once, whatever its spellings and places.
+    (
+        "heading-and-finding-name-one-skill-once",
+        "[2026-11-02] plan-critic",
+        {
+            **_NEUTRAL,
+            "Finding": "plan-critic missed it; old-alpha and alpha-skill, LAK-S005",
+        },
+        ("LAK-S001", "LAK-S005"),
+    ),
 )
 
 
@@ -738,6 +1033,41 @@ def test_written_entities_are_kept_in_order_and_never_derived() -> None:
             ("LAK-S001",),
             True,
         ),  # an empty Entity line is no Entity: derived from the heading
+    ]
+
+
+def test_a_written_entity_is_stored_as_its_id_so_one_entity_has_one_spelling() -> None:
+    entries = parse_learning_entries(
+        _buffer(
+            _entry(
+                "[2026-11-02] zz s1", {**_NEUTRAL, "Entity": "old-alpha, plan-critic"}
+            ),
+            _entry(
+                "[2026-11-02] zz s2",
+                {
+                    **_NEUTRAL,
+                    "Entity": "zz-unlisted, `gone-skill`, zz-report, "
+                    "lemmi-ai-kit-core:plan-critic, LAK-S999",
+                },
+            ),
+            _entry(
+                "[2026-11-02] zz s3",
+                {
+                    **_NEUTRAL,
+                    "Entity": "old-alpha, alpha-skill, LAK-S005, none, cc:Bash",
+                },
+            ),
+        )
+    )
+
+    got = [lesson_entities(entry, _REGISTRY) for entry in entries]
+
+    assert got == [
+        (("LAK-S005", "LAK-S001"), False),
+        # A name the registry does not hold, and an id it does not hold, stay as written.
+        (("zz-unlisted", "LAK-S009", "LAK-C001", "LAK-S001", "LAK-S999"), False),
+        # Three spellings of one skill are one entity, once; `none` and `cc:<Tool>` stay.
+        (("LAK-S005", "none", "cc:Bash"), False),
     ]
 
 
@@ -910,6 +1240,404 @@ def test_append_refuses_a_record_with_an_extra_key_and_writes_nothing(
     assert append_records(folder, _returning(_session(_SESSION_B))[1]).written == 1
 
 
+# --- every value of a record has its field's shape (the writer's gate, not only the builders') --
+
+_SESSION_ARGS: dict[str, object] = {
+    "session": _SESSION_A,
+    "slug": "sample-task",
+    "event": "close",
+    "date": "2026-12-11",
+    "at": _AT,
+    "measured": True,
+    "kit": "0.0.0-test",
+    "cc": ["9.9.9"],
+    "counts": {},
+    "notCounted": {},
+}
+
+
+def _build_session(field: str, value: object) -> LedgerRecord:
+    """`session_record` called with one field of `_SESSION_ARGS` replaced. The casts hand it a
+    value of a wrong type on purpose: what is tested is the refusal at run time."""
+    args = {**_SESSION_ARGS, field: value}
+    return session_record(
+        session=cast(str, args["session"]),
+        slug=cast(str, args["slug"]),
+        event=cast(str, args["event"]),
+        date=cast(str, args["date"]),
+        at=cast(str, args["at"]),
+        measured=cast(bool, args["measured"]),
+        kit=cast(str, args["kit"]),
+        cc=cast(list[str], args["cc"]),
+        counts=cast(dict[str, object], args["counts"]),
+        not_counted=cast(dict[str, object], args["notCounted"]),
+    )
+
+
+# (id, field, value, text the reason must not quote, text the reason must hold)
+_HAND_BUILT: tuple[tuple[str, str, object, str, str], ...] = (
+    ("session-path", "session", "/srv/zz/session-notes", "/srv/zz", "'session'"),
+    ("slug-free-text", "slug", "Fix the login bug for Jane", "Jane", "'slug'"),
+    ("kit-path", "kit", "/srv/zz/kit", "/srv/zz", "'kit'"),
+    ("cc-item-path", "cc", ["9.9.9", "/srv/zz/claude"], "/srv/zz", "'cc'"),
+    (
+        "counts-string-value",
+        "counts",
+        {"tools": {"main": {"Bash": "ran rm -rf /srv/zz"}}},
+        "rm -rf",
+        "counts.tools.main.Bash",
+    ),
+    ("counts-key-of-81-characters", "counts", {"k" * 81: 1}, "kkkkk", "counts"),
+    (
+        "counts-key-with-a-leading-slash",
+        "counts",
+        {"/srv/zz/x.py": 1},
+        "/srv/zz",
+        "counts",
+    ),
+    (
+        "notcounted-string-value",
+        "notCounted",
+        {"unknownTypes": {"queue": "text someone typed"}},
+        "someone typed",
+        "notCounted.unknownTypes.queue",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "secret", "names"),
+    [row[1:] for row in _HAND_BUILT],
+    ids=[row[0] for row in _HAND_BUILT],
+)
+def test_a_value_outside_its_fields_shape_is_refused_by_the_gate_the_builder_and_the_writer(
+    tmp_path: Path, field: str, value: object, secret: str, names: str
+) -> None:
+    hand_built: LedgerRecord = {**_session(), field: value}
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = _ledger(folder, _lines(_session()))
+    before = _sha(path)
+
+    problem = record_problem(hand_built)
+    with pytest.raises(RecordError) as built:
+        _build_session(field, value)
+    with pytest.raises(RecordError) as appended:
+        append_records(folder, _returning(_session(_SESSION_B), hand_built)[1])
+
+    assert problem is not None
+    assert names in problem
+    for reason in (problem, str(built.value), str(appended.value)):
+        assert secret not in reason  # a reason says where, never what
+    assert (
+        _sha(path) == before
+    )  # raised before the write: not even the good record ahead of it
+    assert read_ledger(folder).malformed_lines == ()
+    # The control: the same record with the field restored is written.
+    assert append_records(folder, _returning(_session(_SESSION_B))[1]).written == 1
+
+
+def _a_lesson() -> LedgerRecord:
+    (entry,) = parse_learning_entries(_buffer(_entry(_HEADING, _NEUTRAL)))
+    return lesson_record(entry, _REGISTRY, set(), _AT)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("entities", ["/srv/zz/private/x.py"]),
+        ("entities", ["a whole sentence"]),
+        ("entities", ["z" * 65]),
+        ("entities", [""]),
+        ("key", "Z" * 16),
+        ("entryDate", "yesterday"),
+        ("slug", "/srv/zz/secret-task"),
+        ("at", "2026-12-11 10:00 local"),
+    ],
+)
+def test_a_lesson_value_outside_its_fields_shape_is_refused_and_nothing_is_written(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    hand_built: LedgerRecord = {**_a_lesson(), field: value}
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = _ledger(folder, _lines(_session()))
+    before = _sha(path)
+
+    problem = record_problem(hand_built)
+    with pytest.raises(RecordError):
+        append_records(folder, _returning(hand_built)[1])
+
+    assert problem is not None
+    assert repr(field) in problem
+    assert "srv" not in problem
+    assert _sha(path) == before
+    assert record_problem(_a_lesson()) is None  # the control: the unchanged record fits
+
+
+def test_a_lesson_record_with_a_bad_stamp_is_refused_by_the_builder() -> None:
+    (entry,) = parse_learning_entries(_buffer(_entry(_HEADING, _NEUTRAL)))
+
+    with pytest.raises(RecordError):
+        lesson_record(entry, _REGISTRY, set(), "yesterday at noon")
+
+
+def test_every_entity_item_a_lesson_can_hold_fits() -> None:
+    items = [
+        "none",
+        "none (derived)",
+        "cc:Bash",
+        "cc:mcp__srv__tool",
+        "LAK-S001",
+        "zz-name",
+    ]
+
+    assert record_problem({**_a_lesson(), "entities": items}) is None
+
+
+def test_a_kit_and_claude_code_version_fit_and_free_text_does_not() -> None:
+    fitting = {
+        **_session(),
+        "kit": "1.2.3+build.5-rc_1",
+        "cc": ["2.1.76", "9.9.9-beta"],
+    }
+    for field, value in (
+        ("kit", "a b"),
+        ("kit", ""),
+        ("cc", ["1.0", "a b"]),
+        ("cc", ["x" * 65]),
+    ):
+        assert record_problem({**fitting, field: value}) is not None, (field, value)
+
+    assert record_problem(fitting) is None
+
+
+# The `counts` of a session record as `kitusage-shape.md` lays it out, every key of the table
+# filled in by hand (the names are synthetic): the shape a real session must be accepted in.
+_USE = {"main": 3, "agent": 1, "workflow": 2, "errors": 1}
+_FULL_COUNTS: dict[str, object] = {
+    "registry": "read",
+    "tools": {
+        "main": {"Bash": 40, "Read": 12, "Skill": 3, "mcp__plugin_zz_srv__do_thing": 2},
+        "agent": {"Grep": 7, "Edit": 1},
+        "workflow": {"Write": 4},
+    },
+    "skills": {
+        "LAK-S001": {
+            "loads": {
+                "operator": 1,
+                "harness": 2,
+                "model": 3,
+                "agent": 1,
+                "workflow": 1,
+            },
+            "spans": [[3, 12, 0], [1, 4, 1], [0, 0, 0]],
+        },
+        "LAK-S002": {"loads": {"model": 1}, "spans": [[2, 9, 0]]},
+    },
+    "exposure": ["LAK-S001", "LAK-S002", "LAK-S006"],
+    "commands": {
+        "LAK-C003": {
+            **_USE,
+            "targets": {
+                "learnings": _USE,
+                "handoffs": {"main": 1},
+                "an-other word": {"main": 1},
+            },
+        },
+        "LAK-C002": {"main": 2},
+    },
+    "scripts": {"post-task-review/close_state.py": _USE},
+    "programs": {
+        "git": _USE,
+        "python3.11": {"main": 5},
+        "g++": {"main": 1},
+        "[": {"main": 2},
+    },
+    "workflows": {
+        "orchestrate": {"main": 1, "agent": 0, "workflow": 2},
+        "unnamed": {"main": 1},
+    },
+    "unregistered": {"skills": {"zz-unlisted-skill": 2}, "commands": {"frobnicate": 1}},
+}
+_FULL_NOT_COUNTED: dict[str, object] = {
+    "unknownShapes": 2,
+    "unknownTypes": {"queue-operation": 4, "file-history-snapshot": 1},
+    "unreadableLines": 1,
+    "unparsedCommands": 3,
+    "unmappedNames": 2,
+}
+# Lower case on purpose: the session extractor's phrase `manifest not valid TOML` has capitals,
+# which the reason pattern (lower-case letters only) refuses. An open mismatch, not pinned here.
+_NOT_READ_COUNTS: dict[str, object] = {
+    "registry": "not read",
+    "registryReason": "manifest not valid TOML",
+    "tools": {"main": {"Bash": 1}},
+    "skillsByName": {"zz-skill": {"loads": {"model": 1}, "spans": [[1, 2, 0]]}},
+    "commandsByName": {"lint": _USE},
+}
+
+
+def test_a_full_realistic_counts_object_is_accepted_end_to_end(tmp_path: Path) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    full = session_record(
+        session=_SESSION_A,
+        slug="sample-task",
+        event="close",
+        date="2026-12-11",
+        at=_AT,
+        measured=True,
+        kit="0.0.0-test",
+        cc=["2.1.76"],
+        counts=_FULL_COUNTS,
+        not_counted=_FULL_NOT_COUNTED,
+    )
+    not_read = _session(_SESSION_B, counts=_NOT_READ_COUNTS)
+
+    problems = [
+        usage_ledger.counts_problem(counts)
+        for counts in (_FULL_COUNTS, _NOT_READ_COUNTS)
+    ]
+    outcome = append_records(folder, _returning(full, not_read)[1])
+    read = read_ledger(folder)
+
+    assert problems == [None, None]
+    assert usage_ledger.counts_problem(_FULL_NOT_COUNTED, "notCounted") is None
+    assert record_problem(full) is None
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert [record["counts"] for record in read.records] == [
+        _FULL_COUNTS,
+        _NOT_READ_COUNTS,
+    ]
+    assert (read.unknown_shape, read.malformed_lines) == (0, ())
+
+
+@pytest.mark.parametrize(
+    "reason", ["manifest absent", "manifest unreadable", "manifest holds no skill rows"]
+)
+def test_the_registry_reasons_the_extractor_gives_in_lower_case_fit(
+    reason: str,
+) -> None:
+    counts = {"registry": "not read", "registryReason": reason}
+
+    assert usage_ledger.counts_problem(counts) is None
+
+
+_DEEP_OK = {"a": {"b": {"c": {"d": {"e": {"f": 1}}}}}}
+_DEEP_TOO_FAR = {"a": {"b": {"c": {"d": {"e": {"f": {"g": 1}}}}}}}
+_AT_THE_NODE_LIMIT = {f"k{index}": 1 for index in range(20_000)}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {},
+        {"a": 0, "b": 7},
+        {
+            "a": [],
+            "b": [1, 2, 3],
+            "c": [[1, 2, 3], [0, 0, 0]],
+            "d": ["LAK-S001", "LAK-C003"],
+        },
+        {"registry": "read"},
+        {"registry": "not read", "registryReason": "manifest absent"},
+        {
+            "registry": "not read",
+            "registryReason": "manifest not valid toml; (see log), x-y",
+        },
+        {
+            "python3.11": 1,
+            "g++": 1,
+            "[": 1,
+            "a b": 1,
+            "x/y.py": 1,
+            "a@b#c=d": 1,
+            "f(x),y": 1,
+        },
+        {"_x": 1, "9": 1, "[[": 1, "mcp__a-b__c": 1, "k" * 80: 1},
+        _DEEP_OK,
+        _AT_THE_NODE_LIMIT,
+    ],
+    ids=[
+        "empty",
+        "counts",
+        "the-four-list-kinds",
+        "registry-read",
+        "registry-not-read-and-reason",
+        "reason-with-punctuation",
+        "program-and-script-names",
+        "name-edges",
+        "six-levels",
+        "20000-values",
+    ],
+)
+def test_counts_hold_counts_ids_names_and_spans(value: object) -> None:
+    assert usage_ledger.counts_problem(value) is None
+
+
+# (id, value, text the reason must not quote)
+_NOT_COUNTS: tuple[tuple[str, object, str], ...] = (
+    ("not-an-object", ["x"], "x"),
+    ("bool-is-no-count", {"a": True}, "True"),
+    ("negative", {"a": -1}, "-1"),
+    ("float", {"a": 1.5}, "1.5"),
+    ("none", {"a": None}, "{'a': None}"),
+    ("string-under-another-key", {"a": "free text here"}, "free text"),
+    ("string-in-a-list", {"a": [1, "free text here"]}, "free text"),
+    ("registry-other-value", {"registry": "maybe not"}, "maybe"),
+    ("registry-not-a-string", {"registry": 1}, "{'registry': 1}"),
+    ("registry-nested", {"tools": {"registry": "read"}}, "read"),
+    (
+        "reason-starts-with-a-digit",
+        {"registryReason": "1 manifest absent"},
+        "1 manifest",
+    ),
+    ("reason-61-characters", {"registryReason": "a" * 61}, "aaaaaaaa"),
+    ("reason-with-a-path", {"registryReason": "see /srv/zz/x"}, "/srv/zz"),
+    ("span-of-two", {"a": [[1, 2]]}, "[1, 2]"),
+    ("span-of-four", {"a": [[1, 2, 3, 4]]}, "[1, 2, 3, 4]"),
+    ("span-with-a-bool", {"a": [[1, True, 0]]}, "True"),
+    ("counts-and-spans-mixed", {"a": [1, [1, 2, 3]]}, "[1, 2, 3]"),
+    ("id-of-two-digits", {"a": ["LAK-S01"]}, "LAK-S01"),
+    ("id-of-another-letter", {"a": ["LAK-X001"]}, "LAK-X001"),
+    ("empty-key", {"": 1}, "{'': 1}"),
+    ("key-with-a-leading-slash", {"/srv/zz": 1}, "/srv/zz"),
+    ("key-with-a-leading-space", {" lead": 1}, " lead"),
+    ("key-with-a-parent-step", {"x/../y": 1}, "x/../y"),
+    ("key-of-81-characters", {"k" * 81: 1}, "kkkkk"),
+    ("key-with-a-forbidden-character", {"a;b": 1}, "a;b"),
+    ("nested-key-with-a-leading-slash", {"tools": {"/srv/zz": 1}}, "/srv/zz"),
+    ("seven-levels", _DEEP_TOO_FAR, "{'g': 1}"),
+    ("20001-values", {**_AT_THE_NODE_LIMIT, "one more": 1}, "one more"),
+    ("20001-list-items", {"a": [0] * 20_001}, "0, 0"),
+)
+
+
+@pytest.mark.parametrize(
+    ("value", "secret"),
+    [row[1:] for row in _NOT_COUNTS],
+    ids=[row[0] for row in _NOT_COUNTS],
+)
+def test_anything_but_counts_ids_names_and_spans_is_refused_without_quoting_it(
+    value: object, secret: str
+) -> None:
+    problem = usage_ledger.counts_problem(value)
+
+    assert problem is not None
+    assert problem.startswith("counts")  # the key path under the root
+    assert secret not in problem
+
+
+def test_a_refusal_names_the_key_path_and_the_root() -> None:
+    value = {"skills": {"LAK-S001": {"loads": {"model": "x"}}}}
+
+    assert usage_ledger.counts_problem(value) is not None
+    assert "counts.skills.LAK-S001.loads.model" in str(
+        usage_ledger.counts_problem(value)
+    )
+    assert "notCounted.skills.LAK-S001.loads.model" in str(
+        usage_ledger.counts_problem(value, "notCounted")
+    )
+
+
 # --- decide runs under the lock -----------------------------------------------------------------
 
 
@@ -927,6 +1655,68 @@ def test_decide_runs_while_the_lock_is_held(tmp_path: Path) -> None:
     assert outcome.status is AppendStatus.WRITTEN
     assert free_inside == [False]
     assert _lock_is_free(lock_path(folder))  # the control: let go after the append
+
+
+# --- a failure after the bytes landed ------------------------------------------------------------
+
+
+def test_an_fsync_that_fails_after_the_write_is_reported_as_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    control = append_records(folder, _returning(_session())[1])
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError(errno.EIO, "simulated I/O error")
+
+    with monkeypatch.context() as patch:
+        # Simulates a disk that took the write and refuses the sync: nothing else can fail
+        # `fsync` on demand, and the case is the one where the records have already landed.
+        patch.setattr(os, "fsync", failing_fsync)
+        outcome = append_records(folder, _returning(_session(_SESSION_B))[1])
+
+    assert control.status is AppendStatus.WRITTEN
+    assert (
+        "synced" not in control.reason
+    )  # the control: a sync that works says nothing of it
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert outcome.written == 1
+    assert "could not be synced" in outcome.reason
+    assert "simulated I/O error" in outcome.reason
+    assert [r["session"] for r in read_ledger(folder).records] == [
+        _SESSION_A,
+        _SESSION_B,
+    ]
+
+
+def test_a_failure_to_unlock_or_close_the_lock_does_not_hide_a_written_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    unlocked: list[int] = []
+    real_close = os.close
+
+    def failing_unlock(fd: int) -> None:
+        unlocked.append(fd)
+        raise OSError(errno.EBADF, "simulated unlock failure")
+
+    def failing_close(fd: int) -> None:
+        real_close(
+            fd
+        )  # the descriptor is really released, so nothing leaks from the test
+        if fd in unlocked:  # only the lock's own descriptor: subprocess closes others
+            raise OSError(errno.EIO, "simulated close failure")
+
+    with monkeypatch.context() as patch:
+        # Simulates the OS refusing to release the lock: it goes with the process either way,
+        # so the append that landed must still be reported, not replaced by the error.
+        patch.setattr("lemmi_ai_kit.usage_ledger._unlock", failing_unlock)
+        patch.setattr(os, "close", failing_close)
+        outcome = append_records(folder, _returning(_session())[1])
+
+    assert len(unlocked) == 1  # guard: the unlock was reached, and failed
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert len(read_ledger(folder).records) == 1
 
 
 # A child interpreter for the process cases. Modes: `write` appends N records once both writers
@@ -1186,7 +1976,8 @@ def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
 
     entities, derived = lesson_entities(parsed, _REGISTRY)
 
-    assert (derived, entities) == (False, ("plan-critic", "task-learnings", "cc:Bash"))
+    # Written names are stored as their ids (the second Entity line is read too).
+    assert (derived, entities) == (False, ("LAK-S001", "LAK-S002", "cc:Bash"))
     only_fenced = entry.replace(
         "- **Entity**: plan-critic\n- **Entity**: task-learnings, cc:Bash\n", ""
     )
@@ -2181,3 +2972,19 @@ def test_tc_87_no_planted_string_and_no_part_of_the_temporary_path_reach_the_led
         plant in stored
         for plant in ("zzsent-message", "zzsent-arg", "zzsent-run-build", "zzsent-user")
     )
+
+
+def test_a_key_may_start_with_a_dot_a_colon_or_a_dash_but_never_with_a_slash() -> None:
+    """The names a shell or a model can write (`.`, `:`, `--help`, `-x`) are names, and the
+    producer's own phrase for an unreadable registry (capital TOML) is a reason; a path, a home
+    shorthand and a parent step are refused."""
+    for name in (".", ":", "--help", "-x", ".venv-python"):
+        assert usage_ledger.counts_problem({"programs": {name: {"main": 1}}}) is None, (
+            name
+        )
+    for name in ("/x", "~", "..", "a/../b", "~/x"):
+        assert (
+            usage_ledger.counts_problem({"programs": {name: {"main": 1}}}) is not None
+        ), name
+    reason = {"registry": "not read", "registryReason": "manifest not valid TOML"}
+    assert usage_ledger.counts_problem(reason) is None

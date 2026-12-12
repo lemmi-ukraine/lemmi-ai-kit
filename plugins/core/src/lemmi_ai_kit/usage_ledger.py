@@ -6,27 +6,37 @@ are kept here, where no kit step clears files.
 
 The rules this module owns, each a returned value and never a print or an exit:
 
-- **Never tracked.** Before any write, `git check-ignore -q` must say the path is ignored, or no
-  `.git` may sit in the folder or above it. Git saying it would track the path, any other git
-  answer, and no `git` at all write nothing: cannot-measure is never a pass.
+- **Never tracked.** Before any write, `git check-ignore -q` must say both the ledger and its
+  lock file are ignored (two calls), or no `.git` may sit in the folder or above it. Git saying
+  it would track either path, any other git answer, and no `git` at all write nothing:
+  cannot-measure is never a pass.
 - **Append-only.** A record is never changed or removed. The writer opens the file for append
   only, so a torn file is never truncated. A newer measured `session` record for one (session,
   slug) supersedes the older one for every reader; a `measured: false` record never does.
 - **One writer at a time.** `append_records` is the only writer. It takes an OS lock on
   `ledger.jsonl.lock` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows), retrying for
   `LOCK_TIMEOUT_SECONDS`, reads the ledger under it, lets its caller decide what to append from
-  that read, and appends in one `write`, then flushes and `fsync`s. The OS drops the lock when its
-  process ends, so a crashed writer leaves no lock to take over.
+  that read, and appends in one `write`, then flushes and `fsync`s (an `fsync` that fails after
+  the write landed is reported as `written`). The OS drops the lock when its process ends, so a
+  crashed writer leaves no lock to take over.
 - **Malformed lines stop appends.** A line that does not parse as one JSON object, a last line
-  without its newline included, stops every append until someone fixes it; readers skip it.
-- **Only the listed fields.** A record holds the keys of `SESSION_FIELDS` or `LESSON_FIELDS` and
-  nothing else, so it can never carry message text, command arguments, a path or a user name.
+  without its newline included, stops every append until someone fixes it; readers skip it. A
+  line that is empty or only whitespace is neither, and one leading UTF-8 BOM is ignored.
+- **Only the listed fields, each in its shape.** A record holds the keys of `SESSION_FIELDS` or
+  `LESSON_FIELDS` and nothing else, and `record_problem`, which the writer and both builders
+  apply, checks every value against its field's shape: ids, slugs, dates and names by pattern,
+  and `counts` and `notCounted` by `counts_problem` (counts, ids, names and spans, a string only
+  as `registry` or `registryReason`). A sentence, a command line or a message does not fit; a
+  single word does, so the gate bounds what a record can carry and does not know which words are
+  names. A `counts` key's alphabet needs `/` for a `<skill>/<file>.py` script name, so a relative
+  path used as a key is not refused: only a leading `/` or `..` is.
 
 The module reads no clock for what it stores: every `at` is passed in by its caller.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import json
@@ -53,6 +63,7 @@ from lemmi_ai_kit.manifest import KINDS, Registry
 
 LEDGER_RELATIVE_PATH = ".ai/usage/ledger.jsonl"
 LOCK_SUFFIX = ".lock"
+LOCK_RELATIVE_PATH = LEDGER_RELATIVE_PATH + LOCK_SUFFIX
 # The line that makes git ignore the ledger and its lock, added to `<folder>/.gitignore`.
 IGNORE_LINE = ".ai/usage/"
 RECORD_VERSION = 1
@@ -109,31 +120,51 @@ def _git_marker_above(folder: Path) -> Path | None:
     return None
 
 
-def check_ignore(folder: Path) -> IgnoreCheck:
-    """Ask git whether it would track the ledger's path under `folder`.
+def _run_git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`git <args>` run in `folder`, its output captured; raises what `subprocess.run` raises."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GIT_TIMEOUT_SECONDS,
+        check=False,
+    )
 
-    Exit 0 is `ignored` and exit 1 `trackable`. A folder with no `.git` in it or above it is
-    `no_git`: nothing can track the file there. Every other answer is `unknown`, and its detail
-    tells git's exit code (128 includes "dubious ownership") from git not being found.
-    """
-    if not folder.is_dir():
-        return IgnoreCheck(IgnoreVerdict.UNKNOWN, f"{folder} is not a folder")
-    if _git_marker_above(folder) is None:
-        return IgnoreCheck(
-            IgnoreVerdict.NO_GIT, f"no .git in {folder} or any folder above it"
-        )
+
+def _is_tracked(folder: Path, relative: str) -> bool:
+    """Whether git's index already holds `relative`. Any failure to ask reads as "no": the
+    caller then gives its ordinary advice."""
     try:
-        done = subprocess.run(
-            ["git", "check-ignore", "-q", "--", LEDGER_RELATIVE_PATH],
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=GIT_TIMEOUT_SECONDS,
-            check=False,
+        done = _run_git(folder, "ls-files", "--error-unmatch", "--", relative)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def _trackable(folder: Path, relative: str) -> IgnoreCheck:
+    """The `trackable` verdict for `relative`; a path git already tracks needs `git rm --cached`,
+    because an ignore line cannot untrack it and is usually there already."""
+    if _is_tracked(folder, relative):
+        detail = (
+            f"git already tracks {relative} in {folder}; take it out of the index there "
+            f"with 'git rm --cached {relative}'"
         )
+    else:
+        detail = (
+            f"git would track {relative} in {folder}; add the line "
+            f"'{IGNORE_LINE}' to {folder / '.gitignore'}"
+        )
+    return IgnoreCheck(IgnoreVerdict.TRACKABLE, detail)
+
+
+def _check_ignore_path(folder: Path, relative: str) -> IgnoreCheck:
+    """Ask `git check-ignore -q` about one path under `folder`."""
+    try:
+        done = _run_git(folder, "check-ignore", "-q", "--", relative)
     except FileNotFoundError:
         return IgnoreCheck(IgnoreVerdict.UNKNOWN, "git was not found")
     except subprocess.TimeoutExpired:
@@ -146,19 +177,38 @@ def check_ignore(folder: Path) -> IgnoreCheck:
             IgnoreVerdict.UNKNOWN, f"git could not be run: {error.strerror or error}"
         )
     if done.returncode == 0:
-        return IgnoreCheck(
-            IgnoreVerdict.IGNORED, f"git ignores {LEDGER_RELATIVE_PATH} in {folder}"
-        )
+        return IgnoreCheck(IgnoreVerdict.IGNORED, f"git ignores {relative} in {folder}")
     if done.returncode == 1:
-        return IgnoreCheck(
-            IgnoreVerdict.TRACKABLE,
-            f"git would track {LEDGER_RELATIVE_PATH} in {folder}; add the line "
-            f"'{IGNORE_LINE}' to {folder / '.gitignore'}",
-        )
+        return _trackable(folder, relative)
     said = " ".join(done.stderr.split())[:_GIT_STDERR_SHOWN]
     return IgnoreCheck(
         IgnoreVerdict.UNKNOWN,
         f"git exited {done.returncode}" + (f": {said}" if said else ""),
+    )
+
+
+def check_ignore(folder: Path) -> IgnoreCheck:
+    """Ask git whether it would track the ledger or its lock file under `folder`.
+
+    Two `git check-ignore -q` calls, one per path: exit 0 for both is `ignored`, and the first
+    path that is not ignored decides (exit 1 is `trackable`, naming that path). A folder with no
+    `.git` in it or above it is `no_git`: nothing can track the file there. Every other answer is
+    `unknown`, and its detail tells git's exit code (128 includes "dubious ownership") from git
+    not being found.
+    """
+    if not folder.is_dir():
+        return IgnoreCheck(IgnoreVerdict.UNKNOWN, f"{folder} is not a folder")
+    if _git_marker_above(folder) is None:
+        return IgnoreCheck(
+            IgnoreVerdict.NO_GIT, f"no .git in {folder} or any folder above it"
+        )
+    for relative in (LEDGER_RELATIVE_PATH, LOCK_RELATIVE_PATH):
+        check = _check_ignore_path(folder, relative)
+        if check.verdict is not IgnoreVerdict.IGNORED:
+            return check
+    return IgnoreCheck(
+        IgnoreVerdict.IGNORED,
+        f"git ignores {LEDGER_RELATIVE_PATH} and {LOCK_RELATIVE_PATH} in {folder}",
     )
 
 
@@ -227,6 +277,14 @@ _AT_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)"
 )
 _KEY_RE = re.compile(r"[0-9a-f]{16}")
+# A kit version or a Claude Code version: no space, slash or other free-text character.
+_NAME_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}")
+NONE_ENTITY = "none"
+NONE_DERIVED = "none (derived)"
+CC_PREFIX = "cc:"
+# A written Entity item: an id, `cc:<Tool>`, a (plugin-prefixed) name or `none`; the one other item
+# a record may hold is `none (derived)`. Anything else (a path, a sentence) is not an entity.
+_ENTITY_ITEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 
 class RecordError(ValueError):
@@ -235,15 +293,16 @@ class RecordError(ValueError):
     The message names the field and, for a refused value, its length only, never its text."""
 
 
-def _require(ok: bool, field: str, value: str) -> None:
-    if not ok:
-        raise RecordError(
-            f"field {field!r} refused: a value of {len(value)} characters does not fit"
-        )
-
-
 def _slug_or_unattributed(slug: str) -> bool:
     return slug == UNATTRIBUTED or slug_is_valid(slug)
+
+
+def _checked(record: LedgerRecord) -> LedgerRecord:
+    """`record` itself when `record_problem` finds nothing wrong, else `RecordError`."""
+    problem = record_problem(record)
+    if problem is not None:
+        raise RecordError(problem)
+    return record
 
 
 def session_record(
@@ -261,29 +320,26 @@ def session_record(
 ) -> LedgerRecord:
     """A `session` record holding exactly `SESSION_FIELDS`.
 
-    `counts` and `not_counted` are copied as given. The ids, the slug, the event and the two
-    dates must have their shapes, so no free text can ride in them; a value that does not fit
-    raises `RecordError`.
+    `counts` and `not_counted` are copied as given. Every value must have its field's shape
+    (`record_problem` is the one judge, the writer's too), so no free text can ride in any of
+    them; a value that does not fit raises `RecordError`.
     """
-    _require(_SESSION_ID_RE.fullmatch(session) is not None, "session", session)
-    _require(_slug_or_unattributed(slug), "slug", slug)
-    _require(event in SESSION_EVENTS, "event", event)
-    _require(_DAY_RE.fullmatch(date) is not None, "date", date)
-    _require(_AT_RE.fullmatch(at) is not None, "at", at)
-    return {
-        "v": RECORD_VERSION,
-        "type": SESSION_TYPE,
-        "session": session,
-        "slug": slug,
-        "event": event,
-        "date": date,
-        "at": at,
-        "measured": measured,
-        "kit": kit,
-        "cc": list(cc),
-        "counts": dict(counts),
-        "notCounted": dict(not_counted),
-    }
+    return _checked(
+        {
+            "v": RECORD_VERSION,
+            "type": SESSION_TYPE,
+            "session": session,
+            "slug": slug,
+            "event": event,
+            "date": date,
+            "at": at,
+            "measured": measured,
+            "kit": kit,
+            "cc": list(cc),
+            "counts": dict(counts),
+            "notCounted": dict(not_counted),
+        }
+    )
 
 
 def _lesson_fields(
@@ -295,50 +351,187 @@ def _lesson_fields(
     derived: bool,
     at: str,
 ) -> LedgerRecord:
-    _require(_KEY_RE.fullmatch(key) is not None, "key", key)
-    _require(_slug_or_unattributed(slug), "slug", slug)
-    _require(_DAY_RE.fullmatch(entry_date) is not None, "entryDate", entry_date)
-    _require(_AT_RE.fullmatch(at) is not None, "at", at)
-    return {
-        "v": RECORD_VERSION,
-        "type": LESSON_TYPE,
-        "key": key,
-        "slug": slug,
-        "entryDate": entry_date,
-        "entities": list(entities),
-        "derived": derived,
-        "at": at,
-    }
-
-
-def _is_str_list(value: object) -> bool:
-    return isinstance(value, list) and all(
-        isinstance(item, str) for item in cast(list[object], value)
+    return _checked(
+        {
+            "v": RECORD_VERSION,
+            "type": LESSON_TYPE,
+            "key": key,
+            "slug": slug,
+            "entryDate": entry_date,
+            "entities": list(entities),
+            "derived": derived,
+            "at": at,
+        }
     )
 
 
-# What each field of a record must hold, by record type.
+# --- what the values of `counts` and `notCounted` may hold --------------------------------------
+
+# A key names a tool, skill, command, script, program, workflow kind or lint target: 1 to 80
+# characters. `/` and `.` are in the alphabet because a script is `<skill>/<file>.py`, so the
+# pattern cannot tell that from a relative path: it refuses a leading `/` and `..` (below).
+_COUNTS_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
+_PARENT_STEP = ".."
+_EXPOSURE_ID_RE = re.compile(r"LAK-[SC][0-9]{3}")
+_REGISTRY_KEY = "registry"
+_REGISTRY_REASON_KEY = "registryReason"
+_REGISTRY_STATES = ("read", "not read")
+_REGISTRY_REASON_RE = re.compile(r"[A-Za-z][A-Za-z ,;()-]{0,59}")
+_COUNTS_MAX_DEPTH = 6
+_COUNTS_MAX_NODES = 20_000
+_SPAN_LENGTH = 3  # [calls, seconds, errors]
+
+
+@dataclass
+class _NodeBudget:
+    """What is left of the node allowance, shared by one walk of a whole `counts` object."""
+
+    left: int
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0  # a bool is not a count
+
+
+def _is_span(item: object) -> bool:
+    return (
+        isinstance(item, list)
+        and len(cast(list[object], item)) == _SPAN_LENGTH
+        and all(_is_count(number) for number in cast(list[object], item))
+    )
+
+
+def _list_fits(items: list[object]) -> bool:
+    """A list of counts, of spans or of exposure ids; an empty list is any of them."""
+    return (
+        all(_is_count(item) for item in items)
+        or all(isinstance(i, str) and _EXPOSURE_ID_RE.fullmatch(i) for i in items)
+        or all(_is_span(item) for item in items)
+    )
+
+
+def _top_string_problem(key: str, value: object, path: str) -> str | None:
+    """The only strings a `counts` object holds, at its top level: `registry` and its reason."""
+    if key == _REGISTRY_KEY:
+        fits = isinstance(value, str) and value in _REGISTRY_STATES
+    else:
+        fits = (
+            isinstance(value, str) and _REGISTRY_REASON_RE.fullmatch(value) is not None
+        )
+    return None if fits else f"{path}: not a value this key may hold"
+
+
+def _node_problem(
+    value: object, path: str, depth: int, budget: _NodeBudget
+) -> str | None:
+    """Why `value`, found at `path`, is not a count, a list of counts, spans or ids, or an object."""
+    if isinstance(value, dict):
+        return _dict_problem(cast(dict[object, object], value), path, depth + 1, budget)
+    if isinstance(value, list):
+        items = cast(list[object], value)
+        budget.left -= len(items)
+        if budget.left < 0:
+            return f"{path}: more than {_COUNTS_MAX_NODES} values in all"
+        return (
+            None
+            if _list_fits(items)
+            else f"{path}: a list that is not counts, spans or ids"
+        )
+    if _is_count(value):
+        return None
+    return f"{path}: a {type(value).__name__} value is not a count, a list or an object"
+
+
+def _dict_problem(
+    node: dict[object, object], path: str, depth: int, budget: _NodeBudget
+) -> str | None:
+    if depth > _COUNTS_MAX_DEPTH:
+        return f"{path}: nested deeper than {_COUNTS_MAX_DEPTH} levels"
+    budget.left -= len(node)
+    if budget.left < 0:
+        return f"{path}: more than {_COUNTS_MAX_NODES} values in all"
+    for key, value in node.items():
+        if (
+            not isinstance(key, str)
+            or _COUNTS_KEY_RE.fullmatch(key) is None
+            or _PARENT_STEP in key
+        ):
+            return f"{path}: a key that is not a name (1 to 80 name characters) does not fit"
+        child = f"{path}.{key}"
+        if depth == 1 and key in (_REGISTRY_KEY, _REGISTRY_REASON_KEY):
+            problem = _top_string_problem(key, value, child)
+        else:
+            problem = _node_problem(value, child, depth, budget)
+        if problem is not None:
+            return problem
+    return None
+
+
+def counts_problem(value: object, root: str = "counts") -> str | None:
+    """What keeps `value` from being a `counts` or `notCounted` object, or None.
+
+    Only counts, ids, names and spans fit: every key is a name (`_COUNTS_KEY_RE`, no `..`); a
+    value is a count (an int, 0 or more), an object (at most `_COUNTS_MAX_DEPTH` levels, and at
+    most `_COUNTS_MAX_NODES` values in all), a list of counts, a list of spans (three counts each)
+    or a list of `LAK-S` or `LAK-C` ids; a string fits only as the top-level `registry`
+    (`read` or `not read`) or `registryReason` (a short phrase of letters). The reason names the
+    key path under `root` and never quotes the offending key or value.
+    """
+    if not isinstance(value, dict):
+        return f"{root}: not an object"
+    return _dict_problem(
+        cast(dict[object, object], value), root, 1, _NodeBudget(_COUNTS_MAX_NODES)
+    )
+
+
+# --- what each field of a record must hold ------------------------------------------------------
+
+
+def _matches(pattern: re.Pattern[str], value: object) -> bool:
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _is_name(item: str) -> bool:
+    return _NAME_RE.fullmatch(item) is not None
+
+
+def _is_entity_item(item: str) -> bool:
+    return item == NONE_DERIVED or _ENTITY_ITEM_RE.fullmatch(item) is not None
+
+
+def _is_list_of(value: object, fits: Callable[[str], bool]) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(item, str) and fits(item) for item in cast(list[object], value)
+    )
+
+
+# What each field of a record must hold, by record type: the shape, not only the kind.
 _FIELD_CHECKS: dict[str, dict[str, Callable[[object], bool]]] = {
     SESSION_TYPE: {
-        "session": lambda value: isinstance(value, str),
-        "slug": lambda value: isinstance(value, str),
-        "event": lambda value: isinstance(value, str),
-        "date": lambda value: isinstance(value, str),
-        "at": lambda value: isinstance(value, str),
+        "session": lambda value: _matches(_SESSION_ID_RE, value),
+        "slug": lambda value: isinstance(value, str) and _slug_or_unattributed(value),
+        "event": lambda value: isinstance(value, str) and value in SESSION_EVENTS,
+        "date": lambda value: _matches(_DAY_RE, value),
+        "at": lambda value: _matches(_AT_RE, value),
         "measured": lambda value: isinstance(value, bool),
-        "kit": lambda value: isinstance(value, str),
-        "cc": _is_str_list,
+        "kit": lambda value: _matches(_NAME_RE, value),
+        "cc": lambda value: _is_list_of(value, _is_name),
         "counts": lambda value: isinstance(value, dict),
         "notCounted": lambda value: isinstance(value, dict),
     },
     LESSON_TYPE: {
-        "key": lambda value: isinstance(value, str),
-        "slug": lambda value: isinstance(value, str),
-        "entryDate": lambda value: isinstance(value, str),
-        "entities": _is_str_list,
+        "key": lambda value: _matches(_KEY_RE, value),
+        "slug": lambda value: isinstance(value, str) and _slug_or_unattributed(value),
+        "entryDate": lambda value: _matches(_DAY_RE, value),
+        "entities": lambda value: _is_list_of(value, _is_entity_item),
         "derived": lambda value: isinstance(value, bool),
-        "at": lambda value: isinstance(value, str),
+        "at": lambda value: _matches(_AT_RE, value),
     },
+}
+# The fields of a type that `counts_problem` judges after their kind is known.
+_COUNTS_FIELDS: dict[str, tuple[str, ...]] = {
+    SESSION_TYPE: ("counts", "notCounted"),
+    LESSON_TYPE: (),
 }
 _FIELDS_BY_TYPE: dict[str, tuple[str, ...]] = {
     SESSION_TYPE: SESSION_FIELDS,
@@ -356,7 +549,10 @@ def _is_current_version(value: object) -> bool:
 
 def record_problem(record: Mapping[str, object]) -> str | None:
     """What keeps `record` from being a version-`RECORD_VERSION` record of a known type, or
-    None. The keys must be exactly the type's fields, each holding its kind of value."""
+    None. The keys must be exactly the type's fields, each holding a value of its shape: the
+    one the builders `session_record` and `lesson_record` give it, `counts` and `notCounted`
+    judged by `counts_problem`. The reason names a field and, for a refused text, its length,
+    never the text."""
     if not _is_current_version(record.get("v")):
         return f"'v' is not {RECORD_VERSION}"
     kind = record.get("type")
@@ -368,9 +564,25 @@ def record_problem(record: Mapping[str, object]) -> str | None:
     if extra or missing:
         return f"a {kind} record with keys {extra} not allowed and {missing} missing"
     for field, fits in _FIELD_CHECKS[kind].items():
-        if not fits(record[field]):
-            return f"a {kind} record whose {field!r} has the wrong kind of value"
+        value = record[field]
+        if not fits(value):
+            return _refusal(field, value)
+    for field in _COUNTS_FIELDS[kind]:
+        problem = counts_problem(record[field], field)
+        if problem is not None:
+            return f"field {field!r} refused: {problem}"
     return None
+
+
+def _refusal(field: str, value: object) -> str:
+    """Why a field's value is refused, without its text: only its length, or that its kind or
+    one of its items does not fit."""
+    detail = (
+        f"a value of {len(value)} characters does not fit"
+        if isinstance(value, str)
+        else "a value of the wrong kind, or with an item that does not fit"
+    )
+    return f"field {field!r} refused: {detail}"
 
 
 # --- reading ------------------------------------------------------------------------------------
@@ -394,6 +606,10 @@ class LedgerRead:
     exists: bool
 
 
+_UTF8_BOM = b"\xef\xbb\xbf"
+_BOM_TEXT = _UTF8_BOM.decode("utf-8")  # the same mark in a decoded buffer: U+FEFF
+
+
 def _parse_line(raw: bytes) -> LedgerRecord | None:
     """The JSON object a line holds, or None when it holds anything else."""
     try:
@@ -405,7 +621,12 @@ def _parse_line(raw: bytes) -> LedgerRecord | None:
 
 
 def parse_ledger(data: bytes) -> LedgerRead:
-    """Read ledger bytes. Lines split on LF only: a record's text may hold other line breaks."""
+    """Read ledger bytes. Lines split on LF only: a record's text may hold other line breaks.
+
+    One leading UTF-8 BOM is ignored, and a line that is empty or only whitespace is skipped:
+    neither a record nor a malformed line, and it still counts in the line numbers. A last line
+    without its newline that holds anything else is torn, so it is malformed."""
+    data = data.removeprefix(_UTF8_BOM)
     if not data:
         return LedgerRead((), (), 0, 0, exists=True)
     lines = data.split(b"\n")
@@ -417,6 +638,8 @@ def parse_ledger(data: bytes) -> LedgerRead:
     unknown_version = 0
     unknown_shape = 0
     for number, raw in enumerate(lines, start=1):
+        if not raw.strip():
+            continue
         record = None if torn_last and number == len(lines) else _parse_line(raw)
         if record is None:
             malformed.append(number)
@@ -595,22 +818,40 @@ def _append_under_lock(
         )
     data = _encode(records)
     try:
-        # Append only, never "w": a torn file is left as it is, for its owner to fix.
-        with path.open("ab") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
+        sync_error = _append_bytes(path, data)
     except OSError as error:
         return AppendOutcome(
             AppendStatus.REFUSED_IO,
             0,
             f"could not append to {path}: {error}; a partial last line may remain",
         )
+    if sync_error is not None:
+        # The records are in the file: a caller must not report them as not recorded.
+        return AppendOutcome(
+            AppendStatus.WRITTEN,
+            len(records),
+            f"appended {len(records)} record(s) to {path}, but they could not be "
+            f"synced to disk: {sync_error}",
+        )
     return AppendOutcome(
         AppendStatus.WRITTEN,
         len(records),
         f"appended {len(records)} record(s) to {path}",
     )
+
+
+def _append_bytes(path: Path, data: bytes) -> OSError | None:
+    """Append `data` to `path` in one write and flush it. A failed write or flush raises. A
+    failed `fsync` comes back as a value instead: by then the bytes have landed in the file."""
+    # Append only, never "w": a torn file is left as it is, for its owner to fix.
+    with path.open("ab") as handle:
+        handle.write(data)
+        handle.flush()
+        try:
+            os.fsync(handle.fileno())
+        except OSError as error:
+            return error
+    return None
 
 
 def append_records(
@@ -666,18 +907,19 @@ def append_records(
         try:
             return _append_under_lock(folder, decide)
         finally:
-            _unlock(fd)
+            # A failure to let go is ignored: the OS releases the lock when this process ends.
+            with contextlib.suppress(OSError):
+                _unlock(fd)
     finally:
-        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.close(fd)
 
 
 # --- lessons ------------------------------------------------------------------------------------
 
-NONE_ENTITY = "none"
-NONE_DERIVED = "none (derived)"
-CC_PREFIX = "cc:"
 # The tools Claude Code ships, by the name its transcripts give them. A lesson names one as
-# `cc:<Tool>`; a derived entity is found by this name, case-sensitive, as a whole word.
+# `cc:<Tool>`; a derived entity is found by this name, case-sensitive, in the forms of
+# `lesson_entities` (rule d).
 CLAUDE_CODE_TOOLS: tuple[str, ...] = (
     "Agent",
     "AskUserQuestion",
@@ -721,9 +963,8 @@ CLAUDE_CODE_TOOLS: tuple[str, ...] = (
 # hyphen, so `task-learnings` is no whole word in `task-learnings-v2`.
 _BEFORE = r"(?<![A-Za-z0-9_-])"
 _AFTER = r"(?![A-Za-z0-9_-])"
-# A written Entity item: an id, `cc:<Tool>`, a (plugin-prefixed) name or `none`. Anything else
-# (a path, a sentence) is not an entity and is not stored.
-_ENTITY_ITEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
+# The CLI's own name, as a command is run: `lemmi_ai_kit lint`, `python -m lemmi_ai_kit list`.
+_CLI_NAME = r"(?:lemmi_ai_kit|lemmi-ai-kit) "
 _HOME_SKILL_RE = re.compile(_BEFORE + r"skill:([A-Za-z0-9][A-Za-z0-9_:-]*[A-Za-z0-9_])")
 # A skill folder in a path, either separator: `.../skills/<name>/...` or `skills\<name>`.
 _SKILL_PATH_RE = re.compile(
@@ -765,10 +1006,11 @@ def parse_learning_entries(text: str) -> list[LearningEntry]:
     """The buffer's entries, in file order, parsed as `lint learnings` parses them.
 
     A `### ` block whose title does not start with a real `[YYYY-MM-DD]` date is not an entry
-    and is skipped, and so is a block above the first `## ` heading or inside a fence.
+    and is skipped, and so is a block above the first `## ` heading or inside a fence. One
+    leading BOM is dropped first, so a buffer saved with one reads as it would without.
     """
     entries: list[LearningEntry] = []
-    for block in parse_blocks(text):
+    for block in parse_blocks(text.removeprefix(_BOM_TEXT)):
         for entry in block.entries:
             day = _entry_date(entry.title)
             if day is None:
@@ -798,28 +1040,96 @@ def _written_entities(value: str) -> tuple[str, ...]:
     return tuple(item for item in items if _ENTITY_ITEM_RE.fullmatch(item))
 
 
-def _registry_names(registry: Registry) -> dict[str, str]:
-    """Every id, name and alias of every registry row, and every Claude Code tool name,
-    mapped to the entity id a lesson records for it. Names map through `Registry.lookup`."""
-    names: dict[str, str] = {tool: f"{CC_PREFIX}{tool}" for tool in CLAUDE_CODE_TOOLS}
+def _registry_id(name: str, registry: Registry) -> str | None:
+    """The id of the live or retired skill, then command, that `name` names, else None."""
+    return next(
+        (hit.id for kind in KINDS if (hit := registry.lookup(name, kind)) is not None),
+        None,
+    )
+
+
+def _written_entity(item: str, registry: Registry) -> str:
+    """A written Entity item as stored: the id of the skill or command it names, so one entity
+    never lands under two spellings (an alias, a name and an id are one). `none`, `cc:<Tool>`,
+    an id and a name the registry does not hold stay as written."""
+    if item == NONE_ENTITY or item.startswith(CC_PREFIX):
+        return item
+    return _registry_id(item, registry) or item
+
+
+def _registry_names(registry: Registry) -> tuple[dict[str, str], dict[str, str]]:
+    """The registry's words, each mapped to the entity id a lesson records for it, in two maps.
+
+    The first holds every id and every name or alias with a hyphen (`task-learnings`): a
+    hyphenated name is no ordinary word, so a whole-word match is evidence of the entity. The
+    second holds every name or alias without one (`list`, `lint`): ordinary words, which only
+    the written forms of rule c may find. Names map through `Registry.lookup`."""
+    whole: dict[str, str] = {}
+    bare: dict[str, str] = {}
     words: list[str] = []
     for skill in registry.skills:
-        names[skill.id] = skill.id
+        whole[skill.id] = skill.id
         words.extend((skill.name, *skill.aliases))
     for command in registry.commands:
-        names[command.id] = command.id
+        whole[command.id] = command.id
         words.extend((command.name, *command.aliases))
     for retired in registry.retired:
-        names[retired.id] = retired.id
+        whole[retired.id] = retired.id
         words.append(retired.name)
     for word in words:
-        hit = next(
-            (h for kind in KINDS if (h := registry.lookup(word, kind)) is not None),
-            None,
-        )
-        if hit is not None:
-            names[word] = hit.id
-    return names
+        entity = _registry_id(word, registry)
+        if entity is not None:
+            (whole if "-" in word else bare)[word] = entity
+    return whole, bare
+
+
+def _alternation(words: Iterable[str]) -> str:
+    """The words as one regular-expression alternative, the longest first."""
+    return "|".join(
+        re.escape(word) for word in sorted(set(words), key=len, reverse=True)
+    )
+
+
+@dataclass(frozen=True)
+class _Derivation:
+    """The pattern that finds entities in free text, and what each of its groups maps to."""
+
+    pattern: re.Pattern[str]
+    entity_of: dict[str, dict[str, str]]
+
+    def entities_in(self, text: str) -> list[str]:
+        """The entities `text` names, in position order, with repeats."""
+        found: list[str] = []
+        for match in self.pattern.finditer(text):
+            group = match.lastgroup
+            if group is not None:
+                found.append(self.entity_of[group][match.group(group)])
+        return found
+
+
+def _derivation(registry: Registry) -> _Derivation:
+    """The pattern of `lesson_entities`' rules a to d, one alternative per written form."""
+    whole, bare = _registry_names(registry)
+    tools = {tool: f"{CC_PREFIX}{tool}" for tool in CLAUDE_CODE_TOOLS}
+    tool_names = _alternation(tools)
+    ticked = {**bare, **tools}
+    parts: list[str] = []
+    entity_of: dict[str, dict[str, str]] = {}
+    if whole:  # rules a and b
+        parts.append(f"{_BEFORE}(?P<whole>{_alternation(whole)}){_AFTER}")
+        entity_of["whole"] = whole
+    if bare:  # rule c, behind the CLI's name
+        parts.append(f"{_BEFORE}{_CLI_NAME}(?P<cli>{_alternation(bare)}){_AFTER}")
+        entity_of["cli"] = bare
+    # Rule c in backticks, and rule d in backticks.
+    parts.append(f"`(?P<ticked>{_alternation(ticked)})`")
+    entity_of["ticked"] = ticked
+    # Rule d as `cc:<Tool>`, and as the tool's name before ` tool`, ` call` or ` calls`.
+    parts.append(f"{_BEFORE}(?P<cc>{re.escape(CC_PREFIX)}(?:{tool_names})){_AFTER}")
+    entity_of["cc"] = {f"{CC_PREFIX}{tool}": entity for tool, entity in tools.items()}
+    parts.append(f"{_BEFORE}(?P<tool>{tool_names}) (?:tool|calls?){_AFTER}")
+    entity_of["tool"] = tools
+    return _Derivation(re.compile("|".join(parts)), entity_of)
 
 
 def _skill_entity(name: str, registry: Registry) -> str:
@@ -833,26 +1143,29 @@ def lesson_entities(
 ) -> tuple[tuple[str, ...], bool]:
     """The entry's entities, the first being the cause, and whether they were derived.
 
-    Written: the items of the `Entity` line, in order. With no Entity item, derived: every
-    registry id, name or alias and every Claude Code tool name found as a whole word in the
-    heading, Context, Finding and Impact (in that order, then by position), then the skill of a
-    `Home: skill:<name>` line and the skill folder of a `Verify-at` path; each entity once.
-    With none, `none (derived)`.
+    Written: the items of the `Entity` line, in order, each a skill's or command's name or alias
+    stored as its id; an item the registry does not hold is kept as written, and each entity
+    is stored once, however many spellings of it were written. With no Entity item,
+    derived: what the heading, Context, Finding and Impact name (in that order, then by
+    position), then the skill of a `Home: skill:<name>` line and the skill folder of a
+    `Verify-at` path; each entity once. With none, `none (derived)`. A name found in prose must
+    be more than an ordinary word, so only these forms count (case-sensitive):
+
+    a. a registry id (`LAK-S012`) as a whole token;
+    b. a registry name or alias with a hyphen (`task-learnings`) as a whole word;
+    c. a registry name or alias without one (`list`, `lint`, `orchestrate`) in backticks, or
+       directly after the CLI's name (`lemmi_ai_kit lint`);
+    d. a Claude Code tool as `cc:<Tool>`, in backticks, or directly before ` tool`, ` call` or
+       ` calls`.
     """
     written = _written_entities(entry.entity)
     if written:
-        return written, False
-    names = _registry_names(registry)
-    pattern = re.compile(
-        _BEFORE
-        + "(?:"
-        + "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-        + ")"
-        + _AFTER
-    )
+        stored = (_written_entity(item, registry) for item in written)
+        return tuple(dict.fromkeys(stored)), False
+    derivation = _derivation(registry)
     found: list[str] = []
     for text in (entry.heading, entry.context, entry.finding, entry.impact):
-        found.extend(names[match.group(0)] for match in pattern.finditer(text))
+        found.extend(derivation.entities_in(text))
     found.extend(
         _skill_entity(match.group(1), registry)
         for match in _HOME_SKILL_RE.finditer(entry.home)
