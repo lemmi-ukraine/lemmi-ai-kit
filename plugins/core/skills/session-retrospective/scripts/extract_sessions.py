@@ -1238,7 +1238,13 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
     sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
-    sess["kitUsage"] = kit_usage_for_session(jsonl_path)  # v10: a pass of its own
+    try:  # v10: a pass of its own, which never costs the session the keys above
+        sess["kitUsage"] = kit_usage_for_session(jsonl_path)
+    except Exception as exc:  # the class only: the message may hold a path or a name
+        print(
+            f"  ! kitUsage not measured for {sid[:8]}: {type(exc).__name__}",
+            file=sys.stderr,
+        )
     if replays is not None and left_out:
         replays[sid] = len(left_out)
 
@@ -3791,13 +3797,19 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #   * tools: each tool_use id once, from assistant records only, by thread: `main` (the session's
 #     own transcript), `agent` (a helper the Agent tool started) and `workflow` (a helper under
 #     subagents/workflows/, told apart as walk_subagents tells them). `main` equals toolsUsed but
-#     for an id written under two uuids or a block with no name: toolsUsed counts every block of a
-#     new uuid, a nameless one under "?", where a nameless block is an unknown shape here.
+#     when a tool_use id is written more than once (twice in one record, or in two records that
+#     iter_jsonl both keeps: two uuids, or none) or a block has no non-empty string name: toolsUsed
+#     counts every block, a nameless one under "?", where a nameless block is an unknown shape here.
 #   * skills: each load by source. `operator` and `harness` are slash commands, read and told apart
 #     as slashCommands[].by is but every one counted (slashCommands keeps 40); `model` is the Skill
-#     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper. Each load has
-#     a span [calls, seconds, errors]: the tool calls after it, the seconds between its first and
-#     last record (0 with fewer than two) and the results marked is_error, up to the next operator
+#     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper, its name
+#     taken without one leading "/". A slash command is a load when the registry maps its name or
+#     when the transcript's next user, assistant or system record does not begin with a built-in's
+#     local output (LOCAL_COMMAND_OUTPUT): a built-in such as /context opens, ends and counts
+#     nothing, and a skill or custom command, which expands into a prompt, is a load. Each load has
+#     a span [calls, seconds, errors]: the tool calls after it, the seconds from the load's own
+#     timestamp to the latest record (0 when the load has none) and the results marked is_error,
+#     up to the next operator
 #     turn (operator_turn_text: a typed prompt or an answer; a task notification or a peer's message
 #     is not one), the next load in the same transcript, or that transcript's end. The record that
 #     ends a span is not in it. A helper's transcript holds no operator turn: only its next load or
@@ -3806,14 +3818,17 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #   * mapping (map_kit_name): exact and case-sensitive, as Registry.lookup of lemmi_ai_kit.manifest
 #     maps, which this script cannot import: a live name, then a live alias, then a retired name,
 #     after one leading `lemmi-ai-kit-<pack>:` is stripped for every pack a skill row names. A
-#     name the registry does not hold is counted under `unregistered`, bare; a Claude Code tool
-#     keeps its name. A registry that cannot be read maps nothing: `registry` reads "not read" with
-#     a fixed reason, the loads are kept by name in `skillsByName`, and no id-keyed key is written.
+#     name the registry does not hold is counted under `unregistered`, bare, and one that is no key
+#     (_kit_key) under `_other`; a Claude Code tool keeps its name. A registry that cannot be read
+#     maps nothing: `registry` reads "not read" with a fixed reason, the loads are kept by name in
+#     `skillsByName` (a name that is no key under `_other`), and no id-keyed key is written.
 #   * notCounted: records of a known type the pass cannot read (unknownShapes: a message content
-#     of the wrong type, a tool_use block with no name, a Skill call with no skill, a skill listing
-#     with no list of names), records of a type in neither list below (unknownTypes, by type
-#     name), lines that are not a JSON object (unreadableLines), and the number of names under
-#     `unregistered` (unmappedNames).
+#     of the wrong type, a tool_use block with no name, a Skill call whose skill is not a string, a
+#     skill listing with no list of names), records of a type in neither list below (unknownTypes,
+#     by type name), lines that are not a JSON object, a valid JSON value that is not an object
+#     such as [1] included (unreadableLines), and the number of names under `unregistered`
+#     (unmappedNames).
+# A failure of the pass costs the session only its kitUsage key (process_session).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
 KIT_PLUGIN_PREFIX = "lemmi-ai-kit-{}:"
 REGISTRY_READ = "read"
@@ -3831,6 +3846,14 @@ KIT_TOOL = "tool"
 SKILL_TOOL = "Skill"
 SKILL_LISTING = "skill_listing"
 NO_RECORD_TYPE = "(no type)"
+# A skill name the model or the operator wrote becomes a key only when it fits KIT_KEY_RE and
+# holds no "..", a subset of what the usage ledger accepts as a key; any other name (empty, a
+# path, a space, over 80 characters) is counted under KIT_OTHER_NAME, which no name can equal.
+KIT_KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
+KIT_OTHER_NAME = "_other"
+# How a built-in slash command's local output begins: the system record (subtype local_command)
+# of current builds and the user record of older ones (_local_command_output).
+LOCAL_COMMAND_OUTPUT = ("<local-command-stdout>", "<local-command-stderr>")
 # The record types the walk reads, and those it leaves alone on purpose: the ones its own comment
 # names, the request blob its replay test plants, those a scan of a real store found (Claude Code
 # 2.1.340 and 2.1.341, 2026-12-11) and those the kit-usage research's census of three stores
@@ -3857,6 +3880,9 @@ RECORD_TYPES_IGNORED = frozenset(
         "agent-name",
         "custom-title",
         "pr-link",
+        # Older builds' types, which process_session passes over as it passes over the rest.
+        "summary",
+        "progress",
     )
 )
 KNOWN_RECORD_TYPES = RECORD_TYPES_READ | RECORD_TYPES_IGNORED
@@ -3904,12 +3930,12 @@ def kit_registry_from_data(data):
 def load_kit_registry():
     """(registry, None) from the manifest of the Core plugin this script ships in, three folders
     up, or (None, reason) when it cannot be read. The reason is a fixed phrase, never a path or
-    the parser's own message."""
-    path = Path(__file__).parents[3] / KIT_MANIFEST
+    the parser's own message. A copy fewer than four folders deep has no plugin three folders up
+    (IndexError), which reads as an absent manifest."""
     try:
-        with open(path, "rb") as fh:
+        with open(Path(__file__).parents[3] / KIT_MANIFEST, "rb") as fh:
             data = tomllib.load(fh)
-    except FileNotFoundError:
+    except (FileNotFoundError, IndexError):
         return None, REGISTRY_ABSENT
     except OSError:
         return None, REGISTRY_UNREADABLE
@@ -3957,6 +3983,25 @@ def _slash_command_name(block):
     return found.group(1) if found else None
 
 
+def _local_command_output(obj):
+    """True for a record whose text block begins with a built-in slash command's local output
+    marker (LOCAL_COMMAND_OUTPUT): a system record's own content, any other record's message."""
+    content = obj.get("content") if obj.get("type") == "system" else None
+    blocks = _record_blocks(content if content is not None else _message_content(obj))
+    return any(
+        isinstance(b, dict)
+        and isinstance(b.get("text"), str)
+        and b["text"].lstrip().startswith(LOCAL_COMMAND_OUTPUT)
+        for b in blocks
+    )
+
+
+def _kit_key(name):
+    """`name` as a kitUsage key, or KIT_OTHER_NAME when it is not one (see KIT_KEY_RE)."""
+    fits = KIT_KEY_RE.fullmatch(name) and ".." not in name
+    return name if fits else KIT_OTHER_NAME
+
+
 def _kit_helpers(jsonl_path):
     """(thread, path) for each helper transcript of a session, in walk_subagents' order."""
     sub_root = jsonl_path.parent / jsonl_path.stem / "subagents"
@@ -3974,22 +4019,44 @@ def _kit_helpers(jsonl_path):
 
 
 class _KitSpans:
-    """The open span of one transcript: a load opens one and closes the one before it."""
+    """The open span of one transcript: a load opens one and closes the one before it. A slash
+    command the registry does not map is held until the transcript's next record shows whether it
+    printed local output (not a load) or not (a load)."""
 
     def __init__(self, loads):
         self.loads = loads  # the session's (source, name, span) list, in load order
-        self.span = None  # [calls, errors, earliest, latest, out] while a span is open
+        # [calls, errors, load's time, latest, out] while a span is open
+        self.span = None
+        # (source, name, time) of a slash command not yet known to be a load
+        self.held = None
 
     def open(self, source, name, when):
+        self.settle(local=False)
         self.close()
         out = []
         self.loads.append((source, name, out))
         self.span = [0, 0, when, when, out]
 
+    def hold(self, source, name, when):
+        # A command after a command: the first printed nothing local, so it is a load.
+        self.settle(local=False)
+        self.held = (source, name, when)
+
+    def settle(self, local):
+        """Decide the held command: a built-in that printed local output opens, ends and counts
+        nothing (its time is a record of the open span); any other command is a load."""
+        if self.held is not None:
+            source, name, when = self.held
+            self.held = None
+            if local:
+                self.stamp(when)
+            else:
+                self.open(source, name, when)
+
     def stamp(self, when):
-        if self.span is not None and when is not None:
-            earliest, latest = self.span[2], self.span[3]
-            self.span[2] = when if earliest is None else min(earliest, when)
+        # A record stamped before its load does not stretch the span backwards.
+        if self.span is not None and self.held is None and when is not None:
+            latest = self.span[3]
             self.span[3] = when if latest is None else max(latest, when)
 
     def call(self):
@@ -4002,8 +4069,8 @@ class _KitSpans:
 
     def close(self):
         if self.span is not None:
-            calls, errors, earliest, latest, out = self.span
-            seconds = round(latest - earliest) if earliest is not None else 0
+            calls, errors, start, latest, out = self.span
+            seconds = round(latest - start) if start is not None else 0
             out.extend((calls, seconds, errors))
             self.span = None
 
@@ -4031,8 +4098,10 @@ def _kit_assistant(obj, thread, tally, spans, id_to_tool, when):
         if name == SKILL_TOOL:
             inp = b.get("input")
             skill = inp.get("skill") if isinstance(inp, dict) else None
-            if isinstance(skill, str) and skill:
-                spans.open("model" if thread == "main" else thread, skill, when)
+            # Any string is a load; a name that is no key is counted as KIT_OTHER_NAME.
+            if isinstance(skill, str):
+                source = "model" if thread == "main" else thread
+                spans.open(source, skill.removeprefix("/"), when)
                 continue
             odd = True
         spans.call()
@@ -4057,7 +4126,10 @@ def _kit_user(obj, main, tally, spans, when):
             name = _slash_command_name(b)
             if name:
                 by = "operator" if _sent_by_operator(obj) else "harness"
-                spans.open(by, name, when)
+                if tally["maps"](name):
+                    spans.open(by, name, when)
+                else:
+                    spans.hold(by, name, when)
 
 
 def _kit_thread(path, thread, tally):
@@ -4076,6 +4148,8 @@ def _kit_thread(path, thread, tally):
             tally["types"][otype if isinstance(otype, str) else NO_RECORD_TYPE] += 1
             spans.stamp(when)
             continue
+        if spans.held is not None and otype in ("user", "assistant", "system"):
+            spans.settle(local=_local_command_output(obj))
         # The record that ends a span is not in it: the span closes before the record is read,
         # and a load in the record closes it as it opens its own (_KitSpans.open).
         if (
@@ -4097,6 +4171,7 @@ def _kit_thread(path, thread, tally):
                 else:
                     tally["shapes"] += 1
         spans.stamp(when)
+    spans.settle(local=False)
     spans.close()
     tally["unreadable"] += len(unreadable)
 
@@ -4126,6 +4201,10 @@ def kit_usage_for_session(jsonl_path):
     comment above). It reads the transcripts itself and changes nothing the walk wrote."""
     registry, reason = load_kit_registry()
     tally = {
+        # Whether the registry maps a slash command's name: one it maps is a load at once.
+        "maps": lambda name: (
+            registry is not None and map_kit_name(registry, name)[0] == KIT_SKILL_ID
+        ),
         "tools": {thread: defaultdict(int) for thread in KIT_THREADS},
         "seen": set(),  # tool_use ids counted so far, over every thread of the session
         "loads": [],  # (source, name, span) in load order: main first, then each helper
@@ -4152,14 +4231,14 @@ def kit_usage_for_session(jsonl_path):
     }
     unregistered = defaultdict(int)
     if registry is None:
-        usage["skillsByName"] = _kit_loads(tally["loads"], lambda name: name)
+        usage["skillsByName"] = _kit_loads(tally["loads"], _kit_key)
     else:
 
         def skill_id(name):
             verdict, key = map_kit_name(registry, name)
             if verdict == KIT_SKILL_ID:
                 return key
-            unregistered[key] += 1
+            unregistered[_kit_key(key)] += 1
             return None
 
         usage["skills"] = _kit_loads(tally["loads"], skill_id)
@@ -4637,7 +4716,9 @@ def _validate_schema(out):
     if missing:
         raise ValueError(f"aggregate missing top-level keys: {missing}")
     for s in out["sessions"]:
-        miss = [k for k in SCHEMA_KEYS["session"] if k not in s]
+        # kitUsage is absent from a session whose kit-usage pass failed (process_session says
+        # so on stderr), so that one failure does not cost the run its aggregate.
+        miss = [k for k in SCHEMA_KEYS["session"] if k not in s and k != "kitUsage"]
         if miss:
             raise ValueError(f"session {s.get('sessionId')} missing keys: {miss}")
 

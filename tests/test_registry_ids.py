@@ -1030,9 +1030,11 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
     map_name = cast(Callable[[object, str], tuple[str, str]], module.map_kit_name)
     id_verdict = cast(str, module.KIT_SKILL_ID)
 
-    def disagreements(data: dict[str, object] | None) -> tuple[list[str], int, int]:
-        """The names the two lookups answer differently, and how many each kind of
-        answer (an id, none) was compared."""
+    def disagreements(
+        data: dict[str, object] | None,
+    ) -> tuple[list[str], int, int, int]:
+        """The names the two lookups answer differently, how many each kind of answer
+        (an id, none) was compared, and how many names were compared in all."""
         if data is None:
             registry = load_manifest().registry
             extracted, reason = load()
@@ -1060,7 +1062,7 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
                 hits += 1
             else:
                 misses += 1
-        return wrong, hits, misses
+        return wrong, hits, misses, len(asked)
 
     real_profiles = {row.profile for row in load_manifest().registry.skills}
     assert real_profiles == set(PACKS), (
@@ -1073,12 +1075,19 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
         if pack != "core"
     )
     for data in (None, every_pack):
-        wrong, hits, misses = disagreements(data)
+        wrong, hits, misses, compared = disagreements(data)
+        rows = len(
+            load_manifest().registry.skills
+            if data is None
+            else _rows(every_pack, "skills")
+        )
+        print(f"TC-10: {compared} names compared over {rows} skill rows")
+        assert compared > rows, f"{compared} names compared, {rows} skill rows"
         assert wrong == [], wrong[:10]
         assert hits and misses, f"{hits} names with an id, {misses} without"
     # The planted disagreement: the base manifest's rows name only `core`, so a name under
     # another pack's prefix maps for Registry.lookup and not for the extractor.
-    wrong, _, _ = disagreements(_base())
+    wrong, _, _, _ = disagreements(_base())
     assert f"{PACK_PLUGIN_NAMES['python']}:alpha-skill" in wrong
 
 

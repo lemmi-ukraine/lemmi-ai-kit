@@ -486,17 +486,18 @@ pass of its own that reads the main transcript and every sub-agent and Workflow-
 once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
 sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
 are written; a reader takes a missing one as 0. The object holds no message text, command argument,
-path or user name.
+path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
+by the session's first 8 characters and the error's class; every other key stays.
 
 | Key | Holds |
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName`) |
 | `ccVersions` | the sorted distinct `version` strings of the session's records |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except on an id repeated under two uuids or a block with no name |
-| `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none) or a block has no non-empty string name |
+| `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp to the latest record in the span. A slash command is a load when the registry maps its name or when it expanded into a prompt; a built-in that printed local output (`/context`, `/model`) is not one and does not end a span |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
-| `unregistered` | `{ "skills": { name: n } }`: a skill the registry does not hold, by its bare name, never dropped |
-| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name), `unreadableLines`, `unmappedNames`: what the pass could not count, each with its number |
+| `unregistered` | `{ "skills": { name: n } }`: a skill the registry does not hold, by its bare name, never dropped; a name that is no key (empty, a path, a space, `..`, over 80 characters) counts under `_other` |
+| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unmappedNames`: what the pass could not count, each with its number |
 
 ## Redaction & privacy
 
