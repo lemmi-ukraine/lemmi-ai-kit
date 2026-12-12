@@ -919,7 +919,8 @@ def iter_jsonl(path, left_out=None, unreadable=None):
     When `left_out` is a list, the uuid of each repeat that was left out is appended to it, so that
     the caller can say that it happened. When `unreadable` is a list, the line number (from 1) of
     each non-blank line that is not a JSON object is appended to it in the same way: a line that
-    is not JSON, and a valid JSON value that is not an object (sessions[].kitUsage.notCounted)."""
+    is not JSON, one nested deeper than the parser's recursion limit, and a valid JSON value that
+    is not an object (sessions[].kitUsage.notCounted)."""
     seen = set()
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -929,7 +930,8 @@ def iter_jsonl(path, left_out=None, unreadable=None):
                     continue
                 try:
                     obj = json.loads(line)
-                except (ValueError, json.JSONDecodeError):
+                except (ValueError, json.JSONDecodeError, RecursionError):
+                    # RecursionError: a value nested deeper than the parser's limit
                     if unreadable is not None:
                         unreadable.append(number)
                     continue
@@ -4400,10 +4402,11 @@ KIT_PROGRAM = "program"
 # fits KIT_NAME_RE, a subset of the ledger's pattern whose first character is a letter or a
 # digit, so that no name can be or merge with KIT_OTHER_KEY. A program's name, a script's key and
 # a lint target fit KIT_KEY_RE, the key pattern of the usage ledger's `counts`
-# (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash or a leading
-# drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), and a program's name
-# or a lint target holds no blank and no `/`. A name that fits no rule is counted under
-# KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
+# (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash, a leading
+# drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), an `@` or a shape of
+# LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. A name that
+# fits no rule is counted under KIT_OTHER_KEY; a program named `_other` fits and is counted with
+# them.
 KIT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
 KIT_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 KIT_DRIVE_RE = re.compile(r"[A-Za-z]:")
@@ -4556,12 +4559,16 @@ def _kit_key(name, kind=KIT_PROGRAM):
     a skill's (KIT_SKILL) or a subcommand's (KIT_COMMAND) name fits KIT_NAME_RE; a script's key
     (KIT_SCRIPT) fits KIT_KEY_RE with no blank; a program's name or a lint target (any other
     kind) fits KIT_KEY_RE with no blank and no `/`. No kind holds `..` or a backslash or starts
-    with a drive letter. Any other name is KIT_OTHER_KEY."""
+    with a drive letter, and none holds a shape the leak gate looks for (LEAK_PATTERNS) or an
+    `@`: a credential or an address typed as the first word of a command is never a key, so it
+    never reaches the aggregate or the ledger. Any other name is KIT_OTHER_KEY."""
     if (
         not isinstance(name, str)
         or ".." in name
         or "\\" in name
+        or "@" in name
         or KIT_DRIVE_RE.match(name)
+        or any(pattern.search(name) for pattern in LEAK_PATTERNS)
     ):
         return KIT_OTHER_KEY
     if kind in (KIT_SKILL, KIT_COMMAND):
@@ -4962,7 +4969,8 @@ UNMEASURED_REASONS = (
 def unmeasured_sessions(task_unmeasured, dropped, kit_failed=()):
     """The aggregate's top-level `unmeasured` (v10, UC-01 E2): [{"sessionId", "reason"}] for each
     session a task-mode run was given and could not measure (`no transcript`, or `unreadable`
-    for a transcript that could not be opened or processed), each session whose kit-usage pass
+    for a transcript that could not be opened or processed), each session of any run whose
+    processing raised (`unreadable`), each session whose kit-usage pass
     failed (`unreadable`: it stays in `sessions` with no kitUsage), and each session a window
     walk dropped for having no user message (`no user message`); grouped by reason in the order
     of UNMEASURED_REASONS, each group in the order given."""
@@ -5107,7 +5115,9 @@ def main():
         reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
         rule_actions = _rule_actions_failed(reason)
 
-    unmeasured = []  # task mode: (session id, reason) for each listed id that was not measured
+    # (session id, reason) for each listed id that was not measured (task mode) and for each
+    # session whose processing raised (any mode)
+    unmeasured = []
     dropped = []  # v10: the ids of the sessions in the window dropped for having no user message
     kit_failed = []  # v10: the ids of the kept sessions whose kit-usage pass failed
     if task is not None:
@@ -5165,11 +5175,12 @@ def main():
                 )
         except Exception as exc:  # never abort the whole run on one file
             print(f"  ! error processing {f.name}: {exc}", file=sys.stderr)
-            if task is not None:  # a listed session is never dropped: it is unmeasured
-                unmeasured.append(
-                    (f.stem, f"{UNMEASURED_PROCESSING_ERROR} ({type(exc).__name__})")
-                )
-                _drop_outputs(sessions_dir, f.stem)
+            # A session is never dropped: a listed one, and in a window walk one the sweep would
+            # otherwise never see, so that the totals do not read complete without it.
+            unmeasured.append(
+                (f.stem, f"{UNMEASURED_PROCESSING_ERROR} ({type(exc).__name__})")
+            )
+            _drop_outputs(sessions_dir, f.stem)
             continue
         # date overlap filter
         if since and sess["endTime"] and sess["endTime"][:10] < since:

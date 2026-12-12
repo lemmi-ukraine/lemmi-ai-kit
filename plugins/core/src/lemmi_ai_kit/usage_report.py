@@ -535,7 +535,8 @@ class Model:
     lesson_tasks: dict[str, set[str]] = field(default_factory=lambda: {})
     lessons_in_window: int = 0
     lessons_none_derived: int = 0
-    # The days not measured in every folder: all of the window means no day was measured.
+    # The days not measured in every folder with a session store (`_no_data`): all of the window
+    # means no day was measured.
     no_data: list[datetime.date] = field(default_factory=lambda: [])
     folder_days: list[FolderDays] = field(default_factory=lambda: [])
 
@@ -634,10 +635,24 @@ def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
 
 
 def _no_data(model: Model) -> None:
+    """A day reads not measured for the project when every folder that has a session store on
+    that day names it: a folder whose last sweep found no store is left out of that day, since
+    it has nothing to measure, and a day no folder is left for has no measured folder at all."""
     window = _days(model.since, model.until)
     model.folder_days = [_folder_days(folder, window) for folder in model.folders]
-    unmeasured = [set(days.no_data) for days in model.folder_days]
-    model.no_data = [day for day in window if all(day in days for days in unmeasured)]
+    unmeasured = [
+        (folder, set(days.no_data))
+        for folder, days in zip(model.folders, model.folder_days, strict=True)
+    ]
+    model.no_data = [
+        day
+        for day in window
+        if all(
+            day in days
+            for folder, days in unmeasured
+            if not _no_store_over(folder, day)
+        )
+    ]
 
 
 def build_model(
@@ -1141,7 +1156,14 @@ def _not_counted_lines(model: Model) -> list[str]:
     )
     malformed = sum(len(f.read.malformed_lines) for f in model.folders if f.read)
     version = sum(f.read.unknown_version for f in model.folders if f.read)
-    shape = sum(f.read.unknown_shape for f in model.folders if f.read)
+    # A `date` of the ledger's shape that names no calendar day (`2026-13-45`) puts its record
+    # in no window: it is counted here, with the records the ledger's reader skipped.
+    undated = sum(
+        1
+        for _, record in _session_records(model.folders)
+        if _day(record.get("date")) is None
+    )
+    shape = sum(f.read.unknown_shape for f in model.folders if f.read) + undated
     return [
         f"- records not counted in the sessions' transcripts: {shown or 'none'}",
         f"- names unmapped: {unmapped}",

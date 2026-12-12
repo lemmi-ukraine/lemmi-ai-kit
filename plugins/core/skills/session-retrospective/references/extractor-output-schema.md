@@ -562,12 +562,14 @@ skill's or a support-CLI subcommand's name (`skills`, `skillsByName`, `commandsB
 can be or merge with `_other`. A program, a `lint` target, a tool (`tools`), a record type
 (`notCounted.unknownTypes`) and a script fit the usage ledger's key pattern (1 to 80 characters,
 the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
-`/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). Any other name is
-counted under the key `_other` of the same map, with its uses and errors, added to those of any
-other name counted there. A `ccVersions` item outside the ledger's version shape is left out and
-counted (above). The workflow kinds are the extractor's own fixed phrases. So every key and item
-of `kitUsage` fits the usage ledger's gate, nothing is lost, and the ledger never refuses the
-session's record for a name the transcript holds.
+`/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
+a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
+any kind and counts under `_other`. Any other name is counted under the key `_other` of the same
+map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
+item outside the ledger's version shape is left out and counted (above). The workflow kinds are
+the extractor's own fixed phrases. So every key and item of `kitUsage` fits the usage ledger's
+gate, nothing is lost, and the ledger never refuses the session's record for a name the
+transcript holds.
 
 **Workflow runs.** Each Workflow call is a run, counted in the thread that made it. Its name is the
 result record's `toolUseResult.workflowName`, else the `name` of the `meta` object of the call's

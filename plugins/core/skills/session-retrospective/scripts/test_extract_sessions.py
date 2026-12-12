@@ -10626,13 +10626,15 @@ def test_kit_key_a_skill_or_command_name_follows_the_strict_rule_a_program_the_l
 ):
     """Item 10: one key rule per kind. A skill or subcommand name named _other or starting with
     `_`, `[` or `-`, or holding `(` or `@`, counts under _other (no name merges with the
-    bucket); the same names, `[`, `g++` and `python3.11` are a program's keys."""
+    bucket); the same names but the one with `@` (an address shape, no key of any kind), `[`,
+    `g++` and `python3.11` are a program's keys."""
     names = ["_other", "a(b)", "[x]", "-x", "foo@bar"]
     for name in names:
         assert ex._kit_key(name, ex.KIT_SKILL) == "_other", name
         assert ex._kit_key(name, ex.KIT_COMMAND) == "_other", name
-    for name in [*names, "[", "g++", "python3.11"]:
+    for name in [*names[:-1], "[", "g++", "python3.11"]:
         assert ex._kit_key(name, ex.KIT_PROGRAM) == name, name
+    assert ex._kit_key("foo@bar", ex.KIT_PROGRAM) == "_other"
     assert ex._kit_key("lemmi-ai-kit-core:plan-critic", ex.KIT_SKILL) != "_other"
     assert _uses("[ -f a ] && g++ -o a a.c && python3.11 -V") == [
         (_KIT_PROGRAM, "[", None),
@@ -10839,3 +10841,152 @@ def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
     for runner in (_CLI, "python -m lemmi_ai_kit"):
         uses = _uses(f"{runner} lint --proj x learnings")
         assert uses == [(_KIT_CMD, "lint", "learnings")], runner
+
+
+# --- a window walk never drops a session whose processing raises ------------------------------
+
+_WALK_CLEAN = "walk0001-0000-0000-0000-000000000000"
+_WALK_SURROGATE = "walk0002-0000-0000-0000-000000000000"
+_WALK_DEEP = "walk0003-0000-0000-0000-000000000000"
+# A JSON line nested deeper than the parser's recursion limit (1000 by default).
+_DEEP_LINE = "[" * 5000 + "]" * 5000
+
+
+def _walk_rows(text="please do the task"):
+    """One operator turn and one Bash call, on the cases' one day."""
+    return [
+        _kit_prompt("10:00:00", text),
+        _kit_call("w1", "Bash", "10:00:01", {"command": "git status"}),
+        _kit_result("w1", "10:00:02"),
+    ]
+
+
+def _window_run(sdir, out, monkeypatch):
+    """A window walk as the usage sweep runs it: --since and --until, no session named."""
+    argv = [
+        "extract_sessions.py",
+        str(sdir),
+        _relative_out(monkeypatch, out),
+        "--since",
+        "2026-12-10",
+        "--until",
+        "2026-12-10",
+        "--self-check",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    ex.main()
+    return json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+
+
+def test_a_window_walk_lists_a_session_whose_processing_raises_as_unmeasured(
+    tmp_path, monkeypatch
+):
+    """A lone surrogate in an operator turn: the session's processing raises, since its
+    transcript cannot be written as UTF-8. A window walk lists it in `unmeasured` as unreadable,
+    leaves it out of `sessions` and leaves no digest of it behind; the clean session of the same
+    store reads as it does in a store of its own. Guard: processing the plant alone raises."""
+    lone = "zz " + chr(0xD800) + " zz"
+    sdir = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN)
+    _kit_store(tmp_path, _walk_rows(lone), sid=_WALK_SURROGATE)
+    alone = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN, folder="alone")
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch)
+    control = _window_run(alone, tmp_path / "control", monkeypatch)
+
+    assert agg["unmeasured"] == [
+        {"sessionId": _WALK_SURROGATE, "reason": ex.UNMEASURED_REASON_UNREADABLE}
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN]
+    assert not (tmp_path / "out" / "sessions" / f"{_WALK_SURROGATE}.md").exists()
+    assert _kit_usage_of(agg, _WALK_CLEAN) == _kit_usage_of(control, _WALK_CLEAN)
+    assert agg["sessions"][0]["counts"] == control["sessions"][0]["counts"]
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    with pytest.raises(UnicodeEncodeError):
+        ex.process_session(sdir / f"{_WALK_SURROGATE}.jsonl", probe)
+
+
+def test_a_line_nested_deeper_than_the_parser_reads_is_one_unreadable_line(
+    tmp_path, monkeypatch
+):
+    """A line nested 5000 deep makes the parser raise RecursionError, which is no ValueError:
+    iter_jsonl counts it as an unreadable line and goes on, so a window walk measures its
+    session from its other lines (one unreadable line not counted), in no `unmeasured` item, and
+    the clean session beside it reads as it does alone. Guard: the parser raises on the line."""
+    with pytest.raises(RecursionError):
+        json.loads(_DEEP_LINE)
+    sdir = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN)
+    _kit_store(tmp_path, _walk_rows(), sid=_WALK_DEEP)
+    with (sdir / f"{_WALK_DEEP}.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(_DEEP_LINE + "\n")
+    unreadable = []
+    read = list(ex.iter_jsonl(sdir / f"{_WALK_DEEP}.jsonl", unreadable=unreadable))
+    alone = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN, folder="alone")
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch)
+    control = _window_run(alone, tmp_path / "control", monkeypatch)
+
+    assert (len(read), unreadable) == (3, [4])
+    assert agg["unmeasured"] == []
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN, _WALK_DEEP]
+    deep = _kit_usage_of(agg, _WALK_DEEP)
+    assert deep["notCounted"] == {"unreadableLines": 1}
+    assert deep["tools"] == _kit_usage_of(control, _WALK_CLEAN)["tools"]
+    assert _kit_usage_of(agg, _WALK_CLEAN) == _kit_usage_of(control, _WALK_CLEAN)
+
+
+# --- a credential or an address typed as a command's first word is never a key ----------------
+
+
+def _planted_words():
+    """Three first words no key may hold, each joined from fragments at run time so that no
+    token-shaped text sits in this file: a GitHub token's shape, an Anthropic key's shape and an
+    address."""
+    body = "".join(("Zq8", "Lm4", "Xw2")) * 4  # 36 characters
+    return (
+        "gh" + "p_" + body,
+        "sk" + "-ant-" + "api03-" + body,
+        "zz.someone" + "@" + "example." + "org",
+    )
+
+
+def test_a_credential_or_an_address_as_a_first_word_counts_under_other(
+    tmp_path, monkeypatch
+):
+    """A Bash command whose first word has a GitHub token's shape, an Anthropic key's shape or
+    an address, and a lint run naming each as its target: each counts under _other in
+    `programs` and among the lint targets, none appears anywhere in the aggregate, and the run's
+    leak gate passes (exit 0). `git`, `python3.11`, `g++` and `[` stay their own keys. Guard:
+    each plant fits the program rule's pattern, so only the new check keeps it out."""
+    planted = _planted_words()
+    for word in planted:
+        assert ex.KIT_KEY_RE.fullmatch(word) and " " not in word and "/" not in word
+    commands = [f"{word} --version" for word in planted]
+    commands += [f"python -m lemmi_ai_kit lint {word}" for word in planted]
+    commands += ["git status", "python3.11 -V", "g++ -o a a.c", "[ -f a ]"]
+    rows = [_kit_prompt("10:00:00")]
+    for i, command in enumerate(commands):
+        rows += [
+            _kit_call(f"c{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"c{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    out = tmp_path / "out"
+
+    try:
+        agg = _run(_kit_store(tmp_path, rows), out, monkeypatch)
+        code = 0
+    except SystemExit as stopped:
+        agg, code = None, stopped.code
+
+    assert code == 0
+    usage = _kit_usage_of(agg)
+    assert usage["programs"] == {
+        "[": {"main": 1},
+        "_other": {"main": 3},
+        "g++": {"main": 1},
+        "git": {"main": 1},
+        "python3.11": {"main": 1},
+    }
+    assert usage["commands"][_LINT_ID]["targets"] == {"_other": {"main": 3}}
+    text = (out / "aggregate.json").read_text(encoding="utf-8")
+    assert [word for word in planted if word in text] == []

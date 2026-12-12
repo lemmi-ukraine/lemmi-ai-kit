@@ -755,6 +755,38 @@ def test_tc_82_coverage_prints_each_denominator_as_its_own_number(
     assert _row(coverage, UNATTRIBUTED)[1:3] == ["40", "30"]
 
 
+def test_a_hand_edited_record_of_any_shape_the_table_cannot_use_is_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hand-edited ledger: one good record, then one each with a string `counts`, a string
+    count, a date of the right shape that is no calendar day, a negative count and a bool count.
+    The table counts the good one and all five others as ledger lines of an unknown shape: the
+    impossible date puts its record in no window, so it is counted there and not lost."""
+    folder = _project(tmp_path)
+    good = _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+
+    def bash(count: object) -> dict[str, object]:
+        return {"tools": {"main": {"Bash": count}}}
+
+    _ledger(
+        folder,
+        good,
+        {**_rec(_sid(2), "sample-task"), "counts": "zz"},
+        {**_rec(_sid(3), "sample-task"), "counts": bash("3")},
+        {**_rec(_sid(4), "sample-task", counts=bash(1)), "date": "2026-13-45"},
+        {**_rec(_sid(5), "sample-task"), "counts": bash(-1)},
+        {**_rec(_sid(6), "sample-task"), "counts": bash(True)},
+    )
+
+    coverage = _part(_table(capsys, folder), "Coverage")
+
+    assert "- sessions measured: 1; not measured: 0" in coverage
+    assert (
+        "- ledger lines not counted: malformed 0, of an unknown version 0, of an unknown "
+        "shape 5" in coverage
+    )
+
+
 # --- UC-03 step 5: count once ---------------------------------------------------------------------
 
 

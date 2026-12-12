@@ -11,9 +11,9 @@ folders, whose `Sessions:` line names the session, and a session no hand-off nam
 record under `unattributed`.
 
 A folder with no session store of its own is named and skipped. An extractor that fails or runs
-past its time marks that folder not measured, with the reason, and nothing is appended for it
-(UC-03 E2). Every outcome is a printed line and the command exits 0: only a usage error exits 2.
-Nothing printed holds text from a session or a path: slugs, folder labels, counts and dates only.
+past its time, or an aggregate whose `generatedFor` window is not the sweep's, marks that folder
+not measured, with the reason, and nothing is appended for it (UC-03 E2). Every outcome is a
+printed line and the command exits 0: only a usage error exits 2. Nothing printed holds text from a session or a path: slugs, folder labels, counts and dates only.
 
 After each folder's run, swept, skipped or failed alike, the sweep writes that folder's
 `.ai/tmp/usage-sweep/status.json`: the window, the state and a reason from `StatusReason`.
@@ -54,6 +54,7 @@ from lemmi_ai_kit.usage_commands import (
     _Stamp,  # pyright: ignore[reportPrivateUsage]
     _unmeasured_candidate,  # pyright: ignore[reportPrivateUsage]
     _writer_refused,  # pyright: ignore[reportPrivateUsage]
+    session_own_day,
 )
 from lemmi_ai_kit.usage_ledger import (
     UNATTRIBUTED,
@@ -93,9 +94,10 @@ _SESSION_ID = "sessionId"
 _KIT_USAGE = "kitUsage"
 _SESSIONS = "sessions"
 _UNMEASURED = "unmeasured"
-_END_TIME = "endTime"
-_START_TIME = "startTime"
-_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# The aggregate's `generatedFor` object and the two keys of the window it holds.
+_GENERATED_FOR = "generatedFor"
+_SINCE = "since"
+_UNTIL = "until"
 
 
 # --- folders and hand-offs ----------------------------------------------------------------------
@@ -157,13 +159,19 @@ class Attribution:
 
 def handoff_attribution(folders: Sequence[Path]) -> Attribution:
     """Read `<folder>/.ai/handoffs/*.md` of every folder. A `Task:` value that fails the slug
-    rule is skipped as if the hand-off named no task; only its length is kept."""
+    rule is skipped as if the hand-off named no task; only its length is kept. A hand-offs folder
+    that cannot be listed is skipped and counted as unreadable, as a note that cannot be read is."""
     found = Attribution()
     for folder in folders:
         notes = folder.joinpath(*HANDOFFS_RELATIVE_PATH)
-        if not notes.is_dir():
+        try:
+            # Listed with iterdir, not glob: glob swallows a listing it may not read.
+            listing = notes.iterdir() if notes.is_dir() else ()
+            names = sorted(note for note in listing if note.match("*.md"))
+        except OSError:
+            found.unreadable += 1
             continue
-        for note in sorted(notes.glob("*.md")):
+        for note in names:
             try:
                 # `utf-8-sig`: a note saved with a byte order mark keeps its first line.
                 lines = read_handoff(
@@ -303,22 +311,13 @@ def write_status(
 # --- the records --------------------------------------------------------------------------------
 
 
-def _day_of(value: object) -> datetime.date | None:
-    if not isinstance(value, str) or _DAY_RE.match(value) is None:
-        return None
-    try:
-        return datetime.date.fromisoformat(value[:10])
-    except ValueError:
-        return None
-
-
 def session_day(
     entry: object, since: datetime.date, until: datetime.date, today: datetime.date
 ) -> str:
-    """The `date` of a sweep record: the session's last day, else its first, else the day of the
-    run, kept within the window so that the table of that window reads it."""
-    fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
-    day = _day_of(fields.get(_END_TIME)) or _day_of(fields.get(_START_TIME)) or today
+    """The `date` of a sweep record: the session's own day as `usage append` gives it (its last
+    day, else its first, else the day of the run), kept within the window so that the table of
+    that window reads it."""
+    day = session_own_day(entry, today)
     return min(max(day, since), until).isoformat()
 
 
@@ -502,6 +501,19 @@ def _without_paths(text: str, folder: Path, label: str) -> str:
     return text.replace(str(folder), label)
 
 
+def _of_window(aggregate: dict[str, object], window: _Window) -> bool:
+    """The aggregate's `generatedFor` names this sweep's window: the `--since` and `--until` the
+    extractor was given, as it writes them back."""
+    generated = aggregate.get(_GENERATED_FOR)
+    if not isinstance(generated, dict):
+        return False
+    fields = cast(dict[str, object], generated)
+    return (
+        fields.get(_SINCE) == window.since.isoformat()
+        and fields.get(_UNTIL) == window.until.isoformat()
+    )
+
+
 def _record_folder(
     folder: Path, label: str, attribution: Attribution, window: _Window
 ) -> _Outcome:
@@ -509,6 +521,12 @@ def _record_folder(
     data, reason = _read_aggregate(folder / SWEEP_OUTPUT / AGGREGATE_NAME)
     if data is None:
         return _failed(label, reason, StatusReason.NO_OUTPUT)
+    if not _of_window(data, window):
+        # Two sweeps of one folder share its output folder: one with another window may have
+        # written this aggregate after this run's extractor did.
+        return _failed(
+            label, "the aggregate is of another window", StatusReason.NO_OUTPUT
+        )
     sessions = _items(data, _SESSIONS)
     if sessions and not _holds_kit_usage(data) and not _items(data, _UNMEASURED):
         return _failed(

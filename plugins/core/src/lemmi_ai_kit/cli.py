@@ -34,7 +34,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   see `cite_check.py`.
 - `usage` — record a task's kit usage in the usage ledger: `usage append` takes the counts of an
   extractor aggregate, `usage lessons` the entries of the learnings buffer. Appends to
-  `.ai/usage/ledger.jsonl` and writes nothing else; exits 0 when nothing was recorded, printing why.
+  `.ai/usage/ledger.jsonl`, creates its lock file `.ai/usage/ledger.jsonl.lock` beside it, and
+  writes nothing else; exits 0 when nothing was recorded, printing why.
   `usage sweep` records a window's sessions no hand-off or close recorded (the extractor writes
   its output under `.ai/tmp/usage-sweep/`), and `usage table` prints the window's usage table,
   writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py` and

@@ -23,7 +23,9 @@ list counts once, by its last entry. It prints how many of the records are new (
 supersede a measured record of the same (session, slug) (already present) and are not measured,
 then the denominators. An entry that cannot become a record (no `kitUsage`, no usable session id,
 a `kitUsage` of an unknown shape or one the gate refuses) is counted on a line of its own, never
-as 0; a session with no `kitUsage` that `unmeasured` lists is counted once, as not measured.
+as 0; a session with no `kitUsage` that `unmeasured` lists is counted once, as not measured. Each
+record's `date` is its session's own day (`session_own_day`), as the sweep dates it, so that a
+session counts in the one window that holds its day; its `at` is the run's clock.
 
 `usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
 or a ledger it cannot read is skipped and counted, never named.
@@ -32,10 +34,11 @@ or a ledger it cannot read is skipped and counted, never named.
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 from typing import NoReturn, cast
@@ -86,6 +89,9 @@ _CC_VERSIONS = "ccVersions"
 _NOT_COUNTED = "notCounted"
 _UNKNOWN_TYPES = "unknownTypes"
 _UNMAPPED_NAMES = "unmappedNames"
+_END_TIME = "endTime"
+_START_TIME = "startTime"
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 LEARNINGS_RELATIVE_PATH = (".ai", "learnings.md")
 HANDOFFS_RELATIVE_PATH = (".ai", "handoffs")
@@ -104,6 +110,24 @@ def _clock() -> tuple[str, str]:
     """The UTC date and timestamp of one reading of the clock, so a run's two never disagree."""
     now = datetime.now(UTC)
     return now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _day_of(value: object) -> date | None:
+    if not isinstance(value, str) or _DAY_RE.match(value) is None:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def session_own_day(entry: object, today: date) -> date:
+    """The day an aggregate's session belongs to: its last day (`endTime`), else its first
+    (`startTime`), else `today`, the day of the run. `usage append` dates a session's record by
+    it as it is; `usage sweep` keeps it within its window. So both date one session alike, and
+    the session counts in the one window that holds its day."""
+    fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
+    return _day_of(fields.get(_END_TIME)) or _day_of(fields.get(_START_TIME)) or today
 
 
 def _refused(outcome: AppendOutcome) -> list[str]:
@@ -245,12 +269,19 @@ class _Candidate:
 
 @dataclass(frozen=True)
 class _Stamp:
-    """What every record of one run shares."""
+    """What a record of one run carries besides its counts: the run's slug, event and clock
+    (`at`), and the record's `date`."""
 
     slug: str
     event: str
     date: str
     at: str
+
+
+def _dated(stamp: _Stamp, entry: object) -> _Stamp:
+    """`stamp`, whose `date` is the day of the run, dated by the day of `entry`'s session."""
+    day = session_own_day(entry, date.fromisoformat(stamp.date))
+    return replace(stamp, date=day.isoformat())
 
 
 @dataclass
@@ -363,20 +394,20 @@ def _candidates(
     could not become one. A session twice in one list is kept once, by its last entry, so the
     denominators count distinct sessions. A `sessions[]` entry with no `kitUsage` whose session
     `unmeasured` lists (its kit-usage pass failed) is not skipped: its `measured: false` record
-    is its one record."""
+    is its one record. Each record is dated by its entry's session (`_dated`)."""
     measured: dict[str, _Candidate] = {}
     not_measured: dict[str, _Candidate] = {}
     skipped = 0
     unmeasured = map(_session_id, _items(aggregate, _UNMEASURED))
     listed = {session for session in unmeasured if session is not None}
     for entry in _items(aggregate, _SESSIONS):
-        candidate = _measured_candidate(entry, stamp)
+        candidate = _measured_candidate(entry, _dated(stamp, entry))
         if candidate is not None:
             measured[candidate.session] = candidate
         elif not _is_unmeasured_entry(entry, listed):
             skipped += 1
     for item in _items(aggregate, _UNMEASURED):
-        candidate = _unmeasured_candidate(item, stamp)
+        candidate = _unmeasured_candidate(item, _dated(stamp, item))
         if candidate is None:
             skipped += 1
         else:
@@ -459,9 +490,9 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
         return [f"{NOT_RECORDED}{reason}"]
     if not _holds_kit_usage(data) and not _items(data, _UNMEASURED):
         return [f"{NOT_RECORDED}{_unusable_reason(data)}"]
-    date, at = _clock()
+    today, at = _clock()
     candidates, skipped = _candidates(
-        data, _Stamp(slug=slug, event=event, date=date, at=at)
+        data, _Stamp(slug=slug, event=event, date=today, at=at)
     )
     if not candidates:
         return [
@@ -511,7 +542,9 @@ def _handoff_slugs(folder: Path) -> tuple[set[str], int]:
         try:
             if not note.is_file():
                 continue
-            text = note.read_text(encoding="utf-8", errors="replace")
+            # `utf-8-sig`: a note saved with a byte order mark keeps its first line, as the
+            # sweep's `handoff_attribution` reads it.
+            text = note.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             unreadable += 1
             continue

@@ -26,7 +26,8 @@ for each session the ledger holds no measured record of: under the `Task:` slug 
 a failed extractor run is named with its reason and appends nothing. A second run of the sweep repeats the
 extractor runs and has nothing new to record for the sessions already measured. The table reads the last
 sweep's output to name the days with no transcript left, so it runs after the sweep and with the same two
-dates.
+dates. A sweep covers the days up to its own run, so run it with `--until` no later than today: the table trusts
+a status the sweep wrote for later days.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage sweep --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
@@ -68,6 +69,9 @@ Each part has its own heading. Say in the report what a number means, and never 
 
 A skill with the most loads is the one most often used, not the best. No count in the table is a ranking.
 
+In Coverage, "days with no transcript left" are the days before the first session the last sweep found, so a
+quiet day at the start of the window, with no session at all, reads the same.
+
 ## What "not measured" means
 
 There is no data to measure it from: a day with no ledger record and no transcript left, a registry that could
@@ -76,10 +80,10 @@ window with no ledger yet (`ledger: none before <date>`: the earlier days read "
 A 0 means a thing was measured and not used. Copy "not measured" as printed and never write it as 0, as "unused"
 or as a reason to remove anything.
 
-A ledger record carries the date of the event that wrote it. A hand-off or a close dates its sessions' records by
-that event, so a task's sessions count in the window of its close: a window that ends before the close reads their
-days as "not measured" until a sweep (which dates a record by the session's own day) or the next window covers
-them. A sweep dates each record it writes by the day of its session, clamped to the window.
+A session record carries the day of its session: the session's last day, else its first, else the day of the run.
+A hand-off, a close and a sweep date a session alike, so a session counts in the one window that holds its day,
+whichever of them recorded it first. A sweep keeps the day within its own window. The record's `at` is the time of
+the run that wrote it.
 
 ## The ledger, in words
 

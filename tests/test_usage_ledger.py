@@ -25,7 +25,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import NoReturn, cast
@@ -2749,6 +2749,47 @@ def test_tc_38_an_entry_that_cannot_become_a_record_is_counted_not_dropped(
     assert len(_records(folder)) == 1
 
 
+def test_append_dates_each_record_by_its_sessions_own_day_and_stamps_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`usage append`, run today, of an aggregate whose session A started on 2026-12-09 and ended
+    on 2026-12-10, B has only a start, on 2026-12-08, and C no time at all: A's record is dated
+    2026-12-10 (its last day), B's 2026-12-08, C's the day of the run, and all three carry the
+    run's `at`, one reading of the clock. Guard: the run is on neither of A's and B's days."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    usage = _kit_usage({"Bash": 1})
+    aggregate = _aggregate(
+        tmp_path / "aggregate.json",
+        [
+            {
+                **_entry_of(_SESSION_A, usage),
+                "startTime": "2026-12-09T23:50:00Z",
+                "endTime": "2026-12-10T00:20:00Z",
+            },
+            {
+                **_entry_of(_SESSION_B, usage),
+                "startTime": "2026-12-08T10:00:00Z",
+                "endTime": None,
+            },
+            _entry_of(_SESSION_C, usage),
+        ],
+    )
+
+    code, out = _run(capsys, _append_argv(aggregate, folder))
+
+    assert (
+        code == 0 and out[0] == "usage: appended 3, already present 0, not measured 0"
+    )
+    records = {_text_of(record, "session"): record for record in _records(folder)}
+    (stamp,) = {_text_of(record, "at") for record in records.values()}
+    assert stamp[:10] not in ("2026-12-10", "2026-12-08"), stamp
+    assert {session: record["date"] for session, record in records.items()} == {
+        _SESSION_A: "2026-12-10",
+        _SESSION_B: "2026-12-08",
+        _SESSION_C: stamp[:10],
+    }
+
+
 def test_a_session_whose_kit_usage_pass_failed_is_counted_once_as_not_measured(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3656,6 +3697,27 @@ def test_a_hand_off_folder_that_cannot_be_listed_is_skipped_counted_and_not_name
     assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
     text = "\n".join(out)
     assert "service-b" not in text and str(tmp_path) not in text
+
+
+def test_a_hand_off_saved_with_a_byte_order_mark_lends_its_slug_to_a_lesson(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The readable hand-off above, saved with a UTF-8 byte order mark before its `Task:` line,
+    lends the lesson the same slug as without the mark, as the sweep reads such a note. Guard:
+    read as plain UTF-8, the marked note's first line is no `Task:` line."""
+    slugs: dict[str, object] = {}
+    note = Path()
+    for name, mark in (("plain", ""), ("marked", _BOM)):
+        workspace = _workspace_with_a_readable_hand_off(tmp_path / name)
+        note = workspace / "service-a" / ".ai" / "handoffs" / "2026-12-09-child-task.md"
+        _write(note, mark + note.read_text(encoding="utf-8"))
+
+        code, out = _run(capsys, _lessons_argv(workspace))
+
+        assert code == 0 and out == ["usage lessons: recorded 1, already recorded 0"]
+        slugs[name] = _lesson_slug_of(workspace, "[2026-11-02] zz a")
+    assert slugs == {"plain": "child-task", "marked": "child-task"}
+    assert not note.read_text(encoding="utf-8").startswith("Task:")
 
 
 # --- the cases that could not fail: a held lock, and a not-measured record ----------------------
@@ -4567,8 +4629,23 @@ def _solo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     return _repo(tmp_path / "solo", ignores_usage=True), home
 
 
-def _planting(tmp_path: Path, target: Path, aggregate: Path) -> Path:
-    """A stand-in that, in `target`, copies `aggregate` to where the sweep reads it and exits 0."""
+def _planting(
+    tmp_path: Path,
+    target: Path,
+    aggregate: Path,
+    window: tuple[str, str] | None = _SWEEP_WINDOW,
+) -> Path:
+    """A stand-in that, in `target`, copies `aggregate` to where the sweep reads it and exits 0.
+    The copy carries the `generatedFor` window the real extractor writes back, `window`: the
+    sweep's own by default; None plants `aggregate` as it is."""
+    if window is not None:
+        body = cast(
+            dict[str, object], json.loads(aggregate.read_text(encoding="utf-8"))
+        )
+        body["generatedFor"] = {"since": window[0], "until": window[1]}
+        aggregate = _write(
+            aggregate.with_name(f"windowed-{aggregate.name}"), json.dumps(body)
+        )
     action = (
         "import shutil; "
         "Path('.ai/tmp/usage-sweep').mkdir(parents=True, exist_ok=True); "
@@ -4669,6 +4746,91 @@ def test_days_after_the_last_record_are_not_measured_until_a_finished_sweep_cove
     assert "- days with no data (not measured): none" in whole
     assert not [line for line in whole if line.startswith("- not measured")]
     assert "No kit skill or command was used in the window." in whole
+
+
+def _window_words(lines: Sequence[str]) -> list[str]:
+    """The lines of a table that say whether its window was measured: every part before
+    Coverage, and Coverage's sessions and uses lines."""
+    coverage = lines.index("### Coverage")
+    measured = ("- sessions measured", "- uses with and without a task")
+    return [
+        *lines[:coverage],
+        *(line for line in lines[coverage:] if line.startswith(measured)),
+    ]
+
+
+def test_a_failed_folder_beside_one_with_no_store_reads_not_measured_never_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No ledger anywhere; W's extractor exits 3 and R has no session store. A folder with no
+    store has nothing to measure, so it measures no day: the table reads not measured for the
+    whole window, prints no `No kit skill` line and no 0, in the same words as W alone (the
+    control). Guard: R's status is the sweep's no-store one, and the scan finds a planted 0."""
+    space = _workspace(tmp_path, monkeypatch)
+    # Replaced to prove the guard bites: a stand-in that fails in W only.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(3)")
+    )
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+    (tmp_path / "control").mkdir()
+    alone, _ = _solo(tmp_path / "control", monkeypatch)
+    _stand_in(tmp_path, alone, "sys.exit(3)")
+    _run(capsys, _sweep_argv(alone))
+    _, control = _run(capsys, _table_argv(alone, *_SWEEP_TABLE))
+
+    assert _status_of(space.r) == _status("no_store", "no session store")
+    assert _status_of(space.w) == _status(
+        "failed", "the extractor exited with an error"
+    )
+    assert "- sessions measured: not measured; not measured: not measured" in lines
+    assert "- uses with and without a task: not measured" in lines
+    assert "No kit skill or command was used in the window." not in lines
+    words = _window_words(lines)
+    assert not [line for line in words if _ZERO.search(line)], words
+    assert _ZERO.search("- sessions measured: 0; not measured: 0")
+    assert words == _window_words(control)
+
+
+def test_a_window_where_no_folder_has_a_session_store_reads_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Neither W nor R has a session store: the sweep skips both, and with no folder left that
+    could measure a day the table reads not measured for the whole window, never 0 sessions."""
+    space = _workspace(tmp_path, monkeypatch)
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert out[-1].startswith(
+        "usage sweep: total: folders swept 0, skipped 2, not measured 0"
+    )
+    assert "- sessions measured: not measured; not measured: not measured" in lines
+    assert "No kit skill or command was used in the window." not in lines
+
+
+def test_a_folder_with_no_store_leaves_the_days_another_folder_measured_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W's store holds S1 on 2027-01-08 and S2 on 2027-01-10, and R has none: the window is
+    measured (2 sessions, a real `No kit skill` line); W's days before its first record read not
+    measured under its label and R, with nothing to measure, has none."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored(store, _S1, "2027-01-08")
+    _stored(store, _S2, "2027-01-10")
+
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert "- sessions measured: 2; not measured: 0" in lines
+    assert "No kit skill or command was used in the window." in lines
+    assert (
+        "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-07"
+        in lines
+    )
+    assert "- days with no data (not measured), folder repo-r: none" in lines
+    assert "- no session store (folder repo-r)" in lines
 
 
 def test_a_sweep_records_date_is_kept_within_the_window(
@@ -4856,6 +5018,176 @@ def test_a_session_the_aggregate_names_twice_is_offered_once(
     ]
     counts = cast(dict[str, object], records[0]["counts"])
     assert counts["tools"] == {"main": {"Bash": 2}, "agent": {}, "workflow": {}}
+
+
+@_POSIX_ONLY
+def test_a_hand_offs_folder_the_sweep_cannot_list_is_counted_unreadable_and_not_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R's hand-offs folder cannot be listed (mode 0): its note naming S1 lends no slug, so S1
+    goes under `unattributed`, and the sweep says one hand-off source could not be read, naming
+    no path; W's readable note still lends `other-task` to S2. A user who can read a mode-0
+    folder (root) cannot make this plant, so the case skips there."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored(store, _S1, "2027-01-08")
+    _stored(store, _S2, "2027-01-09")
+    _handoff_note(space.w, "2027-01-09-other-task", "other-task", [_S2])
+    _handoff_note(space.r, "2027-01-08-sample-task", "sample-task", [_S1])
+    locked = space.r / ".ai" / "handoffs"
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a mode-0 folder, so the plant is readable")
+
+        _, out = _run(capsys, _sweep_argv(space.w))
+    finally:
+        locked.chmod(0o755)
+
+    assert "usage sweep: hand-offs that could not be read: 1" in out
+    assert _rows_of(space.w) == {
+        (_S1, UNATTRIBUTED, "sweep"),
+        (_S2, "other-task", "sweep"),
+    }
+    text = "\n".join(out)
+    assert str(tmp_path) not in text and "handoffs" not in text
+
+
+def test_an_aggregate_of_another_window_is_never_read_as_the_sweeps_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two sweeps of one folder share its output folder, so one can read the other's aggregate.
+    A planted aggregate of S1 whose `generatedFor` names 2027-01-01 to 2027-01-14 reads not
+    measured, appends nothing and leaves a failed status; one with no window reads the same. The
+    control, the same aggregate with the sweep's own window, appends S1."""
+    space = _workspace(tmp_path, monkeypatch)
+    planted = _aggregate(
+        tmp_path / "planted.json", [_entry_of(_S1, _kit_usage({"Bash": 1}))]
+    )
+    cases: dict[str, tuple[str, str] | None] = {
+        "another window": ("2027-01-01", "2027-01-14"),
+        "no window": None,
+        "this window": _SWEEP_WINDOW,
+    }
+    found: dict[str, tuple[str, dict[str, object], int]] = {}
+    for name, window in cases.items():
+        # Replaced to prove the guard bites: a stand-in that plants the aggregate in W.
+        monkeypatch.setattr(
+            usage_sweep, "EXTRACTOR", _planting(tmp_path, space.w, planted, window)
+        )
+        _, out = _run(capsys, _sweep_argv(space.w))
+        found[name] = (out[0], _status_of(space.w), len(_records(space.w)))
+
+    refused = (
+        "usage sweep: .: not measured: the aggregate is of another window; nothing "
+        "appended",
+        _status("failed", "the extractor left no usable output"),
+        0,
+    )
+    assert found["another window"] == refused
+    assert found["no window"] == refused
+    assert found["this window"][1:] == (_status("swept", "swept"), 1)
+
+
+def _days_ago(days: int) -> str:
+    """A UTC day counted back from the clock's: `usage append` stamps the clock's own day."""
+    return (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
+
+
+def test_a_sweep_then_a_close_count_a_session_once_and_in_the_window_of_its_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S1 ran two days ago, on D. The sweep of D-3 to D records it under `unattributed`; then a
+    close today appends it under `sample-task` from the sweep's aggregate. Both records are dated
+    D: the table of D-3 to D counts S1 once, and after a sweep of D+1 to today, which finds no
+    session, the table of that window is measured and counts it 0 times. Dated by the run, the
+    close's record would count S1 in that second window too."""
+    space = _workspace(tmp_path, monkeypatch)
+    day, first, after, today = _days_ago(2), _days_ago(5), _days_ago(1), _days_ago(0)
+    _stored(_store(space.home, space.w), _S1, day)
+    _run(capsys, _sweep_argv(space.w, first, day))
+    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
+    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
+
+    _, closed = _run(capsys, _append_argv(aggregate, space.w))
+    _, of_day = _run(capsys, _table_argv(space.w, "--since", first, "--until", day))
+    _run(capsys, _sweep_argv(space.w, after, today))
+    _, next_window = _run(
+        capsys, _table_argv(space.w, "--since", after, "--until", today)
+    )
+
+    assert closed[0] == "usage: appended 1, already present 0, not measured 0"
+    assert {
+        (_text_of(r, "session"), _text_of(r, "slug"), _text_of(r, "date"))
+        for r in _records(space.w)
+    } == {(_S1, UNATTRIBUTED, day), (_S1, _TASK, day)}
+    assert "- sessions measured: 1; not measured: 0" in of_day
+    assert _md_row(of_day, "Bash")[1] == "1"
+    assert "- sessions measured: 0; not measured: 0" in next_window
+
+
+def test_a_close_then_a_sweep_leave_the_window_of_the_sessions_day_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S1 ran two days ago, on D, and its close is appended today from an aggregate that gives
+    its times; the sweep of D-3 to D then finds it covered and appends nothing. The table of D-3
+    to D counts S1, measured: not 0 sessions."""
+    space = _workspace(tmp_path, monkeypatch)
+    day, first = _days_ago(2), _days_ago(5)
+    _stored(_store(space.home, space.w), _S1, day)
+    entry = {
+        **_entry_of(_S1, _kit_usage({"Bash": 1})),
+        "startTime": f"{day}T10:00:00Z",
+        "endTime": f"{day}T10:02:00Z",
+    }
+    _run(capsys, _append_argv(_aggregate(tmp_path / "close.json", [entry]), space.w))
+
+    _, swept = _run(capsys, _sweep_argv(space.w, first, day))
+    _, lines = _run(capsys, _table_argv(space.w, "--since", first, "--until", day))
+
+    assert "appended 0 record(s)" in swept[0] and "already covered 1" in swept[0], swept
+    assert "- sessions measured: 1; not measured: 0" in lines
+    assert _md_row(lines, "Bash")[1] == "1"
+
+
+def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W's store holds S1, clean; S2, whose operator turn holds a lone surrogate, so that its
+    processing raises; and S3, with one line nested 5000 deep. The sweep records S1 and S3
+    measured (S3 with one unreadable line not counted) and S2 `measured: false` under
+    `unattributed`; `usage append` of the aggregate the sweep left records S2 not measured too.
+    Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    for session in (_S1, _S2, _S3):
+        _stored(store, session, "2027-01-08")
+    s2 = store / f"{_S2}.jsonl"
+    text = s2.read_text(encoding="utf-8")
+    assert text.count('"zz task"') == 1
+    _write(s2, text.replace('"zz task"', '"zz \\ud800 task"'))
+    with (store / f"{_S3}.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write("[" * 5000 + "]" * 5000 + "\n")
+
+    _run(capsys, _sweep_argv(space.w))
+    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
+    listed = cast(list[dict[str, str]], json.loads(swept.read_text())["unmeasured"])
+    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
+    _, appended = _run(capsys, _append_argv(aggregate, space.w))
+
+    assert [item["sessionId"] for item in listed] == [_S2]
+    rows = {
+        (_text_of(r, "session"), _text_of(r, "slug"), _text_of(r, "event")): r
+        for r in _records(space.w)
+    }
+    assert {key: r["measured"] for key, r in rows.items() if key[2] == "sweep"} == {
+        (_S1, UNATTRIBUTED, "sweep"): True,
+        (_S2, UNATTRIBUTED, "sweep"): False,
+        (_S3, UNATTRIBUTED, "sweep"): True,
+    }
+    assert rows[(_S3, UNATTRIBUTED, "sweep")]["notCounted"] == {"unreadableLines": 1}
+    assert appended[0] == "usage: appended 2, already present 0, not measured 1"
+    assert rows[(_S2, _TASK, "close")]["measured"] is False
 
 
 # --- no path reaches the output of `usage sweep` or `usage table` -------------------------------
