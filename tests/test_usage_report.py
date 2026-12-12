@@ -515,13 +515,14 @@ def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
 ) -> None:
     """TC-74: the ledger's first record is dated 2027-01-11, and no transcript is left: the table
     for 2027-01-04 to 2027-01-17 names exactly 2027-01-04 to 2027-01-10 as not measured, with no
-    0 beside them; 2027-01-11 is measured."""
+    0 beside them; 2027-01-11 is measured. The last record is dated `--until`, so that no day
+    lies after it for a sweep to cover (the case below covers those days)."""
     folder = _project(tmp_path)
     tools = {"tools": {"main": {"Bash": 1}}}
     _ledger(
         folder,
         _rec(_sid(1), "sample-task", day="2027-01-11", counts=tools),
-        _rec(_sid(2), "sample-task", day="2027-01-15", counts=tools),
+        _rec(_sid(2), "sample-task", day=_UNTIL, counts=tools),
     )
 
     lines = _table(capsys, folder)
@@ -541,6 +542,90 @@ def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
         _coverage(lines, "- sessions measured")
         == "- sessions measured: 2; not measured: 0"
     )
+
+
+def test_the_days_with_no_data_are_named_per_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AC-05 per folder: W's ledger starts on 2027-01-06 and R's on 2027-01-10, each reaching
+    --until. Each folder's days before its own first record are named under its label: W's
+    earlier start does not hide R's missing days. Must not read `none` for R, nor one line."""
+    folder = _project(tmp_path)
+    inner = _repo(folder / "repo-r", ignores_usage=True)
+    tools = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        folder,
+        _rec(_sid(1), "a-task", day="2027-01-06", counts=tools),
+        _rec(_sid(2), "a-task", day=_UNTIL, counts=tools),
+    )
+    _ledger(
+        inner,
+        _rec(_sid(3), "b-task", day="2027-01-10", counts=tools),
+        _rec(_sid(4), "b-task", day=_UNTIL, counts=tools),
+    )
+
+    coverage = _part(_table(capsys, folder), "Coverage")
+
+    assert [line for line in coverage if line.startswith("- days with no data")] == [
+        "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-05",
+        "- days with no data (not measured), folder repo-r: 2027-01-04 to 2027-01-09",
+    ]
+
+
+def _status_text(since: str, until: str, state: str, reason: str) -> str:
+    return json.dumps(
+        {"since": since, "until": until, "state": state, "reason": reason}
+    )
+
+
+def test_a_status_counts_only_when_it_is_the_sweeps_and_a_failure_only_in_its_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 E2 against planted status files (the sweep writes them; each shape is planted
+    here). The records are dated 2027-01-06 and 2027-01-10, so 2027-01-11 to 2027-01-17 lie
+    after the last. A failure whose window meets the table's names the folder with its reason; a
+    failure of another window does not, and those days read as ones the sweep did not cover; a
+    sweep of the window covers them. A file that is not JSON, a swept state with a failure's
+    reason and a reason off the list are no status at all."""
+    folder = _project(tmp_path)
+    tools = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        folder,
+        _rec(_sid(1), "a-task", day="2027-01-06", counts=tools),
+        _rec(_sid(2), "a-task", day="2027-01-10", counts=tools),
+    )
+    exited = "the extractor exited with an error"
+    uncovered = [
+        "- not measured (folder .): the sweep did not cover 2027-01-11 to 2027-01-17"
+    ]
+    cases: dict[str, tuple[str, list[str]]] = {
+        "a failure of this window": (
+            _status_text("2027-01-11", _UNTIL, "failed", exited),
+            [f"- not measured (folder .): {exited}"],
+        ),
+        "a failure of another window": (
+            _status_text("2026-12-01", "2026-12-14", "failed", exited),
+            uncovered,
+        ),
+        "a sweep of the window": (_status_text(_SINCE, _UNTIL, "swept", "swept"), []),
+        "not JSON": ('{"since": "2027-01-04", ', uncovered),
+        "swept with a failure's reason": (
+            _status_text(_SINCE, _UNTIL, "swept", exited),
+            uncovered,
+        ),
+        "a reason off the list": (
+            _status_text(_SINCE, _UNTIL, "failed", "zz a message"),
+            uncovered,
+        ),
+    }
+
+    found: dict[str, list[str]] = {}
+    for name, (text, _) in cases.items():
+        _write(folder / ".ai" / "tmp" / "usage-sweep" / "status.json", text)
+        coverage = _part(_table(capsys, folder), "Coverage")
+        found[name] = [line for line in coverage if line.startswith("- not measured (")]
+
+    assert found == {name: expected for name, (_, expected) in cases.items()}
 
 
 def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(

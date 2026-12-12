@@ -13,7 +13,11 @@ record under `unattributed`.
 A folder with no session store of its own is named and skipped. An extractor that fails or runs
 past its time marks that folder not measured, with the reason, and nothing is appended for it
 (UC-03 E2). Every outcome is a printed line and the command exits 0: only a usage error exits 2.
-Nothing printed holds text from a session: slugs, folder names, counts and dates only.
+Nothing printed holds text from a session or a path: slugs, folder labels, counts and dates only.
+
+After each folder's run, swept, skipped or failed alike, the sweep writes that folder's
+`.ai/tmp/usage-sweep/status.json`: the window, the state and a reason from `StatusReason`.
+`usage table` reads it to tell a day the sweep covered from one it did not.
 
 A sweep record's `date` is the day the session belongs to (its last day, else its first, else
 the day of the run), kept within the window; its `at` is one reading of the clock for the run.
@@ -21,7 +25,9 @@ the day of the run), kept within the window; its `at` is one reading of the cloc
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import json
 import os
 import re
 import subprocess
@@ -43,6 +49,7 @@ from lemmi_ai_kit.usage_commands import (
     _measured_candidate,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
     _refused,  # pyright: ignore[reportPrivateUsage]
+    _relative_path_refusal,  # pyright: ignore[reportPrivateUsage]
     _short,  # pyright: ignore[reportPrivateUsage]
     _Stamp,  # pyright: ignore[reportPrivateUsage]
     _unmeasured_candidate,  # pyright: ignore[reportPrivateUsage]
@@ -72,10 +79,11 @@ EXTRACTOR_TIMEOUT_SECONDS = 600.0
 # with /tmp, and a path relative to the CLI's own working folder would land in the plugin.
 SWEEP_OUTPUT = ".ai/tmp/usage-sweep/"
 AGGREGATE_NAME = "aggregate.json"
+STATUS_NAME = "status.json"
 # What the extractor says when the folder has no session store of its own (`_derive_session_dir`
-# raises SystemExit with it, exit 1): the one refusal that is a skip, not a failure.
+# raises SystemExit with it): the one refusal that is a skip, not a failure. The marker decides,
+# whatever the non-zero exit code.
 NO_STORE_MARKER = "could not derive the Claude session dir"
-_NO_STORE_EXIT = 1
 
 PREFIX = "usage sweep: "
 _TASK_KEY = "Task"
@@ -94,11 +102,14 @@ _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def usage_folders(project: Path) -> list[Path]:
-    """`project`, then each directory directly inside it that holds a `.git` entry, by name (D-09)."""
+    """`project`, then each directory directly inside it that holds a `.git` entry, by name (D-09).
+
+    A child that is a symbolic link is skipped: it can point at a repository outside `project`,
+    whose ledger the sweep would then write to."""
     children = sorted(
         child
         for child in project.iterdir()
-        if child.is_dir() and os.path.lexists(child / ".git")
+        if not child.is_symlink() and child.is_dir() and os.path.lexists(child / ".git")
     )
     return [project, *children]
 
@@ -154,7 +165,10 @@ def handoff_attribution(folders: Sequence[Path]) -> Attribution:
             continue
         for note in sorted(notes.glob("*.md")):
             try:
-                lines = read_handoff(note.read_text(encoding="utf-8", errors="replace"))
+                # `utf-8-sig`: a note saved with a byte order mark keeps its first line.
+                lines = read_handoff(
+                    note.read_text(encoding="utf-8-sig", errors="replace")
+                )
             except OSError:
                 found.unreadable += 1
                 continue
@@ -172,17 +186,36 @@ def handoff_attribution(folders: Sequence[Path]) -> Attribution:
 
 
 class RunState(Enum):
-    """How one extractor run over one folder ended."""
+    """How one folder's sweep ended: the `state` of its status file."""
 
-    MEASURED = "measured"
+    SWEPT = "swept"
     NO_STORE = "no_store"
     FAILED = "failed"
+
+
+class StatusReason(Enum):
+    """The `reason` of a folder's status file: the fixed list of phrases, never a message or a
+    path, so that `usage table` prints only these words."""
+
+    SWEPT = "swept"
+    NO_STORE = "no session store"
+    EXITED = "the extractor exited with an error"
+    TIMED_OUT = "the extractor ran past its time limit"
+    NOT_RUN = "the extractor could not be run"
+    NO_OUTPUT = "the extractor left no usable output"
+    LEDGER = "the ledger did not take the records"
 
 
 @dataclass(frozen=True)
 class ExtractorRun:
     state: RunState
     reason: str = ""
+    cause: StatusReason = StatusReason.SWEPT
+
+
+def os_reason(error: OSError) -> str:
+    """An OS error as its description alone: `str(error)` names the file, a machine path."""
+    return _short(error.strerror or type(error).__name__)
 
 
 def run_extractor(
@@ -190,11 +223,13 @@ def run_extractor(
 ) -> ExtractorRun:
     """Run the extractor over the window on `folder`'s own store, its output under `folder`.
 
-    A stale aggregate is removed first, so an older run's is never read as this one's. The reason
-    of a failure is the exit code or the time limit, never the extractor's own text, which can
-    quote a path or a session."""
+    A stale aggregate is removed first, so an older run's is never read as this one's, and so is
+    a stale status, so that one this run cannot write is missing rather than an older run's. The
+    reason of a failure is the exit code or the time limit, never the extractor's own text,
+    which can quote a path or a session."""
     output = folder / SWEEP_OUTPUT
     try:
+        (output / STATUS_NAME).unlink(missing_ok=True)
         (output / AGGREGATE_NAME).unlink(missing_ok=True)
         done = subprocess.run(
             [
@@ -220,16 +255,49 @@ def run_extractor(
         return ExtractorRun(
             RunState.FAILED,
             f"the extractor did not finish within {EXTRACTOR_TIMEOUT_SECONDS:g} s",
+            StatusReason.TIMED_OUT,
         )
     except OSError as error:
         return ExtractorRun(
-            RunState.FAILED, f"the extractor could not be run: {_short(error)}"
+            RunState.FAILED,
+            f"the extractor could not be run: {os_reason(error)}",
+            StatusReason.NOT_RUN,
         )
     if done.returncode == 0:
-        return ExtractorRun(RunState.MEASURED)
-    if done.returncode == _NO_STORE_EXIT and NO_STORE_MARKER in done.stderr:
-        return ExtractorRun(RunState.NO_STORE)
-    return ExtractorRun(RunState.FAILED, f"the extractor exited {done.returncode}")
+        return ExtractorRun(RunState.SWEPT)
+    if NO_STORE_MARKER in done.stderr:
+        return ExtractorRun(RunState.NO_STORE, cause=StatusReason.NO_STORE)
+    return ExtractorRun(
+        RunState.FAILED, f"the extractor exited {done.returncode}", StatusReason.EXITED
+    )
+
+
+def write_status(
+    folder: Path,
+    since: datetime.date,
+    until: datetime.date,
+    state: RunState,
+    cause: StatusReason,
+) -> str | None:
+    """Write `folder`'s status file whole: a temporary file, then a rename, so a reader never
+    sees half of one. None when written, else the OS's reason."""
+    output = folder / SWEEP_OUTPUT
+    status = {
+        "since": since.isoformat(),
+        "until": until.isoformat(),
+        "state": state.value,
+        "reason": cause.value,
+    }
+    temporary = output / f".{STATUS_NAME}.{os.getpid()}.tmp"
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(status) + "\n", encoding="utf-8")
+        os.replace(temporary, output / STATUS_NAME)
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        return os_reason(error)
+    return None
 
 
 # --- the records --------------------------------------------------------------------------------
@@ -308,27 +376,31 @@ def _unmeasured_offer(item: object, window: _Window) -> _Offer | None:
 def _offers(
     aggregate: dict[str, object], attribution: Attribution, window: _Window
 ) -> tuple[list[_Offer], int]:
-    """Every session the aggregate names, as offers, and how many entries name no usable id.
+    """Every session the aggregate names, once, as offers, and how many entries name no usable
+    id.
 
     An entry whose `kitUsage` is missing or of an unknown shape is a session the run could not
-    measure: it is offered as `measured: false`, as an `unmeasured` item is."""
-    offers: list[_Offer] = []
+    measure: it is offered as `measured: false`, as an `unmeasured` item is. A session named
+    twice is kept by its last entry, as `usage append` keeps it, and a measured entry wins over a
+    not-measured one, so that the figures count distinct sessions."""
+    measured: dict[str, _Offer] = {}
+    not_measured: dict[str, _Offer] = {}
     unusable = 0
-    for entry in _items(aggregate, _SESSIONS):
-        offer = _measured_offer(entry, attribution, window) or _unmeasured_offer(
-            entry, window
-        )
+    entries = [
+        *(
+            _measured_offer(entry, attribution, window)
+            or _unmeasured_offer(entry, window)
+            for entry in _items(aggregate, _SESSIONS)
+        ),
+        *(_unmeasured_offer(item, window) for item in _items(aggregate, _UNMEASURED)),
+    ]
+    for offer in entries:
         if offer is None:
             unusable += 1
         else:
-            offers.append(offer)
-    for item in _items(aggregate, _UNMEASURED):
-        offer = _unmeasured_offer(item, window)
-        if offer is None:
-            unusable += 1
-        else:
-            offers.append(offer)
-    return offers, unusable
+            (measured if offer.measured else not_measured)[offer.session] = offer
+    kept = [offer for session, offer in not_measured.items() if session not in measured]
+    return [*measured.values(), *kept], unusable
 
 
 @dataclass
@@ -416,11 +488,18 @@ def _figures(tally: SweepTally) -> str:
 
 @dataclass
 class _Outcome:
-    """One folder's state for the total line."""
+    """One folder's state for the total line and its status file."""
 
     state: RunState
     tally: SweepTally
     lines: list[str]
+    cause: StatusReason = StatusReason.SWEPT
+
+
+def _without_paths(text: str, folder: Path, label: str) -> str:
+    """The ledger's reason with `folder`'s path replaced by its label: the ledger names the files
+    it could not write, and every one of them lies under `folder`."""
+    return text.replace(str(folder), label)
 
 
 def _record_folder(
@@ -429,10 +508,12 @@ def _record_folder(
     """Read `folder`'s fresh aggregate and append what its ledger lacks."""
     data, reason = _read_aggregate(folder / SWEEP_OUTPUT / AGGREGATE_NAME)
     if data is None:
-        return _failed(label, reason)
+        return _failed(label, reason, StatusReason.NO_OUTPUT)
     sessions = _items(data, _SESSIONS)
     if sessions and not _holds_kit_usage(data) and not _items(data, _UNMEASURED):
-        return _failed(label, "the aggregate holds no sessions[].kitUsage")
+        return _failed(
+            label, "the aggregate holds no sessions[].kitUsage", StatusReason.NO_OUTPUT
+        )
     offers, unusable = _offers(data, attribution, window)
     tally = SweepTally(found=len(offers), unusable=unusable)
     if offers:  # with nothing to offer, the ledger is not touched at all
@@ -441,26 +522,40 @@ def _record_folder(
         except (ValueError, RecursionError) as error:
             # A record the ledger gate refuses is the sweep's own outcome, never an exit 2.
             lines = [f"{PREFIX}{label}: {line}" for line in _writer_refused(error)]
-            return _Outcome(RunState.FAILED, SweepTally(found=len(offers)), lines)
+            return _Outcome(
+                RunState.FAILED,
+                SweepTally(found=len(offers)),
+                lines,
+                StatusReason.LEDGER,
+            )
         if outcome.status not in (
             AppendStatus.WRITTEN,
             AppendStatus.NOTHING_TO_WRITE,
         ):
-            lines = [f"{PREFIX}{label}: {line}" for line in _refused(outcome)]
-            return _Outcome(RunState.FAILED, SweepTally(found=len(offers)), lines)
+            lines = [
+                f"{PREFIX}{label}: {_without_paths(line, folder, label)}"
+                for line in _refused(outcome)
+            ]
+            return _Outcome(
+                RunState.FAILED,
+                SweepTally(found=len(offers)),
+                lines,
+                StatusReason.LEDGER,
+            )
     lines = [f"{PREFIX}{label}: {_figures(tally)}"]
     if unusable:
         lines.append(
             f"{PREFIX}{label}: aggregate entries with no usable session id: {unusable}"
         )
-    return _Outcome(RunState.MEASURED, tally, lines)
+    return _Outcome(RunState.SWEPT, tally, lines)
 
 
-def _failed(label: str, reason: str) -> _Outcome:
+def _failed(label: str, reason: str, cause: StatusReason) -> _Outcome:
     return _Outcome(
         RunState.FAILED,
         SweepTally(),
         [f"{PREFIX}{label}: not measured: {reason}; nothing appended"],
+        cause,
     )
 
 
@@ -473,13 +568,27 @@ def _sweep_folder(
             RunState.NO_STORE,
             SweepTally(),
             [f"{PREFIX}{label}: skipped: no session store of its own"],
+            StatusReason.NO_STORE,
         )
     if run.state is RunState.FAILED:
-        return _failed(label, run.reason)
+        return _failed(label, run.reason, run.cause)
     try:
         return _record_folder(folder, label, attribution, window)
     except OSError as error:
-        return _failed(label, _short(error))
+        return _failed(label, os_reason(error), StatusReason.LEDGER)
+
+
+def _swept_and_stated(
+    folder: Path, label: str, attribution: Attribution, window: _Window
+) -> _Outcome:
+    """Sweep one folder, then write its status file, whatever the outcome (UC-03 E2)."""
+    outcome = _sweep_folder(folder, label, attribution, window)
+    problem = write_status(
+        folder, window.since, window.until, outcome.state, outcome.cause
+    )
+    if problem is not None:
+        outcome.lines.append(f"{PREFIX}{label}: sweep status not written: {problem}")
+    return outcome
 
 
 def _attribution_lines(attribution: Attribution) -> list[str]:
@@ -503,22 +612,26 @@ def _total_line(outcomes: Sequence[_Outcome]) -> str:
         total.add(outcome.tally)
     states = [outcome.state for outcome in outcomes]
     return (
-        f"{PREFIX}total: folders swept {states.count(RunState.MEASURED)}, skipped "
+        f"{PREFIX}total: folders swept {states.count(RunState.SWEPT)}, skipped "
         f"{states.count(RunState.NO_STORE)}, not measured {states.count(RunState.FAILED)}; "
         f"{_figures(total)}"
     )
 
 
 def _sweep(project: str, since: datetime.date, until: datetime.date) -> list[str]:
+    # A relative path would resolve against the CLI's own working folder, not the caller's.
+    refusal = _relative_path_refusal("--project", project)
+    if refusal is not None:
+        return [f"{PREFIX}{line}" for line in refusal]
     root = Path(project).resolve()
     if not root.is_dir():
-        return [f"{PREFIX}{NOT_RECORDED}--project is not a folder: {root}"]
+        return [f"{PREFIX}{NOT_RECORDED}--project is not a folder"]
     folders = usage_folders(root)
     attribution = handoff_attribution(folders)
     today, at = _clock()
     window = _Window(since, until, datetime.date.fromisoformat(today), at)
     outcomes = [
-        _sweep_folder(folder, folder_label(folder, root), attribution, window)
+        _swept_and_stated(folder, folder_label(folder, root), attribution, window)
         for folder in folders
     ]
     lines = _attribution_lines(attribution)
@@ -535,4 +648,4 @@ def sweep_usage(
     try:
         return _sweep(project, since, until)
     except OSError as error:
-        return [f"{PREFIX}{NOT_RECORDED}{_short(error)}"]
+        return [f"{PREFIX}{NOT_RECORDED}{os_reason(error)}"]

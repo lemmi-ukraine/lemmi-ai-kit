@@ -8,13 +8,17 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 - each of those folders' learnings buffer, for the entries the ledger holds no lesson record of;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
   sessions' first days, to name the days with no transcript left (UC-03 A1);
+- each folder's last sweep status (`.ai/tmp/usage-sweep/status.json`): its window, its state and
+  its reason, to tell a day a finished sweep covered from one it did not (UC-03 E2);
 - `<project>/.ai/kit-usage.toml` for the mandated skills, and the kit's registry for names.
 
 The window is `--since` to `--until`, both included; no clock is read. A record counts when its
 `date` is in the window, and per (session, slug) only the newest measured record (a "row"). Every
 total counts a session once, by its newest row, however many slugs it has; a per-task cell counts
-it under each slug. Missing data reads not measured, never 0. The table prints ids, registry
-names, slugs, tool, program and Workflow-kind names, folder names, counts and dates only.
+it under each slug. Missing data reads not measured, never 0: per folder, the days before its
+first session record (UC-03 E1) and the days after its last one that no finished sweep of that
+folder covered. The table prints ids, registry names, slugs, tool, program and Workflow-kind
+names, folder labels, counts and dates only: never a path.
 
 The six parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
 Unregistered names, Context tables and Coverage.
@@ -23,6 +27,7 @@ Unregistered names, Context tables and Coverage.
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import statistics
 import tomllib
@@ -36,6 +41,7 @@ from lemmi_ai_kit.usage_commands import (
     LEARNINGS_RELATIVE_PATH,
     _known_slugs,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
+    _relative_path_refusal,  # pyright: ignore[reportPrivateUsage]
     _short,  # pyright: ignore[reportPrivateUsage]
 )
 from lemmi_ai_kit.usage_ledger import (
@@ -55,8 +61,12 @@ from lemmi_ai_kit.usage_ledger import (
 )
 from lemmi_ai_kit.usage_sweep import (
     AGGREGATE_NAME,
+    STATUS_NAME,
     SWEEP_OUTPUT,
+    RunState,
+    StatusReason,
     folder_label,
+    os_reason,
     usage_folders,
 )
 
@@ -268,9 +278,27 @@ class Transcripts:
 
 
 @dataclass(frozen=True)
+class SweepStatus:
+    """A folder's last sweep: its window, how it ended and why."""
+
+    since: datetime.date
+    until: datetime.date
+    state: RunState
+    reason: StatusReason
+
+    def covers(self, day: datetime.date) -> bool:
+        """The sweep finished over `day`: it found the sessions there, or that no store exists."""
+        return self.state is not RunState.FAILED and self.since <= day <= self.until
+
+    def overlaps(self, since: datetime.date, until: datetime.date) -> bool:
+        return self.since <= until and since <= self.until
+
+
+@dataclass(frozen=True)
 class Folder:
     """One folder's ledger read (None when it could not be read, with the reason), its buffer
-    entries, the slugs `usage lessons` would know there, and its last sweep's transcripts."""
+    entries, the slugs `usage lessons` would know there, and its last sweep's transcripts and
+    status."""
 
     label: str
     read: LedgerRead | None
@@ -278,6 +306,7 @@ class Folder:
     entries: tuple[LearningEntry, ...]
     known_slugs: frozenset[str]
     transcripts: Transcripts | None
+    status: SweepStatus | None = None
 
 
 def _day(value: object) -> datetime.date | None:
@@ -310,6 +339,45 @@ def _transcripts(folder: Path) -> Transcripts | None:
     return Transcripts(since, until, min(starts) if starts else None)
 
 
+def _status_day(value: object) -> datetime.date | None:
+    try:
+        return parse_day(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _consistent(state: RunState, reason: StatusReason) -> bool:
+    """The pairs the sweep writes: swept and no_store with their own reason, failed with a
+    reason of a failure."""
+    if state is RunState.SWEPT:
+        return reason is StatusReason.SWEPT
+    if state is RunState.NO_STORE:
+        return reason is StatusReason.NO_STORE
+    return reason not in (StatusReason.SWEPT, StatusReason.NO_STORE)
+
+
+def _status(folder: Path) -> SweepStatus | None:
+    """`folder`'s last sweep status, or None when it has none or holds anything but what the
+    sweep writes (a file that is not JSON, an unknown state or reason): one that cannot be
+    trusted covers no day."""
+    try:
+        raw = (folder / SWEEP_OUTPUT / STATUS_NAME).read_bytes()
+        fields = _mapping(json.loads(raw.decode("utf-8")))
+        state = RunState(fields.get("state"))
+        reason = StatusReason(fields.get("reason"))
+    except (OSError, ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
+        return None
+    since, until = _status_day(fields.get("since")), _status_day(fields.get("until"))
+    if (
+        since is None
+        or until is None
+        or since > until
+        or not _consistent(state, reason)
+    ):
+        return None
+    return SweepStatus(since, until, state, reason)
+
+
 def _entries(folder: Path) -> tuple[LearningEntry, ...]:
     try:
         text = folder.joinpath(*LEARNINGS_RELATIVE_PATH).read_text(encoding="utf-8")
@@ -323,7 +391,7 @@ def _folder(folder: Path, label: str) -> Folder:
         read: LedgerRead | None = read_ledger(folder)
         problem = ""
     except OSError as error:
-        read, problem = None, _short(error.strerror or error)
+        read, problem = None, os_reason(error)
     return Folder(
         label=label,
         read=read,
@@ -331,6 +399,7 @@ def _folder(folder: Path, label: str) -> Folder:
         entries=_entries(folder),
         known_slugs=frozenset(_known_slugs(folder)[0]),
         transcripts=_transcripts(folder),
+        status=_status(folder),
     )
 
 
@@ -437,6 +506,18 @@ def _days(since: datetime.date, until: datetime.date) -> list[datetime.date]:
 # --- the model of one table ---------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class FolderDays:
+    """One folder's days of the window that read not measured: `no_data` holds them all, the
+    days before its first session record (UC-03 E1) and `uncovered`, the days after its last one
+    that no finished sweep of the folder covered (UC-03 E2)."""
+
+    label: str
+    no_data: tuple[datetime.date, ...]
+    uncovered: tuple[datetime.date, ...]
+    status: SweepStatus | None
+
+
 @dataclass
 class Model:
     """Everything the six parts print, computed once."""
@@ -455,7 +536,9 @@ class Model:
     lesson_tasks: dict[str, set[str]] = field(default_factory=lambda: {})
     lessons_in_window: int = 0
     lessons_none_derived: int = 0
+    # The days not measured in every folder: all of the window means no day was measured.
     no_data: list[datetime.date] = field(default_factory=lambda: [])
+    folder_days: list[FolderDays] = field(default_factory=lambda: [])
 
 
 def _add_task(model: Model, row: Row) -> None:
@@ -524,13 +607,38 @@ def _lessons(model: Model) -> None:
             model.lessons_none_derived += entities == (NONE_DERIVED,)
 
 
-def _no_data(model: Model, records: Sequence[tuple[int, LedgerRecord]]) -> None:
-    """The days of the window before the first `session` record of any ledger (AC-05)."""
+def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
+    """AC-05 per folder: the days before its first `session` record, and the days after its last
+    one that no finished sweep of this folder covered (a failed sweep covers none). A sweep that
+    found no session store covers every day of its window: there is nothing to count there."""
     dated = [
-        day for _, record in records if (day := _day(record.get("date"))) is not None
+        day
+        for record in (folder.read.records if folder.read is not None else ())
+        if record.get("type") == SESSION_TYPE
+        and (day := _day(record.get("date"))) is not None
     ]
-    start = min(dated) if dated else model.until + datetime.timedelta(days=1)
-    model.no_data = [day for day in _days(model.since, model.until) if day < start]
+    first, last = (min(dated), max(dated)) if dated else (None, None)
+    status = folder.status
+    before = [
+        day
+        for day in window
+        if (first is None or day < first) and not _no_store_over(folder, day)
+    ]
+    uncovered = [
+        day
+        for day in window
+        if last is not None
+        and day > last
+        and not (status is not None and status.covers(day))
+    ]
+    return FolderDays(folder.label, (*before, *uncovered), tuple(uncovered), status)
+
+
+def _no_data(model: Model) -> None:
+    window = _days(model.since, model.until)
+    model.folder_days = [_folder_days(folder, window) for folder in model.folders]
+    unmeasured = [set(days.no_data) for days in model.folder_days]
+    model.no_data = [day for day in window if all(day in days for days in unmeasured)]
 
 
 def build_model(
@@ -546,7 +654,7 @@ def build_model(
     _count_once(model)
     _not_measured(model, records)
     _lessons(model)
-    _no_data(model, records)
+    _no_data(model)
     return model
 
 
@@ -726,7 +834,9 @@ def read_mandated(project: Path) -> Mandated:
             DEFAULT_MANDATED, f"the kit's default (no {KIT_USAGE_SHOWN})", ""
         )
     except OSError as error:
-        return Mandated((), "", f"{KIT_USAGE_SHOWN} could not be read: {_short(error)}")
+        return Mandated(
+            (), "", f"{KIT_USAGE_SHOWN} could not be read: {os_reason(error)}"
+        )
     try:
         data = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -1041,28 +1151,60 @@ def _not_counted_lines(model: Model) -> list[str]:
     ]
 
 
+def _no_store_over(folder: Folder, day: datetime.date) -> bool:
+    """`folder`'s last sweep found it has no session store, and that sweep's window holds `day`."""
+    status = folder.status
+    return (
+        status is not None and status.state is RunState.NO_STORE and status.covers(day)
+    )
+
+
+def _first_seen(
+    folder: Folder, day: datetime.date
+) -> tuple[bool, datetime.date | None]:
+    """Whether `folder`'s last sweep finished over `day` with its output read, and the first
+    session day that output holds (None: none)."""
+    status, seen = folder.status, folder.transcripts
+    looked = (
+        status is not None
+        and status.state is RunState.SWEPT
+        and status.covers(day)
+        and seen is not None
+        and seen.since <= day <= seen.until
+    )
+    return looked, seen.first if looked and seen is not None else None
+
+
 def _transcript_line(model: Model) -> str:
-    """UC-03 A1: the days before the first transcript each covering sweep found."""
-    covered = [folder.transcripts for folder in model.folders if folder.transcripts]
-    if not covered:
+    """UC-03 A1: the days before the first transcript every folder's finished sweep found. A day
+    that one folder's last sweep did not finish over is never named, since that folder's
+    transcripts of the day may be there; a folder with no session store holds none."""
+    days = _days(model.since, model.until)
+    if not any(_first_seen(f, day)[0] for f in model.folders for day in days):
         return (
             f"- days with no transcript left: {NOT_MEASURED} "
             "(no usage sweep output covers the window)"
         )
     gone: list[datetime.date] = []
     unseen: list[datetime.date] = []
-    for day in _days(model.since, model.until):
-        seen = [t for t in covered if t.since <= day <= t.until]
-        if not seen:
+    for day in days:
+        views = [
+            _first_seen(folder, day)
+            for folder in model.folders
+            if not _no_store_over(folder, day)
+        ]
+        if not all(looked for looked, _ in views):
             unseen.append(day)
-        elif all(t.first is None or day < t.first for t in seen):
+        elif views and all(first is None or day < first for _, first in views):
             gone.append(day)
     lines = [
         "- days with no transcript left (counted from ledger records only): "
         + (_day_ranges(gone) if gone else "none")
     ]
     if unseen:
-        lines.append(f"; days no sweep looked at: {_day_ranges(unseen)}")
+        lines.append(
+            f"; days a folder's last sweep did not look at: {_day_ranges(unseen)}"
+        )
     return "".join(lines)
 
 
@@ -1192,6 +1334,41 @@ def _measured_lines(model: Model) -> list[str]:
     ]
 
 
+def _no_data_lines(model: Model) -> list[str]:
+    """AC-05: the days not measured, per folder; with one folder, for the project as a whole."""
+
+    def ranges(days: Sequence[datetime.date]) -> str:
+        return _day_ranges(days) if days else "none"
+
+    if len(model.folder_days) == 1:
+        return [f"- days with no data ({NOT_MEASURED}): {ranges(model.no_data)}"]
+    return [
+        f"- days with no data ({NOT_MEASURED}), folder {days.label}: "
+        f"{ranges(days.no_data)}"
+        for days in model.folder_days
+    ]
+
+
+def _sweep_lines(model: Model) -> list[str]:
+    """UC-03 E2, per folder: a last sweep of the window that failed, with its reason; else the
+    days after the last record that no finished sweep covered; and a folder with no store."""
+    lines: list[str] = []
+    for days in model.folder_days:
+        where = f"(folder {days.label})"
+        status = days.status
+        current = status is not None and status.overlaps(model.since, model.until)
+        if status is not None and current and status.state is RunState.FAILED:
+            lines.append(f"- {NOT_MEASURED} {where}: {status.reason.value}")
+        elif days.uncovered:
+            lines.append(
+                f"- {NOT_MEASURED} {where}: the sweep did not cover "
+                f"{_day_ranges(days.uncovered)}"
+            )
+        if status is not None and current and status.state is RunState.NO_STORE:
+            lines.append(f"- {status.reason.value} {where}")
+    return lines
+
+
 def part_coverage(model: Model) -> list[str]:
     """What the table could and could not see, with its denominators (NFR-05; design item 6)."""
     labels = ", ".join(folder.label for folder in model.folders)
@@ -1207,8 +1384,8 @@ def part_coverage(model: Model) -> list[str]:
         f"- window: {model.since.isoformat()} to {model.until.isoformat()}; folders: {labels}",
         _sessions_line(model),
         *_measured_lines(model),
-        "- days with no data (not measured): "
-        + (_day_ranges(model.no_data) if model.no_data else "none"),
+        *_no_data_lines(model),
+        *_sweep_lines(model),
         _transcript_line(model),
         *_ledger_lines(model),
         f"- lessons counted under {NONE_DERIVED}: {none_derived}",
@@ -1231,9 +1408,12 @@ def part_coverage(model: Model) -> list[str]:
 
 
 def _table_lines(project: str, since: datetime.date, until: datetime.date) -> list[str]:
+    # A relative path would resolve against the CLI's own working folder, not the caller's.
+    if _relative_path_refusal("--project", project) is not None:
+        return [f"{PREFIX}--project must be an absolute path"]
     root = Path(project).resolve()
     if not root.is_dir():
-        return [f"{PREFIX}{NOT_MEASURED}: --project is not a folder: {root}"]
+        return [f"{PREFIX}{NOT_MEASURED}: --project is not a folder"]
     try:
         registry = load_manifest().registry
     except (ManifestError, tomllib.TOMLDecodeError) as error:
@@ -1265,4 +1445,4 @@ def usage_table(
     try:
         return _table_lines(project, since, until)
     except OSError as error:
-        return [f"{PREFIX}{NOT_MEASURED}: {_short(error)}"]
+        return [f"{PREFIX}{NOT_MEASURED}: {os_reason(error)}"]

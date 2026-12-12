@@ -4455,7 +4455,10 @@ def test_tc_75_days_with_no_transcript_are_named_and_counted_from_the_ledger(
         "2027-01-06" in lines
     )
     assert "- sessions measured: 5; not measured: 0" in lines
-    assert "- days with no data (not measured): none" in lines
+    # Two folders, so a line each; R has no session store, a fact and not a gap.
+    assert "- days with no data (not measured), folder .: none" in lines
+    assert "- days with no data (not measured), folder repo-r: none" in lines
+    assert "- no session store (folder repo-r)" in lines
 
 
 def test_tc_76_with_no_ledger_the_table_is_this_runs_and_names_where_the_ledger_starts(
@@ -4476,7 +4479,10 @@ def test_tc_76_with_no_ledger_the_table_is_this_runs_and_names_where_the_ledger_
     )
 
     assert "- ledger: none before 2027-01-11 (folder .)" in lines
-    assert "- days with no data (not measured): 2027-01-04 to 2027-01-10" in lines
+    assert (
+        "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-10"
+        in lines
+    )
     assert "- sessions measured: 2; not measured: 0" in lines
     assert _md_row(lines, "Bash")[1] == "2"
 
@@ -4525,6 +4531,430 @@ def test_since_after_until_and_a_date_that_does_not_parse_are_usage_errors(
         capsys, _table_argv(folder, "--since", "2027-01-04", "--until", "2027-01-04")
     )
     assert code == 0
+
+
+# --- the sweep's status file and what the table makes of it (UC-03 E2) ---------------------------
+
+_STATUS_PATH = (".ai", "tmp", "usage-sweep", "status.json")
+_SWEEP_TABLE = ("--since", _SWEEP_WINDOW[0], "--until", _SWEEP_WINDOW[1])
+_ZERO = re.compile(r"\b0\b")
+
+
+def _status_of(folder: Path) -> dict[str, object]:
+    return cast(
+        dict[str, object],
+        json.loads(folder.joinpath(*_STATUS_PATH).read_text(encoding="utf-8")),
+    )
+
+
+def _status(state: str, reason: str) -> dict[str, object]:
+    """The status file of a sweep of `_SWEEP_WINDOW`."""
+    since, until = _SWEEP_WINDOW
+    return {"since": since, "until": until, "state": state, "reason": reason}
+
+
+def _coverage_lines(lines: Sequence[str]) -> list[str]:
+    return list(lines[lines.index("### Coverage") + 1 :])
+
+
+def _solo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """One repository and the fake home of its session store, no repository inside it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    return _repo(tmp_path / "solo", ignores_usage=True), home
+
+
+def _planting(tmp_path: Path, target: Path, aggregate: Path) -> Path:
+    """A stand-in that, in `target`, copies `aggregate` to where the sweep reads it and exits 0."""
+    action = (
+        "import shutil; "
+        "Path('.ai/tmp/usage-sweep').mkdir(parents=True, exist_ok=True); "
+        f"shutil.copyfile({str(aggregate)!r}, '.ai/tmp/usage-sweep/aggregate.json'); "
+        "sys.exit(0)"
+    )
+    return _stand_in(tmp_path, target, action)
+
+
+def _stored_across(store: Path, session: str, first_day: str, last_day: str) -> None:
+    """A synthetic transcript that starts on `first_day` and ends on `last_day`."""
+    _stored(store, session, first_day)
+    late = {
+        "type": "assistant",
+        "message": {"content": [{"type": "text", "text": "zz"}]},
+        "timestamp": f"{last_day}T00:30:00Z",
+        "version": "9.9.1",
+    }
+    with (store / f"{session}.jsonl").open("ab") as handle:
+        handle.write((json.dumps(late) + "\n").encode("utf-8"))
+
+
+def test_a_failed_sweep_reads_not_measured_in_the_table_with_its_reason_never_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 E2 (a): TC-63's workspace, W's ledger holding one record dated 2027-01-02, before
+    the window; W's extractor exits 3. Each folder's status file says how its sweep ended. The
+    table names W not measured with that reason, counts every day of the window (all after W's
+    last record) not measured for W, names none of them as having no transcript left, and no
+    line naming W holds a 0; R, swept, is counted (its S6: Bash 1). Guard: the scan finds a
+    planted 0."""
+    space = _tc_59(tmp_path, monkeypatch)
+    _ledger(space.w, _lines({**_session(_S5, slug="other-task"), "date": "2027-01-02"}))
+    # Replaced to prove the guard bites: a stand-in that fails in W only.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(3)")
+    )
+
+    _run(capsys, _sweep_argv(space.w))
+    code, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert code == 0
+    assert _status_of(space.w) == _status(
+        "failed", "the extractor exited with an error"
+    )
+    assert _status_of(space.r) == _status("swept", "swept")
+    coverage = _coverage_lines(lines)
+    assert "- not measured (folder .): the extractor exited with an error" in coverage
+    assert (
+        "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-17"
+        in coverage
+    )
+    assert "- days with no data (not measured), folder repo-r: none" in coverage
+    assert (
+        "- days with no transcript left (counted from ledger records only): none; days a "
+        "folder's last sweep did not look at: 2027-01-04 to 2027-01-17" in coverage
+    )
+    assert _md_row(lines, "Bash")[1] == "1"
+    naming = [line for line in coverage if "folder ." in line]
+    assert len(naming) == 2 and not any(_ZERO.search(line) for line in naming), naming
+    assert _ZERO.search("- days with no data (not measured), folder .: 0")
+
+
+def test_days_after_the_last_record_are_not_measured_until_a_finished_sweep_covers_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 E2 (b), (c): one folder whose only record is dated 2027-01-02, before the window,
+    and an empty session store. With no sweep no day of the window is covered: the whole-window
+    path, the days named as ones the sweep did not cover. A sweep of 2027-01-04 to 2027-01-10
+    covers those days only. The control, a sweep of the whole window that found no session: the
+    window is measured, with 0 sessions, a 0 that is real."""
+    folder, home = _solo(tmp_path, monkeypatch)
+    _ledger(folder, _lines({**_session(_S1), "date": "2027-01-02"}))
+    _store(home, folder)
+    table = _table_argv(folder, *_SWEEP_TABLE)
+
+    _, unswept = _run(capsys, table)
+    _run(capsys, _sweep_argv(folder, "2027-01-04", "2027-01-10"))
+    _, part = _run(capsys, table)
+    _, swept = _run(capsys, _sweep_argv(folder))
+    _, whole = _run(capsys, table)
+
+    assert "- sessions measured: not measured; not measured: not measured" in unswept
+    assert "- days with no data (not measured): 2027-01-04 to 2027-01-17" in unswept
+    assert (
+        "- not measured (folder .): the sweep did not cover 2027-01-04 to 2027-01-17"
+        in unswept
+    )
+    assert "- days with no data (not measured): 2027-01-11 to 2027-01-17" in part
+    assert (
+        "- not measured (folder .): the sweep did not cover 2027-01-11 to 2027-01-17"
+        in part
+    )
+    assert swept[-1].startswith(
+        "usage sweep: total: folders swept 1, skipped 0, not measured 0; sessions found 0"
+    )
+    assert "- sessions measured: 0; not measured: 0" in whole
+    assert "- days with no data (not measured): none" in whole
+    assert not [line for line in whole if line.startswith("- not measured")]
+    assert "No kit skill or command was used in the window." in whole
+
+
+def test_a_sweep_records_date_is_kept_within_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 step 4: S1 starts on --until and ends the day after; S2 starts the day before
+    --since and ends on it. Their records are dated --until and --since. Guard: S1's own end,
+    as the extractor gives it, is after --until, so the clamp did the work."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored_across(store, _S1, "2027-01-17", "2027-01-18")
+    _stored_across(store, _S2, "2027-01-03", "2027-01-04")
+
+    _run(capsys, _sweep_argv(space.w))
+
+    dates = {_text_of(r, "session"): _text_of(r, "date") for r in _records(space.w)}
+    assert dates == {_S1: "2027-01-17", _S2: "2027-01-04"}
+    aggregate = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
+    sessions = cast(list[dict[str, str]], json.loads(aggregate.read_text())["sessions"])
+    assert {s["sessionId"]: s["endTime"][:10] for s in sessions}[_S1] == "2027-01-18"
+
+
+def test_a_session_whose_only_day_is_before_the_window_is_dated_since(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-03 step 4, the other side: the extractor keeps no session that ends before --since, so
+    a planted aggregate holds S1 with a start on 2027-01-02 and no end. Its record is dated
+    --since, 2027-01-04."""
+    space = _workspace(tmp_path, monkeypatch)
+    entry = {
+        **_entry_of(_S1, _kit_usage({"Bash": 1})),
+        "startTime": "2027-01-02T10:00:00Z",
+    }
+    planted = _aggregate(tmp_path / "planted.json", [entry])
+    # Replaced to prove the guard bites: a stand-in that plants the aggregate in W.
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", _planting(tmp_path, space.w, planted))
+
+    _run(capsys, _sweep_argv(space.w))
+
+    assert [_text_of(r, "date") for r in _records(space.w)] == ["2027-01-04"]
+
+
+def test_an_extractor_that_writes_nothing_never_lets_an_older_aggregate_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stale-aggregate guard: W holds an older aggregate naming S5, and its extractor exits
+    0 having written nothing. W reads not measured (no aggregate), its ledger gains nothing, its
+    status is failed, and the table names W not measured. Guard: the older aggregate is one the
+    sweep would record (it parses and holds a kitUsage)."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    older = _aggregate(
+        space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json",
+        [_entry_of(_S5, _kit_usage({"Bash": 1}))],
+    )
+    data, _ = usage_commands._read_aggregate(older)  # pyright: ignore[reportPrivateUsage]
+    assert data is not None and usage_commands._holds_kit_usage(data)  # pyright: ignore[reportPrivateUsage]
+    # Replaced to prove the guard bites: a stand-in that exits 0 in W and writes nothing.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(0)")
+    )
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert (
+        "usage sweep: .: not measured: the aggregate file does not exist; nothing appended"
+        in out
+    )
+    assert not ledger_path(space.w).exists()
+    assert _status_of(space.w) == _status(
+        "failed", "the extractor left no usable output"
+    )
+    assert "- not measured (folder .): the extractor left no usable output" in lines
+
+
+def test_only_the_extractors_no_store_refusal_skips_a_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The no-store guard: an extractor that raises (exit 1, a traceback, no marker) is a
+    failure, never a skip; one that prints the marker is a skip whatever its non-zero exit (2
+    here). Each run's status file says which."""
+    space = _workspace(tmp_path, monkeypatch)
+    # Replaced to prove the guard bites: stand-ins that raise, then refuse with the marker, in W.
+    monkeypatch.setattr(
+        usage_sweep,
+        "EXTRACTOR",
+        _stand_in(tmp_path, space.w, "raise RuntimeError('zz boom')"),
+    )
+    _, failed = _run(capsys, _sweep_argv(space.w))
+    failed_status = _status_of(space.w)
+    _stand_in(
+        tmp_path,
+        space.w,
+        f"sys.stderr.write({usage_sweep.NO_STORE_MARKER!r}); sys.exit(2)",
+    )
+    _, skipped = _run(capsys, _sweep_argv(space.w))
+
+    assert (
+        "usage sweep: .: not measured: the extractor exited 1; nothing appended"
+        in failed
+    )
+    assert failed_status == _status("failed", "the extractor exited with an error")
+    assert "usage sweep: .: skipped: no session store of its own" in skipped
+    assert _status_of(space.w) == _status("no_store", "no session store")
+
+
+def test_a_hand_off_saved_with_a_byte_order_mark_keeps_its_task_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hand-off saved with a UTF-8 byte order mark, its first line `Task: sample-task`, names
+    S1: S1 is swept under that task, attributed. Guard: read as plain UTF-8, the mark hides
+    the line and the note names no task."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    note = _write(
+        space.w / ".ai" / "handoffs" / "2027-01-08-sample-task.md",
+        f"{_BOM}Task: sample-task\nSessions: {_S1}\n\n## Scope\n",
+    )
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    assert _rows_of(space.w) == {(_S1, "sample-task", "sweep")}
+    assert "appended 1 record(s) (attributed 1, unattributed 0)" in out[0], out
+    assert usage_sweep.read_handoff(note.read_text(encoding="utf-8")).task is None
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a symbolic link needs a privilege on Windows"
+)
+def test_a_child_folder_that_is_a_symbolic_link_is_passed_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link inside W to a repository outside it that has a store and a session: the sweep and
+    the table pass it by and the outside repository gets no `.ai/`. Guard: the link is a
+    directory holding `.git`, what makes any other child a folder of the sweep."""
+    space = _workspace(tmp_path, monkeypatch)
+    outside = _repo(tmp_path / "outside", ignores_usage=True)
+    _stored(_store(space.home, outside), _S2, "2027-01-08")
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    link = space.w / "zzlinkdir"
+    link.symlink_to(outside, target_is_directory=True)
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert not (outside / ".ai").exists()
+    assert not [line for line in [*out, *lines] if "zzlinkdir" in line]
+    assert usage_sweep.usage_folders(space.w) == [space.w, space.r]
+    assert link.is_dir() and os.path.lexists(link / ".git")
+
+
+def test_a_session_the_aggregate_names_twice_is_offered_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A planted aggregate: S1 twice in sessions[] (Bash 1, then Bash 2), S2 in sessions[] and
+    in unmeasured, S3 in unmeasured only. Counted by hand: found 3 (measured 2, not measured 1),
+    appended 2 (unattributed), covered 0; S1's record is its last entry's, Bash 2; S2 has no
+    `measured: false` record."""
+    space = _workspace(tmp_path, monkeypatch)
+    planted = _aggregate(
+        tmp_path / "planted.json",
+        [
+            _entry_of(_S1, _kit_usage({"Bash": 1})),
+            _entry_of(_S1, _kit_usage({"Bash": 2})),
+            _entry_of(_S2, _kit_usage({"Bash": 1})),
+        ],
+        [{"sessionId": _S2}, {"sessionId": _S3}],
+    )
+    # Replaced to prove the guard bites: a stand-in that plants the aggregate in W.
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", _planting(tmp_path, space.w, planted))
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    assert out[0] == (
+        "usage sweep: .: sessions found 3 (measured 2, not measured 1); appended 2 "
+        "record(s) (attributed 0, unattributed 2); already covered 0; records not counted 0; "
+        "names unmapped 0"
+    )
+    records = _records(space.w)
+    assert [(r["session"], r["measured"]) for r in records] == [
+        (_S1, True),
+        (_S2, True),
+        (_S3, False),
+    ]
+    counts = cast(dict[str, object], records[0]["counts"])
+    assert counts["tools"] == {"main": {"Bash": 2}, "agent": {}, "workflow": {}}
+
+
+# --- no path reaches the output of `usage sweep` or `usage table` -------------------------------
+
+_PATH_PLANT = "zzpathplant"
+
+
+def test_a_relative_project_is_refused_before_it_is_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Run from a folder holding the repository `zzpathplant-rel`: `--project zzpathplant-rel`
+    is refused by both commands, exit 0, the value never echoed, nothing written there. Guard:
+    resolved against the working folder it is a folder the sweep would sweep."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    here = tmp_path / "here"
+    target = _repo(here / f"{_PATH_PLANT}-rel", ignores_usage=True)
+    monkeypatch.chdir(here)
+    window = ["--project", f"{_PATH_PLANT}-rel", *_SWEEP_TABLE]
+
+    sweep = _run(capsys, ["usage", "sweep", *window])
+    table = _run(capsys, ["usage", "table", *window])
+
+    assert sweep == (
+        0,
+        ["usage sweep: usage not recorded: --project must be an absolute path"],
+    )
+    assert table == (0, ["usage table: --project must be an absolute path"])
+    assert not (target / ".ai").exists()
+    assert Path(target.name).resolve() == target.resolve() and target.is_dir()
+
+
+@_NOT_ROOT
+def test_no_line_of_the_sweep_or_the_table_names_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every message that once could print a path prints the folder's label and the OS's words
+    instead: a `--project` that is no folder; a project the process may not list; an aggregate,
+    then a status, the sweep cannot remove (each a directory); a repository whose ledger git
+    would track; a mandated-skills file and a ledger the table cannot read (each a directory).
+    Everything lies under a `zzpathplant` folder, and no output line holds it. Guard: each
+    message is there, and the OS error's own text does name the path."""
+    base = tmp_path / f"{_PATH_PLANT}-base"
+    home = base / "home"
+    home.mkdir(parents=True)
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    w = _repo(base / "ws", ignores_usage=True)
+    r = _repo(w / "repo-r", ignores_usage=False)
+    _stored(_store(home, w), _S1, "2027-01-08")
+    _stored(_store(home, r), _S2, "2027-01-08")
+    output = w / ".ai" / "tmp" / "usage-sweep"
+    (output / "aggregate.json").mkdir(parents=True)
+    (w / ".ai" / "kit-usage.toml").mkdir()
+    ledger_path(w).mkdir(parents=True)
+    locked = _repo(base / "locked", ignores_usage=True)
+    printed: list[str] = []
+
+    printed += _run(capsys, _sweep_argv(w))[1]
+    printed += _run(capsys, _table_argv(w, *_SWEEP_TABLE))[1]
+    (output / "aggregate.json").rmdir()
+    (output / "status.json").unlink()
+    (output / "status.json").mkdir()
+    printed += _run(capsys, _sweep_argv(w))[1]
+    printed += _run(capsys, _sweep_argv(base / "missing"))[1]
+    printed += _run(capsys, _table_argv(base / "missing", *_SWEEP_TABLE))[1]
+    locked.chmod(0)
+    try:
+        printed += _run(capsys, _sweep_argv(locked))[1]
+        printed += _run(capsys, _table_argv(locked, *_SWEEP_TABLE))[1]
+    finally:
+        locked.chmod(0o755)
+
+    assert not [line for line in printed if _PATH_PLANT in line], printed
+    expected = (
+        "usage sweep: .: not measured: the extractor could not be run: ",
+        "usage sweep: repo-r: usage not recorded: git would track .ai/usage/ledger.jsonl "
+        "in repo-r",
+        "not measured: .ai/kit-usage.toml could not be read: ",
+        "- ledger could not be read (folder .): ",
+        "usage sweep: .: sweep status not written: ",
+        "usage sweep: usage not recorded: --project is not a folder",
+        "usage table: not measured: --project is not a folder",
+        "usage sweep: usage not recorded: Permission denied",
+        "usage table: not measured: Permission denied",
+    )
+    missing = [
+        start
+        for start in expected
+        if not any(line.startswith(start) for line in printed)
+    ]
+    assert missing == [], printed
+    with pytest.raises(OSError) as raised:
+        (w / ".ai" / "kit-usage.toml").read_bytes()
+    assert _PATH_PLANT in str(raised.value)
 
 
 # --- the hand-off reader agrees with the extractor's ----------------------------------------------
