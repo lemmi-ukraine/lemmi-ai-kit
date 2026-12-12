@@ -76,7 +76,7 @@ RECORD_VERSION = 1
 
 LOCK_TIMEOUT_SECONDS = 5.0
 LOCK_RETRY_SECONDS = 0.05
-# NFR-01: a git hang must not hold a task's close for 10 s plus the lock wait of 5 s.
+# A git hang must not hold a task's close for 10 s plus the lock wait of 5 s.
 GIT_TIMEOUT_SECONDS = 3.0
 # How much of git's own error a reason quotes: enough to read "dubious ownership".
 _GIT_STDERR_SHOWN = 200

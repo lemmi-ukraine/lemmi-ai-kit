@@ -1,10 +1,9 @@
-"""`usage table`: the per-entity usage table of a window (Story 1, AC-01 to AC-10; UC-03 steps 5
-and 6).
+"""`usage table`: the per-entity usage table of a window.
 
 session-retrospective prints it under its report's Skill Effectiveness section, after
 `usage sweep` recorded the sessions no hand-off or close covered. It reads, and never writes:
 
-- the ledger of `--project` and of each repository directly inside it (D-09);
+- the ledger of `--project` and of each repository directly inside it;
 - each of those folders' learnings buffer, for the entries the ledger holds no lesson record of;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
   sessions' first days, to name the days with no transcript left (UC-03 A1);
@@ -74,7 +73,7 @@ PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
 KIT_USAGE_FILE = (".ai", "kit-usage.toml")
 KIT_USAGE_SHOWN = ".ai/kit-usage.toml"
-# D-12: the mandated skills when a project lists none.
+# the mandated skills when a project lists none.
 DEFAULT_MANDATED: tuple[str, ...] = (
     "post-task-review",
     "task-learnings",
@@ -577,7 +576,7 @@ def _not_measured(model: Model, records: Sequence[tuple[int, LedgerRecord]]) -> 
 
 
 def _lessons(model: Model) -> None:
-    """Lesson-tasks per entity, from the lesson records (which outlive drains, AC-09) and the
+    """Lesson-tasks per entity, from the lesson records (which outlive drains) and the
     buffer entries no record holds yet; and the `none (derived)` share of the window's lessons."""
     recorded: set[str] = set()
     found: list[tuple[str, tuple[str, ...], datetime.date | None]] = []
@@ -608,7 +607,7 @@ def _lessons(model: Model) -> None:
 
 
 def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
-    """AC-05 per folder: the days before its first `session` record, and the days after its last
+    """The days before its first `session` record, and the days after its last
     one that no finished sweep of this folder covered (a failed sweep covers none). A sweep that
     found no session store covers every day of its window: there is nothing to count there."""
     dated = [
@@ -698,7 +697,7 @@ def median_span(spans: Sequence[tuple[int, int, int]]) -> str:
 
 
 def lesson_cell(lesson_tasks: int, tasks: int) -> str:
-    """AC-01 and AC-04: `x of y tasks`, with a percentage only from 5 tasks on."""
+    """`x of y tasks`, with a percentage only from 5 tasks on."""
     if tasks == 0:
         return "no task to rate"
     if tasks < LESSON_RATE_MIN_TASKS:
@@ -772,7 +771,7 @@ def _entity_row(model: Model, key: Key, names: Mapping[str, str]) -> list[str]:
 
 
 def part_entities(model: Model) -> list[str]:
-    """Kit skills and commands with a use in the window, by id (no rank, AC-02); `lint` has a
+    """Kit skills and commands with a use in the window, by id (no rank); `lint` has a
     sub-row per target."""
     lines = ["### Kit entities", ""]
     if _whole_window_unmeasured(model):
@@ -868,7 +867,7 @@ class Closure:
 
 def closure(model: Model) -> Closure:
     """A task is closed in the window when a `close` record of it is dated in the window. A task
-    with session records in the window and no close record up to `--until` is unclosed (AC-10)."""
+    with session records in the window and no close record up to `--until` is unclosed."""
     closed: set[str] = set()
     closed_ever: set[str] = set()
     newest: dict[str, datetime.date] = {}
@@ -921,7 +920,7 @@ def _shown_name(name: str) -> str:
 
 
 def part_mandated(model: Model, mandated: Mandated) -> list[str]:
-    """AC-02 as a compliance rate with no rank, and AC-10's tasks with no close record."""
+    """A compliance rate with no rank, and the tasks with no close record."""
     lines = ["### Mandated skills", ""]
     tasks = closure(model)
     if mandated.problem:
@@ -982,7 +981,7 @@ def _exposure(model: Model) -> dict[str, int] | None:
 
 
 def part_never_used(model: Model) -> list[str]:
-    """AC-03: kit skills with no load in the window, each with its exposure."""
+    """Kit skills with no load in the window, each with its exposure."""
     lines = ["### Never used", ""]
     if _whole_window_unmeasured(model):
         return [*lines, f"{NOT_MEASURED}: no ledger data for any day of the window"]
@@ -1010,7 +1009,7 @@ def part_never_used(model: Model) -> list[str]:
 
 
 def part_unregistered(model: Model) -> list[str]:
-    """AC-06: a skill or command name outside the registry, with its uses over every thread."""
+    """A skill or command name outside the registry, with its uses over every thread."""
     lines = ["### Unregistered names", ""]
     kinds = {UNREGISTERED_SKILL: "skill", UNREGISTERED_COMMAND: "command"}
     rows = [
@@ -1043,7 +1042,7 @@ def _context_row(
 
 
 def _context_table(model: Model, kind: str, column: str, errors: bool) -> list[str]:
-    """The top `CONTEXT_ROWS` names by uses, then one row summing the rest (AC-08)."""
+    """The top `CONTEXT_ROWS` names by uses, then one row summing the rest."""
     keys = sorted(
         (key for key, use in model.totals.items() if key[0] == kind and use.total),
         key=lambda key: (-model.totals[key].total, key[1]),
@@ -1068,7 +1067,7 @@ def _context_table(model: Model, kind: str, column: str, errors: bool) -> list[s
 
 
 def part_context(model: Model) -> list[str]:
-    """Things with no id, by name: tools, Workflow kinds, shell programs (AC-08; CH-21)."""
+    """Things with no id, by name: tools, Workflow kinds, shell programs."""
     lines = ["### Context tables"]
     if _whole_window_unmeasured(model):
         return [*lines, "", f"{NOT_MEASURED}: no ledger data for any day of the window"]
@@ -1107,7 +1106,7 @@ def _split_uses(model: Model) -> dict[tuple[str, bool], Use]:
 
 
 def _uses_table(model: Model) -> list[str]:
-    """AC-07: uses with a task and the unattributed row, main thread and sub-agents apart."""
+    """Uses with a task and the unattributed row, main thread and sub-agents apart."""
     split = _split_uses(model)
     header = [""]
     linked_row = ["with a task"]
@@ -1128,7 +1127,7 @@ def _uses_table(model: Model) -> list[str]:
 
 
 def _not_counted_lines(model: Model) -> list[str]:
-    """NFR-05: the figures the sessions' counting left out, and the ledger lines skipped."""
+    """The figures the sessions' counting left out, and the ledger lines skipped."""
     figures: dict[str, int] = {}
     for row in model.sessions.values():
         for name, value in row.not_counted.items():
@@ -1316,7 +1315,7 @@ def _diagnostics(model: Model) -> list[str]:
 
 def _measured_lines(model: Model) -> list[str]:
     """The uses by task and the not-counted figures; with no data for any day of the window,
-    each reads not measured, never 0 (AC-05). The ledger lines skipped are counted either way."""
+    each reads not measured, never 0. The ledger lines skipped are counted either way."""
     ledger_line = _not_counted_lines(model)[-1]
     if _whole_window_unmeasured(model):
         return [
@@ -1335,7 +1334,7 @@ def _measured_lines(model: Model) -> list[str]:
 
 
 def _no_data_lines(model: Model) -> list[str]:
-    """AC-05: the days not measured, per folder; with one folder, for the project as a whole."""
+    """The days not measured, per folder; with one folder, for the project as a whole."""
 
     def ranges(days: Sequence[datetime.date]) -> str:
         return _day_ranges(days) if days else "none"
@@ -1370,7 +1369,7 @@ def _sweep_lines(model: Model) -> list[str]:
 
 
 def part_coverage(model: Model) -> list[str]:
-    """What the table could and could not see, with its denominators (NFR-05; design item 6)."""
+    """What the table could and could not see, with its denominators."""
     labels = ", ".join(folder.label for folder in model.folders)
     versions = sorted({row.kit for row in model.rows.values() if row.kit})
     none_derived = (

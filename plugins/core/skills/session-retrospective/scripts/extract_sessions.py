@@ -4370,7 +4370,7 @@ def kit_usage_for_session(jsonl_path):
 #         `--proj`, included); one the registry does not hold is counted by name under
 #         unregistered.commands, with its uses over all threads;
 #       - a skill-script run: an interpreter, or the script itself, whose path is
-#         .../skills/<skill>/scripts/<file>.py with either separator (NFR-07), keyed
+#         .../skills/<skill>/scripts/<file>.py with either separator, keyed
 #         "<skill>/<file>.py";
 #       - any other program, by its name with its path stripped and no argument kept. A shell,
 #         `eval`, `xargs` or `sudo` is itself the program: the quoted command it runs is text.
@@ -4527,9 +4527,8 @@ WORKFLOW_META_NAME_RE = re.compile(
 WORKFLOW_UNNAMED = "unnamed"
 WORKFLOW_UNCLASSIFIED = "unclassified"
 # The kind of a Workflow run by its name: the first pattern found in the name, in lower case,
-# wins (D-13). The generic patterns of the kit-usage trial's classifier, copied by the build's
-# coordinator, in its order; the alternatives that name one machine's runs (`run2`,
-# `task\d+-cold`, `merge-stack`, `stack`, `(^|-)rows?-`) are left out on purpose (CH-11).
+# wins. The generic patterns of the kit-usage trial's classifier, in its order; the alternatives that name one machine's runs (`run2`,
+# `task\d+-cold`, `merge-stack`, `stack`, `(^|-)rows?-`) are left out on purpose.
 WORKFLOW_KINDS = (
     (r"build", "1 build code"),
     (

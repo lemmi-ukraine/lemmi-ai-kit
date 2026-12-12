@@ -449,7 +449,7 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
     if folder is None:
         return _no_folder(project)
     if not slug_is_valid(slug):
-        # The refused value is never echoed: only its length (NFR-02 b).
+        # The refused value is never echoed: only its length.
         return [
             f"{NOT_RECORDED}--slug of {len(slug)} characters is not a task slug "
             f"({_SLUG_RULE})"
@@ -544,7 +544,7 @@ def _ledger_slugs(folder: Path) -> tuple[set[str], int]:
 
 def _source_folders(project: Path) -> tuple[list[Path], int]:
     """`project` and each folder directly inside it that holds an `.ai/` folder (a workspace
-    holds repositories, D-09), and how many folders could not be listed or tested."""
+    holds repositories), and how many folders could not be listed or tested."""
     folders = [project]
     unreadable = 0
     try:

@@ -2,7 +2,7 @@
 to 4).
 
 session-retrospective runs it every two weeks, before `usage table`. The folders are `--project`
-and each directory directly inside it that holds a `.git` entry (D-09). Per folder it runs the
+and each directory directly inside it that holds a `.git` entry. Per folder it runs the
 session extractor over the window on that folder's own session store, then appends, under the
 ledger's lock, one `sweep` record per (session, slug) for each session the ledger still holds no
 measured record of (CH-12): the slugs are the `Task:` values of every hand-off, in any of the
@@ -102,7 +102,7 @@ _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def usage_folders(project: Path) -> list[Path]:
-    """`project`, then each directory directly inside it that holds a `.git` entry, by name (D-09).
+    """`project`, then each directory directly inside it that holds a `.git` entry, by name.
 
     A child that is a symbolic link is skipped: it can point at a repository outside `project`,
     whose ledger the sweep would then write to."""
@@ -157,7 +157,7 @@ class Attribution:
 
 def handoff_attribution(folders: Sequence[Path]) -> Attribution:
     """Read `<folder>/.ai/handoffs/*.md` of every folder. A `Task:` value that fails the slug
-    rule is skipped as if the hand-off named no task; only its length is kept (NFR-02 b)."""
+    rule is skipped as if the hand-off named no task; only its length is kept."""
     found = Attribution()
     for folder in folders:
         notes = folder.joinpath(*HANDOFFS_RELATIVE_PATH)

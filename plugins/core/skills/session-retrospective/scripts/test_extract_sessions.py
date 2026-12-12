@@ -8774,7 +8774,7 @@ def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
 
 
 # --- kit usage (schema v10): sessions[].kitUsage --------------------------------------------------
-# The kit-usage spec's cases TC-11 to TC-22, TC-30 to TC-33 and TC-36. Every expected number is
+# The tool, skill-load, exposure and name cases. Every expected number is
 # counted by hand from the store its test builds (the store helpers are at the end of the file).
 # The ids are the manifest's stable registry ids, which a rename keeps.
 _PLAN_CRITIC_ID = "LAK-S013"
@@ -8784,7 +8784,7 @@ _KIT_TC15_SID = "kitu015a-0000-0000-0000-000000000000"
 
 
 def test_tc11_kit_usage_counts_tools_in_three_threads(tmp_path, monkeypatch):
-    """TC-11: Bash, Bash and Read on the main thread, Grep twice in an Agent-tool helper and Bash
+    """Bash, Bash and Read on the main thread, Grep twice in an Agent-tool helper and Bash
     once in a Workflow agent are three threads, not a main thread and one sub-agent bucket."""
     agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
     assert _kit_usage_of(agg)["tools"] == {
@@ -8795,9 +8795,9 @@ def test_tc11_kit_usage_counts_tools_in_three_threads(tmp_path, monkeypatch):
 
 
 def test_tc12_one_tool_use_id_in_two_records_is_one_call(tmp_path, monkeypatch):
-    """TC-12: one tool_use id written in two assistant records (two uuids, so iter_jsonl keeps
+    """One tool_use id written in two assistant records (two uuids, so iter_jsonl keeps
     both) is one call. toolsUsed, which counts every block of a new uuid, reads 2 on the same
-    store: the count this guard tells apart (CH-13)."""
+    store: the count this guard tells apart."""
     call = _kit_call("t1", "Bash", "10:00:10", {"command": "ls"})
     rows = [_kit_prompt("10:00:00"), {**call, "uuid": "a1"}, {**call, "uuid": "a2"}]
     agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
@@ -8807,7 +8807,7 @@ def test_tc12_one_tool_use_id_in_two_records_is_one_call(tmp_path, monkeypatch):
 
 
 def test_tc13_a_tool_use_block_in_a_user_record_is_not_a_call(tmp_path, monkeypatch):
-    """TC-13: a tool_use-shaped block inside a user record, beside one real Bash call: Bash 1."""
+    """A tool_use-shaped block inside a user record, beside one real Bash call: Bash 1."""
     planted = {
         "type": "user",
         "timestamp": _kit_clock("10:00:05"),
@@ -8825,8 +8825,8 @@ def test_tc13_a_tool_use_block_in_a_user_record_is_not_a_call(tmp_path, monkeypa
 
 
 def test_tc14_main_thread_tools_equal_tools_used(tmp_path, monkeypatch):
-    """TC-14: on TC-11's store, which holds no repeated id and no nameless block, the main
-    thread's tools equal the existing toolsUsed per tool name (NFR-08)."""
+    """On the tool-count store, which holds no repeated id and no nameless block, the main
+    thread's tools equal the existing toolsUsed per tool name."""
     agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
     (sess,) = agg["sessions"]
     assert sess["kitUsage"]["tools"]["main"] == sess["toolsUsed"]
@@ -8834,7 +8834,7 @@ def test_tc14_main_thread_tools_equal_tools_used(tmp_path, monkeypatch):
 
 
 def test_tc15_skill_loads_are_counted_by_source(tmp_path, monkeypatch):
-    """TC-15: plan-critic loaded once each by an operator's slash command, a harness's slash
+    """The skill plan-critic loaded once each by an operator's slash command, a harness's slash
     command, the Skill tool on the main thread, in an Agent-tool helper and in a Workflow agent:
     one load per source under its id, not three model loads."""
     agg = _run(_kit_tc15_store(tmp_path), tmp_path / "out", monkeypatch)
@@ -8853,7 +8853,7 @@ def test_tc15_skill_loads_are_counted_by_source(tmp_path, monkeypatch):
 def test_tc16_a_span_is_timed_to_its_last_record_not_the_turn_that_ends_it(
     tmp_path, monkeypatch
 ):
-    """TC-16: a model load at 10:00:00, calls with results at 10:01:00 and 10:02:00, the last
+    """A model load at 10:00:00, calls with results at 10:01:00 and 10:02:00, the last
     result at 10:02:30 an error, the operator's turn at 10:05:00: [3, 150, 1], not [3, 300, 1]."""
     rows = [
         _kit_prompt("09:59:00"),
@@ -8872,7 +8872,7 @@ def test_tc16_a_span_is_timed_to_its_last_record_not_the_turn_that_ends_it(
 
 
 def test_tc17_the_next_load_in_the_same_thread_ends_a_span(tmp_path, monkeypatch):
-    """TC-17: load A, 2 calls, load B, 1 call, end of file: A [2, 25, 0] (10:00:10 to the last
+    """Load A, 2 calls, load B, 1 call, end of file: A [2, 25, 0] (10:00:10 to the last
     result at 10:00:35; load B's record at 10:00:40 is not in it), B [1, 15, 0]."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -8894,7 +8894,7 @@ def test_tc17_the_next_load_in_the_same_thread_ends_a_span(tmp_path, monkeypatch
 
 
 def test_tc18_a_helpers_load_does_not_end_the_main_threads_span(tmp_path, monkeypatch):
-    """TC-18: a main-thread load at 10:00:10 with calls at 10:00:20 and 10:00:40, and a Skill
+    """A main-thread load at 10:00:10 with calls at 10:00:20 and 10:00:40, and a Skill
     load inside an Agent-tool helper at 10:00:30, between them: the main span holds both calls
     ([2, 31, 0]), and the helper's load has its own span ([1, 6, 0])."""
     main = [
@@ -8920,7 +8920,7 @@ def test_tc18_a_helpers_load_does_not_end_the_main_threads_span(tmp_path, monkey
 
 
 def test_tc19_only_an_operator_turn_or_a_load_ends_a_span(tmp_path, monkeypatch):
-    """TC-19: (a) load, 2 calls, a task notification, a peer's message, 1 call, an operator turn:
+    """(a) load, 2 calls, a task notification, a peer's message, 1 call, an operator turn:
     one span of 3 calls, 10:00:10 to 10:01:01; (b) load, 1 call (the question), the answer, 1
     call: a span of 1 call, 10:00:10 to 10:00:20; (c) load, 1 call, a harness-typed skill
     command, 1 call: a span of 1 call, and the harness command's own span of 1 call."""
@@ -8994,7 +8994,7 @@ def test_tc19_only_an_operator_turn_or_a_load_ends_a_span(tmp_path, monkeypatch)
 def test_tc20_a_load_that_is_the_files_last_record_has_an_empty_span(
     tmp_path, monkeypatch
 ):
-    """TC-20: a load that is the transcript's last record: span [0, 0, 0]."""
+    """A load that is the transcript's last record: span [0, 0, 0]."""
     rows = [_kit_prompt("10:00:00"), _kit_skill("k1", "plan-critic", "10:00:10")]
     agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
     assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID] == {
@@ -9004,7 +9004,7 @@ def test_tc20_a_load_that_is_the_files_last_record_has_an_empty_span(
 
 
 def test_tc21_exposure_holds_the_ids_of_the_listed_kit_skills(tmp_path, monkeypatch):
-    """TC-21: a skill listing naming plan-critic, lemmi-ai-kit-core:task-learnings and
+    """A skill listing naming plan-critic, lemmi-ai-kit-core:task-learnings and
     my-local-skill exposes the two kit ids; my-local-skill has none and is not a use."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -9022,7 +9022,7 @@ def test_tc21_exposure_holds_the_ids_of_the_listed_kit_skills(tmp_path, monkeypa
 
 
 def test_tc22_a_session_is_exposed_to_a_skill_once(tmp_path, monkeypatch):
-    """TC-22: two skill listings in one session, both naming plan-critic: exposure names it once,
+    """Two skill listings in one session, both naming plan-critic: exposure names it once,
     because exposure is a number of sessions."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -9034,7 +9034,7 @@ def test_tc22_a_session_is_exposed_to_a_skill_once(tmp_path, monkeypatch):
 
 
 def test_tc30_a_name_maps_to_its_id_or_stays_a_name():
-    """TC-30: with a registry holding alpha-skill (alias old-alpha), the name, the prefixed name
+    """With a registry holding alpha-skill (alias old-alpha), the name, the prefixed name
     and the alias map to alpha's id; my-local-skill and pm-sample-skill stay unregistered by
     name; the tool Bash keeps its name. Matching is exact, and only a kit prefix is stripped."""
     row = {"name": "alpha-skill", "id": "LAK-S001", "aliases": ["old-alpha"]}
@@ -9062,7 +9062,7 @@ def test_tc30_a_name_maps_to_its_id_or_stays_a_name():
 def test_tc31_an_unregistered_skill_is_counted_by_name_per_session(
     tmp_path, monkeypatch
 ):
-    """TC-31: my-local-skill loaded 3 times in session A and twice in session B: unregistered
+    """The skill my-local-skill loaded 3 times in session A and twice in session B: unregistered
     A {my-local-skill: 3}, B {my-local-skill: 2}, one unmapped name each, never dropped."""
     sid_a = "kitu031a-0000-0000-0000-000000000000"
     sid_b = "kitu031b-0000-0000-0000-000000000000"
@@ -9084,10 +9084,10 @@ def test_tc31_an_unregistered_skill_is_counted_by_name_per_session(
 
 
 def test_tc32_an_unknown_record_shape_is_counted_not_dropped(tmp_path, monkeypatch):
-    """TC-32: an assistant record whose content is a string and one whose tool_use block has no
+    """An assistant record whose content is a string and one whose tool_use block has no
     name are 2 unknown shapes; the 2 readable Bash calls are counted (the walk read the file),
     and the run returns as the run without the two records does. toolsUsed counts the nameless
-    block under "?" (CH-13)."""
+    block under "?"."""
     readable = [
         _kit_prompt("10:00:00"),
         _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
@@ -9119,7 +9119,7 @@ def test_tc32_an_unknown_record_shape_is_counted_not_dropped(tmp_path, monkeypat
 def test_tc33_an_unseen_record_type_and_a_line_that_is_not_json_are_counted(
     tmp_path, monkeypatch
 ):
-    """TC-33: a record of a type the extractor has never seen and a line that is not JSON are
+    """A record of a type the extractor has never seen and a line that is not JSON are
     each counted under notCounted, by type name and as an unreadable line, and the Bash call
     beside them is still counted. A request blob, a type the walk leaves alone on purpose,
     is neither an unknown type nor a call, though it carries a tool_use block."""
@@ -9149,10 +9149,10 @@ def test_tc33_an_unseen_record_type_and_a_line_that_is_not_json_are_counted(
 def test_tc36_an_unreadable_registry_keeps_counts_by_name_and_every_other_key(
     tmp_path,
 ):
-    """TC-36: a copy of the extractor in a plugin layout whose manifest is (a) absent, (b) not
+    """A copy of the extractor in a plugin layout whose manifest is (a) absent, (b) not
     valid TOML: kitUsage reads "not read" with a fixed reason, keeps the counts by name and
     writes no id-keyed key, and every other key and the exit code equal a run with the manifest
-    present. The store is TC-11's, with TC-15's session beside it, so loads are kept too."""
+    present. The store is the tool-count store, with the skill-load session beside it, so loads are kept too."""
     sdir = _kit_tc11_store(tmp_path)
     _kit_tc15_store(tmp_path, sid=_KIT_TC15_SID)
     plugin = tmp_path / "layout" / "plugins" / "core"
@@ -9257,7 +9257,7 @@ def _kit_usage_of(agg, sid=_KIT_SID):
 
 
 def _kit_tc11_store(tmp_path):
-    """TC-11's store: Bash, Bash, Read on the main thread; Grep, Grep in subagents/agent-a.jsonl;
+    """The tool-count store: Bash, Bash, Read on the main thread; Grep, Grep in subagents/agent-a.jsonl;
     Bash in subagents/workflows/wf_run/agent-b.jsonl."""
     main = [
         _kit_prompt("10:00:00"),
@@ -9284,7 +9284,7 @@ def _kit_tc11_store(tmp_path):
 
 
 def _kit_tc15_store(tmp_path, sid=_KIT_SID):
-    """TC-15's store: plan-critic loaded by an operator's slash command, a harness's slash command
+    """The skill-load store: plan-critic loaded by an operator's slash command, a harness's slash command
     (prefixed), the Skill tool on the main thread (prefixed), and the Skill tool in an Agent-tool
     helper and in a Workflow agent."""
     typed = _command("/plan-critic", origin={"kind": "human"})
@@ -9348,13 +9348,13 @@ def _kit_keys(value):
     return []
 
 
-# --- kit usage: the fix round's cases (R9, R10) ---------------------------------------------------
+# --- kit usage: the fix round's cases ---------------------------------------------------
 # Each case below failed, or could not fail, on the pass before the fix round; the comment of each
 # names the finding it answers.
 
 
 def test_kit_usage_a_copy_with_no_plugin_above_it_reads_as_an_absent_manifest(tmp_path):
-    """R9 (Major): a copy of the extractor with fewer than four folders above it, run by its bare
+    """A copy of the extractor with fewer than four folders above it, run by its bare
     name so that its own path has one folder above it, keeps every session; kitUsage reads "not
     read" with the reason "manifest absent", and a Skill name that is no key is kept as _other."""
     sdir = _kit_tc11_store(tmp_path)
@@ -9391,7 +9391,7 @@ def test_kit_usage_a_copy_with_no_plugin_above_it_reads_as_an_absent_manifest(tm
 def test_kit_usage_a_failing_pass_costs_the_session_only_its_kit_usage(
     tmp_path, monkeypatch, capsys
 ):
-    """R9 (Major): when the kit-usage pass raises, every session stays with every other key, only
+    """When the kit-usage pass raises, every session stays with every other key, only
     kitUsage is absent, and stderr names the session by 8 characters and the error by its class,
     never its message. Round 2, item 6: the session is listed in `unmeasured` as unreadable."""
     sdir = _kit_tc11_store(tmp_path)
@@ -9450,7 +9450,7 @@ def _kit_expanded(clock):
 def test_kit_usage_a_built_in_command_is_no_load_and_cuts_no_span(
     tmp_path, monkeypatch
 ):
-    """R9, R10 (Major): /context between a load and its calls, its output written as current
+    """/context between a load and its calls, its output written as current
     builds write it and as older ones did: the load's span holds both calls, and the command is
     no load, no unregistered name and no unmapped name; slashCommands still lists it."""
     sids = {
@@ -9487,7 +9487,7 @@ def test_kit_usage_a_built_in_command_is_no_load_and_cuts_no_span(
 def test_kit_usage_an_unregistered_command_that_expands_is_a_load(
     tmp_path, monkeypatch
 ):
-    """R9, R10 (A1): an unregistered slash command, typed by the operator or by the harness, that
+    """An unregistered slash command, typed by the operator or by the harness, that
     expands into a prompt is a load under unregistered.skills, and it ends the span before it."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -9515,7 +9515,7 @@ def test_kit_usage_an_unregistered_command_that_expands_is_a_load(
 def test_kit_usage_a_record_stamped_before_its_load_does_not_stretch_the_span(
     tmp_path, monkeypatch
 ):
-    """R10 F4: a span's seconds run from the load's own timestamp: a call stamped 10:00:05 after
+    """A span's seconds run from the load's own timestamp: a call stamped 10:00:05 after
     a load at 10:00:10, then one at 10:00:20, give 10 seconds, not 15."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -9533,7 +9533,7 @@ def test_kit_usage_a_record_stamped_before_its_load_does_not_stretch_the_span(
 def test_kit_usage_a_skill_name_that_is_no_key_counts_under_other(
     tmp_path, monkeypatch
 ):
-    """R10 F5 (NFR-02 b) and the ledger's key rule: a Skill name loses one leading "/"; a name,
+    """A Skill name loses one leading "/"; a name,
     from the Skill tool or a slash command, that is empty, holds a path, a space or "..", starts
     with "~" or runs past 80 characters counts under _other, never as its own key, and is still
     one tool call. Controls: 80 characters and a single dot are keys."""
@@ -9575,7 +9575,7 @@ def test_kit_usage_every_registry_reason_fits_the_ledgers_phrase_rule():
 def test_kit_usage_one_tool_use_id_twice_in_one_record_is_one_call(
     tmp_path, monkeypatch
 ):
-    """R9 F6, R10 F6: one assistant record that holds the same tool_use id twice is one call in
+    """One assistant record that holds the same tool_use id twice is one call in
     kitUsage and two in toolsUsed: the stated exception to main equalling toolsUsed."""
     block = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}
     record = {
@@ -9596,7 +9596,7 @@ def test_kit_usage_one_tool_use_id_twice_in_one_record_is_one_call(
 def test_kit_usage_a_helpers_records_do_not_stretch_the_main_threads_span(
     tmp_path, monkeypatch
 ):
-    """R9 F3 (TC-18 could not fail): a helper whose first record is stamped after the main
+    """A helper whose first record is stamped after the main
     thread's last record leaves the main span at [2, 31, 0]; one span shared by every thread
     would stretch it to the helper's record."""
     main = [
@@ -9622,7 +9622,7 @@ def test_kit_usage_a_helpers_records_do_not_stretch_the_main_threads_span(
 
 
 def test_kit_usage_cc_versions_are_every_version_sorted(tmp_path, monkeypatch):
-    """R9 F4: records carrying 2.1.341 and 2.1.340 on the main thread and 2.1.339 in a helper
+    """Records carrying 2.1.341 and 2.1.340 on the main thread and 2.1.339 in a helper
     give all three, sorted."""
     main = [
         {**_kit_prompt("10:00:00"), "version": "2.1.341"},
@@ -9638,7 +9638,7 @@ def test_kit_usage_cc_versions_are_every_version_sorted(tmp_path, monkeypatch):
 
 
 def test_kit_usage_counts_every_load_past_the_slash_command_cap(tmp_path, monkeypatch):
-    """R9 F4: 41 operator loads of one skill are 41 loads with 41 spans, where slashCommands
+    """41 operator loads of one skill are 41 loads with 41 spans, where slashCommands
     keeps SLASH_COMMANDS_CAP (40)."""
     loads = ex.SLASH_COMMANDS_CAP + 1
     rows = [_kit_prompt("10:00:00")]
@@ -9656,7 +9656,7 @@ def test_kit_usage_counts_every_load_past_the_slash_command_cap(tmp_path, monkey
 def test_kit_usage_a_message_typed_while_the_model_worked_ends_a_span(
     tmp_path, monkeypatch
 ):
-    """R10 F3: a queued_command attachment the operator typed is an operator turn and ends the
+    """A queued_command attachment the operator typed is an operator turn and ends the
     span: [1, 11, 0], not [2, 31, 0]."""
     rows = [
         _kit_prompt("10:00:00"),
@@ -9673,7 +9673,7 @@ def test_kit_usage_a_message_typed_while_the_model_worked_ends_a_span(
 
 
 def test_kit_usage_an_error_in_a_helpers_span_counts_there(tmp_path, monkeypatch):
-    """R10 F3: a result marked is_error inside a helper's span counts in that span's errors."""
+    """A result marked is_error inside a helper's span counts in that span's errors."""
     helper = [
         {**_A_TASK, "timestamp": _kit_clock("10:00:25")},
         _kit_skill("s1", "task-learnings", "10:00:30"),
@@ -9689,7 +9689,7 @@ def test_kit_usage_an_error_in_a_helpers_span_counts_there(tmp_path, monkeypatch
 def test_kit_usage_a_json_value_that_is_not_an_object_is_an_unreadable_line(
     tmp_path, monkeypatch
 ):
-    """R9 F4: a line that is valid JSON but not an object ([1]) counts under unreadableLines."""
+    """A line that is valid JSON but not an object ([1]) counts under unreadableLines."""
     rows = [
         _kit_prompt("10:00:00"),
         _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
@@ -9703,7 +9703,7 @@ def test_kit_usage_a_json_value_that_is_not_an_object_is_an_unreadable_line(
 
 
 def test_kit_usage_summary_and_progress_records_are_left_alone(tmp_path, monkeypatch):
-    """R10 F8: summary and progress records, which process_session passes over, are neither an
+    """Summary and progress records, which process_session passes over, are neither an
     unknown type nor a call, though a progress record carries a tool_use block."""
     progress = {
         "type": "progress",
@@ -9731,7 +9731,7 @@ def test_kit_usage_summary_and_progress_records_are_left_alone(tmp_path, monkeyp
 
 
 # --- kit usage, part 2 (schema v10): commands, scripts, programs, Workflow runs, unmeasured -------
-# The kit-usage spec's cases TC-23 to TC-29, TC-34, TC-35 and TC-37. The console script's commands
+# The command, script, program, Workflow-run and unmeasured cases. The console script's commands
 # are built from fragments, because tests/test_assets.py forbids that form in every shipped skill
 # file, this one included. Every expected number is counted by hand from the case's text.
 _CLI = "lemmi" + "-ai-kit"
@@ -9826,7 +9826,7 @@ _TC23_ROWS = [
 
 @pytest.mark.parametrize(("command", "expected"), _TC23_ROWS)
 def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expected):
-    """TC-23: each row of C-10's decision table: a support-CLI run (lint with its target), a
+    """Each row of the decision table: a support-CLI run (lint with its target), a
     skill-script run with either separator, or a program by its name; a heredoc body and quoted
     text are no command."""
     assert (ex.KIT_COMMAND, ex.KIT_SCRIPT, ex.KIT_PROGRAM) == (
@@ -9899,7 +9899,7 @@ _TC23_MORE_SHAPES = [
 
 @pytest.mark.parametrize(("command", "expected"), _TC23_MORE_SHAPES)
 def test_tc23_more_shapes_of_a_command(command, expected):
-    """TC-23 (more shapes): a module run through `uv run -m`, a Windows interpreter, a `cd` before
+    """More shapes: a module run through `uv run -m`, a Windows interpreter, a `cd` before
     a CLI run, a subshell, a list with `;`, `||` and a pipe, Bash's reserved words, a `case`
     branch's patterns, `uv run` of a skill script and Python with no kit module."""
     assert _uses(command) == expected
@@ -9919,13 +9919,13 @@ _TC24_WRAPPED = [
 
 @pytest.mark.parametrize("command", _TC24_WRAPPED)
 def test_tc24_a_wrapper_is_stripped_to_the_program_it_runs(command):
-    """TC-24: `uv run` with its options, `env` with its assignments, `time` and `nice` are
+    """`uv run` with its options, `env` with its assignments, `time` and `nice` are
     stripped, and the program they run is counted."""
     assert _uses(command) == [(_KIT_PROGRAM, "pytest", None)]
 
 
 def test_tc24_the_wrappers_alone_and_uv_without_run_are_programs():
-    """TC-24 (control): a wrapper that runs nothing, and `uv` with a command other than `run`, is
+    """Control: a wrapper that runs nothing, and `uv` with a command other than `run`, is
     itself the program, so the stripping above is what made pytest the program."""
     assert _uses("uv sync --dev") == [(_KIT_PROGRAM, "uv", None)]
     assert _uses("env") == [(_KIT_PROGRAM, "env", None)]
@@ -9933,7 +9933,7 @@ def test_tc24_the_wrappers_alone_and_uv_without_run_are_programs():
 
 
 def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
-    """TC-24 (the table): every option UV_VALUE_OPTIONS names takes the next word as its value,
+    """The table: every option UV_VALUE_OPTIONS names takes the next word as its value,
     so the program after it is counted; an option the table does not name takes none, so the
     word after it is the program, which is the control that shows the table is what reads the
     value."""
@@ -9954,7 +9954,7 @@ def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
 def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
     tmp_path, monkeypatch
 ):
-    """TC-25: one Bash call running lint learnings and spec-check whose result is an error: lint
+    """One Bash call running lint learnings and spec-check whose result is an error: lint
     (target learnings) 1 error and spec-check 1 error, not the last command only. The same call
     with a clean result, in a second session, counts no error."""
     command = f"{_CLI} lint learnings && {_CLI} spec-check"
@@ -9983,7 +9983,7 @@ def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
 
 
 def test_tc26_an_unterminated_quote_is_an_unparsed_command(tmp_path, monkeypatch):
-    """TC-26: a Bash command with an unterminated quote beside one readable Read call:
+    """A Bash command with an unterminated quote beside one readable Read call:
     unparsedCommands 1, the Read counted, nothing of the command counted, and the run exits as
     it does without the command. A closed quote (the control) is no unparsed command."""
     read = [
@@ -10041,7 +10041,7 @@ _OPEN_AND_CLOSED = [
 def test_tc26_the_scan_reports_what_it_leaves_open_and_lists_the_same(
     tool, command, left
 ):
-    """TC-26 (the scan's out-argument, CH-13): _shell_commands reports a quote, a substitution,
+    """The scan's out-argument: _shell_commands reports a quote, a substitution,
     a group or a heredoc body that never closes, and nothing for the closed control beside each;
     what it lists is the same with the out-argument and without it."""
     found = []
@@ -10049,9 +10049,9 @@ def test_tc26_the_scan_reports_what_it_leaves_open_and_lists_the_same(
     assert found == left
 
 
-# The pairs below were written by running each pattern of the WORKFLOW_KINDS list the coordinator
-# copied into the brief of the extractor's task, first match winning, over one name chosen for
-# each pattern; the last five names carry the alternatives D-13 and CH-11 left out.
+# The pairs below were written by running each pattern of the WORKFLOW_KINDS list, first match
+# winning, over one name chosen for each pattern; the last five names carry the alternatives the
+# classifier leaves out.
 _TC27_PAIRS = [
     ("sample-build", "1 build code"),
     ("code-fix", "2 fix rounds (code)"),
@@ -10071,7 +10071,7 @@ _TC27_PAIRS = [
 
 
 def test_tc27_each_workflow_name_gets_the_kind_of_its_first_matching_pattern():
-    """TC-27: one name per generic pattern of WORKFLOW_KINDS gets that pattern's kind, in the
+    """One name per generic pattern of WORKFLOW_KINDS gets that pattern's kind, in the
     list's order; run2, task7-cold and merge-stack (and stack and rows-) are unclassified,
     because their alternatives were left out; a run with no name is unnamed. Each of the nine
     patterns is the first match of exactly one name, so a reordered list fails."""
@@ -10092,7 +10092,7 @@ def _kit_workflow_result(call_id, clock, **result):
 
 
 def test_tc28_a_workflow_run_is_counted_by_the_kind_of_its_name(tmp_path, monkeypatch):
-    """TC-28: three runs: the result's workflowName sample-build (the inline script's meta names
+    """Three runs: the result's workflowName sample-build (the inline script's meta names
     sample-review, and the result's name wins), workflowName null with the meta name
     sample-review, and neither: the build kind 1, the review kind 1, unnamed 1, and no run name
     anywhere in kitUsage, though the transcript holds both."""
@@ -10123,7 +10123,7 @@ def test_tc28_a_workflow_run_is_counted_by_the_kind_of_its_name(tmp_path, monkey
 
 
 def test_tc28_calls_are_counted_in_the_thread_that_made_them(tmp_path, monkeypatch):
-    """TC-28 (threads): a Bash call and a Workflow run in an Agent-tool helper, a Bash call in a
+    """Threads: a Bash call and a Workflow run in an Agent-tool helper, a Bash call in a
     Workflow agent, and a main-thread Bash call that has no result record: each in its thread,
     and the call with no result counts no error."""
     main = [
@@ -10153,7 +10153,7 @@ def test_tc28_calls_are_counted_in_the_thread_that_made_them(tmp_path, monkeypat
 
 
 def test_tc29_a_resumed_run_is_counted_once(tmp_path, monkeypatch):
-    """TC-29: a run, then its resume (resumeFromRunId set to it, the same runId): 1 run, not 2.
+    """A run, then its resume (resumeFromRunId set to it, the same runId): 1 run, not 2.
     A second call whose result repeats the runId is 1 run too; two runs with two runIds (the
     control) are 2."""
     shapes = {
@@ -10186,7 +10186,7 @@ def test_tc29_a_resumed_run_is_counted_once(tmp_path, monkeypatch):
 def test_tc34_a_listed_session_that_cannot_be_read_is_named_in_unmeasured(
     tmp_path, monkeypatch
 ):
-    """TC-34: task mode with A (present), B (no file) and D (a folder named as a transcript, which
+    """Task mode with A (present), B (no file) and D (a folder named as a transcript, which
     cannot be opened): unmeasured names B (no transcript) and D (unreadable) in the order given,
     A is counted, and the run exits 5 as the task-mode test of a missing session pins. With A
     and C both present (the control) the list is empty and the run exits 0."""
@@ -10222,7 +10222,7 @@ def test_tc34_a_listed_session_that_cannot_be_read_is_named_in_unmeasured(
 def test_tc35_a_window_session_with_no_user_message_is_named_in_unmeasured(
     tmp_path, monkeypatch
 ):
-    """TC-35: window mode with C (no user message) and D (one): C is in unmeasured and not in
+    """Window mode with C (no user message) and D (one): C is in unmeasured and not in
     sessions, D is counted and absent from unmeasured. E, with no user message and outside the
     window, was not asked for and is not listed."""
     sid_c = "kitu035c-0000-0000-0000-000000000000"
@@ -10248,7 +10248,7 @@ def test_tc35_a_window_session_with_no_user_message_is_named_in_unmeasured(
     assert [s["sessionId"] for s in agg["sessions"]] == [sid_d]
 
 
-# SCHEMA_KEYS at commit 85baa25, the base of the kit-usage build (T0, D-18): the keys before v10.
+# SCHEMA_KEYS at commit 85baa25, the base of the kit-usage build : the keys before v10.
 _BASE_SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -10291,7 +10291,7 @@ _BASE_SCHEMA_KEYS = {
 def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
     tmp_path, monkeypatch
 ):
-    """TC-37: on test_end_to_end's own store (that test is run here, so its assertions hold
+    """On test_end_to_end's own store (that test is run here, so its assertions hold
     too), the aggregate's keys are the base commit's plus the top-level unmeasured, each
     session's are the base commit's plus kitUsage, and the schema version is above 8. The
     store's session with no user message, which that test has the walk skip, is the one
@@ -10317,7 +10317,7 @@ def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
 def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
     tmp_path, monkeypatch
 ):
-    """TC-23 (keys, the coordinator's addendum): a program name of 81 characters, one that starts
+    """Keys: a program name of 81 characters, one that starts
     with `~` and one that holds `..` are counted under _other, with their uses and errors; one of
     80 characters keeps its name; `lint --help` has no target (round 2, item 11: an option is no
     target); a subcommand that does not fit goes to unregistered.commands as _other, beside
@@ -10357,7 +10357,7 @@ def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
 
 
 def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
-    """TC-36 (commands): with the manifest absent, the support-CLI runs are kept by subcommand
+    """Commands: with the manifest absent, the support-CLI runs are kept by subcommand
     name in commandsByName, lint with its target, and neither commands nor unregistered is
     written; with it present (the control) they are keyed by id, and zz-sample-sub, which the registry
     does not hold, is unregistered."""
@@ -10401,7 +10401,7 @@ def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
     assert usage["programs"] == read["programs"] == {}
 
 
-# --- kit usage: the second fix round's cases (R15 to R18) -----------------------------------------
+# --- kit usage: the second fix round's cases -----------------------------------------
 # Each case below failed, or could not fail, on the pass before the round; the comment of each names
 # the item of the round's findings list it answers. A drive-letter Windows path names no real user: `someone`.
 _SOMEONE = "C:\\Users\\someone"
@@ -10768,7 +10768,7 @@ def test_kit_usage_a_function_definition_and_an_empty_word_run_nothing(
     assert _uses(command) == [(_KIT_PROGRAM, name, None) for (name,) in programs]
 
 
-# --- kit usage: the third fix round's cases (R21, R22) --------------------------------------------
+# --- kit usage: the third fix round's cases --------------------------------------------
 # Each case below failed on the pass before the round; its docstring names the fix it answers.
 
 
@@ -10820,7 +10820,7 @@ def test_kit_usage_of_a_hostile_session_passes_the_ledgers_gate_and_loses_no_use
 
 
 def test_kit_usage_an_escaped_quote_outside_quotes_opens_no_quoted_string():
-    """Fix 4 (R21): `don\\'t` escapes its quote, so the drive-letter path after it is unquoted and
+    """`don\\'t` escapes its quote, so the drive-letter path after it is unquoted and
     keeps its separators: the program is t2.exe, and no name holds the path's user name."""
     # a drive-letter path after an escaped quote
     command = "echo don\\'t; " + _SOMEONE + "\\bin\\t2.exe; echo 'y'"
@@ -10834,7 +10834,7 @@ def test_kit_usage_an_escaped_quote_outside_quotes_opens_no_quoted_string():
 
 
 def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
-    """Fix 5 (R22): the support CLI's parser takes a unique prefix of an option (argparse's
+    """The support CLI's parser takes a unique prefix of an option (argparse's
     allow_abbrev), so `--proj x` is `--project x` and the target is `learnings`, not `x`."""
     for runner in (_CLI, "python -m lemmi_ai_kit"):
         uses = _uses(f"{runner} lint --proj x learnings")
