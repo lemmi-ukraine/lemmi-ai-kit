@@ -6536,7 +6536,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 10
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
-    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
+    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {"unmeasured"}  # v10
     added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
     assert added == {
         "knowledgeUse",
@@ -9722,3 +9722,670 @@ def test_kit_usage_summary_and_progress_records_are_left_alone(tmp_path, monkeyp
     )
     assert usage["notCounted"] == {}
     assert usage["tools"]["main"] == {"Bash": 1}
+
+
+# --- kit usage, part 2 (schema v10): commands, scripts, programs, Workflow runs, unmeasured -------
+# The kit-usage spec's cases TC-23 to TC-29, TC-34, TC-35 and TC-37. The console script's commands
+# are built from fragments, because tests/test_assets.py forbids that form in every shipped skill
+# file, this one included. Every expected number is counted by hand from the case's text.
+_CLI = "lemmi" + "-ai-kit"
+_LINT_ID = "LAK-C003"
+_SPEC_CHECK_ID = "LAK-C008"
+_KIT_CMD, _KIT_SCRIPT, _KIT_PROGRAM = "command", "script", "program"
+
+
+def _uses(command):
+    """The uses kit_shell_uses finds in one Bash command, which must leave nothing open."""
+    uses, unclosed = ex.kit_shell_uses(command)
+    assert unclosed == [], command
+    return uses
+
+
+_TC23_ROWS = [
+    pytest.param(
+        'uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit '
+        "lint learnings --project .ai/tmp/project",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="a-uv-run-module-lint-learnings",
+    ),
+    pytest.param(
+        _CLI + " audit-skills --fail-on major",
+        [(_KIT_CMD, "audit-skills", None)],
+        id="b-console-script",
+    ),
+    pytest.param(
+        "PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit publish-check",
+        [(_KIT_CMD, "publish-check", None)],
+        id="c-assignment-before-uv-run",
+    ),
+    pytest.param(
+        "python3 plugins/core/skills/session-retrospective/scripts/extract_sessions.py out "
+        "--session current",
+        [(_KIT_SCRIPT, "session-retrospective/extract_sessions.py", None)],
+        id="d-skill-script",
+    ),
+    pytest.param(
+        r"uv run --no-project python -B ..\skills\task-learnings\scripts\sample.py",
+        [(_KIT_SCRIPT, "task-learnings/sample.py", None)],
+        id="e-skill-script-with-backslashes",
+    ),
+    pytest.param(
+        "git status --porcelain && pytest -q",
+        [(_KIT_PROGRAM, "git", None), (_KIT_PROGRAM, "pytest", None)],
+        id="f-two-programs",
+    ),
+    pytest.param(
+        "/usr/bin/git log -1", [(_KIT_PROGRAM, "git", None)], id="g-path-stripped"
+    ),
+    pytest.param(
+        "cat <<'EOF' > f\n" + _CLI + " lint learnings\nEOF",
+        [(_KIT_PROGRAM, "cat", None)],
+        id="h-heredoc-body-is-no-command",
+    ),
+    pytest.param(
+        'echo "python -m lemmi_ai_kit lint learnings"',
+        [(_KIT_PROGRAM, "echo", None)],
+        id="i-quoted-text-is-no-command",
+    ),
+    pytest.param(
+        'bash -c "' + _CLI + ' lint handoffs"',
+        [(_KIT_PROGRAM, "bash", None)],
+        id="j-a-shell-is-the-program",
+    ),
+    pytest.param(
+        "python -m lemmi_ai_kit usage table --project .ai/tmp/project --since 2027-01-04 "
+        "--until 2027-01-17",
+        [(_KIT_CMD, "usage", None)],
+        id="k-usage",
+    ),
+    # Controls for rows h, i and j: the same text outside the heredoc body and the quotes is a
+    # support-CLI run, so the three rows above can fail.
+    pytest.param(
+        _CLI + " lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="h-control-the-body-line-as-a-command",
+    ),
+    pytest.param(
+        "python -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="i-control-unquoted",
+    ),
+    pytest.param(
+        _CLI + " lint handoffs",
+        [(_KIT_CMD, "lint", "handoffs")],
+        id="j-control-unquoted",
+    ),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _TC23_ROWS)
+def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expected):
+    """TC-23: each row of C-10's decision table: a support-CLI run (lint with its target), a
+    skill-script run with either separator, or a program by its name; a heredoc body and quoted
+    text are no command."""
+    assert (ex.KIT_COMMAND, ex.KIT_SCRIPT, ex.KIT_PROGRAM) == (
+        _KIT_CMD,
+        _KIT_SCRIPT,
+        _KIT_PROGRAM,
+    )
+    assert _uses(command) == expected
+
+
+_TC23_MORE_SHAPES = [
+    pytest.param(
+        "uv run --with x -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="uv-run-module-flag",
+    ),
+    pytest.param(
+        '"C:\\Python311\\python.exe" -m lemmi_ai_kit spec-check',
+        [(_KIT_CMD, "spec-check", None)],
+        id="windows-python-exe",
+    ),
+    pytest.param(
+        "cd plugins && " + _CLI + " lint handoffs",
+        [(_KIT_PROGRAM, "cd", None), (_KIT_CMD, "lint", "handoffs")],
+        id="cd-then-lint",
+    ),
+    pytest.param(
+        "(cd plugins && " + _CLI + " lint handoffs) | tee log",
+        [
+            (_KIT_PROGRAM, "cd", None),
+            (_KIT_CMD, "lint", "handoffs"),
+            (_KIT_PROGRAM, "tee", None),
+        ],
+        id="a-subshell-is-no-program-its-commands-are",
+    ),
+    pytest.param(
+        "ls; git diff || make test | grep ok",
+        [
+            (_KIT_PROGRAM, "ls", None),
+            (_KIT_PROGRAM, "git", None),
+            (_KIT_PROGRAM, "make", None),
+            (_KIT_PROGRAM, "grep", None),
+        ],
+        id="list-and-or-pipe",
+    ),
+    pytest.param(
+        "for f in a b; do python -B $f; done",
+        [(_KIT_PROGRAM, "python", None)],
+        id="reserved-words-are-no-program",
+    ),
+    pytest.param(
+        "case $x in a|b) git status ;; *) ls ;; esac",
+        [(_KIT_PROGRAM, "git", None), (_KIT_PROGRAM, "ls", None)],
+        id="case-patterns-are-no-program",
+    ),
+    pytest.param(
+        "uv run --no-project plugins/core/skills/sample-skill/scripts/run_it.py",
+        [(_KIT_SCRIPT, "sample-skill/run_it.py", None)],
+        id="uv-run-of-a-skill-script",
+    ),
+    pytest.param(
+        "python -c 'import sys' && python -B -m pytest -q",
+        [(_KIT_PROGRAM, "python", None), (_KIT_PROGRAM, "python", None)],
+        id="python-without-the-kit-module",
+    ),
+    pytest.param("FOO=1 BAR=2", [], id="assignments-alone-run-nothing"),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _TC23_MORE_SHAPES)
+def test_tc23_more_shapes_of_a_command(command, expected):
+    """TC-23 (more shapes): a module run through `uv run -m`, a Windows interpreter, a `cd` before
+    a CLI run, a subshell, a list with `;`, `||` and a pipe, Bash's reserved words, a `case`
+    branch's patterns, `uv run` of a skill script and Python with no kit module."""
+    assert _uses(command) == expected
+
+
+_TC24_WRAPPED = [
+    "uv run pytest -q",
+    "env -i FOO=1 BAR=2 pytest -q",
+    "time pytest -q",
+    "time -p pytest -q",
+    "nice -n 10 pytest -q",
+    "nice -10 pytest -q",
+    "FOO=1 /usr/local/bin/env BAR=2 nice time uv --quiet run --no-sync pytest -q",
+    "uv run --python 3.11 --with pytest-xdist -- pytest -q",
+]
+
+
+@pytest.mark.parametrize("command", _TC24_WRAPPED)
+def test_tc24_a_wrapper_is_stripped_to_the_program_it_runs(command):
+    """TC-24: `uv run` with its options, `env` with its assignments, `time` and `nice` are
+    stripped, and the program they run is counted."""
+    assert _uses(command) == [(_KIT_PROGRAM, "pytest", None)]
+
+
+def test_tc24_the_wrappers_alone_and_uv_without_run_are_programs():
+    """TC-24 (control): a wrapper that runs nothing, and `uv` with a command other than `run`, is
+    itself the program, so the stripping above is what made pytest the program."""
+    assert _uses("uv sync --dev") == [(_KIT_PROGRAM, "uv", None)]
+    assert _uses("env") == [(_KIT_PROGRAM, "env", None)]
+    assert _uses("uv run --no-project") == [(_KIT_PROGRAM, "uv", None)]
+
+
+def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
+    """TC-24 (the table): every option UV_VALUE_OPTIONS names takes the next word as its value,
+    so the program after it is counted; an option the table does not name takes none, so the
+    word after it is the program, which is the control that shows the table is what reads the
+    value."""
+    for option in sorted(ex.UV_VALUE_OPTIONS):
+        command = f"uv run {option} value-word pytest -q"
+        assert _uses(command) == [(_KIT_PROGRAM, "pytest", None)], option
+        assert _uses(f"uv {option} value-word run pytest") == [
+            (_KIT_PROGRAM, "pytest", None)
+        ], option
+    assert _uses("uv run --zz-not-an-option value-word pytest") == [
+        (_KIT_PROGRAM, "value-word", None)
+    ]
+    assert _uses("uv run --no-project pytest") == [(_KIT_PROGRAM, "pytest", None)]
+    assert len(ex.UV_VALUE_OPTIONS) == 49  # 43 options, 6 of them with a short form too
+
+
+def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
+    tmp_path, monkeypatch
+):
+    """TC-25: one Bash call running lint learnings and spec-check whose result is an error: lint
+    (target learnings) 1 error and spec-check 1 error, not the last command only. The same call
+    with a clean result, in a second session, counts no error."""
+    command = f"{_CLI} lint learnings && {_CLI} spec-check"
+    erred_sid = "kitu025a-0000-0000-0000-000000000000"
+    clean_sid = "kitu025b-0000-0000-0000-000000000000"
+    for sid, is_error in ((erred_sid, True), (clean_sid, False)):
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("b1", "Bash", "10:00:01", {"command": command}),
+            _kit_result("b1", "10:00:02", is_error=is_error),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg, erred_sid)["commands"] == {
+        _LINT_ID: {
+            "main": 1,
+            "errors": 1,
+            "targets": {"learnings": {"main": 1, "errors": 1}},
+        },
+        _SPEC_CHECK_ID: {"main": 1, "errors": 1},
+    }
+    assert _kit_usage_of(agg, clean_sid)["commands"] == {
+        _LINT_ID: {"main": 1, "targets": {"learnings": {"main": 1}}},
+        _SPEC_CHECK_ID: {"main": 1},
+    }
+
+
+def test_tc26_an_unterminated_quote_is_an_unparsed_command(tmp_path, monkeypatch):
+    """TC-26: a Bash command with an unterminated quote beside one readable Read call:
+    unparsedCommands 1, the Read counted, nothing of the command counted, and the run exits as
+    it does without the command. A closed quote (the control) is no unparsed command."""
+    read = [
+        _kit_call("r1", "Read", "10:00:03", {"file_path": "a.py"}),
+        _kit_result("r1", "10:00:04"),
+    ]
+    codes, usages = {}, {}
+    for name, command in (
+        ("open", 'echo "unterminated'),
+        ("closed", 'echo "terminated"'),
+        ("none", None),
+    ):
+        rows = [_kit_prompt("10:00:00")]
+        if command is not None:
+            rows += [
+                _kit_call("b1", "Bash", "10:00:01", {"command": command}),
+                _kit_result("b1", "10:00:02"),
+            ]
+        sdir = _kit_store(tmp_path, rows + read, folder=name)
+        out = tmp_path / f"out-{name}"
+        codes[name] = _task_run(sdir, out, monkeypatch)
+        agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+        usages[name] = _kit_usage_of(agg)
+    assert codes == {"open": 0, "closed": 0, "none": 0}
+    assert usages["open"]["notCounted"] == {"unparsedCommands": 1}
+    assert usages["open"]["tools"]["main"] == {"Bash": 1, "Read": 1}
+    assert usages["open"]["programs"] == {}
+    assert usages["closed"]["notCounted"] == {}
+    assert usages["closed"]["programs"] == {"echo": {"main": 1}}
+
+
+_OPEN_AND_CLOSED = [
+    ("Bash", "echo 'a", ["quote"]),
+    ("Bash", "echo 'a'", []),
+    ("Bash", "echo $'a\\'", ["quote"]),
+    ("Bash", "echo $'a\\'b'", []),
+    ("Bash", 'echo "a', ["quote"]),
+    ("Bash", 'echo "a"', []),
+    ("Bash", "echo $(ls", ["substitution"]),
+    ("Bash", "echo $(ls)", []),
+    ("Bash", "echo `ls", ["substitution"]),
+    ("Bash", "echo `ls`", []),
+    ("Bash", "(ls", ["substitution"]),
+    ("Bash", "(ls)", []),
+    ("Bash", "cat <<EOF\nbody", ["heredoc"]),
+    ("Bash", "cat <<EOF", ["heredoc"]),
+    ("Bash", "cat <<EOF\nbody\nEOF", []),
+    ("Bash", "cat <<-EOF\n\tbody\n\tEOF\necho 'a", ["quote"]),
+    ("PowerShell", "Write-Output 'a''", ["quote"]),
+    ("PowerShell", "Write-Output 'a'''", []),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "left"), _OPEN_AND_CLOSED)
+def test_tc26_the_scan_reports_what_it_leaves_open_and_lists_the_same(
+    tool, command, left
+):
+    """TC-26 (the scan's out-argument, CH-13): _shell_commands reports a quote, a substitution,
+    a group or a heredoc body that never closes, and nothing for the closed control beside each;
+    what it lists is the same with the out-argument and without it."""
+    found = []
+    assert ex._shell_commands(tool, command, found) == ex._shell_commands(tool, command)
+    assert found == left
+
+
+# The pairs below were written by running each pattern of the WORKFLOW_KINDS list the coordinator
+# copied into the brief of the extractor's task, first match winning, over one name chosen for
+# each pattern; the last five names carry the alternatives D-13 and CH-11 left out.
+_TC27_PAIRS = [
+    ("sample-build", "1 build code"),
+    ("code-fix", "2 fix rounds (code)"),
+    ("apply-changes", "4 write/edit specs"),
+    ("runbook-check", "7 review PR texts/runbooks/stack"),
+    ("readme-check", "6 review shipped docs"),
+    ("plan-critic", "5 review specs/plans"),
+    ("cold-read", "3 review code/branch"),
+    ("wave-two", "4 write/edit specs"),
+    ("research-sources", "8 research/analysis"),
+    ("run2", "unclassified"),
+    ("task7-cold", "unclassified"),
+    ("merge-stack", "unclassified"),
+    ("stack", "unclassified"),
+    ("rows-3", "unclassified"),
+]
+
+
+def test_tc27_each_workflow_name_gets_the_kind_of_its_first_matching_pattern():
+    """TC-27: one name per generic pattern of WORKFLOW_KINDS gets that pattern's kind, in the
+    list's order; run2, task7-cold and merge-stack (and stack and rows-) are unclassified,
+    because their alternatives were left out; a run with no name is unnamed. Each of the nine
+    patterns is the first match of exactly one name, so a reordered list fails."""
+    assert [(name, ex.workflow_kind(name)) for name, _ in _TC27_PAIRS] == _TC27_PAIRS
+    assert ex.workflow_kind(None) == ex.workflow_kind("") == "unnamed"
+    assert ex.workflow_kind("SAMPLE-BUILD") == "1 build code"
+    first = [
+        next(i for i, (p, _) in enumerate(ex.WORKFLOW_KINDS) if re.search(p, name))
+        for name, kind in _TC27_PAIRS
+        if kind != "unclassified"
+    ]
+    assert first == list(range(len(ex.WORKFLOW_KINDS)))
+
+
+def _kit_workflow_result(call_id, clock, **result):
+    """The result of a Workflow call, with the record-level toolUseResult `result`."""
+    return {**_kit_result(call_id, clock), "toolUseResult": result}
+
+
+def test_tc28_a_workflow_run_is_counted_by_the_kind_of_its_name(tmp_path, monkeypatch):
+    """TC-28: three runs: the result's workflowName sample-build (the inline script's meta names
+    sample-review, and the result's name wins), workflowName null with the meta name
+    sample-review, and neither: the build kind 1, the review kind 1, unnamed 1, and no run name
+    anywhere in kitUsage, though the transcript holds both."""
+    meta = "export const meta = {\n  name: 'sample-review',\n  description: 'x',\n}\n"
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("w1", "Workflow", "10:00:01", {"script": meta}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", {"script": meta, "args": {}}),
+        _kit_workflow_result("w2", "10:00:04", workflowName=None, runId="wf_r2"),
+        _kit_call("w3", "Workflow", "10:00:05", {"scriptPath": "wf/run.js"}),
+        _kit_workflow_result("w3", "10:00:06", runId="wf_r3"),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["workflows"] == {
+        "1 build code": {"main": 1},
+        "3 review code/branch": {"main": 1},
+        "unnamed": {"main": 1},
+    }
+    text = (sdir / f"{_KIT_SID}.jsonl").read_text(encoding="utf-8")
+    written = json.dumps(usage)
+    for name in ("sample-build", "sample-review"):
+        assert name in text, name
+        assert name not in written, name
+
+
+def test_tc28_calls_are_counted_in_the_thread_that_made_them(tmp_path, monkeypatch):
+    """TC-28 (threads): a Bash call and a Workflow run in an Agent-tool helper, a Bash call in a
+    Workflow agent, and a main-thread Bash call that has no result record: each in its thread,
+    and the call with no result counts no error."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_call("m1", "Bash", "10:00:01", {"command": "ls"}),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_call("a1", "Bash", "10:00:02", {"command": "git status"}),
+        _kit_result("a1", "10:00:03", is_error=True),
+        _kit_call("a2", "Workflow", "10:00:04", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("a2", "10:00:05", workflowName="x-build", runId="wf_a"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_call("f1", "Bash", "10:00:06", {"command": "pytest -q"}),
+        _kit_result("f1", "10:00:07"),
+    ]
+    sdir = _kit_store(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["programs"] == {
+        "git": {"agent": 1, "errors": 1},
+        "ls": {"main": 1},
+        "pytest": {"workflow": 1},
+    }
+    assert usage["workflows"] == {"1 build code": {"agent": 1}}
+
+
+def test_tc29_a_resumed_run_is_counted_once(tmp_path, monkeypatch):
+    """TC-29: a run, then its resume (resumeFromRunId set to it, the same runId): 1 run, not 2.
+    A second call whose result repeats the runId is 1 run too; two runs with two runIds (the
+    control) are 2."""
+    shapes = {
+        "kitu029a-0000-0000-0000-000000000000": (
+            {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"},
+            "wf_r1",
+            1,
+        ),
+        "kitu029b-0000-0000-0000-000000000000": ({"scriptPath": "wf/a.js"}, "wf_r1", 1),
+        "kitu029c-0000-0000-0000-000000000000": ({"scriptPath": "wf/a.js"}, "wf_r2", 2),
+    }
+    for sid, (second, run_id, _) in shapes.items():
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+            _kit_workflow_result(
+                "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+            ),
+            _kit_call("w2", "Workflow", "10:00:03", second),
+            _kit_workflow_result(
+                "w2", "10:00:04", workflowName="sample-build", runId=run_id
+            ),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid, (_, _, runs) in shapes.items():
+        assert _kit_usage_of(agg, sid)["workflows"] == {"1 build code": {"main": runs}}
+
+
+def test_tc34_a_listed_session_that_cannot_be_read_is_named_in_unmeasured(
+    tmp_path, monkeypatch
+):
+    """TC-34: task mode with A (present), B (no file) and D (a folder named as a transcript, which
+    cannot be opened): unmeasured names B (no transcript) and D (unreadable) in the order given,
+    A is counted, and the run exits 5 as the task-mode test of a missing session pins. With A
+    and C both present (the control) the list is empty and the run exits 0."""
+    sid_a = "kitu034a-0000-0000-0000-000000000000"
+    sid_b = "kitu034b-0000-0000-0000-000000000000"
+    sid_c = "kitu034c-0000-0000-0000-000000000000"
+    sid_d = "kitu034d-0000-0000-0000-000000000000"
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("t1", "Bash", "10:00:01", {"command": "ls"}),
+    ]
+    sdir = _kit_store(tmp_path, rows, sid=sid_a)
+    _kit_store(tmp_path, rows, sid=sid_c)
+    (sdir / f"{sid_d}.jsonl").mkdir()
+    out = tmp_path / "out"
+    listed = ("--session", sid_a, "--session", sid_b, "--session", sid_d)
+    code = _task_run(sdir, out, monkeypatch, *listed)
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert code == ex.EXIT_UNMEASURED == 5
+    assert agg["unmeasured"] == [
+        {"sessionId": sid_b, "reason": "no transcript"},
+        {"sessionId": sid_d, "reason": "unreadable"},
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [sid_a]
+    assert _kit_usage_of(agg, sid_a)["programs"] == {"ls": {"main": 1}}
+    control = tmp_path / "control"
+    listed = ("--session", sid_a, "--session", sid_c)
+    assert _task_run(sdir, control, monkeypatch, *listed) == 0
+    agg = json.loads((control / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == []
+
+
+def test_tc35_a_window_session_with_no_user_message_is_named_in_unmeasured(
+    tmp_path, monkeypatch
+):
+    """TC-35: window mode with C (no user message) and D (one): C is in unmeasured and not in
+    sessions, D is counted and absent from unmeasured. E, with no user message and outside the
+    window, was not asked for and is not listed."""
+    sid_c = "kitu035c-0000-0000-0000-000000000000"
+    sid_d = "kitu035d-0000-0000-0000-000000000000"
+    sid_e = "kitu035e-0000-0000-0000-000000000000"
+    sdir = _kit_store(
+        tmp_path, [_kit_call("t1", "Bash", "10:00:01", {"command": "ls"})], sid=sid_c
+    )
+    _kit_store(
+        tmp_path,
+        [
+            _kit_prompt("10:00:00"),
+            _kit_call("t1", "Bash", "10:00:01", {"command": "ls"}),
+        ],
+        sid=sid_d,
+    )
+    early = _kit_call("t1", "Bash", "10:00:01", {"command": "ls"})
+    _kit_store(tmp_path, [{**early, "timestamp": "2026-11-01T10:00:01Z"}], sid=sid_e)
+    out = tmp_path / "out"
+    assert _task_run(sdir, out, monkeypatch, "--since", "2026-12-01") == 0
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == [{"sessionId": sid_c, "reason": "no user message"}]
+    assert [s["sessionId"] for s in agg["sessions"]] == [sid_d]
+
+
+# SCHEMA_KEYS at commit 85baa25, the base of the kit-usage build (T0, D-18): the keys before v10.
+_BASE_SCHEMA_KEYS = {
+    "top": [
+        "schemaVersion",
+        "generatedFor",
+        "stats",
+        "errorTaxonomy",
+        "subAgentErrorTaxonomy",
+        "sessions",
+        "deepDiveCandidates",
+        "subAgentDeepDiveCandidates",
+    ],
+    "session": [
+        "sessionId",
+        "title",
+        "gitBranch",
+        "startTime",
+        "endTime",
+        "counts",
+        "transcriptBytes",
+        "toolsUsed",
+        "errorsByCategory",
+        "behavior",
+        "skillInvocations",
+        "askUserQuestions",
+        "subAgents",
+        "transcriptPath",
+        "backtrackingMarkers",
+        "slashCommands",
+        "models",
+        "compactions",
+        "userRejected",
+        "hookDenials",
+        "environmentShapes",
+        "knowledgeUse",
+        "transcriptOmittedBytes",
+    ],
+}
+
+
+def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
+    tmp_path, monkeypatch
+):
+    """TC-37: on test_end_to_end's own store (that test is run here, so its assertions hold
+    too), the aggregate's keys are the base commit's plus the top-level unmeasured, each
+    session's are the base commit's plus kitUsage, and the schema version is above 8. The
+    store's session with no user message, which that test has the walk skip, is the one
+    unmeasured item."""
+    test_end_to_end(tmp_path, monkeypatch)
+    agg = json.loads((tmp_path / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    assert set(agg) == set(_BASE_SCHEMA_KEYS["top"]) | {"unmeasured"}
+    assert agg["sessions"]
+    for sess in agg["sessions"]:
+        assert set(sess) == set(_BASE_SCHEMA_KEYS["session"]) | {"kitUsage"}
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION > 8
+    assert agg["unmeasured"] == [
+        {"sessionId": "bbbbbbbb-0000", "reason": "no user message"}
+    ]
+    # The guard fires at a planted aggregate that lacks the new top-level key.
+    planted = {key: value for key, value in agg.items() if key != "unmeasured"}
+    assert set(planted) != set(_BASE_SCHEMA_KEYS["top"]) | {"unmeasured"}
+
+
+def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
+    tmp_path, monkeypatch
+):
+    """TC-23 (keys, the coordinator's addendum): a program name of 81 characters, one that starts
+    with `~` and one that holds `..` are counted under _other, with their uses and errors; one of
+    80 characters keeps its name; lint's target --help fits and keeps it; a subcommand that does
+    not fit goes to unregistered.commands as _other, beside zz-sample-sub, which fits."""
+    long_ok = "q" * 80
+    commands = [
+        ("p" * 81 + " -x", True),
+        ("~tool run", False),
+        ("tool..x run", False),
+        (long_ok, False),
+        (f"{_CLI} lint --help", False),
+        ("python -m lemmi_ai_kit ..x", False),
+        ("python -m lemmi_ai_kit zz-sample-sub table", False),
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, (command, is_error) in enumerate(commands):
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}", is_error=is_error),
+        ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["programs"] == {
+        "_other": {"main": 3, "errors": 1},
+        long_ok: {"main": 1},
+    }
+    assert usage["commands"] == {
+        _LINT_ID: {"main": 1, "targets": {"--help": {"main": 1}}}
+    }
+    assert usage["unregistered"]["commands"] == {"_other": 1, "zz-sample-sub": 1}
+    assert usage["notCounted"] == {"unmappedNames": 2}
+    keyed = ("programs", "commands", "scripts")
+    keys = [key for part in keyed for key in _kit_keys(usage[part])]
+    keys += list(usage["unregistered"]["commands"])
+    assert keys and all(ex.KIT_KEY_RE.fullmatch(key) for key in keys), keys
+    for name in ("p" * 81, "~tool", "tool..x", "..x"):
+        assert ex._kit_key(name) == "_other", name
+
+
+def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
+    """TC-36 (commands): with the manifest absent, the support-CLI runs are kept by subcommand
+    name in commandsByName, lint with its target, and neither commands nor unregistered is
+    written; with it present (the control) they are keyed by id, and zz-sample-sub, which the registry
+    does not hold, is unregistered."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("b1", "Bash", "10:00:01", {"command": f"{_CLI} lint learnings"}),
+        _kit_result("b1", "10:00:02"),
+        _kit_call(
+            "b2",
+            "Bash",
+            "10:00:03",
+            {"command": "python -m lemmi_ai_kit zz-sample-sub x"},
+        ),
+        _kit_result("b2", "10:00:04"),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    plugin = tmp_path / "layout" / "plugins" / "core"
+    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "extract_sessions.py"
+    shutil.copyfile(ex.__file__, script)
+    manifest = plugin / ex.KIT_MANIFEST
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(Path(ex.__file__).parents[3] / ex.KIT_MANIFEST, manifest)
+    code, present = _kit_run_copy(script, sdir, tmp_path / "cwd")
+    assert code == 0
+    read = _kit_usage_of(present)
+    assert read["commands"] == {
+        _LINT_ID: {"main": 1, "targets": {"learnings": {"main": 1}}}
+    }
+    assert read["unregistered"]["commands"] == {"zz-sample-sub": 1}
+    manifest.unlink()
+    code, absent = _kit_run_copy(script, sdir, tmp_path / "cwd")
+    assert code == 0
+    usage = _kit_usage_of(absent)
+    assert usage["commandsByName"] == {
+        "lint": {"main": 1, "targets": {"learnings": {"main": 1}}},
+        "zz-sample-sub": {"main": 1},
+    }
+    assert not {"commands", "unregistered"} & set(usage)
+    assert usage["programs"] == read["programs"] == {}
