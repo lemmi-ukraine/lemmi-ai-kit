@@ -600,15 +600,18 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="FILE",
         help=(
-            "the extractor's aggregate.json. A relative path resolves against the project, "
-            "not the working directory"
+            "the extractor's aggregate.json, as an absolute path; a relative path is "
+            "refused and nothing is written"
         ),
     )
     usage_append_p.add_argument(
         "--project",
         required=True,
         metavar="DIR",
-        help="the project whose ledger the records go into (its .ai/usage/ledger.jsonl)",
+        help=(
+            "the project whose ledger the records go into (its .ai/usage/ledger.jsonl), as an "
+            "absolute path; a relative path is refused and nothing is written"
+        ),
     )
     usage_append_p.add_argument(
         "--slug",
@@ -642,7 +645,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help=(
             "the project whose .ai/learnings.md is read and whose ledger the records go "
-            "into; a repository directly inside it that holds .ai/ lends its slugs"
+            "into, as an absolute path (a relative path is refused and nothing is written); "
+            "a repository directly inside it that holds .ai/ lends its slugs"
         ),
     )
 

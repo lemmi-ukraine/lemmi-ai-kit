@@ -2,51 +2,60 @@
 
 task-learnings runs both inside its own step (at a hand-off, at a task's close, after it appended
 its lessons), so neither may stop that step. Each function here returns the lines to print and
-never raises for what a run can meet: a missing or older aggregate, a slug that is no slug, a
-ledger git would track, a malformed ledger line, a held lock, an unreadable file or registry. Each
-of those prints `usage not recorded: <reason>` and writes nothing, and the command exits 0
-whatever the outcome; only a usage error (argparse) and a defect of the kit exit 2.
+never raises for what a run can meet: a relative path, a missing, older or empty aggregate, a slug
+that is no slug, a ledger git would track, a malformed ledger line, a held lock, an unreadable
+file or registry, a writer that refuses a record. Each of those prints
+`usage not recorded: <reason>` and writes nothing, and the command exits 0 whatever the outcome;
+only a usage error (argparse) and a defect of the kit exit 2.
+
+Every path is absolute: a skill runs these commands under `uv --directory <plugin>/src`, where a
+relative `--project .` would be the plugin's `src/`, so a relative `--project` or `--aggregate`
+is refused rather than read against a folder the caller did not mean.
 
 The ledger module (`usage_ledger`) is the only writer. This module reads the aggregate the
 extractor wrote, builds the records, and lets `append_records` decide what is new under its lock.
+Each candidate record first passes the ledger's own gate (`record_problem` and the writer's own
+encoding); one that fails is skipped and counted, so one odd session never blocks the others.
 
 `usage append` records one `session` record per `sessions[]` entry that has a `kitUsage`, and one
-`measured: false` record per item of the aggregate's `unmeasured` list. It prints how many of the
-records are new (appended), supersede a measured record of the same (session, slug) (already
-present) and are not measured, then the denominators. An entry that cannot become a record (no
-`kitUsage`, no usable session id, a `kitUsage` of an unknown shape) is counted on a line of its
-own, never as 0.
+`measured: false` record per item of the aggregate's `unmeasured` list; a session twice in one
+list counts once, by its last entry. It prints how many of the records are new (appended),
+supersede a measured record of the same (session, slug) (already present) and are not measured,
+then the denominators. An entry that cannot become a record (no `kitUsage`, no usable session id,
+a `kitUsage` of an unknown shape or one the gate refuses) is counted on a line of its own, never
+as 0.
 
-`usage lessons` records each learnings-buffer entry whose key the ledger does not hold.
+`usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
+or a ledger it cannot read is skipped and counted, never named.
 """
 
 from __future__ import annotations
 
 import json
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import NoReturn, cast
 
 from lemmi_ai_kit import __version__
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.usage_ledger import (
-    IGNORE_LINE,
     LESSON_TYPE,
     SESSION_TYPE,
     AppendOutcome,
     AppendStatus,
     LedgerRead,
     LedgerRecord,
-    RecordError,
     append_records,
     entry_key,
     lesson_record,
     newest_session_records,
     parse_learning_entries,
     read_ledger,
+    record_problem,
     session_record,
     slug_is_valid,
 )
@@ -62,8 +71,13 @@ _SLUG_RULE = (
 _NO_KIT_USAGE = (
     "the aggregate holds no sessions[].kitUsage (an older extractor wrote it?)"
 )
+_NO_SESSION = "the aggregate holds no session"
 _SHORT_REASON = 200
+# The first aggregate schema whose extractor counts kit usage: an aggregate of this schema or a
+# later one that holds no session is empty, not old.
+_KIT_USAGE_SCHEMA = 10
 
+_SCHEMA_VERSION = "schemaVersion"
 _SESSIONS = "sessions"
 _UNMEASURED = "unmeasured"
 _SESSION_ID = "sessionId"
@@ -92,16 +106,43 @@ def _clock() -> tuple[str, str]:
     return now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _refused(outcome: AppendOutcome, project: Path) -> list[str]:
-    """What a run prints when `append_records` wrote nothing for a reason: the reason, and for a
-    ledger git would track the line to add and the file to add it to (UC-02 E5)."""
-    lines = [f"{NOT_RECORDED}{outcome.reason}"]
-    if outcome.status is AppendStatus.REFUSED_TRACKABLE:
-        lines.append(
-            f"usage: to record usage here, add the line '{IGNORE_LINE}' to "
-            f"{project / '.gitignore'}"
-        )
-    return lines
+def _refused(outcome: AppendOutcome) -> list[str]:
+    """What a run prints when `append_records` wrote nothing for a reason: the reason. For a
+    ledger git would track the ledger's reason already names the line to add and the file to add
+    it to (UC-02 E5), so nothing is added to it here."""
+    return [f"{NOT_RECORDED}{outcome.reason}"]
+
+
+def _writer_refused(error: Exception) -> list[str]:
+    """What a run prints when the ledger writer raised instead of returning an outcome: only the
+    kind of the error, because the text of a `ValueError` can hold the offending value."""
+    return [
+        f"{NOT_RECORDED}the ledger writer refused the records ({type(error).__name__})"
+    ]
+
+
+def _relative_path_refusal(flag: str, raw: str) -> list[str] | None:
+    """The refusal of a relative path, or None when `raw` is absolute. The value is not echoed."""
+    if Path(raw).is_absolute():
+        return None
+    return [f"{NOT_RECORDED}{flag} must be an absolute path"]
+
+
+def _gated(make: Callable[[], LedgerRecord]) -> LedgerRecord | None:
+    """The record `make` builds, when the ledger would write it, else None (the caller skips that
+    one candidate and the others go on).
+
+    The ledger's own gate judges it (`make` is a ledger builder, which raises `RecordError`, and
+    `record_problem` is run again on what it returned), then the writer's own encoding is tried:
+    `json.dumps` with no NaN or infinity, then UTF-8, which a lone surrogate fails."""
+    try:
+        record = make()
+        if record_problem(record) is not None:
+            return None
+        json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, RecursionError):
+        return None
+    return record
 
 
 def _project_folder(raw: str) -> Path | None:
@@ -241,8 +282,8 @@ def _measured_candidate(entry: object, stamp: _Stamp) -> _Candidate | None:
         for name, value in kit.items()
         if name not in (_CC_VERSIONS, _NOT_COUNTED)
     }
-    try:
-        record = session_record(
+    record = _gated(
+        lambda: session_record(
             session=session,
             slug=stamp.slug,
             event=stamp.event,
@@ -254,7 +295,8 @@ def _measured_candidate(entry: object, stamp: _Stamp) -> _Candidate | None:
             counts=counts,
             not_counted=cast(dict[str, object], not_counted),
         )
-    except RecordError:
+    )
+    if record is None:
         return None
     return _Candidate(record, session, True, figures[0], figures[1])
 
@@ -267,8 +309,8 @@ def _unmeasured_candidate(item: object, stamp: _Stamp) -> _Candidate | None:
     session = cast(dict[str, object], item).get(_SESSION_ID)
     if not isinstance(session, str):
         return None
-    try:
-        record = session_record(
+    record = _gated(
+        lambda: session_record(
             session=session,
             slug=stamp.slug,
             event=stamp.event,
@@ -280,7 +322,8 @@ def _unmeasured_candidate(item: object, stamp: _Stamp) -> _Candidate | None:
             counts={},
             not_counted={},
         )
-    except RecordError:
+    )
+    if record is None:
         return None
     return _Candidate(record, session, False, 0, 0)
 
@@ -298,22 +341,24 @@ def _candidates(
     aggregate: dict[str, object], stamp: _Stamp
 ) -> tuple[list[_Candidate], int]:
     """The records the aggregate yields, measured sessions first, and how many of its entries
-    could not become one."""
-    found: list[_Candidate] = []
+    could not become one. A session twice in one list is kept once, by its last entry, so the
+    denominators count distinct sessions."""
+    measured: dict[str, _Candidate] = {}
+    not_measured: dict[str, _Candidate] = {}
     skipped = 0
     for entry in _items(aggregate, _SESSIONS):
         candidate = _measured_candidate(entry, stamp)
         if candidate is None:
             skipped += 1
         else:
-            found.append(candidate)
+            measured[candidate.session] = candidate
     for item in _items(aggregate, _UNMEASURED):
         candidate = _unmeasured_candidate(item, stamp)
         if candidate is None:
             skipped += 1
         else:
-            found.append(candidate)
-    return found, skipped
+            not_measured[candidate.session] = candidate
+    return [*measured.values(), *not_measured.values()], skipped
 
 
 def _classify(
@@ -322,8 +367,8 @@ def _classify(
     """Sort the candidates into the classes of UC-02 step 6, against what the ledger holds now.
 
     A (session, slug) the ledger already has a measured record for is `already present`: the new
-    record supersedes it (readers take the newest), and nothing is rewritten. A session twice in
-    one aggregate is new once and already present after."""
+    record supersedes it (readers take the newest), and nothing is rewritten. `candidates` holds
+    each session once (`_candidates`)."""
     present = {
         session
         for (session, recorded_slug) in newest_session_records(read.records)
@@ -337,7 +382,6 @@ def _classify(
             tally.already_present += 1
         else:
             tally.appended += 1
-            present.add(candidate.session)
         tally.measured += 1
         tally.uncounted += candidate.uncounted
         tally.unmapped += candidate.unmapped
@@ -359,7 +403,25 @@ def _append_lines(tally: _Tally, skipped: int) -> list[str]:
     return lines
 
 
+def _unusable_reason(data: dict[str, object]) -> str:
+    """Why an aggregate with no `kitUsage` and no unmeasured item cannot be recorded: it holds no
+    session at all (the schema of an extractor that counts kit usage, nothing to count), or an
+    older extractor wrote it."""
+    version = data.get(_SCHEMA_VERSION)
+    if (
+        type(version) is int
+        and version >= _KIT_USAGE_SCHEMA
+        and not _items(data, _SESSIONS)
+    ):
+        return _NO_SESSION
+    return _NO_KIT_USAGE
+
+
 def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
+    for flag, raw in (("--project", project), ("--aggregate", aggregate)):
+        refusal = _relative_path_refusal(flag, raw)
+        if refusal is not None:
+            return refusal
     folder = _project_folder(project)
     if folder is None:
         return _no_folder(project)
@@ -369,12 +431,11 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
             f"{NOT_RECORDED}--slug of {len(slug)} characters is not a task slug "
             f"({_SLUG_RULE})"
         ]
-    path = Path(aggregate)
-    data, reason = _read_aggregate(path if path.is_absolute() else folder / path)
+    data, reason = _read_aggregate(Path(aggregate))
     if data is None:
         return [f"{NOT_RECORDED}{reason}"]
     if not _holds_kit_usage(data) and not _items(data, _UNMEASURED):
-        return [f"{NOT_RECORDED}{_NO_KIT_USAGE}"]
+        return [f"{NOT_RECORDED}{_unusable_reason(data)}"]
     date, at = _clock()
     candidates, skipped = _candidates(
         data, _Stamp(slug=slug, event=event, date=date, at=at)
@@ -390,9 +451,12 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
         _classify(read, candidates, slug, tally)
         return [candidate.record for candidate in candidates]
 
-    outcome = append_records(folder, decide)
+    try:
+        outcome = append_records(folder, decide)
+    except (ValueError, RecursionError) as error:
+        return _writer_refused(error)
     if outcome.status is not AppendStatus.WRITTEN:
-        return _refused(outcome, folder)
+        return _refused(outcome)
     return _append_lines(tally, skipped)
 
 
@@ -408,27 +472,41 @@ def append_usage(*, aggregate: str, project: str, slug: str, event: str) -> list
 # --- usage lessons ------------------------------------------------------------------------------
 
 
-def _handoff_slugs(folder: Path) -> set[str]:
-    """The value of every `Task:` line of `<folder>/.ai/handoffs/*.md` that is a task's slug."""
+def _handoff_slugs(folder: Path) -> tuple[set[str], int]:
+    """The value of every `Task:` line of `<folder>/.ai/handoffs/*.md` that is a task's slug, and
+    how many sources (a note, or the folder's listing) could not be read: each is skipped."""
     handoffs = folder.joinpath(*HANDOFFS_RELATIVE_PATH)
     slugs: set[str] = set()
-    if not handoffs.is_dir():
-        return slugs
-    for note in sorted(handoffs.glob("*.md")):
-        if not note.is_file():
+    unreadable = 0
+    try:
+        notes = sorted(handoffs.glob("*.md")) if handoffs.is_dir() else []
+    except OSError:
+        return slugs, 1
+    for note in notes:
+        try:
+            if not note.is_file():
+                continue
+            text = note.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
             continue
-        for line in note.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in text.splitlines():
             if line.startswith(_TASK_LINE):
                 value = line[len(_TASK_LINE) :].strip()
                 if slug_is_valid(value):
                     slugs.add(value)
-    return slugs
+    return slugs, unreadable
 
 
-def _ledger_slugs(folder: Path) -> set[str]:
-    """The slug of every `session` record of `<folder>`'s ledger that is a task's slug."""
+def _ledger_slugs(folder: Path) -> tuple[set[str], int]:
+    """The slug of every `session` record of `<folder>`'s ledger that is a task's slug, and 1
+    when the ledger could not be read (that source is skipped), else 0."""
     slugs: set[str] = set()
-    for record in read_ledger(folder).records:
+    try:
+        records = read_ledger(folder).records
+    except OSError:
+        return slugs, 1
+    for record in records:
         slug = record.get("slug")
         if (
             record.get("type") == SESSION_TYPE
@@ -436,25 +514,58 @@ def _ledger_slugs(folder: Path) -> set[str]:
             and slug_is_valid(slug)
         ):
             slugs.add(slug)
-    return slugs
+    return slugs, 0
 
 
-def _known_slugs(project: Path) -> set[str]:
-    """The slugs a lesson's Context may name: the two sources of `project`, and of each folder
-    directly inside it that holds an `.ai/` folder (a workspace holds repositories, D-09)."""
+def _source_folders(project: Path) -> tuple[list[Path], int]:
+    """`project` and each folder directly inside it that holds an `.ai/` folder (a workspace
+    holds repositories, D-09), and how many folders could not be listed or tested."""
     folders = [project]
-    folders.extend(
-        child
-        for child in sorted(project.iterdir())
-        if child.is_dir() and child.joinpath(".ai").is_dir()
-    )
+    unreadable = 0
+    try:
+        children = sorted(project.iterdir())
+    except OSError:
+        return folders, 1
+    for child in children:
+        try:
+            if child.is_dir() and child.joinpath(".ai").is_dir():
+                folders.append(child)
+        except OSError:
+            unreadable += 1
+    return folders, unreadable
+
+
+def _known_slugs(project: Path) -> tuple[set[str], int]:
+    """The slugs a lesson's Context may name: the two sources of each of `_source_folders`, and
+    how many sources could not be read. An unreadable source is skipped and counted, never named."""
+    folders, unreadable = _source_folders(project)
     known: set[str] = set()
     for folder in folders:
-        known |= _ledger_slugs(folder) | _handoff_slugs(folder)
-    return known
+        ledger, ledger_unreadable = _ledger_slugs(folder)
+        handoffs, handoffs_unreadable = _handoff_slugs(folder)
+        known |= ledger | handoffs
+        unreadable += ledger_unreadable + handoffs_unreadable
+    return known, unreadable
+
+
+def _lesson_lines(
+    recorded: int, already: int, skipped: int, unreadable: int
+) -> list[str]:
+    lines = [f"usage lessons: recorded {recorded}, already recorded {already}"]
+    if skipped:
+        lines.append(
+            f"usage lessons: skipped {skipped} entr{'y' if skipped == 1 else 'ies'} "
+            "that cannot be recorded (an Entity or Home the ledger does not take)"
+        )
+    if unreadable:
+        lines.append(f"usage lessons: skipped {unreadable} unreadable source(s)")
+    return lines
 
 
 def _lessons(project: str) -> list[str]:
+    refusal = _relative_path_refusal("--project", project)
+    if refusal is not None:
+        return refusal
     folder = _project_folder(project)
     if folder is None:
         return _no_folder(project)
@@ -472,36 +583,44 @@ def _lessons(project: str) -> list[str]:
         registry: Registry = load_manifest().registry
     except (ManifestError, tomllib.TOMLDecodeError) as error:
         return [f"{NOT_RECORDED}the registry could not be read: {_short(error)}"]
-    known = _known_slugs(folder)
+    known, unreadable = _known_slugs(folder)
     _, at = _clock()
     recorded = 0
     already = 0
+    skipped = 0
 
     def decide(read: LedgerRead) -> Sequence[LedgerRecord]:
-        nonlocal recorded, already
+        nonlocal recorded, already, skipped
         held: set[str] = set()
         for record in read.records:
             held_key = record.get("key")
             if record.get("type") == LESSON_TYPE and isinstance(held_key, str):
                 held.add(held_key)
         already = 0
+        skipped = 0
         new: list[LedgerRecord] = []
         for entry in entries:
             key = entry_key(entry.date, entry.heading)
             if key in held:
                 already += 1
                 continue
-            held.add(
-                key
-            )  # two entries of one key: the first is recorded, the second is not
-            new.append(lesson_record(entry, registry, known, at))
+            record = _gated(partial(lesson_record, entry, registry, known, at))
+            if record is None:
+                skipped += 1
+                continue
+            # Two entries of one key: the first recorded is the only one.
+            held.add(key)
+            new.append(record)
         recorded = len(new)
         return new
 
-    outcome = append_records(folder, decide)
+    try:
+        outcome = append_records(folder, decide)
+    except (ValueError, RecursionError) as error:
+        return _writer_refused(error)
     if outcome.status not in (AppendStatus.WRITTEN, AppendStatus.NOTHING_TO_WRITE):
-        return _refused(outcome, folder)
-    return [f"usage lessons: recorded {recorded}, already recorded {already}"]
+        return _refused(outcome)
+    return _lesson_lines(recorded, already, skipped, unreadable)
 
 
 def record_lessons(*, project: str) -> list[str]:

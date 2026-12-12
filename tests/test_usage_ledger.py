@@ -24,7 +24,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 
 import pytest
 
@@ -2195,7 +2195,7 @@ def test_tc_38_a_second_run_of_one_aggregate_is_already_present_and_the_file_onl
 ) -> None:
     """UC-02 A2, A3, NFR-03 b and c: the same aggregate twice leaves one row per (session, slug)
     and keeps the older records; another slug is new again; a session this run could not measure
-    keeps its row; a session twice in one aggregate is new once and already present once."""
+    keeps its row; a session twice in one aggregate counts once, by its last entry."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     path = ledger_path(folder)
     aggregate = _aggregate(
@@ -2241,8 +2241,12 @@ def test_tc_38_a_second_run_of_one_aggregate_is_already_present_and_the_file_onl
             _entry_of(_SESSION_C, _kit_usage({"Bash": 5})),
         ],
     )
+    before_twice = len(_records(folder))
     _, doubled = _run(capsys, _append_argv(twice, folder, slug="third-task"))
-    assert doubled[0] == "usage: appended 1, already present 1, not measured 0"
+    # One session, so one record and one of each figure: the denominators count distinct sessions.
+    assert doubled[0] == "usage: appended 1, already present 0, not measured 0"
+    assert doubled[1].startswith("usage: sessions measured 1, not measured 0;"), doubled
+    assert len(_records(folder)) == before_twice + 1
     third = newest_session_records(_records(folder))[(_SESSION_C, "third-task")]
     assert third["counts"] == {
         "registry": "read",
@@ -2284,15 +2288,31 @@ def test_tc_38_an_entry_that_cannot_become_a_record_is_counted_not_dropped(
     assert len(_records(folder)) == 1
 
 
-def test_a_relative_aggregate_is_read_against_the_project_and_a_non_folder_project_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_relative_aggregate_is_refused_and_a_non_folder_project_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The design says every path is absolute (a skill runs the command under
+    `uv --directory <plugin>/src`, where a relative path would be the plugin's `src/`): a relative
+    `--aggregate` is refused with nothing written, whatever folder it would resolve against. The
+    control, the same file by its absolute path, records."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
-    _one_session(folder / "out" / "aggregate.json")
+    aggregate = _one_session(folder / "out" / "aggregate.json")
+    # Process state the code reads: the working directory, so the relative path names a real file
+    # (a mutant that resolved it against the working directory or the project would record).
+    monkeypatch.chdir(folder)
 
-    # The working directory is the repository root of the kit, where no `out/` is.
-    code, out = _run(capsys, _append_argv(Path("out") / "aggregate.json", folder))
+    for relative in (
+        Path("out") / "aggregate.json",
+        Path("..") / "repo" / "out" / "aggregate.json",
+    ):
+        code, out = _run(capsys, _append_argv(relative, folder))
+        assert code == 0
+        assert out == [f"{_NOT_RECORDED}--aggregate must be an absolute path"], out
+        assert not (folder / ".ai" / "usage").exists()
 
+    code, out = _run(capsys, _append_argv(aggregate, folder))
     assert code == 0
     assert out[0] == "usage: appended 1, already present 0, not measured 0"
 
@@ -2305,23 +2325,34 @@ def test_a_relative_aggregate_is_read_against_the_project_and_a_non_folder_proje
     assert refused[0].startswith(_NOT_RECORDED + "--project is not a folder"), refused
 
 
-def test_a_relative_project_is_the_working_directorys_as_lint_reads_it(
+def test_a_relative_project_is_refused_by_both_commands_and_nothing_is_written(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A relative `--project` resolves against the working directory, as `lint --project` does
-    (the printed-command guard of TC-89, not a refusal here, keeps a skill from printing one)."""
+    """A relative `--project` is refused, `.` and `..` forms included, by `usage append` and by
+    `usage lessons`: the working directory is not a project the caller named. The control, the
+    same folder by its absolute path, records."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     aggregate = _one_session(tmp_path / "aggregate.json")
-    # Process state the code reads: the working directory.
+    _buffer_file(
+        folder, _entry("[2026-11-04] zz e1", {"Context": "zz", "Entity": "none"})
+    )
+    # Process state the code reads: the working directory, so each relative value names the folder.
     monkeypatch.chdir(folder)
 
-    code, out = _run(capsys, _append_argv(aggregate, Path(".")))
+    for relative in (Path("."), Path("..") / "repo"):
+        for argv in (_append_argv(aggregate, relative), _lessons_argv(relative)):
+            code, out = _run(capsys, argv)
+            assert code == 0
+            assert out == [f"{_NOT_RECORDED}--project must be an absolute path"], out
+            assert not (folder / ".ai" / "usage").exists()
 
-    assert code == 0
-    assert out[0] == "usage: appended 1, already present 0, not measured 0"
-    assert len(_records(folder)) == 1
+    for argv in (_append_argv(aggregate, folder), _lessons_argv(folder)):
+        code, out = _run(capsys, argv)
+        assert code == 0
+        assert not out[0].startswith(_NOT_RECORDED), out
+    assert len(_records(folder)) == 2
 
 
 # --- TC-39: a usage error exits 2 and writes nothing -----------------------------------------
@@ -2642,6 +2673,9 @@ def test_tc_48_rows_2_and_6_a_repository_that_would_track_the_ledger_is_refused(
         assert out[0].startswith(_NOT_RECORDED), out
         assert ".ai/usage/" in text
         assert str(folder / ".gitignore") in text
+        # The ledger's reason names the line and the file once: no second line repeats the hint.
+        assert len(out) == 1, out
+        assert text.count(str(folder / ".gitignore")) == 1, text
         assert not (folder / ".ai" / "usage").exists()
         assert "appended" not in text and "recorded 1" not in text
 
@@ -2844,6 +2878,324 @@ def test_tc_57_a_missing_a_non_json_and_an_older_aggregate_each_say_why_and_writ
     _, control = _run(capsys, _append_argv(good, folder))
     assert control[0] == "usage: appended 1, already present 0, not measured 0"
     assert _sha(path) != before
+
+
+# --- one odd session never blocks the others, and a writer's refusal is a printed reason -----------
+
+_PLANT = "zzsent"  # a planted text: it must reach neither the output nor the ledger
+
+
+def _odd_session_plants() -> dict[
+    str, tuple[dict[str, object], tuple[str, str] | None]
+]:
+    """Each plant is a `kitUsage` the ledger's gate refuses, and the edit that puts it into the
+    aggregate's text when `json.dumps` cannot write it (infinity is no JSON in Python's writer)."""
+    return {
+        "infinite-count": (_kit_usage({"Glob": 1}), ('"Glob": 1', '"Glob": 1e999')),
+        "lone-surrogate": (_kit_usage({"Glob": 1}, versions=("\ud800",)), None),
+        "free-text-key": (_kit_usage({f"{_PLANT} 'free' $text": 1}), None),
+        "path-in-cc": (
+            _kit_usage({"Glob": 1}, versions=(f"/{_PLANT}/home",)),
+            None,
+        ),
+    }
+
+
+def test_an_odd_session_is_skipped_counted_never_printed_and_the_others_are_recorded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `1e999` count, a lone surrogate in `ccVersions`, a counts key of free text and a Claude
+    Code version that is a path: each session is skipped and counted on the skipped line, the
+    other session is recorded, exit 0, and the planted text is in no output line and no ledger
+    byte. The control, the same aggregate with a clean `kitUsage`, records both."""
+    good = _entry_of(_SESSION_B, _kit_usage({"Bash": 1}))
+    control = _repo(tmp_path / "control", ignores_usage=True)
+    clean = _write(
+        tmp_path / "control.json",
+        json.dumps(
+            {
+                "schemaVersion": 10,
+                "sessions": [_entry_of(_SESSION_A, _kit_usage({"Glob": 1})), good],
+            }
+        ),
+    )
+    _, controlled = _run(capsys, _append_argv(clean, control))
+    assert controlled[0] == "usage: appended 2, already present 0, not measured 0"
+
+    for name, (odd, edit) in _odd_session_plants().items():
+        folder = _repo(tmp_path / name, ignores_usage=True)
+        text = json.dumps(
+            {"schemaVersion": 10, "sessions": [_entry_of(_SESSION_A, odd), good]}
+        )
+        if edit is not None:
+            assert edit[0] in text, name  # guard: the edit finds its text
+            text = text.replace(*edit)
+        aggregate = _write(tmp_path / f"{name}.json", text)
+
+        code, out = _run(capsys, _append_argv(aggregate, folder))
+
+        assert code == 0, name
+        assert out[0] == "usage: appended 1, already present 0, not measured 0", (
+            name,
+            out,
+        )
+        assert out[2].startswith("usage: skipped 1 aggregate entry"), (name, out)
+        assert [record["session"] for record in _records(folder)] == [_SESSION_B], name
+        everything = "\n".join(out) + ledger_path(folder).read_text(encoding="utf-8")
+        assert _PLANT not in everything, name
+
+
+def test_a_lesson_the_ledger_gate_refuses_is_skipped_counted_and_the_others_recorded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `Home: skill:<name>` of 75 characters is a derived entity longer than the ledger takes:
+    that entry is skipped and counted (on every run: it is never recorded), the other entry is
+    recorded, exit 0, and the planted name is in no output line and no ledger byte."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    long_name = f"{_PLANT}{'x' * 69}"
+    assert len(long_name) == 75
+    _buffer_file(
+        folder,
+        _entry(
+            "[2026-11-04] zz long",
+            {"Context": "zz-note", "Home": f"skill:{long_name}"},
+        ),
+        _entry("[2026-11-05] zz fine", {"Context": "zz-note", "Entity": "none"}),
+    )
+
+    first = _run(capsys, _lessons_argv(folder))
+    second = _run(capsys, _lessons_argv(folder))
+
+    assert first[0] == 0 and second[0] == 0
+    assert first[1][0] == "usage lessons: recorded 1, already recorded 0"
+    assert second[1][0] == "usage lessons: recorded 0, already recorded 1"
+    for out in (first[1], second[1]):
+        assert len(out) == 2, out
+        assert out[1].startswith(
+            "usage lessons: skipped 1 entry that cannot be recorded"
+        )
+    assert [record["key"] for record in _records(folder)] == [
+        entry_key("2026-11-05", "[2026-11-05] zz fine")
+    ]
+    everything = "\n".join(first[1] + second[1])
+    assert _PLANT not in everything + ledger_path(folder).read_text(encoding="utf-8")
+
+
+def _writer_raising(error: Exception) -> Callable[..., NoReturn]:
+    def raiser(*_args: object) -> NoReturn:
+        raise error
+
+    return raiser
+
+
+def test_a_writer_that_raises_is_a_printed_reason_for_both_commands(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Belt and braces behind the candidate gate: a `RecordError`, a `ValueError`, the
+    `UnicodeEncodeError` of a lone surrogate and a `RecursionError` out of the writer each end in
+    one `usage not recorded` line that names only the kind of the error (its text can hold the
+    offending value), exit 0, nothing written."""
+    errors: tuple[Exception, ...] = (
+        RecordError(f"{_PLANT} refused"),
+        ValueError(f"{_PLANT} out of range"),
+        UnicodeEncodeError("utf-8", "\ud800", 0, 1, f"{_PLANT} surrogates not allowed"),
+        RecursionError(f"{_PLANT} deep"),
+    )
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    for error in errors:
+        folder = _repo(tmp_path / type(error).__name__, ignores_usage=True)
+        _buffer_file(
+            folder, _entry("[2026-11-04] zz e1", {"Context": "zz", "Entity": "none"})
+        )
+        # Simulates a writer that raises: the candidate gate keeps the real one from doing so, and
+        # this proves the guard behind it bites.
+        monkeypatch.setattr(usage_commands, "append_records", _writer_raising(error))
+
+        for argv in (_append_argv(aggregate, folder), _lessons_argv(folder)):
+            code, out = _run(capsys, argv)
+
+            assert code == 0, (error, argv)
+            assert out == [
+                f"{_NOT_RECORDED}the ledger writer refused the records "
+                f"({type(error).__name__})"
+            ], out
+            assert not ledger_path(folder).exists()
+
+
+# --- an empty aggregate is not an old one ---------------------------------------------------------
+
+
+def test_an_aggregate_with_no_session_says_so_and_an_older_one_keeps_its_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Schema 10 or later with an empty `sessions` list and no `unmeasured` item holds no session;
+    an aggregate of an older schema, or one with sessions and no `kitUsage`, was written by an
+    older extractor. Nothing is written in any of them."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = _ledger(folder, "")
+    before = _sha(path)
+    bare = {"sessionId": _SESSION_B}
+    no_session = _NOT_RECORDED + "the aggregate holds no session"
+    # (aggregate, whether it is the empty one); the older reason also begins "holds no session",
+    # so each row is compared whole.
+    rows: dict[str, tuple[dict[str, object], bool]] = {
+        "schema 10, empty": ({"schemaVersion": 10, "sessions": []}, True),
+        "schema 11, empty": ({"schemaVersion": 11, "sessions": []}, True),
+        "schema 9, empty": ({"schemaVersion": 9, "sessions": []}, False),
+        "no schema, empty": ({"sessions": []}, False),
+        "schema 9, sessions": ({"schemaVersion": 9, "sessions": [bare]}, False),
+        "schema 10, no kitUsage": ({"schemaVersion": 10, "sessions": [bare]}, False),
+    }
+
+    for name, (body, is_empty) in rows.items():
+        aggregate = _write(tmp_path / "aggregate.json", json.dumps(body))
+        code, out = _run(capsys, _append_argv(aggregate, folder))
+        assert code == 0, name
+        assert len(out) == 1 and out[0].startswith(_NOT_RECORDED), (name, out)
+        if is_empty:
+            assert out == [no_session], (name, out)
+        else:
+            assert "kitUsage" in out[0] and out[0] != no_session, (name, out)
+        assert _sha(path) == before, name
+
+
+# --- a source that cannot be read is skipped and counted, never named -----------------------------
+
+
+def _workspace_with_a_readable_hand_off(tmp_path: Path) -> Path:
+    """A workspace whose `service-a` hand-off names `child-task`, and a buffer of one entry whose
+    Context names it."""
+    workspace = _repo(tmp_path / "workspace", ignores_usage=True)
+    _write(
+        workspace / "service-a" / ".ai" / "handoffs" / "2026-12-09-child-task.md",
+        "Task: child-task\n",
+    )
+    _buffer_file(
+        workspace,
+        _entry("[2026-11-02] zz a", {"Context": "child-task", "Entity": "none"}),
+    )
+    return workspace
+
+
+def _lesson_slug_of(folder: Path, heading: str) -> object:
+    key = entry_key(heading[1:11], heading)
+    return next(record["slug"] for record in _records(folder) if record["key"] == key)
+
+
+def test_an_unreadable_child_ledger_is_skipped_counted_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-09: a folder inside the workspace whose ledger cannot be read (a folder stands where the
+    file belongs, which raises for any user) lends no slug, and the run goes on: one line says one
+    source was skipped, with no path. The readable sibling still lends its slug. The control,
+    without the broken folder, prints no such line."""
+    workspace = _workspace_with_a_readable_hand_off(tmp_path)
+    broken = workspace / "service-b" / ".ai" / "usage" / "ledger.jsonl"
+    broken.mkdir(parents=True)
+
+    code, out = _run(capsys, _lessons_argv(workspace))
+
+    assert code == 0
+    assert out == [
+        "usage lessons: recorded 1, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ]
+    assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
+    text = "\n".join(out)
+    assert "service-b" not in text and str(tmp_path) not in text
+    broken.rmdir()
+    _buffer_file(
+        workspace,
+        _entry("[2026-11-02] zz a", {"Context": "child-task", "Entity": "none"}),
+        _entry("[2026-11-03] zz b", {"Context": "child-task", "Entity": "none"}),
+    )
+    _, control = _run(capsys, _lessons_argv(workspace))
+    assert control == ["usage lessons: recorded 1, already recorded 1"]
+
+
+@_POSIX_ONLY
+def test_an_unreadable_hand_off_is_skipped_counted_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same for one hand-off note a user cannot read (mode 0): that note lends no slug, the
+    readable one still does, and the line counts one source and names no path. A user who can
+    read a mode-0 file (root) cannot make this plant, so the case skips there."""
+    workspace = _workspace_with_a_readable_hand_off(tmp_path)
+    locked = _write(
+        workspace / "service-a" / ".ai" / "handoffs" / "2026-12-10-locked-task.md",
+        "Task: locked-task\n",
+    )
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a mode-0 file, so the plant is readable")
+
+        code, out = _run(capsys, _lessons_argv(workspace))
+    finally:
+        locked.chmod(0o644)
+
+    assert code == 0
+    assert out == [
+        "usage lessons: recorded 1, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ]
+    assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
+    assert "locked-task" not in "\n".join(out) and str(tmp_path) not in "\n".join(out)
+
+
+# --- the cases that could not fail: a held lock, and a not-measured record ----------------------
+
+
+@_POSIX_ONLY
+def test_a_lock_held_past_the_wait_is_a_printed_reason_not_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], child: list[str]
+) -> None:
+    """`usage append` while another process holds the ledger lock for 8 s: it waits the lock's
+    5 s, prints the lock reason, exits 0 and leaves the ledger byte for byte as it was. A
+    command that raised on the refused lock would exit 2."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = _ledger(folder, _lines(_session(_SESSION_B, slug="other-task")))
+    before = _sha(path)
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    holder = _holder(child, folder, 8.0)
+    try:
+        # Guard: the helper holds the lock, so a non-blocking take from here fails.
+        assert not _lock_is_free(lock_path(folder))
+        started = time.monotonic()
+        code, out = _run(capsys, _append_argv(aggregate, folder))
+        waited = time.monotonic() - started
+    finally:
+        holder.kill()
+        holder.wait()
+
+    assert code == 0
+    assert len(out) == 1, out
+    assert out[0].startswith(_NOT_RECORDED + "another writer held the ledger lock"), out
+    assert str(lock_path(folder)) in out[0]
+    assert waited >= LOCK_TIMEOUT_SECONDS
+    assert _sha(path) == before
+
+
+def test_a_session_with_only_a_not_measured_record_is_new_when_it_is_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ledger holding only a `measured: false` record of (C, slug) has no row for it: a measured
+    C under the same slug is appended, not already present. Then it is already present."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    _ledger(folder, _lines(_session(_SESSION_C, slug=_TASK, measured=False)))
+    aggregate = _aggregate(
+        tmp_path / "aggregate.json", [_entry_of(_SESSION_C, _kit_usage({"Bash": 1}))]
+    )
+
+    _, first = _run(capsys, _append_argv(aggregate, folder))
+
+    assert first[0] == "usage: appended 1, already present 0, not measured 0"
+    assert len(_records(folder)) == 2
+    assert newest_session_records(_records(folder))[(_SESSION_C, _TASK)]["measured"]
+    _, again = _run(capsys, _append_argv(aggregate, folder))
+    assert again[0] == "usage: appended 0, already present 1, not measured 0"
 
 
 # --- TC-87: nothing the operator typed reaches the ledger ----------------------------------------
