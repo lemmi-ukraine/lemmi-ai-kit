@@ -435,6 +435,47 @@ def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_n
     assert _row(mandated, _id("post-task-review"))[2] == "0 of 10 closed tasks"
 
 
+def test_a_task_is_closed_in_the_window_of_the_run_that_wrote_its_close(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One close, run on 2027-01-15, records the task's two sessions, which ran on 2027-01-05
+    and 2027-01-08: each record is dated by its session and stamped by the run. The task is
+    closed in the window that holds 2027-01-15 only; in the window of 2027-01-05 and in that of
+    2027-01-08, each ending before the close, it is unclosed. A sweep status of each window is
+    planted so that the third, which holds no session record, is measured."""
+    folder = _project(tmp_path)
+    review = _id("post-task-review")
+    ran = "2027-01-15T18:00:00Z"
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-05",
+            at=ran,
+            counts=_skill(review, main=1),
+        ),
+        _rec(_sid(2), "sample-task", day="2027-01-08", at=ran),
+    )
+    status = folder / ".ai" / "tmp" / "usage-sweep" / "status.json"
+    found: dict[str, tuple[str, str]] = {}
+    for since, until in (
+        ("2027-01-04", "2027-01-06"),
+        ("2027-01-07", "2027-01-09"),
+        ("2027-01-14", "2027-01-16"),
+    ):
+        _write(status, _status_text(since, until, "swept", "swept"))
+        mandated = _part(_table(capsys, folder, since, until), "Mandated skills")
+        unclosed = next(line for line in mandated if line.startswith("Tasks with"))
+        found[since] = (_row(mandated, review)[2], unclosed.rsplit(": ", 1)[1])
+
+    assert found == {
+        "2027-01-04": ("not measured: no task closed in the window", "1"),
+        "2027-01-07": ("not measured: no task closed in the window", "1"),
+        "2027-01-14": ("1 of 1 closed tasks", "0"),
+    }
+
+
 # --- AC-03: never used ----------------------------------------------------------------------------
 
 

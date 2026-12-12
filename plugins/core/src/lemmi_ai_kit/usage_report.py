@@ -535,8 +535,8 @@ class Model:
     lesson_tasks: dict[str, set[str]] = field(default_factory=lambda: {})
     lessons_in_window: int = 0
     lessons_none_derived: int = 0
-    # The days not measured in every folder with a session store (`_no_data`): all of the window
-    # means no day was measured.
+    # The days not measured in every folder that takes part (`_no_data`): all of the window means
+    # no day was measured.
     no_data: list[datetime.date] = field(default_factory=lambda: [])
     folder_days: list[FolderDays] = field(default_factory=lambda: [])
 
@@ -635,13 +635,15 @@ def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
 
 
 def _no_data(model: Model) -> None:
-    """A day reads not measured for the project when every folder that has a session store on
-    that day names it: a folder whose last sweep found no store is left out of that day, since
-    it has nothing to measure, and a day no folder is left for has no measured folder at all."""
+    """A day reads not measured for the project when every folder that takes part on that day
+    names it. A folder whose last sweep found no store and whose ledger holds no session record
+    dated in the window is left out of that day, since it has nothing to measure; one whose
+    ledger holds such a record takes part with its own days. A day no folder is left for has no
+    measured folder at all."""
     window = _days(model.since, model.until)
     model.folder_days = [_folder_days(folder, window) for folder in model.folders]
     unmeasured = [
-        (folder, set(days.no_data))
+        (folder, set(days.no_data), _dated_in(folder, model.since, model.until))
         for folder, days in zip(model.folders, model.folder_days, strict=True)
     ]
     model.no_data = [
@@ -649,10 +651,20 @@ def _no_data(model: Model) -> None:
         for day in window
         if all(
             day in days
-            for folder, days in unmeasured
-            if not _no_store_over(folder, day)
+            for folder, days, recorded in unmeasured
+            if recorded or not _no_store_over(folder, day)
         )
     ]
+
+
+def _dated_in(folder: Folder, since: datetime.date, until: datetime.date) -> bool:
+    """`folder`'s ledger holds a `session` record dated from `since` to `until`."""
+    return any(
+        record.get("type") == SESSION_TYPE
+        and (day := _day(record.get("date"))) is not None
+        and since <= day <= until
+        for record in (folder.read.records if folder.read is not None else ())
+    )
 
 
 def build_model(
@@ -881,21 +893,27 @@ class Closure:
 
 
 def closure(model: Model) -> Closure:
-    """A task is closed in the window when a `close` record of it is dated in the window. A task
-    with session records in the window and no close record up to `--until` is unclosed."""
+    """A task is closed in the window when a `close` record of it was written in the window: on
+    the day of the run that wrote it, the day part of its `at`, since its `date` is the day of
+    the session it counts (a record whose `at` names no day falls back to its `date`). A task
+    with session records dated in the window and no close record written up to `--until` is
+    unclosed."""
     closed: set[str] = set()
     closed_ever: set[str] = set()
     newest: dict[str, datetime.date] = {}
     in_window: set[str] = set()
     for _, record in _session_records(model.folders):
         slug, day = _text(record, "slug"), _day(record.get("date"))
-        if slug == UNATTRIBUTED or day is None or day > model.until:
+        if slug == UNATTRIBUTED:
+            continue
+        ran = _day(record.get("at")) or day
+        if record.get("event") == "close" and ran is not None and ran <= model.until:
+            closed_ever.add(slug)
+            if ran >= model.since:
+                closed.add(slug)
+        if day is None or day > model.until:
             continue
         newest[slug] = max(day, newest.get(slug, day))
-        if record.get("event") == "close":
-            closed_ever.add(slug)
-            if day >= model.since:
-                closed.add(slug)
         if day >= model.since:
             in_window.add(slug)
     unclosed = {

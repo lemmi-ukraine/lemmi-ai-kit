@@ -25,7 +25,7 @@ then the denominators. An entry that cannot become a record (no `kitUsage`, no u
 a `kitUsage` of an unknown shape or one the gate refuses) is counted on a line of its own, never
 as 0; a session with no `kitUsage` that `unmeasured` lists is counted once, as not measured. Each
 record's `date` is its session's own day (`session_own_day`), as the sweep dates it, so that a
-session counts in the one window that holds its day; its `at` is the run's clock.
+session is recorded in the window that holds its last day; its `at` is the run's clock.
 
 `usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
 or a ledger it cannot read is skipped and counted, never named.
@@ -121,13 +121,19 @@ def _day_of(value: object) -> date | None:
         return None
 
 
-def session_own_day(entry: object, today: date) -> date:
-    """The day an aggregate's session belongs to: its last day (`endTime`), else its first
-    (`startTime`), else `today`, the day of the run. `usage append` dates a session's record by
-    it as it is; `usage sweep` keeps it within its window. So both date one session alike, and
-    the session counts in the one window that holds its day."""
+def session_timestamp_day(entry: object) -> date | None:
+    """The day an aggregate's session gives itself: its last day (`endTime`), else its first
+    (`startTime`); None when it holds neither as a timestamp."""
     fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
-    return _day_of(fields.get(_END_TIME)) or _day_of(fields.get(_START_TIME)) or today
+    return _day_of(fields.get(_END_TIME)) or _day_of(fields.get(_START_TIME))
+
+
+def session_own_day(entry: object, today: date) -> date:
+    """The day an aggregate's session belongs to: its own day (`session_timestamp_day`), else
+    `today`, the day of the run. `usage append` dates a session's record by it as it is; `usage
+    sweep` records a session by it only when that day is not after its `--until`. So both date
+    one session alike, and the session is recorded in the window that holds its last day."""
+    return session_timestamp_day(entry) or today
 
 
 def _refused(outcome: AppendOutcome) -> list[str]:

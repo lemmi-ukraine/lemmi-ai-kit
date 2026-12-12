@@ -10861,16 +10861,16 @@ def _walk_rows(text="please do the task"):
     ]
 
 
-def _window_run(sdir, out, monkeypatch):
+def _window_run(sdir, out, monkeypatch, since="2026-12-10", until="2026-12-10"):
     """A window walk as the usage sweep runs it: --since and --until, no session named."""
     argv = [
         "extract_sessions.py",
         str(sdir),
         _relative_out(monkeypatch, out),
         "--since",
-        "2026-12-10",
+        since,
         "--until",
-        "2026-12-10",
+        until,
         "--self-check",
     ]
     monkeypatch.setattr(sys, "argv", argv)
@@ -10894,7 +10894,12 @@ def test_a_window_walk_lists_a_session_whose_processing_raises_as_unmeasured(
     control = _window_run(alone, tmp_path / "control", monkeypatch)
 
     assert agg["unmeasured"] == [
-        {"sessionId": _WALK_SURROGATE, "reason": ex.UNMEASURED_REASON_UNREADABLE}
+        {
+            "sessionId": _WALK_SURROGATE,
+            "reason": ex.UNMEASURED_REASON_UNREADABLE,
+            "startTime": "2026-12-10T10:00:00Z",
+            "endTime": "2026-12-10T10:00:02Z",
+        }
     ]
     assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN]
     assert not (tmp_path / "out" / "sessions" / f"{_WALK_SURROGATE}.md").exists()
@@ -10933,6 +10938,45 @@ def test_a_line_nested_deeper_than_the_parser_reads_is_one_unreadable_line(
     assert deep["notCounted"] == {"unreadableLines": 1}
     assert deep["tools"] == _kit_usage_of(control, _WALK_CLEAN)["tools"]
     assert _kit_usage_of(agg, _WALK_CLEAN) == _kit_usage_of(control, _WALK_CLEAN)
+
+
+_WALK_OLD = "walk0004-0000-0000-0000-000000000000"
+
+
+def _dated_rows(day, text="please do the task"):
+    """`_walk_rows` on `day` instead of the cases' one day."""
+    return [
+        {**row, "timestamp": row["timestamp"].replace("2026-12-10", day)}
+        for row in _walk_rows(text)
+    ]
+
+
+def test_a_raising_session_carries_its_prescan_times_and_is_listed_only_in_its_window(
+    tmp_path, monkeypatch
+):
+    """Two sessions whose processing raises (a lone surrogate in an operator turn), one on
+    2027-01-08 and one on 2026-11-01, and a clean one on 2027-01-09. A window walk of 2027-01-04
+    to 2027-01-17 lists the first in `unmeasured` with the first and last timestamp of its
+    transcript, as `startTime` and `endTime` (the keys of a `sessions[]` entry), so that a reader
+    dates it by its own day; the second lies outside the window and is not listed, as `sessions`
+    keeps no session outside it."""
+    lone = "zz " + chr(0xD800) + " zz"
+    sdir = tmp_path / "src"
+    _write_rows_deep(sdir / f"{_WALK_SURROGATE}.jsonl", _dated_rows("2027-01-08", lone))
+    _write_rows_deep(sdir / f"{_WALK_OLD}.jsonl", _dated_rows("2026-11-01", lone))
+    _write_rows_deep(sdir / f"{_WALK_CLEAN}.jsonl", _dated_rows("2027-01-09"))
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch, "2027-01-04", "2027-01-17")
+
+    assert agg["unmeasured"] == [
+        {
+            "sessionId": _WALK_SURROGATE,
+            "reason": ex.UNMEASURED_REASON_UNREADABLE,
+            "startTime": "2027-01-08T10:00:00Z",
+            "endTime": "2027-01-08T10:00:02Z",
+        }
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN]
 
 
 # --- a credential or an address typed as a command's first word is never a key ----------------

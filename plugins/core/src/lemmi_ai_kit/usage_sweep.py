@@ -13,14 +13,19 @@ record under `unattributed`.
 A folder with no session store of its own is named and skipped. An extractor that fails or runs
 past its time, or an aggregate whose `generatedFor` window is not the sweep's, marks that folder
 not measured, with the reason, and nothing is appended for it (UC-03 E2). Every outcome is a
-printed line and the command exits 0: only a usage error exits 2. Nothing printed holds text from a session or a path: slugs, folder labels, counts and dates only.
+printed line and the command exits 0: only a usage error exits 2. Nothing printed holds text
+from a session or a path: slugs, folder labels, counts and dates only.
 
 After each folder's run, swept, skipped or failed alike, the sweep writes that folder's
 `.ai/tmp/usage-sweep/status.json`: the window, the state and a reason from `StatusReason`.
 `usage table` reads it to tell a day the sweep covered from one it did not.
 
-A sweep record's `date` is the day the session belongs to (its last day, else its first, else
-the day of the run), kept within the window; its `at` is one reading of the clock for the run.
+A sweep record's `date` is the day the session belongs to (`session_own_day`: its last day,
+else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
+is earlier. A session whose own timestamps put that day after `--until` still ran after the
+window: the sweep records nothing for it and counts it on a line of its own, and the next
+window's sweep or the task's close records it. A session with no timestamp has the run's day,
+kept within the window. A record's `at` is one reading of the clock for the run.
 """
 
 from __future__ import annotations
@@ -55,6 +60,7 @@ from lemmi_ai_kit.usage_commands import (
     _unmeasured_candidate,  # pyright: ignore[reportPrivateUsage]
     _writer_refused,  # pyright: ignore[reportPrivateUsage]
     session_own_day,
+    session_timestamp_day,
 )
 from lemmi_ai_kit.usage_ledger import (
     UNATTRIBUTED,
@@ -315,10 +321,33 @@ def session_day(
     entry: object, since: datetime.date, until: datetime.date, today: datetime.date
 ) -> str:
     """The `date` of a sweep record: the session's own day as `usage append` gives it (its last
-    day, else its first, else the day of the run), kept within the window so that the table of
-    that window reads it."""
+    day, else its first, else the day of the run), raised to `--since` when it is earlier. Only
+    the run's own day, for a session with no timestamp, is lowered to `--until`: a session whose
+    timestamps put its day after `--until` is never offered (`_left_for_later`)."""
     day = session_own_day(entry, today)
     return min(max(day, since), until).isoformat()
+
+
+def _left_for_later(entry: object, window: _Window, later: set[str]) -> bool:
+    """Whether `entry`'s session still ran after `--until`: its own timestamps put its day after
+    it. Such a session is not recorded by this sweep but by the next window's, or by its task's
+    close, so that it counts in the one window that holds its last day; its id joins `later`.
+    An entry with no usable session id is never left for later: it is counted as unusable."""
+    day = session_timestamp_day(entry)
+    session = _session_of(entry)
+    if day is None or day <= window.until or not isinstance(session, str):
+        return False
+    later.add(session)
+    return True
+
+
+def _session_of(entry: object) -> object:
+    """The `sessionId` of an aggregate entry or item, whatever it holds (None for no object)."""
+    return (
+        cast(dict[str, object], entry).get(_SESSION_ID)
+        if isinstance(entry, dict)
+        else None
+    )
 
 
 @dataclass(frozen=True)
@@ -374,32 +403,36 @@ def _unmeasured_offer(item: object, window: _Window) -> _Offer | None:
 
 def _offers(
     aggregate: dict[str, object], attribution: Attribution, window: _Window
-) -> tuple[list[_Offer], int]:
-    """Every session the aggregate names, once, as offers, and how many entries name no usable
-    id.
+) -> tuple[list[_Offer], int, int]:
+    """Every session the aggregate names, once, as offers, how many entries name no usable id,
+    and how many sessions are left for a later window (`_left_for_later`).
 
     An entry whose `kitUsage` is missing or of an unknown shape is a session the run could not
     measure: it is offered as `measured: false`, as an `unmeasured` item is. A session named
     twice is kept by its last entry, as `usage append` keeps it, and a measured entry wins over a
-    not-measured one, so that the figures count distinct sessions."""
+    not-measured one, so that the figures count distinct sessions. A session left for later is
+    offered by none of its entries or items."""
     measured: dict[str, _Offer] = {}
     not_measured: dict[str, _Offer] = {}
     unusable = 0
-    entries = [
-        *(
-            _measured_offer(entry, attribution, window)
-            or _unmeasured_offer(entry, window)
-            for entry in _items(aggregate, _SESSIONS)
-        ),
-        *(_unmeasured_offer(item, window) for item in _items(aggregate, _UNMEASURED)),
+    later: set[str] = set()
+    entries: list[_Offer | None] = [
+        _measured_offer(entry, attribution, window) or _unmeasured_offer(entry, window)
+        for entry in _items(aggregate, _SESSIONS)
+        if not _left_for_later(entry, window, later)
     ]
+    entries.extend(
+        _unmeasured_offer(item, window)
+        for item in _items(aggregate, _UNMEASURED)
+        if not _left_for_later(item, window, later) and _session_of(item) not in later
+    )
     for offer in entries:
         if offer is None:
             unusable += 1
         else:
             (measured if offer.measured else not_measured)[offer.session] = offer
     kept = [offer for session, offer in not_measured.items() if session not in measured]
-    return [*measured.values(), *kept], unusable
+    return [*measured.values(), *kept], unusable, len(later)
 
 
 @dataclass
@@ -532,7 +565,7 @@ def _record_folder(
         return _failed(
             label, "the aggregate holds no sessions[].kitUsage", StatusReason.NO_OUTPUT
         )
-    offers, unusable = _offers(data, attribution, window)
+    offers, unusable, later = _offers(data, attribution, window)
     tally = SweepTally(found=len(offers), unusable=unusable)
     if offers:  # with nothing to offer, the ledger is not touched at all
         try:
@@ -561,6 +594,11 @@ def _record_folder(
                 StatusReason.LEDGER,
             )
     lines = [f"{PREFIX}{label}: {_figures(tally)}"]
+    if later:
+        lines.append(
+            f"{PREFIX}{label}: sessions that last past --until, left to the next window: "
+            f"{later}"
+        )
     if unusable:
         lines.append(
             f"{PREFIX}{label}: aggregate entries with no usable session id: {unusable}"

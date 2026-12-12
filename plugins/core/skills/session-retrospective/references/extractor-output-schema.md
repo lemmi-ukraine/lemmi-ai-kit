@@ -116,7 +116,8 @@ the reason is one of three fixed words, never a path or a message:
 - `no transcript`: task mode was given the id and the session folder holds no transcript of that
   name (deleted after 30 days, or made on another machine);
 - `unreadable`: task mode was given the id and its transcript exists but could not be opened or
-  processed (stderr and the digest give the longer reason); or, in any mode, a session whose
+  processed (stderr and the digest give the longer reason); in any mode, a session whose
+  processing raised; or, in any mode, a session whose
   kit-usage pass failed: it stays in `sessions` with every other key and no `kitUsage`
   (§ `sessions[].kitUsage`), and the run's exit code does not change;
 - `no user message`: outside task mode, a session in the window that the walk drops for having
@@ -125,7 +126,10 @@ the reason is one of three fixed words, never a path or a message:
 The items are grouped by reason, in the order above, each group in the order given (task mode:
 the order of the ids; otherwise the order of the transcripts' file names). Task mode still exits 5
 when one of its ids is unmeasured (§ Task mode); a session outside `--since`/`--until` is not
-asked for and is never listed. The list is empty when every session asked for was counted.
+asked for and is never listed. The list is empty when every session asked for was counted. In a
+window walk the item of a session whose processing raised also holds `startTime` and `endTime`,
+the first and last timestamp the date prescan found in its transcript (each only when found), the
+keys and shape of a `sessions[]` entry, so that a reader dates the session by its own day.
 
 ### `deepDiveCandidates` / `subAgentDeepDiveCandidates` (v4)
 

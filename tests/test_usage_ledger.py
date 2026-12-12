@@ -4809,6 +4809,36 @@ def test_a_window_where_no_folder_has_a_session_store_reads_not_measured(
     assert "No kit skill or command was used in the window." not in lines
 
 
+def test_a_folder_with_no_store_and_a_record_of_the_window_takes_part_in_the_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W's extractor exits 3 and W has no ledger; R has no session store, and its ledger holds one
+    session record dated 2027-01-08 (Bash 1). R takes part with its own days, so the table is
+    built and shows R's record; W's days read not measured under W's label, and R's none."""
+    space = _workspace(tmp_path, monkeypatch)
+    bash = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        space.r,
+        _lines({**_session(_S5, slug="other-task", counts=bash), "date": "2027-01-08"}),
+    )
+    # Replaced to prove the guard bites: a stand-in that fails in W only.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(3)")
+    )
+
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert _status_of(space.r) == _status("no_store", "no session store")
+    assert "- sessions measured: 1; not measured: 0" in lines
+    assert _md_row(lines, "Bash")[1] == "1"
+    assert (
+        "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-17"
+        in lines
+    )
+    assert "- days with no data (not measured), folder repo-r: none" in lines
+
+
 def test_a_folder_with_no_store_leaves_the_days_another_folder_measured_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -4837,20 +4867,113 @@ def test_a_sweep_records_date_is_kept_within_the_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """UC-03 step 4: S1 starts on --until and ends the day after; S2 starts the day before
-    --since and ends on it. Their records are dated --until and --since. Guard: S1's own end,
-    as the extractor gives it, is after --until, so the clamp did the work."""
+    --since and ends on it. S2's record is dated --since, its last day; S1 still ran after the
+    window, so the sweep records nothing for it (it is never dated --until) and counts it on its
+    own line. Guard: S1's own end, as the extractor gives it, is after --until."""
     space = _workspace(tmp_path, monkeypatch)
     store = _store(space.home, space.w)
     _stored_across(store, _S1, "2027-01-17", "2027-01-18")
     _stored_across(store, _S2, "2027-01-03", "2027-01-04")
 
-    _run(capsys, _sweep_argv(space.w))
+    _, out = _run(capsys, _sweep_argv(space.w))
 
     dates = {_text_of(r, "session"): _text_of(r, "date") for r in _records(space.w)}
-    assert dates == {_S1: "2027-01-17", _S2: "2027-01-04"}
+    assert dates == {_S2: "2027-01-04"}
+    assert (
+        "usage sweep: .: sessions that last past --until, left to the next window: 1"
+        in out
+    )
     aggregate = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
     sessions = cast(list[dict[str, str]], json.loads(aggregate.read_text())["sessions"])
     assert {s["sessionId"]: s["endTime"][:10] for s in sessions}[_S1] == "2027-01-18"
+
+
+def test_a_session_with_no_timestamp_keeps_the_run_day_within_a_past_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A planted aggregate holds S1 with no time at all, swept over 2026-11-02 to 2026-11-08,
+    days before the run: S1's own day is the run's, after --until, yet it is no session that
+    ran past the window, so it is recorded, dated --until, and no session is left for later.
+    Guard: the clock's day is after --until."""
+    space = _workspace(tmp_path, monkeypatch)
+    window = ("2026-11-02", "2026-11-08")
+    planted = _aggregate(
+        tmp_path / "planted.json", [_entry_of(_S1, _kit_usage({"Bash": 1}))]
+    )
+    # Replaced to prove the guard bites: a stand-in that plants the aggregate in W.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _planting(tmp_path, space.w, planted, window)
+    )
+
+    _, out = _run(capsys, _sweep_argv(space.w, *window))
+
+    assert _days_ago(0) > window[1]
+    assert [_text_of(r, "date") for r in _records(space.w)] == [window[1]]
+    assert not [line for line in out if "left to the next window" in line]
+
+
+_FIRST_WEEK = ("2027-01-04", "2027-01-08")
+_SECOND_WEEK = ("2027-01-09", "2027-01-15")
+
+
+def test_a_session_past_the_first_sweeps_until_is_recorded_by_the_next_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S1 runs on 2027-01-08 and 2027-01-09. The sweep of 2027-01-04 to 2027-01-08 records
+    nothing for it and says that one session lasts past --until; the sweep of 2027-01-09 to
+    2027-01-15 records it, dated 2027-01-09, its last day."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored_across(_store(space.home, space.w), _S1, "2027-01-08", "2027-01-09")
+
+    _, first = _run(capsys, _sweep_argv(space.w, *_FIRST_WEEK))
+    recorded_after_first = ledger_path(space.w).exists()
+    _, second = _run(capsys, _sweep_argv(space.w, *_SECOND_WEEK))
+
+    assert first[0].startswith("usage sweep: .: sessions found 0 "), first
+    assert (
+        "usage sweep: .: sessions that last past --until, left to the next window: 1"
+        in first
+    )
+    assert not recorded_after_first
+    assert second[0].startswith("usage sweep: .: sessions found 1 "), second
+    assert [
+        (_text_of(r, "session"), _text_of(r, "slug"), _text_of(r, "date"))
+        for r in _records(space.w)
+    ] == [(_S1, UNATTRIBUTED, "2027-01-09")]
+
+
+def test_a_close_between_two_sweeps_dates_a_session_past_until_once_in_its_last_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S1 runs on 2027-01-08 and 2027-01-09. After the sweep of 2027-01-04 to 2027-01-08, which
+    leaves it for the next window, a close appends it from that sweep's aggregate, dated
+    2027-01-09; the sweep of 2027-01-09 to 2027-01-15 finds it covered. The table of the first
+    week counts no Bash use, that of the second week counts S1 once, and so does the table of
+    both weeks: one session, in one window."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored_across(_store(space.home, space.w), _S1, "2027-01-08", "2027-01-09")
+
+    _run(capsys, _sweep_argv(space.w, *_FIRST_WEEK))
+    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
+    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
+    _run(capsys, _append_argv(aggregate, space.w))
+    _, second = _run(capsys, _sweep_argv(space.w, *_SECOND_WEEK))
+    week = ("--since", _FIRST_WEEK[0], "--until", _FIRST_WEEK[1])
+    _, first_week = _run(capsys, _table_argv(space.w, *week))
+    week = ("--since", _SECOND_WEEK[0], "--until", _SECOND_WEEK[1])
+    _, second_week = _run(capsys, _table_argv(space.w, *week))
+    both = ("--since", _FIRST_WEEK[0], "--until", _SECOND_WEEK[1])
+    _, both_weeks = _run(capsys, _table_argv(space.w, *both))
+
+    assert [
+        (_text_of(r, "session"), _text_of(r, "slug"), _text_of(r, "date"))
+        for r in _records(space.w)
+    ] == [(_S1, _TASK, "2027-01-09")]
+    assert "already covered 1" in second[0], second
+    assert not [line for line in first_week if line.startswith("| Bash ")]
+    assert "- sessions measured: 1; not measured: 0" in second_week
+    assert _md_row(second_week, "Bash")[1] == "1"
+    assert "- sessions measured: 1; not measured: 0" in both_weeks
 
 
 def test_a_session_whose_only_day_is_before_the_window_is_dated_since(
@@ -5157,7 +5280,9 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     processing raises; and S3, with one line nested 5000 deep. The sweep records S1 and S3
     measured (S3 with one unreadable line not counted) and S2 `measured: false` under
     `unattributed`; `usage append` of the aggregate the sweep left records S2 not measured too.
-    Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`."""
+    Both date S2 by its own day, 2027-01-08, which its `unmeasured` item gives as its times,
+    never by the day of the run (it would be --since for the sweep and the clock's day for the
+    append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`."""
     space = _workspace(tmp_path, monkeypatch)
     store = _store(space.home, space.w)
     for session in (_S1, _S2, _S3):
@@ -5188,6 +5313,12 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     assert rows[(_S3, UNATTRIBUTED, "sweep")]["notCounted"] == {"unreadableLines": 1}
     assert appended[0] == "usage: appended 2, already present 0, not measured 1"
     assert rows[(_S2, _TASK, "close")]["measured"] is False
+    assert (listed[0]["startTime"][:10], listed[0]["endTime"][:10]) == (
+        "2027-01-08",
+        "2027-01-08",
+    )
+    assert rows[(_S2, UNATTRIBUTED, "sweep")]["date"] == "2027-01-08"
+    assert rows[(_S2, _TASK, "close")]["date"] == "2027-01-08"
 
 
 # --- no path reaches the output of `usage sweep` or `usage table` -------------------------------

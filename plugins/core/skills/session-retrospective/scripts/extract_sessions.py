@@ -4966,23 +4966,31 @@ UNMEASURED_REASONS = (
 )
 
 
-def unmeasured_sessions(task_unmeasured, dropped, kit_failed=()):
+def unmeasured_sessions(task_unmeasured, dropped, kit_failed=(), times=None):
     """The aggregate's top-level `unmeasured` (v10, UC-01 E2): [{"sessionId", "reason"}] for each
     session a task-mode run was given and could not measure (`no transcript`, or `unreadable`
     for a transcript that could not be opened or processed), each session of any run whose
     processing raised (`unreadable`), each session whose kit-usage pass
     failed (`unreadable`: it stays in `sessions` with no kitUsage), and each session a window
     walk dropped for having no user message (`no user message`); grouped by reason in the order
-    of UNMEASURED_REASONS, each group in the order given."""
-    out = [
-        {
+    of UNMEASURED_REASONS, each group in the order given. `times` maps the id of a session whose
+    processing raised to the (first, last) timestamp the prescan found: each one found is on its
+    item as `startTime` and `endTime`, the keys of a `sessions[]` entry."""
+    times = times or {}
+    out = []
+    for sid, reason in task_unmeasured:
+        item = {
             "sessionId": sid,
             "reason": UNMEASURED_REASON_NO_TRANSCRIPT
             if reason == UNMEASURED_NO_TRANSCRIPT
             else UNMEASURED_REASON_UNREADABLE,
         }
-        for sid, reason in task_unmeasured
-    ]
+        first, last = times.get(sid, (None, None))
+        if first:
+            item["startTime"] = first
+        if last:
+            item["endTime"] = last
+        out.append(item)
     out.extend(
         {"sessionId": sid, "reason": UNMEASURED_REASON_UNREADABLE} for sid in kit_failed
     )
@@ -5153,6 +5161,7 @@ def main():
     digest_inputs = {}
 
     prescan_skipped = 0
+    prescan_times = {}  # session id -> (first, last) prescan timestamp of a session that raised
     for f in files:
         # v4 (C-3): timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
         # parse (the sub-agent walk is the expensive part; cost otherwise grows with project
@@ -5180,6 +5189,11 @@ def main():
             unmeasured.append(
                 (f.stem, f"{UNMEASURED_PROCESSING_ERROR} ({type(exc).__name__})")
             )
+            if since or until:
+                # In a window walk the prescan above dated it, and kept it out of the run when
+                # those dates miss the window (the filter `sessions` uses): its item carries the
+                # times, so that a reader dates its record by its own day, not by the run's.
+                prescan_times[f.stem] = (first_ts, last_ts)
             _drop_outputs(sessions_dir, f.stem)
             continue
         # date overlap filter
@@ -5330,7 +5344,9 @@ def main():
         "deepDiveCandidates": deep_dive,
         "subAgentDeepDiveCandidates": sub_deep_dive,
         "sessions": sessions,
-        "unmeasured": unmeasured_sessions(unmeasured, dropped, kit_failed),  # v10
+        "unmeasured": unmeasured_sessions(
+            unmeasured, dropped, kit_failed, prescan_times
+        ),  # v10
     }
 
     # validate schema contract before writing
