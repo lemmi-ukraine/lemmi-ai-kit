@@ -34,14 +34,19 @@ A run that finds nothing new is a valid result, not a skipped step: say so in on
 is not yet a finding and may wait if the report names it; a finding already settled is appended
 now, and Step 5's rule that the append itself is never deferred stands.
 
-### Step 0: Measure the Task's Sessions (gated)
+### Step 0: Measure the Task's Sessions (counts always, interaction entries gated)
 
 Steps 1–8 extract from **recollection**, which is the weakest available evidence for the agent's
 *own* behavior: only findings dramatic enough to notice survive, and no count can be audited
 afterwards. This step measures instead, for the one class of finding recollection is worst at —
 how the human and the agent actually interacted.
 
-**Gate — skip Step 0 entirely when ALL of these hold** (costs nothing, no script run):
+**At a hand-off and at the task's close, Step 0 always runs the extractor (items 1 to 5) and then
+usage append (the Counts paragraph after item 5), whatever the gate below decides.** The gate decides
+only whether the INTERACTION entries (items 6 to 8) are written: the counts are the kit's usage
+record, and a short clean session has uses to count too. A sub-agent runs neither (item 1's note).
+
+**Gate — skip the interaction entries (items 6 to 8) when ALL of these hold** (no digest is read):
 
 - the session ran fewer than ~15 tool calls, AND
 - no command or file was visibly worked more than once, AND
@@ -52,7 +57,10 @@ how the human and the agent actually interacted.
 A session that delegated, or that closes a chain of sessions, never skips: what its sub-agents and
 earlier sessions hit is in no count it can see from its own calls.
 
-When the gate holds, say "no interaction signal — skipping the measurement" and go to Step 1.
+When the gate holds, say "no interaction signal — no interaction entries", run items 1 to 5 and the
+counts, skip items 6 to 8 and go to Step 1. A run that is at neither a hand-off nor the task's close
+(a finding mid-task) takes no counts: with the gate holding it skips Step 0 as it always did, and
+otherwise it runs items 1 to 8 and appends no counts.
 **A clean session is a valid result, not a skipped step.**
 
 > **Do not read the gate off the extractor's first-user-message field.** When a session opens with a
@@ -62,7 +70,7 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 > chain), not from a summary field that can be empty for a reason unrelated to the session's
 > content.
 
-**Otherwise:**
+**The measurement** (items 1 to 5 always at a hand-off and at the close; items 6 to 8 unless the gate holds):
 
 1. **Resolve THIS session's id** — take it from the name of this session's transcript file
    (`<SESSION-ID>.jsonl`) in the project's folder under `~/.claude/projects/`, from a task-output
@@ -77,7 +85,8 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 
    > **If you are a SUB-AGENT, native (Agent tool) or started by the Workflow tool, Step 0 does not
    > apply to you — skip it and say so.** Your transcript sits under the parent's session, whose own
-   > Step 0 measures it. A native sub-agent shares the parent's project directory and runs under
+   > Step 0 measures it and whose hand-off or close records its counts: you append none. A native
+   > sub-agent shares the parent's project directory and runs under
    > the parent's session, so an id it resolves for itself from a shared path can name the
    > **parent's** session. So the extractor resolves, runs,
    > **exits 0**, and writes a well-formed digest of the *orchestrator's* transcript: measured,
@@ -154,6 +163,34 @@ When the gate holds, say "no interaction signal — skipping the measurement" an
 5. **Any failure falls through to Steps 1–8.** A measurement failure must never block the
    learnings append — but do **not** write interaction entries from recollection to compensate.
    State that the measurement failed and move on.
+
+   **Counts — usage append, at a hand-off and at the task's close, whatever the gate decided.** The
+   extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the project root) holds
+   what its measured sessions used: kit skills and commands, Claude Code tools, shell programs. One run
+   of the command below records them in the project's usage ledger, which git ignores: at a close the
+   sessions are this one and those the received hand-offs list, at a hand-off this one alone. A
+   sub-agent and a run at neither a hand-off nor a close append no counts: the session's own hand-off
+   or close covers it. Take the task's slug from the hand-off's `Task:` line when that value is a slug,
+   else from the task's document; a run with no slug appends nothing and says so.
+
+   - Run it only after item 3 confirmed the pick (counts of another session's transcript would land
+     under your slug) and only when item 2's extractor exited **0, 3 or 5**. Exit 5 counts, whatever its
+     stderr says: a listed session was not measured, the aggregate still names it under `unmeasured`, and
+     the command records it as not measured. Item 4's "write nothing about them" binds the interaction
+     entries, not this command. Exit 3 deleted the digest and kept the aggregate.
+   - After any other code the run wrote no aggregate, and an `aggregate.json` in that folder is an older
+     run's: print "usage not recorded" with the code, and append nothing.
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage append --aggregate "<absolute aggregate file>" --project "<absolute project root>" --slug <slug> --event close
+   ```
+
+   `--aggregate` takes the absolute path of that `aggregate.json`. `--event close` is for the task's close;
+   at a hand-off give `--event handoff`. The command exits 0 even when it wrote nothing, and prints why
+   ("usage not recorded: <reason>") or how many sessions it appended, found already recorded (a close's
+   newer record supersedes a hand-off's, so a session counts once for its slug) and could not measure:
+   put that line in your report. Its failure never stops this step: run it as its own command, never
+   joined to another with &&, and go on to Step 1 whatever it prints.
 
 6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the
@@ -327,7 +364,7 @@ Fifteen days later the identical defect blocked the pipeline again.
    uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --project "<absolute project root>"
    ```
 
-   It validates section placement, entry format, and category slugs (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a buffer that exists). **This call was labelled
+   It validates section placement, entry format, and category slugs, and checks each Entity id against the registry: an unknown or malformed id is reported as a note and never blocks, so the entry stays as written (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a buffer that exists). **This call was labelled
    "optional" once, and that is exactly how three malformed entries reached the buffer**: each was
    missing **all four** required fields, and nothing at append time looked wrong. If the lint reports findings on YOUR entries, fix them before finishing; findings on
    other sessions' entries are theirs — report, do not edit.
@@ -339,6 +376,17 @@ Fifteen days later the identical defect blocked the pipeline again.
    > contract with different field names and different punctuation (colon INSIDE the bold, not
    > after it). Writing one shape into the other passes every eyeball check and fails the lint.
    > If you have written to memory in this session, re-read the field list above before appending.
+
+   **Then record the entry's entities, whether or not Step 0 appended counts** (a run that appended no
+   entry skips this). Run it as its own command, after the lint:
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage lessons --project "<absolute project root>"
+   ```
+
+   It writes a lesson record, with the entry's task slug and Entity ids, for each entry of the buffer the
+   ledger does not hold yet; the ledger keeps them after the consolidator drains the buffer. It exits 0
+   when it wrote nothing and prints why. Its failure never stops the step.
 4. **Buffer-pressure check (REQUIRED, mechanical):** the same lint with `--list-entries`
    (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`)
    prints the entry count; there is no `list` mode. If the buffer holds **> 25 entries** OR the last drain is
@@ -372,9 +420,14 @@ slug, the entry's Context names that slug exactly as its hand-off's `Task:` line
 - **Finding**: The specific insight discovered
 - **Impact**: What to do differently going forward
 - **Category**: <one of the canonical slugs>
+- **Entity**: <the ids of what was in use or at fault, the cause first, or none>
 ```
 
-See [references/learnings-format.md](references/learnings-format.md) for detailed format rules and examples.
+`Entity` names what the lesson is about, so the usage table can join it to its task: the first id is the
+cause, and each id is a kit id looked up in the registry, a Claude Code tool as `cc:<Tool>`, or, for a
+skill the registry does not list, its name; `none` is allowed. The Context keeps the task slug. See
+[references/learnings-format.md](references/learnings-format.md) for the forms, the lookup and detailed
+format rules and examples.
 
 ### Step 6: Update Rules If Needed
 

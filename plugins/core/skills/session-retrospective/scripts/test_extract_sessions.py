@@ -9844,6 +9844,7 @@ _TC23_MORE_SHAPES = [
         id="uv-run-module-flag",
     ),
     pytest.param(
+        # a quoted drive-letter interpreter path: Bash keeps its backslashes
         '"C:\\Python311\\python.exe" -m lemmi_ai_kit spec-check',
         [(_KIT_CMD, "spec-check", None)],
         id="windows-python-exe",
@@ -10402,7 +10403,7 @@ def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
 
 # --- kit usage: the second fix round's cases (R15 to R18) -----------------------------------------
 # Each case below failed, or could not fail, on the pass before the round; the comment of each names
-# the item of the round's findings list it answers. A Windows path names no real user: `someone`.
+# the item of the round's findings list it answers. A drive-letter Windows path names no real user: `someone`.
 _SOMEONE = "C:\\Users\\someone"
 
 
@@ -10560,6 +10561,7 @@ _WINDOWS_PATH_ROWS = [
         id="unquoted-tool",
     ),
     pytest.param(
+        # a drive-letter path
         "D:\\tools\\mytool.exe && git status",
         [(_KIT_PROGRAM, "mytool.exe", None), (_KIT_PROGRAM, "git", None)],
         id="another-drive",
@@ -10570,6 +10572,7 @@ _WINDOWS_PATH_ROWS = [
         id="unc-path",
     ),
     pytest.param(
+        # a drive-letter path
         'echo "C:\\dir\\" && git status"',
         [(_KIT_PROGRAM, "echo", None)],
         id="a-drive-path-inside-a-quoted-string-is-left-alone",

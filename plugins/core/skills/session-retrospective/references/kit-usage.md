@@ -1,0 +1,94 @@
+# Kit Usage — the Sweep, the Table and the Lessons
+
+What the retrospective does with the kit's usage ledger, and how to read what it prints. Phase 6 of
+[SKILL.md](../SKILL.md) points here for the table; Phase 7 step 2 points here for the lessons run.
+
+## When it runs
+
+About every two weeks, with the retrospective itself. `task-learnings` records a task's counts at its
+hand-offs and its close; the sweep below picks up the sessions no hand-off or close covered. Claude Code
+deletes a transcript once it is older than its `cleanupPeriodDays` setting (30 days when no settings file
+sets it), and a sweep can only count a transcript that is still there. At the two-weekly cadence every
+session is swept well inside that limit; a window that starts further back reads "not measured" for the days
+that have neither a transcript nor a ledger record, and the table names them.
+
+## The commands
+
+Both take the window of the report's Period: `--since` is its first day, `--until` its last (today, when the
+run was given none), as `YYYY-MM-DD` dates. `--project` is the absolute project root, the folder the
+retrospective runs in. Each command reads that folder and every repository directly inside it, one ledger and
+one session store each. Run each as its own command, so that a failure of one never hides the other.
+
+**Run the sweep ONCE per window, then the table.** The sweep runs the session extractor on each folder's own
+session store for the window (its output goes under `.ai/tmp/usage-sweep/` of that folder) and appends a record
+for each session the ledger holds no measured record of: under the `Task:` slug of each hand-off whose
+`Sessions:` line names it, else under `unattributed`. A folder with no session store is named and skipped, and
+a failed extractor run is named with its reason and appends nothing. A second run of the sweep repeats the
+extractor runs and has nothing new to record for the sessions already measured. The table reads the last
+sweep's output to name the days with no transcript left, so it runs after the sweep and with the same two
+dates.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage sweep --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
+```
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage table --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
+```
+
+The table writes nothing: paste what it prints under Skill Effectiveness in the report, as printed (its parts
+are `###` headings), with the join diagnostics of its Coverage part beside it. A sweep or a table that fails
+leaves the report's other sections as they are, and the table's place reads "not measured" with the reason,
+never 0.
+
+After Phase 7 step 2 has appended its entries, record their entities, as its own command:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage lessons --project "<absolute project root>"
+```
+
+Each entry carries `- **Entity**:` as the Entity section of the learnings-format reference of `task-learnings`
+says: the ids of what was in use or at fault, the first the cause, looked up in the registry (`manifest.toml`).
+The Context of a cross-task
+entry names the slugs of the tasks it spans where it can, because the ledger ties a lesson to the first slug
+in its Context that a ledger record or a hand-off holds, else to `unattributed`.
+
+## Reading the table
+
+Each part has its own heading. Say in the report what a number means, and never more than that.
+
+| Part | It shows | It does not mean |
+|------|----------|------------------|
+| Kit entities | Each kit skill and support-CLI command with a use in the window, by registry id and name, in a fixed order and never by use: loads in the main thread, by Agent-tool sub-agents and by Workflow agents, errors, the median span of a skill (the calls and minutes from a load to the next operator turn), the tasks it served with their uses, and how many of those tasks have a lesson naming it. A `lint` row has a sub-row per target | That it was useful, followed or done well. A load is a use, not compliance. An error is an `is_error` result inside a span, not a verdict on the skill. A lesson naming an entity means it was in use or at fault, not that it is to blame. The rows carry no rank |
+| Mandated skills | A compliance rate: of the tasks closed in the window, how many had sessions that loaded each mandated skill. The list is the kit's default unless the project's `.ai/kit-usage.toml` lists its own, and a file that cannot be read gives "not measured", with no default in its place. Below it, the tasks with session records and no close record | That a task which did not load a skill skipped it by mistake. A task with no close record is a finding about the task, not a table error |
+| Never used | Each kit skill with no load in the window, with the number of the window's sessions whose skill listing offered it | A reason to retire it. Low use alone is no reason to retire. The cause is yours to find (Phase 4f) |
+| Unregistered names | A skill or command name the registry does not list (a project's own skill, another plugin's), with its uses | That it is wrong to use: the name is kept so that nothing is dropped |
+| Context tables | Claude Code tools by name, Workflow runs by kind and shell programs by name, each by thread and by the tasks it served, the top rows and then one row summing the rest. None has an id | That a kind is what the run did. A Workflow kind is a heuristic over run names, and a run with no name reads `unnamed`. A shell command with several kit commands in it counts for each |
+| Coverage | The denominators: the window and folders, sessions measured and not measured, uses with and without a task (the main thread and sub-agents apart, and the share with a task), records the extraction did not count, ledger lines skipped, the days with no data and with no transcript left, `ledger: none before <date>`, the lessons counted under `none (derived)`, the kit versions that counted, and the diagnostics of the session-to-task join | That the other parts are complete. Read every number against this one first |
+
+A skill with the most loads is the one most often used, not the best. No count in the table is a ranking.
+
+## What "not measured" means
+
+There is no data to measure it from: a day with no ledger record and no transcript left, a registry that could
+not be read, a session whose transcript was gone or unreadable, a skill listing that no session recorded, a
+window with no ledger yet (`ledger: none before <date>`: the earlier days read "not measured"). It is not 0.
+A 0 means a thing was measured and not used. Copy "not measured" as printed and never write it as 0, as "unused"
+or as a reason to remove anything.
+
+## The ledger, in words
+
+Each folder keeps `.ai/usage/ledger.jsonl`: one JSON object per line, appended and never rewritten, and
+ignored by git. Two kinds of record go in.
+
+- **Session records**, one per session and task slug: the event that wrote it (a hand-off, a close or a sweep),
+  its date, whether the session was measured, the kit version that counted, the Claude Code versions seen, the
+  counts (kit skills and commands by registry id; tools, programs and Workflow kinds by name) and the figures
+  that could not be counted. A newer measured record of one session and slug supersedes the older one, and a
+  not-measured record never does; readers take the newest measured one. A session with no task is under
+  `unattributed`.
+- **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
+  written or derived. They outlive the entry, which the consolidator drains from the buffer.
+
+A line that does not parse stops every further append until someone fixes it; readers skip it and Coverage
+counts it.

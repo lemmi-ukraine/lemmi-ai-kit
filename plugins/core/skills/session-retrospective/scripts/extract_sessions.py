@@ -4719,7 +4719,7 @@ def _kit_windows_paths(command):
     """`command` with forward slashes for the backslashes of each unquoted Windows absolute path
     (_KIT_WINDOWS_PATH_RE) and of each path of a skill script's shape, quoted or not
     (_KIT_BACKSLASH_SCRIPT_RE), which Bash's escape would otherwise remove: an unquoted
-    C:\\...\\python.exe is then a Python interpreter, and an unknown tool keeps only its file
+    drive-letter path to python.exe is then a Python interpreter, and an unknown tool keeps only its file
     name. A quoted string is left as it is: Bash keeps its backslashes."""
 
     def forward(found):

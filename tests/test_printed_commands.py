@@ -71,6 +71,7 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple, cast
@@ -1621,6 +1622,105 @@ def test_the_sweep_and_table_lines_parse_and_their_plants_are_caught() -> None:
             found = _findings(_CORE, _fence(plant))
             assert [finding.rule for finding in found] == [rule], (plant, found)
             assert flag in found[0].message, found[0].message
+
+
+# The `usage` subcommands the shipped skills run (design, Approach item 3): task-learnings runs
+# `append` and `lessons`, session-retrospective `sweep`, `table` and `lessons`. A subcommand the
+# parser adds that no skill runs needs no printed line, so the list is not read off the parser;
+# the parser is read only to hold the list to names that exist.
+_USAGE_RUN_BY_SKILLS: tuple[str, ...] = ("append", "lessons", "sweep", "table")
+
+
+def _usage_subcommands() -> tuple[str, ...]:
+    """Every subcommand of `usage`, from the parser that declares them."""
+    for action in _subcommand_parser("usage")._actions:  # pyright: ignore[reportPrivateUsage]
+        choices = cast("dict[str, object] | None", getattr(action, "choices", None))
+        if choices:
+            return tuple(sorted(choices))
+    raise AssertionError(
+        "the `usage` parser declares no subcommands -- the probe is broken"
+    )
+
+
+def _usage_lines_by_subcommand(texts: Mapping[str, str]) -> dict[str, list[str]]:
+    """Per `usage` subcommand, where each of its printed lines stands (`file:line`), over the
+    markdown texts given. The subcommand is the word after `usage`, read before the parse, so a
+    line the parser refuses is still counted for the subcommand it names."""
+    found: dict[str, list[str]] = {}
+    for relative, text in texts.items():
+        for element in _usage_lines(text):
+            words = _cli_namespace(element.text)[0]
+            name = words[1] if len(words) > 1 else ""
+            found.setdefault(name, []).append(f"{relative}:{element.line}")
+    return found
+
+
+def _missing_usage_subcommands(texts: Mapping[str, str]) -> list[str]:
+    """The subcommands of `_USAGE_RUN_BY_SKILLS` that no text prints a line for."""
+    printed = _usage_lines_by_subcommand(texts)
+    return [name for name in _USAGE_RUN_BY_SKILLS if not printed.get(name)]
+
+
+def test_every_usage_subcommand_the_skills_run_has_a_printed_line() -> None:
+    """TC-89, the every-subcommand row: `append`, `lessons`, `sweep` and `table` each have at
+    least one printed line in the shipped skills and references. The number of `usage` lines found
+    is printed (run with `-s` to see it): a count of 0 reads nothing, and the planted tree of the
+    next test is what shows a missing subcommand is caught."""
+    surface = _walked_surface()
+    missing_files = sorted(set(_PRINT_A_COMMAND) - set(surface))
+    assert surface and not missing_files, (
+        f"the walk lacks {missing_files} ({len(surface)} files)"
+    )
+    assert set(_USAGE_RUN_BY_SKILLS) <= set(_usage_subcommands()), (
+        f"the parser's `usage` subcommands {_usage_subcommands()} lack one of "
+        f"{_USAGE_RUN_BY_SKILLS}"
+    )
+    printed = _usage_lines_by_subcommand({name: _read(name) for name in surface})
+    total = sum(len(places) for places in printed.values())
+    print(
+        f"TC-89 every-subcommand row: {total} printed `usage` line(s) in {len(surface)} shipped "
+        "files (a walk, no git): "
+        + ", ".join(
+            f"{name} {len(printed.get(name, []))}" for name in _USAGE_RUN_BY_SKILLS
+        )
+    )
+    assert total, (
+        "no printed `usage` line was found, so every subcommand reads as missing"
+    )
+    absent = [name for name in _USAGE_RUN_BY_SKILLS if not printed.get(name)]
+    assert not absent, (
+        f"no shipped skill or reference prints a `usage` line for {absent} "
+        f"(lines found per subcommand: { {k: len(v) for k, v in sorted(printed.items())} })"
+    )
+
+
+def test_a_tree_missing_one_usage_subcommand_line_is_caught() -> None:
+    """TC-89's guard fired at planted trees: with all four lines present nothing is missing, and
+    with each one left out in turn exactly that subcommand is named. Text that only names a
+    subcommand in prose, a `lint` line and a line of another subcommand print nothing for it."""
+    lines = {
+        "append": _USAGE_APPEND,
+        "lessons": _USAGE_LESSONS,
+        "sweep": _USAGE_SWEEP,
+        "table": _USAGE_TABLE,
+    }
+    assert tuple(lines) == _USAGE_RUN_BY_SKILLS, "a plant is missing for a subcommand"
+    whole = {_CORE: _fence(*lines.values())}
+    assert _missing_usage_subcommands(whole) == []
+    for dropped in _USAGE_RUN_BY_SKILLS:
+        tree = {
+            _CORE: _fence(*(line for name, line in lines.items() if name != dropped))
+        }
+        assert _missing_usage_subcommands(tree) == [dropped], dropped
+        assert [len(v) for v in _usage_lines_by_subcommand(tree).values()] == [1, 1, 1]
+    prose = "The `usage` command's `table` form prints the window's usage table.\n"
+    lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
+    spread = {
+        "plugins/core/skills/a/SKILL.md": _fence(_USAGE_APPEND, _USAGE_LESSONS),
+        "plugins/core/skills/b/SKILL.md": _fence(_USAGE_SWEEP) + prose + lint,
+    }
+    assert _missing_usage_subcommands(spread) == ["table"]
+    assert _missing_usage_subcommands({}) == list(_USAGE_RUN_BY_SKILLS)
 
 
 def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> None:

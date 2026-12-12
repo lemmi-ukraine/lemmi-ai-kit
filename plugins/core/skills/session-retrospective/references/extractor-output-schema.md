@@ -541,8 +541,8 @@ themselves and nothing inside their quoted text counts. Bash's reserved words (`
 `done`, …), the patterns of a `case` branch, a function definition `name()` and an empty program
 word (a lone backslash, `""`) are no command; the first command of a function's body, when it
 stands on the definition's line, is not read either, as with `function name {`. An unquoted
-Windows absolute path (`C:\…`, `D:\…`, `\\host\share\…`) is read with its separators, which
-Bash's escape would otherwise remove: `C:\…\python.exe` is a Python interpreter and
+Windows absolute path (a drive-letter path or a `\\host\share\…` path) is read with its separators, which
+Bash's escape would otherwise remove: a drive-letter path ending in `python.exe` is a Python interpreter and
 `C:\…\mytool.exe` the program `mytool.exe`. A wrapper is stripped to the program
 it runs: leading `NAME=value` assignments, `env` with its options and assignments, `time`, `nice`,
 and `uv run` with its options (and the options of `uv` before `run`); `uv run -m <module>` and
