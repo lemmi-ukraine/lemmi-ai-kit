@@ -411,7 +411,13 @@ def _raw_project(command: str) -> str | None:
 # path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
 # `<absolute flow document>`, `<absolute folder>` for service-index's tracked location.
-_PATH_FLAGS = ("--workspace", "--spec", "--flows", "--tracked-location")
+_PATH_FLAGS = (
+    "--workspace",
+    "--spec",
+    "--flows",
+    "--tracked-location",
+    "--aggregate",
+)
 _ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
 
 
@@ -550,6 +556,7 @@ def _module_problems(
             "service-index": "workspace",
             "team-map": "workspace",
             "cite-check": "project",
+            "usage": "project",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -1452,6 +1459,126 @@ def test_the_cite_check_count_sees_each_shape_a_file_prints() -> None:
     lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
     prose = "The `cite-check` subcommand resolves line citations.\n"
     counts = [len(_cite_check_lines(text)) for text in (fenced, span, lint, prose)]
+    assert counts == [1, 1, 0, 0], counts
+
+
+# `usage`'s printed lines (kit-usage-analytics). The parser requires `--project`, so a line without
+# it is refused as a `parse` finding, and `--aggregate` takes a path, so it takes the
+# absolute-placeholder rule of `_PATH_FLAGS` like the other subcommands' path flags. Every plant
+# below is read by the parser it is aimed at: a `relative-project` plant must raise that finding
+# and no `parse` one, or the rule never read the line.
+_USAGE_APPEND = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event close'
+)
+_USAGE_LESSONS = f'{_UV} usage lessons --project "<absolute project root>"'
+_USAGE_NO_PROJECT: tuple[str, ...] = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    "--slug <slug> --event close",
+    f"{_UV} usage lessons",
+)
+_USAGE_RELATIVE_AGGREGATE: tuple[str, ...] = (
+    f'{_UV} usage append --aggregate "<aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event close',
+    f"{_UV} usage append --aggregate out/aggregate.json "
+    '--project "<absolute project root>" --slug <slug> --event close',
+)
+_USAGE_BAD_EVENT = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event merge'
+)
+
+
+def _usage_lines(text: str) -> list[_Element]:
+    """The printed commands of one markdown text that run `usage`, read off the first word after
+    the module, so a line the kit's parser refuses is still counted and then named."""
+    return [
+        element
+        for element in _printed_elements(text)
+        if _MODULE.search(element.text)
+        and _cli_namespace(element.text)[0][:1] == ["usage"]
+    ]
+
+
+def _walked_surface() -> list[str]:
+    """The scan surface read by a walk of the tree, the instrument with no git in it, so the test
+    below also runs in an export. `test_the_scan_surface_is_what_it_claims` holds this walk equal
+    to git's list of the same files wherever git is there."""
+    markdown = {
+        path
+        for path in _walked(_REPO_ROOT / "plugins", frozenset({".md"}))
+        if not path.startswith(_ASSETS)
+    }
+    return sorted(markdown | _walked(assets_root(), _ASSET_SUFFIXES))
+
+
+def test_every_shipped_usage_line_parses_and_names_its_project() -> None:
+    """TC-89: each printed `usage` line parses with the real parser, names its `--project` and
+    breaks no rule of the scan. The number found is printed: while it is 0 the loop below read
+    nothing, and the planted lines of the next test are what shows the rules fire."""
+    surface = _walked_surface()
+    # Guard: a walk that saw nothing would pass the loop below on nothing.
+    missing = sorted(set(_PRINT_A_COMMAND) - set(surface))
+    assert surface and not missing, f"the walk lacks {missing} ({len(surface)} files)"
+    lines = [
+        (relative, element)
+        for relative in surface
+        for element in _usage_lines(_read(relative))
+    ]
+    print(
+        f"TC-89 scan surface: {len(surface)} shipped markdown and asset text files "
+        f"(a walk, no git), {len(lines)} printed `usage` line(s) found"
+        + (
+            " (zero today: no shipped skill or reference prints a usage command yet)"
+            if not lines
+            else ""
+        )
+    )
+    for relative, element in lines:
+        _, namespace, error = _cli_namespace(element.text)
+        where = f"{relative}:{element.line}"
+        assert namespace is not None, f"{where}: the kit's parser refuses it: {error}"
+        assert namespace.project is not None, f"{where}: names no --project"
+        breaking = [
+            _render(relative, finding)
+            for finding in _findings(relative, _read(relative))
+            if finding.line == element.line and finding.command
+        ]
+        assert not breaking, "\n".join(breaking)
+
+
+def test_each_planted_usage_line_is_caught_and_the_pinned_lines_are_clean() -> None:
+    """TC-89: a `usage` line with no `--project` is caught (the parser refuses it, naming the
+    flag), a relative `--aggregate` is caught (the path rule, and the parser read the line), a bad
+    `--event` is caught, and the pinned lines raise nothing: the negative half."""
+    for text in _USAGE_NO_PROJECT:
+        found = _findings(_CORE, _fence(text))
+        assert [finding.rule for finding in found] == ["parse"], (text, found)
+        assert "--project" in found[0].message, found[0].message
+    for text in _USAGE_RELATIVE_AGGREGATE:
+        found = _findings(_CORE, _fence(text))
+        assert [finding.rule for finding in found] == ["relative-project"], (
+            text,
+            found,
+        )
+        assert "--aggregate" in found[0].message, found[0].message
+    bad_event = _findings(_CORE, _fence(_USAGE_BAD_EVENT))
+    assert [finding.rule for finding in bad_event] == ["parse"], bad_event
+    assert "merge" in bad_event[0].message, bad_event[0].message
+    for text in (_USAGE_APPEND, _USAGE_LESSONS):
+        clean = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(text))]
+        assert not clean, f"clean text was flagged: {text!r}\n" + "\n".join(clean)
+
+
+def test_the_usage_line_count_sees_each_shape_a_file_prints() -> None:
+    """TC-89's guard on its own count: a fenced line and an inline span are counted, and a `lint`
+    line and a sentence that only names the subcommand are not, so a zero or a count of two
+    cannot be met by other text."""
+    fenced = _fence(_USAGE_APPEND)
+    span = f"Run `{_USAGE_LESSONS}` now.\n"
+    lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
+    prose = "The `usage` subcommand records a task's counts.\n"
+    counts = [len(_usage_lines(text)) for text in (fenced, span, lint, prose)]
     assert counts == [1, 1, 0, 0], counts
 
 

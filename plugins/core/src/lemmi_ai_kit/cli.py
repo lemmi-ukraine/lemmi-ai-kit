@@ -32,6 +32,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
   see `cite_check.py`.
+- `usage` — record a task's kit usage in the usage ledger: `usage append` takes the counts of an
+  extractor aggregate, `usage lessons` the entries of the learnings buffer. Appends to
+  `.ai/usage/ledger.jsonl` and writes nothing else; exits 0 when nothing was recorded, printing why.
+  See `usage_commands.py` and `usage_ledger.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -63,6 +67,7 @@ from lemmi_ai_kit import (
     service_index,
     spec_check,
     spec_tables,
+    usage_commands,
     workspace,
 )
 from lemmi_ai_kit.manifest import (
@@ -560,6 +565,84 @@ def _build_parser() -> argparse.ArgumentParser:
             "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
             "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
             "missing, so a reader's verdicts are never overwritten"
+        ),
+    )
+
+    usage_p = sub.add_parser(
+        "usage",
+        help="record a task's kit usage counts and its lessons in the usage ledger",
+        description=(
+            "Appends to the usage ledger, .ai/usage/ledger.jsonl in the project: counts and "
+            "lesson links that outlive the 30-day transcript sweep and the learnings buffer's "
+            "drains. Run inside another step (task-learnings), so it exits 0 whenever it ran, "
+            "printing 'usage not recorded: <reason>' when it wrote nothing; only a usage error "
+            "exits 2. It writes nothing else, and nothing at all when git would track the "
+            "ledger (it prints the line to add to .gitignore). Every path is absolute."
+        ),
+    )
+    usage_sub = usage_p.add_subparsers(dest="usage_command", required=True)
+
+    usage_append_p = usage_sub.add_parser(
+        "append",
+        help="append one record per session of an extractor aggregate",
+        description=(
+            "Appends a session record per sessions[] entry of the aggregate that has a "
+            "kitUsage, and a not-measured record per item of its unmeasured list. Prints how "
+            "many sessions were appended (a new session for the slug), already present (a "
+            "measured record superseding one) and not measured, then the sessions measured and "
+            "not measured, the records not counted and the names unmapped. A newer measured "
+            "record supersedes an older one for the same session and slug; nothing is "
+            "rewritten."
+        ),
+    )
+    usage_append_p.add_argument(
+        "--aggregate",
+        required=True,
+        metavar="FILE",
+        help=(
+            "the extractor's aggregate.json. A relative path resolves against the project, "
+            "not the working directory"
+        ),
+    )
+    usage_append_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help="the project whose ledger the records go into (its .ai/usage/ledger.jsonl)",
+    )
+    usage_append_p.add_argument(
+        "--slug",
+        required=True,
+        metavar="SLUG",
+        help=(
+            "the task's slug: 2 to 5 words of lowercase letters and digits joined by '-', at "
+            "most 40 characters. Another value writes nothing; only its length is printed"
+        ),
+    )
+    usage_append_p.add_argument(
+        "--event",
+        required=True,
+        choices=usage_commands.APPEND_EVENTS,
+        help="the step that records: a hand-off or the task's close",
+    )
+
+    usage_lessons_p = usage_sub.add_parser(
+        "lessons",
+        help="record each learnings-buffer entry the ledger does not hold yet",
+        description=(
+            "Reads the project's .ai/learnings.md and appends a lesson record per entry whose "
+            "key (a short hash of its date and heading) the ledger does not hold: the entry's "
+            "task slug and entity ids, the ids it names or, with none, the ones found in its "
+            "text. Prints how many entries were recorded and how many were already recorded."
+        ),
+    )
+    usage_lessons_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=(
+            "the project whose .ai/learnings.md is read and whose ledger the records go "
+            "into; a repository directly inside it that holds .ai/ lends its slugs"
         ),
     )
 
@@ -1617,7 +1700,9 @@ def _registration_steps(
         (
             f"{assets}/manifest.toml",
             "one [[skills]] entry per skill in the pack, each with `name`, `profile` "
-            "(the pack's, from the step above), `invocation` and `summary`",
+            "(the pack's, from the step above), `invocation` and `summary`, and with `id` "
+            "(the next free LAK-Snnn, never reused) and `aliases` (a list, empty for a "
+            "new skill)",
         ),
         (
             "docs/upstream-sync.toml",
@@ -1961,6 +2046,35 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _print_usage(lines: list[str]) -> int:
+    """Print what a `usage` command reports and exit 0: these commands run inside another step,
+    which a failure to record must never stop (only a usage error, caught by argparse, exits 2)."""
+    for line in lines:
+        print(checks.ascii_safe(line))
+    return 0
+
+
+def _cmd_usage_append(args: argparse.Namespace) -> int:
+    return _print_usage(
+        usage_commands.append_usage(
+            aggregate=cast(str, args.aggregate),
+            project=cast(str, args.project),
+            slug=cast(str, args.slug),
+            event=cast(str, args.event),
+        )
+    )
+
+
+def _cmd_usage_lessons(args: argparse.Namespace) -> int:
+    return _print_usage(usage_commands.record_lessons(project=cast(str, args.project)))
+
+
+def _cmd_usage(args: argparse.Namespace) -> int:
+    if args.usage_command == "append":
+        return _cmd_usage_append(args)
+    return _cmd_usage_lessons(args)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1991,6 +2105,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_team_map(args)
         if args.command == "cite-check":
             return _cmd_cite_check(args)
+        if args.command == "usage":
+            return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2
