@@ -6536,7 +6536,9 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 10
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
-    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {"unmeasured"}  # v10
+    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
+        "unmeasured"
+    }  # v10
     added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
     assert added == {
         "knowledgeUse",
@@ -9363,7 +9365,6 @@ def test_kit_usage_a_copy_with_no_plugin_above_it_reads_as_an_absent_manifest(tm
     cwd = tmp_path / "shallow"
     cwd.mkdir()
     shutil.copyfile(ex.__file__, cwd / "extract_sessions.py")
-    assert len(Path("extract_sessions.py").parents) < 4  # no plugin three folders up
     runner = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
     done = subprocess.run(
         [sys.executable, "-B", "-c", runner, "extract_sessions.py", str(sdir), "out"],
@@ -9392,7 +9393,7 @@ def test_kit_usage_a_failing_pass_costs_the_session_only_its_kit_usage(
 ):
     """R9 (Major): when the kit-usage pass raises, every session stays with every other key, only
     kitUsage is absent, and stderr names the session by 8 characters and the error by its class,
-    never its message."""
+    never its message. Round 2, item 6: the session is listed in `unmeasured` as unreadable."""
     sdir = _kit_tc11_store(tmp_path)
     clean = _run(
         sdir, tmp_path / "out", monkeypatch
@@ -9409,8 +9410,11 @@ def test_kit_usage_a_failing_pass_costs_the_session_only_its_kit_usage(
     (sess,) = agg["sessions"]
     assert "kitUsage" not in sess
     assert set(ex.SCHEMA_KEYS["session"]) - set(sess) == {"kitUsage"}
+    assert agg["unmeasured"] == [{"sessionId": _KIT_SID, "reason": "unreadable"}]
+    assert clean["unmeasured"] == []
     rest = json.loads(json.dumps(agg))
     del rest["generatedFor"]["generatedAt"]
+    rest["unmeasured"] = []
     assert rest == _kit_without_usage(clean)
     assert f"kitUsage not measured for {_KIT_SID[:8]}: RuntimeError" in err
     assert "planted failure" not in err
@@ -9549,7 +9553,9 @@ def test_kit_usage_a_skill_name_that_is_no_key_counts_under_other(
         "skills": {"_other": len(no_keys) + 2, "y" * 80: 1, "my.skill": 1}
     }
     assert usage["tools"]["main"] == {"Skill": 1 + len(no_keys) + len(keys)}
-    assert usage["notCounted"] == {"unmappedNames": 3}
+    # Round 2, item 5: distinct bare names before the key rule: the seven no-key names are six
+    # ("" and "/" both read ""), then the two typed ones and the two keys.
+    assert usage["notCounted"] == {"unmappedNames": 10}
 
 
 def test_kit_usage_every_registry_reason_fits_the_ledgers_phrase_rule():
@@ -9940,7 +9946,8 @@ def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
         (_KIT_PROGRAM, "value-word", None)
     ]
     assert _uses("uv run --no-project pytest") == [(_KIT_PROGRAM, "pytest", None)]
-    assert len(ex.UV_VALUE_OPTIONS) == 49  # 43 options, 6 of them with a short form too
+    # 47 options (4 of them hidden), 6 of them with a short form too
+    assert len(ex.UV_VALUE_OPTIONS) == 53
 
 
 def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
@@ -10298,9 +10305,12 @@ def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
     assert agg["unmeasured"] == [
         {"sessionId": "bbbbbbbb-0000", "reason": "no user message"}
     ]
-    # The guard fires at a planted aggregate that lacks the new top-level key.
+    # The extractor's own schema check fires at a planted aggregate that lacks the new top-level
+    # key (round 2, item 13 d: the comparison that stood here could never fail).
     planted = {key: value for key, value in agg.items() if key != "unmeasured"}
-    assert set(planted) != set(_BASE_SCHEMA_KEYS["top"]) | {"unmeasured"}
+    with pytest.raises(ValueError, match="unmeasured"):
+        ex._validate_schema(planted)
+    ex._validate_schema(agg)  # the control: the aggregate as written passes
 
 
 def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
@@ -10308,8 +10318,9 @@ def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
 ):
     """TC-23 (keys, the coordinator's addendum): a program name of 81 characters, one that starts
     with `~` and one that holds `..` are counted under _other, with their uses and errors; one of
-    80 characters keeps its name; lint's target --help fits and keeps it; a subcommand that does
-    not fit goes to unregistered.commands as _other, beside zz-sample-sub, which fits."""
+    80 characters keeps its name; `lint --help` has no target (round 2, item 11: an option is no
+    target); a subcommand that does not fit goes to unregistered.commands as _other, beside
+    zz-sample-sub, which fits."""
     long_ok = "q" * 80
     commands = [
         ("p" * 81 + " -x", True),
@@ -10333,9 +10344,7 @@ def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
         "_other": {"main": 3, "errors": 1},
         long_ok: {"main": 1},
     }
-    assert usage["commands"] == {
-        _LINT_ID: {"main": 1, "targets": {"--help": {"main": 1}}}
-    }
+    assert usage["commands"] == {_LINT_ID: {"main": 1}}
     assert usage["unregistered"]["commands"] == {"_other": 1, "zz-sample-sub": 1}
     assert usage["notCounted"] == {"unmappedNames": 2}
     keyed = ("programs", "commands", "scripts")
@@ -10389,3 +10398,368 @@ def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
     }
     assert not {"commands", "unregistered"} & set(usage)
     assert usage["programs"] == read["programs"] == {}
+
+
+# --- kit usage: the second fix round's cases (R15 to R18) -----------------------------------------
+# Each case below failed, or could not fail, on the pass before the round; the comment of each names
+# the item of the round's findings list it answers. A Windows path names no real user: `someone`.
+_SOMEONE = "C:\\Users\\someone"
+
+
+def _kit_usage_without_registry(tmp_path, sdir):
+    """sessions[].kitUsage of every session over `sdir`, from a copy of the extractor whose plugin
+    has no manifest, so that the registry reads "not read" and loads are kept by name."""
+    scripts = tmp_path / "bare" / "plugins" / "core" / "skills" / "x" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copyfile(ex.__file__, scripts / "extract_sessions.py")
+    code, agg = _kit_run_copy(scripts / "extract_sessions.py", sdir, tmp_path / "cwd")
+    assert code == 0
+    usages = {s["sessionId"]: s["kitUsage"] for s in agg["sessions"]}
+    assert {u["registryReason"] for u in usages.values()} == {"manifest absent"}
+    return usages
+
+
+def test_kit_usage_a_held_command_at_the_end_or_before_an_assistant_record_is_a_load(
+    tmp_path, monkeypatch
+):
+    """Item 2: an unmapped slash command that is the transcript's last record, or that only an
+    assistant record follows, is a load: odd-cmd 1 under unregistered.skills in each session;
+    with the registry not read its spans are [0, 0, 0] and [1, 11, 0]."""
+    command = {**_command("/odd-cmd"), "timestamp": _kit_clock("10:00:10")}
+    end_sid = "kitu2a01-0000-0000-0000-000000000000"
+    next_sid = "kitu2a02-0000-0000-0000-000000000000"
+    stores = {
+        end_sid: [_kit_prompt("10:00:00"), command],
+        next_sid: [
+            _kit_prompt("10:00:00"),
+            command,
+            _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+            _kit_result("c1", "10:00:21"),
+        ],
+    }
+    for sid, rows in stores.items():
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid in stores:
+        usage = _kit_usage_of(agg, sid)
+        assert usage["unregistered"] == {"skills": {"odd-cmd": 1}}, sid
+        assert usage["notCounted"] == {"unmappedNames": 1}, sid
+    by_name = _kit_usage_without_registry(tmp_path, sdir)
+    assert {sid: usage["skillsByName"] for sid, usage in by_name.items()} == {
+        end_sid: {"odd-cmd": {"loads": {"operator": 1}, "spans": [[0, 0, 0]]}},
+        next_sid: {"odd-cmd": {"loads": {"operator": 1}, "spans": [[1, 11, 0]]}},
+    }
+
+
+def test_kit_usage_a_mapped_command_is_a_load_though_local_output_follows(
+    tmp_path, monkeypatch
+):
+    """Item 3: a slash command the registry maps opens its load at once, so a built-in's local
+    output after it does not undo the load: plan-critic 1 operator load, span [1, 11, 0]."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        {**_command("/plan-critic"), "timestamp": _kit_clock("10:00:10")},
+        _kit_local_output("10:00:11"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["skills"] == {
+        _PLAN_CRITIC_ID: {"loads": {"operator": 1}, "spans": [[1, 11, 0]]}
+    }
+    assert usage["unregistered"] == {"skills": {}}
+
+
+def test_kit_usage_a_load_with_no_timestamp_is_timed_from_the_next_stamped_record(
+    tmp_path, monkeypatch
+):
+    """Item 4: a Skill load with no timestamp starts its span at the first stamped record after
+    it: a call at 10:00:20 and its result at 10:00:41 give 21 seconds, not 0."""
+    load = _kit_skill("k1", "plan-critic", "10:00:10")
+    del load["timestamp"]
+    rows = [
+        _kit_prompt("10:00:00"),
+        load,
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:41"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[1, 21, 0]]
+
+
+def test_kit_usage_unmapped_names_are_distinct_names_before_the_key_rule(
+    tmp_path, monkeypatch
+):
+    """Item 5: two subcommands that are no key (..x and ..y) are two unmapped names though both
+    count under _other; zz-a twice is one: unmappedNames 3."""
+    rows = [_kit_prompt("10:00:00")]
+    for i, sub in enumerate(("..x", "..y", "zz-a", "zz-a")):
+        command = f"python -m lemmi_ai_kit {sub}"
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["unregistered"]["commands"] == {"_other": 2, "zz-a": 2}
+    assert usage["notCounted"] == {"unmappedNames": 3}
+
+
+def test_validate_schema_lets_only_a_session_listed_unmeasured_lack_kit_usage():
+    """Item 6: a session with no kitUsage passes the schema check only when `unmeasured` lists
+    it; the same aggregate with the list empty is refused."""
+    session = dict.fromkeys(ex.SCHEMA_KEYS["session"])
+    del session["kitUsage"]
+    session["sessionId"] = _KIT_SID
+    agg = dict.fromkeys(ex.SCHEMA_KEYS["top"])
+    agg["sessions"] = [session]
+    agg["unmeasured"] = [{"sessionId": _KIT_SID, "reason": "unreadable"}]
+    ex._validate_schema(agg)
+    agg["unmeasured"] = []
+    with pytest.raises(ValueError, match="kitUsage"):
+        ex._validate_schema(agg)
+
+
+def test_unmeasured_is_grouped_by_reason_each_group_in_the_order_given():
+    """Item 15 (the order the schema reference states): task-mode items, sessions whose
+    kit-usage pass failed and dropped sessions are grouped by reason (no transcript, unreadable,
+    no user message), each group in the order given."""
+    task = [
+        ("x", f"{ex.UNMEASURED_PROCESSING_ERROR} (RuntimeError)"),
+        ("y", ex.UNMEASURED_NO_TRANSCRIPT),
+        ("z", ex.UNMEASURED_UNREADABLE),
+        ("w", ex.UNMEASURED_NO_TRANSCRIPT),
+    ]
+    got = ex.unmeasured_sessions(task, ["v"], ["k"])
+    assert [(item["sessionId"], item["reason"]) for item in got] == [
+        ("y", "no transcript"),
+        ("w", "no transcript"),
+        ("x", "unreadable"),
+        ("z", "unreadable"),
+        ("k", "unreadable"),
+        ("v", "no user message"),
+    ]
+
+
+_WINDOWS_PYTHON = _SOMEONE + "\\AppData\\Local\\Programs\\Python\\Python311\\python.exe"
+_WINDOWS_PATH_ROWS = [
+    pytest.param(
+        _WINDOWS_PYTHON + " -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="unquoted-python-exe",
+    ),
+    pytest.param(
+        f'"{_WINDOWS_PYTHON}" -m lemmi_ai_kit lint learnings',
+        [(_KIT_CMD, "lint", "learnings")],
+        id="quoted-python-exe",
+    ),
+    pytest.param(
+        _SOMEONE + "\\tools\\mytool.exe --flag",
+        [(_KIT_PROGRAM, "mytool.exe", None)],
+        id="unquoted-tool",
+    ),
+    pytest.param(
+        "D:\\tools\\mytool.exe && git status",
+        [(_KIT_PROGRAM, "mytool.exe", None), (_KIT_PROGRAM, "git", None)],
+        id="another-drive",
+    ),
+    pytest.param(
+        "\\\\host\\share\\tools\\mytool.exe -x",
+        [(_KIT_PROGRAM, "mytool.exe", None)],
+        id="unc-path",
+    ),
+    pytest.param(
+        'echo "C:\\dir\\" && git status"',
+        [(_KIT_PROGRAM, "echo", None)],
+        id="a-drive-path-inside-a-quoted-string-is-left-alone",
+    ),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _WINDOWS_PATH_ROWS)
+def test_kit_usage_an_unquoted_windows_path_keeps_its_separators(command, expected):
+    """Item 9: an unquoted drive-letter or UNC path loses no separator to Bash's escape, so the
+    interpreter is Python and a tool is its file name; a quoted string is left as Bash reads
+    it, an escaped quote inside it included."""
+    assert _uses(command) == expected
+
+
+def test_kit_usage_a_drive_or_a_backslash_in_a_name_counts_under_other(
+    tmp_path, monkeypatch
+):
+    """Item 9: a name that starts with a drive letter or holds a backslash is no key of any
+    kind, and no key of a session's kitUsage holds the user name of a Windows path."""
+    for name in ("C:UserssomeoneAppData", "C:tool.exe", "a\\b", "d:x"):
+        for kind in (ex.KIT_PROGRAM, ex.KIT_SCRIPT, ex.KIT_SKILL, ex.KIT_COMMAND):
+            assert ex._kit_key(name, kind) == "_other", (name, kind)
+    commands = [
+        _WINDOWS_PYTHON + " -m lemmi_ai_kit lint learnings",
+        _SOMEONE + "\\tools\\mytool.exe --flag",
+        "C:someone.exe -x",
+        "python -m lemmi_ai_kit lint " + _SOMEONE + "\\notes.md",
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, command in enumerate(commands):
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["programs"] == {"_other": {"main": 1}, "mytool.exe": {"main": 1}}
+    assert usage["commands"] == {
+        _LINT_ID: {
+            "main": 2,
+            "targets": {"_other": {"main": 1}, "learnings": {"main": 1}},
+        }
+    }
+    assert "someone" not in json.dumps(usage)
+
+
+def test_kit_key_a_skill_or_command_name_follows_the_strict_rule_a_program_the_ledgers(
+    tmp_path, monkeypatch
+):
+    """Item 10: one key rule per kind. A skill or subcommand name named _other or starting with
+    `_`, `[` or `-`, or holding `(` or `@`, counts under _other (no name merges with the
+    bucket); the same names, `[`, `g++` and `python3.11` are a program's keys."""
+    names = ["_other", "a(b)", "[x]", "-x", "foo@bar"]
+    for name in names:
+        assert ex._kit_key(name, ex.KIT_SKILL) == "_other", name
+        assert ex._kit_key(name, ex.KIT_COMMAND) == "_other", name
+    for name in [*names, "[", "g++", "python3.11"]:
+        assert ex._kit_key(name, ex.KIT_PROGRAM) == name, name
+    assert ex._kit_key("lemmi-ai-kit-core:plan-critic", ex.KIT_SKILL) != "_other"
+    assert _uses("[ -f a ] && g++ -o a a.c && python3.11 -V") == [
+        (_KIT_PROGRAM, "[", None),
+        (_KIT_PROGRAM, "g++", None),
+        (_KIT_PROGRAM, "python3.11", None),
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, name in enumerate(names):
+        rows.append(_kit_skill(f"k{i}", name, f"10:00:{10 + i:02d}"))
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["unregistered"] == {"skills": {"_other": len(names)}}
+    assert usage["notCounted"] == {"unmappedNames": len(names)}
+
+
+_LINT_TARGET_ROWS = [
+    ("--project x learnings", "learnings"),
+    ("--project=x learnings", "learnings"),
+    ("--since 2026-01-01 --list-entries handoffs", "handoffs"),
+    ("--stand-in 'a b=c' --print-digest p handoffs FILE", "handoffs"),
+    ("--resolve-anchors --check-digests -- handoffs", "handoffs"),
+    ("learnings --project x", "learnings"),
+    ("--project x", None),
+    ("--help", None),
+    ("-h", None),
+]
+
+
+@pytest.mark.parametrize(("rest", "target"), _LINT_TARGET_ROWS)
+def test_kit_usage_lint_target_is_the_first_word_past_lints_options(rest, target):
+    """Item 11: lint's options, and the value of each option that takes one, are no target; the
+    first word left is, and with none left there is none."""
+    for runner in (_CLI, "python -m lemmi_ai_kit"):
+        assert _uses(f"{runner} lint {rest}") == [(_KIT_CMD, "lint", target)], runner
+
+
+def test_kit_lint_options_are_the_cli_parsers_own(monkeypatch):
+    """Item 11: KIT_LINT_OPTIONS names every option of the support CLI's `lint` parser, and says
+    of each whether it takes a value, as cli._build_parser() builds them."""
+    # Sets an input the import reads: the package sits inside the plugin payload.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    cli = importlib.import_module("lemmi_ai_kit.cli")
+    subcommands = cli._build_parser()._subparsers._group_actions[0].choices
+    actions = subcommands["lint"]._actions
+    parsed = {s: action.nargs != 0 for action in actions for s in action.option_strings}
+    assert parsed == ex.KIT_LINT_OPTIONS
+    assert {"--project": True, "--list-entries": False}.items() <= parsed.items()
+
+
+def test_tc27_a_name_two_patterns_find_gets_the_first_and_review_fix_is_no_fix_round():
+    """Item 13 a: readme-review is found by the shipped-docs pattern and, later, by the
+    code-review pattern (listed below by running the list), and the first wins; review-fix holds
+    `fix`, but the fix-rounds pattern refuses a name that holds `review`, so it is a code
+    review. code-fix (the control) is a fix round."""
+    found = [k for p, k in ex.WORKFLOW_KINDS if re.search(p, "readme-review")]
+    assert found == ["6 review shipped docs", "3 review code/branch"]
+    assert ex.workflow_kind("readme-review") == "6 review shipped docs"
+    assert ex.workflow_kind("review-fix") == "3 review code/branch"
+    assert ex.workflow_kind("code-fix") == "2 fix rounds (code)"
+
+
+def test_tc29_a_resume_with_no_run_id_or_a_new_one_is_not_a_second_run(
+    tmp_path, monkeypatch
+):
+    """Item 13 b: a resume whose result carries no runId, or a runId not seen before, counts no
+    second run: 1 run each, where only the resume flag tells it apart."""
+    results = {
+        "kitu029d-0000-0000-0000-000000000000": {"workflowName": "sample-build"},
+        "kitu029e-0000-0000-0000-000000000000": {
+            "workflowName": "sample-build",
+            "runId": "wf_r9",
+        },
+    }
+    for sid, result in results.items():
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+            _kit_workflow_result(
+                "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+            ),
+            _kit_call("w2", "Workflow", "10:00:03", {"resumeFromRunId": "wf_r1"}),
+            _kit_workflow_result("w2", "10:00:04", **result),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid in results:
+        assert _kit_usage_of(agg, sid)["workflows"] == {"1 build code": {"main": 1}}
+
+
+def test_tc35_a_session_only_the_full_parse_dates_is_not_unmeasured_outside_the_window(
+    tmp_path, monkeypatch
+):
+    """Item 13 c: F, with no user message, dated 2026-11-01 and ending in a record longer than
+    the pre-scan's tail with no timestamp, is not settled by the pre-scan; the full parse dates
+    it outside the window, so it is not listed. G, the same shape dated in the window (the
+    control), is listed as `no user message`."""
+    sid_f = "kitu035f-0000-0000-0000-000000000000"
+    sid_g = "kitu035g-0000-0000-0000-000000000000"
+    pad = {"type": "summary", "summary": "x" * (ex.PRESCAN_TAIL_BYTES + 1000)}
+    sdir = None
+    for sid, day in ((sid_f, "2026-11-01"), (sid_g, "2026-12-10")):
+        call = _kit_call("t1", "Bash", "10:00:01", {"command": "ls"})
+        rows = [{**call, "timestamp": f"{day}T10:00:01Z"}, pad]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+        first, last = ex.prescan_date_range(sdir / f"{sid}.jsonl")
+        assert (first[:10], last) == (day, None), sid
+    out = tmp_path / "out"
+    assert _task_run(sdir, out, monkeypatch, "--since", "2026-12-01") == 0
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == [{"sessionId": sid_g, "reason": "no user message"}]
+    assert agg["sessions"] == []
+
+
+_FUNCTION_AND_EMPTY_ROWS = [
+    pytest.param("f() { echo hi; git status; }", [("git",)], id="function-on-one-line"),
+    pytest.param(
+        "f()\n{\n  echo hi\n}\nf", [("echo",), ("f",)], id="function-on-lines"
+    ),
+    pytest.param("ls; \\", [("ls",)], id="a-lone-backslash"),
+    pytest.param('"" && ls', [("ls",)], id="an-empty-quoted-word"),
+    pytest.param("f x", [("f",)], id="control-a-program"),
+]
+
+
+@pytest.mark.parametrize(("command", "programs"), _FUNCTION_AND_EMPTY_ROWS)
+def test_kit_usage_a_function_definition_and_an_empty_word_run_nothing(
+    command, programs
+):
+    """Item 16: a function definition `name()` runs no program (the body's first command on its
+    line is joined to it by the scan, see _kit_simple_commands), and neither does an empty
+    program word; a function called by name later is a program like any other."""
+    assert _uses(command) == [(_KIT_PROGRAM, name, None) for (name,) in programs]
