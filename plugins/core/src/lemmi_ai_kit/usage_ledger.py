@@ -21,15 +21,20 @@ The rules this module owns, each a returned value and never a print or an exit:
   crashed writer leaves no lock to take over.
 - **Malformed lines stop appends.** A line that does not parse as one JSON object, a last line
   without its newline included, stops every append until someone fixes it; readers skip it. A
-  line that is empty or only whitespace is neither, and one leading UTF-8 BOM is ignored.
+  line that is empty or only spaces, tabs and carriage returns is neither (a form feed or a
+  vertical tab is no whitespace to JSON, so a line of one is malformed), and one leading UTF-8
+  BOM is ignored.
 - **Only the listed fields, each in its shape.** A record holds the keys of `SESSION_FIELDS` or
   `LESSON_FIELDS` and nothing else, and `record_problem`, which the writer and both builders
   apply, checks every value against its field's shape: ids, slugs, dates and names by pattern,
   and `counts` and `notCounted` by `counts_problem` (counts, ids, names and spans, a string only
   as `registry` or `registryReason`). A sentence, a command line or a message does not fit; a
   single word does, so the gate bounds what a record can carry and does not know which words are
-  names. A `counts` key's alphabet needs `/` for a `<skill>/<file>.py` script name, so a relative
-  path used as a key is not refused: only a leading `/` or `..` is.
+  names. A `counts` key's alphabet needs `/` for a `<skill>/<file>.py` script name and a space
+  for a Workflow kind (`2 fix rounds (code)`), so the gate also looks at the key above: a `/`
+  fits only under `scripts` or `workflows`, a space only under `workflows`, and a drive path
+  (`C:/x`), a leading `/` or `~` and `..` fit nowhere. A reason names the root, a depth and the
+  top-level key, never a refused value or a key.
 
 The module reads no clock for what it stores: every `at` is passed in by its caller.
 """
@@ -369,10 +374,18 @@ def _lesson_fields(
 # --- what the values of `counts` and `notCounted` may hold --------------------------------------
 
 # A key names a tool, skill, command, script, program, workflow kind or lint target: 1 to 80
-# characters. `/` and `.` are in the alphabet because a script is `<skill>/<file>.py`, so the
-# pattern cannot tell that from a relative path: it refuses a leading `/` and `..` (below).
+# characters. `/` and a space are in the alphabet because a script is `<skill>/<file>.py` and a
+# workflow kind is a phrase (`2 fix rounds (code)`), so the pattern alone cannot tell those from a
+# path or a sentence. `_key_fits` adds what it cannot say: no `..`, no drive path (`C:/x`), a `/`
+# only under the keys that hold scripts and workflow kinds, and a space only under the one that
+# holds workflow kinds. The first character already refuses a leading `/` or `~`.
 _COUNTS_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 _PARENT_STEP = ".."
+_DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
+_SCRIPTS_KEY = "scripts"
+_WORKFLOWS_KEY = "workflows"
+_SPACE_PARENTS = frozenset((_WORKFLOWS_KEY,))
+_SLASH_PARENTS = frozenset((_SCRIPTS_KEY, _WORKFLOWS_KEY))
 _EXPOSURE_ID_RE = re.compile(r"LAK-[SC][0-9]{3}")
 _REGISTRY_KEY = "registry"
 _REGISTRY_REASON_KEY = "registryReason"
@@ -411,7 +424,47 @@ def _list_fits(items: list[object]) -> bool:
     )
 
 
-def _top_string_problem(key: str, value: object, path: str) -> str | None:
+def _place(root: str, depth: int, top: str | None) -> str:
+    """Where a reason says a problem is: the root, a key's depth and the top-level key above it."""
+    under = "" if top is None else f" under {top!r}"
+    return f"{root}: key at depth {depth}{under}"
+
+
+@dataclass(frozen=True)
+class _Level:
+    """One object of a `counts` walk: the root's name (`counts` or `notCounted`), the depth of its
+    keys (1 for the root's own object), the top-level key it sits under and the key directly
+    above it (both None for the root's own object). A reason names no more than the root, a
+    depth and the top-level key, because a key below that may be any name that fits."""
+
+    root: str
+    depth: int
+    top: str | None = None
+    parent: str | None = None
+
+    def keys_at(self) -> str:
+        """Where the keys of this object are."""
+        return _place(self.root, self.depth, self.top)
+
+    def holder_at(self) -> str:
+        """Where the key that holds this object is."""
+        return _place(self.root, self.depth - 1, self.top)
+
+
+def _key_fits(key: str, parent: str | None) -> bool:
+    """`key` is a name under the key `parent` (None at the top): it fits the pattern, has no
+    `..` and is no drive path, holds a `/` only under `scripts` or `workflows`, and a space only
+    under `workflows`."""
+    return (
+        _COUNTS_KEY_RE.fullmatch(key) is not None
+        and _PARENT_STEP not in key
+        and _DRIVE_PATH_RE.match(key) is None
+        and (" " not in key or parent in _SPACE_PARENTS)
+        and ("/" not in key or parent in _SLASH_PARENTS)
+    )
+
+
+def _top_string_problem(key: str, value: object, root: str) -> str | None:
     """The only strings a `counts` object holds, at its top level: `registry` and its reason."""
     if key == _REGISTRY_KEY:
         fits = isinstance(value, str) and value in _REGISTRY_STATES
@@ -419,50 +472,52 @@ def _top_string_problem(key: str, value: object, path: str) -> str | None:
         fits = (
             isinstance(value, str) and _REGISTRY_REASON_RE.fullmatch(value) is not None
         )
-    return None if fits else f"{path}: not a value this key may hold"
+    return None if fits else f"{_place(root, 1, key)}: not a value this key may hold"
 
 
-def _node_problem(
-    value: object, path: str, depth: int, budget: _NodeBudget
-) -> str | None:
-    """Why `value`, found at `path`, is not a count, a list of counts, spans or ids, or an object."""
+def _node_problem(value: object, level: _Level, budget: _NodeBudget) -> str | None:
+    """Why `value`, the one the key above `level` holds, is not a count, a list of counts, spans
+    or ids, or an object."""
     if isinstance(value, dict):
-        return _dict_problem(cast(dict[object, object], value), path, depth + 1, budget)
+        return _dict_problem(cast(dict[object, object], value), level, budget)
     if isinstance(value, list):
         items = cast(list[object], value)
         budget.left -= len(items)
         if budget.left < 0:
-            return f"{path}: more than {_COUNTS_MAX_NODES} values in all"
+            return f"{level.holder_at()}: more than {_COUNTS_MAX_NODES} values in all"
         return (
             None
             if _list_fits(items)
-            else f"{path}: a list that is not counts, spans or ids"
+            else f"{level.holder_at()}: a list that is not counts, spans or ids"
         )
     if _is_count(value):
         return None
-    return f"{path}: a {type(value).__name__} value is not a count, a list or an object"
+    return (
+        f"{level.holder_at()}: a {type(value).__name__} value is not a count, "
+        "a list or an object"
+    )
 
 
 def _dict_problem(
-    node: dict[object, object], path: str, depth: int, budget: _NodeBudget
+    node: dict[object, object], level: _Level, budget: _NodeBudget
 ) -> str | None:
-    if depth > _COUNTS_MAX_DEPTH:
-        return f"{path}: nested deeper than {_COUNTS_MAX_DEPTH} levels"
+    if level.depth > _COUNTS_MAX_DEPTH:
+        return f"{level.keys_at()}: nested deeper than {_COUNTS_MAX_DEPTH} levels"
     budget.left -= len(node)
     if budget.left < 0:
-        return f"{path}: more than {_COUNTS_MAX_NODES} values in all"
+        return f"{level.keys_at()}: more than {_COUNTS_MAX_NODES} values in all"
     for key, value in node.items():
-        if (
-            not isinstance(key, str)
-            or _COUNTS_KEY_RE.fullmatch(key) is None
-            or _PARENT_STEP in key
-        ):
-            return f"{path}: a key that is not a name (1 to 80 name characters) does not fit"
-        child = f"{path}.{key}"
-        if depth == 1 and key in (_REGISTRY_KEY, _REGISTRY_REASON_KEY):
-            problem = _top_string_problem(key, value, child)
+        if not isinstance(key, str) or not _key_fits(key, level.parent):
+            return (
+                f"{level.keys_at()}: a key that is not a name "
+                "(1 to 80 name characters) does not fit"
+            )
+        top = key if level.top is None else level.top
+        if level.depth == 1 and key in (_REGISTRY_KEY, _REGISTRY_REASON_KEY):
+            problem = _top_string_problem(key, value, level.root)
         else:
-            problem = _node_problem(value, child, depth, budget)
+            below = _Level(level.root, level.depth + 1, top, key)
+            problem = _node_problem(value, below, budget)
         if problem is not None:
             return problem
     return None
@@ -471,17 +526,22 @@ def _dict_problem(
 def counts_problem(value: object, root: str = "counts") -> str | None:
     """What keeps `value` from being a `counts` or `notCounted` object, or None.
 
-    Only counts, ids, names and spans fit: every key is a name (`_COUNTS_KEY_RE`, no `..`); a
-    value is a count (an int, 0 or more), an object (at most `_COUNTS_MAX_DEPTH` levels, and at
-    most `_COUNTS_MAX_NODES` values in all), a list of counts, a list of spans (three counts each)
-    or a list of `LAK-S` or `LAK-C` ids; a string fits only as the top-level `registry`
-    (`read` or `not read`) or `registryReason` (a short phrase of letters). The reason names the
-    key path under `root` and never quotes the offending key or value.
+    Only counts, ids, names and spans fit. Every key is a name (`_key_fits`: 1 to 80 name
+    characters, no `..`, no drive path, a `/` only under `scripts` or `workflows`, a space only
+    under `workflows`). A value is a count (an int, 0 or more), an object (at most
+    `_COUNTS_MAX_DEPTH` levels, and at most `_COUNTS_MAX_NODES` values in all), a list of counts,
+    a list of spans (three counts each) or a list of `LAK-S` or `LAK-C` ids; a string fits only
+    as the top-level `registry` (`read` or `not read`) or `registryReason` (a short phrase of
+    letters). The reason names the root, a key's depth and the top-level key above it
+    (`counts: key at depth 3 under 'tools'`); it never quotes a refused key or value, and names
+    no key below the top level.
     """
     if not isinstance(value, dict):
         return f"{root}: not an object"
     return _dict_problem(
-        cast(dict[object, object], value), root, 1, _NodeBudget(_COUNTS_MAX_NODES)
+        cast(dict[object, object], value),
+        _Level(root, 1),
+        _NodeBudget(_COUNTS_MAX_NODES),
     )
 
 
@@ -553,7 +613,7 @@ def record_problem(record: Mapping[str, object]) -> str | None:
     None. The keys must be exactly the type's fields, each holding a value of its shape: the
     one the builders `session_record` and `lesson_record` give it, `counts` and `notCounted`
     judged by `counts_problem`. The reason names a field and, for a refused text, its length,
-    never the text."""
+    never the text; for keys it does not know it gives their number, never their names."""
     if not _is_current_version(record.get("v")):
         return f"'v' is not {RECORD_VERSION}"
     kind = record.get("type")
@@ -563,7 +623,9 @@ def record_problem(record: Mapping[str, object]) -> str | None:
     extra = sorted(set(record) - expected)
     missing = sorted(expected - set(record))
     if extra or missing:
-        return f"a {kind} record with keys {extra} not allowed and {missing} missing"
+        # The extra keys are the caller's text: only their number is said. The missing ones are
+        # the type's own field names.
+        return f"a {kind} record with {len(extra)} key(s) not allowed and {missing} missing"
     for field, fits in _FIELD_CHECKS[kind].items():
         value = record[field]
         if not fits(value):
@@ -609,6 +671,9 @@ class LedgerRead:
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _BOM_TEXT = _UTF8_BOM.decode("utf-8")  # the same mark in a decoded buffer: U+FEFF
+# The bytes a blank line may hold: JSON's own whitespace but LF. `bytes.strip()` with no argument
+# also strips a vertical tab and a form feed, which JSON does not accept as whitespace.
+_BLANK_LINE_BYTES = b" \t\r"
 
 
 def _parse_line(raw: bytes) -> LedgerRecord | None:
@@ -624,9 +689,11 @@ def _parse_line(raw: bytes) -> LedgerRecord | None:
 def parse_ledger(data: bytes) -> LedgerRead:
     """Read ledger bytes. Lines split on LF only: a record's text may hold other line breaks.
 
-    One leading UTF-8 BOM is ignored, and a line that is empty or only whitespace is skipped:
-    neither a record nor a malformed line, and it still counts in the line numbers. A last line
-    without its newline that holds anything else is torn, so it is malformed."""
+    One leading UTF-8 BOM is ignored, and a line that is empty or only spaces, tabs and carriage
+    returns is skipped: neither a record nor a malformed line, and it still counts in the line
+    numbers. A line that holds any other byte (a form feed or a vertical tab included, which JSON
+    does not take as whitespace) is a record or malformed, and a last line without its newline
+    that holds anything else is torn, so it is malformed."""
     data = data.removeprefix(_UTF8_BOM)
     if not data:
         return LedgerRead((), (), 0, 0, exists=True)
@@ -639,7 +706,7 @@ def parse_ledger(data: bytes) -> LedgerRead:
     unknown_version = 0
     unknown_shape = 0
     for number, raw in enumerate(lines, start=1):
-        if not raw.strip():
+        if not raw.strip(_BLANK_LINE_BYTES):
             continue
         record = None if torn_last and number == len(lines) else _parse_line(raw)
         if record is None:
@@ -966,10 +1033,26 @@ _BEFORE = r"(?<![A-Za-z0-9_-])"
 _AFTER = r"(?![A-Za-z0-9_-])"
 # The CLI's own name, as a command is run: `lemmi_ai_kit lint`, `python -m lemmi_ai_kit list`.
 _CLI_NAME = r"(?:lemmi_ai_kit|lemmi-ai-kit) "
-_HOME_SKILL_RE = re.compile(_BEFORE + r"skill:([A-Za-z0-9][A-Za-z0-9_:-]*[A-Za-z0-9_])")
-# A skill folder in a path, either separator: `.../skills/<name>/...` or `skills\<name>`.
+# The one word that may follow a command's name inside backticks: `lint learnings`, `usage append`.
+_TICKED_WORD = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+# The most characters a derived skill name may have: the length `_ENTITY_ITEM_RE` allows an item.
+_DERIVED_NAME_MAX = 64
+# A `Home: skill:<name>` item. The name is at most `_DERIVED_NAME_MAX` characters and the token
+# must end with it (only `:` or `-` may trail): a longer token is no name, so nothing is derived
+# from it and no shorter front of it is taken for one.
+_HOME_SKILL_RE = re.compile(
+    _BEFORE
+    + r"skill:([A-Za-z0-9][A-Za-z0-9_:-]{0,"
+    + str(_DERIVED_NAME_MAX - 2)
+    + r"}[A-Za-z0-9_])(?![A-Za-z0-9_:-]*[A-Za-z0-9_])"
+)
+# A skill folder in a path, either separator: `.../skills/<name>/...` or `skills\<name>`. The
+# name is at most `_DERIVED_NAME_MAX` characters; the lookahead refuses a longer folder name.
 _SKILL_PATH_RE = re.compile(
-    _BEFORE + r"skills[\\/]([A-Za-z0-9][A-Za-z0-9_-]*)(?=[\\/]|$|[\s`'\",;)])"
+    _BEFORE
+    + r"skills[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,"
+    + str(_DERIVED_NAME_MAX - 1)
+    + r"})(?=[\\/]|$|[\s`'\",;)])"
 )
 
 
@@ -1125,10 +1208,14 @@ def _derivation(registry: Registry) -> _Derivation:
     # Rule c in backticks, and rule d in backticks.
     parts.append(f"`(?P<ticked>{_alternation(ticked)})`")
     entity_of["ticked"] = ticked
-    # Rule d as `cc:<Tool>`, and as the tool's name before ` tool`, ` call` or ` calls`.
+    if bare:  # rule c as a command and its word in backticks, `lint learnings`
+        parts.append(f"`(?P<ticked_word>{_alternation(bare)}) {_TICKED_WORD}`")
+        entity_of["ticked_word"] = bare
+    # Rule d as `cc:<Tool>`, as the tool's name before ` tool`, ` tools`, ` call` or ` calls`,
+    # and as the tool's name directly followed by `(`.
     parts.append(f"{_BEFORE}(?P<cc>{re.escape(CC_PREFIX)}(?:{tool_names})){_AFTER}")
     entity_of["cc"] = {f"{CC_PREFIX}{tool}": entity for tool, entity in tools.items()}
-    parts.append(f"{_BEFORE}(?P<tool>{tool_names}) (?:tool|calls?){_AFTER}")
+    parts.append(f"{_BEFORE}(?P<tool>{tool_names})(?: (?:tools?|calls?){_AFTER}|\\()")
     entity_of["tool"] = tools
     return _Derivation(re.compile("|".join(parts)), entity_of)
 
@@ -1154,10 +1241,14 @@ def lesson_entities(
 
     a. a registry id (`LAK-S012`) as a whole token;
     b. a registry name or alias with a hyphen (`task-learnings`) as a whole word;
-    c. a registry name or alias without one (`list`, `lint`, `orchestrate`) in backticks, or
-       directly after the CLI's name (`lemmi_ai_kit lint`);
-    d. a Claude Code tool as `cc:<Tool>`, in backticks, or directly before ` tool`, ` call` or
-       ` calls`.
+    c. a registry name or alias without one (`list`, `lint`, `orchestrate`) in backticks, alone
+       or followed by one word (`lint learnings`: the name is the first word), or directly after
+       the CLI's name (`lemmi_ai_kit lint`);
+    d. a Claude Code tool as `cc:<Tool>`, in backticks, directly before ` tool`, ` tools`,
+       ` call` or ` calls`, or directly before `(` (`Write(`).
+
+    A derived item is at most 64 characters (`_ENTITY_ITEM_RE`): a `Home` or `Verify-at` name
+    longer than that is dropped, never cut short and never an error.
     """
     written = _written_entities(entry.entity)
     if written:

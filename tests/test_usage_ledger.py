@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -59,6 +60,7 @@ from lemmi_ai_kit.usage_ledger import (
     lock_path,
     newest_session_records,
     parse_learning_entries,
+    parse_ledger,
     read_ledger,
     record_problem,
     session_record,
@@ -510,6 +512,73 @@ def test_a_blank_line_keeps_the_line_numbers_of_the_malformed_lines_after_it(
     _ledger(tmp_path, _lines(_session()) + "\n" + "not json\n" + _lines(_session()))
 
     assert read_ledger(tmp_path).malformed_lines == (3,)
+
+
+# JSON's whitespace is a space, a tab, a carriage return and a line feed: a form feed (0x0c) and a
+# vertical tab (0x0b) are not, though `bytes.strip()` strips them, so a line of one is not blank.
+@pytest.mark.parametrize(
+    "tail",
+    [b"\x0c", b"\x0b", b" \x0c ", b"\t\x0b\r"],
+    ids=[
+        "form-feed",
+        "vertical-tab",
+        "form-feed-in-spaces",
+        "vertical-tab-in-tab-and-cr",
+    ],
+)
+def test_a_torn_last_line_of_a_form_feed_or_vertical_tab_is_malformed_and_stops_appends(
+    tmp_path: Path, tail: bytes
+) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = ledger_path(folder)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_lines(_session()).encode() + tail)
+    before = _sha(path)
+
+    read = read_ledger(folder)
+    outcome = append_records(folder, _returning(_session(_SESSION_B))[1])
+
+    assert read.malformed_lines == (2,)
+    assert outcome.status is AppendStatus.REFUSED_MALFORMED, outcome
+    assert outcome.malformed_line == 2
+    assert _sha(path) == before  # never truncated, never appended to
+
+
+@pytest.mark.parametrize(
+    "tail", [b"   ", b" \t\r", b"\t"], ids=["spaces", "space-tab-cr", "tab"]
+)
+def test_a_torn_last_line_of_only_spaces_tabs_and_carriage_returns_is_skipped(
+    tmp_path: Path, tail: bytes
+) -> None:
+    """The control of the test above: JSON's own whitespace is still a blank line."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    path = ledger_path(folder)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_lines(_session()).encode() + tail)
+
+    read = read_ledger(folder)
+    outcome = append_records(folder, _returning(_session(_SESSION_B))[1])
+
+    assert read.malformed_lines == ()
+    assert len(read.records) == 1
+    assert outcome.status is AppendStatus.WRITTEN, outcome
+    assert len(read_ledger(folder).records) == 2
+
+
+@pytest.mark.parametrize(
+    ("blank", "malformed"),
+    [(b"\x0c", (2,)), (b"\x0b", (2,)), (b"  ", ()), (b"", ())],
+    ids=["form-feed", "vertical-tab", "spaces", "empty"],
+)
+def test_a_form_feed_or_vertical_tab_line_between_records_is_malformed_not_blank(
+    blank: bytes, malformed: tuple[int, ...]
+) -> None:
+    one = _lines(_session()).encode()
+
+    read = parse_ledger(one + blank + b"\n" + one)
+
+    assert read.malformed_lines == malformed
+    assert len(read.records) == 2
 
 
 @pytest.mark.parametrize(
@@ -964,9 +1033,48 @@ _TC_47: tuple[tuple[str, str, Mapping[str, str], tuple[str, ...]], ...] = (
         "[2026-11-02] zz r16",
         {
             **_NEUTRAL,
-            "Finding": "Bashed it, a Bash called, `Bash2`, cc:Bashful, Bash tools",
+            "Finding": "Bashed it, a Bash called, `Bash2`, cc:Bashful, Bash toolkit",
         },
         (NONE_DERIVED,),
+    ),
+    # Rule c also takes a command or skill name and one word in backticks: the name is the first.
+    (
+        "rule-c-backticks-name-and-one-word",
+        "[2026-11-02] zz r19",
+        {**_NEUTRAL, "Finding": "`lint learnings` failed, `orchestrate build` helped"},
+        ("LAK-C003", "LAK-S006"),
+    ),
+    (
+        "rule-c-near-miss-name-as-the-second-word-or-glued-in-backticks",
+        "[2026-11-02] zz r20",
+        {
+            **_NEUTRAL,
+            "Finding": "`learnings lint` and `run list` and `linter run` and `lint2 x`",
+        },
+        (NONE_DERIVED,),
+    ),
+    # Rule d also takes a tool before ` tools` and directly before `(`.
+    (
+        "rule-d-tools-plural-and-paren-notation",
+        "[2026-11-02] zz r21",
+        {**_NEUTRAL, "Finding": "the Bash tools, then `Write(` and Edit(x)"},
+        ("cc:Bash", "cc:Write", "cc:Edit"),
+    ),
+    (
+        "rule-d-near-miss-plural-verb-and-lower-case-in-the-new-forms",
+        "[2026-11-02] zz r22",
+        {
+            **_NEUTRAL,
+            "Finding": "Writes tools, Writes( and Edits(x), write( and read tools",
+        },
+        (NONE_DERIVED,),
+    ),
+    # A `Home` name followed by punctuation is still the name, as before the length cap.
+    (
+        "home-skill-with-a-trailing-colon",
+        "[2026-11-02] zz r23",
+        {**_NEUTRAL, "Home": "skill:spec-driven-dev: step 3"},
+        ("LAK-S003",),
     ),
     # Position order across the rules, the first being the cause.
     (
@@ -1008,6 +1116,59 @@ def test_tc_47_derived_entities(
 
     assert derived is True
     assert entities == expected  # the first is the cause
+
+
+_NAME_OF_64 = "zz-" + "a" * 61  # the longest item `_ENTITY_ITEM_RE` takes
+_DERIVED_NAME_ROWS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("a-name-of-64-characters-is-kept", _NAME_OF_64, (_NAME_OF_64,)),
+    ("a-name-of-65-is-dropped", _NAME_OF_64 + "a", (NONE_DERIVED,)),
+    ("a-name-of-73-is-dropped", "zz-" + "a" * 70, (NONE_DERIVED,)),
+)
+
+
+@pytest.mark.parametrize(
+    ("field", "shape"),
+    [("Home", "skill:{}"), ("Verify-at", "plugins/core/skills/{}/SKILL.md")],
+    ids=["home-skill", "verify-at-folder"],
+)
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [(name, expected) for _, name, expected in _DERIVED_NAME_ROWS],
+    ids=[row_id for row_id, _, _ in _DERIVED_NAME_ROWS],
+)
+def test_a_derived_skill_name_longer_than_64_characters_is_dropped_not_cut_and_not_an_error(
+    field: str, shape: str, name: str, expected: tuple[str, ...]
+) -> None:
+    (entry,) = parse_learning_entries(
+        _buffer(_entry("[2026-11-02] zz r30", {**_NEUTRAL, field: shape.format(name)}))
+    )
+
+    # Raises `RecordError` when a derived item does not fit: the case is that it never does.
+    record = lesson_record(entry, _REGISTRY, set(), _AT)
+
+    assert record["entities"] == list(expected)
+    assert record["derived"] is True
+    assert record_problem(record) is None
+
+
+def test_a_name_too_long_to_be_an_entity_costs_only_itself_in_a_lesson_that_names_others() -> (
+    None
+):
+    too_long = "zz-" + "a" * 70
+    (entry,) = parse_learning_entries(
+        _buffer(
+            _entry(
+                "[2026-11-02] plan-critic",
+                {**_NEUTRAL, "Home": f"skill:{too_long}"},
+            )
+        )
+    )
+
+    record = lesson_record(entry, _REGISTRY, set(), _AT)
+
+    assert record["entities"] == ["LAK-S001"]
+    # No front of the long name was taken for a name.
+    assert too_long[:20] not in json.dumps(record)
 
 
 def test_written_entities_are_kept_in_order_and_never_derived() -> None:
@@ -1274,6 +1435,15 @@ def _build_session(field: str, value: object) -> LedgerRecord:
     )
 
 
+# Keys that must not reach a ledger: a drive path, a relative path with a home folder in it, and a
+# sentence. The paths are built from fragments, so that this file holds no machine path of its own
+# (the repository's publication scans read the source text, not the values).
+_USERS = "Users"
+_DRIVE_PATH_KEY = f"C:/{_USERS}/x/secret.txt"
+_BACKSLASH_DRIVE_PATH_KEY = "\\".join(("c:", _USERS, "x", "secret.txt"))
+_RELATIVE_PATH_KEY = f"{_USERS}/zzuser/x.md"
+_SENTENCE_KEY = "john smith said the password is x"
+
 # (id, field, value, text the reason must not quote, text the reason must hold)
 _HAND_BUILT: tuple[tuple[str, str, object, str, str], ...] = (
     ("session-path", "session", "/srv/zz/session-notes", "/srv/zz", "'session'"),
@@ -1285,7 +1455,7 @@ _HAND_BUILT: tuple[tuple[str, str, object, str, str], ...] = (
         "counts",
         {"tools": {"main": {"Bash": "ran rm -rf /srv/zz"}}},
         "rm -rf",
-        "counts.tools.main.Bash",
+        "counts: key at depth 3 under 'tools'",
     ),
     ("counts-key-of-81-characters", "counts", {"k" * 81: 1}, "kkkkk", "counts"),
     (
@@ -1296,11 +1466,32 @@ _HAND_BUILT: tuple[tuple[str, str, object, str, str], ...] = (
         "counts",
     ),
     (
+        "counts-hostile-key-above-a-bad-value",
+        "counts",
+        {"tools": {"john-smith-said-it": {"Bash": "x"}}},
+        "john-smith",
+        "counts: key at depth 3 under 'tools'",
+    ),
+    (
+        "counts-drive-path-key",
+        "counts",
+        {"scripts": {_DRIVE_PATH_KEY: 1}},
+        "secret.txt",
+        "counts: key at depth 2 under 'scripts'",
+    ),
+    (
+        "counts-sentence-key",
+        "counts",
+        {"programs": {_SENTENCE_KEY: 1}},
+        "password",
+        "counts: key at depth 2 under 'programs'",
+    ),
+    (
         "notcounted-string-value",
         "notCounted",
         {"unknownTypes": {"queue": "text someone typed"}},
         "someone typed",
-        "notCounted.unknownTypes.queue",
+        "notCounted: key at depth 2 under 'unknownTypes'",
     ),
 )
 
@@ -1341,6 +1532,15 @@ def _a_lesson() -> LedgerRecord:
     return lesson_record(entry, _REGISTRY, set(), _AT)
 
 
+def _texts_of(value: object) -> list[str]:
+    """Every string a hand-built value holds: the value itself, or the items of a list."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [text for item in cast(list[object], value) for text in _texts_of(item)]
+    return []
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -1363,12 +1563,18 @@ def test_a_lesson_value_outside_its_fields_shape_is_refused_and_nothing_is_writt
     before = _sha(path)
 
     problem = record_problem(hand_built)
-    with pytest.raises(RecordError):
+    with pytest.raises(RecordError) as appended:
         append_records(folder, _returning(hand_built)[1])
 
     assert problem is not None
     assert repr(field) in problem
     assert "srv" not in problem
+    # A reason says where, never what: no refused text of the row, in any reason.
+    refused_texts = [text for text in _texts_of(value) if text]
+    # Guard: the row holds some text to look for (the empty item is the one row with none).
+    assert refused_texts or value == [""]
+    for reason in (problem, str(appended.value)):
+        assert [text for text in refused_texts if text in reason] == []
     assert _sha(path) == before
     assert record_problem(_a_lesson()) is None  # the control: the unchanged record fits
 
@@ -1440,7 +1646,7 @@ _FULL_COUNTS: dict[str, object] = {
             "targets": {
                 "learnings": _USE,
                 "handoffs": {"main": 1},
-                "an-other word": {"main": 1},
+                "another-word": {"main": 1},
             },
         },
         "LAK-C002": {"main": 2},
@@ -1455,6 +1661,9 @@ _FULL_COUNTS: dict[str, object] = {
     "workflows": {
         "orchestrate": {"main": 1, "agent": 0, "workflow": 2},
         "unnamed": {"main": 1},
+        # A Workflow kind is a phrase: a space and a `/` fit under this key.
+        "2 fix rounds (code)": {"main": 1},
+        "7 review PR texts/runbooks/stack": {"workflow": 2},
     },
     "unregistered": {"skills": {"zz-unlisted-skill": 2}, "commands": {"frobnicate": 1}},
 }
@@ -1465,8 +1674,8 @@ _FULL_NOT_COUNTED: dict[str, object] = {
     "unparsedCommands": 3,
     "unmappedNames": 2,
 }
-# Lower case on purpose: the session extractor's phrase `manifest not valid TOML` has capitals,
-# which the reason pattern (lower-case letters only) refuses. An open mismatch, not pinned here.
+# The reason is the session extractor's own phrase for a manifest that is not valid TOML, capitals
+# included: the reason pattern takes upper and lower case letters, spaces and a little punctuation.
 _NOT_READ_COUNTS: dict[str, object] = {
     "registry": "not read",
     "registryReason": "manifest not valid TOML",
@@ -1544,13 +1753,9 @@ _AT_THE_NODE_LIMIT = {f"k{index}": 1 for index in range(20_000)}
             "registryReason": "manifest not valid toml; (see log), x-y",
         },
         {
-            "python3.11": 1,
-            "g++": 1,
-            "[": 1,
-            "a b": 1,
-            "x/y.py": 1,
-            "a@b#c=d": 1,
-            "f(x),y": 1,
+            "programs": {"python3.11": 1, "g++": 1, "[": 1, "a@b#c=d": 1, "f(x),y": 1},
+            "scripts": {"x/y.py": 1},
+            "workflows": {"a b": 1, "x/y z": 1},
         },
         {"_x": 1, "9": 1, "[[": 1, "mcp__a-b__c": 1, "k" * 80: 1},
         _DEEP_OK,
@@ -1604,10 +1809,35 @@ _NOT_COUNTS: tuple[tuple[str, object, str], ...] = (
     ("key-with-a-parent-step", {"x/../y": 1}, "x/../y"),
     ("key-of-81-characters", {"k" * 81: 1}, "kkkkk"),
     ("key-with-a-forbidden-character", {"a;b": 1}, "a;b"),
+    ("key-that-is-no-string", {1: 1}, "{1: 1}"),
+    ("key-that-is-a-drive-path", {_DRIVE_PATH_KEY: 1}, "secret.txt"),
+    ("key-that-is-a-relative-path", {_RELATIVE_PATH_KEY: 1}, "zzuser"),
+    ("key-that-is-a-sentence", {_SENTENCE_KEY: 1}, "password"),
     ("nested-key-with-a-leading-slash", {"tools": {"/srv/zz": 1}}, "/srv/zz"),
     ("seven-levels", _DEEP_TOO_FAR, "{'g': 1}"),
-    ("20001-values", {**_AT_THE_NODE_LIMIT, "one more": 1}, "one more"),
+    ("20001-values", {**_AT_THE_NODE_LIMIT, "one-more": 1}, "one-more"),
     ("20001-list-items", {"a": [0] * 20_001}, "0, 0"),
+    # A refusal names the root, a depth and the top-level key, and no key below that one.
+    (
+        "hostile-key-at-depth-two-above-a-bad-value",
+        {"tools": {"zzsecretparent": {"inner": "free text here"}}},
+        "zzsecretparent",
+    ),
+    (
+        "hostile-keys-at-depth-three-above-a-bad-list",
+        {"skills": {"LAK-S001": {"zzsecretload": [1, "x"]}}},
+        "zzsecretload",
+    ),
+    (
+        "hostile-key-at-depth-two-above-a-bad-key",
+        {"programs": {"zzsecretgroup": {"a;b": 1}}},
+        "zzsecretgroup",
+    ),
+    (
+        "hostile-key-at-depth-six-above-too-deep",
+        {"a": {"b": {"c": {"d": {"e": {"zzsecretdeep": {"g": 1}}}}}}},
+        "zzsecretdeep",
+    ),
 )
 
 
@@ -1626,16 +1856,207 @@ def test_anything_but_counts_ids_names_and_spans_is_refused_without_quoting_it(
     assert secret not in problem
 
 
-def test_a_refusal_names_the_key_path_and_the_root() -> None:
+def test_a_refusal_names_the_root_the_depth_and_the_top_level_key_and_no_key_below_it() -> (
+    None
+):
     value = {"skills": {"LAK-S001": {"loads": {"model": "x"}}}}
 
-    assert usage_ledger.counts_problem(value) is not None
-    assert "counts.skills.LAK-S001.loads.model" in str(
-        usage_ledger.counts_problem(value)
+    problem = usage_ledger.counts_problem(value)
+    other_root = usage_ledger.counts_problem(value, "notCounted")
+    top_level_value = usage_ledger.counts_problem({"a": True})
+    top_level_key = usage_ledger.counts_problem({"a;b": 1})
+
+    assert problem is not None and other_root is not None
+    assert problem.startswith("counts: key at depth 4 under 'skills': "), problem
+    assert other_root.startswith("notCounted: key at depth 4 under 'skills': ")
+    for deeper in ("LAK-S001", "loads", "model"):
+        assert deeper not in problem
+    # A value at the top level names its (accepted) key; a refused top-level key is never named.
+    assert top_level_value is not None
+    assert top_level_value.startswith("counts: key at depth 1 under 'a': ")
+    assert top_level_key is not None
+    assert top_level_key.startswith("counts: key at depth 1: ")
+    assert "a;b" not in top_level_key
+
+
+# --- which keys fit, by the key above them ------------------------------------------------------
+
+
+def _under(path: Sequence[str], key: str) -> dict[str, object]:
+    """`key` held by the keys of `path`, outermost first: `{path[0]: {path[1]: {key: 1}}}`, or
+    `{key: 1}` for an empty path."""
+    node: dict[str, object] = {key: 1}
+    for parent in reversed(path):
+        node = {parent: node}
+    return node
+
+
+# (id, a key no `counts` may hold, a key that is allowed in its place)
+_PLANTED_KEYS: tuple[tuple[str, str, str], ...] = (
+    ("drive-path", _DRIVE_PATH_KEY, "secret.txt"),
+    ("drive-path-lower-case-with-backslashes", _BACKSLASH_DRIVE_PATH_KEY, "secret.txt"),
+    ("relative-path", _RELATIVE_PATH_KEY, "x.md"),
+    ("sentence", _SENTENCE_KEY, "john"),
+)
+# Under no key (the top), under a program-like key, deeper, and under a lint target's `targets`.
+_PLACES: tuple[tuple[str, ...], ...] = (
+    (),
+    ("programs",),
+    ("tools", "main"),
+    ("commands", "LAK-C003", "targets"),
+)
+
+
+@pytest.mark.parametrize(
+    ("bad", "control"),
+    [row[1:] for row in _PLANTED_KEYS],
+    ids=[row[0] for row in _PLANTED_KEYS],
+)
+@pytest.mark.parametrize(
+    "place", _PLACES, ids=["top", "programs", "tools.main", "targets"]
+)
+def test_a_drive_path_a_relative_path_and_a_sentence_are_refused_as_keys_each_with_a_control(
+    place: tuple[str, ...], bad: str, control: str
+) -> None:
+    problem = usage_ledger.counts_problem(_under(place, bad))
+
+    assert usage_ledger.counts_problem(_under(place, control)) is None  # the control
+    assert problem is not None
+    assert bad not in problem
+
+
+@pytest.mark.parametrize("parent", ["scripts", "workflows"])
+def test_a_drive_path_is_refused_even_under_the_keys_that_may_hold_a_slash(
+    parent: str,
+) -> None:
+    controls = {
+        "scripts": "post-task-review/close_state.py",
+        "workflows": "7 review PR texts/runbooks/stack",
+    }
+
+    assert usage_ledger.counts_problem(_under((parent,), controls[parent])) is None
+    for bad in (_DRIVE_PATH_KEY, _BACKSLASH_DRIVE_PATH_KEY, "Z:/x"):
+        assert usage_ledger.counts_problem(_under((parent,), bad)) is not None, bad
+    # A colon that is no drive is a name: two letters before it, or no separator after it.
+    for fine in ("ab:/x.py", "a:b.py", "mcp:x"):
+        assert usage_ledger.counts_problem(_under((parent,), fine)) is None, fine
+
+
+# (the keys above the key, the key, whether it fits)
+_KEY_BY_PARENT: tuple[tuple[tuple[str, ...], str, bool], ...] = (
+    (("programs",), "a/b", False),
+    (("scripts",), "a/b", True),
+    (("workflows",), "a/b", True),
+    (("tools",), "a/b", False),
+    ((), "a/b", False),
+    (("programs",), "a b", False),
+    (("scripts",), "a b", False),
+    (("scripts",), "a b/c", False),
+    (("workflows",), "a b", True),
+    (("workflows",), "a b/c (d)", True),
+    (("tools", "main"), "a b", False),
+    ((), "a b", False),
+    (("programs",), "ab", True),
+    (("scripts",), "post-task-review/close_state.py", True),
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "key", "fits"),
+    _KEY_BY_PARENT,
+    ids=[
+        f"{'.'.join(path) or 'top'}-{key}-{fits}" for path, key, fits in _KEY_BY_PARENT
+    ],
+)
+def test_a_slash_fits_only_under_scripts_and_workflows_and_a_space_only_under_workflows(
+    path: tuple[str, ...], key: str, fits: bool
+) -> None:
+    problem = usage_ledger.counts_problem(_under(path, key))
+
+    assert (problem is None) is fits, problem
+
+
+# The kinds the session extractor files a Workflow run under are phrases, with spaces, parentheses
+# and a `/`. The extractor in this tree does not carry its `WORKFLOW_KINDS` yet, so the kinds are
+# held here as well: the test runs before and after the extractor carries them, and checks each
+# kind of the extractor's own list besides, so a kind the gate refuses fails it.
+_PINNED_WORKFLOW_KINDS = (
+    "1 build code",
+    "2 fix rounds (code)",
+    "3 review code/branch",
+    "4 write/edit specs",
+    "5 review specs/plans",
+    "6 review shipped docs",
+    "7 review PR texts/runbooks/stack",
+    "8 research/analysis",
+)
+_UNPATTERNED_WORKFLOW_KINDS = ("unclassified", "unnamed")
+
+
+def _extractor_workflow_kinds() -> list[str]:
+    """The kinds of the extractor's `WORKFLOW_KINDS` (pairs of a pattern and a kind), read by
+    loading the extractor by path; `[]` while the extractor carries no such list."""
+    spec = importlib.util.spec_from_file_location(
+        "extract_sessions_for_kinds", _EXTRACTOR
     )
-    assert "notCounted.skills.LAK-S001.loads.model" in str(
-        usage_ledger.counts_problem(value, "notCounted")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True  # process state: no bytecode inside the pack payload
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    pairs = cast(Sequence[tuple[str, str]], getattr(module, "WORKFLOW_KINDS", ()))
+    return [kind for _, kind in pairs]
+
+
+def test_every_workflow_kind_fits_under_workflows_and_a_phrase_fits_nowhere_else() -> (
+    None
+):
+    from_extractor = _extractor_workflow_kinds()
+    kinds = sorted(
+        {*_PINNED_WORKFLOW_KINDS, *from_extractor, *_UNPATTERNED_WORKFLOW_KINDS}
     )
+    phrases = [kind for kind in kinds if " " in kind or "/" in kind]
+
+    refused_under_workflows = [
+        kind
+        for kind in kinds
+        if usage_ledger.counts_problem(_under(("workflows",), kind)) is not None
+    ]
+    fit_under_programs = [
+        kind
+        for kind in phrases
+        if usage_ledger.counts_problem(_under(("programs",), kind)) is None
+    ]
+
+    # Guard: the scan surface is the kinds named here and the extractor's, and most are phrases.
+    assert set(kinds) >= set(_PINNED_WORKFLOW_KINDS) | set(from_extractor)
+    assert set(phrases) >= set(_PINNED_WORKFLOW_KINDS), (len(kinds), len(phrases))
+    assert refused_under_workflows == [], (len(kinds), len(from_extractor))
+    # The check can fail: the same phrases are refused under any other key.
+    assert fit_under_programs == []
+
+
+def test_the_extra_keys_of_a_record_are_counted_and_never_named(tmp_path: Path) -> None:
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    for base in (_session(), _a_lesson()):
+        hostile: LedgerRecord = {**base, "zzsecretkey": "x", "john smith said it": 1}
+        without_at = {key: value for key, value in hostile.items() if key != "at"}
+
+        problem = record_problem(hostile)
+        missing = record_problem(without_at)
+        with pytest.raises(RecordError) as appended:
+            append_records(folder, _returning(hostile)[1])
+
+        assert record_problem(base) is None  # the control: the record without them fits
+        assert problem is not None and missing is not None
+        assert "2 key(s) not allowed" in problem
+        assert "['at'] missing" in missing  # the type's own field names are said
+        for reason in (problem, missing, str(appended.value)):
+            assert "zzsecretkey" not in reason
+            assert "john smith" not in reason
 
 
 # --- decide runs under the lock -----------------------------------------------------------------
@@ -2945,11 +3366,11 @@ def test_an_odd_session_is_skipped_counted_never_printed_and_the_others_are_reco
         assert _PLANT not in everything, name
 
 
-def test_a_lesson_the_ledger_gate_refuses_is_skipped_counted_and_the_others_recorded(
+def test_an_overlong_derived_entity_is_dropped_and_both_lessons_are_recorded(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A `Home: skill:<name>` of 75 characters is a derived entity longer than the ledger takes:
-    that entry is skipped and counted (on every run: it is never recorded), the other entry is
+    the item is dropped (never raised, never a reason to lose the entry), both entries are
     recorded, exit 0, and the planted name is in no output line and no ledger byte."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     long_name = f"{_PLANT}{'x' * 69}"
@@ -2967,16 +3388,12 @@ def test_a_lesson_the_ledger_gate_refuses_is_skipped_counted_and_the_others_reco
     second = _run(capsys, _lessons_argv(folder))
 
     assert first[0] == 0 and second[0] == 0
-    assert first[1][0] == "usage lessons: recorded 1, already recorded 0"
-    assert second[1][0] == "usage lessons: recorded 0, already recorded 1"
-    for out in (first[1], second[1]):
-        assert len(out) == 2, out
-        assert out[1].startswith(
-            "usage lessons: skipped 1 entry that cannot be recorded"
-        )
-    assert [record["key"] for record in _records(folder)] == [
-        entry_key("2026-11-05", "[2026-11-05] zz fine")
-    ]
+    assert first[1] == ["usage lessons: recorded 2, already recorded 0"], first
+    assert second[1] == ["usage lessons: recorded 0, already recorded 2"], second
+    records = {record["key"]: record for record in _records(folder)}
+    long_key = entry_key("2026-11-04", "[2026-11-04] zz long")
+    assert set(records) == {long_key, entry_key("2026-11-05", "[2026-11-05] zz fine")}
+    assert records[long_key]["entities"] == ["none (derived)"]
     everything = "\n".join(first[1] + second[1])
     assert _PLANT not in everything + ledger_path(folder).read_text(encoding="utf-8")
 
