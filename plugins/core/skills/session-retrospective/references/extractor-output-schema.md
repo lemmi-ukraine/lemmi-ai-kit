@@ -518,8 +518,8 @@ extractor refuses to write an aggregate with any other.
 | Key | Holds |
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
-| `ccVersions` | the sorted distinct `version` strings of the session's records |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none) or a block has no non-empty string name |
+| `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, or a name is no key (below) and counts under `_other` |
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
@@ -527,7 +527,7 @@ extractor refuses to write an aggregate with any other.
 | `programs` | `{ program: use leaf }`: every other command, by the program's name with its path stripped and no argument; a wrapper is not the program (below) |
 | `workflows` | `{ kind: { "main", "agent", "workflow" } }`: Workflow runs by kind (below); no run name is kept |
 | `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too (UC-01 A1); `commands` is there only when one is; a name that is no key (below) counts under `_other` |
-| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unparsedCommands`, `unmappedNames` (the distinct bare names under `unregistered`, skills and commands together, counted before the key rule, so two names under `_other` are two): what the pass could not count, each with its number |
+| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name, a record with no `type` as `_no_type`, a name that is no key (below) under `_other`), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unparsedCommands`, `unmappedNames` (the distinct bare names under `unregistered`, skills and commands together, counted before the key rule, so two names under `_other` are two): what the pass could not count, each with its number |
 
 A **use leaf** is `{ "main": n, "agent": n, "workflow": n, "errors": n }`, the uses by thread and the
 uses whose call's result was marked `is_error`.
@@ -559,11 +559,15 @@ counts as an unparsed command.
 **Keys.** Every name the pass turns into a key is kept only when it fits the rule of its kind. A
 skill's or a support-CLI subcommand's name (`skills`, `skillsByName`, `commandsByName`,
 `unregistered`) is 1 to 80 letters, digits and `:_.-`, the first a letter or a digit, so no name
-can be or merge with `_other`. A program, a `lint` target and a script fit the usage ledger's key
-pattern (1 to 80 characters, the first a letter, a digit or one of `_[.:-`), with no blank and,
-outside a script's key, no `/`. No key holds `..` or a backslash or starts with a drive letter
-(`C:`). Any other name is counted under the key `_other` of the same map, with its uses and
-errors, so nothing is lost and the ledger never refuses the session's record.
+can be or merge with `_other`. A program, a `lint` target, a tool (`tools`), a record type
+(`notCounted.unknownTypes`) and a script fit the usage ledger's key pattern (1 to 80 characters,
+the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
+`/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). Any other name is
+counted under the key `_other` of the same map, with its uses and errors, added to those of any
+other name counted there. A `ccVersions` item outside the ledger's version shape is left out and
+counted (above). The workflow kinds are the extractor's own fixed phrases. So every key and item
+of `kitUsage` fits the usage ledger's gate, nothing is lost, and the ledger never refuses the
+session's record for a name the transcript holds.
 
 **Workflow runs.** Each Workflow call is a run, counted in the thread that made it. Its name is the
 result record's `toolUseResult.workflowName`, else the `name` of the `meta` object of the call's

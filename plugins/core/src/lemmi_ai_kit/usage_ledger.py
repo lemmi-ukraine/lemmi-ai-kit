@@ -31,9 +31,10 @@ The rules this module owns, each a returned value and never a print or an exit:
   as `registry` or `registryReason`). A sentence, a command line or a message does not fit; a
   single word does, so the gate bounds what a record can carry and does not know which words are
   names. A `counts` key's alphabet needs `/` for a `<skill>/<file>.py` script name and a space
-  for a Workflow kind (`2 fix rounds (code)`), so the gate also looks at the key above: a `/`
-  fits only under `scripts` or `workflows`, a space only under `workflows`, and a drive path
-  (`C:/x`), a leading `/` or `~` and `..` fit nowhere. A reason names the root, a depth and the
+  for a Workflow kind (`2 fix rounds (code)`), so the gate also looks at where the key is: a `/`
+  fits only in a key directly under the top-level `scripts` or `workflows`, a space only in one
+  directly under the top-level `workflows`, and a drive path (`C:/x`), a leading `/` or `~` and
+  `..` fit nowhere. A reason names the root, a depth and the
   top-level key, never a refused value or a key.
 
 The module reads no clock for what it stores: every `at` is passed in by its caller.
@@ -377,15 +378,17 @@ def _lesson_fields(
 # characters. `/` and a space are in the alphabet because a script is `<skill>/<file>.py` and a
 # workflow kind is a phrase (`2 fix rounds (code)`), so the pattern alone cannot tell those from a
 # path or a sentence. `_key_fits` adds what it cannot say: no `..`, no drive path (`C:/x`), a `/`
-# only under the keys that hold scripts and workflow kinds, and a space only under the one that
-# holds workflow kinds. The first character already refuses a leading `/` or `~`.
+# only in a script's or a workflow kind's own key (depth 2, directly under the top-level key that
+# holds them), and a space only in a workflow kind's. A deeper key of the same name, such as
+# `tools.workflows`, holds neither. The first character already refuses a leading `/` or `~`.
 _COUNTS_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 _PARENT_STEP = ".."
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
 _SCRIPTS_KEY = "scripts"
 _WORKFLOWS_KEY = "workflows"
-_SPACE_PARENTS = frozenset((_WORKFLOWS_KEY,))
-_SLASH_PARENTS = frozenset((_SCRIPTS_KEY, _WORKFLOWS_KEY))
+_PHRASE_DEPTH = 2
+_SPACE_TOP_KEYS = frozenset((_WORKFLOWS_KEY,))
+_SLASH_TOP_KEYS = frozenset((_SCRIPTS_KEY, _WORKFLOWS_KEY))
 _EXPOSURE_ID_RE = re.compile(r"LAK-[SC][0-9]{3}")
 _REGISTRY_KEY = "registry"
 _REGISTRY_REASON_KEY = "registryReason"
@@ -433,14 +436,13 @@ def _place(root: str, depth: int, top: str | None) -> str:
 @dataclass(frozen=True)
 class _Level:
     """One object of a `counts` walk: the root's name (`counts` or `notCounted`), the depth of its
-    keys (1 for the root's own object), the top-level key it sits under and the key directly
-    above it (both None for the root's own object). A reason names no more than the root, a
-    depth and the top-level key, because a key below that may be any name that fits."""
+    keys (1 for the root's own object) and the top-level key it sits under (None for the root's
+    own object). A reason names no more than the root, a depth and the top-level key, because a
+    key below that may be any name that fits."""
 
     root: str
     depth: int
     top: str | None = None
-    parent: str | None = None
 
     def keys_at(self) -> str:
         """Where the keys of this object are."""
@@ -451,16 +453,18 @@ class _Level:
         return _place(self.root, self.depth - 1, self.top)
 
 
-def _key_fits(key: str, parent: str | None) -> bool:
-    """`key` is a name under the key `parent` (None at the top): it fits the pattern, has no
-    `..` and is no drive path, holds a `/` only under `scripts` or `workflows`, and a space only
-    under `workflows`."""
+def _key_fits(key: str, level: _Level) -> bool:
+    """`key` is a name among the keys of `level`: it fits the pattern, has no `..` and is no
+    drive path, holds a `/` only at depth 2 under the top-level `scripts` or `workflows`, and a
+    space only at depth 2 under the top-level `workflows`. Any deeper key follows the strict
+    rule, whatever the key above it is called."""
+    phrase = level.depth == _PHRASE_DEPTH
     return (
         _COUNTS_KEY_RE.fullmatch(key) is not None
         and _PARENT_STEP not in key
         and _DRIVE_PATH_RE.match(key) is None
-        and (" " not in key or parent in _SPACE_PARENTS)
-        and ("/" not in key or parent in _SLASH_PARENTS)
+        and (" " not in key or (phrase and level.top in _SPACE_TOP_KEYS))
+        and ("/" not in key or (phrase and level.top in _SLASH_TOP_KEYS))
     )
 
 
@@ -507,7 +511,7 @@ def _dict_problem(
     if budget.left < 0:
         return f"{level.keys_at()}: more than {_COUNTS_MAX_NODES} values in all"
     for key, value in node.items():
-        if not isinstance(key, str) or not _key_fits(key, level.parent):
+        if not isinstance(key, str) or not _key_fits(key, level):
             return (
                 f"{level.keys_at()}: a key that is not a name "
                 "(1 to 80 name characters) does not fit"
@@ -516,7 +520,7 @@ def _dict_problem(
         if level.depth == 1 and key in (_REGISTRY_KEY, _REGISTRY_REASON_KEY):
             problem = _top_string_problem(key, value, level.root)
         else:
-            below = _Level(level.root, level.depth + 1, top, key)
+            below = _Level(level.root, level.depth + 1, top)
             problem = _node_problem(value, below, budget)
         if problem is not None:
             return problem
@@ -527,8 +531,8 @@ def counts_problem(value: object, root: str = "counts") -> str | None:
     """What keeps `value` from being a `counts` or `notCounted` object, or None.
 
     Only counts, ids, names and spans fit. Every key is a name (`_key_fits`: 1 to 80 name
-    characters, no `..`, no drive path, a `/` only under `scripts` or `workflows`, a space only
-    under `workflows`). A value is a count (an int, 0 or more), an object (at most
+    characters, no `..`, no drive path, a `/` only at depth 2 under the top-level `scripts` or
+    `workflows`, a space only at depth 2 under the top-level `workflows`). A value is a count (an int, 0 or more), an object (at most
     `_COUNTS_MAX_DEPTH` levels, and at most `_COUNTS_MAX_NODES` values in all), a list of counts,
     a list of spans (three counts each) or a list of `LAK-S` or `LAK-C` ids; a string fits only
     as the top-level `registry` (`read` or `not read`) or `registryReason` (a short phrase of

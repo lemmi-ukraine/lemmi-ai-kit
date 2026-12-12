@@ -3822,8 +3822,9 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     own transcript), `agent` (a helper the Agent tool started) and `workflow` (a helper under
 #     subagents/workflows/, told apart as walk_subagents tells them). `main` equals toolsUsed but
 #     when a tool_use id is written more than once (twice in one record, or in two records that
-#     iter_jsonl both keeps: two uuids, or none) or a block has no non-empty string name: toolsUsed
-#     counts every block, a nameless one under "?", where a nameless block is an unknown shape here.
+#     iter_jsonl both keeps: two uuids, or none), a block has no non-empty string name or a name
+#     is no key (below): toolsUsed counts every block by its name, a nameless one under "?", where
+#     a nameless block is an unknown shape here and a name that is no key counts under `_other`.
 #   * skills: each load by source. `operator` and `harness` are slash commands, read and told apart
 #     as slashCommands[].by is but every one counted (slashCommands keeps 40); `model` is the Skill
 #     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper, its name
@@ -3850,10 +3851,14 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     is written.
 #   * notCounted: records of a known type the pass cannot read (unknownShapes: a message content
 #     of the wrong type, a tool_use block with no name, a Skill call whose skill is not a string, a
-#     skill listing with no list of names), records of a type in neither list below (unknownTypes,
-#     by type name), lines that are not a JSON object, a valid JSON value that is not an object
-#     such as [1] included (unreadableLines), and the number of distinct bare names under
-#     `unregistered`, counted before the key rule sends some to `_other` (unmappedNames).
+#     skill listing with no list of names; and each distinct `version` that does not fit
+#     KIT_VERSION_RE, which ccVersions leaves out), records of a type in neither list below
+#     (unknownTypes, by type name, a record with no type as NO_RECORD_TYPE), lines that are not a
+#     JSON object, a valid JSON value that is not an object such as [1] included
+#     (unreadableLines), and the number of distinct bare names under `unregistered`, counted
+#     before the key rule sends some to `_other` (unmappedNames).
+#   * A tool's name and an unknown type's name are keys by the program rule of _kit_key (part 2,
+#     below): one that does not fit is counted under `_other` of the same map, uses added.
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
@@ -3875,7 +3880,10 @@ KIT_COMMAND = "command"
 KIT_SKILL = "skill"
 SKILL_TOOL = "Skill"
 SKILL_LISTING = "skill_listing"
-NO_RECORD_TYPE = "(no type)"
+NO_RECORD_TYPE = "_no_type"
+# A Claude Code version that ccVersions keeps: the ledger's version-string shape
+# (lemmi_ai_kit.usage_ledger, _NAME_RE).
+KIT_VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}")
 # A skill name the model or the operator wrote becomes a key by the name rule of _kit_key (part 2,
 # below); any other name is counted under KIT_OTHER_KEY.
 # How a built-in slash command's local output begins: the system record (subtype local_command)
@@ -4243,6 +4251,15 @@ def _kit_thread(path, thread, tally):
     tally["unreadable"] += len(unreadable)
 
 
+def _kit_keyed(pairs):
+    """{key: n} over (name, n) pairs, each name a key by the program rule of _kit_key, so names
+    that fit no rule add their counts under KIT_OTHER_KEY; the keys sorted."""
+    keyed = defaultdict(int)
+    for name, n in pairs:
+        keyed[_kit_key(name)] += n
+    return dict(sorted(keyed.items()))
+
+
 def _kit_loads(loads, key_of):
     """{key: {"loads": {source: n}, "spans": [...]}} over `loads`, a key from key_of(name) (None
     leaves the load out), the spans in load order, the keys sorted."""
@@ -4289,12 +4306,13 @@ def kit_usage_for_session(jsonl_path):
     usage = {"registry": REGISTRY_NOT_READ if registry is None else REGISTRY_READ}
     if registry is None:
         usage["registryReason"] = reason
-    usage["ccVersions"] = sorted(tally["versions"])
+    versions = sorted(tally["versions"])
+    usage["ccVersions"] = [v for v in versions if KIT_VERSION_RE.fullmatch(v)]
     usage["tools"] = {
-        thread: {
-            map_kit_name(registry, name, KIT_TOOL)[1]: n
-            for name, n in sorted(tally["tools"][thread].items())
-        }
+        thread: _kit_keyed(
+            (map_kit_name(registry, name, KIT_TOOL)[1], n)
+            for name, n in tally["tools"][thread].items()
+        )
         for thread in KIT_THREADS
     }
     unregistered = defaultdict(int)
@@ -4322,8 +4340,8 @@ def kit_usage_for_session(jsonl_path):
         usage["unregistered"] = {"skills": dict(sorted(unregistered.items()))}
     unmapped_commands = _kit_shell_usage(tally["shell"], registry, usage)
     figures = {
-        "unknownShapes": tally["shapes"],
-        "unknownTypes": dict(sorted(tally["types"].items())),
+        "unknownShapes": tally["shapes"] + len(versions) - len(usage["ccVersions"]),
+        "unknownTypes": _kit_keyed(tally["types"].items()),
         "unreadableLines": tally["unreadable"],
         "unparsedCommands": tally["shell"]["unparsed"],
         "unmappedNames": len(unmapped) + unmapped_commands,
@@ -4348,7 +4366,8 @@ def kit_usage_for_session(jsonl_path):
 #       - a support-CLI run: a Python interpreter with `-m lemmi_ai_kit <sub>`, or the console
 #         script KIT_CLI_PROGRAM followed by `<sub>`. The subcommand maps to its LAK-C id, `lint`
 #         with its target, the first word left after lint's options and their values
-#         (KIT_LINT_OPTIONS); one the registry does not hold is counted by name under
+#         (KIT_LINT_OPTIONS, an option written as a unique prefix of one, as argparse reads
+#         `--proj`, included); one the registry does not hold is counted by name under
 #         unregistered.commands, with its uses over all threads;
 #       - a skill-script run: an interpreter, or the script itself, whose path is
 #         .../skills/<skill>/scripts/<file>.py with either separator (NFR-07), keyed
@@ -4487,13 +4506,17 @@ KIT_SKILL_SCRIPT_RE = re.compile(
     r"(?:^|[/\\])skills[/\\]([^/\\]+)[/\\]scripts[/\\]([^/\\]+\.py)$"
 )
 _KIT_BACKSLASH_SCRIPT_RE = re.compile(r"\\?skills\\[\w.-]+\\scripts\\[\w.-]+\.py\b")
-# A quoted string, or an unquoted Windows absolute path at the start of a word: a drive letter or
-# a UNC `\\host`, then one or more `\part` (_kit_windows_paths rewrites the path, not the string).
+# An unquoted Windows absolute path at the start of a word (a drive letter or a UNC `\\host`,
+# then one or more `\part`), a backslash escape outside quotes, or a quoted string. The scan reads
+# an escape before it can take the escaped character for a quote, so `don\'t` opens no quoted
+# string; the path comes first so that a UNC path's `\\` is not read as an escape.
+# _kit_windows_paths rewrites the path only, and leaves an escape and a string as they are.
 _KIT_PATH_PART = r"[^\s\\;&|()<>'\"`$]+"
 _KIT_WINDOWS_PATH_RE = re.compile(
-    r"'[^']*'"
+    rf"(?P<path>(?<![^\s;&|()<>])(?:[A-Za-z]:|\\\\{_KIT_PATH_PART})(?:\\{_KIT_PATH_PART})+)"
+    r"|\\."
+    r"|'[^']*'"
     r'|"(?:\\.|[^"\\])*"'
-    rf"|(?<![^\s;&|()<>])(?:[A-Za-z]:|\\\\{_KIT_PATH_PART})(?:\\{_KIT_PATH_PART})+"
 )
 # The first word of a function definition `name()`, as the scan writes it: the name, then the
 # opaque mark that stands for the `()`.
@@ -4625,9 +4648,19 @@ def _kit_cli_use(words):
     target = None
     if words[0] == KIT_LINT:
         values = frozenset(o for o, takes in KIT_LINT_OPTIONS.items() if takes)
-        at = _kit_past_options(words, 1, values)
+        at = _kit_past_options([_kit_lint_option(w) for w in words], 1, values)
         target = words[at] if at < len(words) else None
     return KIT_COMMAND, words[0], target
+
+
+def _kit_lint_option(word):
+    """The KIT_LINT_OPTIONS entry `word` names: itself, or the one entry a `--` word is a prefix
+    of, as argparse's allow_abbrev reads it (`--proj` is `--project`). Any other word, an
+    ambiguous prefix such as `--p` included, is returned as it is: no option of the table."""
+    if word in KIT_LINT_OPTIONS or not word.startswith("--") or word == "--":
+        return word
+    found = [option for option in KIT_LINT_OPTIONS if option.startswith(word)]
+    return found[0] if len(found) == 1 else word
 
 
 def _kit_script_use(path):
@@ -4720,14 +4753,17 @@ def _kit_windows_paths(command):
     (_KIT_WINDOWS_PATH_RE) and of each path of a skill script's shape, quoted or not
     (_KIT_BACKSLASH_SCRIPT_RE), which Bash's escape would otherwise remove: an unquoted
     drive-letter path to python.exe is then a Python interpreter, and an unknown tool keeps only its file
-    name. A quoted string is left as it is: Bash keeps its backslashes."""
+    name. A quoted string is left as it is: Bash keeps its backslashes. So is a backslash escape
+    outside quotes, which the scan reads first, so that an escaped quote opens no string."""
 
     def forward(found):
-        text = found.group()
-        return text if text[0] in "'\"" else text.replace("\\", "/")
+        return found.group().replace("\\", "/")
+
+    def forward_path(found):
+        return forward(found) if found.group("path") else found.group()
 
     text = _KIT_BACKSLASH_SCRIPT_RE.sub(forward, command)
-    return _KIT_WINDOWS_PATH_RE.sub(forward, text)
+    return _KIT_WINDOWS_PATH_RE.sub(forward_path, text)
 
 
 def kit_shell_uses(command):

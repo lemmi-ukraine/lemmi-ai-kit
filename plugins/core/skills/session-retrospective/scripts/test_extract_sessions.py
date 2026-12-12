@@ -10766,3 +10766,76 @@ def test_kit_usage_a_function_definition_and_an_empty_word_run_nothing(
     line is joined to it by the scan, see _kit_simple_commands), and neither does an empty
     program word; a function called by name later is a program like any other."""
     assert _uses(command) == [(_KIT_PROGRAM, name, None) for (name,) in programs]
+
+
+# --- kit usage: the third fix round's cases (R21, R22) --------------------------------------------
+# Each case below failed on the pass before the round; its docstring names the fix it answers.
+
+
+def test_kit_usage_of_a_hostile_session_passes_the_ledgers_gate_and_loses_no_use(
+    tmp_path, monkeypatch
+):
+    """Fix 1: tool names with a space, a `/`, a leading `(` and 81 characters, a record of type
+    `a b/c`, a record with no type and a version `1.0 beta (x)`. Every key and ccVersions item of
+    the session's kitUsage passes the usage ledger's gate, and no use is lost: _other holds the
+    four tools' uses, each unknown type is counted, and the dropped version is an unknown shape."""
+    hostile = ["my tool", "a/b", "(odd)", "t" * 81]
+    rows = [{**_kit_prompt("10:00:00"), "version": "2.1.341"}]
+    for i, name in enumerate([*hostile, "Read"]):
+        rows.append(_kit_call(f"h{i}", name, f"10:00:{i + 1:02d}"))
+    rows += [
+        {"type": "a b/c", "timestamp": _kit_clock("10:00:20")},
+        {"timestamp": _kit_clock("10:00:21")},
+        {**_kit_prompt("10:00:22", "go on"), "version": "1.0 beta (x)"},
+    ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["tools"]["main"] == {"Read": 1, "_other": len(hostile)}
+    assert usage["ccVersions"] == ["2.1.341"]
+    assert usage["notCounted"] == {
+        "unknownShapes": 1,
+        "unknownTypes": {"_no_type": 1, "_other": 1},
+    }
+    # The one check that imports the package: the gate is the usage ledger's own, which the
+    # extractor, a skill script, cannot import. Sets an input the import reads: the package sits
+    # inside the plugin payload.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    ledger = importlib.import_module("lemmi_ai_kit.usage_ledger")
+    counts = {k: v for k, v in usage.items() if k not in ("ccVersions", "notCounted")}
+    assert ledger.counts_problem(counts) is None
+    record = ledger.session_record(
+        session=_KIT_SID,
+        slug="sample-task",
+        event="close",
+        date="2026-12-10",
+        at="2026-12-10T10:00:30Z",
+        measured=True,
+        kit="0.0.0",
+        cc=usage["ccVersions"],
+        counts=counts,
+        not_counted=usage["notCounted"],
+    )
+    assert ledger.record_problem(record) is None
+
+
+def test_kit_usage_an_escaped_quote_outside_quotes_opens_no_quoted_string():
+    """Fix 4 (R21): `don\\'t` escapes its quote, so the drive-letter path after it is unquoted and
+    keeps its separators: the program is t2.exe, and no name holds the path's user name."""
+    # a drive-letter path after an escaped quote
+    command = "echo don\\'t; " + _SOMEONE + "\\bin\\t2.exe; echo 'y'"
+    uses = _uses(command)
+    assert uses == [
+        (_KIT_PROGRAM, "echo", None),
+        (_KIT_PROGRAM, "t2.exe", None),
+        (_KIT_PROGRAM, "echo", None),
+    ]
+    assert "someone" not in repr(uses)
+
+
+def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
+    """Fix 5 (R22): the support CLI's parser takes a unique prefix of an option (argparse's
+    allow_abbrev), so `--proj x` is `--project x` and the target is `learnings`, not `x`."""
+    for runner in (_CLI, "python -m lemmi_ai_kit"):
+        uses = _uses(f"{runner} lint --proj x learnings")
+        assert uses == [(_KIT_CMD, "lint", "learnings")], runner

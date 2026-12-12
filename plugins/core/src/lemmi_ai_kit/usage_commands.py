@@ -23,7 +23,7 @@ list counts once, by its last entry. It prints how many of the records are new (
 supersede a measured record of the same (session, slug) (already present) and are not measured,
 then the denominators. An entry that cannot become a record (no `kitUsage`, no usable session id,
 a `kitUsage` of an unknown shape or one the gate refuses) is counted on a line of its own, never
-as 0.
+as 0; a session with no `kitUsage` that `unmeasured` lists is counted once, as not measured.
 
 `usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
 or a ledger it cannot read is skipped and counted, never named.
@@ -134,7 +134,10 @@ def _gated(make: Callable[[], LedgerRecord]) -> LedgerRecord | None:
 
     The ledger's own gate judges it (`make` is a ledger builder, which raises `RecordError`, and
     `record_problem` is run again on what it returned), then the writer's own encoding is tried:
-    `json.dumps` with no NaN or infinity, then UTF-8, which a lone surrogate fails."""
+    `json.dumps` with no NaN or infinity, then UTF-8, which a lone surrogate fails. No input
+    reaches that second check today, because both builders already raise first; it stays as
+    defence in depth, so a builder that one day returns what the writer refuses costs only its
+    own candidate."""
     try:
         record = make()
         if record_problem(record) is not None:
@@ -337,21 +340,41 @@ def _holds_kit_usage(aggregate: dict[str, object]) -> bool:
     )
 
 
+def _session_id(item: object) -> str | None:
+    """The `sessionId` of an aggregate item when it is a string, else None."""
+    if not isinstance(item, dict):
+        return None
+    session = cast(dict[str, object], item).get(_SESSION_ID)
+    return session if isinstance(session, str) else None
+
+
+def _is_unmeasured_entry(entry: object, listed: set[str]) -> bool:
+    """`entry` is a `sessions[]` entry with no `kitUsage` key whose session id is in `listed`."""
+    if not isinstance(entry, dict):
+        return False
+    fields = cast(dict[str, object], entry)
+    return _KIT_USAGE not in fields and _session_id(fields) in listed
+
+
 def _candidates(
     aggregate: dict[str, object], stamp: _Stamp
 ) -> tuple[list[_Candidate], int]:
     """The records the aggregate yields, measured sessions first, and how many of its entries
     could not become one. A session twice in one list is kept once, by its last entry, so the
-    denominators count distinct sessions."""
+    denominators count distinct sessions. A `sessions[]` entry with no `kitUsage` whose session
+    `unmeasured` lists (its kit-usage pass failed) is not skipped: its `measured: false` record
+    is its one record."""
     measured: dict[str, _Candidate] = {}
     not_measured: dict[str, _Candidate] = {}
     skipped = 0
+    unmeasured = map(_session_id, _items(aggregate, _UNMEASURED))
+    listed = {session for session in unmeasured if session is not None}
     for entry in _items(aggregate, _SESSIONS):
         candidate = _measured_candidate(entry, stamp)
-        if candidate is None:
-            skipped += 1
-        else:
+        if candidate is not None:
             measured[candidate.session] = candidate
+        elif not _is_unmeasured_entry(entry, listed):
+            skipped += 1
     for item in _items(aggregate, _UNMEASURED):
         candidate = _unmeasured_candidate(item, stamp)
         if candidate is None:
@@ -397,8 +420,8 @@ def _append_lines(tally: _Tally, skipped: int) -> list[str]:
     if skipped:
         lines.append(
             f"usage: skipped {skipped} aggregate entr{'y' if skipped == 1 else 'ies'} that "
-            "cannot be recorded (no kitUsage, no usable session id, or a kitUsage of an "
-            "unknown shape)"
+            "cannot be recorded (no kitUsage, no usable session id, a kitUsage of an "
+            "unknown shape, or one the ledger's gate refuses)"
         )
     return lines
 
@@ -479,7 +502,9 @@ def _handoff_slugs(folder: Path) -> tuple[set[str], int]:
     slugs: set[str] = set()
     unreadable = 0
     try:
-        notes = sorted(handoffs.glob("*.md")) if handoffs.is_dir() else []
+        # Listed with iterdir, not glob: glob swallows a listing it may not read.
+        listing = handoffs.iterdir() if handoffs.is_dir() else ()
+        notes = sorted(note for note in listing if note.match("*.md"))
     except OSError:
         return slugs, 1
     for note in notes:

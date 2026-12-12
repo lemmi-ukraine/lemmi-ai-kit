@@ -325,6 +325,12 @@ def test_dubious_ownership_is_unknown_naming_git_exit_128(
     assert not (folder / ".ai").exists()
 
 
+def test_a_git_call_waits_at_most_three_seconds() -> None:
+    """NFR-01 (R21): a git that hangs must not hold a task's close for long; each git call of the
+    ignore check gives up within 3 seconds."""
+    assert 0 < usage_ledger.GIT_TIMEOUT_SECONDS <= 3.0
+
+
 def test_a_subfolder_of_a_repository_that_would_track_the_ledger_is_refused(
     tmp_path: Path,
 ) -> None:
@@ -1979,6 +1985,37 @@ def test_a_slash_fits_only_under_scripts_and_workflows_and_a_space_only_under_wo
     assert (problem is None) is fits, problem
 
 
+# (id, a counts object, whether it fits): a space or a `/` fits only in a key directly under the
+# top-level `workflows` or `scripts`; a deeper key of that name, or a key below a kind, follows the
+# strict rule.
+_PHRASE_PLACES: tuple[tuple[str, dict[str, object], bool], ...] = (
+    ("tools.workflows", {"tools": {"workflows": {"john smith said x": 1}}}, False),
+    ("programs.scripts", {"programs": {"scripts": {"a/b.py": 1}}}, False),
+    ("below-a-kind", {"workflows": {"1 build code": {"a b": 1}}}, False),
+    (
+        "a-kind",
+        {"workflows": {"7 review PR texts/runbooks/stack": {"main": 1}}},
+        True,
+    ),
+    ("a-script", {"scripts": {"x/y.py": {"main": 1}}}, True),
+)
+
+
+@pytest.mark.parametrize(
+    ("value", "fits"),
+    [row[1:] for row in _PHRASE_PLACES],
+    ids=[row[0] for row in _PHRASE_PLACES],
+)
+def test_a_space_or_a_slash_fits_only_directly_under_the_top_level_workflows_or_scripts(
+    value: dict[str, object], fits: bool
+) -> None:
+    """R21, R22: the allowance looks at the top-level key and the depth, not at the nearest key
+    above, so a nested `workflows` or `scripts` lets no sentence or path through."""
+    problem = usage_ledger.counts_problem(value)
+
+    assert (problem is None) is fits, problem
+
+
 # The kinds the session extractor files a Workflow run under are phrases, with spaces, parentheses
 # and a `/`. The extractor in this tree does not carry its `WORKFLOW_KINDS` yet, so the kinds are
 # held here as well: the test runs before and after the extractor carries them, and checks each
@@ -2710,6 +2747,33 @@ def test_tc_38_an_entry_that_cannot_become_a_record_is_counted_not_dropped(
         refused
     )
     assert len(_records(folder)) == 1
+
+
+def test_a_session_whose_kit_usage_pass_failed_is_counted_once_as_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R21, R22: A's kit-usage pass failed, so A is in `sessions[]` with no kitUsage and in
+    `unmeasured` as `unreadable`. Its `measured: false` record is its one record: appended 1, not
+    measured 1, no skipped line, and two sessions in the denominators."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    aggregate = _aggregate(
+        tmp_path / "aggregate.json",
+        [_entry_of(_SESSION_A, None), _entry_of(_SESSION_B, _kit_usage({"Bash": 1}))],
+        unmeasured=[{"sessionId": _SESSION_A, "reason": "unreadable"}],
+    )
+
+    code, out = _run(capsys, _append_argv(aggregate, folder))
+
+    assert code == 0
+    assert out == [
+        "usage: appended 1, already present 0, not measured 1",
+        "usage: sessions measured 1, not measured 1; records not counted 0; "
+        "names unmapped 0",
+    ]
+    assert [(r["session"], r["measured"]) for r in _records(folder)] == [
+        (_SESSION_B, True),
+        (_SESSION_A, False),
+    ]
 
 
 def test_a_relative_aggregate_is_refused_and_a_non_folder_project_is_refused(
@@ -3563,6 +3627,35 @@ def test_an_unreadable_hand_off_is_skipped_counted_and_not_named(
     ]
     assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
     assert "locked-task" not in "\n".join(out) and str(tmp_path) not in "\n".join(out)
+
+
+@_POSIX_ONLY
+def test_a_hand_off_folder_that_cannot_be_listed_is_skipped_counted_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R22: a hand-offs folder a user cannot list (mode 0) lends no slug and is counted as one
+    unreadable source, named nowhere; the readable sibling still lends its slug. A user who can
+    read a mode-0 folder (root) cannot make this plant, so the case skips there."""
+    workspace = _workspace_with_a_readable_hand_off(tmp_path)
+    locked = workspace / "service-b" / ".ai" / "handoffs"
+    _write(locked / "2026-12-10-locked-task.md", "Task: locked-task\n")
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a mode-0 folder, so the plant is readable")
+
+        code, out = _run(capsys, _lessons_argv(workspace))
+    finally:
+        locked.chmod(0o755)
+
+    assert code == 0
+    assert out == [
+        "usage lessons: recorded 1, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ]
+    assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
+    text = "\n".join(out)
+    assert "service-b" not in text and str(tmp_path) not in text
 
 
 # --- the cases that could not fail: a held lock, and a not-measured record ----------------------
