@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {
+      "id": "commit-without-pathspec",
+      "source": "AGENTS.md, Project rules, This is a shared checkout: `git add -- <paths>` then `git commit -- <paths>`, because the index is shared and a bare commit sweeps in a peer's staged work",
+      "match": "(?:(?:[A-Za-z_]\\w*=\\S*|env(?:\\s+-\\S+)*|nohup|command|builtin|exec|sudo(?:\\s+-\\S+)*|time(?:\\s+-p)?|timeout(?:\\s+-\\S+)*\\s+\\S+)\\s+)*(?:\\S*[/\\\\])?git(?:\\.exe)?(?:\\s+(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)\\s+\\S+|\\s+(?!(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)(?:\\s|$))-\\S+)*\\s+commit(?:\\s|$)",
+      "unless": "(?:^|\\s)--\\s+\\S",
+      "rootOnly": true
+    },
+    {
+      "id": "git-clean-untracked-dirs",
+      "source": "AGENTS.md, Project rules, This is a shared checkout: never `git clean -fd` or `-fdx`, because uncommitted work has no reflog",
+      "match": "(?s)(?:(?:[A-Za-z_]\\w*=\\S*|env(?:\\s+-\\S+)*|nohup|command|builtin|exec|sudo(?:\\s+-\\S+)*|time(?:\\s+-p)?|timeout(?:\\s+-\\S+)*\\s+\\S+)\\s+)*(?:\\S*[/\\\\])?git(?:\\.exe)?(?:\\s+(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)\\s+\\S+|\\s+(?!(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)(?:\\s|$))-\\S+)*\\s+clean(?=.*\\s(?:-[A-Za-z]*f[A-Za-z]*|--force)(?:\\s|$))(?=.*\\s-[A-Za-z]*d[A-Za-z]*(?:\\s|$))",
+      "unless": "\\s(?:-[A-Za-z]*n[A-Za-z]*|--dry-run)(?:\\s|$)",
+      "rootOnly": true
+    },
+    {
+      "id": "uv-run-without-no-bytecode",
+      "source": "AGENTS.md, Project rules, The CI gates: prefix every `uv run` with `PYTHONDONTWRITEBYTECODE=1`, because an import writes __pycache__ into the payload",
+      "match": "(?:(?:(?!PYTHONDONTWRITEBYTECODE=)[A-Za-z_]\\w*=\\S*|env(?:\\s+-\\S+)*|nohup|command|builtin|exec|sudo(?:\\s+-\\S+)*|time(?:\\s+-p)?|timeout(?:\\s+-\\S+)*\\s+\\S+)\\s+)*(?:\\S*[/\\\\])?uv(?:\\.exe)?(?:\\s+(?:--directory|--project|--config-file|--cache-dir)\\s+\\S+|\\s+(?!(?:--directory|--project|--config-file|--cache-dir)(?:\\s|$))-\\S+)*\\s+run(?:\\s|$)",
+      "rootOnly": true
+    },
+    {
+      "id": "pytest-without-basetemp",
+      "source": "AGENTS.md, Commands: always pass `--basetemp` to pytest, because a bare pytest trips on an unreadable .pytest-tmp/",
+      "match": "(?:(?:[A-Za-z_]\\w*=\\S*|env(?:\\s+-\\S+)*|nohup|command|builtin|exec|sudo(?:\\s+-\\S+)*|time(?:\\s+-p)?|timeout(?:\\s+-\\S+)*\\s+\\S+)\\s+)*(?:(?:\\S*[/\\\\])?uv(?:\\.exe)?(?:\\s+(?:--directory|--project|--config-file|--cache-dir)\\s+\\S+|\\s+(?!(?:--directory|--project|--config-file|--cache-dir)(?:\\s|$))-\\S+)*\\s+run(?:\\s+(?:--with|--with-editable|--with-requirements|--python|-p|--directory|--project|--group|--extra|--package|--env-file|--index|--config-file|--cache-dir)\\s+\\S+|\\s+(?!(?:--with|--with-editable|--with-requirements|--python|-p|--directory|--project|--group|--extra|--package|--env-file|--index|--config-file|--cache-dir)(?:\\s|$))-\\S+)*\\s+)?(?:(?:\\S*[/\\\\])?python[\\d.]*(?:\\.exe)?(?:\\s+-[A-Za-z]+)*\\s+-m\\s+)?(?:\\S*[/\\\\])?pytest(?:\\.exe)?(?:\\s|$)",
+      "unless": "(?:^|\\s)--basetemp(?:=|\\s|$)",
+      "rootOnly": true
+    }
+  ]
+}

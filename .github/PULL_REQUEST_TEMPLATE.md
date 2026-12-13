@@ -24,7 +24,7 @@ list rather than a count written here, which would go stale.
 
 - [ ] `SKILL.md` opens with YAML frontmatter whose `name:` matches the directory exactly
 - [ ] Frontmatter has a `description:`
-- [ ] Registered in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with `name`, `profile`, `invocation`, `summary`
+- [ ] Registered in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with `name`, `id`, `aliases`, `profile`, `invocation`, `summary`
 - [ ] `profile` is a value that exists in `PROFILES` in `plugins/core/src/lemmi_ai_kit/manifest.py`
 - [ ] Every `references/…` link in the `SKILL.md` points at a file that ships
 - [ ] No hand-written skill count added anywhere — counts come from the manifest

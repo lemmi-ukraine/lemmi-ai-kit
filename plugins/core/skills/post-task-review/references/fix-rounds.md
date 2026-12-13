@@ -3,10 +3,12 @@
 Step 5 of the review says to re-run the review over the diff the fixes produced. Three rules say how,
 for a round of fixes to a document, plan, rule or report that others will act on, and the third also
 for the checks of any change. The first costs only reading order and the third only running order.
-The second is one more agent run, so it is kept for a round that rewrote claims. Notes under it
+The second is one more agent run, so it is kept for a round that rewrote claims; how many such readers
+a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
-the one fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
-test (2d).
+each fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
+test (2d). Section 4 is a fourth rule of another kind: it says how a text that goes outward is written
+and read, so that it needs few rounds.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -98,8 +100,8 @@ for its readers again).
 
 ### 2c. A round that changed a checker gets a tester, not a reader
 
-When the round changed a checker (a script that reads a record and prints an outcome), the one fresh
-agent of section 2 is a tester, not a reader: it takes the reader's place and is not a further check.
+When the round changed a checker (a script that reads a record and prints an outcome), each fresh
+agent of section 2 is a tester, not a reader: it takes a reader's place and is not a further check.
 After the item verifiers, which check the fixes they are handed, it plants inputs nobody listed and
 runs the checker on each (observed once: three fix rounds passed their item verifiers and a cold
 read, and a tester then made the checker print a wrong outcome in 11 of 37 planted reports; the two
@@ -135,3 +137,22 @@ dearest, and fix what each one finds before you start the next:
 A review fix made after the long validation sends you back to it, which is why the cheap checks
 come first. When the validation has finished, compare each touched file's modified time with the
 run's start time (`reading-gate-output.md`, section 3).
+
+## 4. A text that goes outward: written after the freeze, its facts generated, one reader
+
+A pull-request body, a runbook or a review guide written while the code is still moving holds counts,
+ids and ranges that go stale, and each re-read of the stale text costs a round (observed once, in a
+sample of eight Major findings from reviews of such texts: four were stale hand-written facts or
+references).
+
+1. Write it after the batch's code is frozen, never before. A draft written earlier is rewritten from
+   the frozen tree, not patched.
+2. Every count, commit id and range in it comes from a command run when the text is written, or the
+   text names the command and gives no number.
+3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
+   claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
+   command produced them.
+4. A second round runs only when the first found a Major or worse. For an outward text this replaces
+   section 2's re-review: after a first round that found only Minors, the author re-derives by command
+   each fact a fix changed. When the second round still finds a Major or worse, stop and hand the
+   operator the open findings: a third round is not started.

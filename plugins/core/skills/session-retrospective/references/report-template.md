@@ -100,6 +100,15 @@ post-date occurrence count, and the escalation verdict when the trap recurs desp
 ### Missing Skills (Repeated Manual Work)
 {Tasks done manually ≥2× that could be a skill}
 
+### Usage Table (Phase 6)
+
+{The window's usage table, pasted as printed after the window's one usage sweep and its usage table run
+(references/kit-usage.md prints both and says how to read each part). Its parts follow here under their own
+headings: Kit entities, Mandated skills, Never used, Unregistered names, Context tables and Coverage, with
+the join diagnostics of Coverage beside them. A cell that reads "not measured" stays so, never 0. No count is
+a ranking, and low use alone is no reason to retire a skill. When the sweep or the table failed, write "not
+measured" and the reason here.}
+
 ## Sub-Agent Behavioral Findings
 {REQUIRED (Phase 3b) — never omit. If clean, state "sub-agents ran clean ({totalAgents} agents, 0 with errors)".
 Volume: {stats.subAgent.files} agents, {bytes}, {msgs} msgs.}
@@ -141,6 +150,7 @@ period AND the data speaks. Report-only: statuses are the hypothesis-validator's
 | Hypothesis (title + ref date) | Window state | Evidence FOR | Evidence AGAINST |
 |-------------------------------|--------------|--------------|------------------|
 {session ids / metrics per cell; "none observed" is a valid cell value}
+{When the entry names `scripts/memory_routing_join.py`, its counts come from that script, run by the command on the entry.}
 
 ## Pipeline Health
 
@@ -153,7 +163,7 @@ learning-consolidator. Data: aggregate.json, git history of `.ai/` data files,
 | Sessions analyzed (deep-dived) | {n} ({m}) | {n} ({m}) |
 | Main-thread errors — top categories | {cat: n, cat: n} | {…} |
 | Sub-agent errors (agents with errors / total) | {n}/{N} | {…} |
-| Knowledge use (`knowledgeUse`, summed over sessions): home reads README / skill / rule over tool calls, main · sub-agents | {n}/{n}/{n} over {N} · {n}/{n}/{n} over {N} | {…} |
+| Knowledge use (`knowledgeUse`, summed over sessions): home reads README / skill / rule over tool calls, main · sub-agents; each rule's count (unlocated), main · sub-agents | {n}/{n}/{n} over {N} · {n}/{n}/{n} over {N}; {rule}: {n} ({n}) · {n} ({n}) | {…} |
 | Learnings intake: added / drained since last window | {n} / {n} | {…} |
 | Hypotheses: opened / validated since last window | {n} / {n} | {…} |
 | **Findings the USER supplied that this data already contained** | {n} — list them | {…} |
@@ -176,8 +186,11 @@ window built by v5 says so.}
 
 {The Knowledge use row needs v7: a window built by v6 has no such counts, so write "not measured"
 there, never 0. A session whose home reads are not counted adds its reason to the cell and none of
-its tool calls to the sum, so the reads and the tool calls cover the same sessions; each count is a
-floor (see `knowledgeUse` in extractor-output-schema.md).}
+its tool calls to the sum, so the reads and the tool calls cover the same sessions; each home-read
+count is a floor, and a rule's count can miss a shape or take one in (see `knowledgeUse` in
+extractor-output-schema.md). The rule counts need v9: a window built
+before version 9 has none, so write "not measured" for them there, never 0; a window whose rule
+actions are not configured or not counted writes that reason instead of the counts.}
 
 ## Recommendations
 

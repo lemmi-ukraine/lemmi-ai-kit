@@ -50,6 +50,8 @@ from test_service_index import (
 from test_service_index import SERVICES as FL_SERVICES
 from test_spec_check import (
     MAP_FILE,
+    MAP_NAMED_PARENT,
+    MAP_NAMED_SPECS,
     NO_TEAM_MAP_IN,
     SEARCHED_IN_B0,
     TEAM_MAP_BEGIN,
@@ -802,10 +804,15 @@ def test_an_unreadable_table_in_the_map_file_stops_the_lookup(
 # --- the pointer and an older kit's reader (C-18, C-25) ---------------------------------------
 
 
-def assert_pointer(text: str, location: str, services: Sequence[str], ws: Path) -> None:
+def assert_pointer(
+    text: str, location: str, named: str, services: Sequence[str], ws: Path
+) -> None:
     """`text`, one `team-map` block begin marker to end marker, is the pointer design point 2
     describes: in order the heading, `location`, a `Services:` line naming `services` and no
-    other, and the module's fixed sentence; no table, no absolute path, no `@` import."""
+    other, and the module's one sentence, its last line before the end marker, naming the map
+    file as `named`, from the folder each path starts from (team-map-lookup-follow-ups#TC-01);
+    no pipe at all, so no table, no absolute path, no `@` import. The pipe check is fired
+    first at the pointer with one pipe put mid-line."""
     lines = text.splitlines()
     assert (
         lines[0].startswith("<!-- lemmi-ai-kit:begin team-map")
@@ -815,8 +822,13 @@ def assert_pointer(text: str, location: str, services: Sequence[str], ws: Path) 
     assert body[:2] == ["## Team map", location], body
     assert body[2].startswith("Services: "), body
     assert body[2].removeprefix("Services: ").split(", ") == list(services), body
-    assert body[3:] == [service_index.POINTER_SENTENCE], body
-    assert not any(line.lstrip().startswith("|") for line in lines), lines
+    sentence = lines[-2]
+    assert named in sentence, sentence
+    filled = service_index.POINTER_SENTENCE.replace("{map_location}", named)
+    assert body[3:] == [sentence] == [filled], body
+    middle = len(sentence) // 2
+    planted = text.replace(sentence, f"{sentence[:middle]}|{sentence[middle:]}", 1)
+    assert planted.count("|") == 1 and text.count("|") == 0, text
     assert re.search(r"[A-Za-z]:[\\/]", text) is None, text
     assert not [word for word in text.split() if word.startswith("/")], text
     assert str(ws) not in text and ws.as_posix() not in text, text
@@ -828,8 +840,9 @@ def test_the_composed_pointer_holds_the_heading_location_services_and_sentence(
     tmp_path: Path,
 ) -> None:
     """team-map-on-demand-lookup#TC-52 (row a): the pointer service-index's composer builds for
-    B0's map, from its Spec location line and its service names. TC-84 holds the pointer the
-    fixture stores equal to the one `--write` writes."""
+    B0's map, from its Spec location line, the map file as `map_location` names it in B0's
+    parent layout, and its service names. TC-84 holds the pointer the fixture stores equal to
+    the one `--write` writes."""
     ws = copy_three_service(tmp_path)
     path = ws / MAP_FILE
     (block,) = workspace.blocks_in(spec_tables.read_document(path), workspace.TEAM_MAP)
@@ -838,16 +851,26 @@ def test_the_composed_pointer_holds_the_heading_location_services_and_sentence(
         line.text for line in block.body if line.text.startswith("Spec location:")
     )
     services = [row.service for row in rows]
-    composed = "\n".join(service_index.pointer_block(location, services))
-    assert_pointer(composed, location, services, ws)
+    named = service_index.map_location(ws, ws)
+    composed = "\n".join(service_index.pointer_block(location, named, services))
+    assert_pointer(composed, location, MAP_NAMED_PARENT, services, ws)
 
 
-def test_the_pointer_names_the_file_the_search_reads() -> None:
+def test_the_pointer_names_the_file_the_search_reads(tmp_path: Path) -> None:
     """team-map-on-demand-lookup#D-07: the map file's place is written twice, as the search's
-    constant and inside the pointer's begin marker and sentence; the copies are held equal,
-    and to the design's place."""
+    constant and inside the pointer's begin marker, and the sentence names it through
+    `map_location`; the copies are held equal, and to the design's place. The sentence holds
+    its one slot and no pipe, and `map_location` fills it from the folder each path starts
+    from, the parent layout's first (team-map-lookup-follow-ups#TC-02)."""
     assert MAP_FILE.as_posix() == workspace.MAP_FILE
-    assert f"`{workspace.MAP_FILE}`" in service_index.POINTER_SENTENCE
+    sentence = service_index.POINTER_SENTENCE
+    assert sentence.count("{map_location}") == 1 and "|" not in sentence, sentence
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    named = [
+        service_index.map_location(tmp_path, folder) for folder in (tmp_path, specs)
+    ]
+    assert named == [MAP_NAMED_PARENT, MAP_NAMED_SPECS], named
     assert service_index.POINTER_BEGIN.endswith(f" {workspace.MAP_FILE}) -->")
 
 
@@ -873,9 +896,13 @@ def test_the_written_pointer_holds_the_heading_location_services_and_sentence(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """team-map-on-demand-lookup#TC-52 (row b, the pointer `--write` puts in the tracked
-    `AGENTS.md`, in both layouts), held to the map file `--write` wrote beside it."""
+    `AGENTS.md`, in both layouts), held to the map file `--write` wrote beside it; its
+    sentence names the map file from the folder each path starts from, the parent layout's
+    from the workspace folder, the specs layout's from the specs repository and from the
+    workspace folder (team-map-lookup-follow-ups#TC-01, AC-01)."""
     ws = copy_four_language(tmp_path)
     tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
+    named = MAP_NAMED_PARENT if layout == "parent" else MAP_NAMED_SPECS
     run = indexed_run(capsys, ws, "--tracked-location", str(tracked), "--write")
     assert (run.code, run.err) == (0, ""), run
     text = "\n".join(lines_of(tracked / "AGENTS.md"))
@@ -887,7 +914,7 @@ def test_the_written_pointer_holds_the_heading_location_services_and_sentence(
     location = next(
         line.text for line in block.body if line.text.startswith("Spec location:")
     )
-    assert_pointer(text[begin:end], location, [row.service for row in rows], ws)
+    assert_pointer(text[begin:end], location, named, [row.service for row in rows], ws)
 
 
 # --- the room the move frees (C-06): the first test -------------------------------------------
@@ -961,18 +988,22 @@ def test_a_file_past_the_room_is_still_refused_with_the_bytes_over(
 ) -> None:
     """team-map-on-demand-lookup#TC-15 (requirements, Dependencies and Constraints: the 32,700
     case): with only the pointer to add the write still refuses, so the size check still
-    guards, and neither file is written. The line gives the would-be size n first, then the
-    bytes over, n less 32,767 (R8); on the landing base all but that figure already holds."""
+    guards, and neither file is written, nor anything else in the tree, the empty `.ai/`
+    included (team-map-lookup-follow-ups#TC-13 row b). The line gives the would-be size n
+    first, then the bytes over, n less 32,767 (R8); on the landing base all but that figure
+    already holds."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     (ws / ".ai").mkdir()
     agents = ws / "AGENTS.md"
     padded(agents, PAST_THE_ROOM)
     before = agents.read_bytes()
+    tree = snapshot(ws)
     run = indexed_run(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 2, run.out
     assert agents.read_bytes() == before
     assert not (ws / MAP_FILE).exists()
+    assert snapshot(ws) == tree
     line = size_line(run.lines, "AGENTS.md")
     would_be = size_in(line)
     assert would_be >= service_index.SIZE_LIMIT, line
@@ -984,9 +1015,10 @@ def test_the_way_back_over_the_limit_is_refused_and_changes_nothing(
 ) -> None:
     """team-map-on-demand-lookup#TC-14 (UC-03 E1; R8): on the workspace TC-13 wrote, the way
     back would put today's two blocks into `AGENTS.md` and cross the limit, so it is refused,
-    both files as they were; the line gives the would-be size, then the bytes to cut. The
-    exit 2 is the refusal's, not argparse's: stderr holds no refusal of the option. It shows,
-    in this tree, that today's layout crosses the limit at TC-13's padding."""
+    both files as they were, and the whole tree with them (team-map-lookup-follow-ups#TC-13
+    row a, `.ai/` holding the map); the line gives the would-be size, then the bytes to cut.
+    The exit 2 is the refusal's, not argparse's: stderr holds no refusal of the option. It
+    shows, in this tree, that today's layout crosses the limit at TC-13's padding."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     (ws / ".ai").mkdir()
@@ -995,10 +1027,12 @@ def test_the_way_back_over_the_limit_is_refused_and_changes_nothing(
     assert indexed_run(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
     files = (agents, ws / MAP_FILE)
     before = [path.read_bytes() for path in files]
+    tree = snapshot(ws)
     run = indexed_run(capsys, ws, "--write", "--in-agents-md")
     assert "unrecognized arguments" not in run.err, run.err
     assert run.code == 2, run.out
     assert [path.read_bytes() for path in files] == before
+    assert snapshot(ws) == tree
     line = size_line(run.lines, "AGENTS.md")
     would_be = size_in(line)
     assert would_be >= service_index.SIZE_LIMIT, line
@@ -1092,11 +1126,14 @@ def over_the_room(pointer: bytes, services: int) -> int:
     return max(0, len(pointer) - (600 + 30 * services))
 
 
+@pytest.mark.parametrize("layout", ["parent", "specs"])
 def test_the_pointer_fits_its_room_on_the_fixture(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """team-map-on-demand-lookup#TC-69 (NFR-01): `--write` on B0, the fixture as stored, leaves a
-    pointer of at most 600 + 30 x 4 = 720 bytes. Fired first at a planted pointer one byte over
+    pointer of at most 600 + 30 x 4 = 720 bytes, in the parent layout and, given
+    `to_specs_layout`, in the specs layout, whose block names the folder `specs` and so is the
+    larger (team-map-lookup-follow-ups#TC-06). Fired first at a planted pointer one byte over
     the room."""
     room = 600 + 30 * len(SERVICES)
     ends = len(service_index.POINTER_BEGIN) + len(TEAM_MAP_END) + 2
@@ -1105,10 +1142,16 @@ def test_the_pointer_fits_its_room_on_the_fixture(
     )
     assert over_the_room(planted.encode(), len(SERVICES)) == 1
     ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    if layout == "specs":
+        to_specs_layout(ws)
+        agents = ws / "specs" / "AGENTS.md"
     run = indexed_run(capsys, ws, "--write")
     assert (run.code, run.err) == (0, ""), run
-    pointer = pointer_bytes(ws / "AGENTS.md")
-    print(f"the pointer on B0: {len(pointer)} bytes, its room {room}")
+    pointer = pointer_bytes(agents)
+    if layout == "specs":
+        assert b"Spec location: the specs repository `specs`" in pointer, pointer
+    print(f"the pointer on B0, {layout} layout: {len(pointer)} bytes, its room {room}")
     assert over_the_room(pointer, len(SERVICES)) == 0, len(pointer)
 
 
@@ -1123,21 +1166,77 @@ def first_difference(first: bytes, second: bytes) -> int | None:
     )
 
 
-@pytest.mark.parametrize("layout", ["new", "old"])
+@pytest.mark.parametrize("layout", ["new", "old", "specs"])
 def test_the_stored_pointer_is_the_one_the_kit_writes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """team-map-on-demand-lookup#TC-84 (R1, R7): the pointer the fixture stores and the one
     `--write` writes for a copy of the fixture are the same bytes, so every case on B0 runs
     on what the kit writes. The copy is B0, where the write puts the pointer back in place, and
-    B0O, where it composes the pointer anew as it moves the table. Fired first at a planted
-    difference, one service name changed in the stored pointer's bytes."""
+    B0O, where it composes the pointer anew as it moves the table. In the specs layout the
+    stored pointer is the one `to_specs_layout` leaves in `specs/AGENTS.md`, held the same way
+    to what the write puts there, so the helper's specs pointer is one the kit writes
+    (team-map-lookup-follow-ups#TC-05). Fired first at a planted difference, one service name
+    changed in the stored pointer's bytes."""
     stored = pointer_bytes(THREE_SERVICE / "AGENTS.md")
+    ws = copy_three_service(tmp_path) if layout != "old" else b0o(tmp_path)
+    assert (ws / MAP_FILE).is_file() == (layout != "old")
+    agents = ws / "AGENTS.md"
+    if layout == "specs":
+        to_specs_layout(ws)
+        agents = ws / "specs" / "AGENTS.md"
+        stored = pointer_bytes(agents)
     planted = stored.replace(b"payments", b"paymants", 1)
-    ws = copy_three_service(tmp_path) if layout == "new" else b0o(tmp_path)
-    assert (ws / MAP_FILE).is_file() == (layout == "new")
     run = indexed_run(capsys, ws, "--write")
     assert (run.code, run.err) == (0, ""), run
-    written = pointer_bytes(ws / "AGENTS.md")
+    written = pointer_bytes(agents)
     assert planted != stored and first_difference(written, planted) is not None
     assert first_difference(written, stored) is None, (written, stored)
+
+
+# The sentence the pointer held before team-map-lookup-follow-ups (53877b4's service_index.py,
+# lines 263-267, 200 bytes): plant data, written once, for a pointer an earlier kit wrote.
+EARLIER_SENTENCE = (
+    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "or plan a task under the workspace, read the whole table there, or print it with the "
+    "kit's `team-map` command."
+)
+
+
+def outside_pointer(data: bytes) -> tuple[bytes, bytes]:
+    """The bytes of an `AGENTS.md` before the pointer's begin marker and after its end marker."""
+    begin = data.index(service_index.POINTER_BEGIN.encode())
+    end = data.index(TEAM_MAP_END.encode(), begin) + len(TEAM_MAP_END)
+    return data[:begin], data[end:]
+
+
+def test_a_rewrite_replaces_an_earlier_sentence_in_place_and_keeps_every_other_byte(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-lookup-follow-ups#TC-03 (AC-02, NFR-02): B0 whose pointer holds the sentence an
+    earlier kit wrote, with a line of team text after the end marker. `--write` puts the new
+    sentence on that line, the earlier one nowhere in the file, the begin marker on its line,
+    and every byte before the begin marker and after the end marker as the plant had them.
+    Checked first: the plant holds no `in the workspace folder`. Red-first on the constant that
+    kept the sentence."""
+    ws = copy_three_service(tmp_path)
+    agents = ws / "AGENTS.md"
+    lines = agents.read_text(encoding="utf-8").splitlines()
+    end = lines.index(TEAM_MAP_END)
+    lines[end - 1] = EARLIER_SENTENCE
+    lines.insert(end + 1, "Team text after the pointer.")
+    plant = "\n".join(lines) + "\n"
+    assert len(EARLIER_SENTENCE.encode()) == 200
+    assert "in the workspace folder" not in plant
+    agents.write_text(plant, encoding="utf-8", newline="\n")
+    begin_line = number_of(agents, service_index.POINTER_BEGIN)
+    run = indexed_run(capsys, ws, "--write")
+    assert (run.code, run.err) == (0, ""), run
+    text = agents.read_text(encoding="utf-8")
+    sentence = text.splitlines()[end - 1]
+    assert MAP_NAMED_PARENT in sentence, sentence
+    filled = service_index.POINTER_SENTENCE.replace("{map_location}", MAP_NAMED_PARENT)
+    assert sentence == filled, sentence
+    assert EARLIER_SENTENCE not in text, text
+    assert number_of(agents, service_index.POINTER_BEGIN) == begin_line
+    assert outside_pointer(agents.read_bytes()) == outside_pointer(plant.encode())

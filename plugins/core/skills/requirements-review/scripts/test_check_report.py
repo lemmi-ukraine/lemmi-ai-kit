@@ -2,7 +2,9 @@
 
 Every test writes real files under tmp_path and drives the script's main() or one of its
 functions, with the script loaded by path. Nothing is mocked and nothing in the code under
-test is monkeypatched; three tests set the working directory, an input the checker reads.
+test is monkeypatched; the tests that need a working directory set it, an input the checker reads.
+One test runs the checker in a child process that simulates Windows' text layer, replacing
+one library function there and nothing in the checker.
 The reference tests read the example report, its Source check, its table example and its
 fill-in template from references/report-format.md, and the printed lines of both modes and
 the export from references/checker.md, so the grammar's own examples stay in step with the
@@ -20,8 +22,10 @@ Run with:
 
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -750,9 +754,9 @@ def test_the_reference_example_prints_the_lines_checker_md_shows(tmp_path, capsy
 
 
 # Where the example's report and export file sit, from the project root.
-_EXAMPLE_REPORT = ".specs/partial-refunds/reviews/requirements-review-2026-12-02.md"
+_EXAMPLE_REPORT = ".specs/partial-renewals/reviews/requirements-review-2026-12-02.md"
 _EXAMPLE_EXPORT = (
-    ".specs/partial-refunds/reviews/requirements-review-2026-12-02-export.json"
+    ".specs/partial-renewals/reviews/requirements-review-2026-12-02-export.json"
 )
 
 
@@ -801,6 +805,85 @@ def test_the_export_records_the_report_path_from_the_working_directory(
     assert produced["report"] == full, "the control: outside it, the path as given"
 
 
+# Windows' text layer, simulated in a child process. No Windows machine runs these tests, so
+# the child stands in for one: it sets os.linesep to Windows' "\r\n" and replaces one library
+# function, io.open, under its two names (io.open, which Path.write_text calls, and the
+# builtin open) with CPython's own reference implementation, _pyio.open, which ends a text
+# write's lines with os.linesep as CPython built for Windows does. It writes one control
+# file through each name, so a test can require both to hold CRLF: a simulation that stopped
+# simulating fails there instead of letting the test pass blind. Nothing in the checker is
+# replaced, and this process sets nothing.
+_WINDOWS_TEXT_LAYER = r"""
+import _pyio, builtins, io, os, runpy, sys
+from pathlib import Path
+
+os.linesep = "\r\n"
+io.open = builtins.open = _pyio.open
+controls = Path(sys.argv[1])
+(controls / "control-write-text.txt").write_text("a\nb\n", encoding="utf-8")
+with open(controls / "control-open.txt", "w", encoding="utf-8") as handle:
+    handle.write("a\nb\n")
+"""
+_RUN_THE_CHECKER = """
+script = sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def _assert_the_simulation_is_live(controls):
+    for name in ("control-write-text.txt", "control-open.txt"):
+        assert (controls / name).read_bytes() == b"a\r\nb\r\n", (
+            f"the control: {name} must end its lines with CRLF under the simulation"
+        )
+
+
+def test_the_export_keeps_lf_line_ends_where_windows_would_write_crlf(tmp_path):
+    """Gate mode writes the export's bytes alike under Windows' text layer and this
+    system's: no CR, and equal to the plain run's. The controls are read first."""
+    report = tmp_path / _EXAMPLE_REPORT
+    report.parent.mkdir(parents=True)
+    report.write_text(_reference_gate_report(), encoding="utf-8")
+    export = tmp_path / _EXAMPLE_EXPORT
+    script = str(_SCRIPTS / "check_report.py")
+    argv = ["--mode", "gate", "--export", _EXAMPLE_EXPORT, _EXAMPLE_REPORT]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    plain = subprocess.run(
+        [sys.executable, "-B", script, *argv],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    plain_bytes = export.read_bytes()
+    export.unlink()
+    controls = tmp_path / "controls"
+    controls.mkdir()
+    windows = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _RUN_THE_CHECKER,
+            str(controls),
+            script,
+            *argv,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert windows.returncode == 0, windows.stdout + windows.stderr
+    _assert_the_simulation_is_live(controls)
+    windows_bytes = export.read_bytes()
+    assert b"\r" not in windows_bytes, windows_bytes[:60]
+    assert windows_bytes == plain_bytes
+
+
 def _without_finding(text, finding_id):
     chunks = re.split(r"(?m)^(?=### [FP]-\d|## )", text)
     kept = [chunk for chunk in chunks if not chunk.startswith(f"### {finding_id} ")]
@@ -822,7 +905,8 @@ def test_the_reference_planted_reports_give_their_known_answers(tmp_path, capsys
     three = _plant(
         three,
         "- **Destination:** discussion",
-        "- **Destination:** discussion, page:https://portal.example/pages/refund-rules",
+        "- **Destination:** discussion, "
+        "page:https://portal.example/pages/renewal-rules",
     )
     code, out = _check(capsys, _write(tmp_path, three))
     assert code == 1, out
@@ -859,15 +943,15 @@ _RULE_PLANTS = [
     ("R1-required-section-missing", _EXAMPLE, "## Corrections\n\n- none\n\n", "", 1, "Corrections: the required section is missing"),
     ("R2-field-missing", _EXAMPLE, "- **Level:** story\n", "", 1, "Review: the field Level is missing"),
     ("R2-field-twice", _EXAMPLE, "- **Level:** story\n", "- **Level:** story\n- **Level:** epic\n", 1, "Review: the field 'Level' appears twice"),
-    ("R2-field-empty", _EXAMPLE, "- **Slug:** partial-refunds", "- **Slug:**", 1, "Review: the field Slug is empty"),
+    ("R2-field-empty", _EXAMPLE, "- **Slug:** partial-renewals", "- **Slug:**", 1, "Review: the field Slug is empty"),
     ("R2-unknown-field", _EXAMPLE, "- **Findings declared:** 5", "- **Findings declared:** 5\n- **Owner:** analyst", 1, "Review: unknown field 'Owner'"),
     ("R2-list-item", _EXAMPLE, "- **Findings declared:** 5", "- **Findings declared:** 5\n- a loose list item", 1, "Review: not a field line: - a loose list item"),
-    ("R2-slug-with-whitespace", _EXAMPLE, "- **Slug:** partial-refunds", "- **Slug:** partial refunds", 1, "Review: Slug holds whitespace"),
+    ("R2-slug-with-whitespace", _EXAMPLE, "- **Slug:** partial-renewals", "- **Slug:** partial renewals", 1, "Review: Slug holds whitespace"),
     ("R2-date-not-a-date", _EXAMPLE, "- **Date:** 2026-12-02", "- **Date:** 02.12.2026", 1, "Review: Date '02.12.2026' is not a YYYY-MM-DD date"),
     ("R2-level-not-a-key", _EXAMPLE, "- **Level:** story", "- **Level:** saga", 1, "Review: Level 'saga' is not a levels key"),
     ("R2-change-type-not-a-key", _EXAMPLE, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, ui", 1, "Review: Change type 'ui' is not a change_types key"),
     ("R2-change-type-twice", _EXAMPLE, "- **Change type:** back-end, user-interface", "- **Change type:** back-end, back-end", 1, "Review: Change type 'back-end' appears twice"),
-    ("R2-critical-steps-entry", _EXAMPLE, "direct: Refund request, step 2", "direct: Refund request, step 2; sideways: Refund list", 1, "Review: Critical steps entry 'sideways: Refund list' is not '<touch>: <step>'"),
+    ("R2-critical-steps-entry", _EXAMPLE, "direct: Renewal request, step 2", "direct: Renewal request, step 2; sideways: Renewal list", 1, "Review: Critical steps entry 'sideways: Renewal list' is not '<touch>: <step>'"),
     ("R2-next-activity-missing", _EXAMPLE, "- **Next activity:** test-design\n", "", 1, "Review: the field Next activity is missing"),
     ("R2-next-activity-not-a-key", _EXAMPLE, "- **Next activity:** test-design", "- **Next activity:** brainstorm", 1, "Review: Next activity 'brainstorm' is not a next_activities key"),
     ("R3-header-cells", _EXAMPLE, "| Version read |", "| Version |", 1, "Sources: the header cells are not: Id, Reference, Tier, Version read, Read, Notes"),
@@ -894,10 +978,10 @@ _RULE_PLANTS = [
     ("R5-control-outside-no-gaps", _EXAMPLE, "- **State:** merged", "- **State:** merged\n- **Control:** reported", 1, "Probe: Control is not allowed when State is merged"),
     ("R5-unknown-field", _EXAMPLE, "- **State:** merged", "- **State:** merged\n- **Runner:** a tester", 1, "Probe: unknown field 'Runner'"),
     ("R5-list-item", _EXAMPLE, "- **State:** merged", "- **State:** merged\n- a loose list item", 1, "Probe: not a field line: - a loose list item"),
-    ("R5-empty-path", _EXAMPLE, "full refund approved; partial", "full refund approved; ; partial", 1, "Probe: Paths probed has an empty entry"),
+    ("R5-empty-path", _EXAMPLE, "full renewal granted; partial", "full renewal granted; ; partial", 1, "Probe: Paths probed has an empty entry"),
     ("R5-discard-without-detail", _EXAMPLE, re.compile(r"(?m)^- \*\*Discarded:\*\* .*$"), "- **Discarded:** D-1 S-1", 1, "Probe: a discard is not 'D-<n> S-<n> <detail>': D-1 S-1"),
     ("R5-discard-unknown-source", _EXAMPLE, "- **Discarded:** D-1 S-1 criterion 2", "- **Discarded:** D-1 S-9 criterion 2", 1, "Probe: S-9 is not in Sources"),
-    ("R5-discard-id-twice", _EXAMPLE, "where the money goes\n", 'where the money goes\n  D-1 S-3 section "Amounts": the same id again\n', 1, "Probe: the discard id D-1 appears twice"),
+    ("R5-discard-id-twice", _EXAMPLE, "how long a renewal lasts\n", 'how long a renewal lasts\n  D-1 S-3 section "Renewal periods": the same id again\n', 1, "Probe: the discard id D-1 appears twice"),
     ("R5-state-disagrees-with-findings", _EXAMPLE, re.compile(r"(?m)^- \*\*Provenance:\*\* (?:probe|both)$"), "- **Provenance:** review", 1, "Probe: merged needs a finding with provenance probe or both"),
     ("R6-unknown-criterion", _EXAMPLE, "### F-1 | consistency |", "### F-1 | clarity |", 1, "F-1: criterion 'clarity' is not a criteria key"),
     ("R6-unknown-severity", _EXAMPLE, "### F-3 | unambiguity | minor |", "### F-3 | unambiguity | trivial |", 1, "F-3: severity 'trivial' is not a severities key"),
@@ -908,7 +992,7 @@ _RULE_PLANTS = [
     ("R7-required-field-missing", _EXAMPLE, "- **Reason:** anyone who can open the page can use it.\n", "", 1, "F-5: Reason is missing"),
     ("R7-required-field-empty", _EXAMPLE, "- **Ask:** Please remove it from the page and have it rotated.", "- **Ask:**", 1, "F-5: Ask is empty"),
     ("R7-belongs-missing", _EXAMPLE, "- **Belongs:** S-1, after criterion 3\n", "", 1, "F-2: Belongs is missing"),
-    ("R7-blocks-missing", _EXAMPLE, "- **Blocks:** test design: no expected result can be written for a partial refund.\n", "", 1, "F-2: Blocks is missing"),
+    ("R7-blocks-missing", _EXAMPLE, "- **Blocks:** test design: no expected result can be written for a partial renewal.\n", "", 1, "F-2: Blocks is missing"),
     ("R7-readings-missing", _EXAMPLE, re.compile(r"(?m)^- \*\*Readings:\*\* .*\n"), "", 1, "F-3: Readings is missing"),
     ("R7-quote-not-allowed", _EXAMPLE, "- **Anchor:** absent\n", '- **Anchor:** absent\n- **Quote:** S-1: "acceptance criteria" [unique]\n', 1, "F-2: Quote is not allowed with the anchor absent"),
     ("R7-decision-line-missing", _EXAMPLE, "- **Provenance:** review\n- **Decision:**\n\n## Not checked", "- **Provenance:** review\n\n## Not checked", 1, "F-5: the Decision line is missing"),
@@ -919,22 +1003,22 @@ _RULE_PLANTS = [
     ("R8-decision-not-a-key", _EXAMPLE, "- **Provenance:** review\n- **Decision:**\n\n## Not checked", "- **Provenance:** review\n- **Decision:** approved\n\n## Not checked", 1, "F-5: Decision 'approved' is not a decisions key"),
     ("R8-source-entry", _EXAMPLE, '- **Source:** S-3 section "Sandbox access"', "- **Source:** S-3", 1, "F-5: Source entry 'S-3' is not '<S-id> <where>'"),
     ("R8-source-not-in-register", _EXAMPLE, '- **Source:** S-3 section "Sandbox access"', '- **Source:** S-7 section "Sandbox access"', 1, "F-5: S-7 is not in Sources"),
-    ("R8-quote-shape", _EXAMPLE, 'S-1: "at most 20 items" [unique]', "S-1: at most 20 items [unique]", 1, "F-4: a quote is not 'S-<n>: \"<text>\" [<check>]'"),
-    ("R8-quote-check-not-a-key", _EXAMPLE, '"at most 20 items" [unique]', '"at most 20 items" [found]', 1, "F-4: [found] is not a quote_checks key"),
+    ("R8-quote-shape", _EXAMPLE, 'S-1: "at most 2 renewals" [unique]', "S-1: at most 2 renewals [unique]", 1, "F-4: a quote is not 'S-<n>: \"<text>\" [<check>]'"),
+    ("R8-quote-check-not-a-key", _EXAMPLE, '"at most 2 renewals" [unique]', '"at most 2 renewals" [found]', 1, "F-4: [found] is not a quote_checks key"),
     ("R8-repeated-quote-without-context", _EXAMPLE, '"within 24 hours" [unique]', '"within 24 hours" [repeated]', 1, "F-1: a repeated quote needs before or after"),
-    ("R8-quote-source-not-cited", _EXAMPLE, 'S-1: "the balance is updated immediately"', 'S-3: "the balance is updated immediately"', 1, "F-3: the quote's source S-3 is not cited in Source"),
+    ("R8-quote-source-not-cited", _EXAMPLE, 'S-1: "the due date is updated immediately"', 'S-3: "the due date is updated immediately"', 1, "F-3: the quote's source S-3 is not cited in Source"),
     ("R8-reading-label", _EXAMPLE, "; B: within some seconds", "; C: within some seconds", 1, "F-3: reading 2 is not 'B: <text>'"),
     ("R8-one-reading", _EXAMPLE, "; B: within some seconds, by a background job", "", 1, "F-3: Readings needs at least A and B"),
-    ("R8-step-not-a-critical-step", _EXAMPLE, "- **Step:** Refund request, step 2", "- **Step:** Refund request, step 3", 1, "F-2: Step 'Refund request, step 3' is not a direct, indirect or unknown entry of Critical steps"),
-    ("R8-step-on-a-minor", _EXAMPLE, "- **Reason:** a test needs the moment at which it can check the balance.\n", "- **Reason:** a test needs the moment at which it can check the balance.\n- **Step:** Refund request, step 2\n", 1, "F-3: a finding with a Step is major or blocker"),
-    ("R8-blocks-on-a-non-blocker", _EXAMPLE, "- **Reason:** a test needs the moment at which it can check the balance.\n", "- **Reason:** a test needs the moment at which it can check the balance.\n- **Blocks:** design: no rule exists.\n", 1, "F-3: Blocks is not allowed with the severity minor"),
+    ("R8-step-not-a-critical-step", _EXAMPLE, "- **Step:** Renewal request, step 2", "- **Step:** Renewal request, step 3", 1, "F-2: Step 'Renewal request, step 3' is not a direct, indirect or unknown entry of Critical steps"),
+    ("R8-step-on-a-minor", _EXAMPLE, "- **Reason:** a test needs the moment at which it can check the due date.\n", "- **Reason:** a test needs the moment at which it can check the due date.\n- **Step:** Renewal request, step 2\n", 1, "F-3: a finding with a Step is major or blocker"),
+    ("R8-blocks-on-a-non-blocker", _EXAMPLE, "- **Reason:** a test needs the moment at which it can check the due date.\n", "- **Reason:** a test needs the moment at which it can check the due date.\n- **Blocks:** design: no rule exists.\n", 1, "F-3: Blocks is not allowed with the severity minor"),
     ("R8-destination-shape", _EXAMPLE, "- **Destination:** discussion", "- **Destination:** nowhere", 1, "F-5: Destination 'nowhere' is not discussion or '<key>:<value>' without whitespace"),
     ("R8-destination-twice", _EXAMPLE, "- **Destination:** ticket:ABC-123, page:", "- **Destination:** ticket:ABC-123, ticket:ABC-123, page:", 1, "F-1: Destination 'ticket:ABC-123' appears twice"),
     ("R8-role-criterion-is-a-question", _EXAMPLE, "### F-1 | consistency |", "### F-1 | correctness |", 1, "F-1: a criterion a role settles takes the form question"),
-    ("R8-issue-on-an-absent-anchor", _EXAMPLE, "- **Step:** Refund request, step 2\n- **Form:** question", "- **Step:** Refund request, step 2\n- **Form:** issue", 1, "F-2: the form issue needs the anchor quote or section"),
+    ("R8-issue-on-an-absent-anchor", _EXAMPLE, "- **Step:** Renewal request, step 2\n- **Form:** question", "- **Step:** Renewal request, step 2\n- **Form:** issue", 1, "F-2: the form issue needs the anchor quote or section"),
     ("R8-exposure-without-section", _EXAMPLE, "- **Anchor:** section", "- **Anchor:** quote", 1, "F-5: an exposure finding needs the anchor section"),
     ("R8-exposure-not-major", _EXAMPLE, "### F-5 | exposure | major |", "### F-5 | exposure | blocker |", 1, "F-5: an exposure finding has the severity major"),
-    ("R8-missing-quote-before-a-source-check", _EXAMPLE, '"at most 20 items" [unique]', '"at most 20 items" [missing]', 1, "F-4: the quote in S-1 is tagged missing, and the Source check does not say S-1 changed"),
+    ("R8-missing-quote-before-a-source-check", _EXAMPLE, '"at most 2 renewals" [unique]', '"at most 2 renewals" [missing]', 1, "F-4: the quote in S-1 is tagged missing, and the Source check does not say S-1 changed"),
     ("R8-missing-quote-in-an-unchanged-source", _WITH_CHECK, '"within 2 working days" [unique]', '"within 2 working days" [missing]', 1, "F-1: the quote in S-3 is tagged missing, and the Source check does not say S-3 changed"),
     ("R8-exposure-not-only-discussion", _EXAMPLE, "- **Destination:** discussion", "- **Destination:** discussion, ticket:ABC-123", 1, "F-5: an exposure finding goes to discussion alone"),
     ("R8-section-outside-exposure", _EXAMPLE, "### F-5 | exposure |", "### F-5 | completeness |", 1, "F-5: the anchor section is for exposure findings only"),
@@ -991,14 +1075,14 @@ def test_the_example_passes_every_rule_unplanted(tmp_path, capsys):
 def test_a_field_shaped_line_is_a_list_item_where_items_are_expected(tmp_path, capsys):
     text = _plant(
         _reference_gate_report(),
-        "- the operation sweep for refund reasons: the person said reasons are configured "
-        "elsewhere",
-        "- **Operation sweep:** not run for refund reasons",
+        "- the operation sweep for loan periods: the person said periods are "
+        "configured elsewhere",
+        "- **Operation sweep:** not run for loan periods",
     )
     text = _plant(text, "- S-2: unchanged", "- **S-2:** unchanged")
     code, out, _export = _gate(capsys, tmp_path, text)
     assert code == 0, out
-    assert "not checked: Operation sweep: not run for refund reasons" in out.split("\n")
+    assert "not checked: Operation sweep: not run for loan periods" in out.split("\n")
 
 
 def test_a_value_may_start_after_a_blank_line_and_a_quote_names_its_own_line(
@@ -1006,14 +1090,14 @@ def test_a_value_may_start_after_a_blank_line_and_a_quote_names_its_own_line(
 ):
     text = _plant(
         _reference_example(),
-        '- **Quote:** S-1: "the balance is updated immediately" [unique]',
-        '- **Quote:**\n\n  S-1: "the balance is updated immediately" [bogus]',
+        '- **Quote:** S-1: "the due date is updated immediately" [unique]',
+        '- **Quote:**\n\n  S-1: "the due date is updated immediately" [bogus]',
     )
     code, out = _check(capsys, _write(tmp_path, text))
     assert code == 1, out
     number = _line_of(text, "[bogus]")
     assert f"problem: line {number}: F-3: [bogus] is not a quote_checks key" in out, out
-    problem = "The section holds a working credential for the payment sandbox."
+    problem = "The section holds a working credential for the lending sandbox."
     text = _plant(
         _reference_gate_report(),
         f"- **Problem:** {problem}",
@@ -1028,8 +1112,9 @@ def test_a_value_may_start_after_a_blank_line_and_a_quote_names_its_own_line(
 def test_a_discard_problem_names_the_line_of_its_entry(tmp_path, capsys):
     text = _plant(
         _reference_example(),
-        "where the money goes\n",
-        "where the money goes\n  D-2 S-9 the second discard cites no register row\n",
+        "how long a renewal lasts\n",
+        "how long a renewal lasts\n"
+        "  D-2 S-9 the second discard cites no register row\n",
     )
     code, out = _check(capsys, _write(tmp_path, text))
     assert code == 1, out
@@ -1039,7 +1124,7 @@ def test_a_discard_problem_names_the_line_of_its_entry(tmp_path, capsys):
 
 def test_a_fence_in_an_indented_value_closes_at_an_indented_line(tmp_path, capsys):
     readings = (
-        "- **Readings:** A: before the refund confirmation is shown; B: within some "
+        "- **Readings:** A: before the renewal confirmation is shown; B: within some "
         "seconds, by a background job\n"
     )
     table = readings + "- **Table:**\n  ```text\n  reading | when\n  ```  \n"
@@ -1069,7 +1154,7 @@ def test_an_export_that_cannot_be_written_is_cannot_measure(tmp_path, capsys):
 
 def test_a_source_kind_that_takes_no_value_is_written_alone(tmp_path, capsys):
     row = (
-        "| S-5 | page:https://portal.example/pages/refund-faq | page | none | "
+        "| S-5 | page:https://portal.example/pages/renewal-faq | page | none | "
         "could-not-read | a paste was asked for |"
     )
     text = _plant(_reference_example(), row, "| S-5 | paste | given | none | full | |")
@@ -1113,7 +1198,7 @@ def test_a_read_failed_source_needs_a_choice_and_marks_its_findings(tmp_path, ca
     text = _plant(decided, "- S-3: unchanged", "- S-3: read-failed, the page timed out")
     code, out, export_path = _gate(capsys, tmp_path, text)
     assert code == 0, out
-    reference = "page:https://portal.example/pages/refund-rules"
+    reference = "page:https://portal.example/pages/renewal-rules"
     expected = f"not checked: S-3 ({reference}): could not be read again before export"
     assert expected in out.split("\n"), out
     export = json.loads(export_path.read_text(encoding="utf-8"))
@@ -1164,20 +1249,20 @@ def test_a_missing_quote_passes_only_in_a_changed_source_with_continue(
 
 def test_a_step_matches_its_critical_step_across_case_and_line_breaks(tmp_path, capsys):
     example = _reference_example()
-    step = "- **Step:** Refund request, step 2"
-    wrapped = _plant(example, step, "- **Step:** refund REQUEST,\n  step   2")
+    step = "- **Step:** Renewal request, step 2"
+    wrapped = _plant(example, step, "- **Step:** renewal REQUEST,\n  step   2")
     code, out = _check(capsys, _write(tmp_path, wrapped))
     assert code == 0, out
-    other = _plant(example, step, "- **Step:** Refund request, step 3")
+    other = _plant(example, step, "- **Step:** Renewal request, step 3")
     assert _check(capsys, _write(tmp_path, other))[0] == 1, "the control"
     twice = _plant(
         example,
-        "direct: Refund request, step 2",
-        "direct: Refund request, step 2; indirect: REFUND request,  step 2",
+        "direct: Renewal request, step 2",
+        "direct: Renewal request, step 2; indirect: RENEWAL request,  step 2",
     )
     code, out = _check(capsys, _write(tmp_path, twice))
     assert code == 1, out
-    assert "Review: the step 'REFUND request,  step 2' appears twice" in out, out
+    assert "Review: the step 'RENEWAL request,  step 2' appears twice" in out, out
 
 
 def test_a_read_source_cannot_skip_its_recheck_in_gate_mode(tmp_path, capsys):
@@ -1214,7 +1299,7 @@ def test_not_rechecked_marks_a_source_never_read_and_never_an_agreement(
 
     # F-4 cites the agreement S-4, which has no later version to compare.
     assert flags(text) == {"F-2": False, "F-4": False, "F-5": False}
-    source = '- **Source:** S-1 acceptance criteria; S-3 section "Amounts"'
+    source = '- **Source:** S-1 acceptance criteria; S-3 section "Renewal periods"'
     unread = _plant(text, source, source + "; S-5 the answers section")
     assert flags(unread) == {"F-2": True, "F-4": False, "F-5": False}
 
@@ -1276,12 +1361,12 @@ def test_the_table_example_parses_inside_the_complete_example(tmp_path, capsys):
     (ticket,) = json.loads(export_path.read_text(encoding="utf-8"))["destinations"]
     (finding,) = [f for f in ticket["findings"] if f["id"] == "F-6"]
     rows = finding["table"].split("\n")
-    assert len(rows) == 6 and rows[0].startswith("| Paid with a gift card"), rows
+    assert len(rows) == 6 and rows[0].startswith("| Copy has a hold"), rows
     assert [line[:3] for line in finding["ask"].split("\n")] == ["1. ", "2. "]
     flat = text.replace("\n  | ", "\n| ")
     code, out = _check(capsys, _write(tmp_path, flat))
     assert code == 1, "the control: a table not indented under Table ends the field"
-    assert "F-6: not a field line: | Paid with a gift card" in out, out
+    assert "F-6: not a field line: | Copy has a hold" in out, out
 
 
 def test_the_fill_in_template_is_a_valid_undecided_finding(tmp_path, capsys):
@@ -1350,6 +1435,23 @@ def test_the_review_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
     captured = capsys.readouterr()
     assert code == 0, captured.out
     assert captured.err.rstrip().endswith("from --vocabulary"), captured.err
+
+
+def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
+    tmp_path, capsys, monkeypatch
+):
+    """The vocabulary beside the script is named vocabulary.json, never by its full path,
+    which names the machine's folders. The report is given relative to the working
+    directory, an input the checker reads; chdir sets that process state and replaces no
+    function."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, _reference_example())
+    code = checker.main(["--mode", "structure", "report.md"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert captured.err.rstrip().endswith(scan), captured.err
+    assert str(_SCRIPTS) not in captured.err, captured.err
 
 
 @pytest.mark.parametrize("shape", ["absolute", "over-two-lines"])

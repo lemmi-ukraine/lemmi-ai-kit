@@ -136,10 +136,10 @@ not. Comments that judge the author are rare in reviews, and costly when they ha
 
 | Bad | Good |
 |---|---|
-| "The refund rules are unclear." | "Criterion 5 says 'the balance is updated immediately': before the confirmation is shown, or within some seconds by a background job? A test needs the moment it can check the balance." |
-| "Criterion 3 is wrong; the page is right." | "Criterion 3 says 'within 24 hours' (ABC-123, updated 2026-12-01); the refund page, version 12, says 'within 2 working days'. Which is current, and who decides?" |
-| "Partial refunds return the item price minus shipping", written as if a source said it | "No source read states which amount a partial refund returns. Which amount is it, and what does the customer see?" |
-| "Blocker: unclear wording." | "Blocks test design: no expected result can be written for a partial refund." |
+| "The renewal rules are unclear." | "Criterion 5 says 'the due date is updated immediately': before the confirmation is shown, or within some seconds by a background job? A test needs the moment it can check the due date." |
+| "Criterion 3 is wrong; the page is right." | "Criterion 3 says 'within 24 hours' (ABC-123, updated 2026-12-01); the renewal page, version 12, says 'within 2 working days'. Which is current, and who decides?" |
+| "Partial renewals skip the copies with a hold", written as if a source said it | "No source read states which copies a partial renewal covers. Which copies are they, and what does the member see?" |
+| "Blocker: unclear wording." | "Blocks test design: no expected result can be written for a partial renewal." |
 
 ## 3. The report file
 
@@ -188,11 +188,11 @@ How to fill this in. The checker ignores this comment.
 ## Review
 
 - **Item:** ticket:ABC-123
-- **Slug:** partial-refunds
+- **Slug:** partial-renewals
 - **Date:** 2026-12-02
 - **Level:** story
 - **Change type:** back-end, user-interface
-- **Critical steps:** direct: Refund request, step 2
+- **Critical steps:** direct: Renewal request, step 2
 - **Next activity:** test-design
 - **Findings declared:** 5
 
@@ -202,9 +202,9 @@ How to fill this in. The checker ignores this comment.
 |---|---|---|---|---|---|
 | S-1 | ticket:ABC-123 | main | updated:2026-12-01T09:40Z | full | |
 | S-2 | ticket:ABC-100 | parent | updated:2026-11-20T14:02Z | partial | scope section only, as the tier says |
-| S-3 | page:https://portal.example/pages/refund-rules | page | rev:12 | full | |
-| S-4 | verbal:product-owner, 2026-11-28, relayed by tester | verbal | none | relayed | the refund limit was raised from 20 to 50 items |
-| S-5 | page:https://portal.example/pages/refund-faq | page | none | could-not-read | a paste was asked for |
+| S-3 | page:https://portal.example/pages/renewal-rules | page | rev:12 | full | |
+| S-4 | verbal:product-owner, 2026-11-28, relayed by tester | verbal | none | relayed | the renewal limit was raised from 2 to 3 renewals |
+| S-5 | page:https://portal.example/pages/renewal-faq | page | none | could-not-read | a paste was asked for |
 
 ## Source notes
 
@@ -215,8 +215,8 @@ How to fill this in. The checker ignores this comment.
 
 - **State:** merged
 - **Reader:** a fresh sub-agent with an explicit model
-- **Paths probed:** full refund approved; partial refund of one item; refund over the limit
-- **Discarded:** D-1 S-1 criterion 2: "back to the original payment method" answers the gap on where the money goes
+- **Paths probed:** full renewal granted; partial renewal of one copy; renewal over the limit
+- **Discarded:** D-1 S-1 criterion 2: "renewed for another 14 days" answers the gap on how long a renewal lasts
 
 ## Probe merge
 
@@ -226,31 +226,31 @@ How to fill this in. The checker ignores this comment.
 
 ## Findings
 
-### F-1 | consistency | major | Refund deadline differs between the ticket and the page
+### F-1 | consistency | major | Renewal deadline differs between the ticket and the page
 - **Source:** S-1 criterion 3; S-3 section "Deadlines"
 - **Anchor:** quote
 - **Quote:** S-1: "within 24 hours" [unique]
   S-3: "within 2 working days" [unique]
-- **Problem:** The ticket and the refund page give different deadlines for the same refund.
-- **Reason:** test design and support would check against different deadlines.
+- **Problem:** The ticket and the renewal page give different deadlines for the same renewal.
+- **Reason:** test design and the librarians would check against different deadlines.
 - **Form:** issue
 - **Ask:** Which deadline is current, and who decides?
 - **Addressee:** product-owner
-- **Destination:** ticket:ABC-123, page:https://portal.example/pages/refund-rules
+- **Destination:** ticket:ABC-123, page:https://portal.example/pages/renewal-rules
 - **Provenance:** both
 - **Decision:**
 
-### F-2 | completeness | blocker | The outcome of a partial refund is stated nowhere
-- **Source:** S-1 acceptance criteria; S-3 section "Amounts"
+### F-2 | completeness | blocker | The outcome of a partial renewal is stated nowhere
+- **Source:** S-1 acceptance criteria; S-3 section "Renewal periods"
 - **Anchor:** absent
 - **Belongs:** S-1, after criterion 3
-- **Problem:** No source read says which amount a partial refund returns, or what the customer sees.
-- **Reason:** the partial refund is the case this story adds.
-- **Blocks:** test design: no expected result can be written for a partial refund.
-- **Step:** Refund request, step 2
+- **Problem:** No source read says which copies a partial renewal covers, or what the member sees.
+- **Reason:** the partial renewal is the case this story adds.
+- **Blocks:** test design: no expected result can be written for a partial renewal.
+- **Step:** Renewal request, step 2
 - **Form:** question
-- **Ask:** For a refund of some items of an order, which amount is returned (the item price, a
-  share of shipping, a fee), and what does the customer see?
+- **Ask:** For a renewal of some copies on a loan, which copies are renewed (those without a hold,
+  those the member picks, none), and what does the member see?
 - **Addressee:** analyst
 - **Destination:** ticket:ABC-123
 - **Provenance:** probe
@@ -259,10 +259,10 @@ How to fill this in. The checker ignores this comment.
 ### F-3 | unambiguity | minor | "Immediately" has two readings
 - **Source:** S-1 criterion 5
 - **Anchor:** quote
-- **Quote:** S-1: "the balance is updated immediately" [unique]
-- **Problem:** The criterion does not say when the balance changes, or what changes it.
-- **Readings:** A: before the refund confirmation is shown; B: within some seconds, by a background job
-- **Reason:** a test needs the moment at which it can check the balance.
+- **Quote:** S-1: "the due date is updated immediately" [unique]
+- **Problem:** The criterion does not say when the due date changes, or what changes it.
+- **Readings:** A: before the renewal confirmation is shown; B: within some seconds, by a background job
+- **Reason:** a test needs the moment at which it can check the due date.
 - **Form:** question
 - **Ask:** Which is meant, and if B, within how many seconds?
 - **Addressee:** analyst
@@ -270,14 +270,14 @@ How to fill this in. The checker ignores this comment.
 - **Provenance:** review
 - **Decision:**
 
-### F-4 | currency | major | The refund limit agreed in a call is not in the criteria
+### F-4 | currency | major | The renewal limit agreed in a call is not in the criteria
 - **Source:** S-4 the agreement; S-1 criterion 4
 - **Anchor:** relayed
-- **Quote:** S-1: "at most 20 items" [unique]
-- **Problem:** The product owner agreed a limit of 50 items in a call; criterion 4 still says 20.
+- **Quote:** S-1: "at most 2 renewals" [unique]
+- **Problem:** The product owner agreed a limit of 3 renewals in a call; criterion 4 still says 2.
 - **Reason:** development and test design would build and check the old limit.
 - **Form:** question
-- **Ask:** Should criterion 4 say 50? If so, please write the agreement into the ticket.
+- **Ask:** Should criterion 4 say 3? If so, please write the agreement into the ticket.
 - **Addressee:** product-owner
 - **Destination:** ticket:ABC-123
 - **Provenance:** review
@@ -286,7 +286,7 @@ How to fill this in. The checker ignores this comment.
 ### F-5 | exposure | major | A page section holds a credential
 - **Source:** S-3 section "Sandbox access"
 - **Anchor:** section
-- **Problem:** The section holds a working credential for the payment sandbox.
+- **Problem:** The section holds a working credential for the lending sandbox.
 - **Reason:** anyone who can open the page can use it.
 - **Form:** issue
 - **Ask:** Please remove it from the page and have it rotated.
@@ -297,7 +297,7 @@ How to fill this in. The checker ignores this comment.
 
 ## Not checked
 
-- the operation sweep for refund reasons: the person said reasons are configured elsewhere
+- the operation sweep for loan periods: the person said periods are configured elsewhere
 
 ## Corrections
 
@@ -313,7 +313,7 @@ owner has answered:
 
 ```markdown
 - **Decision:** approve
-- **Rewrite:** Criterion 5 says "the balance is updated immediately". Does the balance change
+- **Rewrite:** Criterion 5 says "the due date is updated immediately". Does the due date change
   before the confirmation is shown, or a few seconds later? If later, how many seconds at most?
 - **Private note:** raise it in planning too
 - **Answer:** ticket:ABC-123, comment of 2026-12-05: before the confirmation; criterion 5 updated
@@ -483,7 +483,7 @@ exception: it must be there even while it is empty.
   `missing` tag in a finding not declined is a problem unless the Source check marks that quote's
   source `changed`.
 - `Image`: the `S-` id of the row that holds the image, an id `Source` cites, then which image and
-  which region: `S-1 attachment checkout-mockup.png, the total line`.
+  which region: `S-1 attachment renewal-mockup.png, the loan title line`.
 - `Belongs`, `Problem`, `Reason`, `Blocks`, `Ask`, `Proposal`: free text, not empty.
 - `Readings`: readings separated by `;`, labelled `A:`, `B:`, `C:` and so on in order, at least `A`
   and `B`, none empty.
@@ -493,25 +493,25 @@ exception: it must be there even while it is empty.
   As it would stand in the example report as F-6, with `Findings declared` raised to 6:
 
 ```markdown
-### F-6 | completeness | major | Two refund rows have no single stated outcome
-- **Source:** S-1 criterion 2; S-3 section "Gift cards"
+### F-6 | completeness | major | Two renewal rows have no single stated outcome
+- **Source:** S-1 criterion 2; S-3 section "Holds"
 - **Anchor:** quote
-- **Quote:** S-1: "back to the original payment method" [unique]
-  S-3: "refunded as store credit" [unique]
+- **Quote:** S-1: "renewed for another 14 days" [unique]
+  S-3: "renewed for 7 days only" [unique]
 - **Problem:** Of the four rows that the two conditions make, row 2 has no stated outcome and
   row 3 has two.
 - **Table:**
-  | Paid with a gift card | Requested within the deadline | Outcome | Stated in |
+  | Copy has a hold | Requested before the due date | Outcome | Stated in |
   |---|---|---|---|
-  | no | yes | back to the original payment method | S-1 criterion 2 |
+  | no | yes | renewed for another 14 days | S-1 criterion 2 |
   | no | no | none stated | |
-  | yes | yes | back to the original payment method; store credit | S-1 criterion 2; S-3 "Gift cards" |
-  | yes | no | refused | S-3 "Gift cards" |
+  | yes | yes | renewed for another 14 days; renewed for 7 days only | S-1 criterion 2; S-3 "Holds" |
+  | yes | no | refused | S-3 "Holds" |
 - **Reason:** test design cannot write an expected result for rows 2 and 3.
 - **Form:** question
 - **Ask:**
-  1. Row 2: what happens to a refund of a card payment requested after the deadline?
-  2. Row 3: is a gift-card payment refunded to the gift card or as store credit, and who decides?
+  1. Row 2: what happens to a renewal of a copy with no hold, requested after the due date?
+  2. Row 3: is a copy with a hold renewed for 14 days or for 7, and who decides?
 - **Addressee:** analyst
 - **Destination:** ticket:ABC-123
 - **Provenance:** review

@@ -375,8 +375,8 @@ When implementing from a spec (phased or non-phased):
 
 A spec is not finished when its last task is ticked. Two steps close it, in order:
 
-1. **Self-review — `post-task-review`** (mandatory at every completion event, a Small task closed
-   by direct implementation included; a spec gets the full pass). Its
+1. **Self-review — `post-task-review`** (mandatory at every completion event, at the weight its `review_weight.py` prints, a Small task closed
+   by direct implementation included; a spec's own close gets the full pass). Its
    step 4 self-challenge, step 7 documentation-impact sweep (its 7a ticks the spec's Documentation Impact rows before the matrix sweep, and an unticked row is a finding) and step 9 CLOSE self-challenge (a
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
