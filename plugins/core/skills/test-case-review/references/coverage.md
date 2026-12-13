@@ -167,11 +167,12 @@ cases in place of its findings:
    yet), and bring it current with the register rows and the findings at the stop: their machine
    cannot reach your files, and the wait for them may be long.
 6. Read again every case that came back cut short or `listed` for a page limit (The matrix, below).
-   Run the leak check, write its key and each hit, by signal and `RC-` id, into the draft's
-   `Leak check`, verify the conditions, and save the result (item 7) before you put the leak hits
-   and any case that stays unread to the person: both rulings are a stop, and they come after
-   files that outlive the session, so a resumed session can put them again. Then build the matrix
-   and the backward pass, and run the control when every condition of a built baseline is covered.
+   Run the leak check, write its key and each hit, by signal, location and `RC-` id and never by
+   its words, into the draft's `Leak check`, verify the conditions, and save the result (item 7)
+   before you put the leak hits and any case that stays unread to the person: both rulings are a
+   stop, and they come after files that outlive the session, so a resumed session can put them
+   again. Then build the matrix and the backward pass, and run the control when every condition of
+   a built baseline is covered.
 7. Save its result as `reviews/case-baseline-<YYYY-MM-DD>.md` in the spec folder (`-2`, `-3` for a
    second run that day), each quote within the ten-word rule, roles for names, no case text.
 
@@ -191,8 +192,8 @@ Make a new, empty temporary folder outside the project and the spec folder, and 
   the way it is piped to `--hash -`, and a case whose body was not read has its first line only;
 - on a re-review, `earlier-ids.txt`, the ids the earlier report uses, one per line.
 
-Run the check on the folder, and delete the folder at once, whatever the exit code. It is never
-kept:
+Run the check on the folder, without `--show-text`, so that its output holds no case text, and
+delete the folder at once, whatever the exit code. It is never kept:
 
 ```text
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<temporary folder>"
@@ -207,11 +208,30 @@ It looks for a case's id, title, a six-word sequence or a value from it (the len
 checker's starting values), an `RC-` or `BC-` id, or an earlier report's id, that shows in the reply
 and not in what the reader was given: whatever also stands in its own input is no leak. It skips
 nothing else, because a rule that excuses a hit also hides a real leak, so the person rules each
-hit. Show each one with its likely origin, the sentence of the reader's input or of the brief it
-most plausibly follows from (the boundary just past a stated limit, a partition value, a short
-title in other words, a stock phrase), and wait for the ruling. Copy the first line's key into
-`Leak check`, or write `explained` when the person ruled every hit a derivation, and list each hit
-in its detail with the derivation, by signal and `RC-` id, never copying case text. A hit on a case
+hit. A sequence or value line names the case, the part read and the place, never the words. Take
+a hit's words with the checker's `--locate`, never by counting them: pipe it the part the line
+names, a body by the same slicing command that appended it to the case file (its heading, table
+row or field names included) or a title as written there, and give it the location the line
+prints after the part. It counts words and tokens as the leak check does
+([The leak check](checker.md#the-leak-check) in checker.md) and prints the words or the token:
+
+```text
+<slicing command> | uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "words 3 to 11"
+```
+
+Exit 2 with C12 means the text piped is not the part the check read: pipe the right part. When you
+no longer hold the case (a resumed session), read its body again as at Step 4, hash it as the case
+register says, and pipe it to `--locate` only when that marker equals the register's `Hash`; when
+it does not, the case changed after the check, so tell the person the place no longer holds those
+words. Never run the check again for this: the reader's exact message is not kept, and the saved
+baseline holds no case text. Before you show a hit, confirm its words also stand in the reader's
+reply, since words taken from another text than the one the check read put the wrong words before
+the person. Show each hit with its likely origin, the sentence of the reader's input or of the
+brief it most plausibly follows from (the boundary just past a stated
+limit, a partition value, a short title in other words, a stock phrase), and wait for the ruling.
+Copy the first line's key into `Leak check`, or write `explained` when the person ruled every hit
+a derivation, and list each hit in its detail with the derivation, by signal, location and `RC-`
+id, never by its words. A hit on a case
 id, a review id or an earlier report's id is never explained: no derivation produces one. The state
 follows the key: `built` takes `clean` or `explained`, and `not-blinded` takes `leak` or `not-run`,
 which says why in its detail. On exit 2, fix what the line names (C10 the input, C1 or C2 the path)
@@ -246,7 +266,7 @@ condition is kept only when a source supports it. Check each one:
   says.
 - **Derived:** the quoted rule is found, and the named technique yields the condition from it: the
   boundary just past "at most 5 items" is a sixth item; a role condition follows from "only the
-  customer who placed it".
+  member whose loan it is".
 
 <!-- vocabulary: condition_classes -->
 | Key | The condition |
@@ -303,7 +323,10 @@ Medium, and an uncovered `high` condition is a `blocker`.
 Any cap applies to the order in which the person reads the matrix, never to the derivation, and is a
 starting value: merging conditions to fit a cap moves partly covered checks into "covered". The unit
 is a behaviour, so the exactness of a detail (a text, a character, a format) is judged in the
-per-case pass, as the expected result's value, and never by a matrix row of its own.
+per-case pass, as the expected result's value, and never by a matrix row of its own. The reader's
+reply is the whole condition table: a short reply with counts and the three riskiest conditions
+was not adopted, because the reader writes no file, so its reply is the only copy of the table, and
+the counts come from the checker.
 
 ## The baseline states
 

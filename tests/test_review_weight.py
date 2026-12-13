@@ -1,0 +1,927 @@
+"""`review_weight.py`: the weight of a stop, light or full, computed from git and a start record.
+
+A light mode that the session chooses for itself becomes the default (decision A18), so the script
+computes the weight from the task's own start record and only an exit 0 means light. These tests
+drive the real script against real repositories, worktrees, branches and stashes built under
+`tmp_path`, with a local identity and signing off, so none reaches the network or reads the
+machine's git configuration. Each rule has a planted case that must be listed and a planted clean
+stop that must not be; the ids are those of the spec's test plan.
+"""
+
+import ast
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPT = (
+    _ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "post-task-review"
+    / "scripts"
+    / "review_weight.py"
+)
+_SLUG = "weight-check"
+_WINDOWS = sys.platform == "win32"
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout
+
+
+def _write(root: Path, rel: str, content: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8", newline="\n")
+
+
+def _repo(tmp_path: Path, name: str = "repo") -> Path:
+    """A repository with a shipped file, a tracked `.ai/` file, and `.specs/` and `.ai/tmp/` ignored."""
+    root = tmp_path / name
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    _write(root, "src/a.py", "a = 1\n")
+    _write(root, ".ai/keep.md", "keep\n")
+    (root / ".git" / "info" / "exclude").write_text(
+        ".specs/\n.ai/tmp/\n", encoding="utf-8"
+    )
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def _run(
+    cwd: Path, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-B", str(_SCRIPT), *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=120,
+        env=env,
+    )
+
+
+def _start(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    return _run(root, "start", "--slug", _SLUG, *flags)
+
+
+def _check(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    """Run `check` and hold it to the contract every run owes (NFR-04, TC-18)."""
+    done = _run(root, "check", "--slug", _SLUG, *flags)
+    _assert_contract(done)
+    return done
+
+
+def _assert_contract(done: subprocess.CompletedProcess[str]) -> None:
+    last = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
+    assert done.returncode in (0, 1, 2), done
+    assert last.startswith("Close weight:"), done
+    assert (done.returncode == 0) == (last == "Close weight: light"), done
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+def _record(root: Path) -> Path:
+    return root / ".ai" / "tmp" / "review-starts" / f"{_SLUG}.json"
+
+
+def _started(root: Path, *flags: str) -> Path:
+    done = _start(root, *flags)
+    assert done.returncode == 0, done.stderr
+    return root
+
+
+def _offenders(done: subprocess.CompletedProcess[str]) -> list[str]:
+    return done.stdout.strip().splitlines()[:-1]
+
+
+def test_start_records_every_worktree_with_its_head(tmp_path: Path) -> None:
+    """TC-01 and TC-02."""
+    root = _repo(tmp_path)
+    linked = tmp_path / "linked"
+    _git(root, "worktree", "add", "-q", "-b", "other", str(linked))
+    before = time.time()
+    done = _start(root)
+    after = time.time()
+    assert done.returncode == 0, done.stderr
+    record = json.loads(_record(root).read_text(encoding="utf-8"))
+    assert record["version"] == 1
+    assert record["slug"] == _SLUG
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", record["started"])
+    assert before <= record["started_epoch"] <= after
+    head = _git(root, "rev-parse", "HEAD").strip()
+    recorded = {
+        Path(item["path"]).resolve(): item["head"]
+        for item in record["repos"][0]["worktrees"]
+    }
+    assert recorded == {root.resolve(): head, linked.resolve(): head}
+    assert (
+        str(_record(root)) in done.stdout or str(_record(root).resolve()) in done.stdout
+    )
+
+
+def test_start_refuses_to_replace_a_record_without_force(tmp_path: Path) -> None:
+    """TC-03."""
+    root = _started(_repo(tmp_path))
+    before = _record(root).read_bytes()
+    refused = _start(root)
+    assert refused.returncode == 2
+    assert _record(root).read_bytes() == before
+    replaced = _start(root, "--force")
+    assert replaced.returncode == 0, replaced.stderr
+    assert _record(root).read_bytes() != before
+
+
+def test_start_outside_a_repository_writes_nothing(tmp_path: Path) -> None:
+    """TC-04."""
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    done = _start(plain, "--repo", str(plain))
+    assert done.returncode == 2
+    assert not (plain / ".ai").exists()
+    assert list(tmp_path.rglob("*.json")) == []
+
+
+def test_start_records_two_repositories_and_a_detached_head(tmp_path: Path) -> None:
+    """TC-05."""
+    first = _repo(tmp_path, "first")
+    second = _repo(tmp_path, "second")
+    _git(second, "checkout", "-q", "--detach")
+    done = _start(first, "--repo", str(first), "--repo", str(second))
+    assert done.returncode == 0, done.stderr
+    record = json.loads(_record(first).read_text(encoding="utf-8"))
+    heads = {
+        Path(item["path"]).resolve(): item["head"]
+        for repo in record["repos"]
+        for item in repo["worktrees"]
+    }
+    assert heads[second.resolve()] == _git(second, "rev-parse", "HEAD").strip()
+    assert first.resolve() in heads
+
+
+@pytest.mark.parametrize("slug", ["../x", "A_b", "a" * 41, "x\n"])
+def test_a_slug_that_could_name_a_path_is_refused(tmp_path: Path, slug: str) -> None:
+    """TC-27: nothing is written anywhere."""
+    root = _repo(tmp_path)
+    done = _run(root, "start", "--slug", slug)
+    assert done.returncode == 2, done
+    assert list(tmp_path.rglob("*.json")) == []
+    assert not (root / ".ai" / "tmp").exists()
+
+
+def test_the_record_lives_in_the_main_worktree_for_every_checkout(
+    tmp_path: Path,
+) -> None:
+    """TC-33: start inside a linked worktree, check from the main one."""
+    root = _repo(tmp_path)
+    linked = tmp_path / "linked"
+    _git(root, "worktree", "add", "-q", "-b", "other", str(linked))
+    assert _start(linked).returncode == 0
+    assert _record(root).is_file()
+    assert not (linked / ".ai" / "tmp").exists()
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+
+
+def test_a_prunable_worktree_is_left_out_by_both_runs(tmp_path: Path) -> None:
+    """TC-38: a worktree folder deleted by hand is skipped at start and at check."""
+    root = _repo(tmp_path)
+    gone = tmp_path / "gone"
+    _git(root, "worktree", "add", "-q", "-b", "gone", str(gone))
+    shutil.rmtree(gone)
+    assert _start(root).returncode == 0
+    record = json.loads(_record(root).read_text(encoding="utf-8"))
+    paths = [Path(item["path"]).resolve() for item in record["repos"][0]["worktrees"]]
+    assert paths == [root.resolve()]
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+    assert "gone" not in done.stdout
+
+
+def test_a_planted_breach_is_listed_and_the_weight_is_full(tmp_path: Path) -> None:
+    """TC-06: the planted positive."""
+    root = _started(_repo(tmp_path))
+    _write(root, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any(line.endswith("src/a.py") for line in _offenders(done)), done.stdout
+    assert (
+        done.stdout.strip()
+        .splitlines()[-1]
+        .startswith("Close weight: full - 1 path(s)")
+    )
+
+
+def test_a_planted_clean_stop_is_light(tmp_path: Path) -> None:
+    """TC-07: the planted negative. Allowed folders and an ignored folder change; nothing else."""
+    root = _started(_repo(tmp_path))
+    _write(root, ".ai/keep.md", "changed\n")
+    _write(root, ".specs/y.md", "an ignored spec\n")
+    _write(root, "tasks/z.md", "an untracked task\n")
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+    assert done.stdout.strip().splitlines() == ["Close weight: light"]
+
+
+def test_a_new_untracked_file_outside_is_listed(tmp_path: Path) -> None:
+    """TC-08."""
+    root = _started(_repo(tmp_path))
+    _write(root, "notes.txt", "n\n")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("notes.txt") for line in _offenders(done))
+
+
+def test_a_commit_since_the_start_counts_only_for_its_paths(tmp_path: Path) -> None:
+    """TC-09."""
+    root = _started(_repo(tmp_path))
+    _write(root, ".ai/keep.md", "later\n")
+    _git(root, "commit", "-q", "-am", "allowed only")
+    assert _check(root).returncode == 0
+    _write(root, "src/a.py", "a = 3\n")
+    _git(root, "commit", "-q", "-am", "shipped")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_a_rename_out_of_an_allowed_folder_is_listed(tmp_path: Path) -> None:
+    """TC-10: the new path is outside, the old path was allowed."""
+    root = _started(_repo(tmp_path))
+    _git(root, "mv", ".ai/keep.md", "src/keep.md")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/keep.md") for line in _offenders(done))
+
+
+def test_a_worktree_added_after_the_start_is_an_offender(tmp_path: Path) -> None:
+    """TC-11: even when nothing in it changed."""
+    root = _started(_repo(tmp_path))
+    late = tmp_path / "late"
+    _git(root, "worktree", "add", "-q", "-b", "late", str(late))
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(
+        "worktree added since the start" in line and "late" in line
+        for line in _offenders(done)
+    )
+
+
+def test_a_workspace_file_changed_after_the_start_is_an_offender(
+    tmp_path: Path,
+) -> None:
+    """TC-12: the workspace is recorded at start; `check` takes no flag."""
+    root = _repo(tmp_path)
+    workspace = tmp_path / "workspace"
+    (workspace / ".ai").mkdir(parents=True)
+    claude = workspace / "CLAUDE.md"
+    claude.write_text("rules\n", encoding="utf-8")
+    old = time.time() - 1000
+    os.utime(claude, (old, old))
+    assert _start(root, "--workspace", str(workspace)).returncode == 0
+    assert _check(root).returncode == 0
+    later = time.time() + 100
+    os.utime(claude, (later, later))
+    done = _check(root)
+    assert done.returncode == 1
+    assert any("CLAUDE.md" in line for line in _offenders(done))
+
+
+def test_a_name_with_a_space_a_quote_and_a_newline_is_listed_whole(
+    tmp_path: Path,
+) -> None:
+    """TC-13 and NFR-03: the path comes from NUL-separated output, never from echoed text."""
+    if _WINDOWS:
+        pytest.skip("a file name cannot hold a newline on Windows")
+    root = _repo(tmp_path)
+    name = 'we ird"na\nme.txt'
+    _write(root, name, "x\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "odd name")
+    _started(root)
+    _write(root, name, "changed\n")
+    done = _check(root)
+    assert done.returncode == 1
+    assert done.stdout.count(name) == 1, done.stdout
+
+
+def test_without_a_record_the_weight_is_full_and_says_how_to_start(
+    tmp_path: Path,
+) -> None:
+    """TC-14."""
+    root = _repo(tmp_path)
+    done = _check(root)
+    assert done.returncode == 2
+    last = done.stdout.strip().splitlines()[-1]
+    assert last.startswith("Close weight: full - could not measure:"), last
+    assert "review_weight.py start" in last
+
+
+def test_a_record_that_does_not_check_out_is_never_light(tmp_path: Path) -> None:
+    """TC-15, TC-34: not JSON, another version, a relative path, a missing field."""
+    root = _started(_repo(tmp_path))
+    good = json.loads(_record(root).read_text(encoding="utf-8"))
+    relative = json.loads(json.dumps(good))
+    relative["repos"][0]["worktrees"][0]["path"] = "relative/path"
+    missing = json.loads(json.dumps(good))
+    del missing["repos"][0]["worktrees"]
+    version_two = {**good, "version": 2}
+    for body in (
+        "not json {",
+        json.dumps(version_two),
+        json.dumps(relative),
+        json.dumps(missing),
+    ):
+        _record(root).write_text(body, encoding="utf-8")
+        done = _check(root)
+        assert done.returncode == 2, (body, done.stdout)
+        assert "could not measure" in done.stdout
+
+
+def test_a_recorded_worktree_that_is_gone_cannot_be_measured(tmp_path: Path) -> None:
+    """TC-16."""
+    root = _repo(tmp_path)
+    linked = tmp_path / "linked"
+    _git(root, "worktree", "add", "-q", "-b", "other", str(linked))
+    _started(root)
+    _git(root, "worktree", "remove", "--force", str(linked))
+    done = _check(root)
+    assert done.returncode == 2
+    assert "linked" in done.stdout
+
+
+def test_a_missing_or_failing_git_is_never_light(tmp_path: Path) -> None:
+    """TC-17: a stated reason for the environment: simulate a missing and a failing tool."""
+    if _WINDOWS:
+        pytest.skip("the stub is a shell script")
+    root = _started(_repo(tmp_path))
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    done = _run(root, "check", "--slug", _SLUG, env={"PATH": str(empty)})
+    _assert_contract(done)
+    assert done.returncode == 2
+    failing = tmp_path / "failing-bin"
+    failing.mkdir()
+    stub = failing / "git"
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    done = _run(root, "check", "--slug", _SLUG, env={"PATH": str(failing)})
+    _assert_contract(done)
+    assert done.returncode == 2
+
+
+def test_every_exit_is_a_light_full_or_unmeasured_line(tmp_path: Path) -> None:
+    """TC-18: the three outcomes each satisfy the contract (light only with exit 0)."""
+    root = _repo(tmp_path)
+    unmeasured = _check(root)
+    _started(root)
+    light = _check(root)
+    _write(root, "src/a.py", "a = 4\n")
+    full = _check(root)
+    assert (unmeasured.returncode, light.returncode, full.returncode) == (2, 0, 1)
+
+
+def test_a_committed_move_into_an_allowed_folder_still_lists_the_old_path(
+    tmp_path: Path,
+) -> None:
+    """TC-28: `git diff --name-only` would print only the new path."""
+    root = _started(_repo(tmp_path))
+    _git(root, "mv", "src/a.py", ".ai/a.py")
+    _git(root, "commit", "-q", "-m", "move")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_a_commit_in_a_removed_worktree_is_still_seen(tmp_path: Path) -> None:
+    """TC-29: status and the recorded worktrees look clean; the branch holds the commit."""
+    root = _started(_repo(tmp_path))
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "-b", "build", str(scratch))
+    _write(scratch, "src/a.py", "a = 5\n")
+    _git(scratch, "commit", "-q", "-am", "work")
+    _git(root, "worktree", "remove", str(scratch))
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_a_commit_on_a_side_branch_is_seen_after_switching_back(tmp_path: Path) -> None:
+    """TC-30."""
+    root = _started(_repo(tmp_path))
+    _git(root, "switch", "-q", "-c", "side")
+    _write(root, "src/a.py", "a = 6\n")
+    _git(root, "commit", "-q", "-am", "side")
+    _git(root, "switch", "-q", "-")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_a_new_stash_counts_and_an_older_one_does_not(tmp_path: Path) -> None:
+    """TC-31: a stash is named by its commit; `--glob=refs/stash` would match nothing."""
+    root = _repo(tmp_path)
+    _write(root, "src/a.py", "a = 7\n")
+    _git(root, "stash", "-q")
+    _started(root)
+    assert _check(root).returncode == 0
+    _write(root, "src/a.py", "a = 8\n")
+    _git(root, "stash", "-q")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+    _git(root, "stash", "drop", "-q")
+    assert _check(root).returncode == 0
+
+
+def test_workspace_entries_new_files_and_folders_are_judged_by_name(
+    tmp_path: Path,
+) -> None:
+    """TC-32: a new file and a new folder `x` are offenders; a new `.specs` folder is allowed."""
+    root = _repo(tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    old = time.time() - 1000
+    os.utime(workspace / "CLAUDE.md", (old, old))
+    flags = ("--workspace", str(workspace), "--force")
+    _started(root, *flags)
+    (workspace / ".specs").mkdir()
+    assert _check(root).returncode == 0
+    (workspace / "x").mkdir()
+    done = _check(root)
+    assert done.returncode == 1 and any(
+        line.endswith("x (new)") for line in _offenders(done)
+    )
+    shutil.rmtree(workspace / "x")
+    _started(root, *flags)
+    (workspace / "new.md").write_text("n\n", encoding="utf-8")
+    done = _check(root)
+    assert done.returncode == 1 and any(
+        line.endswith("new.md (new)") for line in _offenders(done)
+    )
+
+
+def test_a_deleted_tracked_file_outside_is_listed(tmp_path: Path) -> None:
+    """TC-35."""
+    root = _started(_repo(tmp_path))
+    (root / "src" / "a.py").unlink()
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_a_staged_change_outside_is_listed(tmp_path: Path) -> None:
+    """TC-36."""
+    root = _started(_repo(tmp_path))
+    _write(root, "src/a.py", "a = 9\n")
+    _git(root, "add", "--", "src/a.py")
+    done = _check(root)
+    assert done.returncode == 1
+    assert any(line.endswith("src/a.py") for line in _offenders(done))
+
+
+def test_the_script_imports_only_the_standard_library() -> None:
+    """TC-25 and NFR-02."""
+    tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            imported.add(node.module.split(".")[0])
+    assert imported, "the parse found no import at all"
+    assert imported <= set(sys.stdlib_module_names) | {"__future__"}, imported
+
+
+def _branch_with(root: Path, name: str, rel: str, content: str) -> str:
+    """A branch holding one more commit than the current one; the checkout is left where it was."""
+    _git(root, "switch", "-q", "-c", name)
+    _write(root, rel, content)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", f"work on {name}")
+    sha = _git(root, "rev-parse", "HEAD").strip()
+    _git(root, "switch", "-q", "-")
+    return sha
+
+
+def _listed(done: subprocess.CompletedProcess[str], name: str) -> bool:
+    return any(line.endswith(name) for line in _offenders(done))
+
+
+def test_a_fast_forward_to_a_commit_that_already_existed_is_seen(
+    tmp_path: Path,
+) -> None:
+    """TC-40: no new commit is made, yet the shipped files changed."""
+    root = _repo(tmp_path)
+    _branch_with(root, "feature", "src/b.py", "b = 1\n")
+    _started(root)
+    _git(root, "merge", "-q", "--ff-only", "feature")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+
+
+def test_a_reset_to_an_earlier_commit_is_seen(tmp_path: Path) -> None:
+    """TC-41."""
+    root = _repo(tmp_path)
+    _write(root, "src/a.py", "a = 2\n")
+    _git(root, "commit", "-q", "-am", "second")
+    _started(root)
+    _git(root, "reset", "-q", "--hard", "HEAD~1")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_switching_to_another_existing_branch_is_seen(tmp_path: Path) -> None:
+    """TC-42."""
+    root = _repo(tmp_path)
+    _branch_with(root, "other", "src/a.py", "a = 3\n")
+    _started(root)
+    _git(root, "switch", "-q", "other")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_branch_deleted_since_the_start_is_an_offender(tmp_path: Path) -> None:
+    """TC-43."""
+    root = _repo(tmp_path)
+    _git(root, "branch", "old")
+    _started(root)
+    _git(root, "branch", "-q", "-D", "old")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any("deleted since the start" in line for line in _offenders(done))
+
+
+def test_a_branch_moved_to_an_existing_commit_is_seen(tmp_path: Path) -> None:
+    """TC-44: a ref that is not checked out moves to a commit made before the start."""
+    root = _repo(tmp_path)
+    _git(root, "branch", "other")
+    _branch_with(root, "feature", "src/b.py", "b = 2\n")
+    _started(root)
+    _git(root, "branch", "-q", "-f", "other", "feature")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+
+
+def test_git_settings_that_change_log_output_do_not_hide_a_commit(
+    tmp_path: Path,
+) -> None:
+    """TC-45: `log.showRoot=false` hides a root commit's files and `log.diffMerges=combined` a clean merge's."""
+    root = _repo(tmp_path)
+    _git(root, "config", "log.showRoot", "false")
+    _git(root, "config", "log.diffMerges", "combined")
+    _branch_with(root, "feature", "src/b.py", "b = 3\n")
+    _started(root)
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "-b", "merged", str(scratch))
+    _git(scratch, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+    _git(root, "worktree", "remove", str(scratch))
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/b.py"), done.stdout
+    _git(root, "branch", "-q", "-D", "merged")
+    _started(root, "--force")
+    _git(root, "switch", "-q", "--orphan", "fresh")
+    _write(root, "src/z.py", "z = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "a root commit")
+    _git(root, "switch", "-q", "-f", "-")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/z.py"), done.stdout
+
+
+def test_a_staged_move_into_an_allowed_folder_lists_the_old_path(
+    tmp_path: Path,
+) -> None:
+    """TC-46: both paths of a rename count."""
+    root = _started(_repo(tmp_path))
+    _git(root, "mv", "src/a.py", ".ai/a.py")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_the_head_of_a_worktree_deleted_by_hand_is_seen(
+    tmp_path: Path,
+) -> None:
+    """TC-47: only that worktree's detached HEAD holds the commit, and its folder is gone."""
+    root = _started(_repo(tmp_path))
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "--detach", str(scratch))
+    _write(scratch, "src/a.py", "a = 4\n")
+    _git(scratch, "commit", "-q", "-am", "detached work")
+    shutil.rmtree(scratch)
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+@pytest.mark.parametrize("name", ["tasks.py", ".aifile", ".specs-old/x.md"])
+def test_an_allowed_prefix_needs_its_trailing_slash(tmp_path: Path, name: str) -> None:
+    """TC-48: `tasks.py` is not under `tasks/`."""
+    root = _started(_repo(tmp_path))
+    _write(root, name, "x\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, name), done.stdout
+
+
+def test_a_hand_edited_ref_value_is_refused_and_writes_nothing(tmp_path: Path) -> None:
+    """TC-49: a value that is not an object id never reaches git as an option."""
+    root = _started(_repo(tmp_path))
+    body = json.loads(_record(root).read_text(encoding="utf-8"))
+    target = tmp_path / "written-by-git.txt"
+    first = next(iter(body["repos"][0]["refs"]))
+    body["repos"][0]["refs"][first] = f"--output={target}"
+    _record(root).write_text(json.dumps(body), encoding="utf-8")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert not target.exists()
+
+
+def test_a_workspace_entry_removed_since_the_start_is_an_offender(
+    tmp_path: Path,
+) -> None:
+    """TC-50."""
+    root = _repo(tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    old = time.time() - 1000
+    os.utime(workspace / "CLAUDE.md", (old, old))
+    _started(root, "--workspace", str(workspace))
+    (workspace / "CLAUDE.md").unlink()
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert any(line.endswith("CLAUDE.md (removed)") for line in _offenders(done))
+
+
+def test_the_current_repository_is_recorded_whatever_repo_says(tmp_path: Path) -> None:
+    """TC-51: `--repo` adds a repository; a plain folder inside one is refused."""
+    first = _repo(tmp_path, "first")
+    second = _repo(tmp_path, "second")
+    _started(first, "--repo", str(second))
+    _write(first, "src/a.py", "a = 5\n")
+    assert _check(first).returncode == 1
+    inside = first / "src"
+    done = _start(first, "--repo", str(inside), "--force")
+    assert done.returncode == 2, done
+
+
+def test_a_bare_repository_needs_an_explicit_record_file(tmp_path: Path) -> None:
+    """TC-52: the parent of its git folder is shared by every sibling."""
+    root = _repo(tmp_path)
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    bare = tmp_path / "bare.git"
+    _git(tmp_path, "clone", "-q", "--bare", str(root), str(bare))
+    work = tmp_path / "work"
+    _git(bare, "worktree", "add", "-q", str(work), branch)
+    refused = _start(work)
+    assert refused.returncode == 2, refused
+    assert not (tmp_path / ".ai").exists()
+    record = tmp_path / "chosen.json"
+    accepted = _start(work, "--record", str(record))
+    assert accepted.returncode == 0, accepted.stderr
+    assert record.is_file()
+
+
+def test_a_repository_that_is_not_in_the_record_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    """TC-53: a record is read from the repository that wrote it."""
+    first = _started(_repo(tmp_path, "first"))
+    second = _repo(tmp_path, "second")
+    done = _run(second, "check", "--slug", _SLUG, "--record", str(_record(first)))
+    _assert_contract(done)
+    assert done.returncode == 2
+    assert "not one of the record's repositories" in done.stdout
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_an_edit_that_git_is_told_not_to_show_is_not_light(
+    tmp_path: Path, flag: str
+) -> None:
+    """TC-54."""
+    root = _started(_repo(tmp_path))
+    _git(root, "update-index", flag, "src/a.py")
+    _write(root, "src/a.py", "a = 6\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_record_with_a_bad_start_time_or_version_is_refused(tmp_path: Path) -> None:
+    """TC-55: NaN, a time in the future and `true` for the version."""
+    root = _started(_repo(tmp_path))
+    good = json.loads(_record(root).read_text(encoding="utf-8"))
+    bodies = [
+        json.dumps({**good, "started_epoch": float("nan")}),
+        json.dumps({**good, "started_epoch": time.time() + 10_000}),
+        json.dumps({**good, "version": True}),
+    ]
+    for body, reason in zip(
+        bodies, ("start time", "start time", "version"), strict=True
+    ):
+        _record(root).write_text(body, encoding="utf-8")
+        done = _check(root)
+        assert done.returncode == 2, (body[:60], done.stdout)
+        assert reason in done.stdout, (body[:60], done.stdout)
+
+
+def test_force_cannot_hide_a_change_but_replaces_a_clean_record(tmp_path: Path) -> None:
+    """TC-56: a flag must not turn a full into a light."""
+    root = _started(_repo(tmp_path))
+    assert _start(root, "--force").returncode == 0
+    _write(root, "src/a.py", "a = 7\n")
+    refused = _start(root, "--force")
+    assert refused.returncode == 2, refused
+    assert "by hand" not in refused.stdout + refused.stderr, (
+        "the refusal must not teach the bypass"
+    )
+    assert _check(root).returncode == 1
+    _record(root).write_text("not json {", encoding="utf-8")
+    assert _start(root, "--force").returncode == 0
+
+
+@pytest.mark.parametrize("flags", [["--bogus"], []])
+def test_an_argument_error_still_ends_with_a_weight_line(
+    tmp_path: Path, flags: list[str]
+) -> None:
+    """TC-57: NFR-04 holds for a bad command line too."""
+    root = _repo(tmp_path)
+    done = _run(root, "check", *flags)
+    _assert_contract(done)
+    assert done.returncode == 2
+
+
+def test_an_unborn_repository_can_start_and_is_light_until_it_changes(
+    tmp_path: Path,
+) -> None:
+    """TC-58: HEAD is all zeros before the first commit."""
+    root = tmp_path / "empty"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _started(root)
+    assert _check(root).returncode == 0
+    _write(root, "src/x.py", "x = 1\n")
+    assert _check(root).returncode == 1
+
+
+def test_a_renaming_commit_on_a_new_branch_lists_the_old_path(tmp_path: Path) -> None:
+    """TC-59: only the commit listing sees a branch made after the start; renames must stay off."""
+    root = _started(_repo(tmp_path))
+    _git(root, "switch", "-q", "-c", "side")
+    _git(root, "mv", "src/a.py", ".ai/a.py")
+    _git(root, "commit", "-q", "-m", "move it")
+    _git(root, "switch", "-q", "-")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_a_branch_deleted_before_the_check_is_seen(tmp_path: Path) -> None:
+    """TC-60: only a reflog still names the commit; branch, tag, stash and worktree walks do not."""
+    root = _started(_repo(tmp_path))
+    _git(root, "switch", "-q", "-c", "short-lived")
+    _write(root, "src/a.py", "a = 8\n")
+    _git(root, "commit", "-q", "-am", "work")
+    _git(root, "switch", "-q", "-")
+    _git(root, "branch", "-q", "-D", "short-lived")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+_LONG_AGO = "2020-01-01T00:00:00Z"
+
+
+def _git_dated_long_ago(root: Path, *args: str) -> None:
+    """Run git with both commit dates set to before any task in these tests begins."""
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_COMMITTER_DATE": _LONG_AGO,
+            "GIT_AUTHOR_DATE": _LONG_AGO,
+        },
+    )
+
+
+def _old_unreferenced_commit(root: Path) -> str:
+    """A commit on `src/a.py` dated long ago whose branch is deleted: only a reflog names it."""
+    _git(root, "switch", "-q", "-c", "old-work")
+    _write(root, "src/a.py", "a = 9\n")
+    _git_dated_long_ago(root, "commit", "-q", "-am", "old work")
+    sha = _git(root, "rev-parse", "HEAD").strip()
+    _git(root, "switch", "-q", "-")
+    _git(root, "branch", "-q", "-D", "old-work")
+    return sha
+
+
+def test_a_commit_on_a_branch_deleted_before_the_start_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    """TC-61: the reflog still names it, but it was made before the task began."""
+    root = _repo(tmp_path)
+    sha = _old_unreferenced_commit(root)
+    assert sha in _git(root, "log", "--reflog", "--format=%H"), "the plant must show"
+    root = _started(root)
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+
+
+def test_a_branch_made_after_the_start_at_an_old_commit_is_counted(
+    tmp_path: Path,
+) -> None:
+    """TC-62: no recorded tip held that commit and a reflog filter on the date would drop it."""
+    root = _repo(tmp_path)
+    sha = _old_unreferenced_commit(root)
+    root = _started(root)
+    assert _check(root).returncode == 0
+    _git(root, "branch", "late", sha)
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_stash_made_after_the_start_is_counted_whatever_its_date(
+    tmp_path: Path,
+) -> None:
+    """TC-63: the stash is walked by its commit id, not through the date-filtered reflog."""
+    root = _started(_repo(tmp_path))
+    _write(root, "src/a.py", "a = 10\n")
+    _git_dated_long_ago(root, "stash", "push", "-q")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_a_commit_on_a_removed_worktree_head_is_counted_whatever_its_date(
+    tmp_path: Path,
+) -> None:
+    """TC-64: a worktree folder deleted by hand is still a walk start, dated or not."""
+    root = _started(_repo(tmp_path))
+    scratch = tmp_path / "scratch"
+    _git(root, "worktree", "add", "-q", "--detach", str(scratch))
+    _write(scratch, "src/a.py", "a = 11\n")
+    _git_dated_long_ago(scratch, "commit", "-q", "-am", "detached work")
+    shutil.rmtree(scratch)
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert _listed(done, "src/a.py"), done.stdout
+
+
+def test_commits_a_fetch_brings_in_are_not_the_tasks_work(tmp_path: Path) -> None:
+    """TC-65: a remote-tracking ref's reflog is not read, so another person's push cannot turn a stop full."""
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", str(remote))
+    _git(root, "push", "-q", "origin", "HEAD")
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(remote), str(other))
+    _git(other, "config", "user.name", "teammate")
+    _git(other, "config", "user.email", "teammate@example.invalid")
+    root = _started(root)
+    _write(other, "src/a.py", "a = 12\n")
+    _git(other, "commit", "-q", "-am", "teammate work")
+    _git(other, "push", "-q", "origin", "HEAD")
+    _git(root, "fetch", "-q", "origin")
+    fetched = _git(root, "log", "--reflog", "--format=%s", "--remotes", "^HEAD")
+    assert "teammate work" in fetched, (
+        "the plant must be visible to a walk of every reflog"
+    )
+    done = _check(root)
+    assert done.returncode == 0, done.stdout

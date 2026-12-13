@@ -74,9 +74,26 @@ grep -nE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*API collection:' AGENTS.md
 grep -n -i 'api collection:' AGENTS.md
 ```
 
+**Where to read it.** Run both from the repository root of the service whose endpoint changes. A
+service with no AGENTS.md counts as having no line there: the last row below is for a file that
+exists and cannot be read. Only when the service's own file gives the row "no line", run both again
+on the AGENTS.md at the root of the tracked location, giving the commands that file's path: the git
+repository that holds the team map and the specs, named as the spec location by the `## Team map`
+pointer you loaded (the workspace folder, or a specs repository directly inside it); the map file
+that `team-map` names, `.ai/team-map.md`, sits below that root ([multi-service.md](multi-service.md)).
+Any other result at the service is answered by its own row, and the tracked location is not read. A
+workspace's setup asks once whether to use the collection and, on a yes, writes one line there for
+the whole project. A line found there counts as the service's own, with its folder read relative to
+the service's repository root. A line in the service's own AGENTS.md always wins, and then the
+tracked location's is not read for that service. Apply the rows below to whichever AGENTS.md you
+read, and count a folder that does not exist as a folder without `opencollection.yml`. No line at the
+service and none at the tracked location is the row "no line". A project with no team map has no
+tracked location.
+
 | Recorded | Then |
 | --- | --- |
 | no line | no step asks for a request file |
+| no line at the service, one line at the tracked location | read that line as the service's own and apply the rows below to it |
 | one line, tool `bruno`, a folder that holds `opencollection.yml` | these rules and [bruno-collection.md](bruno-collection.md) |
 | one line, another tool, a folder | these rules only; the kit has no recipe for that tool |
 | one line, tool `bruno`, a folder without `opencollection.yml` | ask the operator whether to run Bootstrap in [bruno-collection.md](bruno-collection.md), and plan no other request file until it has run |

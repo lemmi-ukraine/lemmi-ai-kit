@@ -92,7 +92,7 @@ override documents say the usage window is not a gate, the row reads "usage wind
 never defer, shrink or skip verification on a wave because of it. The project accepts the risk the
 gate protects against: waves killed at the limit, and duplicate dispatch after a re-run.
 It still states its own cap on simultaneous agents and counts every live session on the
-account toward it; the kit sets no number and no default cap.
+account toward it; the kit sets no account-wide number and no account-wide default cap.
 
 ### §3 Operator critical path
 **External blockers no session can resolve.** A dependency between two deliverables is not one —
@@ -143,7 +143,7 @@ The lines worth repeating per initiative, because they are initiative-specific:
   a returned finding contradicts a recorded learning, the learning wins until the contradiction is
   reproduced in the shape this codebase actually uses.
 - **The completion checklist runs BEFORE the handoff is written, at every completion event** (a
-  finished task of any size, a precondition stop, a gate report, a hand-off). Every brief states this
+  finished task of any size, a precondition stop, a gate report, a hand-off), at the weight `review_weight.py` prints. Every brief states this
   explicitly, naming the events and never a size threshold. A handoff written first carries whatever
   the review would have corrected, and it is the only artifact the next session reads — so the error
   propagates as fact rather than as a claim. A session stopped by the usage wall inverts this on

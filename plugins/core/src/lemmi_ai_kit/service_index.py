@@ -1,21 +1,32 @@
 """`service-index`, the indexer behind kit-setup's workspace mode: it proposes the workspace's
-team map and overview from what each service repository declares, and with `--write` puts the
-two blocks into the tracked location's map file, `.ai/team-map.md`, which no instruction file
-loads, and a pointer to it into the tracked location's `AGENTS.md`: the only files it writes.
+team map and overview from what each service repository declares, and with `--write` puts them
+into the tracked location's map file, `.ai/team-map.md`, which no instruction file loads, with a
+third block below them, the provenance block, which records the kit's own values and the source
+files each service was read from; and a pointer to the map file into the tracked location's
+`AGENTS.md`: the only files it writes.
 
 **The walk.** Every child git repository of the workspace is a service, except the tracked
 location when that is a child (the specs repository, which gets no row). Each service is walked
 with `os.walk(followlinks=False)`, skipping dot-folders, the build and dependency folders of
 `SKIPPED_FOLDERS`, and any folder entry that is a symlink or a Windows junction. Only files whose
 names match a declared source below are looked at. A file is opened only through the workspace
-guard, so one that resolves outside the workspace is reported as `path-outside-workspace` and
-never opened, and nothing in a repository is ever run, imported or executed.
+guard and only when it is a regular file: one that resolves outside the workspace is reported as
+`path-outside-workspace` and never opened, one that is no regular file (a named pipe, a device,
+a link to nothing) is reported as `it is not a regular file; not opened` and never opened, and
+nothing in a repository is ever run, imported or executed.
 
 **The values**, each from its declared sources only:
 
-- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository. The first hit in
-  that table's order wins, then the shallowest path, then the path's byte order; a
-  `package.json` that does not parse is no hit.
+- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository, in three steps. A
+  file of `PROJECT_FILES` in the repository's root folder decides: the language with the most of
+  them, a tie going to the earlier language in that tuple. With none at the root, a language wins
+  only with more than `DOMINANCE` times the files of the next one. Otherwise the files disagree:
+  no value is written, a cell already in the map is kept, and the counts are listed for the team.
+  A `*.sln` counts only when the repository holds a `*.csproj`. Every `package.json` counts toward
+  JavaScript whether or not it parses. When JavaScript or TypeScript wins they are opened nearest
+  first: the first that parses is cited, each before it that does not is named as could not read,
+  and when none parses the language is decided again among the other build files. The file cited
+  is the language's shallowest, then the first in the table's order, then in byte order.
 - Test command: a `Test command: <command>` line in the repository's root `AGENTS.md`, then its
   root `README.md` (a list marker, surrounding backticks and fence lines are ignored); else the
   root `package.json`'s `scripts.test`, run as `<manager> test` when exactly one lock file names
@@ -66,22 +77,32 @@ after the others, never add to the could-not-read list and so never change the e
 nothing they read reaches the team map or the overview. What they cannot read is one
 `<path[:line]>: not read: <reason>` line under its field: flow style, an anchor, an alias, a tag
 or a multi-line scalar in a part they read, an AsyncAPI version other than 2.x and 3.x, a
-manifest that does not parse, a `.csproj` holding a DOCTYPE (which is never parsed). A
-`ProjectReference` that leaves the workspace is `path-outside-workspace`, never opened. A file
-an earlier read of the same run already reported gets no second line. Each field's lines are
-ordered by path, then line, and the scan-surface line counts the files they open.
+manifest that does not parse, a `.csproj` holding a DOCTYPE (which is never parsed), a file that
+is no regular file (which is never opened). A `ProjectReference` that leaves the workspace is
+`path-outside-workspace`, never opened. A file an earlier read of the same run already reported
+gets no second line. Each field's lines are ordered by path, then line, and the scan-surface
+line counts the files they open.
 
 **The Markdown sources**, a repository's root `AGENTS.md` and `README.md`, are could not measure
 when they hold a code block that never closes, named at the block's opening fence: the block
 would hide a route table below it. In every other source a line of backticks is text.
 
-**The merge.** Rows the team map already holds are keyed by Service and keep their order. A
-value read fills an empty cell; a cell that already holds a different value keeps it, because
-the team map is the master, and the difference is reported. So a value an earlier run wrote
-looks like the team's on the next run: a changed declaration (a version bump) is reported, not
-written, and the team accepts it by clearing the cell. A new repository gets a new row, and a
-row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A row no
-cell of which changed keeps its line byte for byte.
+**The merge.** Rows the team map already holds are keyed by Service and keep their order, and
+each kit cell is decided by whose value it holds. A value the provenance block records as the
+kit's follows its source: rewritten when the source gives another value (a version bump),
+removed when no source declares it any more (a cell left empty is listed to fill), and kept
+while a source declares it in a form the kit cannot write; in Produces each interface is a
+value of its own, and a read interface the cell lacks is appended at its end unless the team
+holds one of its name. Any other value is the team's,
+because the team map is the master: it stays, and a source that gives a different value is
+reported beside it. A cell equal to what its source declares becomes the kit's, and an empty
+cell takes the value read as the kit's, so clearing a cell hands it back. A fill-only run
+changes no filled cell and only fills empty ones: the move, the old layout, the way back, and
+every service with something the run could not read. Called without the fill-only services,
+the merge is fill-only for every service, and called without the block's records it starts
+from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
+and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
+row no cell of which changed keeps its line byte for byte.
 
 **The run.** `--tracked-location` is required until the team map records the spec location (the
 folder holding the map file, or the `AGENTS.md` that holds the table in the old layout); it must
@@ -89,13 +110,30 @@ be the workspace folder or a folder directly inside it, the top folder of a git 
 a repository that ignores neither `.specs/` nor, for a run that writes the map file (any run
 without `--in-agents-md`), the map file's path, and a location that differs
 from the recorded one is refused, naming both. The team's table is read where
-`workspace.search_team_map` finds it. Without `--write` the run prints the merged team map, the
-overview and the pointer, the values read with their sources, the fields the team must fill or
-confirm (with each row's owner), every source it could not read and the size each file would
-have. With `--write` it writes the map file under its header, after making `.ai/` when the
-folder is missing, then `AGENTS.md`, where the pointer stands in the team map's place and the
-overview's block is taken out (a new file gets a two-line header), and prints each size on disk,
-the map file's first and `AGENTS.md`'s last. It refuses an `AGENTS.md` of 32,768 bytes or more,
+`workspace.search_team_map` finds it.
+
+Every run without `--in-agents-md` first reads the map file's provenance block, whose `kit`
+records are the values the merge takes as the kit's; a map file with none is merged as a first
+write, which takes as the kit's each cell equal to its source. A block the parser cannot read
+stops the run before anything is written, its dry run too, naming the map file and the line and
+saying that deleting the block lets the next write start over. The run then composes the block
+anew and whole: an entry for each service repository it indexed, by the first row of its
+Service, with the kit's values after the merge and the stamp of the run's walk (every source
+file but a `tsconfig.json` with no `package.json` beside it, a digest of each file a value is read
+from, which covers only the parts the readers take of a `package.json` and of the root `AGENTS.md`
+and `README.md`, and what could not be read).
+
+Without `--write` the run prints the merged team map, the overview, the provenance block it would
+write and the pointer, the values read with their sources, the section `kit values changed`
+(each kit value the merge rewrote, removed or appended, and its count, 0 when there is none),
+the fields the team must fill or confirm (with each row's owner), every source it could not read
+and the size each file would have; with `--in-agents-md` it prints neither the block nor that
+section. With `--write` it writes the map file under its header, its three blocks in it (the
+team map, the overview and the provenance block), after making `.ai/` when the folder is
+missing, then `AGENTS.md`, where the pointer stands in the team map's place and the overview's
+block is taken out (a new file gets a two-line header), and prints each size on disk, the map
+file's first and `AGENTS.md`'s last; a write prints no block and no digest. It refuses an
+`AGENTS.md` of 32,768 bytes or more,
 the agents' file-size limit, and then writes neither file, printing the size and the bytes over
 32,767, the bytes to cut. Printed paths are relative to the workspace folder, and every printed
 line is ASCII with no control character.
@@ -105,30 +143,48 @@ team's table: the first `--write` moves it into the map file, the pointer taking
 place, and says so naming both files, as the dry run does before it. A map file beside such a
 table, one holding every row of the other with every non-empty cell unchanged, is a move that
 stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
-copies in two folders, is could not measure, and nothing is written.
+copies in two folders, is could not measure, and nothing is written. Every such move, the
+first, its finish, and one begun again after a way back that stopped halfway, is fill-only: it
+fills each empty cell and changes no filled one, keeps every value a provenance block already
+records, records each other cell equal to its source as the kit's, and writes the block, so an
+interrupted move still leaves two copies one of which holds the other; the next write applies
+the merge's rules in full. An `AGENTS.md` an older
+kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: a dry
+run and every write that compose the pointer name that line before the `AGENTS.md` size line,
+for the team to edit by hand once the run has written the pointer, because the run never
+rewrites a line outside its blocks.
 
 **The way back.** `--in-agents-md` keeps or returns to the old layout, with no map file and
 no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
 would-be size; with `--write` it writes both blocks into `AGENTS.md`, the table where the
 pointer stood, under the same size check, and then removes the map file, if there is one,
-saying so. A map file that holds anything besides its header and its two blocks, text only the
-team wrote, would go with it: the run stops before writing, its dry run too, naming the first
-such line. Once the map file is removed, its `.ai/` folder goes too when nothing else is in it,
-and the run says so. It never makes `.ai/`, and never probes the map file's path. A later run keeps the
-old layout only when given the option again; a plain `--write` moves the table once more. A
+saying so. A provenance block whose markers are whole goes with the map file whatever it
+holds: the run never reads it and writes nothing of it into `AGENTS.md`, and right after the
+line naming the move it says that the block went with the file (would go, in the dry run) and
+that the next write without the option records the kit's values and the stamps again,
+classifying each cell as a first write does. A map file that holds anything besides its header
+and its blocks, text only the team wrote (a provenance block with a broken marker is read as
+such text), would go with it: the run stops before writing, its dry run too, naming the first
+such line, and says nothing of a block. Once the map file is removed, its `.ai/` folder goes
+too when nothing else is in it, and the run says so. It never makes `.ai/`, and never probes
+the map file's path. A later run keeps the old layout only when given the option again, and
+then takes no digest and writes no block; a plain `--write` moves the table once more. A
 pair left by a way back that stopped before the removal is finished by the next run with the
 option, or moved again from the fuller copy without it.
 
 Exit 0 when every declared source was read: the values left for the team are listed, not
-findings. Exit 2 when a declared source could not be read (the blocks are still written with
-`--write`), the workspace holds no service repository, the tracked location is unusable, or the
-write was refused. The listed-only sources change neither answer. Standard library only.
+findings. Exit 2 when a declared source could not be read (with `--write` the files are still
+written, and outside the old layout the stamp marks what was not read), the workspace holds no
+service repository, the tracked location is unusable, the map file's provenance block cannot be
+read, or the write was refused. The listed-only sources change neither answer. Standard library
+only.
 """
 
 from __future__ import annotations
 
 import bisect
 import fnmatch
+import hashlib
 import itertools
 import json
 import os
@@ -136,13 +192,13 @@ import re
 import string
 import subprocess
 import tomllib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import cast
 from xml.parsers import expat
 
-from lemmi_ai_kit import checks, workspace
+from lemmi_ai_kit import checks, provenance, workspace
 from lemmi_ai_kit.spec_tables import (
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
@@ -151,12 +207,14 @@ from lemmi_ai_kit.spec_tables import (
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
+    Section,
     SourceLine,
     TeamMapRow,
     read_document,
     read_team_map_table,
     sections,
     shown,
+    split_lines,
     split_values,
 )
 
@@ -167,8 +225,9 @@ PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
     "TypeScript",
     "JavaScript",
 )
-# The Language sources in the order that decides between them: a file-name pattern and the
-# language it names. A `package.json` names TypeScript instead of JavaScript when a
+# The Language sources: a file-name pattern and the language it names. `PROJECT_FILES` and the
+# counts decide the language; the order only picks which of two files of one language at one
+# depth is cited. A `package.json` names TypeScript instead of JavaScript when a
 # `tsconfig.json` sits beside it or it lists `typescript` among its dependencies or dev
 # dependencies. The flow-mapping code index keeps a copy of this table, held equal to it by a
 # test, because the skill's scripts cannot import this package.
@@ -181,6 +240,21 @@ LANGUAGE_SOURCES: tuple[tuple[str, str], ...] = (
     ("go.mod", GO),
     ("package.json", JAVASCRIPT),
 )
+CSHARP_PROJECT = "*.csproj"
+CSHARP_SOLUTION = "*.sln"
+# The build files that define a project of their language. One in the repository's root folder
+# decides the Language; the order is the tie order (C#, Go, Python). A requirements file or a
+# `package.json` is no project file: both turn up as tooling in repositories of other languages.
+PROJECT_FILES: tuple[str, ...] = (
+    CSHARP_PROJECT,
+    CSHARP_SOLUTION,
+    "go.mod",
+    "pyproject.toml",
+)
+# With no project file at the root, a language wins only with more than this many times the
+# build files of the next one; below that the files disagree and the team writes the Language.
+DOMINANCE = 3
+LANGUAGE_NOT_WRITTEN = "Language not written, the build files disagree"
 PACKAGE_JSON = "package.json"
 TSCONFIG = "tsconfig.json"
 TYPESCRIPT_PACKAGE = "typescript"
@@ -218,6 +292,17 @@ EMPTY = "-"
 NO_VALUE = "none"
 UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
+NOT_REGULAR = "it is not a regular file; not opened"
+# The two classes of a source file. A read file's content can change a kit column's value, so a
+# stamp holds its digest (`digest_file`: of the parts the readers take for a `package.json` and
+# the root `AGENTS.md` and `README.md`, of the bytes for the others); a file counted by its name
+# changes a value by its presence alone, so a stamp lists it with no digest, a `tsconfig.json` only
+# beside a `package.json` (`_counted`), and it is never opened for one.
+READ, BY_NAME = "read", "by name"
+# The kind tags of the two objects whose digest stands for a file's parts (`_file_parts`).
+PACKAGE_PARTS, MARKDOWN_PARTS = "package.json", "root-markdown"
+# The two kinds of a stamp's records, named as the provenance block names them.
+FILE_RECORD, UNREAD_RECORD = "file", "unread"
 
 # The listed-only sources: the contract fields they print under, and how they name a file they
 # cannot read.
@@ -244,8 +329,9 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
-# The map file, `<tracked location>/.ai/team-map.md`, opens with this header; its two blocks
-# follow with the markers above. No instruction file loads it.
+# The map file, `<tracked location>/.ai/team-map.md`, opens with this header; the team map and
+# the overview follow with the markers above, and the provenance block below them with its own
+# (`provenance.BEGIN`). No instruction file loads it.
 MAP_HEADER = (
     "# Team map",
     "",
@@ -260,8 +346,10 @@ POINTER_BEGIN = (
     "<!-- lemmi-ai-kit:begin team-map (service-index writes this pointer; the table is in "
     ".ai/team-map.md) -->"
 )
+# Its one slot takes `map_location`'s text, filled with `str.replace`, never `str.format`, so a
+# brace the sentence may hold later cannot break it.
 POINTER_SENTENCE = (
-    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "Their team map, which no instruction file loads, is {map_location}: before you classify "
     "or plan a task under the workspace, read the whole table there, or print it with the "
     "kit's `team-map` command."
 )
@@ -278,7 +366,20 @@ HEADER = (
     "This file holds the workspace's team map or a pointer to it, written by kit-setup's "
     "workspace mode.",
 )
+# The third line kits on `main` from `1b06286` (PR #26) until `859fa87` (PR #28) wrote into an
+# `AGENTS.md` they created. Once the pointer stands there it is untrue, and the run never
+# rewrites a line outside its blocks: while line 3 still says it, the run names the line for
+# the team to edit by hand.
+OLDER_HEADER_LINE = (
+    "This file holds the workspace's team map and overview, written by kit-setup's workspace "
+    "mode."
+)
 STOPPED = "--- service-index: stopped; nothing written ---"
+# A run's stop on a provenance block it cannot read: these words, the parser's text, the remedy.
+BLOCK_UNREADABLE = "the provenance block cannot be read"
+START_OVER = "deleting the block lets the next write start over"
+# The report's section of the kit's own rewrites, removals and appends.
+KIT_VALUES_CHANGED = "kit values changed"
 # The last line of a run stopped partway through its writes, which the next run finishes.
 STOPPED_PARTWAY = (
     "--- service-index: stopped; only what the lines above name was written ---"
@@ -301,21 +402,34 @@ class Found:
 
 @dataclass(frozen=True)
 class Listed:
-    """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`."""
+    """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`.
+
+    `column` is the kit column whose value the listing stands for: Language for build files that
+    disagree, Test command for a labelled command or a `scripts.test` the kit cannot write,
+    Produces for an interface, a GraphQL root type or a route table. `name` is the name an
+    OpenAPI document or a `.proto` service declares in a form the kit cannot write. Each is None
+    where it does not apply, so a construction that names only the three fields above keeps
+    working."""
 
     path: Path
     line: int | None
     what: str
+    column: str | None = None
+    name: str | None = None
 
 
 @dataclass(frozen=True)
 class Surface:
     """What the walk of one repository saw: folders walked, file names that matched a
-    declared source, and files opened (a file used by its name only is matched, not read)."""
+    declared source, and files opened (a file used by its name only is matched, not read);
+    and the read files digested for a stamp, None when the run took no digest. `hashed`
+    counts every digest taken, as `read` counts every open: a file digested whose reader then
+    cannot read it counts, though the stamp drops its digest."""
 
     folders: int
     matched: int
     read: int
+    hashed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -353,6 +467,20 @@ class Dependency:
 
 
 @dataclass(frozen=True)
+class StampRecord:
+    """One record of a service's stamp, in the provenance block's own terms. `kind` is
+    `FILE_RECORD` for a source file the walk found, read or by name, or `UNREAD_RECORD` for a
+    file or folder the run could not read. `path` is relative to the service's folder, `/`
+    between its segments, escaped (`provenance.escape`), and `.` for the folder itself or a path
+    outside it. `digest` is a read file's digest as the block keeps it (`digest_file`, by the
+    file's kind), None for a file counted by its name and for one the run could not read."""
+
+    kind: str
+    path: str
+    digest: str | None = None
+
+
+@dataclass(frozen=True)
 class RepositoryIndex:
     repository: workspace.Repository
     found: tuple[Found, ...]
@@ -367,6 +495,11 @@ class RepositoryIndex:
     ] = ()  # report-only: what those sources could not read
     declared: tuple[Declared, ...] = ()
     dependencies: tuple[Dependency, ...] = ()
+    # The stamp a run that writes the provenance block asks for: every source file the walk
+    # found but a `tsconfig.json` with no `package.json` beside it, each read file's digest by its
+    # kind, and what could not be read; files by path, then unread marks by path. `()` when no
+    # stamp was asked for.
+    stamp: tuple[StampRecord, ...] = ()
 
     def values(self, column: str) -> list[Found]:
         return [value for value in self.found if value.column == column]
@@ -429,6 +562,52 @@ def _language_rank(name: str) -> int | None:
     )
 
 
+@dataclass(frozen=True, order=True)
+class _Hit:
+    """A Language source the walk matched. Hits sort nearest first, then by the table's order,
+    then by path text."""
+
+    depth: int  # the parts of its repository-relative path: 1 in the root folder
+    rank: int  # its row in LANGUAGE_SOURCES
+    text: str  # its path as text, which settles a tie in byte order
+    path: Path
+
+
+def _is_project_file(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in PROJECT_FILES)
+
+
+def _project_order(language: str) -> int:
+    """Where a language's first project file stands in `PROJECT_FILES`: the order that settles
+    a tie at the root. A language with no project file stands last."""
+    return min(
+        (
+            PROJECT_FILES.index(pattern)
+            for pattern, named in LANGUAGE_SOURCES
+            if named == language and pattern in PROJECT_FILES
+        ),
+        default=len(PROJECT_FILES),
+    )
+
+
+def _by_count(hits: Sequence[_Hit]) -> list[tuple[str, int]]:
+    """The languages of `hits` with their file counts, most files first; equal counts go to the
+    language whose project file comes first in `PROJECT_FILES`, then to the language's name."""
+    counts: dict[str, int] = {}
+    for hit in hits:
+        language = LANGUAGE_SOURCES[hit.rank][1]
+        counts[language] = counts.get(language, 0) + 1
+    return sorted(
+        counts.items(), key=lambda item: (-item[1], _project_order(item[0]), item[0])
+    )
+
+
+def _shown_language(language: str) -> str:
+    """The name a disagreement line gives a language: no `package.json` is opened there, so its
+    count is JavaScript or TypeScript."""
+    return f"{JAVASCRIPT} or {TYPESCRIPT}" if language == JAVASCRIPT else language
+
+
 def _is_interface_file(name: str) -> bool:
     return (
         OPENAPI_NAME_RE.fullmatch(name) is not None
@@ -437,20 +616,180 @@ def _is_interface_file(name: str) -> bool:
     )
 
 
+def is_source(root: Path, path: Path) -> bool:
+    """Whether the walk of the repository at `root` takes the file at `path` as a declared
+    source: by its name, compared as text and exactly on every system, and for the root files
+    and the lock files by its sitting directly in `root`. Nothing is opened. The path alone
+    decides; a stamp and a verdict's listing count a `tsconfig.json` only beside a `package.json`
+    (`_counted`)."""
+    name = path.name
+    if _language_rank(name) is not None or name == TSCONFIG:
+        return True
+    at_root = path.parent == root
+    locks = {lock for lock, _ in LOCK_FILES}
+    if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
+        return True
+    return _is_interface_file(name) or ASYNCAPI_NAME_RE.fullmatch(name) is not None
+
+
+def source_class(root: Path, path: Path) -> str | None:
+    """The class of the file at `path` as a source of the repository at `root`, from its path
+    alone: `READ` for one whose content a value reader reads (an OpenAPI document, a `.proto`
+    file or a `package.json` anywhere; the root `AGENTS.md`, `README.md` and `Makefile`),
+    `BY_NAME` for every other source (a Language build file, `tsconfig.json`, a root lock file,
+    an AsyncAPI document, a GraphQL schema), None for a file that is no source."""
+    if not is_source(root, path):
+        return None
+    name = path.name
+    if name == PACKAGE_JSON or name.endswith(PROTO_SUFFIX):
+        return READ
+    if OPENAPI_NAME_RE.fullmatch(name) is not None:
+        return READ
+    if path.parent == root and name in (RULES_FILE, README, MAKEFILE):
+        return READ
+    return BY_NAME
+
+
+def stamp_digest(data: bytes) -> str:
+    """The digest a stamp keeps of the bytes of a read file that is digested whole (an OpenAPI
+    document, a `.proto` file, the root `Makefile`): the kit's document digest, which reads each
+    CRLF as LF and keeps a lone CR and a byte-order mark, cut to the provenance block's
+    prefix."""
+    return provenance.digest_prefix(checks.document_digest(data))
+
+
+def parts_digest(parts: Mapping[str, object]) -> str:
+    """The digest a stamp keeps of the parts the readers take of a file (`_file_parts`): the
+    parts as JSON with sorted keys, every character outside ASCII escaped, so a lone surrogate
+    in a test script cannot fail the encoding, and fixed separators, so two clones give the same
+    bytes; then SHA-256 over its UTF-8 bytes, cut to the provenance block's prefix."""
+    text = json.dumps(parts, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return provenance.digest_prefix(hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
+    """The stamp's digest of the read file at `path` of the service whose folder is `root`, by
+    its kind: of the parts the value readers take for a `package.json` anywhere and for the root
+    `AGENTS.md` and `README.md` (`_file_parts`, `parts_digest`), of its bytes for every other
+    read file (`stamp_digest`). The write and the verdict both call it. The file is opened only
+    through the workspace guard and only when it is a regular file. Could not measure, and never
+    opened, when it resolves outside the workspace (the entry `_document` records for such a
+    file), when it is no regular file (an open of a named pipe with no writer never returns) or
+    when the system will not say what it is; could not measure when its bytes cannot be read. A
+    content fault in a file digested by its parts is no failure: it gives the fixed marker's
+    parts. No other exception leaves it."""
+    opened = workspace.guard(workspace_folder, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, OUTSIDE)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, NOT_REGULAR)
+    if _parts_kind(root, path) is not None:
+        return parts_digest(_file_parts(root, path, opened))
+    try:
+        data = opened.read_bytes()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be read ({type(error).__name__})"
+        ) from None
+    return stamp_digest(data)
+
+
+def _parts_kind(root: Path, path: Path) -> str | None:
+    """The kind tag of a file whose digest covers the parts the readers take: a `package.json`
+    anywhere, or the `AGENTS.md` or `README.md` directly in the service's folder `root`; None
+    for a file digested by its bytes. The name is compared as text, exactly, as the readers find
+    a root file."""
+    if path.name == PACKAGE_JSON:
+        return PACKAGE_PARTS
+    if path.parent == root and path.name in MARKDOWN_SOURCES:
+        return MARKDOWN_PARTS
+    return None
+
+
+def _file_parts(root: Path, path: Path, opened: Path) -> dict[str, object]:
+    """The parts the value readers take of the `package.json` or root Markdown file at `path`,
+    read from `opened`, the path the workspace guard returned, with the readers' own functions:
+    `read_document`, as Markdown for the two Markdown files only, then `_json_object`,
+    `_declares_typescript` and `_test_script` for a `package.json`, the last for the root one
+    only, and `_labelled` and `_routes_part` for a Markdown file. A content fault (bytes that are
+    not UTF-8 text or hold a byte `read_document` refuses, a code block that never closes, a
+    `package.json` that is no JSON object) gives the fixed marker: `parsed` or `readable` false,
+    no test and no routes. A file whose bytes cannot be read is could not measure, as
+    `read_document` says it: its error then names no line, where a content fault names one."""
+    markdown = _parts_kind(root, path) == MARKDOWN_PARTS
+    try:
+        document: Document | None = read_document(path, opened, markdown=markdown)
+    except CouldNotMeasure as problem:
+        if problem.line is None:
+            raise
+        document = None
+    if markdown:
+        label = None if document is None else _labelled(document)
+        return {
+            "kind": MARKDOWN_PARTS,
+            "readable": document is not None,
+            "test": None if label is None else label[1],
+            "routes": [] if document is None else _routes_part(document),
+        }
+    package: dict[str, object] | None = None
+    if document is not None:
+        try:
+            package = _json_object(document)
+        except CouldNotMeasure:
+            package = None
+    at_root = path.parent == root
+    return {
+        "kind": PACKAGE_PARTS,
+        "parsed": package is not None,
+        "typescript": package is not None and _declares_typescript(package),
+        "test": _test_script(package) if package is not None and at_root else None,
+    }
+
+
+def _counted(path: Path, names: Collection[tuple[str, str]]) -> bool:
+    """Whether a stamp and a verdict's listing count the source file at `path`, given the walk's
+    names (each file's folder and name, as text): every source file but a `tsconfig.json` with
+    no `package.json` in its folder, which no reader uses (a `tsconfig.json` counts only in
+    `_language`'s `beside`). The source rule itself stays the path's alone (`is_source`), so the
+    walk, the readers and `Surface` still count such a file."""
+    return path.name != TSCONFIG or (str(path.parent), PACKAGE_JSON) in names
+
+
+def _stamp_path(root: Path, path: Path) -> str:
+    """`path` as a stamp records it: relative to the service's folder `root`, `/` between its
+    segments, escaped (`provenance.escape`); `.` for `root` itself and for a path outside it."""
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return provenance.FOLDER_ITSELF
+    return provenance.escape(relative.as_posix())
+
+
 class _Reader:
-    """One repository's walk and reads: each file is opened once, through the guard."""
+    """One repository's reads, over the walk it is handed: each value is read from a file
+    opened through the guard, at most once by the value readers. A stamped index first digests
+    every read file the walk found, so a read file is opened again for its values, and one the
+    digest could not read is opened by no reader, though the Language still counts it by its
+    name, as a run with no stamp does."""
 
     def __init__(
-        self, workspace_folder: Path, repository: workspace.Repository
+        self, workspace_folder: Path, repository: workspace.Repository, walked: _Walk
     ) -> None:
         self.workspace = workspace_folder
         self.repository = repository
         self.root = repository.path
-        walked = _walk(repository.path)
         self.files = walked.files
-        self.present = set(walked.files)
+        # The walk's own name text, compared exactly on every system: a root file by its name,
+        # and any file by its folder and its name. `Path` membership ignores case on Windows,
+        # where it would take a root `readme.md` for `README.md`.
+        self.at_root = {
+            path.name: path for path in walked.files if path.parent == self.root
+        }
+        self.named = {(str(path.parent), path.name) for path in walked.files}
         self.folders = walked.folders
         self.unread: list[CouldNotMeasure] = list(walked.unread)
+        # The read files the digest could not read: each has its one unread entry already.
+        self.refused: set[Path] = set()
         self.found: list[Found] = []
         self.listed: list[Listed] = []
         self.documents: dict[Path, Document | None] = {}
@@ -462,14 +801,20 @@ class _Reader:
         self.declared: list[Declared] = []
         self.dependencies: list[Dependency] = []
 
-    def index(self) -> RepositoryIndex:
+    def index(self, stamp: bool = False) -> RepositoryIndex:
+        """The index; with `stamp`, every read file is digested before any value is read and
+        the index carries the stamp."""
         matched = [path for path in self.files if self._is_source(path)]
+        digests = self._digest(matched) if stamp else None
+        readable = [path for path in matched if path not in self.refused]
         self._language(matched)
         self._rules_file()
         self._test_command()
-        self._produces(matched)
-        self._listed_only(matched)
-        surface = Surface(self.folders, len(matched), self.opened)
+        self._produces(readable)
+        self._listed_only(readable)
+        hashed = None if digests is None else len(digests)
+        surface = Surface(self.folders, len(matched), self.opened, hashed)
+        stamped = [path for path in matched if _counted(path, self.named)]
         return RepositoryIndex(
             self.repository,
             tuple(self.found),
@@ -480,6 +825,46 @@ class _Reader:
             tuple(self.notes),
             tuple(self.declared),
             tuple(self.dependencies),
+            () if digests is None else self._stamp(stamped, digests),
+        )
+
+    # --- the stamp -------------------------------------------------------------------------
+
+    def _digest(self, matched: Sequence[Path]) -> dict[Path, str]:
+        """The digest of each read file of `matched` by its kind (`digest_file`), taken before
+        any value is read, so a file edited between its digest and its read leaves a stamp older
+        than the values: the next lookup then reads a change. A file the digest cannot read gets
+        its one unread entry and is refused to every reader. A content fault in a file digested
+        by its parts is no failure here: the file gets the marker's digest, and a reader that
+        opens it then lists it as could not read, so the stamp keeps no digest for it (`_stamp`).
+        A file counted by its name is never opened here."""
+        digests: dict[Path, str] = {}
+        for path in matched:
+            if source_class(self.root, path) != READ:
+                continue
+            try:
+                digests[path] = digest_file(self.workspace, self.root, path)
+            except CouldNotMeasure as problem:
+                self.unread.append(problem)
+                self.refused.add(path)
+        return digests
+
+    def _stamp(
+        self, matched: Sequence[Path], digests: Mapping[Path, str]
+    ) -> tuple[StampRecord, ...]:
+        """A `file` record for every source file of `matched`, the walk's source files less a
+        `tsconfig.json` with no `package.json` beside it (`index`, `_counted`), with the digest
+        of each read file, and an `unread` record for each path of the walk's could-not-list
+        folders and of the reads that failed, once each. A file the run could not read keeps no
+        digest: no value was taken from it."""
+        marked = {_stamp_path(self.root, problem.path) for problem in self.unread}
+        files = {_stamp_path(self.root, path): digests.get(path) for path in matched}
+        return (
+            *(
+                StampRecord(FILE_RECORD, path, None if path in marked else files[path])
+                for path in sorted(files)
+            ),
+            *(StampRecord(UNREAD_RECORD, path) for path in sorted(marked)),
         )
 
     # --- reading ---------------------------------------------------------------------------
@@ -488,20 +873,30 @@ class _Reader:
         return PurePosixPath(path.relative_to(self.root).as_posix())
 
     def _is_source(self, path: Path) -> bool:
-        name = path.name
-        if _language_rank(name) is not None or name == TSCONFIG:
-            return True
-        at_root = path.parent == self.root
-        locks = {lock for lock, _ in LOCK_FILES}
-        if at_root and (name in (RULES_FILE, README, MAKEFILE) or name in locks):
-            return True
-        return _is_interface_file(name) or ASYNCAPI_NAME_RE.fullmatch(name) is not None
+        return is_source(self.root, path)
+
+    def _root_file(self, name: str) -> Path | None:
+        """The file the walk found directly in the repository's folder under exactly `name`."""
+        return self.at_root.get(name)
+
+    def _read(self, path: Path | None) -> Document | None:
+        """`_document` of `path`; None, adding no entry, when there is no such file or the
+        digest could not read it."""
+        if path is None or path in self.refused:
+            return None
+        return self._document(path)
 
     def _document(self, path: Path) -> Document | None:
         """The file at `path`, read once through the guard; None, with an unread entry, when
-        it leaves the workspace or cannot be read. A Markdown source that holds a code block
-        which never closes is one that cannot be read; in any other source a fence line is
-        text like any other."""
+        it leaves the workspace, is no regular file or cannot be read. A file that is no regular
+        file, such as a named pipe or a device, is never opened, whatever its name: an open of a
+        pipe with no writer never returns. It gets one unread entry, listed under `could not
+        read`, and is not counted as opened; like every answer here it is kept, so a reader
+        that asks again adds no second entry. A link to nothing and a file gone since the walk
+        are no regular file either and read the same, as in `digest_file`; a file whose type the
+        system will not tell is listed as `the file could not be read (<error class>)` and is
+        not counted either. A Markdown source that holds a code block which never closes is one
+        that cannot be read; in any other source a fence line is text like any other."""
         if path in self.documents:
             return self.documents[path]
         document: Document | None = None
@@ -509,8 +904,10 @@ class _Reader:
         if opened is None:
             self.unread.append(CouldNotMeasure(path, None, OUTSIDE))
         else:
-            self.opened += 1
             try:
+                if not workspace.is_file(opened, path):
+                    raise CouldNotMeasure(path, None, NOT_REGULAR)
+                self.opened += 1
                 markdown = path.name in MARKDOWN_SOURCES
                 document = read_document(path, opened, markdown=markdown)
             except CouldNotMeasure as problem:
@@ -537,89 +934,126 @@ class _Reader:
 
     def _language(self, matched: Sequence[Path]) -> None:
         hits = sorted(
-            (
-                rank,
+            _Hit(
                 len(self._relative(path).parts),
+                rank,
                 self._relative(path).as_posix(),
                 path,
             )
             for path in matched
             if (rank := _language_rank(path.name)) is not None
         )
-        for rank, _, _, path in hits:
-            language = LANGUAGE_SOURCES[rank][1]
-            if path.name == PACKAGE_JSON:
-                package = self._package(path)
-                if package is None:
+        if not any(fnmatch.fnmatchcase(hit.path.name, CSHARP_PROJECT) for hit in hits):
+            # A solution in a repository with no project file is no C# signal: Visual Studio
+            # solutions also hold Python, F# and C++ projects.
+            hits = [
+                hit
+                for hit in hits
+                if not fnmatch.fnmatchcase(hit.path.name, CSHARP_SOLUTION)
+            ]
+        while hits:
+            root = [
+                hit
+                for hit in hits
+                if hit.depth == 1 and _is_project_file(hit.path.name)
+            ]
+            pool = root or hits
+            ranked = _by_count(pool)
+            if (
+                not root
+                and len(ranked) > 1
+                and ranked[0][1] <= DOMINANCE * ranked[1][1]
+            ):
+                counts = ", ".join(
+                    f"{_shown_language(language)} {count}" for language, count in ranked
+                )
+                nearest = min(hits, key=lambda hit: (hit.depth, hit.text))
+                self.listed.append(
+                    Listed(
+                        nearest.path,
+                        None,
+                        f"{LANGUAGE_NOT_WRITTEN}: {counts}",
+                        LANGUAGE,
+                    )
+                )
+                return
+            winner = ranked[0][0]
+            for hit in pool:
+                if LANGUAGE_SOURCES[hit.rank][1] != winner:
                     continue
-                beside = path.parent / TSCONFIG in self.present
-                if beside or _declares_typescript(package):
-                    language = TYPESCRIPT
-            self.found.append(Found(LANGUAGE, language, path, None))
-            return
+                path = hit.path
+                language = winner
+                if path.name == PACKAGE_JSON:
+                    package = None if path in self.refused else self._package(path)
+                    if package is None:
+                        continue
+                    # By the walk's name text, compared exactly: Path membership ignores case
+                    # on Windows.
+                    beside = (str(path.parent), TSCONFIG) in self.named
+                    if beside or _declares_typescript(package):
+                        language = TYPESCRIPT
+                self.found.append(Found(LANGUAGE, language, path, None))
+                return
+            # None of the winner's package.json files parses: the language is decided again
+            # among the other build files.
+            hits = [hit for hit in hits if LANGUAGE_SOURCES[hit.rank][1] != winner]
 
     def _rules_file(self) -> None:
-        path = self.root / RULES_FILE
-        if (
-            path in self.present
-            and workspace.guard(self.workspace, path).path is not None
-        ):
+        path = self._root_file(RULES_FILE)
+        if path is not None and workspace.guard(self.workspace, path).path is not None:
             value = f"{self.repository.name}/{RULES_FILE}"
             self.found.append(Found(RULES, value, path, None))
 
     def _test_command(self) -> None:
         for name in (RULES_FILE, README):
-            path = self.root / name
-            document = self._document(path) if path in self.present else None
+            path = self._root_file(name)
+            document = self._read(path)
             label = None if document is None else _labelled(document)
-            if label is not None:
+            if path is not None and label is not None:
                 self._command(label[1], path, label[0])
                 return
         if self._package_test():
             return
-        makefile = self.root / MAKEFILE
-        document = self._document(makefile) if makefile in self.present else None
+        makefile = self._root_file(MAKEFILE)
+        document = self._read(makefile)
         target = None if document is None else _make_test_target(document)
-        if target is not None:
+        if makefile is not None and target is not None:
             self.found.append(Found(TEST_COMMAND, "`make test`", makefile, target))
 
     def _package_test(self) -> bool:
         """`scripts.test` of the root `package.json`, run by the one manager a lock file
         names; True when the file declares one, written or listed."""
-        path = self.root / PACKAGE_JSON
-        package = self._package(path) if path in self.present else None
-        scripts = (
-            None if package is None else _json_object_value(package.get("scripts"))
-        )
-        if scripts is None or not isinstance(scripts.get("test"), str):
+        path = self._root_file(PACKAGE_JSON)
+        package = None if path is None or path in self.refused else self._package(path)
+        if path is None or package is None or _test_script(package) is None:
             return False
         document = self.documents[path]
         assert document is not None  # the package parsed, so its document was read
         line = _json_line(document, ("scripts", "test"))
         managers = [
-            manager for lock, manager in LOCK_FILES if self.root / lock in self.present
+            manager for lock, manager in LOCK_FILES if self._root_file(lock) is not None
         ]
         if len(managers) == 1:
             self.found.append(Found(TEST_COMMAND, f"`{managers[0]} test`", path, line))
         else:
             count = "no lock file names" if not managers else "several lock files name"
             what = f"scripts.test is declared, but {count} the package manager that runs it"
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         return True
 
     def _command(self, command: str, path: Path, line: int) -> None:
         """A labelled test command: written in backticks, or listed when it cannot be."""
         if UNPRINTABLE_RE.search(command):
-            self.listed.append(Listed(path, line, UNPRINTABLE))
+            self.listed.append(Listed(path, line, UNPRINTABLE, TEST_COMMAND))
         elif not command.isascii():
             what = f"Test command {command}, not written: it holds a character outside ASCII"
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         elif "|" in command or "`" in command:
             what = (
                 f"Test command {command}, not written: a | or a backtick would break the "
                 "table cell"
             )
-            self.listed.append(Listed(path, line, what))
+            self.listed.append(Listed(path, line, what, TEST_COMMAND))
         else:
             self.found.append(Found(TEST_COMMAND, f"`{command}`", path, line))
 
@@ -633,30 +1067,32 @@ class _Reader:
             elif name.endswith(GRAPHQL_SUFFIXES):
                 self._graphql(path)
         for name in (RULES_FILE, README):
-            path = self.root / name
-            document = self._document(path) if path in self.present else None
-            if document is not None:
+            path = self._root_file(name)
+            document = self._read(path)
+            if path is not None and document is not None:
                 self.listed += [
-                    Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}")
+                    Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}", PRODUCES)
                     for line in _route_tables(document)
                 ]
 
     def _interface(
         self, path: Path, line: int | None, name: str | None, version: str | None
     ) -> None:
-        """Write `name@version` when it fits the grammar; list it for the team otherwise."""
+        """Write `name@version` when it fits the grammar; list it for the team otherwise, with
+        the name it declares."""
         values = [value for value in (name, version) if value is not None]
         if any(UNPRINTABLE_RE.search(value) for value in values):
-            self.listed.append(Listed(path, line, UNPRINTABLE))
+            self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
         if name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
         what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
-        self.listed.append(Listed(path, line, what))
+        self.listed.append(Listed(path, line, what, PRODUCES, name))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
-        self.listed.append(Listed(path, line, f"name {NO_VALUE}, version {NO_VALUE}"))
+        what = f"name {NO_VALUE}, version {NO_VALUE}"
+        self.listed.append(Listed(path, line, what, PRODUCES))
 
     def _openapi(self, path: Path) -> None:
         document = self._document(path)
@@ -694,7 +1130,8 @@ class _Reader:
             self._unreadable_interface(path, None)
             return
         for line, root in _graphql_roots(document):
-            self.listed.append(Listed(path, line, f"name {root}, version {NO_VALUE}"))
+            what = f"name {root}, version {NO_VALUE}"
+            self.listed.append(Listed(path, line, what, PRODUCES))
 
     # --- the listed-only sources -----------------------------------------------------------
 
@@ -725,19 +1162,24 @@ class _Reader:
         self._note(contract, problem.path, problem.line, f"{NOT_READ}: {problem.what}")
 
     def _soft_document(self, path: Path, contract: str) -> Document | None:
-        """`path` read through the guard like `_document`, but report-only. A file an earlier read
-        opened is reused with whatever that read reported, and nothing more; any other is opened
-        here and counted, and what fails is a `not read` line under `contract`, never an `unread`
-        entry. The shared `documents` cache is read here and never written, so a problem an
-        existing read would report is never hidden."""
+        """`path` read through the guard like `_document`, but report-only. A file `_document`
+        already asked for, whether it opened or refused it, is reused with whatever that read
+        reported, and nothing more; any other regular file is opened here and counted, and what
+        fails is a `not read` line under `contract`, never an `unread` entry. A file that is no
+        regular file, such as a named pipe or a device, is such a failure: it is never opened,
+        whatever its name, and not counted, and its `not read` line says so, so the run ends and
+        its exit code stays as it was. The shared `documents` cache is read here and never
+        written, so a problem an existing read would report is never hidden."""
         if path in self.documents:
             return self.documents[path]
         opened = workspace.guard(self.workspace, path).path
         if opened is None:
             self._note(contract, path, None, OUTSIDE)
             return None
-        self.opened += 1
         try:
+            if not workspace.is_file(opened, path):
+                raise CouldNotMeasure(path, None, NOT_REGULAR)
+            self.opened += 1
             return read_document(path, opened, markdown=False)
         except CouldNotMeasure as problem:
             self._not_read(contract, problem)
@@ -800,21 +1242,187 @@ class _Reader:
 
 
 def index_repository(
-    workspace_folder: Path, repository: workspace.Repository
+    workspace_folder: Path, repository: workspace.Repository, stamp: bool = False
 ) -> RepositoryIndex:
     """What `repository`'s declared sources give, what is listed for the team, and what could
-    not be read."""
-    return _Reader(workspace_folder, repository).index()
+    not be read, from one walk of its folder; with `stamp`, also the stamp, each read file
+    digested before any value is read."""
+    walked = _walk(repository.path)
+    return _Reader(workspace_folder, repository, walked).index(stamp)
 
 
 def index_workspace(
-    workspace_folder: Path, tracked_location: Path | None = None
+    workspace_folder: Path, tracked_location: Path | None = None, stamp: bool = False
 ) -> tuple[RepositoryIndex, ...]:
-    """Every service repository of the workspace indexed, the specs repository left out."""
+    """Every service repository of the workspace indexed, the specs repository left out; with
+    `stamp`, each with its stamp."""
     scan = workspace.scan_workspace(workspace_folder, tracked_location)
     return tuple(
-        index_repository(workspace_folder, repository)
+        index_repository(workspace_folder, repository, stamp)
         for repository in scan.repositories
+    )
+
+
+# --- each service's freshness ----------------------------------------------------------------
+
+# What makes a `file` record of the provenance block disagree with the source classes, which
+# only this module knows: the block is then one no verdict can be read from.
+READ_WITHOUT_DIGEST = "a read file with no digest and no unread record of its path"
+BY_NAME_WITH_DIGEST = "a file counted by its name with a digest"
+NO_SOURCE_RECORD = "a file record whose path is no source file"
+
+
+def verdicts(
+    workspace_folder: Path,
+    block: workspace.MarkedBlock,
+    services: Sequence[str],
+    scan: workspace.WorkspaceScan | None = None,
+) -> dict[str, provenance.Verdict]:
+    """The freshness of each of `services`, keyed in the order given and once each, judged from
+    the provenance block of the file that holds the team map's `block` and from the files on
+    disk now. `scan` is the workspace's scan when the caller already holds one; else the
+    workspace is scanned with `block`'s tracked location, so the specs repository is never a
+    service.
+
+    What holds for the whole map is decided first, the same for every service: `block` stands in
+    `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
+    read, because the parser refuses one of its lines or a `file` record disagrees with the
+    source classes (a read file with no digest and no `unread` record of its path, a file counted
+    by its name with a digest, a path the source rule does not accept), named by the map file as
+    the run shows it and the line. Then a service's folder is the repository the scan carries
+    under its name, never a path built from the name, and its entry is the block's. The folder
+    is walked as a write walks it, with the same source rule, and the facts go to
+    `provenance.compare`.
+
+    Besides the map file, the only files opened are the stamped files the stamp holds a digest
+    for that the walk lists and that no `unread` record covers, each through the workspace guard
+    and only when it is a regular file (`digest_file`). That guard bounds the workspace, not the
+    service's folder: a stamped path that is a link to a file elsewhere in the workspace is
+    followed as far as the workspace boundary, as the write follows it, and one that leaves the
+    workspace is never opened. A file the stamp holds no digest for, a file it does not list,
+    and a path read from the block are never opened. Nothing is printed, written or run.
+
+    Only the failures that give a reason for `unknown` are caught: a refusal of the block at a
+    line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
+    exception leaves this function, a refusal of the map file with no line and a workspace that
+    cannot be scanned included, so no defect of the kit reads as a verdict."""
+    whole_map, entries = _whole_map(workspace_folder, block)
+    folders: dict[str, workspace.Repository] = {}
+    if whole_map is None and services:
+        if scan is None:
+            scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
+        folders = {repository.name: repository for repository in scan.repositories}
+    judged: dict[str, provenance.Verdict] = {}
+    for service in dict.fromkeys(services):
+        repository, entry = folders.get(service), entries.get(service)
+        if whole_map is not None:
+            facts = whole_map
+        elif repository is None:
+            facts = provenance.Facts(folder_found=False)
+        elif entry is None:
+            facts = provenance.Facts(folder_found=True)
+        else:
+            facts = _facts(workspace_folder, repository.path, entry)
+        judged[service] = provenance.compare(service, facts)
+    return judged
+
+
+def _whole_map(
+    workspace_folder: Path, block: workspace.MarkedBlock
+) -> tuple[provenance.Facts | None, Mapping[str, provenance.Entry]]:
+    """The facts every service shares when a reason holds for the whole map, else None and the
+    block's entries by service. A refusal of the block names the map file as the run shows it
+    and the line; one that names no line is no reason of the list and is raised again."""
+    if not block.in_map_file:
+        return provenance.Facts(whole_map=provenance.Reason.OLD_LAYOUT), {}
+    try:
+        entries = provenance.read(workspace_folder, block.path)
+        if entries is None:
+            return provenance.Facts(whole_map=provenance.Reason.NO_BLOCK), {}
+        _disagreeing(block.path, entries)
+    except CouldNotMeasure as refused:
+        if refused.line is None:
+            raise
+        where = shown(refused.path, workspace_folder)
+        defect = provenance.BlockDefect(where, refused.line, refused.what)
+        return provenance.Facts(whole_map=defect), {}
+    return None, entries
+
+
+def _disagreeing(map_file: Path, entries: Mapping[str, provenance.Entry]) -> None:
+    """Could not measure at the first `file` record, in the block's order, that contradicts the
+    class the source classes give its path alone: a read file with no digest and no `unread`
+    record of exactly its path, a file counted by its name with a digest, or a path that is no
+    source file. Such a stamp was written under another table, so no verdict may be read from
+    it."""
+    for entry in entries.values():
+        for escaped, stamped in entry.files.items():
+            what = _disagreement(escaped, stamped.digest, entry.unread)
+            if what is not None:
+                raise CouldNotMeasure(map_file, stamped.line, what)
+
+
+def _disagreement(
+    escaped: str, digest: str | None, unread: Sequence[str]
+) -> str | None:
+    """What makes the `file` record of the escaped path `escaped` with `digest` disagree with
+    the source classes, None when nothing does; `unread` holds its entry's `unread` paths. The
+    path is built from the record's text to be classed by its names, never to be opened."""
+    name = provenance.unescape(escaped).decode("utf-8", "surrogateescape")
+    kind = source_class(Path(), Path(*name.split("/")))
+    if kind is None:
+        return NO_SOURCE_RECORD
+    if kind == READ and digest is None and escaped not in unread:
+        return READ_WITHOUT_DIGEST
+    if kind == BY_NAME and digest is not None:
+        return BY_NAME_WITH_DIGEST
+    return None
+
+
+def _facts(
+    workspace_folder: Path, root: Path, entry: provenance.Entry
+) -> provenance.Facts:
+    """What the verdict of the service whose folder is `root` and whose block entry is `entry`
+    is computed from: the walk's source files, less a `tsconfig.json` with no `package.json`
+    beside it as a write leaves it out (`_counted`), and the folders it could not list, by
+    escaped path as a stamp records them; and the digest now of each stamped file with a digest
+    that the walk lists, taken by its kind as a write takes it (`digest_file`), None for one
+    that cannot be read now. A content fault in a file digested by its parts gives the marker's
+    digest, not None. A file under a path an `unread` record names waits for a write and is not
+    opened."""
+    walked = _walk(root)
+    names = {(str(path.parent), path.name) for path in walked.files}
+    listed = {
+        _stamp_path(root, path): path
+        for path in walked.files
+        if is_source(root, path) and _counted(path, names)
+    }
+    digests: dict[str, str | None] = {}
+    for escaped, stamped in entry.files.items():
+        path = listed.get(escaped)
+        if path is None or stamped.digest is None or _waits(escaped, entry.unread):
+            continue
+        try:
+            digests[escaped] = digest_file(workspace_folder, root, path)
+        except CouldNotMeasure:
+            digests[escaped] = None
+    return provenance.Facts(
+        folder_found=True,
+        entry=entry,
+        listed=frozenset(listed),
+        unlisted=frozenset(
+            _stamp_path(root, problem.path) for problem in walked.unread
+        ),
+        digests=digests,
+    )
+
+
+def _waits(escaped: str, marks: Iterable[str]) -> bool:
+    """Whether the escaped path is one an `unread` record names or lies inside one; `.`, the
+    service's folder itself, holds every path."""
+    return any(
+        mark in (provenance.FOLDER_ITSELF, escaped) or escaped.startswith(f"{mark}/")
+        for mark in marks
     )
 
 
@@ -852,19 +1460,34 @@ def _make_test_target(document: Document) -> int | None:
     )
 
 
+def _routes_sections(document: Document) -> Iterator[Section]:
+    """Each section, at levels 1 to 6, whose heading holds "Routes", over the readers' parse with
+    its fenced flags: where the route tables are read, and the parts digest's Routes part."""
+    for level in range(1, 7):
+        for section in sections(document.lines, level):
+            if ROUTES_WORD in section.heading.text:
+                yield section
+
+
 def _route_tables(document: Document) -> list[int]:
     """The header line of each Method and Path table under a heading that holds "Routes"."""
     found: list[int] = []
-    for level in range(1, 7):
-        for section in sections(document.lines, level):
-            if ROUTES_WORD not in section.heading.text:
-                continue
-            found += [
-                line
-                for line in _method_path_headers(section.lines)
-                if line not in found
-            ]
+    for section in _routes_sections(document):
+        found += [
+            line for line in _method_path_headers(section.lines) if line not in found
+        ]
     return sorted(found)
+
+
+def _routes_part(document: Document) -> list[str]:
+    """The parts digest's Routes part: the text of every line inside a Routes section, in
+    document order, each line once where sections overlap, without its number."""
+    inside = {
+        line.number: line.text
+        for section in _routes_sections(document)
+        for line in section.lines
+    }
+    return [inside[number] for number in sorted(inside)]
 
 
 def _method_path_headers(lines: Sequence[SourceLine]) -> Iterator[int]:
@@ -1022,6 +1645,14 @@ def _declares_typescript(package: Mapping[str, object]) -> bool:
         TYPESCRIPT_PACKAGE in (_json_object_value(package.get(key)) or {})
         for key in DEPENDENCY_KEYS
     )
+
+
+def _test_script(package: Mapping[str, object]) -> str | None:
+    """`scripts.test` of a parsed `package.json` when it is a string, the one form the Test
+    command reader takes; None otherwise."""
+    scripts = _json_object_value(package.get("scripts"))
+    test = None if scripts is None else scripts.get("test")
+    return test if isinstance(test, str) else None
 
 
 def _json_line(document: Document, keys: Sequence[str]) -> int | None:
@@ -2098,11 +2729,61 @@ class Difference:
 
 
 @dataclass(frozen=True)
+class Rewrite:
+    """A kit value the merge rewrote because its source now gives another: the value the cell
+    held, the new value, and where the new one was read."""
+
+    service: str
+    column: str
+    old: str
+    new: str
+    at: Found
+
+
+@dataclass(frozen=True)
+class Removal:
+    """A kit value the merge took out of its cell because no source declares it any more."""
+
+    service: str
+    column: str
+    value: str
+
+
+@dataclass(frozen=True)
+class Append:
+    """A read interface the merge appended to a filled Produces cell, and where it was read."""
+
+    service: str
+    interface: str
+    at: Found
+
+
+@dataclass(frozen=True)
 class Merge:
     rows: tuple[MapRow, ...]
     differences: tuple[Difference, ...]
     without_folder: tuple[str, ...]  # rows kept whose folder is no service repository
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS  # the header the map is written with
+    # What the merge did to the kit's own values, and the kit's values after it: per service
+    # whose row has a folder, by column, each Produces interface a value of its own in the
+    # cell's order, a column with none left out. They come last, each with a default, so a
+    # construction that names only the fields above keeps working.
+    rewrites: tuple[Rewrite, ...] = ()
+    removals: tuple[Removal, ...] = ()
+    appends: tuple[Append, ...] = ()
+    kit_values: Mapping[str, Mapping[str, tuple[str, ...]]] = field(
+        default_factory=dict[str, Mapping[str, tuple[str, ...]]]
+    )
+
+
+@dataclass
+class _Changes:
+    """What a merge reports besides its rows, each kind in the order the merge meets it."""
+
+    differences: list[Difference] = field(default_factory=list[Difference])
+    rewrites: list[Rewrite] = field(default_factory=list[Rewrite])
+    removals: list[Removal] = field(default_factory=list[Removal])
+    appends: list[Append] = field(default_factory=list[Append])
 
 
 def _empty(cell: str) -> bool:
@@ -2155,16 +2836,43 @@ def merge(
     existing: Sequence[TeamMapRow],
     indexes: Sequence[RepositoryIndex],
     columns: Sequence[str] = TEAM_MAP_COLUMNS,
+    *,
+    recorded: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    fill_only: Collection[str] | None = None,
 ) -> Merge:
-    """The team map after this run: `existing` rows in their order, each indexed value filling
-    an empty cell only, then a new row for each repository the map did not name. Rows are
-    written in `columns`, the team table's header (its order, and any column the team added),
-    so a value never lands under another column's name and a team's column is kept."""
+    """The team map after this run: `existing` rows in their order, then a new row for each
+    repository the map did not name, every value of which is the kit's. Rows are written in
+    `columns`, the team table's header (its order, and any column the team added), so a value
+    never lands under another column's name and a team's column is kept.
+
+    Each kit cell of a Service's first row is decided by whose value it holds. `recorded`
+    gives, per service, the values the provenance block records as the kit's, by column, each
+    Produces interface a value of its own; a service or a column it does not name has none. A
+    recorded value follows its source: rewritten when the source gives another value
+    (`rewrites`), kept while a source declares it in a form the kit cannot write, and removed
+    (`removals`): a single value when nothing is read and no source lists a value for its
+    column, a Produces interface when no read value equals it, no listing declares its name,
+    and it is not rewritten. In Produces a read interface the cell lacks is appended
+    (`appends`) unless a team interface of its name keeps it out. Every other value is the
+    team's: it stays, and a source that gives a different value is reported beside it
+    (`differences`). A cell equal to what its source gives becomes the kit's, and an empty
+    cell takes every value read. `_same` is the comparison throughout.
+
+    A service in `fill_only` (the move, the old layout, the way back, a service with something
+    the run could not read) changes no filled cell: it fills an empty one, keeps its recorded
+    values recorded, and reports a filled cell that differs from what was read in one line.
+    `kit_values` holds, per service whose row has a folder, the kit's values its cells hold
+    after the merge, in each cell's order: the provenance block's `kit` records. Called
+    without `recorded` and `fill_only`, every service is fill-only and none has a recorded
+    value: the merge as it was before the block, which rewrites, removes and appends
+    nothing."""
     by_service = {index.repository.name: index for index in indexes}
     rows: list[MapRow] = []
-    differences: list[Difference] = []
+    changes = _Changes()
     without_folder: list[str] = []
-    merged_services: set[str] = set()
+    # The kit's values by service, which also says which Services were merged: one entry for
+    # the first row of each, and one for each new row.
+    kit_values: dict[str, Mapping[str, tuple[str, ...]]] = {}
     for row in existing:
         cells = _cells_of(row)
         index = by_service.get(row.service)
@@ -2174,32 +2882,180 @@ def merge(
             rows.append(MapRow(cells, row.text))
             continue
         # A row the map repeats is kept as the team wrote it; the first copy is merged.
-        if row.service in merged_services:
+        if row.service in kit_values:
             rows.append(MapRow(cells, row.text))
             continue
-        merged_services.add(row.service)
-        updated = dict(cells)
-        for column in INDEXED:
-            read = index.cell(column)
-            if read == EMPTY:
-                continue
-            kept = cells[column]
-            if _empty(kept):
-                updated[column] = read
-            elif not _same(column, kept, read):
-                at = index.values(column)[0]
-                differences.append(Difference(row.service, column, kept, read, at))
+        record: Mapping[str, tuple[str, ...]] = (
+            {} if recorded is None else recorded.get(row.service, {})
+        )
+        only = fill_only is None or row.service in fill_only
+        updated, kit_values[row.service] = _merged_cells(
+            row.service, cells, index, record, only, changes
+        )
         text = row.text if updated == cells else _row_text(updated, columns)
         rows.append(MapRow(updated, text))
     for name in sorted(by_service):
-        if name in merged_services:
+        if name in kit_values:
             continue
-        index = by_service[name]
         cells = {column: EMPTY for column in TEAM_MAP_COLUMNS}
         cells[SERVICE] = name
-        cells.update({column: index.cell(column) for column in INDEXED})
+        cells, kit_values[name] = _merged_cells(
+            name, cells, by_service[name], {}, True, changes
+        )
         rows.append(MapRow(cells, _row_text(cells, columns)))
-    return Merge(tuple(rows), tuple(differences), tuple(without_folder), tuple(columns))
+    return Merge(
+        tuple(rows),
+        tuple(changes.differences),
+        tuple(without_folder),
+        tuple(columns),
+        tuple(changes.rewrites),
+        tuple(changes.removals),
+        tuple(changes.appends),
+        kit_values,
+    )
+
+
+def _merged_cells(
+    service: str,
+    cells: Mapping[str, str],
+    index: RepositoryIndex,
+    recorded: Mapping[str, tuple[str, ...]],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
+    """One row's cells after the merge, and the kit's values they hold by column, a column
+    with none left out."""
+    updated = dict(cells)
+    kit: dict[str, tuple[str, ...]] = {}
+    for column in INDEXED:
+        held = recorded.get(column, ())
+        if column == PRODUCES:
+            updated[column], values = _merged_produces(
+                service, cells[column], index, held, fill_only, changes
+            )
+        else:
+            updated[column], value = _merged_value(
+                service, column, cells[column], index, held, fill_only, changes
+            )
+            values = () if value is None else (value,)
+        if values:
+            kit[column] = values
+    return updated, kit
+
+
+def _merged_value(
+    service: str,
+    column: str,
+    cell: str,
+    index: RepositoryIndex,
+    recorded: Sequence[str],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[str, str | None]:
+    """A single-value cell after the merge, and the kit's value of it: None when the value is
+    the team's or the cell is left empty. `recorded` holds the value the block records."""
+    read = index.cell(column)
+    kit = recorded[0] if recorded else None
+    owned = kit is not None and _same(column, cell, kit)
+    if _empty(cell):
+        return (cell, None) if read == EMPTY else (read, read)
+    if read != EMPTY:
+        if _same(column, cell, read):
+            return cell, read
+        at = index.values(column)[0]
+        if owned and not fill_only:
+            changes.rewrites.append(Rewrite(service, column, cell, read, at))
+            return read, read
+        changes.differences.append(Difference(service, column, cell, read, at))
+        return cell, kit if owned else None
+    if not owned:
+        return cell, None
+    # Nothing read: a recorded value stays while a source lists a value of its column the kit
+    # cannot write, or while the service is fill-only; otherwise no source declares it.
+    if fill_only or any(item.column == column for item in index.listed):
+        return cell, kit
+    changes.removals.append(Removal(service, column, cell))
+    return EMPTY, None
+
+
+def _holds(values: Iterable[str], value: str) -> bool:
+    return any(_same(PRODUCES, held, value) for held in values)
+
+
+def _merged_produces(
+    service: str,
+    cell: str,
+    index: RepositoryIndex,
+    recorded: Sequence[str],
+    fill_only: bool,
+    changes: _Changes,
+) -> tuple[str, tuple[str, ...]]:
+    """The Produces cell after the merge, and the kit's interfaces it holds in its order.
+
+    An empty cell takes every interface read. In a filled one each recorded interface is kept
+    while a read one equals it or a source declares its name in a form the kit cannot write;
+    is rewritten in its place to the one read interface of its name when no other interface
+    of that name stands in the cell; and is removed otherwise. An interface the block does
+    not record is adopted when a read one equals it. Then each read interface the cell does
+    not hold is appended in the order read, unless a team interface of its name keeps it out,
+    which is reported with the cell as the write leaves it, one line per interface kept out.
+    A recorded interface no longer in the cell leaves the record. Fill-only keeps every
+    recorded interface, appends nothing, and reports a cell that differs from what was read
+    in today's one line."""
+    read = index.cell(PRODUCES)
+    found: dict[str, Found] = {}
+    for value in index.values(PRODUCES):
+        found.setdefault(value.value, value)
+    held = split_values(cell, EMPTY)
+    if not held:
+        return (cell, ()) if read == EMPTY else (read, tuple(found))
+    names = [_interface_name(value) for value in held]
+    # A declared name is compared trimmed, as a cell's is; it is never written.
+    unwritable = {item.name.strip() for item in index.listed if item.name is not None}
+    # The cell as the merge leaves it: each interface, and whether it is the kit's.
+    merged: list[tuple[str, bool]] = []
+    # One removal per value, though the cell holds it twice.
+    removed: set[str] = set()
+    for value in held:
+        if not _holds(recorded, value):
+            merged.append((value, _holds(found, value)))
+            continue
+        name = _interface_name(value)
+        if fill_only or _holds(found, value) or name in unwritable:
+            merged.append((value, True))
+            continue
+        same_name = [other for other in found if _interface_name(other) == name]
+        if len(same_name) == 1 and names.count(name) == 1:
+            new = same_name[0]
+            changes.rewrites.append(Rewrite(service, PRODUCES, value, new, found[new]))
+            merged.append((new, True))
+        elif value not in removed:
+            removed.add(value)
+            changes.removals.append(Removal(service, PRODUCES, value))
+    if fill_only:
+        if read != EMPTY and not _same(PRODUCES, cell, read):
+            at = index.values(PRODUCES)[0]
+            changes.differences.append(Difference(service, PRODUCES, cell, read, at))
+        return cell, tuple(dict.fromkeys(value for value, kit in merged if kit))
+    kept_out: list[Found] = []
+    for value, at in found.items():
+        if _holds((item for item, _ in merged), value):
+            continue
+        name = _interface_name(value)
+        if any(_interface_name(item) == name and not kit for item, kit in merged):
+            kept_out.append(at)
+            continue
+        merged.append((value, True))
+        changes.appends.append(Append(service, value, at))
+    after = ", ".join(value for value, _ in merged) or EMPTY
+    changes.differences += [
+        Difference(service, PRODUCES, after, at.value, at) for at in kept_out
+    ]
+    unchanged = [value for value, _ in merged] == list(held)
+    return (
+        cell if unchanged else after,
+        tuple(dict.fromkeys(value for value, kit in merged if kit)),
+    )
 
 
 def to_fill(row: MapRow) -> tuple[str, ...]:
@@ -2214,7 +3070,7 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
     return (*columns, *CONTRACT_FIELDS)
 
 
-# --- the two blocks --------------------------------------------------------------------------
+# --- the team map, the overview and the pointer ----------------------------------------------
 
 
 def spec_location(workspace_folder: Path, tracked: Path) -> str:
@@ -2222,6 +3078,21 @@ def spec_location(workspace_folder: Path, tracked: Path) -> str:
         return "Spec location: the workspace folder, `.specs/`"
     name = tracked.name
     return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
+
+
+def map_location(workspace_folder: Path, tracked: Path) -> str:
+    """The map file as the pointer's sentence names it, as `spec_location` names the spec
+    folder: in the parent layout from the workspace folder; in the specs layout from both
+    starting folders, inside the specs repository, where a Codex spec author starts, and from
+    the workspace folder, where a Claude Code session starts through the parent `CLAUDE.md`'s
+    import. The name holds no pipe and no backtick: `_usable` refuses one first."""
+    if workspace.same_path(tracked, workspace_folder):
+        return f"`{workspace.MAP_FILE}` in the workspace folder"
+    name = tracked.name
+    return (
+        f"`{workspace.MAP_FILE}` in the specs repository `{name}`, "
+        f"`{name}/{workspace.MAP_FILE}` from the workspace folder"
+    )
 
 
 def team_map_block(
@@ -2243,11 +3114,14 @@ def team_map_block(
     ]
 
 
-def pointer_block(location: str, services: Sequence[str]) -> list[str]:
+def pointer_block(
+    location: str, map_location: str, services: Sequence[str]
+) -> list[str]:
     """The pointer, begin marker to end marker: the `## Team map` heading, the map's Spec
-    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE`. It holds
-    no table and no absolute path: the file is shared through git, and each reader knows its
-    own kit folder."""
+    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE` with
+    `map_location`, the map file as `map_location()` names it, in its slot. It holds no table
+    and no absolute path: the file is shared through git, and each reader knows its own kit
+    folder."""
     return [
         POINTER_BEGIN,
         "## Team map",
@@ -2256,7 +3130,7 @@ def pointer_block(location: str, services: Sequence[str]) -> list[str]:
         "",
         f"Services: {', '.join(dict.fromkeys(services))}",
         "",
-        POINTER_SENTENCE,
+        POINTER_SENTENCE.replace("{map_location}", map_location),
         TEAM_MAP_END,
     ]
 
@@ -2483,6 +3357,28 @@ class _Prepared:
     scan: workspace.WorkspaceScan
     columns: tuple[str, ...]  # the team map's header, or the kit's when there is no map
     found: workspace.TeamMapSearch  # where the search found the team's table
+    # The entries of the map file's provenance block, by service: none when it holds no block,
+    # and none read in a run with `--in-agents-md`, which writes no block.
+    recorded: Mapping[str, provenance.Entry] = field(
+        default_factory=dict[str, provenance.Entry]
+    )
+    # Whether the map file the way back removes holds a provenance block whose markers are
+    # whole, found by its markers alone and never read; False in every other run.
+    held_block: bool = False
+
+
+def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
+    """The entries of the provenance block of `map_file`, none when it holds no block. A block
+    the parser cannot read stops the run before anything is written, the dry run too, naming the
+    map file and the line and saying that deleting the block lets the next write start over."""
+    try:
+        return provenance.read(folder, map_file) or {}
+    except CouldNotMeasure as refused:
+        raise CouldNotMeasure(
+            refused.path,
+            refused.line,
+            f"{BLOCK_UNREADABLE}: {refused.what}; {START_OVER}",
+        ) from None
 
 
 def _prepare(
@@ -2493,14 +3389,30 @@ def _prepare(
     existing = found.block
     tracked = _tracked(folder, given, existing)
     _usable(folder, tracked, map_file=not in_agents_md)
+    held_block = False
     if in_agents_md and found.map_file is not None:
         kept = _team_text(folder, found.map_file.path)
+        # The way back removes the map file with all the kit wrote there: the header, the
+        # team-map and overview blocks, and a provenance block whose markers are whole, whatever
+        # it holds. Any other line is the team's and stops the run, the lines of a provenance
+        # block with a broken marker too.
         if kept is not None:
             raise _Stop(
                 f"{shown(found.map_file.path, folder)}:{kept} holds text outside its header "
-                "and its two blocks, which the way back would remove with the file; move that "
+                "and its blocks, which the way back would remove with the file; move that "
                 "text out of the map file, then run again"
             )
+        # Every provenance marker outside the team-map and overview blocks is whole here, and
+        # finding one parses nothing. A marker inside one of them is that block's text, and is
+        # not a provenance block: the refusal it gives here reads as no block.
+        try:
+            held_block = bool(
+                workspace.marked_blocks(
+                    folder, found.map_file.path, workspace.PROVENANCE
+                )
+            )
+        except CouldNotMeasure:
+            held_block = False
     agents = tracked / RULES_FILE
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
@@ -2509,6 +3421,7 @@ def _prepare(
             raise CouldNotMeasure(
                 path, overviews[1].begin_line, f"two {workspace.OVERVIEW} blocks"
             )
+    recorded = {} if in_agents_md else _recorded(folder, map_file)
     scan = workspace.scan_workspace(folder, tracked)
     if not scan.repositories:
         raise _Stop(
@@ -2521,7 +3434,18 @@ def _prepare(
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
-    return _Prepared(folder, tracked, agents, map_file, rows, scan, columns, found)
+    return _Prepared(
+        folder,
+        tracked,
+        agents,
+        map_file,
+        rows,
+        scan,
+        columns,
+        found,
+        recorded,
+        held_block,
+    )
 
 
 def _held_pipe(prepared: _Prepared, service: str) -> str:
@@ -2543,11 +3467,18 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
 
 def _team_text(folder: Path, map_file: Path) -> int | None:
     """The number of the first line of the map file that the way back would remove with the
-    file and that the kit never wrote: a line outside its `team-map` and `workspace-overview`
-    blocks that is neither blank nor a line of `MAP_HEADER`. None when it holds nothing else.
-    The map file is new with this layout, so `MAP_HEADER` is the only header one can hold; a
-    changed header must keep the old one's lines here, or every older map file reads as the
-    team's text."""
+    file and that the kit never wrote: a line outside its `team-map`, `workspace-overview` and
+    `workspace-provenance` blocks that is neither blank nor a line of `MAP_HEADER`. None when it
+    holds nothing else. Every provenance block whose markers are whole is the file's own, and
+    what it holds is never read as records; the file must still be UTF-8 text whose code fences
+    close, which `read_document` requires of every line before any block is found. A provenance
+    block whose markers `blocks_in` refuses is not the kit's block, though a whole one beside it
+    stays the file's own: none of its lines is the file's own, so the first line that is not is
+    the team's text above it, else its first line (a begin with no end, an end with no begin, or
+    the first of two begins). A refused marker of the `team-map` or the overview block is could
+    not measure. The map file is new with this layout, so `MAP_HEADER` is the only header one
+    can hold; a changed header must keep the old one's lines here, or every older map file reads
+    as the team's text."""
     opened = workspace.guard(folder, map_file).path
     if opened is None:
         raise CouldNotMeasure(map_file, None, workspace.NOT_OPENED)
@@ -2556,6 +3487,21 @@ def _team_text(folder: Path, map_file: Path) -> int | None:
     for block in (workspace.TEAM_MAP, workspace.OVERVIEW):
         for found in workspace.blocks_in(document, block):
             inside.update(range(found.begin_line, found.end_line + 1))
+    # Only this call's refusal is caught, so a broken marker of the other two still raises. A
+    # refusal names the broken block's first marker or a later one, so the document before that
+    # line is read again, and each refusal shortens it.
+    whole: list[workspace.MarkedBlock] | None = None
+    before = document
+    while whole is None:
+        try:
+            whole = workspace.blocks_in(before, workspace.PROVENANCE)
+        except CouldNotMeasure as refused:
+            # A refusal that names no line is not a marker's, so it stands.
+            if refused.line is None:
+                raise
+            before = Document(document.path, before.lines[: refused.line - 1])
+    for found in whole:
+        inside.update(range(found.begin_line, found.end_line + 1))
     header = set(MAP_HEADER)
     for line in document.lines:
         if line.number not in inside and line.text.strip() and line.text not in header:
@@ -2591,17 +3537,20 @@ def _composed(
     team: Sequence[str],
     overview: Sequence[str],
     pointer: Sequence[str] | None,
+    provenance_block: Sequence[str] = (),
 ) -> _Composed:
-    """With a `pointer`, the map file with the two blocks under `MAP_HEADER`, and `AGENTS.md`
-    with the pointer in the team map's place and the overview's block taken out. With none,
-    the old layout: both blocks in `AGENTS.md`, the table where the pointer stood when it holds
-    one. Every other byte is kept."""
+    """With a `pointer`, the map file under `MAP_HEADER` with its three blocks in this order,
+    the team map, the overview and `provenance_block` below it, and `AGENTS.md` with the pointer
+    in the team map's place and the overview's block taken out. With none, the old layout: the
+    team map and the overview in `AGENTS.md`, the table where the pointer stood when it holds
+    one, and no provenance block. Every other byte is kept."""
     root = prepared.workspace
     blocks = ((workspace.TEAM_MAP, team), (workspace.OVERVIEW, overview))
     if pointer is None:
         return _Composed(
             workspace.placed_blocks(root, prepared.agents, blocks, HEADER), None
         )
+    in_map_file = (*blocks, (workspace.PROVENANCE, provenance_block))
     return _Composed(
         workspace.placed_blocks(
             root,
@@ -2610,8 +3559,44 @@ def _composed(
             HEADER,
             remove=(workspace.OVERVIEW,),
         ),
-        workspace.placed_blocks(root, prepared.map_file, blocks, MAP_HEADER),
+        workspace.placed_blocks(root, prepared.map_file, in_map_file, MAP_HEADER),
     )
+
+
+def _fill_only(
+    prepared: _Prepared, indexes: Sequence[RepositoryIndex]
+) -> set[str] | None:
+    """The services whose filled cells a run that writes the provenance block leaves as they
+    are: every service in the move (None: the table was found in `AGENTS.md`, the first move,
+    its finish, or a move begun again after a way back stopped halfway), else each service whose
+    index lists something the run could not read; none when no service does."""
+    if prepared.found.old_table is not None:
+        return None
+    return {index.repository.name for index in indexes if index.unread}
+
+
+def _provenance_block(merged: Merge, indexes: Sequence[RepositoryIndex]) -> list[str]:
+    """The provenance block, written whole: an entry for each service the merge gives the kit's
+    values of, which is each indexed repository, by the first row of its Service, with those
+    values and the stamp of this run's walk. A name comes from the indexed repository, whose
+    folder name a cell can hold, never from a row's text."""
+    stamps = {index.repository.name: index.stamp for index in indexes}
+    entries = [
+        provenance.Entry(
+            name,
+            values,
+            {
+                record.path: provenance.StampedFile(record.digest)
+                for record in stamps[name]
+                if record.kind == FILE_RECORD
+            },
+            tuple(
+                record.path for record in stamps[name] if record.kind == UNREAD_RECORD
+            ),
+        )
+        for name, values in merged.kit_values.items()
+    ]
+    return provenance.compose(entries)
 
 
 def run(
@@ -2620,10 +3605,16 @@ def run(
     write: bool = False,
     in_agents_md: bool = False,
 ) -> Report:
-    """Index the workspace, merge into the team map, and with `write` put the table and the
-    overview into the tracked location's map file and the pointer into its `AGENTS.md`. With
-    `in_agents_md`, the old layout: both blocks in `AGENTS.md`, and with `write` a map file
-    removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
+    """Index the workspace, merge into the team map, and with `write` put the table, the
+    overview and the provenance block into the tracked location's map file and the pointer into
+    its `AGENTS.md`. The map file's provenance block is read first, and its `kit` records are
+    the values the merge takes as the kit's; a block it cannot read stops the run and the dry
+    run alike. The merge is fill-only for every service in the move, and for each service with
+    something the run could not read. The dry run prints the block it would write after the
+    overview; a write prints no block and no digest. With `in_agents_md`, the old layout: the
+    team map and the overview in `AGENTS.md`, no block's records read, and none written, the
+    merge fill-only for every service and no `kit values changed` section, and with `write` a
+    map file removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
     try:
         prepared = _prepare(workspace_folder, tracked_location, in_agents_md)
     except CouldNotMeasure as problem:
@@ -2635,11 +3626,20 @@ def run(
     unread: list[CouldNotMeasure] = []
     for repository in prepared.scan.repositories:
         if _cell_safe(repository.name):
-            indexes.append(index_repository(root, repository))
+            indexes.append(index_repository(root, repository, stamp=not in_agents_md))
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
-    merged = merge(prepared.rows, indexes, prepared.columns)
+    if in_agents_md:
+        merged = merge(prepared.rows, indexes, prepared.columns)
+    else:
+        merged = merge(
+            prepared.rows,
+            indexes,
+            prepared.columns,
+            recorded={name: entry.values for name, entry in prepared.recorded.items()},
+            fill_only=_fill_only(prepared, indexes),
+        )
     if not in_agents_md:
         held = next((row.service for row in merged.rows if "|" in row.service), None)
         if held is not None:
@@ -2648,24 +3648,35 @@ def run(
     team = team_map_block(merged.rows, location, merged.columns)
     overview = overview_block(merged.rows)
     pointer = None
+    block: list[str] = []
     if not in_agents_md:
-        pointer = pointer_block(location, [row.service for row in merged.rows])
+        pointer = pointer_block(
+            location,
+            map_location(root, prepared.tracked),
+            [row.service for row in merged.rows],
+        )
+        block = _provenance_block(merged, indexes)
     try:
-        composed = _composed(prepared, team, overview, pointer)
+        composed = _composed(prepared, team, overview, pointer, block)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(root))
     unread = [problem for index in indexes for problem in index.unread] + unread
     lines = [*team, "", *overview, ""]
+    if block and not write:
+        # The dry run's would-be block, the one output that holds digests.
+        lines += [*block, ""]
     if pointer is not None:
         lines += [*pointer, ""]
     lines += _section("values read", _values_read(indexes, root))
+    if not in_agents_md:
+        lines += _section(KIT_VALUES_CHANGED, _kit_changes(merged, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
     if prepared.scan.links_skipped:
         # A link that stays inside the workspace: its target is indexed on its own.
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
     lines += _warnings(prepared)
-    lines += _surface(indexes)
+    lines += _surface(indexes, not in_agents_md)
     refused = write and len(composed.agents) >= SIZE_LIMIT
     if not write:
         lines += _proposed(prepared, composed)
@@ -2683,7 +3694,9 @@ def run(
 def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:
     """The line naming a move between the two files: of a table found in `AGENTS.md`, the old
     layout or the old half of a move that stopped halfway, into the map file; or, on the way
-    back, of the map file's table into `AGENTS.md`. None when the run moves nothing."""
+    back, of the map file's table into `AGENTS.md`, followed by the line saying that the map
+    file's provenance block goes with the file when it held one. None when the run moves
+    nothing."""
     root = prepared.workspace
     agents, map_file = shown(prepared.agents, root), shown(prepared.map_file, root)
     if composed.map_file is None:
@@ -2691,11 +3704,13 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
             return []
         if finished:
             return [
-                f"{map_file}: the team map moved back to {agents}; {map_file} removed"
+                f"{map_file}: the team map moved back to {agents}; {map_file} removed",
+                *_block_went(prepared, finished),
             ]
         return [
             f"{map_file}: the team map would move back to {agents}, and {map_file} be "
-            "removed, with its folder when nothing else is in it"
+            "removed, with its folder when nothing else is in it",
+            *_block_went(prepared, finished),
         ]
     if prepared.found.old_table is None:
         return []
@@ -2708,15 +3723,66 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
     ]
 
 
+def _block_went(prepared: _Prepared, finished: bool) -> list[str]:
+    """On the way back, the line saying that the map file's provenance block went with the file,
+    or would go in a dry run, and what the next write in the map-file layout then does: none
+    when the map file held no block. It names no digest: the block is never read."""
+    if not prepared.held_block:
+        return []
+    went = "went" if finished else "would go"
+    return [
+        f"{shown(prepared.map_file, prepared.workspace)}: its provenance block {went} with "
+        "the file; the next write without --in-agents-md records the kit's values and the "
+        "stamps again, classifying each cell as a first write does"
+    ]
+
+
+def _says_older_header(agents: bytes) -> bool:
+    """Whether line 3 of `agents`, a composed `AGENTS.md`, is `OLDER_HEADER_LINE`, in any line
+    ending, with a byte order mark dropped. A byte that does not decode makes its line no
+    match, so the check never stops a run."""
+    lines = split_lines(agents.decode("utf-8-sig", errors="replace"))
+    return len(lines) >= 3 and lines[2] == OLDER_HEADER_LINE
+
+
+def _older_header(
+    prepared: _Prepared, composed: _Composed, finished: bool
+) -> list[str]:
+    """The line naming line 3 of `AGENTS.md` when it is `OLDER_HEADER_LINE`, which says the file
+    holds the team map, untrue once the pointer stands there: the team edits it by hand. It says
+    the file holds the pointer after a write, and in a dry run that finds the pointer already
+    beside its map file (`found.pointer`); any other dry run says the file would hold it once
+    written, naming no move, because in a file edited by hand none may be pending. None in the
+    old layout, which makes the line true, and when line 3 says anything else. It names no map
+    file, so it never reads as the move."""
+    if composed.map_file is None or not _says_older_header(composed.agents):
+        return []
+    said = (
+        f"{shown(prepared.agents, prepared.workspace)}:3 is an older kit's line that says "
+        "this file holds the team map and overview"
+    )
+    if not finished and prepared.found.pointer is None:
+        return [
+            f"{said}; once written it would hold the pointer, not the team map: edit that "
+            "line by hand after the write, the run never rewrites a line outside its blocks"
+        ]
+    return [
+        f"{said}; the file holds the pointer, not the team map: edit that line by hand, the "
+        "run never rewrites a line outside its blocks"
+    ]
+
+
 def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
     """The dry run's size lines, the map file's first, if the run writes one, and `AGENTS.md`'s
-    last, with the move between them when the run would make one."""
+    last, with the move between them when the run would make one, and after it the line
+    naming an older kit's line 3 of `AGENTS.md` when that line is still there."""
     root = prepared.workspace
     lines: list[str] = []
     if composed.map_file is not None:
         size = len(composed.map_file)
         lines.append(f"{shown(prepared.map_file, root)}: would be {size} bytes")
     lines += _moving(prepared, composed, finished=False)
+    lines += _older_header(prepared, composed, finished=False)
     lines.append(
         f"{shown(prepared.agents, root)}: would be {len(composed.agents)} bytes"
     )
@@ -2749,7 +3815,8 @@ def _written(
     way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
     it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
     back stopped at the folder has done both files, and its lines say so before the reason. The
-    lines of what was done, the move when there was one, `AGENTS.md`'s last; and what stopped
+    lines of what was done, the move when there was one, then the line naming an older kit's
+    line 3 of `AGENTS.md` when that line is still there, `AGENTS.md`'s last; and what stopped
     it, if anything did."""
     root = prepared.workspace
     done: list[str] = []
@@ -2771,6 +3838,7 @@ def _written(
         except CouldNotMeasure as problem:
             return [*done, agents], problem
     moved = _moving(prepared, composed, finished=True)
+    older = _older_header(prepared, composed, finished=True)
     if composed.map_file is None and prepared.found.map_file is not None:
         # Both files are done: a folder the system will not remove is said after them.
         folder = prepared.map_file.parent
@@ -2781,7 +3849,7 @@ def _written(
                 )
         except CouldNotMeasure as problem:
             return [*done, *moved, agents], problem
-    return [*done, *moved, *emptied, agents], None
+    return [*done, *moved, *older, *emptied, agents], None
 
 
 def _stopped(line: str, done: Sequence[str] = ()) -> Report:
@@ -2796,6 +3864,29 @@ def _values_read(indexes: Sequence[RepositoryIndex], root: Path) -> list[str]:
         f"{_where(value.path, value.line, root)}: {value.column} {value.value}"
         for index in indexes
         for value in index.found
+    ]
+
+
+def _kit_changes(merged: Merge, root: Path) -> list[str]:
+    """The kit's own changes to its values: each rewrite with the old and the new value and the
+    file and line the new one was read from (the path alone for a value read by a file's name),
+    then each removal, then each append with where it was read."""
+    return [
+        *(
+            f"{rewrite.service}: {rewrite.column} {rewrite.old} -> {rewrite.new}; "
+            f"{_where(rewrite.at.path, rewrite.at.line, root)} reads {rewrite.new}"
+            for rewrite in merged.rewrites
+        ),
+        *(
+            f"{removal.service}: {removal.column} {removal.value} removed: no source "
+            "declares it"
+            for removal in merged.removals
+        ),
+        *(
+            f"{append.service}: {PRODUCES} {append.interface} added; "
+            f"{_where(append.at.path, append.at.line, root)} reads it"
+            for append in merged.appends
+        ),
     ]
 
 
@@ -2864,18 +3955,27 @@ def _warnings(prepared: _Prepared) -> list[str]:
     ]
 
 
-def _surface(indexes: Sequence[RepositoryIndex]) -> list[str]:
+def _surface(indexes: Sequence[RepositoryIndex], stamped: bool) -> list[str]:
+    """The surface lines, one per repository and the total; a run that takes digests
+    (`stamped`) gives the total its `hashed` sum, 0 when it indexed nothing."""
     lines = [
         f"--- service-index {index.repository.name}: walked {index.surface.folders} "
         f"folders, matched {index.surface.matched} file names, read {index.surface.read} "
-        "files ---"
+        f"files{_hashed(index.surface.hashed)} ---"
         for index in indexes
     ]
     folders = sum(index.surface.folders for index in indexes)
     matched = sum(index.surface.matched for index in indexes)
     read = sum(index.surface.read for index in indexes)
+    hashed = sum(index.surface.hashed or 0 for index in indexes) if stamped else None
     lines.append(
         f"--- service-index: {len(indexes)} repositories, walked {folders} folders, "
-        f"matched {matched} file names, read {read} files ---"
+        f"matched {matched} file names, read {read} files{_hashed(hashed)} ---"
     )
     return lines
+
+
+def _hashed(count: int | None) -> str:
+    """A surface line's `hashed` count, after its `read` count; nothing when the run took no
+    digest."""
+    return "" if count is None else f", hashed {count} files"

@@ -18,6 +18,12 @@ criterion whose findings were judged a real gap at least half the time takes its
 and the rest are narrowed or retired. The counts live in the improvement-hypotheses ledger, not in a
 spec's `reviews/`, which is deleted with the spec.
 
+A review of a spec older than a trial row does not count toward the five: its `overview.md` holds
+an approval event dated before the row's start date, or it has no `overview.md`. The row still
+raises its finding on such a spec. The `Covered by` row's two findings, one for rows that name no
+check and one for a named check that could not fail, are counted apart, and the second counts only for
+a spec approved on or after 2026-12-09, the day its question was added (the test above, with that date).
+
 ## Finding Format
 
 For each issue found, record it internally during review (not shown to user unless unresolved):
@@ -50,6 +56,9 @@ Resolution: Design, service layer section, the line now reads: "Every provider c
 A finding with no anchor is an impression, not a finding: the quote is what lets the author find the
 line, and what shows the finding read the document rather than a memory of it.
 
+A DoR row is cited by its bold label (`Covered by`, `Documentation Impact`), or by its row number
+in its table when it has no label, never by its opening words, which two rows can share.
+
 **Bad finding** (vague, preference-based — do not produce findings like this):
 
 ```
@@ -67,7 +76,24 @@ Present the document normally, and always end it with this record line, the reco
 "Name the gates" bullet cites:
 
 ```
-> Plan self-review complete: run {1 or 2}. N issues found and resolved silently. Saved review: {its path in the spec's reviews/, or "none" for a plan outside a spec folder}.
+> Plan self-review complete: run {1 or 2}. N issues found, M resolved, K unresolved. Saved review: {its path in the spec's reviews/, or "none" for a plan outside a spec folder}.
+```
+
+M counts the findings fixed in the document and K those left open: marked `[UNRESOLVED]`, or a
+`spec-check` or `cite-check` Major shown at the gate unfixed (SKILL.md Steps 2.8 and 2.9); N is M plus K.
+A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three.
+
+A Major left `[UNRESOLVED]` with its justification, or a `spec-check` or `cite-check` Major shown at
+the gate unfixed, does not by itself make the document NOT APPROVED (SKILL.md Steps 2.8, 2.9 and 5).
+Put this block at the top of the presented document, before its own heading, with one line for each
+finding K counts, so the unresolved count in the record line has its list:
+
+```
+## Plan Review — Unresolved Majors
+
+- [M1] {Category} — {Title}: {why it stays open} | {what would close it}
+
+These Majors alone do not make this document NOT APPROVED.
 ```
 
 ### When NOT APPROVED (unresolved Blockers or Questions)
@@ -85,6 +111,9 @@ The following issues must be resolved before this plan can proceed:
 ### Open Questions
 - [Q1] {Category} — {Title}: {Question that must be answered}
 
-These findings prevent implementation from starting. Please address them or provide
-clarification so the plan can be updated.
+These Blockers and Questions prevent implementation from starting. Please address them or
+provide clarification so the plan can be updated.
+
+### Unresolved Majors (only when there are any; they alone do not block)
+- [M1] {Category} — {Title}: {why it stays open} | {what would close it}
 ```

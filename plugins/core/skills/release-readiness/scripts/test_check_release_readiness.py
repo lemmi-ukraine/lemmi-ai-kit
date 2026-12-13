@@ -12,7 +12,9 @@ input reaches), and a guard keeps one plant per id. The parity tests compare the
 vocabulary tables in references/ with vocabulary.json in both directions and two copied
 vocabularies with the sibling skills' files, a seam test runs requirements-review's --hash,
 whose marker the Sources table records, and the link test resolves every link of the
-skill's Markdown as installed; each fires at a plant first.
+skill's Markdown as installed; each fires at a plant first. Two tests run in a child
+process that simulates Windows' text layer, replacing one library function there and
+nothing in a checker.
 
 Run with:
 
@@ -207,9 +209,9 @@ def test_the_example_prints_the_structure_lines_checker_md_shows(tmp_path, capsy
 
 
 # Where the example's report and export file sit, from the project root.
-_EXAMPLE_REPORT = ".specs/orders-releases/reviews/release-readiness-2026-12-04.md"
+_EXAMPLE_REPORT = ".specs/lending-releases/reviews/release-readiness-2026-12-04.md"
 _EXAMPLE_EXPORT = (
-    ".specs/orders-releases/reviews/release-readiness-2026-12-04-export.json"
+    ".specs/lending-releases/reviews/release-readiness-2026-12-04-export.json"
 )
 
 
@@ -278,6 +280,85 @@ def test_the_export_records_the_report_path_from_the_working_directory(
     assert produced["report"] == full, "the control: outside it, the path as given"
 
 
+# Windows' text layer, simulated in a child process. No Windows machine runs these tests, so
+# the child stands in for one: it sets os.linesep to Windows' "\r\n" and replaces one library
+# function, io.open, under its two names (io.open, which Path.write_text calls, and the
+# builtin open) with CPython's own reference implementation, _pyio.open, which ends a text
+# write's lines with os.linesep as CPython built for Windows does. It writes one control
+# file through each name, so a test can require both to hold CRLF: a simulation that stopped
+# simulating fails there instead of letting the test pass blind. Nothing in a checker is
+# replaced, and this process sets nothing.
+_WINDOWS_TEXT_LAYER = r"""
+import _pyio, builtins, io, os, runpy, sys
+from pathlib import Path
+
+os.linesep = "\r\n"
+io.open = builtins.open = _pyio.open
+controls = Path(sys.argv[1])
+(controls / "control-write-text.txt").write_text("a\nb\n", encoding="utf-8")
+with open(controls / "control-open.txt", "w", encoding="utf-8") as handle:
+    handle.write("a\nb\n")
+"""
+_RUN_THE_CHECKER = """
+script = sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def _assert_the_simulation_is_live(controls):
+    for name in ("control-write-text.txt", "control-open.txt"):
+        assert (controls / name).read_bytes() == b"a\r\nb\r\n", (
+            f"the control: {name} must end its lines with CRLF under the simulation"
+        )
+
+
+def test_the_export_keeps_lf_line_ends_where_windows_would_write_crlf(tmp_path):
+    """Gate mode writes the export's bytes alike under Windows' text layer and this
+    system's: no CR, and equal to the plain run's. The controls are read first."""
+    report = tmp_path / _EXAMPLE_REPORT
+    report.parent.mkdir(parents=True)
+    report.write_text(_gate_example(), encoding="utf-8")
+    export = tmp_path / _EXAMPLE_EXPORT
+    script = str(_SCRIPTS / "check_release_readiness.py")
+    argv = ["--mode", "gate", "--export", _EXAMPLE_EXPORT, _EXAMPLE_REPORT]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    plain = subprocess.run(
+        [sys.executable, "-B", script, *argv],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    plain_bytes = export.read_bytes()
+    export.unlink()
+    controls = tmp_path / "controls"
+    controls.mkdir()
+    windows = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _RUN_THE_CHECKER,
+            str(controls),
+            script,
+            *argv,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert windows.returncode == 0, windows.stdout + windows.stderr
+    _assert_the_simulation_is_live(controls)
+    windows_bytes = export.read_bytes()
+    assert b"\r" not in windows_bytes, windows_bytes[:60]
+    assert windows_bytes == plain_bytes
+
+
 def test_an_undecided_entry_fails_the_gate_and_is_named(tmp_path, capsys):
     decisions = {k: v for k, v in _DECISIONS.items() if k != "FU-6"}
     text = _gate_example(decisions=decisions)
@@ -295,11 +376,11 @@ _WV2_ROW = (
     "| WV-2 | EC-2 | B-311 | accepted, QA | | QA | | unknown | no | 2026-12-03 | |"
 )
 _WV2_DONE = (
-    "| WV-2 | EC-2 | B-311 | accepted, QA | the ledger case passes on B-311 | QA lead | "
+    "| WV-2 | EC-2 | B-311 | accepted, QA | the due-date case passes on B-311 | QA lead | "
     "ticket:REL-412, comment of 2026-12-04 | unknown | no | 2026-12-03 | this-candidate |"
 )
 _WV3_ROW = (
-    "| WV-3 | EC-2; CH-3 | B-311 | accepted for the refund screen only | the ledger case "
+    "| WV-3 | EC-2; CH-3 | B-311 | accepted for the renewal screen only | the due-date case "
     "passes on B-311 | QA lead | ticket:REL-412, comment of 2026-12-04 | no | no | "
     "2026-12-03 | this-candidate |"
 )
@@ -346,7 +427,7 @@ _WAIVED_OUTCOME = "no-go (EC-2, EC-5, EC-6 decide; unknown: EC-3)"
 _EXAMPLE_OUTCOME = "outcome (provisional): no-go (EC-2, EC-6 decide; unknown: EC-3; waived: EC-5 by WV-1)"
 _EC6_ROW = "| by engineering lead; separate | not-met | | | net |"
 _WV3_EC6_ROW = (
-    "| WV-3 | EC-6; AR-1 | B-311 | accepted for the orders API only | the flag's off "
+    "| WV-3 | EC-6; AR-1 | B-311 | accepted for the lending API only | the flag's off "
     "configuration runs on B-311 | engineering lead | ticket:REL-412, comment of "
     "2026-12-04 | no | no | 2026-12-03 | this-candidate |"
 )
@@ -359,14 +440,14 @@ _EC3_ROW = (
     "| unknown | parameter-undefined | | | the profile names no critical-interface "
     "inventory |"
 )
-_AR5_ROW = "| AR-5 | Checkout, step 3 | step | reached | no |"
+_AR5_ROW = "| AR-5 | Place a hold, step 3 | step | reached | no |"
 
 
 def _with_suggested_ar6(text, declared):
     """An AR-6 row added: suggested, its Declared as given."""
     row = (
-        f"| AR-6 | invoices screen | service | suggested | {declared} | | | CH-1 | | the "
-        "history pairs it with the orders API |"
+        f"| AR-6 | reminders screen | service | suggested | {declared} | | | CH-1 | | the "
+        "history pairs it with the lending API |"
     )
     return _plant(text, "\n\n## Ranges\n", "\n" + row + "\n\n## Ranges\n")
 
@@ -377,8 +458,8 @@ _S6_COUNTED = "| full | 131 of 131 | returned |"
 
 def _scoped_waiver_without_gap_rows(text):
     """EC-6 cites AR-1 alone, which is exercised, and names WV-3, scoped to AR-1. With net
-    cited too, the row would rest on what no scope names (S5-D31), a case of its own.
-    A passing row alone shows no failure either, so R21 refuses the row (S5-D43)."""
+    cited too, the row would rest on what no scope names, a case of its own.
+    A passing row alone shows no failure either, so R21 refuses the row."""
     text = _with_waivers(text, _WV3_EC6_ROW)
     return _plant(
         text,
@@ -389,7 +470,9 @@ def _scoped_waiver_without_gap_rows(text):
 
 def _reached_declared_and_suggested(text):
     """AR-5, a reached row, declared yes; AR-6 added as a suggested row declared no."""
-    text = _plant(text, _AR5_ROW, "| AR-5 | Checkout, step 3 | step | reached | yes |")
+    text = _plant(
+        text, _AR5_ROW, "| AR-5 | Place a hold, step 3 | step | reached | yes |"
+    )
     return _with_suggested_ar6(text, "no")
 
 
@@ -397,7 +480,7 @@ def _reached_declaration_unknown(text):
     """The summary read in part, so a Declared may be unknown; AR-5's is."""
     text = _plant(text, "| summary | rev:3 | full |", "| summary | rev:3 | partial |")
     return _plant(
-        text, _AR5_ROW, "| AR-5 | Checkout, step 3 | step | reached | unknown |"
+        text, _AR5_ROW, "| AR-5 | Place a hold, step 3 | step | reached | unknown |"
     )
 
 
@@ -587,15 +670,15 @@ _KNOWN_ANSWERS = [
         "range-unknown",
         lambda t: _plant(
             t,
-            "| shop-api | r118 | r152 | r140 | 6 |",
-            "| shop-api | unknown | r152 | r140 | unknown |",
+            "| lending-api | r118 | r152 | r140 | 6 |",
+            "| lending-api | unknown | r152 | r140 | unknown |",
         ),
         1,
-        "outcome (provisional): not-assessed (membership not established: shop-api; not met: EC-2, EC-6; unknown: EC-3; waived: EC-5 by WV-1)",
+        "outcome (provisional): not-assessed (membership not established: lending-api; not met: EC-2, EC-6; unknown: EC-3; waived: EC-5 by WV-1)",
         None,
         [
             "Outcome: the Outcome is not",
-            "EC-7: not-fired needs admissible evidence: range: shop-api Base unknown",
+            "EC-7: not-fired needs admissible evidence: range: lending-api Base unknown",
             "Follow-up: membership decides the outcome",
         ],
     ),
@@ -772,8 +855,8 @@ def test_the_standard_problem_goes_once_its_entry_is_added(tmp_path, capsys):
 def test_a_range_without_a_number_leaves_c8_unjudged(tmp_path, capsys):
     text = _plant(
         _example(),
-        "| shop-api | r118 | r152 | r140 | 6 |",
-        "| shop-api | unknown | r152 | r140 | unknown |",
+        "| lending-api | r118 | r152 | r140 | 6 |",
+        "| lending-api | unknown | r152 | r140 | unknown |",
     )
     text = _without_line(text, "| CH-6 |")
     code, out = _check(capsys, _write(tmp_path, text))
@@ -944,7 +1027,7 @@ _GO_RUN_BINDING = "| B-1 | recorded | staging |"
 
 
 def test_a_run_whose_record_contradicts_its_build_is_bound_none(tmp_path, capsys):
-    """S5-D16: Binding none with the Candidate as its Build, the contradiction in Notes;
+    """Binding none with the Candidate as its Build, the contradiction in Notes;
     the run is then another build's run, and not-on-candidate may cite it."""
     text = _plant(_minimal(), _GO_RUN_BINDING, "| B-1 | none | staging |")
     contradicted = _plant(
@@ -1040,13 +1123,13 @@ _GO_CHANGE = (
 def _flaky_rerun(
     failed=1, attempts="final-only", build="B-1", passed=1, cites="RUN-1; RUN-2"
 ):
-    """CH-1 partial with Missing flaky: the order case failed in RUN-1 and passed in
+    """CH-1 partial with Missing flaky: the loan case failed in RUN-1 and passed in
     RUN-2, the rerun its tool stored as another run."""
     text = _plant(
         _minimal(),
         _GO_RUN_RESULTS,
         f"| passed {10 - failed}, failed {failed}, errored 0, skipped 0, cancelled 0, "
-        f"not-run 0, unknown 0 | none | {attempts} | the order case's rerun is RUN-2 |",
+        f"not-run 0, unknown 0 | none | {attempts} | the loan case's rerun is RUN-2 |",
     )
     binding = "recorded" if build == "B-1" else "source-only"
     rerun = (
@@ -1059,12 +1142,12 @@ def _flaky_rerun(
         text,
         _GO_CHANGE,
         f"| CH-1 | app@r2 | APP-1 | matched | before-cut-off | partial | flaky | | {cites} "
-        "| the order case failed in RUN-1 and passed in RUN-2 |",
+        "| the loan case failed in RUN-1 and passed in RUN-2 |",
     )
 
 
 def test_missing_flaky_reads_a_final_only_run_beside_its_rerun(tmp_path, capsys):
-    """S5-D27: a case that failed in a final-only run and passed in a rerun on the same
+    """A case that failed in a final-only run and passed in a rerun on the same
     build is flaky, so no one rewrites final-only as all to pass R5; a run that shows
     every attempt still counts the case in its own flaky number."""
     for text in (_flaky_rerun(), _flaky_rerun(attempts="all, flaky 1")):
@@ -1085,7 +1168,7 @@ def test_missing_flaky_reads_a_final_only_run_beside_its_rerun(tmp_path, capsys)
         assert code == 1 and len(_problems(out)) == 1 and refused in out, out
 
 
-# --- The cold read's plants of round 3: each is red on the checker before its fix ------
+# --- Plants for the defects a cold read found: each failed on the checker before its fix ------
 
 _EC1_ROW = "| by product owner + QA lead | met | | | RUN-1 | |"
 
@@ -1099,12 +1182,12 @@ def _scoped_waiver_over_a_failed_run(text, covers="EC-1; AR-3"):
     text = _plant(
         text,
         _EC1_ROW,
-        "| by product owner + QA lead | not-met | | WV-3 | RUN-1; AR-3 | the checkout "
-        "confirmation case failed in RUN-1 on B-311; AR-3 was not exercised |",
+        "| by product owner + QA lead | not-met | | WV-3 | RUN-1; AR-3 | the renewal "
+        "reminder case failed in RUN-1 on B-311; AR-3 was not exercised |",
     )
     wv3 = (
-        f"| WV-3 | {covers} | B-311 | the billing store index is covered by the billing "
-        "team's own suite | the billing team runs its suite after release | product "
+        f"| WV-3 | {covers} | B-311 | the notices store index is covered by the notices "
+        "team's own suite | the notices team runs its suite after release | product "
         "owner + QA lead | ticket:REL-416, comment of 2026-12-03 | no | no | 2026-12-03 "
         "| this-candidate |"
     )
@@ -1136,7 +1219,7 @@ _WV3_EVERY_GAP = (
 
 
 def test_a_scoped_waiver_never_waives_a_failure_it_does_not_name(tmp_path, capsys):
-    """S5-D31: a row that cites a run, a source, net or range is waived only by a waiver
+    """A row that cites a run, a source, net or range is waived only by a waiver
     of the whole criterion, since no scope can name what failed there; a scoped waiver
     over CH- and AR- gap rows alone still waives."""
     code, out = _check(
@@ -1179,7 +1262,7 @@ def test_a_scoped_waiver_never_waives_a_failure_it_does_not_name(tmp_path, capsy
 
 
 _CH6_CONFIRMED = (
-    "| shop-api@r149 | ORD-106 | matched | exception-confirmed | verified |"
+    "| lending-api@r149 | LIB-106 | matched | exception-confirmed | verified |"
 )
 _EC7_ROW = (
     "| not-waivable | not-fired | | | range; CH-6 | CH-6 is late, inside the exception "
@@ -1188,12 +1271,12 @@ _EC7_ROW = (
 
 
 def test_a_freeze_reads_not_fired_only_while_no_change_is_late(tmp_path, capsys):
-    """S5-D32, plant A: range cannot support not-fired while a change is after the
+    """`range` cannot support not-fired while a change is after the
     cut-off; the trigger written unknown, input-not-provided, passes R21."""
     late = _plant(
         _example(),
         _CH6_CONFIRMED,
-        "| shop-api@r149 | ORD-106 | matched | after-cut-off | verified |",
+        "| lending-api@r149 | LIB-106 | matched | after-cut-off | verified |",
     )
     code, out = _check(capsys, _write(tmp_path, late))
     assert code == 1 and len(_problems(out)) == 1, out
@@ -1217,7 +1300,7 @@ def test_a_freeze_reads_not_fired_only_while_no_change_is_late(tmp_path, capsys)
 
 
 def test_a_failure_cites_a_row_on_the_candidate(tmp_path, capsys):
-    """S5-D36, plant G: a not-met or fired row whose citations are all runs off the
+    """A not-met or fired row whose citations are all runs off the
     candidate is an R21 problem; one run on the candidate among them is not."""
     on_b305 = (
         "| by product owner + QA lead | not-met | | | RUN-4 | a case failed on B-305 |"
@@ -1278,7 +1361,7 @@ _GAPS = "gaps no criterion cites (report-only, never move the outcome): "
 def test_gaps_no_criterion_cites_are_listed_and_never_move_the_outcome(
     tmp_path, capsys
 ):
-    """S5-D33: a gap row no criterion cites gates nothing, because the standard decides
+    """A gap row no criterion cites gates nothing, because the standard decides
     what gates, so the checker lists it on a report-only line and nowhere else."""
     code, out = _check(capsys, _write(tmp_path, _met_by_omission(_example())))
     assert code == 0, out
@@ -1353,8 +1436,8 @@ def _before_a_base(changes="- not obtained", areas="- not obtained", base="unkno
     count = "unknown" if base == "unknown" else "0"
     text = _plant(
         _example(),
-        "| shop-api | r118 | r152 | r140 | 6 |",
-        f"| shop-api | {base} | r152 | r140 | {count} |",
+        "| lending-api | r118 | r152 | r140 | 6 |",
+        f"| lending-api | {base} | r152 | r140 | {count} |",
     )
     text = _section(text, "Criteria", _CRITERIA_BEFORE_A_BASE)
     text = _section(text, "Changes", changes + "\n")
@@ -1369,14 +1452,14 @@ def _before_a_base(changes="- not obtained", areas="- not obtained", base="unkno
     return _plant(
         _declared(text, 2),
         "- **Outcome:** no-go (EC-2, EC-6 decide; unknown: EC-3; waived: EC-5 by WV-1)",
-        "- **Outcome:** not-assessed (membership not established: shop-api; unknown: EC-2)",
+        "- **Outcome:** not-assessed (membership not established: lending-api; unknown: EC-2)",
     )
 
 
 def test_a_range_unknown_from_the_start_counts_nothing_it_did_not_list(
     tmp_path, capsys
 ):
-    """S5-D37, plants D1 to D3: while a Base or Head is unknown, Changes and Areas may
+    """While a Base or Head is unknown, Changes and Areas may
     hold - not obtained, and no line counts the range's members, whatever those sections
     hold; with the range known, - not obtained is refused."""
     for changes, areas in (
@@ -1400,7 +1483,7 @@ def test_a_range_unknown_from_the_start_counts_nothing_it_did_not_list(
             in out
         ), out
     assert (
-        "changes: 0 (shop-api 0 in r118..r152); verified 0, partial 0, not verified 0, "
+        "changes: 0 (lending-api 0 in r118..r152); verified 0, partial 0, not verified 0, "
         "unknown 0, reverted 0" in out.split("\n")
     ), "the control: with the range known, the lines count"
 
@@ -1408,7 +1491,7 @@ def test_a_range_unknown_from_the_start_counts_nothing_it_did_not_list(
 def test_an_export_over_an_unknown_range_holds_no_count_of_its_members(
     tmp_path, capsys
 ):
-    """S5-D37: a count that was not made is null, never 0; the item counts stay."""
+    """A count that was not made is null, never 0; the item counts stay."""
     text = _decide(
         _with_recheck(_before_a_base()), {"FU-1": "approve", "FU-2": "approve"}
     )
@@ -1428,7 +1511,7 @@ def test_an_export_over_an_unknown_range_holds_no_count_of_its_members(
     assert export["uncited_gaps"] == [], export["uncited_gaps"]
 
 
-# --- Round 4: the adversarial plants AT-1 to AT-11, each red on the checker before it ---
+# --- The adversarial plants: each failed on the checker before its fix ---
 
 _GO_EC1 = (
     "| EC-1 | criterion | Gate 1: the regression ran in full on the candidate | "
@@ -1457,7 +1540,7 @@ _AFTER_RELEASE_FU1 = """### FU-1 | after-release | major | Watch the app interfa
 
 
 def _unknown_with_a_waiver(reason, covers):
-    """Plant AT-2: EC-2 unknown for a Reason that needs no citation, citing AR-1, which is
+    """EC-2 unknown for a Reason that needs no citation, citing AR-1, which is
     not exercised, and naming WV-1, valid in every cell; FU-1 its after-release entry."""
     ec2 = (
         "| EC-2 | criterion | Gate 4: each critical interface covered on the candidate "
@@ -1482,7 +1565,7 @@ def _unknown_with_a_waiver(reason, covers):
 
 
 def test_an_unknown_that_needs_no_citation_is_waived_only_whole(tmp_path, capsys):
-    """S5-D38, AT-2: no scope can name a missing input, parameter or tier, so a scoped
+    """No scope can name a missing input, parameter or tier, so a scoped
     waiver leaves such a row unknown; a waiver of the whole criterion waives it."""
     for reason in ("parameter-undefined", "tier-not-run", "input-not-provided"):
         scoped = _unknown_with_a_waiver(reason, "EC-2; AR-1")
@@ -1522,7 +1605,7 @@ _NOTHING_PASSED = {
 
 
 def test_a_run_with_no_passed_result_supports_nothing_that_passes(tmp_path, capsys):
-    """S5-D39, AT-1: a cited run that passed nothing never supports met, verified or
+    """A cited run that passed nothing never supports met, verified or
     exercised; the control is the same report with RUN-1's ten passes."""
     code, out = _check(capsys, _write(tmp_path, _minimal()))
     assert code == 0, f"the control: ten passes support all three: {out}"
@@ -1549,7 +1632,7 @@ _RUN2_PER_CASE = (
 
 
 def test_a_totals_only_run_supports_a_criterion_and_no_verdict(tmp_path, capsys):
-    """S5-D39, AT-1: Attempts totals-only, a cell the checker reads, is refused behind
+    """Attempts totals-only, a cell the checker reads, is refused behind
     verified and exercised and allowed for a criterion that reads the run as a whole."""
     totals = _plant(_minimal(), "| none | all, flaky 0 | |", "| none | totals-only | |")
     behind = _plant(totals, "| met | | | RUN-1 | |", "| met | | | CH-1; AR-1 | |")
@@ -1578,7 +1661,7 @@ _FREEZE_MET = (
 
 
 def test_range_holds_no_late_change_whichever_row_cites_it(tmp_path, capsys):
-    """S5-D40, AT-3: the freeze written as a criterion met on range is judged as the
+    """The freeze written as a criterion met on range is judged as the
     trigger is, so a change after the cut-off refuses it."""
     freeze = _plant(_minimal(), _GO_EC1, _GO_EC1 + "\n" + _FREEZE_MET)
     code, out = _check(capsys, _write(tmp_path, freeze))
@@ -1594,15 +1677,15 @@ def _late_reverted_pair(late):
     """CH-7 and CH-8 entered after the cut-off and revert each other; AR-1 names both."""
     notes = "the QA lead confirmed the pair inside the exception class (ticket:REL-412)"
     pair = "\n".join(
-        f"| CH-{n} | shop-api@r{revision} | none | change-without-item | {late} | reverted "
+        f"| CH-{n} | lending-api@r{revision} | none | change-without-item | {late} | reverted "
         f"| | | CH-{other} | {notes} |"
         for n, revision, other in ((7, 150, 8), (8, 151, 7))
     )
     text = _plant(_example(), "\n\n## Areas\n", "\n" + pair + "\n\n## Areas\n")
     text = _plant(
         text,
-        "| shop-api | r118 | r152 | r140 | 6 |",
-        "| shop-api | r118 | r152 | r140 | 8 |",
+        "| lending-api | r118 | r152 | r140 | 6 |",
+        "| lending-api | r118 | r152 | r140 | 8 |",
     )
     return _plant(
         text, "| CH-1; CH-3; CH-5; CH-6 |", "| CH-1; CH-3; CH-5; CH-6; CH-7; CH-8 |"
@@ -1610,7 +1693,7 @@ def _late_reverted_pair(late):
 
 
 def test_a_late_reverted_pair_can_be_confirmed(tmp_path, capsys):
-    """S5-D40, item 1: exception-confirmed takes the Verdict reverted, so the standard's
+    """`exception-confirmed` takes the Verdict reverted, so the standard's
     exception class decides a late pair; unconfirmed, the pair keeps the freeze open."""
     code, out = _check(capsys, _write(tmp_path, _late_reverted_pair("after-cut-off")))
     assert code == 1 and len(_problems(out)) == 1, out
@@ -1634,7 +1717,7 @@ def test_a_late_reverted_pair_can_be_confirmed(tmp_path, capsys):
 
 
 def test_a_placeholder_never_completes_a_waiver(tmp_path, capsys):
-    """S5-D41, AT-4: none, - and n/a read as empty in the seven required cells, and the
+    """`none`, `-` and `n/a` read as empty in the seven required cells, and the
     Record is a reference or a no-test label's form."""
     for value in ("none", "-", "n/a", "None"):
         text = _plant(
@@ -1652,7 +1735,7 @@ def test_a_placeholder_never_completes_a_waiver(tmp_path, capsys):
     unreadable = _plant(
         _example(),
         _WV2_ROW,
-        "| WV-2 | EC-2 | B-311 | accepted, QA | the ledger case passes on B-311 | QA lead "
+        "| WV-2 | EC-2 | B-311 | accepted, QA | the due-date case passes on B-311 | QA lead "
         "| an email from the QA lead | unknown | no | 2026-12-03 | this-candidate |",
     )
     code, out = _check(capsys, _write(tmp_path, unreadable))
@@ -1677,14 +1760,14 @@ _WV3_EC6 = (
     "no | 2026-12-04 | this-candidate |"
 )
 _WV3_LABEL = (
-    "| WV-3 | EC-2; CH-4 | B-311 | no-test: the migration is the billing team's | their "
-    "suite runs after release | QA lead | S-5, label on ORD-104 | no | no | 2026-12-03 | "
+    "| WV-3 | EC-2; CH-4 | B-311 | no-test: the migration is the notices team's | their "
+    "suite runs after release | QA lead | S-5, label on LIB-104 | no | no | 2026-12-03 | "
     "this-candidate |"
 )
 
 
 def _hand_added_waiver(text):
-    """Plant AT-5: a valid WV-3 over EC-6 added by hand, FU-2 made its after-release
+    """A valid WV-3 over EC-6 added by hand, FU-2 made its after-release
     entry, and the Outcome copied, while S-7 still received 2."""
     text = _plant(
         text, _EC6_ROW, "| by engineering lead; separate | not-met | | WV-3 | net |"
@@ -1692,9 +1775,9 @@ def _hand_added_waiver(text):
     text = _plant(text, _WV2_ROW, _WV2_ROW + "\n" + _WV3_EC6)
     text = _plant(
         text,
-        "### FU-2 | before-release | blocker | Run the refund flag's off configuration on "
+        "### FU-2 | before-release | blocker | Run the renewal flag's off configuration on "
         "B-311\n- **Subject:** EC-6; AR-4",
-        "### FU-2 | after-release | major | Run the refund flag's off configuration on "
+        "### FU-2 | after-release | major | Run the renewal flag's off configuration on "
         "B-311\n- **Subject:** WV-3; EC-6; AR-4",
     )
     return _plant(
@@ -1706,7 +1789,7 @@ def _hand_added_waiver(text):
 
 
 def test_the_waivers_rows_are_held_to_the_waiver_stores_count(tmp_path, capsys):
-    """S5-D42, AT-5: the rows other than no-test labels number S-7's received count, or
+    """The rows other than no-test labels number S-7's received count, or
     the checker cannot measure (C12); - none reads as no row."""
     added = _hand_added_waiver(_example())
     expected = (
@@ -1737,9 +1820,9 @@ def test_the_waivers_rows_are_held_to_the_waiver_stores_count(tmp_path, capsys):
 
 
 def test_a_failure_needs_a_citation_that_could_show_it(tmp_path, capsys):
-    """S5-D43, AT-6: a not-met or fired row is a problem unless one citation could show a
+    """A not-met or fired row is a problem unless one citation could show a
     failure on the candidate: a bound run, a pull, a gap row whose verdict is known, or
-    net or range that fails its test (S5-D47); a document beside another build's run is
+    net or range that fails its test; a document beside another build's run is
     no such citation."""
     for cites, why in (
         ("RUN-4; S-3", "RUN-4: bound source-only; S-3: not a pull"),
@@ -1765,7 +1848,7 @@ def test_a_failure_needs_a_citation_that_could_show_it(tmp_path, capsys):
 
 _S6_PULL = "| S-6 | query:blocking-defects-all-states | defects | none | full | 131 of 131 | returned |"
 _S8_ROW = (
-    "| S-8 | file:.specs/orders-releases/reviews/release-readiness-2026-11-20.md | history "
+    "| S-8 | file:.specs/lending-releases/reviews/release-readiness-2026-11-20.md | history "
     "| hash:c2b7e81f04d9 | full | | | the previous release's report |\n"
 )
 # Queries whose Use is not a pull in the vocabulary: the history the profile binds for
@@ -1773,13 +1856,13 @@ _S8_ROW = (
 _QUERIES_OF_OTHER_USES = (
     "| S-9 | query:earlier-waivers | history | none | full | 4 of 4 | returned | the "
     "waivers of the last three releases |\n",
-    "| S-9 | query:deployments-orders | deployment | none | full | 1 of 1 | returned | "
+    "| S-9 | query:deployments-lending | deployment | none | full | 1 of 1 | returned | "
     "names B-311 for r152 |\n",
 )
 
 
 def test_a_query_is_read_as_a_pull_whatever_its_use(tmp_path, capsys):
-    """S5-D44, AT-7: a query: reference is read as a pull whatever its Use, so its Count
+    """A query: reference is read as a pull whatever its Use, so its Count
     and Control are required and a zero it counts needs its control; a query of the
     history or a deployment record is valid with them, and a paste may be a document."""
     query = _plant(
@@ -1818,7 +1901,7 @@ def test_a_query_is_read_as_a_pull_whatever_its_use(tmp_path, capsys):
     assert code == 0, f"the control: a paste may be a document: {out}"
 
 
-# --- Round 5: the round-4 verifier's items, each red on the checker before it ----------
+# --- A verifier's further items: each failed on the checker before its fix ----------
 
 _EC8_NOT_FIRED = "| not-waivable | not-fired | | | S-3 | |"
 
@@ -1826,7 +1909,7 @@ _EC8_NOT_FIRED = "| not-waivable | not-fired | | | S-3 | |"
 def test_a_document_read_in_full_shows_a_failure_only_for_a_row_citing_no_run(
     tmp_path, capsys
 ):
-    """S5-D45: a fired or not-met row that cites no run may rest on a Sources row read
+    """A fired or not-met row that cites no run may rest on a Sources row read
     full, since such a document can show the failure; read in part it cannot, and beside
     another build's run the row still needs a citation on the candidate."""
     fired = _plant(_example(), _EC8_NOT_FIRED, "| not-waivable | fired | | | S-3 | |")
@@ -1871,7 +1954,7 @@ def _trigger_on_a_second_run(counts):
 
 
 def test_a_run_with_no_passed_result_supports_no_trigger_not_fired(tmp_path, capsys):
-    """S5-D46: a run that passed nothing never supports not-fired either; the control is
+    """A run that passed nothing never supports not-fired either; the control is
     the same trigger on a run with ten passes."""
     code, out = _check(
         capsys, _write(tmp_path, _trigger_on_a_second_run(_GO_RUN1_COUNTS))
@@ -1887,7 +1970,7 @@ def test_a_run_with_no_passed_result_supports_no_trigger_not_fired(tmp_path, cap
 
 
 _FLAG_NOT_MET = (
-    "- flag: not-met, the refund flag exists, and its off configuration ran only on B-305 "
+    "- flag: not-met, the renewal flag exists, and its off configuration ran only on B-305 "
     "(RUN-4)"
 )
 _EC2_ALL_CHANGES = (
@@ -1901,7 +1984,7 @@ _FREEZE_FIRED = (
 
 
 def test_an_unknown_never_shows_a_failure(tmp_path, capsys):
-    """S5-D47: net shows a failure only through an element not-met, range only through a
+    """`net` shows a failure only through an element not-met, `range` only through a
     change after the cut-off, and a gap row only through a verdict other than unknown, so
     a not-met or fired row resting only on unknowns is refused: it reads unknown."""
     flag = _plant(
@@ -1961,7 +2044,7 @@ _RUN2_READ = (
 
 
 def test_a_citation_never_read_never_shows_a_failure(tmp_path, capsys):
-    """S5-D47, completed by the main session: a pull or a run read could-not-read,
+    """A pull or a run read could-not-read,
     not-opened or beyond-retention received nothing, so it is an unknown and never shows a
     failure; a not-met row resting only on it is refused, and it reads unknown."""
     not_met = _plant(_example(), _EC4_MET, _EC4_MET.replace("| met |", "| not-met |"))
@@ -2002,7 +2085,7 @@ def _team_keys(tmp_path, name, **added):
 
 
 def test_a_key_a_team_adds_never_passes(tmp_path, capsys):
-    """S5-D43, AT-8: only met and not-fired pass, a state a team adds counts as unknown,
+    """Only met and not-fired pass, a state a team adds counts as unknown,
     and a rule key other than not-waivable reads undefined, since it names no role."""
     states = _team_keys(
         tmp_path,
@@ -2059,8 +2142,37 @@ def test_a_key_a_team_adds_never_passes(tmp_path, capsys):
     ), f"the control: a rule that names a role is judged by it: {out}"
 
 
+def test_a_kind_a_team_adds_counts_as_an_unknown_criterion(tmp_path, capsys):
+    """Only criterion and trigger are read: a Kind a team adds is a key, so the structure
+    check passes it, but its row counts once, as an unknown criterion, whatever its State
+    says, and it decides the outcome."""
+    kinds = _team_keys(tmp_path, "kinds.json", criterion_kinds=["gate"])
+    code, out = _check(
+        capsys, _write(tmp_path, _minimal()), "structure", "--vocabulary", kinds
+    )
+    assert code == 0 and _outcome(out) == f"outcome (provisional): {_GO}", (
+        f"the control: the added Kind, unused, changes nothing: {out}"
+    )
+    added = _plant(_minimal(), "| EC-1 | criterion |", "| EC-1 | gate |")
+    code, out = _check(
+        capsys, _write(tmp_path, added), "structure", "--vocabulary", kinds
+    )
+    lines = out.split("\n")
+    assert _outcome(out) == "outcome (provisional): not-assessed (EC-1 unknown)", out
+    assert code == 1, out
+    assert (
+        "criteria: 1 rows; criteria 1: met 0, not met 0, unknown 1; triggers 0: fired 0, "
+        "not fired 0, unknown 0" in lines
+    ), out
+    assert any(line.startswith("unknown: state not read 1 (EC-1): ") for line in lines)
+    assert "problems: 1" in lines and (
+        "Follow-up: EC-1 decides the outcome and is in the Subject of no before-release entry"
+        in out
+    ), out
+
+
 def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, capsys):
-    """S5-D43, AT-9: unknown and none compare ignoring case in Base, Head, Cut-off and
+    """Unknown and none compare ignoring case in Base, Head, Cut-off and
     Environment, a Cut-off that starts with a date in a common form is refused, and so
     is the Candidate none."""
     base = _plant(_minimal(), _GO_RANGE, "| app | Unknown | r2 | r2 | 0 |")
@@ -2109,8 +2221,126 @@ def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, 
         ), out
 
 
+def test_a_cut_off_laid_out_as_a_full_date_is_refused_whatever_its_numbers(
+    tmp_path, capsys
+):
+    """A Cut-off laid out as a full date, with - or / and two digits in each of its month
+    and day fields, is refused even when its numbers are no month and day; one-digit
+    fields, dots and eight digits keep the month-and-day test, since a tag, a version and
+    a short commit id take those shapes."""
+    code, out = _check(capsys, _write(tmp_path, _minimal()))
+    assert code == 0 and not _problems(out), f"the control: the base passes: {out}"
+    for cut_off in (
+        "2026-13-45",
+        "2026/13/45",
+        "2026-25-12",
+        "13/45/2026",
+        "45-13-2026",
+        "13/45/26",
+        "2026-12-00",
+    ):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        problems = _problems(out)
+        assert code == 1 and len(problems) == 1, (cut_off, out)
+        assert f"Ranges: Cut-off '{cut_off}' starts with a date" in problems[0], (
+            cut_off,
+            out,
+        )
+    for cut_off in (
+        "2026.13.45",
+        "45.13.2026",
+        "2026.12.0",
+        "20261345",
+        "v2026-13-45",
+        "2026-49-1",
+    ):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        assert code == 0 and not _problems(out), (cut_off, out)
+
+
+_STATE_NOT_READ_ACTION = (
+    "write the row met or not-met, fired or not-fired for a trigger, or unknown with its "
+    "reason"
+)
+_ACCEPTED_ENTRY = """### FU-1 | before-release | blocker | Write EC-1 in a State the checker reads
+- **Subject:** EC-1
+- **Gap:** EC-1 holds the State accepted, which the team added.
+- **Action:** Write EC-1 met, not-met, or unknown with its reason.
+- **Closes when:** EC-1 holds met, not-met or unknown.
+- **Owner:** QA engineer
+- **Destination:** new-item
+- **Decision:** approve
+
+"""
+_TIER_NOT_RUN_ENTRY = """### FU-2 | before-release | blocker | Run the nightly tier on B-1
+- **Subject:** EC-2
+- **Gap:** The nightly tier has no run on B-1.
+- **Action:** Run the nightly tier on B-1.
+- **Closes when:** A nightly run on B-1 is read.
+- **Owner:** QA engineer
+- **Destination:** new-item
+- **Decision:** approve
+
+"""
+
+
+def test_a_state_a_team_adds_is_listed_among_the_unknowns(tmp_path, capsys):
+    """A Criteria row that counts as unknown for a State a team added has no Reason, so
+    it is printed on a line of its own after the reason lines and exported with the
+    reason null; unknown: none is printed only when neither kind of unknown line has a row."""
+    states = _team_keys(tmp_path, "states.json", criterion_states=["accepted"])
+    code, out = _check(
+        capsys, _write(tmp_path, _minimal()), "structure", "--vocabulary", states
+    )
+    assert code == 0 and "unknown: none" in out.split("\n"), (
+        f"the control: no row is unknown: {out}"
+    )
+    gate = _plant(_minimal(), "| not-waivable | met |", "| not-waivable | accepted |")
+    gate = _plant(gate, "## Follow-up\n\n", "## Follow-up\n\n" + _ACCEPTED_ENTRY)
+    gate = _plant(gate, "- **Follow-ups declared:** 0", "- **Follow-ups declared:** 1")
+    gate = _plant(gate, "## Decision\n", _GO_RECHECK)
+    gate = _plant(gate, "- **Outcome:**", "- **Outcome:** not-assessed (EC-1 unknown)")
+    code, out, export_path = _gate(capsys, tmp_path, gate, "--vocabulary", states)
+    lines = out.split("\n")
+    not_read = f"unknown: state not read 1 (EC-1): {_STATE_NOT_READ_ACTION}"
+    assert code == 0 and _outcome(out) == "outcome: not-assessed (EC-1 unknown)", out
+    assert not_read in lines and "unknown: none" not in lines, out
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    assert export["unknowns"] == [
+        {"reason": None, "action": _STATE_NOT_READ_ACTION, "rows": ["EC-1"]}
+    ], export["unknowns"]
+    # A second criterion, unknown for tier-not-run, with what the gate's own messages then
+    # ask for: its Notes ("EC-2: Notes is empty: it names the tier that has not run"), a
+    # before-release entry ("EC-2 decides the outcome and is in the Subject of no
+    # before-release entry"), the count ("Follow-ups declared is 1 and 2 entries were
+    # parsed") and an Outcome naming both ("not-assessed (EC-1, EC-2 unknown)").
+    tier = (
+        "| EC-2 | criterion | Gate 2: the nightly tier ran on the candidate | "
+        "not-waivable | unknown | tier-not-run | | | the nightly tier has no run on B-1 |"
+    )
+    accepted_row = "| accepted | | | RUN-1 | |"
+    both = _plant(gate, accepted_row, accepted_row + "\n" + tier)
+    both = _plant(both, _ACCEPTED_ENTRY, _ACCEPTED_ENTRY + _TIER_NOT_RUN_ENTRY)
+    both = _plant(both, "- **Follow-ups declared:** 1", "- **Follow-ups declared:** 2")
+    both = _plant(both, "(EC-1 unknown)", "(EC-1, EC-2 unknown)")
+    code, out, export_path = _gate(capsys, tmp_path, both, "--vocabulary", states)
+    lines = out.split("\n")
+    reason = "unknown: tier-not-run 1 (EC-2): run the tier on the candidate"
+    assert code == 0, out
+    assert reason in lines and not_read in lines, out
+    assert lines.index(reason) < lines.index(not_read), out
+    assert "unknown: none" not in lines, out
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    assert [entry["reason"] for entry in export["unknowns"]] == [
+        "tier-not-run",
+        None,
+    ], export["unknowns"]
+
+
 def test_a_table_row_that_opens_a_comment_is_a_problem(tmp_path, capsys):
-    """S5-D43, AT-10: a comment opened in a row hides from the checker cells a reader still
+    """A comment opened in a row hides from the checker cells a reader still
     sees, here inside code spans, so the row is refused; a comment line is not."""
     hidden = (
         "| EC-1 | criterion | Gate 1 `<!--` | not-waivable | not-met | `-->` | "
@@ -2130,7 +2360,7 @@ def test_a_table_row_that_opens_a_comment_is_a_problem(tmp_path, capsys):
 
 
 def test_a_no_test_label_waives_a_change_never_a_whole_criterion(tmp_path, capsys):
-    """S5-D43, AT-11: a waiver whose Record is a label needs a CH- id in Covers, and its
+    """A waiver whose Record is a label needs a CH- id in Covers, and its
     S- id names a Sources row; scoped to CH-4, the label is valid."""
     named = _plant(_example(), _EC2_ROW, "| by QA lead | not-met | | WV-3 |")
     whole = _plant(
@@ -2204,7 +2434,7 @@ def _delimiters(text, cell):
 
 
 def test_both_delimiter_styles_read_the_same(tmp_path, capsys):
-    """S5-D20: the report's tables use | --- |; |---| reads the same."""
+    """The report's tables use | --- |; |---| reads the same."""
     expected = _reference(_CONTRACT, "text", "mode: structure")
     counts = set()
     for cell in (" --- ", "---"):
@@ -2232,29 +2462,29 @@ _RC = "example with its Recheck"
 # fmt: off
 _RULE_PLANTS = [
     ("R1-section-missing", _EX, "## Corrections\n", "## Changes made\n", 1, "problem: line 0: Corrections: the required section is missing"),
-    ("R2-slug-with-a-space", _EX, "- **Slug:** orders-releases", "- **Slug:** orders releases", 1, "Release: Slug 'orders releases' is empty or holds whitespace"),
+    ("R2-slug-with-a-space", _EX, "- **Slug:** lending-releases", "- **Slug:** lending releases", 1, "Release: Slug 'lending releases' is empty or holds whitespace"),
     ("R2-unknown-field", _EX, "- **Journeys:** S-4\n", "- **Journeys:** S-4\n- **Owner:** QA\n", 1, "Release: unknown field 'Owner'"),
     ("R2-standard-not-a-standard-row", _EX, "- **Standard:** S-1", "- **Standard:** S-2", 1, "Release: Standard 'S-2' names no Sources row whose Use is standard"),
     ("R3-outcome-differs", _EX, "- **Outcome:** no-go (EC-2", "- **Outcome:** go (EC-2", 1, "Outcome: the Outcome is not the derived outcome: no-go (EC-2, EC-6 decide"),
     ("R4-rule-with-an-empty-role", _EX, "| by product owner + QA lead |", "| by product owner + |", 1, "EC-1: Waiver rule 'by product owner +' is neither a waiver_rules key nor by and roles"),
-    ("R5-matched-key-not-an-item", _EX, "| shop-api@r121 | ORD-101 |", "| shop-api@r121 | ORD-199 |", 1, "CH-1: matched needs at least one key in Item, each a row of the Items table"),
-    ("R6-notes-missing", _EX, "| CH-4 | | owned by the billing team, whose QA engagement FU-1 asks for |", "| CH-4 | | |", 1, "AR-3: Notes is empty"),
-    ("R6-not-found-declared-no", _EX, "| checkout screen | service | not-found | yes |", "| checkout screen | service | not-found | no |", 1, "AR-2: a not-found row is declared no, not yes"),
+    ("R5-matched-key-not-an-item", _EX, "| lending-api@r121 | LIB-101 |", "| lending-api@r121 | LIB-199 |", 1, "CH-1: matched needs at least one key in Item, each a row of the Items table"),
+    ("R6-notes-missing", _EX, "| CH-4 | | owned by the notices team, whose QA engagement FU-1 asks for |", "| CH-4 | | |", 1, "AR-3: Notes is empty"),
+    ("R6-not-found-declared-no", _EX, "| holds screen | service | not-found | yes |", "| holds screen | service | not-found | no |", 1, "AR-2: a not-found row is declared no, not yes"),
     ("R7-cut-off-is-a-date", _EX, "| r152 | r140 | 6 |", "| r152 | 2026-11-30 | 6 |", 1, "Ranges: Cut-off '2026-11-30' starts with a date"),
     ("R8-not-obtained-while-read", _EX, lambda t: re.sub(r"(?ms)^## Items\n.*?(?=^## Runs)", "## Items\n\n- not obtained\n\n", t), None, 1, "Items: - not obtained, while the items source is read"),
     ("R9-results-do-not-add-up", _EX, "| passed 375, failed 1,", "| passed 374, failed 1,", 1, "RUN-2: Results add up to 412, not to the received count 413"),
     ("R10-hash-not-lowercase", _EX, "| hash:5d41a9c07e2b |", "| hash:5D41A9C07E2B |", 1, "S-2: Version read 'hash:5D41A9C07E2B' is not <marker>:<value>"),
     ("R11-note-names-no-row", _EX, "- S-3, the change table's row", "- S-9, the change table's row", 1, "Source notes: the item does not start with an S- or RUN- id of the report"),
     ("R12-date-not-a-date", _EX, "| unknown | no | 2026-12-03 | |", "| unknown | no | 2026-12-3 | |", 1, "WV-2: Date '2026-12-3' is not a date, YYYY-MM-DD"),
-    ("R13-element-without-detail", _EX, "- on-call: met, the orders on-call engineer", "- on-call: met", 1, "Safety net: on-call: met needs a detail"),
+    ("R13-element-without-detail", _EX, "- on-call: met, the lending on-call engineer", "- on-call: met", 1, "Safety net: on-call: met needs a detail"),
     ("R14-state-not-a-key", _EX, "- rolling-reason: clear,", "- rolling-reason: cleared,", 1, "Signals: rolling-reason: 'cleared' is not a signal_states key"),
     ("R15-none-not-alone", _EX, "## Corrections\n\n- none\n", "## Corrections\n\n- none\n- FU-2 raised to blocker\n", 1, "Corrections: - none is not alone"),
     ("R16-priority-not-a-key", _EX, "### FU-4 | after-release | major |", "### FU-4 | after-release | urgent |", 1, "FU-4: the priority 'urgent' is not a priorities key"),
     ("R16-blocker-after-release", _EX, "### FU-4 | after-release | major |", "### FU-4 | after-release | blocker |", 1, "FU-4: the bucket before-release goes with the priority blocker"),
     ("R17-owner-missing", _EX, "- **Owner:** QA lead\n- **Destination:** ticket:REL-412\n- **Decision:**\n\n### FU-4", "- **Destination:** ticket:REL-412\n- **Decision:**\n\n### FU-4", 1, "FU-3: the field 'Owner' is missing or empty"),
     ("R17-debt-outside-later", _EX, "- **Owner:** release owner\n", "- **Debt:** update\n- **Owner:** release owner\n", 1, "FU-5: Debt is allowed only in a later entry"),
-    ("R18-destination-without-value", _EX, "- **Destination:** ticket:ORD-104", "- **Destination:** ticket:", 1, "FU-5: Destination 'ticket:' is not <key>:<value>"),
-    ("R18-subject-names-no-row", _EX, "- **Subject:** item:ORD-104; AR-2", "- **Subject:** item:ORD-199; AR-2", 1, "FU-5: the Subject entry 'item:ORD-199' names no row of the report"),
+    ("R18-destination-without-value", _EX, "- **Destination:** ticket:LIB-104", "- **Destination:** ticket:", 1, "FU-5: Destination 'ticket:' is not <key>:<value>"),
+    ("R18-subject-names-no-row", _EX, "- **Subject:** item:LIB-104; AR-2", "- **Subject:** item:LIB-199; AR-2", 1, "FU-5: the Subject entry 'item:LIB-199' names no row of the report"),
     ("R19-candidate-differs", _EX, "- **Candidate:** B-311\n- **Standard version:**", "- **Candidate:** B-312\n- **Standard version:**", 1, "Decision: Candidate 'B-312' is not the header's Candidate 'B-311'"),
     ("R20-state-does-not-fit", _RC, "- S-5: unchanged, 6 of 6", "- S-5: not-rechecked, 6 of 6", 1, "Recheck: S-5 is read full, so its state is unchanged or changed or read-failed, not not-rechecked"),
     ("R20-unknown-field-is-an-item", _RC, "- S-1: unchanged\n", "- S-1: unchanged\n- **Bogus:** x\n", 1, "Recheck: the item names no S- or RUN- id of the report: Bogus: x"),
@@ -2469,7 +2699,7 @@ _CANNOT_PLANTS = [
         ),
     ),
     ("C8-change-deleted", lambda t: _without_line(t, "| CH-6 |")),
-    ("C9-item-deleted", lambda t: _without_line(t, "| ORD-104 |")),
+    ("C9-item-deleted", lambda t: _without_line(t, "| LIB-104 |")),
     ("C12-waiver-added", lambda t: _plant(t, _WV2_ROW, _WV2_ROW + "\n" + _WV3_ROW)),
 ]
 
@@ -2743,6 +2973,23 @@ def test_the_release_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
     assert captured.err.rstrip().endswith("from --vocabulary"), captured.err
 
 
+def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
+    tmp_path, capsys, monkeypatch
+):
+    """The vocabulary beside the script is named vocabulary.json, never by its full path,
+    which names the machine's folders. The report is given relative to the working
+    directory, an input the checker reads; chdir sets that process state and replaces no
+    function."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, _example())
+    code = checker.main(["--mode", "structure", "report.md"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert captured.err.rstrip().endswith(scan), captured.err
+    assert str(_SCRIPTS) not in captured.err, captured.err
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -2968,7 +3215,7 @@ def test_every_marked_table_matches_vocabulary_json(tmp_path):
 
 
 def test_the_parity_test_reads_both_delimiter_styles(tmp_path):
-    """S5-D20: a marked table's delimiter row may be | --- | or |---|; any other second
+    """A marked table's delimiter row may be | --- | or |---|; any other second
     row is reported. Fired first at a planted second row that is no delimiter row."""
 
     def not_a_delimiter(lines, at):
@@ -3078,6 +3325,91 @@ def test_version_markers_equal_requirements_reviews():
     assert [(k, not v) for k, v in mine] != theirs, (
         "the control: a flipped takes_value differs"
     )
+
+
+_CALL_THE_WRITE_EXPORTS = """
+import importlib.util
+
+for index, script in enumerate(sys.argv[2:]):
+    spec = importlib.util.spec_from_file_location(f"checker_{index}", script)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    export = {"format": 1, "rows": ["a", "b"]}
+    assert module.write_export(controls / f"export-{index}.json", export, None)
+"""
+
+
+def test_the_three_checkers_write_one_export_alike_as_on_windows(tmp_path):
+    """Three copies of one function: each write_export writes the same bytes under
+    Windows' text layer, with no CR. The controls are read first."""
+    root = _skills_root()
+    if root is None:
+        pytest.skip(_NO_LAYOUT)
+
+    def script(skill, file_name):
+        return root / skill / "scripts" / file_name
+
+    scripts = {
+        _REQUIREMENTS_REVIEW: script(_REQUIREMENTS_REVIEW, "check_report.py"),
+        _SKILL.name: _SCRIPTS / "check_release_readiness.py",
+        _TEST_CASE_REVIEW: script(_TEST_CASE_REVIEW, "check_case_review.py"),
+    }
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _CALL_THE_WRITE_EXPORTS,
+            str(tmp_path),
+            *map(str, scripts.values()),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    _assert_the_simulation_is_live(tmp_path)
+    exports = {
+        name: (tmp_path / f"export-{index}.json").read_bytes()
+        for index, name in enumerate(scripts)
+    }
+    assert [name for name, data in exports.items() if b"\r" in data] == []
+    assert len(set(exports.values())) == 1, exports
+
+
+def test_the_three_checkers_name_the_shipped_vocabulary_alike(tmp_path):
+    """Three copies of one rule: each checker, run as a program on one report from one
+    folder, prints the same scan line, the shipped vocabulary named by its file name."""
+    root = _skills_root()
+    if root is None:
+        pytest.skip(_NO_LAYOUT)
+
+    def script(skill, file_name):
+        return root / skill / "scripts" / file_name
+
+    scripts = {
+        _REQUIREMENTS_REVIEW: script(_REQUIREMENTS_REVIEW, "check_report.py"),
+        _SKILL.name: _SCRIPTS / "check_release_readiness.py",
+        _TEST_CASE_REVIEW: script(_TEST_CASE_REVIEW, "check_case_review.py"),
+    }
+    (tmp_path / "report.md").write_text("A one-line report\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    lines = {}
+    for name, script in scripts.items():
+        done = subprocess.run(
+            [sys.executable, "-B", str(script), "--mode", "structure", "report.md"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        lines[name] = done.stderr.strip()
+    scan = "vocabulary: vocabulary.json, from the file beside the script"
+    assert lines == dict.fromkeys(scripts, f"read: report.md, 1 lines; {scan}"), lines
 
 
 _HASH_LINE = re.compile(r"hash:[0-9a-f]{12}")

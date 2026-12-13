@@ -22,6 +22,13 @@ full otherwise, because nothing tells an added finding from the old ones; an ent
 that the run finds fewer times than it is accepted is stale. A **write** replaces the entries of its
 scope by the run's findings and keeps every other entry as it was.
 
+A scope can also **exempt kinds**, none by default. It is for a kind that only some runs of a check
+look for: an entry of an exempt kind is no part of the scope, whatever file it names, so the run
+neither judges it, nor counts it stale, nor drops it in a write, and a finding of that kind stops
+the run, as a finding of any file outside its scope does. The line a run prints for a stale entry
+can carry a **note** for its kind: a text that ends the line of every stale entry of that kind just
+as it is given, its separator included. The line of any other kind is the same without it.
+
 Nothing at the path means nothing is accepted. Anything that sits there is opened only by the path
 the workspace guard returns, and a file that cannot be read to the format is could not measure,
 never "nothing accepted". An entry's `file` is compared as text and never opened. Standard library
@@ -75,14 +82,16 @@ class Key:
 @dataclass(frozen=True)
 class Scope:
     """The entries a run judges, and a write replaces: those of `check` whose file is one of
-    `files` or lies under one of `folders`, each written relative to the workspace."""
+    `files` or lies under one of `folders`, each written relative to the workspace, and whose
+    kind is none of `exempt_kinds`, which the run leaves alone."""
 
     check: str
     files: frozenset[str]
     folders: tuple[str, ...] = ()
+    exempt_kinds: frozenset[str] = frozenset()
 
     def holds(self, key: Key) -> bool:
-        if key.check != self.check:
+        if key.check != self.check or key.kind in self.exempt_kinds:
             return False
         if key.file in self.files:
             return True
@@ -92,11 +101,20 @@ class Scope:
         )
 
 
-def spec_check_scope(team_map: str, spec: str | None, flows: Iterable[str]) -> Scope:
+def spec_check_scope(
+    team_map: str,
+    spec: str | None,
+    flows: Iterable[str],
+    exempt_kinds: Iterable[str] = (),
+) -> Scope:
     """A `spec-check` run's scope: the team map's file and, in a run that names a spec, every
-    file under the spec folder and each flow document the run names."""
+    file under the spec folder and each flow document the run names, less the kinds in
+    `exempt_kinds`, none by default."""
     return Scope(
-        SPEC_CHECK, frozenset({team_map, *flows}), () if spec is None else (spec,)
+        SPEC_CHECK,
+        frozenset({team_map, *flows}),
+        () if spec is None else (spec,),
+        frozenset(exempt_kinds),
     )
 
 
@@ -206,16 +224,27 @@ def merge(keys: Sequence[Key], scope: Scope, accepted: Mapping[Key, int]) -> Mer
 
 
 def judged(
-    file: str, accepted: Mapping[Key, int] | None, judgement: Judgement
+    file: str,
+    accepted: Mapping[Key, int] | None,
+    judgement: Judgement,
+    notes: Mapping[str, str] | None = None,
 ) -> Outcome:
     """What a run judged by the file printed as `file` adds to its output; `accepted` is None
-    when nothing sits in the tracked location, so every finding is new."""
+    when nothing sits in the tracked location, so every finding is new.
+
+    `notes` gives a text per kind that ends the stale line of every entry of that kind just as it
+    is given, so it carries its own separator. With none, or for any other kind, the line is as
+    it was."""
     if accepted is None:
         return Outcome(f"; baseline {file}: absent, every finding is new")
     count = sum(judgement.pre_existing)
+    by_kind = notes or {}
     return Outcome(
         f"; baseline {file}: {count} pre-existing, {len(judgement.stale)} stale",
-        tuple(change.line(STALE) for change in judgement.stale),
+        tuple(
+            change.line(STALE) + by_kind.get(change.key.kind, "")
+            for change in judgement.stale
+        ),
     )
 
 

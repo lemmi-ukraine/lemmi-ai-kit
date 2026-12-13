@@ -1,7 +1,7 @@
 # Running the review in a fresh context
 
 By the end of a long task a session has the least room, and that is when the review runs. This
-reference changes who runs the review, never whether: every step still runs, Step 0 to Step 9, and
+reference changes who runs the review, never whether: every step still runs, Step 0 to Step 9 (a light stop leaves Steps 0 to 8 to the task's close), and
 the report keeps the skill's Output Format. The case for a fresh reader is the fix-round one
 (`fix-rounds.md`, section 2); applying it to the whole review is reasoned, not measured.
 

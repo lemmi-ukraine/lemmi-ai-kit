@@ -5,14 +5,14 @@ metadata:
 description: >
   Comprehensive post-task review including code review, convention compliance, documentation
   impact analysis, and learnings extraction. Use at every completion event: a finished task of
-  any size, a precondition stop, a gate report, a hand-off.
+  any size, a precondition stop, a gate report, a hand-off, at the weight review_weight.py prints.
 ---
 
 # Post-Task Review — Comprehensive Completion Process
 
 ## When This Skill Activates
 
-Run this review at every completion event, whatever the task's size or kind:
+Run this review at every completion event, whatever the task's size or kind, at the weight `scripts/review_weight.py` prints ([references/effort-weights.md](references/effort-weights.md) § 3):
 
 - A task of any size or kind is finished (code, a plan, an audit, a report, a migration)
 - A task stops at a precondition it could not meet
@@ -21,8 +21,8 @@ Run this review at every completion event, whatever the task's size or kind:
   inside another
 - The human explicitly requests a review
 
-A close with no changed files still runs every step, reading the report's claims where there is no
-diff, and always Step 9. A stage report may defer a gate only as the staged-delivery note under
+A close with no changed files still runs every step at the task's close, reading the report's claims where there is no
+diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
 that counts for any step a gate left out.
@@ -197,7 +197,7 @@ the three commands above are the minimum.
    pass's own correction** (2026-08-19). So: re-run the review over the diff the fixes produced, not
    over the original artifact, and **re-derive every figure a fix touched** rather than carrying the
    pre-fix number forward. A correction carries more authority than the claim it replaces, which is
-   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a).
+   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md).
 6. **Run Linting and Diagnostics** — the project's lint command (AGENTS.md § Commands) and `read_lints`, on all modified files.
    **Before quoting any gate result, check you are reading the question you actually asked** —
    [references/reading-gate-output.md](references/reading-gate-output.md) carries five measured cases
@@ -290,7 +290,7 @@ If no documentation was affected, explicitly state: "No documentation updates ne
 
 ### Step 8: Learnings Extraction & Changelog
 
-After the full review is complete, extract and record learnings.
+After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close).
 
 Invoke the `task-learnings` skill to:
 
@@ -393,7 +393,7 @@ Present the review results using this structure:
 
 ## Important Notes
 
-- Do NOT skip any step, even if the implementation seems perfect
+- Do NOT skip any step, even if the implementation seems perfect; only a light stop (effort-weights.md § 3) leaves Steps 0 to 8 to the task's close
 - Step 7 (docs) must read actual file content before deciding — never assume docs are up-to-date
 - Step 8 (learnings) should capture findings from the review itself, not just the implementation
 - **Section 9 exists because prose did not work.** Four surfaces were told on one day that this

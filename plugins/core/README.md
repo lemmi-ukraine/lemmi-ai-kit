@@ -58,15 +58,17 @@ Optional comment cleanup and parallel work require Orchestration.
 
 ## Hooks
 
-Core registers three command hooks in [hooks/hooks.json](hooks/hooks.json): two on `PreToolUse` and
-one on `SessionStart`. Each starts its script through `uv`, which must be available to the agent
-client, as for the rest of Core.
+Core registers four command hooks in [hooks/hooks.json](hooks/hooks.json): two on `PreToolUse`, one
+on `PostToolUse` and one on `SessionStart`. The `PostToolUse` hook is registered once for each file
+tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its script
+through `uv`, which must be available to the agent client, as for the rest of Core.
 
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from `.ai/learnings.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file) while no approved consolidation plan is recorded for the day. Appending is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings buffer is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
+| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 
 ### The shell-prefix hook
 
@@ -177,6 +179,67 @@ the line goes into Claude's context. It does not say whether the operator also s
 operator may see it only if Claude relays it, which was not tried live. Nor does it say whether a
 SessionStart `systemMessage`, which carries the warning above, is shown to the user.
 
+### The memory-lesson hook
+
+`remind_memory_lessons` runs after a successful Write, Edit or MultiEdit (the `PostToolUse` event).
+When the file written is a memory note, it adds one line to the session's context, next to the
+tool result:
+
+`Lesson in this note (gotcha, method, ruling), even amid status? Also record it now via task-learnings Step 5, generalised: no people, session ids or project names. Status and preferences may stay.`
+
+The host keeps its auto memory on one machine, so a project lesson saved only there reaches no
+teammate, no other machine and no worker. `task-learnings` already says that such a lesson goes to
+the intake and never to memory alone, but only a session that loads the skill reads that; this hook
+says it at the write. The line is a constant, the same for every note: the hook reads no note, so
+it cannot tell a lesson from status and leaves that to the session. It names the step of
+`task-learnings` that writes an entry, and no file. The hook never blocks, writes no file and exits
+0 on every path. A test holds the line to at most 200 ASCII characters, resolves the step it names
+against the skill, and fails when this section quotes another line than the hook prints.
+
+A memory note is a file directly inside the `memory` folder of one per-project folder of the
+host's configuration directory (`CLAUDE_CONFIG_DIR` when it is set, else `.claude` in the home
+folder), other than the index `MEMORY.md`. Separators and the case of a drive letter are
+normalised before the comparison. Not matched, so never answered: the index, a file in a subfolder
+of `memory`, a sub-agent's memory folder, a memory folder the host keeps elsewhere (its
+`autoMemoryDirectory` setting), and a note written by a shell command or outside the host, for
+which the host runs no file-tool hook.
+
+It is off by default. It prints nothing until the project holds `.ai/memory-lesson-hook.json` with
+`{"enabled": true}`. The file is read at every memory-note write and at no other write, so a
+change takes effect at the next note and deleting the file switches the hook off. A file the hook
+cannot use (not UTF-8 JSON, not an object, a key other than `enabled`, a value that is not a
+boolean) never blocks and never passes in silence: no line is added, and one warning message names
+the kind of problem and repeats nothing from the file.
+
+The hook is registered once for each file tool, and each registration carries the host's `if`
+field with the path `~/.claude/projects/*/memory/*`, so the host starts the launcher only for a
+write into a memory folder under the default configuration folder. Measured on 2026-12-07 in live
+sessions of Claude Code 2.1.337 on one Windows machine: with that filter an ordinary write settled
+in 5.6 ms with no launcher start, and a note write took 357 and 500 ms; without it every Write or
+Edit started the launcher, 247 to 295 ms each. The script's own run took 119 to 190 ms, median 130
+ms. The write itself is not held back, because the event follows it. A start that hangs is cut off
+by the 10-second timeout, and that write gets no line.
+
+The filter has two limits. A configuration folder moved with `CLAUDE_CONFIG_DIR` is not reached:
+the filter names `~/.claude`, so no launcher starts there, although the script itself would
+recognise the note. Whoever moved the folder copies the `PostToolUse` registration into a settings
+file that is not committed, the user settings or `.claude/settings.local.json` in the project, and
+not into the committed `.claude/settings.json`. The host keeps the local file out of git when it
+writes the file itself; one made by hand needs an ignore line of its own. The copy has no `if`
+fields and has the script's path written out where the plugin's own file names the plugin root, and
+it then pays one launcher start on every Write, Edit and MultiEdit. That path holds the plugin's version folder,
+so it is pointed at the new one after each Core update: until then the launcher finds no script,
+exits 0 and the line stops arriving with no message. And the filter on MultiEdit was not tried in a
+live session: the note writes of the trial were a Write and an Edit.
+
+To check that it fires: after a session saves a memory note, its transcript holds an attachment
+record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
+debug log (`--debug-file`) shows a `Hooks: PostToolUse:<Tool>` line for each launcher start. Both
+were seen in the live trial, for a Write and for an Edit of a note. Over many sessions,
+`session-retrospective` ships `skills/session-retrospective/scripts/memory_routing_join.py`, which
+counts a project's memory-note writes in its transcripts and how many of them got the line. Not
+established: whether a session acts on the line, which is one sentence in its context.
+
 ### Registration
 
 A plugin update's new registration is not assumed to reach a window that is already open: restart
@@ -190,9 +253,13 @@ The Codex manifest declares no hooks, which is not the same as no hooks for Code
 documentation says Codex "discovers `hooks/hooks.json` by default" when the plugin's manifest does
 not define hooks, that it skips a plugin's hooks "until the user reviews and trusts the current hook
 definition", and that it "also sets `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` for compatibility
-with existing plugin hooks". All three hooks may therefore be offered to a Codex user. They have not been
+with existing plugin hooks". All four hooks may therefore be offered to a Codex user. They have not been
 run in Codex here, so whether they work there, with Codex's own tool names and payloads, is not
-established.
+established. Codex's source, read on 2026-12-07 at release 0.174.0 and not run, says two things about the
+memory-lesson hook. A handler key Codex does not know, such as that hook's `if` field, is dropped without
+a message, so the file still loads and the other hooks are kept. And Codex names its edit tool
+`apply_patch` and accepts `Write` and `Edit` as matcher names for it, so there the hook's launcher starts
+after each edit and prints nothing, because the payload's tool is none of the three the hook answers.
 
 Every registration fails open. Without care, a missing script (a moved plugin folder, an update that
 renamed a file) makes Python exit 2, and the hooks reference says "Exit with code 2 to block the

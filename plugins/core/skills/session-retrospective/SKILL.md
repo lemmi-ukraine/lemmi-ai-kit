@@ -407,6 +407,7 @@ either: chat is not a reconciliation source.
   behaviour change, count **"carried the rule and violated it anyway"** separately (a sub-agent whose
   prompt held the deny-`cd` rule verbatim still issued one) — it separates a reach failure (fix
   routing) from an adherence failure (build a seam).
+- **Usage table:** Skill Effectiveness holds the window's usage table. Run the usage sweep ONCE for the window, then the usage table, as [references/kit-usage.md](references/kit-usage.md) prints and explains them, and paste the table there; a sweep or table that fails reads "not measured", never 0.
 - **Conditional section:** "Hypothesis Evidence" (4g) — include only when at least one PENDING
   hypothesis's window overlaps the period and the data actually speaks; no forced section.
 - **Privacy:** the report contains ONLY synthesized findings + redacted snippets. NEVER
@@ -459,6 +460,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    cluster them instead of losing them among codebase pitfalls. **Dedup that section first** —
    `task-learnings` Step 0 measures one task's sessions and may already hold the in-task form;
    yours is the CROSS-task claim (say how many sessions and tasks), so merge, don't near-duplicate.
+   Every entry carries `- **Entity**:` (the learnings-format reference of `task-learnings`, Entity section); after the last append, run usage lessons once, as [references/kit-usage.md](references/kit-usage.md) prints it.
 3. **Surface the sibling cadence** (the inverse of this skill's Phase-0 guard): count intake
    entries (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`)
    and date the last drain by the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose `**Drained:**`
