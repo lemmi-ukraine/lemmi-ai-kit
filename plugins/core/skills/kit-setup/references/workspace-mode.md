@@ -12,7 +12,7 @@ sends you here; read this page whole before step 1.
 | workspace | the parent folder that holds the team's service repositories; never a worker's sandbox, which stays its own repository |
 | tracked location | the one git repository that holds the map file, the pointer and the specs: the workspace folder, or a specs repository directly inside it |
 | map file | `.ai/team-map.md` of the tracked location: the team map, the workspace overview and the provenance block, each in its marked block. No instruction file loads it, so a session reads it on demand |
-| provenance block | the map file's `workspace-provenance` block, below the overview, which only `service-index` writes: for each service, the values of its row that are the kit's, and the stamp: its source files at the last `--write`, with a digest of each file whose content can change a value, and what that write could not read |
+| provenance block | the map file's `workspace-provenance` block, below the overview, which only `service-index` writes: for each service, the values of its row that are the kit's, and the stamp: its source files at the last `--write` (a `tsconfig.json` only beside a `package.json`), with a digest of each file whose content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the parts the kit reads), and what that write could not read |
 | pointer | the `team-map` block at the top of the tracked location's `AGENTS.md`: its `## Team map` heading, the spec location, the service names and one sentence that says where the table is. It holds no table |
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
@@ -261,21 +261,36 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 On exit 0 the lookup then prints one `freshness <service>:` line for each service it printed,
 once each and in the order of the service's first row, and last one sentence: freshness
-compares only the files `service-index` reads to fill a row, so a change anywhere else in the
-service, its code included, reads as unchanged. Exits 1 and 2 print no freshness, and no
-verdict changes the exit code. The lookup compares the service's source files, opening each
-file whose content can change a value, with the stamp the last `service-index` with `--write`
-recorded in the provenance block. A verdict is one of three:
+compares only the files `service-index` reads to fill a row, and in a `package.json` or a root
+`AGENTS.md` or `README.md` only the parts it reads, so a change anywhere else in the service, its
+code included, reads as unchanged. Exits 1 and 2 print no freshness, and no verdict changes the
+exit code. The lookup compares the service's source files, opening each file whose content can
+change a value, with the stamp the last `service-index` with `--write` recorded in the provenance
+block; it compares a `package.json` and the root `AGENTS.md` and `README.md` only by the parts
+`service-index` reads from them, and a `tsconfig.json` only where a `package.json` sits beside it.
+A verdict is one of three:
 
 - `unchanged`: the source files are the ones the stamp lists, and each file whose content can change
-  a value still has the digest the stamp records.
+  a value still has the digest the stamp records, which for those three files is a digest of the
+  parts read.
 - `changed since read`: a file the kit read to fill the row has changed, which does not mean that a
   value has. It names each such file with `(edited)`, `(appeared)` or `(gone)`, then, after
   `could not read:`, each file or folder that the last write could not read or that cannot be
-  listed or read now. A prose-only edit of a root rules file or
-  `README.md` reads `changed since read` until the next `service-index` with `--write`, though its
-  dry run lists no change of that service under `kit values changed`; the write records the new
-  digests, and the lookup reads `unchanged` again.
+  listed or read now. Any edit of an OpenAPI document, a `.proto` file or the root `Makefile` that
+  changes more than its line endings (a CRLF reads as LF) reads `changed since read` until the
+  next `service-index` with `--write`; in a root rules file or `README.md` only an edit of the
+  command on the first `Test command:` line that gives one, or of a Routes section, does, and in a
+  `package.json` only one that changes whether the file parses as a JSON object or declares
+  `typescript` in `dependencies` or `devDependencies`, or the root one's `scripts.test`; so does a
+  root `README.md` left with a code block that never closes or with bytes that are not UTF-8 text,
+  while a root rules file left so gives no verdict: the lookup, the workspace scan and
+  `service-index` stop with exit 2 at its line. A Routes section runs to the next heading of its
+  level or above, so a line added at its end, even the blank line above a new heading placed
+  directly below it, counts. A prose-only edit of a root rules file or `README.md`, outside the
+  first `Test command:` line that gives one and its Routes sections, reads `unchanged`. An edit
+  inside a Routes section or to the root `scripts.test` string still reads `changed since read`,
+  though its dry run lists no change of that service under `kit values changed`; the write
+  records the new digests, and the lookup reads `unchanged` again.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
   cannot be read, at the line it names, and deleting the whole block lets the next write start over
@@ -351,9 +366,11 @@ document in flow style, is reported as could not measure with its name, and its 
 
 `service-index` with `--write` copies values, such as a service's test command, from each service's
 own repository into the team map and the overview in the map file, and into the provenance block the
-kit's values, the paths of each service's source files and a digest of each file whose content can
-change a value. It withholds a value with an unprintable or non-ASCII character, a pipe or a
-backtick, but does not look for secrets: read all three blocks before you commit them.
+kit's values, the paths of each service's source files (a `tsconfig.json` only beside a
+`package.json`) and a digest of each file whose content can change a value (for a `package.json`
+and the root `AGENTS.md` and `README.md`, of the parts the kit reads). It withholds a value with an
+unprintable or non-ASCII character, a pipe or a backtick, but does not look for secrets: read all
+three blocks before you commit them.
 
 **Evidence, listed and never written.** Under each service's event interfaces the indexer lists its
 AsyncAPI documents (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x

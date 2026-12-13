@@ -353,11 +353,23 @@ loads, so a session reads it when it needs it: the pointer says where it is, and
 table it gives each printed service's freshness: `unchanged`, `changed since read` with the files
 that changed, or `unknown` with the reason it could not compare, then one sentence on what
 freshness cannot see, such as a change to the service's code. `changed since read` means that a
-file the kit read to fill the row has changed since the last write, not that a value has: a
-prose-only edit of a service's root `AGENTS.md` or `README.md` reads `changed since read` until the
-next `service-index` with `--write`. The cost is that a session which does not look may plan
-without facts the table holds, which is why spec-driven-dev's multi-service reference tells a
-session to print the whole table before it classifies a task under the workspace. If the tracked
+file the kit read to fill the row has changed since the last write, not that a value has. In a
+service's root `AGENTS.md` or `README.md` only the command on the first `Test command:` line that
+gives one and the sections whose heading holds `Routes` count, and in a `package.json` only
+whether it parses as a JSON object, whether it declares `typescript` in `dependencies` or
+`devDependencies` and the root one's `scripts.test`: an edit of any of these, such as a row added
+to a Routes table, reads `changed since read` until the next `service-index` with `--write`, and
+so does every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes
+more than its line endings (a CRLF reads as LF), and a root `README.md` left with a code block
+that never closes or with bytes that are not UTF-8 text; a root `AGENTS.md` left so gives no
+verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A Routes
+section runs to the next heading of its level or above, so a line added at its end, even the blank
+line above a new heading placed directly below it, counts. A prose-only edit of a service's root
+`AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one and its Routes
+sections, reads `unchanged`. The cost of keeping the table out of every session is that a session
+which does not look may plan without facts the table holds, which is why spec-driven-dev's
+multi-service reference tells a session to print the whole table before it classifies a task under
+the workspace. If the tracked
 location has no `.ai/` folder yet, the write creates it and says so.
 
 A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with

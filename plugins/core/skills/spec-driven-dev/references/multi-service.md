@@ -42,22 +42,39 @@ freshness. A workspace set up before the map file existed still holds the table 
 and the lookup reads it there until the next `--write` moves it.
 
 **Freshness** says whether the source files the kit reads to fill a row have changed since the
-last `service-index` with `--write`: by content for each file whose content can change a value, by
-presence for a file the kit counts by its name. Below the `read from` line comes one
+last `service-index` with `--write`: by content for each file whose content can change a value,
+and for a `package.json` and the service's root `AGENTS.md` and `README.md` only by the parts the
+kit reads from them; by presence for a file the kit counts by its name, a `tsconfig.json` only
+where a `package.json` sits beside it. Below the `read from` line comes one
 `freshness <service>:` line per printed service, in the order of its first row and once however many
 rows name it, then one sentence on what freshness cannot see. Each line gives one of three verdicts:
 
 - `unchanged`: the service's source files are the ones the last write listed, and each file whose
   content can change a value (an OpenAPI document, a `.proto` file, a `package.json`, the root
-  `AGENTS.md`, `README.md` or `Makefile`) still has the digest that write recorded; a file counted
-  by its name, such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or a GraphQL
-  schema, is compared by its presence only. As the sentence says, a change anywhere else in the
-  service, its code included, also reads as unchanged.
+  `AGENTS.md`, `README.md` or `Makefile`) still has the digest that write recorded, which for a
+  `package.json` and the root `AGENTS.md` and `README.md` is a digest of the parts the kit reads; a
+  file counted by its name, such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or
+  a GraphQL schema, is compared by its presence only. As the sentence says, an edit of those three
+  files outside the parts the kit reads, and a change anywhere else in the service, its code
+  included, also read as unchanged.
 - `changed since read`, then each changed file with `(edited)`, `(appeared)` or `(gone)`, and after
   `could not read:` each file or folder that the last write could not read or that cannot be listed
-  or read now. It means that a file the kit read to fill the row has changed, not that a value has:
-  a prose-only edit of the service's root `AGENTS.md` or `README.md` reads `changed since read`
-  until the next `service-index` with `--write`. Read the named files before you rely on that row;
+  or read now. It means that a file the kit read to fill the row has changed, not that a value has.
+  Every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more
+  than its line endings (a CRLF reads as LF) reads `changed since read` until the next
+  `service-index` with `--write`, and so does an edit of the command on the first
+  `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the root
+  `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses as
+  a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
+  the root one, its `scripts.test`; so does a root `README.md` left with a code block that never
+  closes or with bytes that are not UTF-8 text, while a root `AGENTS.md` left so gives no verdict:
+  the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to
+  a Routes table or a changed `scripts.test` string reads so though no value changes. A Routes
+  section runs to the next heading of its level or above, so a line added at its end, even the
+  blank line above a new heading placed directly below it, reads so too. A prose-only edit of the
+  service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
+  and its Routes sections, reads `unchanged`, and so does a dependency's new version in a
+  `package.json`. Read the named files before you rely on that row;
   the dry run of `service-index` lists under `kit values changed` each of the kit's own values that
   a write would rewrite or remove, and each interface it would add to a Produces cell that holds
   others; a value that only fills an empty cell shows in the table.
@@ -110,7 +127,9 @@ mode writes it), and draw no graph from guesses.
 The team map is one marked block of the map file, `.ai/team-map.md` in the tracked location, shown
 below as it sits there. kit-setup's workspace mode writes it, and below it the workspace overview
 and the provenance block, which records which values in the table are the kit's and each service's
-source files, with a digest of each file whose content can change a value. A later write keeps
+source files (a `tsconfig.json` only beside a `package.json`), with a digest of each file whose
+content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the
+parts the kit reads). A later write keeps
 each value the team put in a cell, though one that equals what
 its source declares becomes the kit's; a value of the kit's follows its source, and a cell the team
 clears is filled again. In the old layout, on the write that moves the table into the map file, and
