@@ -32,6 +32,14 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-14
+
+### INFRA-MODIFIED: The plugin listings say what each pack does and carry discovery keywords, and the README shows December's additions
+- **What:** each pack's Claude `plugin.json` gains `keywords` (Claude Code's discovery tags) and a description that names what the pack does; each Codex `plugin.json` carries the same keywords and description, with a matching `interface.shortDescription` and `longDescription`; the Claude marketplace's description names the kit's workflows, and each of its plugin entries gains a `category`, `tags` and the pack's new description. No manifest states a count. The README gains a What's new section, three workflow cards (an API request collection, a team map, the kit's own usage), a release stage in its stages diagram, a diagram of where the team map lives, two rows in its comparison with a prompt library, and the drawn flows of four more workflow cards, with a release check for them in `docs/working-on-the-kit.md`.
+- **Why:** the Claude manifests carried no `keywords`, and the listings described packs in the kit's own words ("Source planning, ownership and parallel research workflows") rather than in the terms a developer looks for. The README predated 33 changelog entries (those after 2026-12-05) and named neither Bruno, the usage ledger nor effort weighting on any line. No search or traffic data exists to measure the effect of either change.
+- **Files:** `README.md`, `.claude-plugin/marketplace.json`, `plugins/{core,orchestration,research,skill-authoring,python}/.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`, `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** none at run time. The packs' listings in Claude Code's `/plugin` and Codex's plugin directory change, and every pack takes one new build stamp, so a plugin update fetches each.
+
 ## 2026-12-13
 
 ### INFRA-MODIFIED: The session extractor counts each response's tokens once, by thread, model, skill span and Workflow kind, and the plugin version of each skill load

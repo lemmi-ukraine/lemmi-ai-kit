@@ -2,13 +2,23 @@
   "name": "lemmi-ai-kit-python",
   "displayName": "Lemmi AI Kit Python",
   "version": "0.2.0+codex.20261201010517",
-  "description": "Python-specific conventions for projects using the Lemmi AI Kit core plugin.",
+  "description": "Python coding and testing conventions your agent loads in a Python project: typed models, one class per file, and integration tests against real dependencies.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
   },
   "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
   "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "python",
+    "conventions",
+    "testing",
+    "testcontainers"
+  ],
   "skills": [
     "./skills/"
   ]
