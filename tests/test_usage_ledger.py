@@ -3791,8 +3791,11 @@ _FIELDS_OF_TYPE: dict[str, tuple[str, ...]] = {
 
 
 def _leaks(ledger_bytes: bytes, folder: Path) -> list[str]:
-    """Each planted string, and each part of the temporary folder's path, that the bytes hold."""
-    forbidden = ("zzsent", str(folder), folder.name, folder.parent.name)
+    """Each planted string, and each part of the temporary folder's path, that the bytes hold.
+    A part of fewer than 4 characters (a short `--basetemp` such as `t`) is left out: it occurs in
+    ordinary words of any record, so holding it proves nothing about a leak."""
+    parts = (folder.name, folder.parent.name)
+    forbidden = ("zzsent", str(folder), *(part for part in parts if len(part) >= 4))
     return [text for text in forbidden if text.encode() in ledger_bytes]
 
 

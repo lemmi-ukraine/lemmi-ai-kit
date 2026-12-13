@@ -1,18 +1,18 @@
-"""`usage sweep`: record the sessions of a window that no hand-off or close recorded (UC-03 steps 1
-to 4).
+"""`usage sweep`: record the sessions of a window that no hand-off or close recorded (the
+sweep's four steps).
 
 session-retrospective runs it every two weeks, before `usage table`. The folders are `--project`
 and each directory directly inside it that holds a `.git` entry. Per folder it runs the
 session extractor over the window on that folder's own session store, then appends, under the
 ledger's lock, one `sweep` record per (session, slug) for each session the ledger still holds no
-measured record of (CH-12): the slugs are the `Task:` values of every hand-off, in any of the
+measured record of: the slugs are the `Task:` values of every hand-off, in any of the
 folders, whose `Sessions:` line names the session, and a session no hand-off names goes under
 `unattributed`. A listed session the extractor could not measure gets one `measured: false`
 record under `unattributed`.
 
 A folder with no session store of its own is named and skipped. An extractor that fails or runs
 past its time, or an aggregate whose `generatedFor` window is not the sweep's, marks that folder
-not measured, with the reason, and nothing is appended for it (UC-03 E2). Every outcome is a
+not measured, with the reason, and nothing is appended for it. Every outcome is a
 printed line and the command exits 0: only a usage error exits 2. Nothing printed holds text
 from a session or a path: slugs, folder labels, counts and dates only.
 
@@ -477,7 +477,7 @@ def _unmeasured_held(read: LedgerRead) -> set[str]:
 def _decide(
     read: LedgerRead, offers: Sequence[_Offer], tally: SweepTally
 ) -> list[LedgerRecord]:
-    """Under the lock: what the ledger read now still lacks (CH-12).
+    """Under the lock: what the ledger read now still lacks.
 
     A session with a measured record under any slug is already covered: a close that landed
     while the extractor ran keeps the session out. A session with only `measured: false` records
@@ -649,7 +649,7 @@ def _sweep_folder(
 def _swept_and_stated(
     folder: Path, label: str, attribution: Attribution, window: _Window
 ) -> _Outcome:
-    """Sweep one folder, then write its status file, whatever the outcome (UC-03 E2)."""
+    """Sweep one folder, then write its status file, whatever the outcome."""
     outcome = _sweep_folder(folder, label, attribution, window)
     problem = write_status(
         folder, window.since, window.until, outcome.state, outcome.cause

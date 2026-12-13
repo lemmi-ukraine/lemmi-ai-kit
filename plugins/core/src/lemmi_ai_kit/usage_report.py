@@ -6,9 +6,9 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 - the ledger of `--project` and of each repository directly inside it;
 - each of those folders' learnings buffer, for the entries the ledger holds no lesson record of;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
-  sessions' first days, to name the days with no transcript left (UC-03 A1);
+  sessions' first days, to name the days with no transcript left;
 - each folder's last sweep status (`.ai/tmp/usage-sweep/status.json`): its window, its state and
-  its reason, to tell a day a finished sweep covered from one it did not (UC-03 E2);
+  its reason, to tell a day a finished sweep covered from one it did not;
 - `<project>/.ai/kit-usage.toml` for the mandated skills, and the kit's registry for names.
 
 The window is `--since` to `--until`, both included; no clock is read. Per (session, slug) only
@@ -17,7 +17,7 @@ the date of its newest measured record, whichever task that record is for, and t
 rows count; a session never measured reads not measured in the one window that holds the date
 of its newest record. Every total counts a session once, by its newest row, however many slugs
 it has; a per-task cell counts it under each slug. Missing data reads not measured, never 0: per
-folder, the days before its first session record (UC-03 E1) and the days after its last one
+folder, the days before its first session record and the days after its last one
 that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
 tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
 
@@ -81,7 +81,7 @@ DEFAULT_MANDATED: tuple[str, ...] = (
     "task-learnings",
     "plan-critic",
 )
-# CH-20: a closed task exists only when task-learnings writes its close record.
+# A closed task exists only when task-learnings writes its close record.
 BY_CONSTRUCTION = "task-learnings"
 TASKS_SHOWN = 10
 CONTEXT_ROWS = 15
@@ -540,8 +540,8 @@ def _days(since: datetime.date, until: datetime.date) -> list[datetime.date]:
 @dataclass(frozen=True)
 class FolderDays:
     """One folder's days of the window that read not measured: `no_data` holds them all, the
-    days before its first session record (UC-03 E1) and `uncovered`, the days after its last one
-    that no finished sweep of the folder covered (UC-03 E2)."""
+    days before its first session record and `uncovered`, the days after its last one
+    that no finished sweep of the folder covered."""
 
     label: str
     no_data: tuple[datetime.date, ...]
@@ -583,7 +583,7 @@ def _add_task(model: Model, row: Row) -> None:
 
 
 def _count_once(model: Model) -> None:
-    """Each session's newest row is its one entry in every total (UC-03 step 5)."""
+    """Each session's newest row is its one entry in every total."""
     for row in model.rows.values():
         held = model.sessions.get(row.session)
         if held is None or (row.at, row.order) >= (held.at, held.order):
@@ -910,7 +910,7 @@ class Mandated:
 def read_mandated(project: Path) -> Mandated:
     """`mandated = [...]` of `<project>/.ai/kit-usage.toml`, or the default when the file is
     absent. A file that does not parse, or holds no list of strings, is a problem: the default
-    is never used in its place (CH-06)."""
+    is never used in its place."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
         raw = path.read_bytes()
@@ -1274,7 +1274,7 @@ def _first_seen(
 
 
 def _transcript_line(model: Model) -> str:
-    """UC-03 A1: the days before the first transcript every folder's finished sweep found. A day
+    """The days before the first transcript every folder's finished sweep found. A day
     that one folder's last sweep did not finish over is never named, since that folder's
     transcripts of the day may be there; a folder with no session store holds none."""
     days = _days(model.since, model.until)
@@ -1315,7 +1315,7 @@ def _last_good_day(read: LedgerRead) -> str:
 
 
 def _ledger_lines(model: Model) -> list[str]:
-    """Per folder: a blocked ledger, and UC-03 E1's `ledger: none before <date>`."""
+    """Per folder: a blocked ledger, and the `ledger: none before <date>` line."""
     lines: list[str] = []
     after = (model.until + datetime.timedelta(days=1)).isoformat()
     for folder in model.folders:
@@ -1367,7 +1367,7 @@ def _arms(model: Model) -> dict[str, tuple[int, int]]:
 
 
 def _diagnostics(model: Model) -> list[str]:
-    """The seven join diagnostics of metric-validity-check (CH-15), for the session-task join."""
+    """The seven join diagnostics of metric-validity-check, for the session-task join."""
     sessions = len(model.sessions)
     linked = len(model.with_task & set(model.sessions))
     slugs_of: dict[str, set[str]] = {}
@@ -1449,7 +1449,7 @@ def _no_data_lines(model: Model) -> list[str]:
 
 
 def _sweep_lines(model: Model) -> list[str]:
-    """UC-03 E2, per folder: a last sweep of the window that failed, with its reason; else the
+    """Per folder: a last sweep of the window that failed, with its reason; else the
     days after the last record that no finished sweep covered; and a folder with no store."""
     lines: list[str] = []
     for days in model.folder_days:

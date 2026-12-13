@@ -139,7 +139,7 @@ def session_own_day(entry: object, today: date) -> date:
 def _refused(outcome: AppendOutcome) -> list[str]:
     """What a run prints when `append_records` wrote nothing for a reason: the reason. For a
     ledger git would track the ledger's reason already names the line to add and the file to add
-    it to (UC-02 E5), so nothing is added to it here."""
+    it to, so nothing is added to it here."""
     return [f"{NOT_RECORDED}{outcome.reason}"]
 
 
@@ -424,7 +424,7 @@ def _candidates(
 def _classify(
     read: LedgerRead, candidates: list[_Candidate], slug: str, tally: _Tally
 ) -> None:
-    """Sort the candidates into the classes of UC-02 step 6, against what the ledger holds now.
+    """Sort the candidates into the append classes, against what the ledger holds now.
 
     A (session, slug) the ledger already has a measured record for is `already present`: the new
     record supersedes it (readers take the newest), and nothing is rewritten. `candidates` holds

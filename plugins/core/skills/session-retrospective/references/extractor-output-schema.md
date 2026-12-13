@@ -110,7 +110,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 ### `unmeasured` (v10)
 
 The sessions the run was asked for and could not count, so that a total over `sessions` is never
-read as complete when it is not (UC-01 E2). Each item is `{ "sessionId": "…", "reason": "…" }`, and
+read as complete when it is not. Each item is `{ "sessionId": "…", "reason": "…" }`, and
 the reason is one of three fixed words, never a path or a message:
 
 - `no transcript`: task mode was given the id and the session folder holds no transcript of that
@@ -530,7 +530,7 @@ extractor refuses to write an aggregate with any other.
 | `scripts` | `{ "<skill>/<file>.py": use leaf }`: skill-script runs, an interpreter (`python`, `python3`, `uv run … python`) or the script itself run on a path `…/skills/<skill>/scripts/<file>.py`, with either separator |
 | `programs` | `{ program: use leaf }`: every other command, by the program's name with its path stripped and no argument; a wrapper is not the program (below) |
 | `workflows` | `{ kind: { "main", "agent", "workflow" } }`: Workflow runs by kind (below); no run name is kept |
-| `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too (UC-01 A1); `commands` is there only when one is; a name that is no key (below) counts under `_other` |
+| `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too; `commands` is there only when one is; a name that is no key (below) counts under `_other` |
 | `notCounted` | `unknownShapes`, `unknownTypes` (by record type name, a record with no `type` as `_no_type`, a name that is no key (below) under `_other`), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unparsedCommands`, `unmappedNames` (the distinct bare names under `unregistered`, skills and commands together, counted before the key rule, so two names under `_other` are two): what the pass could not count, each with its number |
 
 A **use leaf** is `{ "main": n, "agent": n, "workflow": n, "errors": n }`, the uses by thread and the

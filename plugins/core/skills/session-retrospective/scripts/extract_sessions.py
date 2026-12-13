@@ -1943,7 +1943,7 @@ def _shell_commands(tool, command, unclosed=None):
     one pass that never fails: a quote, a group or a body that never closes takes the rest of the
     text. `unclosed`, a list when given, gets one item for each quote, substitution or subshell,
     or heredoc body the text leaves open ("quote", "substitution", which an open `(` is too, or
-    "heredoc"; CH-13); what is returned is the same with it or without it. Braces are not
+    "heredoc"); what is returned is the same with it or without it. Braces are not
     matched: an unbalanced `{` group is split and its commands are listed, and a `)` that closes
     nothing ends a `case` pattern (_PATTERN_END), so a reader that drops a pattern's words drops
     the commands before a stray one; neither is reported in `unclosed`."""
@@ -4023,7 +4023,7 @@ def load_kit_registry():
 def map_kit_name(registry, name, kind="skill"):
     """Where a counted name is filed: (KIT_TOOL, name) for a Claude Code tool, which keeps its name
     and never maps; (KIT_SKILL_ID, id) for a skill name the registry holds; (KIT_UNREGISTERED,
-    bare name) for one it does not, with its kit prefix stripped (UC-01 A1). A support-CLI
+    bare name) for one it does not, with its kit prefix stripped. A support-CLI
     subcommand (KIT_COMMAND) has no prefix: (KIT_SKILL_ID, its LAK-C id) or (KIT_UNREGISTERED,
     name)."""
     if kind == KIT_TOOL:
@@ -4354,7 +4354,7 @@ def kit_usage_for_session(jsonl_path):
 
 # --- kit usage, part 2 (v10): commands, scripts, programs and Workflow runs ------------------------
 # The kit-usage pass also reads each Bash call and each Workflow call of a session, in every thread,
-# each tool_use id once (UC-01 steps 4, 5 and 7). PowerShell calls are not read.
+# each tool_use id once. PowerShell calls are not read.
 #   * A Bash call's command is walked by _shell_commands, which yields its simple commands outside
 #     quotes and heredoc bodies; Bash's reserved words, the patterns of a `case` branch and a
 #     function definition `name()` are no command, and an empty program word runs nothing
@@ -4379,7 +4379,7 @@ def kit_usage_for_session(jsonl_path):
 #     A call whose result is marked is_error gives one error to each use the call made (R-06); a
 #     call with no result gives none. A call whose text leaves a quote, a substitution or
 #     subshell, or a heredoc body open is not read for uses: it is counted once under
-#     notCounted.unparsedCommands (CH-13).
+#     notCounted.unparsedCommands.
 #   * Every name that becomes a key is kept only when it fits the rule of its kind (_kit_key); any
 #     other is counted under KIT_OTHER_KEY, so no use or error is lost and the ledger never refuses
 #     the session's record.
@@ -4954,7 +4954,7 @@ def _kit_shell_usage(shell, registry, usage):
     return len(unmapped)
 
 
-# The reasons of the aggregate's top-level `unmeasured` (v10, UC-01 E2): fixed words, never a path
+# The reasons of the aggregate's top-level `unmeasured` (v10): fixed words, never a path
 # or a message.
 UNMEASURED_REASON_NO_TRANSCRIPT = "no transcript"
 UNMEASURED_REASON_UNREADABLE = "unreadable"
@@ -4967,7 +4967,7 @@ UNMEASURED_REASONS = (
 
 
 def unmeasured_sessions(task_unmeasured, dropped, kit_failed=(), times=None):
-    """The aggregate's top-level `unmeasured` (v10, UC-01 E2): [{"sessionId", "reason"}] for each
+    """The aggregate's top-level `unmeasured` (v10): [{"sessionId", "reason"}] for each
     session a task-mode run was given and could not measure (`no transcript`, or `unreadable`
     for a transcript that could not be opened or processed), each session of any run whose
     processing raised (`unreadable`), each session whose kit-usage pass
