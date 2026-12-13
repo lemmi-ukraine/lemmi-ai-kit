@@ -11034,3 +11034,437 @@ def test_a_credential_or_an_address_as_a_first_word_counts_under_other(
     assert usage["commands"][_LINT_ID]["targets"] == {"_other": {"main": 3}}
     text = (out / "aggregate.json").read_text(encoding="utf-8")
     assert [word for word in planted if word in text] == []
+
+
+# --- kit usage: tokens per response and the plugin version of each load -------------------------
+# Each case calls the pass on a store written to tmp_path; every expected number is counted by
+# hand from the records the case writes. A response's records carry its message.id, model and
+# usage, as Claude Code writes them; the records of the other kit-usage cases carry neither id nor
+# usage, so they are no response.
+_KT_MODEL = "claude-a-1"
+
+
+def _kt_usage(fresh, write, read, output, **detail):
+    """A message.usage: the four API quantities, then any detail keys given."""
+    return {
+        "input_tokens": fresh,
+        "cache_creation_input_tokens": write,
+        "cache_read_input_tokens": read,
+        "output_tokens": output,
+        **detail,
+    }
+
+
+def _kt_record(message, clock="10:00:05", blocks=None, **record):
+    """An assistant record whose message holds the keys of `message` and the content `blocks`
+    (one text block when none are given)."""
+    return {
+        "type": "assistant",
+        "timestamp": _kit_clock(clock),
+        "message": {"content": blocks or [_text("ok")], **message},
+        **record,
+    }
+
+
+def _kt_response(message_id, usage, model=_KT_MODEL, **record):
+    """A record of the response `message_id` of `model`, which carries `usage`."""
+    return _kt_record({"id": message_id, "model": model, "usage": usage}, **record)
+
+
+def _kt_pass(tmp_path, main_rows, agents=None, workflows=None):
+    """kitUsage of the store written to tmp_path (an operator's prompt, then `main_rows`), from a
+    direct call of the pass."""
+    rows = [_kit_prompt("10:00:00"), *main_rows]
+    sdir = _kit_store(tmp_path, rows, agents=agents, workflows=workflows)
+    return ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+
+
+def _kt_leaf(
+    responses, fresh=0, write5m=0, write1h=0, write=0, read=0, thinking=0, out=0
+):
+    """The figures of one model key as the pass writes them: its non-zero quantities only."""
+    leaf = {
+        "responses": responses,
+        "input": fresh,
+        "cacheWrite5m": write5m,
+        "cacheWrite1h": write1h,
+        "cacheWriteOther": write,
+        "cacheRead": read,
+        "outputThinking": thinking,
+        "outputOther": out,
+    }
+    return {key: n for key, n in leaf.items() if n}
+
+
+def test_kit_tokens_count_a_response_written_as_three_records_once(tmp_path):
+    """One response written as a thinking, a text and a tool_use record, each record with the
+    response's usage, counts once: responses 1, input 2, cache write 30, cache read 400 and
+    output 50, not three times each. The tool_use block is still read as a call."""
+    usage = _kt_usage(2, 30, 400, 50)
+    blocks = (
+        [{"type": "thinking", "thinking": "a plan"}],
+        [_text("listing the folder")],
+        [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}],
+    )
+    rows = [
+        _kt_response("m1", usage, blocks=list(b), uuid=f"r{i}")
+        for i, b in enumerate(blocks)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    # The guard: the transcript written holds three records of the one response.
+    written = (tmp_path / "src" / f"{_KIT_SID}.jsonl").read_text(encoding="utf-8")
+    ids = [
+        record.get("message", {}).get("id")
+        for record in map(json.loads, written.splitlines())
+    ]
+    assert ids.count("m1") == 3
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+    assert kit["tools"]["main"] == {"Bash": 1}
+
+
+def test_kit_tokens_add_the_responses_of_one_model(tmp_path):
+    """Two responses of one model in one transcript: each quantity is the sum of the two, and
+    responses 2."""
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), clock="10:00:06"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(2, fresh=5, write=37, read=900, out=120)}
+    }
+
+
+def test_kit_tokens_count_a_response_in_two_transcripts_once_under_the_thread_read_first(
+    tmp_path,
+):
+    """A response in the main transcript and again, with the same id and usage, in an Agent-tool
+    helper counts once, under main. The helper's own response counts under agent, which shows
+    the helper is read."""
+    replayed = _kt_response("m1", _kt_usage(2, 30, 400, 50))
+    helper = [_A_TASK, replayed, _kt_response("m2", _kt_usage(3, 7, 500, 70))]
+    kit = _kt_pass(tmp_path, [replayed], agents={"a": helper})
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)},
+        "agent": {_KT_MODEL: _kt_leaf(1, fresh=3, write=7, read=500, out=70)},
+    }
+
+
+def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(
+    tmp_path,
+):
+    """A cache write of 30 split 10 for five minutes and 20 for an hour, and an output of 50 of
+    which 40 is thinking: the buckets are input 2, cacheWrite5m 10, cacheWrite1h 20, cacheRead
+    400, outputThinking 40 and outputOther 10, with no cacheWriteOther, and they sum to 482, the
+    response's four API quantities. An iterations list of double the figures adds nothing."""
+    split = {"ephemeral_5m_input_tokens": 10, "ephemeral_1h_input_tokens": 20}
+    doubled = _kt_usage(
+        4,
+        60,
+        800,
+        100,
+        cache_creation={
+            "ephemeral_5m_input_tokens": 20,
+            "ephemeral_1h_input_tokens": 40,
+        },
+        output_tokens_details={"thinking_tokens": 80},
+    )
+    usage = _kt_usage(
+        2,
+        30,
+        400,
+        50,
+        cache_creation=split,
+        output_tokens_details={"thinking_tokens": 40},
+        iterations=[doubled],
+    )
+    kit = _kt_pass(tmp_path, [_kt_response("m1", usage)])
+    leaf = kit["tokens"]["main"][_KT_MODEL]
+    assert leaf == {
+        "responses": 1,
+        "input": 2,
+        "cacheWrite5m": 10,
+        "cacheWrite1h": 20,
+        "cacheRead": 400,
+        "outputThinking": 40,
+        "outputOther": 10,
+    }
+    buckets = sum(n for key, n in leaf.items() if key != "responses")
+    assert buckets == 482 == sum(usage[key] for key in ex.KIT_API_QUANTITIES)
+
+
+def test_kit_tokens_read_an_absent_or_null_detail_as_no_split(tmp_path):
+    """Three responses of cache write 30 and output 50: one with no detail objects, one with
+    both null, one with every split and thinking value null. Each is readable and wholly
+    cacheWriteOther and outputOther: responses 3, cacheWriteOther 90, outputOther 150."""
+    null_values = {
+        "cache_creation": {
+            "ephemeral_5m_input_tokens": None,
+            "ephemeral_1h_input_tokens": None,
+        },
+        "output_tokens_details": {"thinking_tokens": None},
+    }
+    rows = [
+        _kt_response("m1", _kt_usage(1, 30, 2, 50)),
+        _kt_response(
+            "m2",
+            _kt_usage(1, 30, 2, 50, cache_creation=None, output_tokens_details=None),
+        ),
+        _kt_response("m3", _kt_usage(1, 30, 2, 50, **null_values)),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(3, fresh=3, write=90, read=6, out=150)}
+    }
+    assert "unreadableUsage" not in kit["notCounted"]
+
+
+def test_kit_tokens_keep_each_model_apart(tmp_path):
+    """Responses of claude-a-1 (two) and claude-b-2 (one) are two keys, each with its own sums."""
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), model="claude-b-2"),
+        _kt_response("m3", _kt_usage(5, 0, 0, 10)),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "claude-a-1": _kt_leaf(2, fresh=7, write=30, read=400, out=60),
+            "claude-b-2": _kt_leaf(1, fresh=3, write=7, read=500, out=70),
+        }
+    }
+
+
+def test_kit_tokens_count_a_missing_or_unfit_model_under_other(tmp_path):
+    """A response with no model and one whose model holds a blank and a slash are both counted
+    under _other of their thread, summed."""
+    rows = [
+        _kt_record({"id": "m1", "usage": _kt_usage(2, 30, 400, 50)}),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), model="claude a/1"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {"_other": _kt_leaf(2, fresh=5, write=37, read=900, out=120)}
+    }
+
+
+def test_kit_tokens_append_each_pricing_flag_that_differs_from_its_default(tmp_path):
+    """Six responses of claude-a-1: the default flags; speed fast; tier priority with geo us;
+    speed fast with tier priority; no speed and a null tier; the tier "a b". The keys are the
+    model name for the first and the fifth, then :fast, :priority:us and :fast:priority in the
+    flags' order, and _other for the tier that fits no key."""
+    flags = [
+        {"speed": "standard", "service_tier": "standard", "inference_geo": "global"},
+        {"speed": "fast"},
+        {"service_tier": "priority", "inference_geo": "us"},
+        {"speed": "fast", "service_tier": "priority"},
+        {"service_tier": None},
+        {"service_tier": "a b"},
+    ]
+    rows = [
+        _kt_response(f"m{i}", _kt_usage(1, 0, 0, 1, **flag))
+        for i, flag in enumerate(flags)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "_other": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1": _kt_leaf(2, fresh=2, out=2),
+            "claude-a-1:fast": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1:fast:priority": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1:priority:us": _kt_leaf(1, fresh=1, out=1),
+        }
+    }
+
+
+def test_kit_tokens_read_a_flag_that_is_not_a_string_as_its_default(tmp_path):
+    """A response whose speed is a number, whose tier is a boolean and whose geo is a list is
+    keyed by its model name alone."""
+    flags = {"speed": 1, "service_tier": True, "inference_geo": ["us"]}
+    kit = _kt_pass(tmp_path, [_kt_response("m1", _kt_usage(1, 0, 0, 1, **flags))])
+    assert kit["tokens"] == {"main": {_KT_MODEL: _kt_leaf(1, fresh=1, out=1)}}
+
+
+def test_kit_tokens_leave_out_a_response_whose_quantities_are_all_zero(tmp_path):
+    """A session whose only response is a <synthetic> one with all four quantities 0 is measured
+    with tokens {}, and no <synthetic> or _other key is written anywhere. The control: the same
+    response with an output of 1 is counted, under _other, so the key scan can fire."""
+    synthetic = _kt_response("m1", _kt_usage(0, 0, 0, 0), model="<synthetic>")
+    kit = _kt_pass(tmp_path / "zero", [synthetic])
+    # The guard: the pass ran on the session.
+    assert kit["registry"] == "read"
+    assert kit["tokens"] == {}
+    assert not {"<synthetic>", "_other"} & set(_kit_keys(kit))
+    assert "<synthetic>" not in json.dumps(kit)
+    assert "unreadableUsage" not in kit["notCounted"]
+    counted = _kt_response("m1", _kt_usage(0, 0, 0, 1), model="<synthetic>")
+    control = _kt_pass(tmp_path / "one", [counted])
+    assert control["tokens"] == {"main": {"_other": _kt_leaf(1, out=1)}}
+    assert "_other" in _kit_keys(control)
+
+
+def test_kit_tokens_count_each_unreadable_usage_and_leave_a_record_with_neither_key_alone(
+    tmp_path,
+):
+    """One readable response beside eleven assistant records whose usage cannot be read, one per
+    cause, and one record with neither message.id nor message.usage: unreadableUsage is 11 and
+    tokens holds the readable response alone. The record with neither key adds to neither."""
+    nothing = {"cache_creation_input_tokens": 1, "cache_read_input_tokens": 1}
+    causes = [
+        _kt_record({"model": _KT_MODEL, "usage": _kt_usage(1, 1, 1, 1)}),
+        _kt_response("u2", "1 1 1 1"),
+        _kt_response("u3", {"input_tokens": 1, **nothing}),
+        _kt_response("u4", _kt_usage(-1, 1, 1, 1)),
+        _kt_response("u5", _kt_usage(1, 1, True, 1)),
+        _kt_response("u6", _kt_usage(1, 1, 1, "5")),
+        _kt_response(
+            "u7", _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": 60})
+        ),
+        _kt_response(
+            "u8",
+            _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": "40"}),
+        ),
+        _kt_response("u9", _kt_usage(1, 30, 1, 1, cache_creation=[10, 20])),
+        _kt_response(
+            "u10",
+            _kt_usage(
+                1,
+                30,
+                1,
+                1,
+                cache_creation={
+                    "ephemeral_5m_input_tokens": -10,
+                    "ephemeral_1h_input_tokens": 30,
+                },
+            ),
+        ),
+        _kt_response(
+            "u11",
+            _kt_usage(
+                1,
+                30,
+                1,
+                1,
+                cache_creation={
+                    "ephemeral_5m_input_tokens": 20,
+                    "ephemeral_1h_input_tokens": 20,
+                },
+            ),
+        ),
+    ]
+    neither = _kit_call("c1", "Bash", "10:00:20", {"command": "ls"})
+    assert not {"id", "usage"} & set(neither["message"])
+    rows = [_kt_response("m1", _kt_usage(2, 30, 400, 50)), *causes, neither]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 11
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+    assert kit["tools"]["main"] == {"Bash": 1}
+
+
+def test_kit_tokens_read_an_id_without_usage_or_a_usage_without_a_string_id_as_unreadable(
+    tmp_path,
+):
+    """A record with only one of message.id and message.usage is unreadable, not no response:
+    a numeric id beside a readable usage counts 1, and a response id with no usage counts 1 at
+    its first record and nothing at its second, as a later record of a response adds nothing."""
+    rows = [
+        _kt_record({"id": 7, "model": _KT_MODEL, "usage": _kt_usage(1, 1, 1, 1)}),
+        _kt_record({"id": "m9", "model": _KT_MODEL}, uuid="r1"),
+        _kt_record({"id": "m9", "model": _KT_MODEL}, uuid="r2"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {}
+
+
+def test_kit_tokens_read_an_empty_id_as_unreadable_and_an_empty_model_as_no_name(
+    tmp_path,
+):
+    """Two records whose message.id is empty are unreadable, each counted, rather than one
+    response that the second folds into. A response whose model name is empty is counted under
+    _other, even with a flag that alone would make a key."""
+    rows = [
+        _kt_response("", _kt_usage(1, 0, 0, 1)),
+        _kt_response("", _kt_usage(2, 0, 0, 2)),
+        _kt_response("m1", _kt_usage(3, 0, 0, 3, speed="fast"), model=""),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {"main": {"_other": _kt_leaf(1, fresh=3, out=3)}}
+
+
+def _kt_base_dir(path, clock, as_block=True, lead=""):
+    """The record that follows a skill load: it names the skill's base directory `path`, as a
+    text block or as string content, after the blanks `lead`."""
+    text = f"{lead}Base directory for this skill: {path}\n\n# A skill\n\nIts body."
+    return {
+        "type": "user",
+        "isMeta": True,
+        "timestamp": _kit_clock(clock),
+        "message": {"role": "user", "content": [_text(text)] if as_block else text},
+    }
+
+
+def _kt_load(call_id, skill, clock, path, **shape):
+    """A Skill-tool load, its result, and the base-directory record that follows it."""
+    return [
+        _kit_skill(call_id, skill, clock),
+        _kit_result(call_id, clock),
+        _kt_base_dir(path, clock, **shape),
+    ]
+
+
+def test_kit_load_versions_count_the_plugin_and_version_a_base_directory_names(
+    tmp_path,
+):
+    """Six skill loads, each followed by its base-directory record: a text block; string content
+    under a folder with a blank; a project's own skill; a Windows path after leading blanks; a
+    version with a + in an Agent-tool helper; a version with an @ in a Workflow agent. And an
+    operator's prompt that quotes a base-directory line after other text. loadVersions counts
+    the four plugin-cache versions, the + kept and the @ one under _other, the quoted line
+    counts nothing, and no other part of any path is written anywhere in kitUsage."""
+    cache = "/u/x/.claude/plugins/cache/m"
+    windows = r"C:\Users\x\.claude\plugins\cache\m\pack-c\3.0.0\skills\s"
+    quoted = "Base directory for this skill: /u/.claude/plugins/cache/m/pack-f/6.0.0/skills/s"
+    main = [
+        *_kt_load("k1", "plan-critic", "10:00:10", f"{cache}/pack-a/1.0.0/skills/s"),
+        *_kt_load(
+            "k2",
+            "task-learnings",
+            "10:00:20",
+            "/u/a b/.claude/plugins/cache/m/pack-b/2.0.0/skills/s",
+            as_block=False,
+        ),
+        *_kt_load("k3", "own-skill", "10:00:30", "/u/proj-q/.claude/skills/own-skill"),
+        *_kt_load("k4", "plan-critic", "10:00:40", windows, lead="  "),
+        _kit_prompt("10:00:50", f"see this line: {quoted}"),
+    ]
+    agent = [
+        _A_TASK,
+        *_kt_load("s1", "plan-critic", "10:01:00", f"{cache}/pack-d/4.0.0+b5/skills/s"),
+    ]
+    workflow = [
+        _A_TASK,
+        *_kt_load("w1", "plan-critic", "10:01:10", f"{cache}/pack-e/5.0.0@x/skills/s"),
+    ]
+    kit = _kt_pass(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+    # The guard: the six loads are counted, in skills or in unregistered.
+    loads = sum(sum(entry["loads"].values()) for entry in kit["skills"].values())
+    assert loads + sum(kit["unregistered"]["skills"].values()) == 6
+    assert kit["loadVersions"] == {
+        "pack-a": {"1.0.0": 1},
+        "pack-b": {"2.0.0": 1},
+        "pack-c": {"3.0.0": 1},
+        "pack-d": {"4.0.0+b5": 1},
+        "pack-e": {"_other": 1},
+    }
+    parts = ["/u/", "a b", "proj-q", "Users", ".claude", "plugins", "cache", "C:"]
+    parts += ["pack-f", "6.0.0", "5.0.0@x"]
+    # The scan can fire: every part is in the records the store holds.
+    written = json.dumps([*main, *agent, *workflow])
+    assert [part for part in parts if part in written] == parts
+    assert [part for part in parts if part in json.dumps(kit)] == []
