@@ -11987,21 +11987,25 @@ def test_kit_workflow_tokens_of_an_agent_in_no_run_folder_go_to_unnamed(tmp_path
     assert kit["workflows"] == {"unnamed": {"tokens": leaf}}
 
 
+@pytest.mark.parametrize("own_name", [None, "review-z"], ids=["nameless", "named"])
 def test_kit_workflow_tokens_of_a_run_only_a_resume_names_go_to_the_resumed_runs_kind(
-    tmp_path,
+    tmp_path, own_name
 ):
     """A run sample-build (the build kind) whose result names wf_r1, then a resume of wf_r1 whose
-    result names wf_r9 and the name review-z, and a folder wf_r9 whose agent makes one response:
-    the response is the build kind's tokens, the build kind keeps its 1 run, and no review kind
-    is written, which the resume's own name would give, as the resumed run's kind comes first."""
+    result names wf_r9, with no name of its own or with the name review-z, and a folder wf_r9
+    whose agent makes one response: either way the response is the build kind's tokens and the
+    build kind keeps its 1 run. The kind the resume's own name would give, unnamed for the
+    nameless one and a review kind for review-z, is not written, as the resumed run's kind comes
+    first."""
     resume = {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"}
+    named = {"workflowName": own_name} if own_name else {}
     main = [
         _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
         _kit_workflow_result(
             "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
         ),
         _kit_call("w2", "Workflow", "10:00:03", resume),
-        _kit_workflow_result("w2", "10:00:04", workflowName="review-z", runId="wf_r9"),
+        _kit_workflow_result("w2", "10:00:04", runId="wf_r9", **named),
     ]
     runs = {"wf_r9": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
     kit = _ks_pass(tmp_path, main, runs=runs)
@@ -12024,6 +12028,29 @@ def test_kit_workflow_tokens_of_a_resume_of_a_run_not_made_here_go_to_its_own_na
     main = [
         _kit_call("w1", "Workflow", "10:00:01", resume),
         _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r8"),
+    ]
+    runs = {"wf_r8": [_A_TASK, _kt_response("f1", _kt_usage(3, 30, 300, 3000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "tokens": _kt_leaf(1, fresh=3, write=30, read=300, out=3000)
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_resume_named_only_by_its_scripts_meta_go_to_that_kind(
+    tmp_path,
+):
+    """A resume of wf_r0, a run no Workflow call of the session made, whose inline script's meta
+    names review-x and whose result names wf_r8 but no workflowName, and a folder wf_r8 whose
+    agent makes one response: the resume's own name is read as a counted run's is, the meta's
+    name when the result gives none, so the response is the review kind's tokens, that kind
+    holds no thread count, and no unnamed kind is written."""
+    meta = "export const meta = {\n  name: 'review-x',\n  description: 'x',\n}\n"
+    resume = {"resumeFromRunId": "wf_r0", "script": meta}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", resume),
+        _kit_workflow_result("w1", "10:00:02", runId="wf_r8"),
     ]
     runs = {"wf_r8": [_A_TASK, _kt_response("f1", _kt_usage(3, 30, 300, 3000))]}
     kit = _ks_pass(tmp_path, main, runs=runs)
@@ -12079,6 +12106,38 @@ def test_kit_workflow_tokens_of_a_run_id_two_runs_name_go_to_the_first_runs_kind
             "main": 1,
             "tokens": _kt_leaf(1, fresh=1, write=10, read=100, out=1000),
         }
+    }
+
+
+def test_kit_span_and_workflow_tokens_hold_a_sum_past_the_bound_of_one_figure(tmp_path):
+    """A count is at most 10**12, and nothing bounds a sum of counts. m1 loads plan-critic, and
+    its span holds m2 and m3; a Workflow call named sample-build runs wf_r1, whose agent makes f1
+    and f2; m2, m3, f1 and f2 each have an input of 10**12. The span's input is [2 * 10**12] and
+    the build kind's input 2 * 10**12, each response counted figure for figure, as tokens adds
+    them."""
+    top = 10**12
+    main = [
+        *_ks_load("m1", _kt_usage(1, 0, 0, 1), "k1", "plan-critic", "10:00:01"),
+        _kt_response("m2", _kt_usage(top, 0, 0, 1), clock="10:00:02"),
+        _kt_response("m3", _kt_usage(top, 0, 0, 1), clock="10:00:03"),
+        _kit_call("w1", "Workflow", "10:00:04", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:05", workflowName="sample-build", runId="wf_r1"
+        ),
+    ]
+    run = [
+        _A_TASK,
+        _kt_response("f1", _kt_usage(top, 0, 0, 1)),
+        _kt_response("f2", _kt_usage(top, 0, 0, 1)),
+    ]
+    kit = _ks_pass(tmp_path, main, runs={"wf_r1": run})
+    assert kit["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [2],
+        "input": [2 * top],
+        "outputOther": [2],
+    }
+    assert kit["workflows"] == {
+        "1 build code": {"main": 1, "tokens": _kt_leaf(2, fresh=2 * top, out=2)}
     }
 
 

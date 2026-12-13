@@ -522,8 +522,9 @@ How much of the kit and of Claude Code each session used, counted by registry id
 pass of its own that reads the main transcript and every sub-agent and Workflow-agent transcript
 once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
 sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
-are written; a reader takes a missing one as 0, except `tokens` and `loadVersions`, whose absence
-means not measured (**Not measured**, below). The object holds no message text, command argument,
+are written; a reader takes a missing one as 0, except that every token figure of a session with no
+`tokens`, and every load version of one with no `loadVersions`, reads not measured, never 0
+(**Not measured**, below). The object holds no message text, command argument,
 path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
 by the session's first 8 characters and the error's class; every other key stays, and the session
 is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
@@ -672,11 +673,11 @@ folder names, not the skill's own.
 
 **Not measured.** From v11, `tokens` and `loadVersions` are written for every session the pass
 read, `{}` when empty, so `{}` is a measured nothing. An aggregate older than v11 has neither: read
-every token figure and load version of its sessions as not measured, never 0. Once `tokens` is
-present, a missing `spanTokens`, a missing kind `tokens` and a missing quantity read 0. The usage
+every token figure and load version of its sessions as not measured, never 0. In a session that has
+`tokens`, a missing `spanTokens`, a missing kind `tokens` and a missing quantity read 0. The usage
 ledger copies these keys into each session record's `counts`, and `unreadableUsage` into its
-`notCounted`; a ledger record whose `counts` holds no `tokens` reads not measured for every token
-figure, never 0.
+`notCounted`, and a record reads as its session does: one whose `counts` holds no `tokens` reads
+not measured for every token figure, and one with no `loadVersions` for every load version, never 0.
 
 **Size limit.** The usage ledger's gate refuses a record whose `counts` holds more than 20,000
 values in all, each key of an object and each item of a list being one value (a span is one).
