@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -414,10 +415,21 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
             entry(spans=[4, 5], spanTokens={"input": [1, 2]}),
             one,
         ),
+        (
+            "a quantity's span figures one shorter than the spans",
+            entry(spans=[[1, 2, 0], [3, 4, 0]], spanTokens={"input": [5]}),
+            one,
+        ),
+        ("span figures a count of 0", entry(spans=[[1, 2, 0]], spanTokens=0), one),
+        ("span figures an empty list", entry(spans=[[1, 2, 0]], spanTokens=[]), one),
         ("a kind's tokens a count", kind(9), one),
+        ("a kind's tokens a count of 0", kind(0), one),
+        ("a kind's tokens an empty list", kind([]), one),
         ("a kind's quantity a list", kind({"input": [1]}), one),
         ("loadVersions a list of counts", versions([1, 2]), one),
         ("loadVersions a count", versions(3), one),
+        ("loadVersions a count of 0", versions(0), one),
+        ("loadVersions an empty list", versions([]), one),
         (
             "a version holding an object",
             versions({_CORE: {"0.2.0": {"part": 1}}}),
@@ -456,6 +468,16 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
             TokenFigures(models=(ModelFigures("main", "m-a", Figures()),)),
         ),
         (
+            "an explicit 0 in a model's figures",
+            {"tokens": {"main": {"m-a": {"responses": 1, "input": 0}}}},
+            TokenFigures(models=(ModelFigures("main", "m-a", Figures(responses=1)),)),
+        ),
+        (
+            "an explicit 0 in a kind's figures",
+            kind({"input": 2, "cacheRead": 0}),
+            TokenFigures(kinds=(KindFigures("review", Figures(input=2)),)),
+        ),
+        (
             "a count of ten to the twelfth",
             {"tokens": {"workflow": {"m-a": {"cacheRead": 10**12}}}},
             TokenFigures(
@@ -483,9 +505,9 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
             TokenFigures(kinds=(KindFigures("unnamed", Figures(input=4)),)),
         ),
         (
-            "a kind entry that is a count reads as one with no tokens",
-            {"tokens": {}, "workflows": {"review": 5}},
-            TokenFigures(kinds=(KindFigures("review", Figures()),)),
+            "a kind entry that is a count or a list holds nothing, no kind of 0",
+            {"tokens": {}, "workflows": {"review": 5, "plan": [1, 2]}},
+            TokenFigures(),
         ),
         (
             "a skill entry that is a count holds no span",
@@ -512,17 +534,20 @@ def test_each_entity_of_another_shape_is_left_out_and_counted_once() -> None:
     """Each entity of a record (the figures by thread and model, a skill's span figures, a kind's
     figures, a plugin's load versions and `loadVersions` itself) in a shape the gate lets through
     but capture never writes reads as no figure of that entity and 1 not read, two plugins' as 2;
-    the shapes capture writes, or that carry no figure of another shape, count nothing. Every
-    case's record passes the gate (`session_record` raises otherwise)."""
+    the shapes capture writes, or that carry no figure of another shape, count nothing. A 0 or an
+    empty list where capture writes an object is such a shape, never an absent figure, and so is
+    a span-figure list one shorter or one longer than the spans; an explicit 0 in figures reads 0;
+    a kind entry that is not an object is no kind. Every case's record passes the gate
+    (`session_record` raises otherwise)."""
     cases = _each_entity_cases(_id("plan-critic"))
-    assert len(cases) == 28
+    assert len(cases) == 37
     wrong = {
         name: (got, expected)
         for name, counts, expected in cases
         if (got := _read(_record(counts))) != expected
     }
     assert wrong == {}
-    assert sum(expected.not_read for _, _, expected in cases) == 16
+    assert sum(expected.not_read for _, _, expected in cases) == 23
 
 
 # --- figures kept by name -----------------------------------------------------------------------
@@ -649,14 +674,40 @@ def test_the_tables_model_gives_each_session_the_figures_of_its_newest_record(
     assert read_token_figures(without_tokens, registry) is None
 
 
+def _each_key_numbered(keys: Sequence[str]) -> TokenFigures | None:
+    """The reader on one model holding each of `keys` with its place plus 1."""
+    numbered = {key: place + 1 for place, key in enumerate(keys)}
+    return read_token_figures(
+        {"tokens": {"main": {"m-a": numbered}}}, load_manifest().registry
+    )
+
+
 def test_the_quantities_and_threads_are_the_ones_the_extractor_writes() -> None:
     """The eight quantities and three threads read here are the session extractor's
-    `KIT_TOKEN_KEYS` and `KIT_THREADS`, in its order: a quantity added there and not here would add
-    to nothing. Guard: a planted list with one name changed differs."""
+    `KIT_TOKEN_KEYS` and `KIT_THREADS`, in its order, and each of its quantities is read into a
+    field of its own: a quantity added there and not here would add to nothing. Guard, fired at a
+    known positive: the extractor's names with the last one changed read 0 in its place, so the
+    reading of the true names would show a changed name."""
     module = _extractor()
     keys = cast(tuple[str, ...], getattr(module, "KIT_TOKEN_KEYS", ()))
     threads = cast(tuple[str, ...], getattr(module, "KIT_THREADS", ()))
     assert len(keys) == 8
     assert keys == QUANTITIES
     assert threads == THREADS
-    assert keys != (*QUANTITIES[:-1], "outputOthers")
+    each = Figures(
+        responses=1,
+        input=2,
+        cache_write_5m=3,
+        cache_write_1h=4,
+        cache_write_other=5,
+        cache_read=6,
+        output_thinking=7,
+        output_other=8,
+    )
+    assert _each_key_numbered(keys) == TokenFigures(
+        models=(ModelFigures("main", "m-a", each),)
+    )
+    planted = _each_key_numbered((*keys[:-1], "outputOthers"))
+    assert planted == TokenFigures(
+        models=(ModelFigures("main", "m-a", replace(each, output_other=0)),)
+    )

@@ -279,11 +279,14 @@ def _skill_spans(counts: Mapping[str, object], registry: Registry) -> _Spans:
 
 def _kinds(counts: Mapping[str, object]) -> tuple[tuple[KindFigures, ...], int]:
     """Each kind's figures, 0 for a kind with no `tokens`, and how many kinds' figures were left
-    out (a `tokens` that is not an object of counts)."""
+    out (a `tokens` that is not an object of counts). An entry that is not an object holds
+    nothing, as the use counts read it: it is no kind, not a kind of 0."""
     kinds: list[KindFigures] = []
     left_out = 0
     for kind, held in _entries(counts.get(_WORKFLOWS)).items():
-        entry = _entries(held)
+        entry = _object(held)
+        if entry is None:
+            continue
         figures = _figures(entry[_TOKENS]) if _TOKENS in entry else _ZERO
         if figures is None:
             left_out += 1
