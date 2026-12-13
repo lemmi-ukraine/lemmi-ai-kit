@@ -17,6 +17,19 @@
 
 ---
 
+## 2026-12-13
+
+### [INFRA-ADDED] The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+- **Category:** Quality
+- **Hypothesis:** The lookup prints `changed since read` beside a row whose source files changed. So we expect a session that relies on a team-map row whose sources changed since the last write to re-read the named files, or run a write, before it plans. We also expect at most half of the `changed since read` verdicts a team sees to be edits that changed no value. The real-data check measured that share at 0 of 1 on 38 replayed commits, after measuring 6 of 7 before the stamp was narrowed.
+- **Signal:** Two reads, each taken from teams that opted into workspace mode and loaded a Core build carrying this change. For each observed session in which the lookup printed `changed since read` for a service the task touches, the read a person supplies at `hypothesis-validator`'s Step 5 gate: whether the session read the named files, or ran `service-index`, before planning. And, over a team's `spec-check --workspace` runs, the share of `changed-since-read` findings whose service's dry run listed no `kit values changed`.
+- **Risk:**
+  - No team runs workspace mode yet, so the entry may go dormant.
+  - The real-data check covered two stacks, a TypeScript frontend and the Python kit. Other stacks may flag more edits that change no value: a `.proto` or OpenAPI edit that changes no declared value still counts.
+  - A team on an older kit cannot take the way back past the block.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-13 — The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+
 ## 2026-12-06
 
 ### [INFRA-MODIFIED] The team-map pointer names its file from both starting folders, and an older kit's stale line 3 is named
