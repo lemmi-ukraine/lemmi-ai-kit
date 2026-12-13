@@ -11631,7 +11631,10 @@ def test_kit_load_versions_count_the_plugin_and_version_a_base_directory_names(
     the four plugin-cache versions, the + kept and the @ one under _other, the quoted line
     counts nothing, and no other part of any path is written anywhere in kitUsage."""
     cache = "/u/x/.claude/plugins/cache/m"
-    windows = r"C:\Users\x\.claude\plugins\cache\m\pack-c\3.0.0\skills\s"
+    # A Windows load path, built from its parts so the file holds no absolute path.
+    windows = "\\".join(
+        ("C:", "Users", "x", ".claude", "plugins", "cache", "m", "pack-c", "3.0.0", "skills", "s")
+    )
     quoted = "Base directory for this skill: /u/.claude/plugins/cache/m/pack-f/6.0.0/skills/s"
     main = [
         *_kt_load("k1", "plan-critic", "10:00:10", f"{cache}/pack-a/1.0.0/skills/s"),
