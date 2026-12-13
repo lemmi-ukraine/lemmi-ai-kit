@@ -435,6 +435,37 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
     assert _row(control, _id("post-task-review"))[2] == "1 of 1 closed tasks"
 
 
+def test_a_kit_usage_file_nested_deeper_than_the_parser_follows_reads_not_valid_toml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`.ai/kit-usage.toml` whose `mandated` list is nested 3,000 levels deep, deeper than
+    `tomllib` follows on Python 3.11 to 3.15: the table runs, and the mandated part reads not
+    measured as for a file that does not parse, with no default in its place. Twin: the same
+    nesting 3 levels deep parses, and reads as no list of strings."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)),
+    )
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+    parts: dict[int, list[str]] = {}
+
+    for depth in (3_000, 3):
+        nested = "[" * depth + '"post-task-review"' + "]" * depth
+        _write(folder / ".ai" / "kit-usage.toml", f"mandated = {nested}\n")
+        parts[depth] = _part(_table(capsys, folder), "Mandated skills")
+
+    assert (
+        "not measured: .ai/kit-usage.toml could not be read: not valid TOML; "
+        "no default list is used in its place."
+    ) in parts[3_000]
+    assert not any(skill in line for line in parts[3_000] for skill in defaults)
+    assert (
+        "not measured: .ai/kit-usage.toml holds no `mandated` list of strings; "
+        "no default list is used in its place."
+    ) in parts[3]
+
+
 def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_newest_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

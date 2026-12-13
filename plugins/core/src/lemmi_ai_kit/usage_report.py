@@ -30,9 +30,7 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
 import re
-import stat
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -81,7 +79,7 @@ from lemmi_ai_kit.usage_team import (
     read_opt_in,
     read_team_folder,
     record_identity,
-    team_folder,
+    team_folder_problem,
 )
 from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
 
@@ -837,40 +835,20 @@ def _team_label(label: str) -> str:
     )
 
 
-def _unlisted(root: Path) -> str:
-    """Why the team folder `root` cannot be listed, or "" when it can or is not there (a source
-    with no team file yet). A link in its place is never followed."""
-    try:
-        mode = os.lstat(root).st_mode
-    except (FileNotFoundError, NotADirectoryError):
-        return ""
-    except OSError as error:
-        return f"the folder could not be read: {os_reason(error)}"
-    if stat.S_ISLNK(mode):
-        return "the folder is a link, which is never followed"
-    if not stat.S_ISDIR(mode):
-        return "something other than a folder is in its place"
-    try:
-        with os.scandir(root) as entries:
-            next(entries, None)
-    except OSError as error:
-        return f"the folder could not be listed: {os_reason(error)}"
-    return ""
-
-
 def read_team_sources(
     paths: Sequence[Path], project: Path, local: Sequence[Folder]
 ) -> TeamSources:
     """The team source of each folder of `paths` (the table's folders, whose reads are `local`)
     that opts in: its team folder read whole, every month, and merged with every record read
     before it (`_merged`). A team folder that cannot be listed gives a source with its reason and
-    no folder; the table then prints from the others."""
+    no folder (`usage_team.team_folder_problem`, which follows no link); the table then prints
+    from the others."""
     reads: list[tuple[TeamSource, TeamFolderRead | None]] = []
     for path in paths:
         if not read_opt_in(path).opts_in:
             continue
         source = TeamSource(_team_label(folder_label(path, project)))
-        source.problem = _unlisted(team_folder(path))
+        source.problem = team_folder_problem(path)
         reads.append((source, None if source.problem else read_team_folder(path)))
     return _merged(reads, local)
 
@@ -1188,7 +1166,9 @@ def read_mandated(project: Path) -> Mandated:
         )
     try:
         data = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+        # `tomllib` reads nested values by recursion: a file nested deeper than the recursion
+        # limit does not parse either, never a traceback.
         return Mandated((), "", f"{KIT_USAGE_SHOWN} could not be read: not valid TOML")
     if MANDATED_KEY not in data:
         # The default's own words, "no .ai/kit-usage.toml", would be false here.

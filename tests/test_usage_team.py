@@ -1,5 +1,6 @@
 """The rules a team's shared kit-usage records follow (`usage_team`): whether a folder opts in,
-which repository a run's records go to, and that this repository itself shares nothing.
+which repository a run's records go to, how a team folder and a team file's lines are read, when
+an `at` names a real time, and that this repository itself shares nothing.
 
 Every case runs on real temporary folders and the real `git`. The team repositories are copies of
 the three-service fixture (`copy_three_service`) turned into the parent layout (`parent_layout`),
@@ -11,13 +12,22 @@ no system config, so a developer's excludes, hooks or identity cannot decide a c
 
 from __future__ import annotations
 
+import contextlib
+import datetime
+import errno
+import itertools
+import json
+import os
 import shutil
+import signal
 import stat
 import subprocess
+import sys
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from types import FrameType
 
 import pytest
 from test_service_index import parent_layout
@@ -30,15 +40,32 @@ from test_spec_check import (
 )
 from test_usage_ledger import _NOT_ROOT  # pyright: ignore[reportPrivateUsage]
 
+from lemmi_ai_kit import usage_team
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
+from lemmi_ai_kit.usage_ledger import (
+    LedgerRecord,
+    parse_ledger_lines,
+    record_problem,
+    session_record,
+)
 from lemmi_ai_kit.usage_report import read_mandated
+from lemmi_ai_kit.usage_sweep import os_reason
 from lemmi_ai_kit.usage_team import (
     NOT_A_BOOLEAN,
+    DateProblem,
+    LineKind,
+    LineVerdict,
+    Mistyped,
     OptIn,
     TeamCandidates,
+    date_problems,
     kit_usage_path,
     read_opt_in,
+    read_team_folder,
     team_candidates,
+    team_file_lines,
+    team_folder,
+    team_folder_problem,
 )
 from lemmi_ai_kit.workspace import find_team_map
 
@@ -46,6 +73,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 OPTS_IN = "share = true\n"
 MAP_END = "<!-- lemmi-ai-kit:end team-map"
 TEAM_FILE = ".ai/team-usage/2026-12/20261213T101010Z-close-0123abcd.jsonl"
+# Deeper than `tomllib` follows on Python 3.11 to 3.15: it gives up from about 600 levels.
+TOO_DEEP = "share = " + "[" * 3000 + "]" * 3000 + "\n"
+_LINKS = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="making a symbolic link needs a privilege on Windows",
+)
+_FIFOS = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX only")
 
 
 # --- fixtures -----------------------------------------------------------------------------------
@@ -137,6 +171,53 @@ def _services(folder: Path) -> set[str]:
     }
 
 
+def _commit(repo: Path) -> None:
+    """One empty commit, so the repository can give a worktree."""
+    done = _git(repo, "commit", "-q", "--allow-empty", "-m", "start")
+    assert done.returncode == 0, done.stderr
+
+
+def _worktree(repo: Path, path: Path) -> Path:
+    """A linked worktree of `repo` at `path`, whose `.git` is a file."""
+    _commit(repo)
+    done = _git(repo, "worktree", "add", "-q", "--detach", str(path))
+    assert done.returncode == 0, done.stderr
+    assert (path / ".git").is_file(), "the worktree's .git is no file"
+    return path
+
+
+def _git_file(repo: Path, git_dir: Path) -> Path:
+    """Move `repo`'s `.git` folder to `git_dir`, leaving the one-line `.git` file a worktree
+    has (`git init --separate-git-dir` on an existing repository)."""
+    git_dir.parent.mkdir(parents=True, exist_ok=True)
+    done = _git(repo, "init", "-q", f"--separate-git-dir={git_dir}")
+    assert done.returncode == 0, done.stderr
+    assert (repo / ".git").is_file(), f"{repo.name}/.git is no file"
+    return repo
+
+
+class _StillWaitingError(Exception):
+    """A call that went on past its time: not an `OSError` (as `TimeoutError` is), so no
+    `except OSError` in the code under test swallows it."""
+
+
+@contextlib.contextmanager
+def _within(seconds: int) -> Generator[None]:
+    """Fail the block that runs longer than `seconds`, never hang: opening a FIFO for reading
+    waits for a writer for ever. Process state only, a signal handler restored after; POSIX."""
+
+    def late(signum: int, frame: FrameType | None) -> None:
+        raise _StillWaitingError(f"still waiting after {seconds} s (signal {signum})")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def _found(result: TeamCandidates) -> list[tuple[Path, str]]:
     return [(candidate.path, candidate.label) for candidate in result.candidates]
 
@@ -174,8 +255,14 @@ def test_only_the_boolean_true_in_a_repositorys_top_folder_opts_in(
     # The file a Windows editor saves with a byte-order mark: TOML does not parse it.
     marked = _repo(tmp_path / "marked")
     _write(kit_usage_path(marked), "﻿" + OPTS_IN)
+    # A value nested deeper than the parser follows: it does not parse either.
+    deep = _repo(tmp_path / "deep")
+    _opt_in(deep, TOO_DEEP)
+    # A linked worktree, whose `.git` is a one-line file.
+    worktree = _worktree(_repo(tmp_path / "main"), tmp_path / "worktree")
+    _opt_in(worktree)
     folders = [absent, broken, mandated, true, false, text, number, plain, inner]
-    folders += [folder_in_place, marked]
+    folders += [folder_in_place, marked, deep, worktree]
 
     verdicts = [read_opt_in(folder) for folder in folders]
 
@@ -191,15 +278,44 @@ def test_only_the_boolean_true_in_a_repositorys_top_folder_opts_in(
         OptIn(False),
         OptIn(False),
         OptIn(False),
+        OptIn(False),
+        OptIn(True),
     ]
     assert not [mark for mark in ("/", "\\", tmp_path.name) if mark in NOT_A_BOOLEAN]
     # A file the opt-in skips silently is one the table's mandated part names.
     unnamed = [
         folder.name
-        for folder in (broken, folder_in_place, marked)
+        for folder in (broken, folder_in_place, marked, deep)
         if not read_mandated(folder).problem
     ]
     assert unnamed == []
+
+
+@_FIFOS
+@_LINKS
+def test_only_a_regular_file_is_opened_as_the_opt_in_a_link_to_one_followed(
+    tmp_path: Path,
+) -> None:
+    """A FIFO in the file's place, and a link to one, opt nothing in and are never opened: a
+    read would wait for a writer for ever. Twin: a link to a regular file holding `share = true`
+    is read, as the table reads its mandated list through it."""
+    fifo = _repo(tmp_path / "fifo")
+    kit_usage_path(fifo).parent.mkdir()
+    os.mkfifo(kit_usage_path(fifo))
+    elsewhere = _write(tmp_path / "elsewhere" / "kit-usage.toml", OPTS_IN)
+    to_fifo = _repo(tmp_path / "to-fifo")
+    kit_usage_path(to_fifo).parent.mkdir()
+    kit_usage_path(to_fifo).symlink_to(kit_usage_path(fifo))
+    to_file = _repo(tmp_path / "to-file")
+    kit_usage_path(to_file).parent.mkdir()
+    kit_usage_path(to_file).symlink_to(elsewhere)
+
+    with _within(5):
+        verdicts = [read_opt_in(folder) for folder in (fifo, to_fifo, to_file)]
+
+    assert verdicts == [OptIn(False), OptIn(False), OptIn(True)]
+    assert stat.S_ISFIFO(os.stat(kit_usage_path(to_fifo)).st_mode)
+    assert read_mandated(to_file).problem == ""
 
 
 # --- the team repository ------------------------------------------------------------------------
@@ -405,6 +521,382 @@ def test_an_old_layout_or_a_refused_map_shares_only_from_the_folder_itself(
     assert _said(team_candidates(old / "orders")) == ([], ())
 
 
+def test_repositories_whose_git_entry_is_a_file_hold_the_map_and_the_services(
+    tmp_path: Path,
+) -> None:
+    """The specs layout with `specs`, which holds the map file, and `orders` each keeping a
+    one-line `.git` file, as a linked worktree does: the rule finds `specs` as with `.git`
+    folders, from the workspace folder and from `orders`."""
+    ws = _specs_layout(tmp_path / "team")
+    specs = ws / "specs"
+    _opt_in(specs)
+    for repo in (specs, ws / "orders"):
+        _git_file(repo, tmp_path / "git-dirs" / repo.name)
+
+    assert _said(team_candidates(ws)) == ([(specs, "specs")], ())
+    assert _said(team_candidates(ws / "orders")) == ([(specs, "../specs")], ())
+
+
+def test_a_plain_folder_named_like_a_service_is_no_repository_of_the_workspace_rule(
+    tmp_path: Path,
+) -> None:
+    """(1) The specs layout whose specs repository keeps a plain folder per service (`orders`,
+    notes only): `specs` still serves the workspace folder and `orders`. (2) A folder holding a
+    parent-layout team workspace with no service inside it, and beside it a plain folder named
+    like a service: no candidate. Twin of (2): a repository by that name beside it, which the
+    rule takes for the service (its named limit)."""
+    ws = _specs_layout(tmp_path / "specs-case")
+    specs = ws / "specs"
+    _opt_in(specs)
+    _write(specs / "orders" / "notes.md", "per-service notes\n")
+    alone = tmp_path / "alone"
+    team = _parent_layout(alone)
+    _opt_in(team)
+    for service in ("orders", "billing", "shipping", "payments"):
+        shutil.rmtree(team / service)
+    (alone / "orders").mkdir()
+
+    plain = team_candidates(alone)
+    _repo(alone / "orders")
+    repository = team_candidates(alone)
+
+    assert _said(team_candidates(ws)) == ([(specs, "specs")], ())
+    assert _said(team_candidates(ws / "orders")) == ([(specs, "../specs")], ())
+    assert _said(plain) == ([], ())
+    assert _said(repository) == ([(team, team.name)], ())
+
+
+def test_a_folder_whose_share_is_not_a_boolean_is_named_and_shares_nothing(
+    tmp_path: Path,
+) -> None:
+    """A listed service whose `share` is the text "true", in a workspace that opts in: the run
+    at the service finds the workspace alone and gives the line that names the service by its
+    label; the workspace's own run gives no line."""
+    ws = _parent_layout(tmp_path)
+    orders = ws / "orders"
+    _opt_in(ws)
+    _opt_in(orders, 'share = "true"\n')
+
+    result = team_candidates(orders)
+
+    assert _found(result) == [(ws, "..")]
+    assert result.team_repository == result.candidates[0]
+    assert result.mistyped == (Mistyped(".", NOT_A_BOOLEAN),)
+    assert result.lines() == (f"the folder . does not opt in: {NOT_A_BOOLEAN}",)
+    assert _said(team_candidates(ws)) == ([(ws, ".")], ())
+
+
+def test_a_map_row_that_names_no_single_folder_is_no_service(tmp_path: Path) -> None:
+    """The specs layout's map with one more row, whose service is `.`, which the kit's table
+    reader takes: `specs` still serves the workspace folder and `orders`, since `.` names no
+    service folder and so is no service inside the tracked location."""
+    ws = _specs_layout(tmp_path)
+    specs = ws / "specs"
+    _opt_in(specs)
+    _list_service(specs, ".")
+
+    assert "." in _services(ws)
+    assert _said(team_candidates(ws)) == ([(specs, "specs")], ())
+    assert _said(team_candidates(ws / "orders")) == ([(specs, "../specs")], ())
+
+
+# --- reading a team folder ----------------------------------------------------------------------
+
+_TEAM_NAME = "2026-12/20261213T101010Z-close-0123abcd.jsonl"
+
+
+def _session(at: str = "2026-12-13T10:00:00Z", day: str = "2026-12-13") -> LedgerRecord:
+    """A session record the gate accepts, its session id a made-up one of the right shape."""
+    return session_record(
+        session="zzsession-0001",
+        slug="sample-task",
+        event="close",
+        date=day,
+        at=at,
+        measured=True,
+        kit="0.0.0-test",
+        cc=["9.9.1"],
+        counts={},
+        not_counted={},
+    )
+
+
+def _line(record: LedgerRecord) -> bytes:
+    return json.dumps(record).encode("utf-8")
+
+
+def _team_repo(root: Path, name: str) -> Path:
+    """A repository whose team folder holds one team file of one record."""
+    repo = _repo(root / name)
+    _write(team_folder(repo) / _TEAM_NAME, _line(_session()).decode("utf-8") + "\n")
+    return repo
+
+
+def _outcome(repository: Path) -> tuple[str, int, int, int, bool]:
+    """What a folder read says of the folder itself: its problem, team files read, entries
+    unread, month folders unlisted, and whether it exists; and the same problem alone from
+    `team_folder_problem`, which must agree."""
+    read = read_team_folder(repository)
+    assert team_folder_problem(repository) == read.problem
+    return read.problem, read.files, read.unread, read.unlisted_months, read.exists
+
+
+@_LINKS
+def test_a_team_folder_says_why_it_could_not_be_read_and_follows_no_link(
+    tmp_path: Path,
+) -> None:
+    """The team folder a link, the `.ai` folder that holds it a link (each to a folder that
+    holds a team file), and a file in its place: each is one entry unread, with a reason that
+    holds no path, and no team file is read through a link. Twins: the folder linked to is read
+    directly (1 file), and a repository with no team folder is no problem and does not exist."""
+    elsewhere = _team_repo(tmp_path, "elsewhere")
+    linked = _repo(tmp_path / "linked")
+    (linked / ".ai").mkdir()
+    team_folder(linked).symlink_to(team_folder(elsewhere), target_is_directory=True)
+    held = _repo(tmp_path / "held")
+    (held / ".ai").symlink_to(elsewhere / ".ai", target_is_directory=True)
+    filed = _repo(tmp_path / "filed")
+    _write(team_folder(filed), "not a folder\n")
+    none = _repo(tmp_path / "none")
+
+    outcomes = {
+        repo.name: _outcome(repo) for repo in (linked, held, filed, elsewhere, none)
+    }
+
+    assert outcomes == {
+        "linked": ("the folder is a link, which is never followed", 0, 1, 0, True),
+        "held": (
+            "the .ai folder that holds it is a link, which is never followed",
+            0,
+            1,
+            0,
+            True,
+        ),
+        "filed": ("something other than a folder is in its place", 0, 1, 0, True),
+        "elsewhere": ("", 1, 0, 0, True),
+        "none": ("", 0, 0, 0, False),
+    }
+    assert not [text for text in outcomes if str(tmp_path) in outcomes[text][0]]
+
+
+@_NOT_ROOT
+def test_a_team_folder_nobody_may_list_differs_from_a_month_folder_or_file_nobody_may_read(
+    tmp_path: Path,
+) -> None:
+    """(1) The team folder at mode 0: its reason, in the OS's words as the kit prints them
+    (`usage_sweep.os_reason`), and no path. (2) Its `.ai` at mode 0: the folder cannot even be
+    stat'ed. (3) A month folder at mode 0: counted unread and unlisted, no problem. (4) The one
+    team file at mode 0: counted unread, no month folder unlisted, no problem. The modes are
+    restored before pytest removes the folders."""
+    unlisted = _team_repo(tmp_path, "unlisted")
+    unstatted = _team_repo(tmp_path, "unstatted")
+    month = _team_repo(tmp_path, "month")
+    file = _team_repo(tmp_path, "file")
+    locked = [
+        team_folder(unlisted),
+        unstatted / ".ai",
+        (team_folder(month) / _TEAM_NAME).parent,
+        team_folder(file) / _TEAM_NAME,
+    ]
+    for path in locked:
+        path.chmod(0)
+    try:
+        with pytest.raises(PermissionError) as listing:
+            os.scandir(team_folder(unlisted))
+        with pytest.raises(PermissionError) as statting:
+            os.lstat(team_folder(unstatted))
+        outcomes = [_outcome(repo) for repo in (unlisted, unstatted, month, file)]
+    finally:
+        for path in locked:
+            path.chmod(0o755)
+
+    assert outcomes == [
+        (f"the folder could not be listed: {os_reason(listing.value)}", 0, 1, 0, True),
+        (f"the folder could not be read: {os_reason(statting.value)}", 0, 1, 0, True),
+        ("", 0, 1, 1, True),
+        ("", 0, 1, 0, True),
+    ]
+    assert not [outcome for outcome in outcomes if str(tmp_path) in outcome[0]]
+
+
+def test_the_os_words_of_a_reason_are_the_ones_the_kit_prints(tmp_path: Path) -> None:
+    """The team folder's reason words an OS error as `usage_sweep.os_reason` does, written again
+    since `usage_team` may not import the sweep: its description on one line, cut, and the
+    error's kind when it has none; never the path the error carries."""
+    path = str(tmp_path / "private-folder")
+    errors = [
+        PermissionError(errno.EACCES, os.strerror(errno.EACCES), path),
+        OSError(errno.EIO, "a description\nover  two lines", path),
+        OSError(errno.EIO, "x" * 300, path),
+        OSError(path),
+    ]
+
+    words = [usage_team._os_words(error) for error in errors]  # pyright: ignore[reportPrivateUsage]
+
+    assert words == [os_reason(error) for error in errors]
+    assert [len(word) for word in words][2] == 200
+    assert not [word for word in words if path in word]
+
+
+# --- a team file's lines ------------------------------------------------------------------------
+
+_BOM = b"\xef\xbb\xbf"
+# A made-up top-level `counts` key, which a refused record's gate reason quotes.
+_KEY_MARK = "zzkeymark"
+
+
+def test_each_line_of_a_team_file_has_its_number_and_verdict(tmp_path: Path) -> None:
+    """A byte-order mark, then: a record, a blank line, a record of version 2, a record with one
+    key too many, a record whose `counts` holds a value of the wrong kind under a made-up
+    top-level key, a line that is not JSON, and a record without its final LF. Each line gets
+    its number and verdict; the refused record's reason names fields only, though the gate's
+    own reason quotes that key (the control that the cut can bite)."""
+    record = _session()
+    wrong_kind = {**record, "counts": {_KEY_MARK: "text"}}
+    lines = [
+        _line(record),
+        b"  \t",
+        _line({**record, "v": 2}),
+        _line({**record, "extra": 1}),
+        _line(wrong_kind),
+        b"not json",
+    ]
+    data = _BOM + b"\n".join(lines) + b"\n" + _line(record)
+
+    read = team_file_lines(data)
+
+    assert read.bom
+    assert [(line.number, line.kind, line.reason) for line in read.lines] == [
+        (1, LineKind.RECORD, ""),
+        (2, LineKind.BLANK, ""),
+        (3, LineKind.OTHER_VERSION, ""),
+        (
+            4,
+            LineKind.OTHER_SHAPE,
+            "a session record with 1 key(s) not allowed and [] missing",
+        ),
+        (
+            5,
+            LineKind.OTHER_SHAPE,
+            "field 'counts' refused: counts: key at depth 1: a str value is not a count, "
+            "a list or an object",
+        ),
+        (6, LineKind.MALFORMED, ""),
+        (7, LineKind.TORN, ""),
+    ]
+    first = read.lines[0].line
+    assert first is not None and (first.number, first.data, first.record) == (
+        1,
+        _line(record),
+        record,
+    )
+    assert _KEY_MARK in (record_problem(wrong_kind) or "")
+    assert not [line for line in read.lines if _KEY_MARK in line.reason]
+
+
+def _verdicts_as_ledger_counts(
+    verdicts: tuple[LineVerdict, ...],
+) -> tuple[object, ...]:
+    """The verdicts in the ledger reader's terms: the records' lines, the malformed lines (a
+    torn last line among them), and the counts of another version and of another shape."""
+    return (
+        tuple(verdict.line for verdict in verdicts if verdict.kind is LineKind.RECORD),
+        tuple(
+            verdict.number
+            for verdict in verdicts
+            if verdict.kind in (LineKind.MALFORMED, LineKind.TORN)
+        ),
+        sum(verdict.kind is LineKind.OTHER_VERSION for verdict in verdicts),
+        sum(verdict.kind is LineKind.OTHER_SHAPE for verdict in verdicts),
+    )
+
+
+def test_the_line_verdicts_agree_with_the_ledgers_own_reader() -> None:
+    """Every file of one to three lines drawn from eleven fragments, ending with an LF or not,
+    with a leading byte-order mark or not (5,334 distinct files): the verdicts give exactly the
+    records, malformed lines and counts `parse_ledger_lines` gives, number every line once, and
+    report the mark. A file whose only bytes are a mark has no line."""
+    record = _line(_session())
+    fragments = [
+        record,
+        b"",
+        b" \t\r",
+        b"\x0c",
+        b"not json",
+        b"[]",
+        _line({**_session(), "v": 2}),
+        _line({**_session(), "extra": 1}),
+        _BOM + record,
+        record + b"\r",
+        b'{"v": 1}',
+    ]
+    files = [
+        bom + b"\n".join(parts) + end
+        for size in range(1, 4)
+        for parts in itertools.product(fragments, repeat=size)
+        for end in (b"\n", b"")
+        for bom in (b"", _BOM)
+    ]
+
+    verdicts = {data: team_file_lines(data).lines for data in files}
+    disagree = [
+        data
+        for data, lines in verdicts.items()
+        if _verdicts_as_ledger_counts(lines)
+        != (
+            (read := parse_ledger_lines(data)).lines,
+            read.malformed_lines,
+            read.unknown_version,
+            read.unknown_shape,
+        )
+    ]
+    misnumbered = [
+        data
+        for data, lines in verdicts.items()
+        if [verdict.number for verdict in lines] != list(range(1, len(lines) + 1))
+    ]
+
+    assert len(verdicts) == 5334
+    assert disagree == []
+    assert misnumbered == []
+    assert [team_file_lines(data).bom for data in (_BOM + record, record)] == [
+        True,
+        False,
+    ]
+    assert team_file_lines(_BOM).lines == () and team_file_lines(b"").lines == ()
+
+
+# --- the date rules -----------------------------------------------------------------------------
+
+
+def test_an_at_names_a_real_time_by_its_fields_on_every_python() -> None:
+    """An `at` of the gate's shape at hour 24 (which `datetime.fromisoformat` reads as the next
+    day's midnight from Python 3.14 on), minute 60, second 60 or on 30 February names no real
+    time. Controls: the last second of a day, with a fraction to the nanosecond, names one; an
+    `at` equal to the limit is not after it, and one a nanosecond later is."""
+    limit = datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC)
+    unreal = [
+        "2026-12-13T24:00:00Z",
+        "2026-12-31T24:00:00Z",
+        "2026-12-13T23:60:00Z",
+        "2026-12-13T23:59:60Z",
+        "2026-02-30T10:00:00Z",
+    ]
+    real = ["2026-12-13T23:59:59Z", "2026-12-13T23:59:59.999999999+00:00"]
+    at_limit = "2027-01-01T00:00:00Z"
+    after = "2027-01-01T00:00:00.000000001Z"
+
+    unreal_problems = [date_problems(_session(at), limit) for at in unreal]
+    real_problems = [date_problems(_session(at), limit) for at in real]
+
+    assert unreal_problems == [(DateProblem.AT_NOT_A_TIME,)] * len(unreal)
+    assert real_problems == [()] * len(real)
+    assert date_problems(_session(at_limit, "2027-01-01"), limit) == ()
+    assert date_problems(_session(after, "2027-01-01"), limit) == (
+        DateProblem.AT_AFTER_LIMIT,
+    )
+
+
 # --- this repository shares nothing -------------------------------------------------------------
 
 _TEAM_USAGE = (".ai", "team-usage")
@@ -448,19 +940,40 @@ def _tracked_sharing(root: Path) -> _Tracked:
     return _Tracked(len(paths), tuple(path for path in paths if _shares(path, root)))
 
 
+NESTED = "nested"
+# What the planted repository tracks that would make it share, in `git ls-files` order: at its
+# top and one folder down.
+PLANTED_SHARING = (
+    ".ai/kit-usage.toml",
+    TEAM_FILE,
+    f"{NESTED}/.ai/kit-usage.toml",
+    f"{NESTED}/{TEAM_FILE}",
+)
+
+
 def _planted_pair(root: Path) -> tuple[Path, Path]:
-    """A repository tracking a team file and an opt-in, and its negative twin: the same team
-    file on disk but never added, and a tracked opt-in file holding `share = false`."""
+    """A repository tracking a team file and an opt-in, at its top and one folder down, and
+    its negative twin: the same team files on disk but never added, and tracked opt-in files
+    holding `share = false`."""
     planted = _repo(root / "planted")
-    _write(planted / TEAM_FILE, "{}\n")
-    _opt_in(planted)
-    _write(planted / "README.md", "sample\n")
-    assert _git(planted, "add", "--", ".").returncode == 0
     quiet = _repo(root / "quiet")
-    _write(quiet / TEAM_FILE, "{}\n")
-    _opt_in(quiet, "share = false\n")
-    _write(quiet / "README.md", "sample\n")
-    added = _git(quiet, "add", "--", "README.md", ".ai/kit-usage.toml")
+    for folder in (planted, planted / NESTED, quiet, quiet / NESTED):
+        _write(folder / TEAM_FILE, "{}\n")
+    for folder in (planted, planted / NESTED):
+        _opt_in(folder)
+    for folder in (quiet, quiet / NESTED):
+        _opt_in(folder, "share = false\n")
+    for repo in (planted, quiet):
+        _write(repo / "README.md", "sample\n")
+    assert _git(planted, "add", "--", ".").returncode == 0
+    added = _git(
+        quiet,
+        "add",
+        "--",
+        "README.md",
+        ".ai/kit-usage.toml",
+        f"{NESTED}/.ai/kit-usage.toml",
+    )
     assert added.returncode == 0
     return planted, quiet
 
@@ -470,15 +983,15 @@ def test_the_never_shares_check_reports_a_tracked_team_file_and_a_tracked_opt_in
 ) -> None:
     planted, quiet = _planted_pair(tmp_path)
 
-    assert _tracked_sharing(planted) == _Tracked(3, (".ai/kit-usage.toml", TEAM_FILE))
-    assert _tracked_sharing(quiet) == _Tracked(2, ())
+    assert _tracked_sharing(planted) == _Tracked(5, PLANTED_SHARING)
+    assert _tracked_sharing(quiet) == _Tracked(3, ())
 
 
 def test_this_repository_tracks_no_team_file_and_no_file_that_opts_in(
     tmp_path: Path,
 ) -> None:
     planted, _ = _planted_pair(tmp_path)
-    assert _tracked_sharing(planted).sharing == (".ai/kit-usage.toml", TEAM_FILE)
+    assert _tracked_sharing(planted).sharing == PLANTED_SHARING
     top = _git(REPO_ROOT, "rev-parse", "--show-toplevel")
     assert top.returncode == 0, (
         "the checkout is no git repository, so what it tracks cannot be read: "
