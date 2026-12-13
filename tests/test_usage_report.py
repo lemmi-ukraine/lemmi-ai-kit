@@ -1323,6 +1323,27 @@ def test_a_session_never_measured_with_one_at_in_two_folders_goes_by_the_later_f
     assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 0"
 
 
+def test_a_session_never_measured_with_one_at_on_two_lines_goes_by_the_later_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S was never measured, recorded on two lines of one ledger with one `at`: the first line
+    dates it 2027-01-02, the second 2027-01-12. The later line is the newest record: S reads not
+    measured in the second week only."""
+    folder = _project(tmp_path)
+    tied = "2027-01-13T12:00:00Z"
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-02", at=tied, measured=False),
+        _rec(_sid(1), "sample-task", day="2027-01-12", at=tied, measured=False),
+    )
+
+    first_week = _table(capsys, folder, "2027-01-01", "2027-01-07")
+    second_week = _table(capsys, folder, "2027-01-08", "2027-01-14")
+
+    assert _sessions_line(first_week) == "- sessions measured: 0; not measured: 0"
+    assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 1"
+
+
 # --- kit-usage-analytics#AC-08: context tables ------------------------------------------------------------------------
 
 
