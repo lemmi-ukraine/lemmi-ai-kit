@@ -24,10 +24,11 @@ A sweep record's `date` is the day the session belongs to (`session_own_day`: it
 else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
 is earlier. A session whose own timestamps put that day after `--until` still ran after the
 window: the sweep records nothing for it and, unless the ledger already holds a measured record
-of it, counts it on a line of its own. A session with no record yet is recorded by the next
-window's sweep or by its task's close; one a hand-off recorded keeps that record until the close
-updates it, since a sweep skips a session that has one. A session with no timestamp has the
-run's day, kept within the window. A record's `at` is one reading of the clock for the run.
+of it, counts it on a line of its own. A session with no measured record yet is recorded by the
+next window's sweep or by its task's close; one a hand-off measured keeps that record until the
+close updates it, since a sweep skips a session that has a measured record. A session with no
+timestamp has the run's day, kept within the window. A record's `at` is one reading of the
+clock for the run.
 """
 
 from __future__ import annotations
@@ -570,10 +571,10 @@ def _record_folder(
         )
     # Read once, without the lock, for the printed figure below and nothing else: a session left
     # for a later window that a hand-off or a close already measured is not waiting for anything.
+    # The parser reads a line it cannot parse as malformed and never raises.
     try:
         recorded = sessions_with_measured_record(read_ledger(folder).records)
-    # What the locked read below catches too: a line nested too deep raises RecursionError.
-    except (OSError, ValueError, RecursionError):
+    except OSError:
         recorded = set[str]()  # unreadable: none counts as recorded, as before the read
     offers, unusable, left = _offers(data, attribution, window)
     later = len(left - recorded)

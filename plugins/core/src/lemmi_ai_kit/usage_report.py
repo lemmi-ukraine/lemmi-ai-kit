@@ -13,11 +13,12 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 
 The window is `--since` to `--until`, both included; no clock is read. Per (session, slug) only
 the newest measured record counts (a "row"). A session is counted in the one window that holds
-the date of its newest record, whichever task that record is for, and there all its rows count.
-Every total counts a session once, by its newest row, however many slugs it has; a per-task
-cell counts it under each slug. Missing data reads not measured, never
-0: per folder, the days before its first session record (UC-03 E1) and the days after its last
-one that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
+the date of its newest measured record, whichever task that record is for, and there all its
+rows count; a session never measured reads not measured in the one window that holds the date
+of its newest record. Every total counts a session once, by its newest row, however many slugs
+it has; a per-task cell counts it under each slug. Missing data reads not measured, never 0: per
+folder, the days before its first session record (UC-03 E1) and the days after its last one
+that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
 tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
 
 The six parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
@@ -477,7 +478,8 @@ def _rows(
 ) -> dict[tuple[str, str], Row]:
     """Per (session, slug), the newest measured record dated from `first` (None: any day) to
     `last`. Within a ledger file order decides (`newest_session_records`); between two folders'
-    ledgers the later `at`, then the later folder."""
+    ledgers the later `at`, then the later folder. A row's `order` is its folder's index, then
+    its record's place in that ledger, so that of two records with one `at` the later wins."""
     rows: dict[tuple[str, str], Row] = {}
     for index, folder in enumerate(folders):
         if folder.read is None:
@@ -488,8 +490,9 @@ def _rows(
             if record.get("type") == SESSION_TYPE
             and _in(_day(record.get("date")), first, last)
         ]
-        for order, (pair, record) in enumerate(newest_session_records(chosen).items()):
-            row = _row(folder, index, order, record, registry)
+        place = {id(record): line for line, record in enumerate(folder.read.records)}
+        for pair, record in newest_session_records(chosen).items():
+            row = _row(folder, index, place[id(record)], record, registry)
             held = rows.get(pair)
             if held is None or (row.at, row.order) >= (held.at, held.order):
                 rows[pair] = row
@@ -511,10 +514,11 @@ def _window_rows(
     every: Mapping[tuple[str, str], Row], since: datetime.date, until: datetime.date
 ) -> dict[tuple[str, str], Row]:
     """The rows of the window, from `every`, the rows of every ledger of any date (`_rows`). A
-    session is counted in the one window that holds the date of its newest record, whichever task
-    that record is for (`_newest_by_session`): there all its rows count, each (session, slug) by
-    its own newest record, and in every other window none does. So a later record that dates a
-    session on another day takes all of it out of an earlier window's table."""
+    session is counted in the one window that holds the date of its newest measured record,
+    whichever task that record is for (`_newest_by_session`): there all its rows count, each
+    (session, slug) by its own newest measured record, and in every other window none does. So a
+    later measured record that dates a session on another day takes all of it out of an earlier
+    window's table; a `measured: false` record never moves a measured session."""
     newest = _newest_by_session(every)
     return {
         pair: row
@@ -592,18 +596,35 @@ def _count_once(model: Model) -> None:
             model.totals.setdefault(key, Use()).add(use)
 
 
+def _newest_days(folders: Sequence[Folder]) -> dict[str, datetime.date | None]:
+    """Each session's newest `session` record over every ledger, measured or not, in the order
+    of the rows (`_rows`: the later `at`, then the later folder, then the later place in the
+    ledger), as that record's day (None when its `date` names none)."""
+    newest: dict[str, tuple[tuple[str, int], datetime.date | None]] = {}
+    for index, folder in enumerate(folders):
+        records = folder.read.records if folder.read is not None else ()
+        for line, record in enumerate(records):
+            if record.get("type") != SESSION_TYPE:
+                continue
+            session = _text(record, "session")
+            key = (_text(record, "at"), index * 1_000_000_000 + line)
+            held = newest.get(session)
+            if held is None or key >= held[0]:
+                newest[session] = (key, _day(record.get("date")))
+    return {session: day for session, (_, day) in newest.items()}
+
+
 def _not_measured(
-    model: Model, records: Sequence[tuple[int, LedgerRecord]], measured: set[str]
+    model: Model, newest: Mapping[str, datetime.date | None], measured: set[str]
 ) -> None:
-    """The sessions of the window with a `measured: false` record dated in it and no measured
-    row of any date (`measured`): one measured elsewhere is counted in its own window."""
-    window = set(_days(model.since, model.until))
-    for _, record in records:
-        session = _text(record, "session")
+    """The sessions with no measured row of any date (`measured`), each counted in the one window
+    that holds the day of its newest record (`newest`, `_newest_days`). A session measured
+    anywhere is never counted here: it is counted in its own window."""
+    for session, day in newest.items():
         if (
-            record.get("measured") is False
-            and _day(record.get("date")) in window
-            and session not in measured
+            session not in measured
+            and day is not None
+            and model.since <= day <= model.until
         ):
             model.not_measured.add(session)
 
@@ -711,13 +732,12 @@ def build_model(
     registry: Registry,
 ) -> Model:
     model = Model(since=since, until=until, registry=registry, folders=folders)
-    records = _session_records(folders)
     every = _rows(folders, None, datetime.date.max, registry)
     model.rows = _window_rows(every, since, until)
     # The tasks whose sessions, whenever they ran up to --until, loaded a skill.
     model.rows_until = _rows(folders, None, until, registry)
     _count_once(model)
-    _not_measured(model, records, {row.session for row in every.values()})
+    _not_measured(model, _newest_days(folders), {row.session for row in every.values()})
     _lessons(model)
     _no_data(model)
     return model

@@ -11,7 +11,9 @@ Session ids and slugs are synthetic; kit skills are the shipped registry's, name
 
 from __future__ import annotations
 
+import datetime
 import json
+import random
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -27,7 +29,7 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _write,  # pyright: ignore[reportPrivateUsage]
 )
 
-from lemmi_ai_kit import usage_report
+from lemmi_ai_kit import usage_report, usage_sweep
 from lemmi_ai_kit.manifest import load_manifest, repository_root
 from lemmi_ai_kit.usage_ledger import (
     UNATTRIBUTED,
@@ -1136,6 +1138,90 @@ def test_a_later_close_does_not_change_an_earlier_windows_mandated_rate(
     assert _row(after, review)[2] == "0 of 1 closed tasks"
 
 
+_NOT_MEASURED_LATE = {
+    _EARLY: "- sessions measured: 0; not measured: 0",
+    _LATE: "- sessions measured: 0; not measured: 1",
+    _BOTH: "- sessions measured: 0; not measured: 1",
+}
+
+
+def test_a_session_never_measured_reads_not_measured_in_the_window_of_its_newest_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S was never measured: a hand-off recorded it `measured: false` dated 2027-01-10 and its
+    close again dated 2027-01-11. It reads not measured once, in the late half and in the whole,
+    and not in the early half: 0 + 1 = 1."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-10", event="handoff", measured=False),
+        _rec(_sid(1), "sample-task", day="2027-01-11", measured=False),
+    )
+
+    assert _counted(_three_tables(capsys, folder)) == _NOT_MEASURED_LATE
+
+
+def test_a_session_never_measured_goes_by_its_newest_record_even_when_dated_earlier(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same with the newer record, by `at`, dated earlier: a sweep's `measured: false`
+    record dated 2027-01-11, then the close's dated 2027-01-10. S reads not measured in the
+    early half only, and in the whole."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            UNATTRIBUTED,
+            day="2027-01-11",
+            event="sweep",
+            at="2027-01-12T09:00:00Z",
+            measured=False,
+        ),
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            at="2027-01-15T12:00:00Z",
+            measured=False,
+        ),
+    )
+
+    assert _counted(_three_tables(capsys, folder)) == {
+        _EARLY: "- sessions measured: 0; not measured: 1",
+        _LATE: "- sessions measured: 0; not measured: 0",
+        _BOTH: "- sessions measured: 0; not measured: 1",
+    }
+
+
+def test_of_two_records_with_one_at_the_later_place_in_the_ledger_is_the_newest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S's ledger lines: unattributed dated 2027-01-05 (Bash 1, an earlier `at`); other-task dated
+    2027-01-08 (Bash 2) and, on a later line with the same `at`, unattributed dated 2027-01-01
+    (Bash 5). The later line is the newest record: S belongs to the window of 2027-01-01 with 5
+    Bash uses, and the window of 2027-01-08 does not count it."""
+    folder = _project(tmp_path)
+    tied = "2027-01-09T12:00:00Z"
+
+    def bash(count: int) -> dict[str, object]:
+        return {"tools": {"main": {"Bash": count}}}
+
+    _ledger(
+        folder,
+        _rec(_sid(1), UNATTRIBUTED, day="2027-01-05", event="sweep", counts=bash(1)),
+        _rec(_sid(1), "other-task", day="2027-01-08", at=tied, counts=bash(2)),
+        _rec(_sid(1), UNATTRIBUTED, day="2027-01-01", at=tied, counts=bash(5)),
+    )
+
+    first_week = _table(capsys, folder, "2027-01-01", "2027-01-07")
+    second_week = _table(capsys, folder, "2027-01-08", "2027-01-14")
+
+    assert _sessions_line(first_week) == "- sessions measured: 1; not measured: 0"
+    assert _row(_part(first_week, "Context tables"), "Bash")[1] == "5"
+    assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 0"
+
+
 # --- AC-08: context tables ------------------------------------------------------------------------
 
 
@@ -1396,7 +1482,161 @@ def test_tc_51_a_malformed_line_is_skipped_counted_and_named_with_the_last_good_
     )
 
 
-# --- TC-88: the modules import the standard library only ----------------------------------------
+# --- the window rule over random ledgers -----------------------------------------------------------
+
+_PROPERTY_SEEDS = range(400)
+_FIRST = datetime.date(2027, 1, 1)
+_SPAN_DAYS = 21
+_SLUGS = (UNATTRIBUTED, "sample-task", "other-task", "third-task")
+_EVENTS = ("handoff", "close", "sweep")
+
+
+def _random_ledgers(rnd: random.Random, root: Path) -> list[tuple[int, LedgerRecord]]:
+    """One to three folders (the project and up to two repositories), one to five sessions of
+    one to three slugs each, `unattributed` among them, each kept in one or two folders; one to
+    fourteen records of any event, dated over 21 days in any order, measured or not, a third of
+    them sharing the `at` of the one before. Writes each folder's ledger and returns the records
+    with their folder's place in `usage_folders`, in the order written."""
+    folders = [root, *(root / f"repo-{n}" for n in range(rnd.randint(0, 2)))]
+    for folder in folders[1:]:
+        (folder / ".git").mkdir(parents=True)
+    homes = {
+        _sid(n): (
+            rnd.sample(_SLUGS, rnd.randint(1, 3)),
+            rnd.sample(range(len(folders)), min(len(folders), rnd.randint(1, 2))),
+        )
+        for n in range(rnd.randint(1, 5))
+    }
+    clock = datetime.datetime(2027, 1, 1)
+    written: list[tuple[int, LedgerRecord]] = []
+    for _ in range(rnd.randint(1, 14)):
+        session = rnd.choice(sorted(homes))
+        slugs, places = homes[session]
+        measured = rnd.random() < 0.75
+        tools = {
+            "main": {"Bash": rnd.randint(0, 5)},
+            "agent": {"Read": rnd.randint(0, 4)},
+        }
+        record = _rec(
+            session,
+            rnd.choice(slugs),
+            day=(
+                _FIRST + datetime.timedelta(days=rnd.randrange(_SPAN_DAYS))
+            ).isoformat(),
+            event=rnd.choice(_EVENTS),
+            measured=measured,
+            counts={"tools": tools} if measured else {},
+            at=clock.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        written.append((rnd.choice(places), record))
+        if rnd.random() >= 1 / 3:
+            clock += datetime.timedelta(minutes=rnd.randint(1, 900))
+    for place, folder in enumerate(folders):
+        mine = [record for home, record in written if home == place]
+        if mine:
+            _ledger(folder, *mine)
+    return written
+
+
+def _newest_measured_days(
+    written: Sequence[tuple[int, LedgerRecord]],
+) -> dict[str, str]:
+    """Each measured session's day by the rule, worked out apart from the table: its newest
+    measured record by `at`, then folder, then place in its folder's ledger."""
+    lines: dict[int, int] = {}
+    newest: dict[str, tuple[tuple[str, int, int], str]] = {}
+    for home, record in written:
+        lines[home] = lines.get(home, 0) + 1
+        if record["measured"] is not True:
+            continue
+        key = (str(record["at"]), home, lines[home])
+        session = str(record["session"])
+        if session not in newest or key >= newest[session][0]:
+            newest[session] = (key, str(record["date"]))
+    return {session: day for session, (_, day) in newest.items()}
+
+
+def _window_rule_problems(
+    halves: Sequence[usage_report.Model],
+    whole: usage_report.Model,
+    days: Mapping[str, str],
+) -> list[str]:
+    """What breaks the rule: the halves' counts must sum to the whole's, a session's rows must
+    lie in one half only, and that half must hold its newest measured record's day."""
+    problems: list[str] = []
+    if sum(len(half.sessions) for half in halves) != len(whole.sessions):
+        problems.append("sessions measured")
+    if sum(len(half.not_measured) for half in halves) != len(whole.not_measured):
+        problems.append("sessions not measured")
+    for key in {key for model in (*halves, whole) for key in model.totals}:
+        uses = [model.totals.get(key, usage_report.Use()) for model in (*halves, whole)]
+        threads = [(use.main, use.agent, use.workflow) for use in uses]
+        if tuple(map(sum, zip(*threads[:-1], strict=True))) != threads[-1]:
+            problems.append(f"uses of {key[1]}")
+    for key in {key for model in (*halves, whole) for key in model.tasks}:
+        for slug in whole.tasks.get(key, {}):
+            if (
+                sum(half.tasks.get(key, {}).get(slug, 0) for half in halves)
+                != (whole.tasks[key][slug])
+            ):
+                problems.append(f"task cell of {key[1]} under {slug}")
+    for half in halves:
+        if {session for session, _ in half.rows} != set(half.sessions):
+            problems.append("rows of a session the half does not hold")
+    for session, day in days.items():
+        holder = [
+            half
+            for half in halves
+            if half.since.isoformat() <= day <= half.until.isoformat()
+        ]
+        if holder and session not in holder[0].sessions:
+            problems.append("a session outside the half of its newest measured record")
+    return problems
+
+
+def test_the_window_rule_holds_over_seeded_random_ledgers(tmp_path: Path) -> None:
+    """For each seed: random ledgers in one to three folders, a span of 21 days cut at a random
+    day into two adjacent halves, and the tables (the real `build_model` over the real folder
+    reads) of both halves and of the whole. Sessions measured, sessions not measured, every
+    tool's uses and every task's cell of the halves sum to the whole's; a session's rows lie in
+    one half only, the half that holds its newest measured record's day. Guard: the seeds cover
+    sessions never measured, tied `at` values and one session in two folders."""
+    registry = load_manifest().registry
+    failures: dict[int, list[str]] = {}
+    covered = {"never measured": 0, "tied at": 0, "two folders": 0}
+    for seed in _PROPERTY_SEEDS:
+        rnd = random.Random(seed)
+        root = tmp_path / f"seed-{seed}"
+        written = _random_ledgers(rnd, root)
+        cut = _FIRST + datetime.timedelta(days=rnd.randint(1, _SPAN_DAYS - 1))
+        last = _FIRST + datetime.timedelta(days=_SPAN_DAYS - 1)
+        paths = usage_sweep.usage_folders(root)
+        folders = [
+            usage_report._folder(path, usage_sweep.folder_label(path, root))  # pyright: ignore[reportPrivateUsage]
+            for path in paths
+        ]
+        halves = [
+            usage_report.build_model(
+                folders, _FIRST, cut - datetime.timedelta(days=1), registry
+            ),
+            usage_report.build_model(folders, cut, last, registry),
+        ]
+        whole = usage_report.build_model(folders, _FIRST, last, registry)
+        problems = _window_rule_problems(halves, whole, _newest_measured_days(written))
+        if problems:
+            failures[seed] = problems
+        measured = {str(r["session"]) for _, r in written if r["measured"] is True}
+        covered["never measured"] += bool(
+            {str(r["session"]) for _, r in written} - measured
+        )
+        ats = [str(r["at"]) for _, r in written]
+        covered["tied at"] += len(set(ats)) < len(ats)
+        homes = {(str(r["session"]), home) for home, r in written}
+        covered["two folders"] += len(homes) > len({session for session, _ in homes})
+
+    assert not failures, dict(list(failures.items())[:5])
+    assert all(count >= 5 for count in covered.values()), covered
+
 
 _NETWORK = ("socket", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc")
 _SOURCE = repository_root() / "plugins" / "core"
