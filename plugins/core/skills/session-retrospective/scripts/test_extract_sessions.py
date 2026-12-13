@@ -11412,8 +11412,9 @@ def test_kit_tokens_read_a_figure_above_the_bound_as_unreadable_and_one_at_it_as
     """A count is at most 10**12. Six records are unreadable: four with one of the four API
     quantities at 10**12 + 1, one with a five-minute write and one with a thinking count of
     10**12 + 1, each larger than any whole the bound allows. A response with 10**12 in each of
-    the four quantities, its five-minute write and its thinking count, and one with a one-hour
-    write of 10**12, are counted figure for figure."""
+    the four quantities, its five-minute write and its thinking count, and one with an input and
+    a one-hour write of 10**12, are counted figure for figure, and their inputs add up to
+    2 * 10**12: the bound holds for each figure, not for a sum."""
     top = 10**12
     at_top = _kt_usage(
         top,
@@ -11426,7 +11427,7 @@ def test_kit_tokens_read_a_figure_above_the_bound_as_unreadable_and_one_at_it_as
     hour = {"ephemeral_1h_input_tokens": top}
     rows = [
         _kt_response("m1", at_top),
-        _kt_response("m2", _kt_usage(0, top, 0, 1, cache_creation=hour)),
+        _kt_response("m2", _kt_usage(top, top, 0, 1, cache_creation=hour)),
         _kt_response("u1", _kt_usage(top + 1, 0, 0, 1)),
         _kt_response("u2", _kt_usage(1, top + 1, 0, 1)),
         _kt_response("u3", _kt_usage(1, 0, top + 1, 1)),
@@ -11444,13 +11445,10 @@ def test_kit_tokens_read_a_figure_above_the_bound_as_unreadable_and_one_at_it_as
     ]
     kit = _kt_pass(tmp_path, rows)
     assert kit["notCounted"]["unreadableUsage"] == 6
-    assert kit["tokens"] == {
-        "main": {
-            _KT_MODEL: _kt_leaf(
-                2, fresh=top, write5m=top, write1h=top, read=top, thinking=top, out=1
-            )
-        }
-    }
+    leaf = _kt_leaf(
+        2, fresh=2 * top, write5m=top, write1h=top, read=top, thinking=top, out=1
+    )
+    assert kit["tokens"] == {"main": {_KT_MODEL: leaf}}
 
 
 def test_kit_tokens_two_huge_figures_under_one_key_leave_the_aggregate_written(
@@ -11497,22 +11495,28 @@ def test_kit_tokens_read_an_empty_flag_as_its_default(tmp_path):
     }
 
 
-def test_kit_tokens_keep_a_model_name_only_the_program_rule_allows_under_its_own_key(
+def test_kit_tokens_key_a_model_name_by_the_program_rule_not_a_skills_or_a_scripts(
     tmp_path,
 ):
-    """A model name with a [1m] suffix and one with a + build part fit the program rule, which
-    the whole model key takes, though not the name rule of a skill: each is counted under its
-    own key, not under _other."""
+    """The whole model key takes the program rule. A model name with a [1m] suffix and one with
+    a + build part fit it, though not the name rule of a skill: each is counted under its own
+    key. A model name with a / and no blank, claude/x-1, fits the rule of a skill script but not
+    the program rule: it is counted under _other."""
     names = ["claude-x-1[1m]", "claude-x-1+b2"]
-    # The guard: the name rule refuses both, so the case tells the two rules apart.
+    slashed = "claude/x-1"
+    # The guard: the name rule refuses the first two and the script rule keeps the third, so the
+    # case tells the program rule apart from both.
     assert [ex._kit_key(name, ex.KIT_SKILL) for name in names] == ["_other", "_other"]
+    assert ex._kit_key(slashed, ex.KIT_SCRIPT) == slashed
     rows = [
         _kt_response("m1", _kt_usage(1, 0, 0, 1), model=names[0]),
         _kt_response("m2", _kt_usage(2, 0, 0, 2), model=names[1]),
+        _kt_response("m3", _kt_usage(4, 0, 0, 4), model=slashed),
     ]
     kit = _kt_pass(tmp_path, rows)
     assert kit["tokens"] == {
         "main": {
+            "_other": _kt_leaf(1, fresh=4, out=4),
             "claude-x-1[1m]": _kt_leaf(1, fresh=1, out=1),
             "claude-x-1+b2": _kt_leaf(1, fresh=2, out=2),
         }
@@ -11700,33 +11704,49 @@ def _ks_bash(call_id, clock, response=None):
     return _kt_response(*response, clock=clock, blocks=[block])
 
 
-def _ks_pass(tmp_path, main_rows, agents=None, runs=None):
+def _ks_two_records(message_id, usage, clock):
+    """One response written as two records, a thinking one and a text one, each with a uuid of
+    its own and the response's id and usage, as Claude Code writes a response of two blocks."""
+    thinking = {"type": "thinking", "thinking": "a plan"}
+    return [
+        _kt_response(
+            message_id, usage, clock=clock, blocks=[block], uuid=f"{message_id}-{n}"
+        )
+        for n, block in enumerate((thinking, _text("ok")))
+    ]
+
+
+def _ks_pass(tmp_path, main_rows, agents=None, runs=None, run_files=None):
     """kitUsage of the store written to tmp_path, from a direct call of the pass: an operator's
-    prompt, then `main_rows`; each Agent-tool helper of `agents`; and for each run folder of
-    `runs`, {folder: rows}, one Workflow agent under subagents/workflows/<folder>/."""
+    prompt, then `main_rows`; each Agent-tool helper of `agents`; for each run folder of `runs`,
+    {folder: rows}, one Workflow agent under subagents/workflows/<folder>/; and each Workflow
+    agent of `run_files`, {its path under subagents/workflows/: rows}."""
     rows = [_kit_prompt("10:00:00"), *main_rows]
     sdir = _kit_store(tmp_path, rows, agents=agents)
+    base = sdir / _KIT_SID / "subagents" / "workflows"
     for folder, agent_rows in (runs or {}).items():
-        path = sdir / _KIT_SID / "subagents" / "workflows" / folder / "agent-w.jsonl"
-        _write_rows_deep(path, agent_rows)
+        _write_rows_deep(base / folder / "agent-w.jsonl", agent_rows)
+    for path, agent_rows in (run_files or {}).items():
+        _write_rows_deep(base / path, agent_rows)
     return ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
 
 
 def _ks_one_span_rows():
-    """Responses r1 to r5 on the main thread: r2 holds a Skill call of plan-critic, and an
-    operator's prompt comes between r4 and r5."""
+    """Responses r1 to r5 on the main thread: r2 holds a Skill call of plan-critic, r3 is written
+    as two records, and an operator's prompt comes between r4 and r5."""
     return [
         _kt_response("r1", _kt_usage(1, 10, 100, 1000), clock="10:00:01"),
         *_ks_load("r2", _kt_usage(2, 20, 200, 2000), "k1", "plan-critic", "10:00:02"),
-        _kt_response("r3", _kt_usage(3, 30, 300, 3000), clock="10:00:03"),
+        *_ks_two_records("r3", _kt_usage(3, 30, 300, 3000), "10:00:03"),
         _kt_response("r4", _kt_usage(4, 40, 400, 4000), clock="10:00:04"),
         _kit_prompt("10:00:05", "next step please"),
         _kt_response("r5", _kt_usage(5, 50, 500, 5000), clock="10:00:06"),
     ]
 
 
-# The one span of the store above holds r3 and r4: r2, which loads the skill, is counted before
-# the span its call opens, and the operator's prompt ends the span before r5.
+# The one span of the store above holds r3 and r4, r3 once though it is written as two records:
+# r2, which loads the skill, is counted before the span its call opens, and the operator's prompt
+# ends the span before r5.
 _KS_ONE_SPAN_TOKENS = {
     "responses": [2],
     "input": [7],
@@ -11739,10 +11759,11 @@ _KS_ONE_SPAN_TOKENS = {
 def test_kit_span_tokens_hold_the_responses_in_a_span_not_the_one_that_opens_it(
     tmp_path,
 ):
-    """r1, then r2 holding a Skill call of plan-critic, r3, r4, an operator's prompt and r5: the
-    skill's one span holds r3 and r4 (responses 2, input 7, cacheWriteOther 70, cacheRead 700,
-    outputOther 7000), r1, r2 and r5 are in no span, and tokens.main holds all five. Had r2
-    joined the span, responses would read 3 and input 9; had r5, input 12."""
+    """r1, then r2 holding a Skill call of plan-critic, r3 written as two records, r4, an
+    operator's prompt and r5: the skill's one span holds r3 once and r4 (responses 2, input 7,
+    cacheWriteOther 70, cacheRead 700, outputOther 7000), r1, r2 and r5 are in no span, and
+    tokens.main holds all five. Had r2 joined the span, responses would read 3 and input 9; had
+    r5, input 12; had r3's second record added it again, responses 3 and input 10."""
     kit = _kt_pass(tmp_path, _ks_one_span_rows())
     entry = kit["skills"][_PLAN_CRITIC_ID]
     assert entry["spans"] == [[0, 2, 0]]
@@ -11831,7 +11852,8 @@ def test_kit_span_tokens_of_a_helpers_span_hold_only_that_helpers_responses(tmp_
     """An Agent-tool helper: h1 loads plan-critic, then h2 and h3. The main thread: m1 loads
     task-learnings, m2, an operator's prompt at 10:00:15, between h1 and h2 by timestamp, and m3.
     The helper's span holds h2 and h3, uncut by the main thread's prompt; the main span holds m2
-    alone, though h1 falls inside it by timestamp; tokens.agent holds h1 to h3."""
+    alone, though h1 falls inside it by timestamp; tokens.agent holds h1 to h3, and workflows is
+    {}: an Agent-tool helper's responses are in no Workflow kind."""
     main = [
         *_ks_load(
             "m1", _kt_usage(1, 10, 100, 1000), "k1", "task-learnings", "10:00:01"
@@ -11867,13 +11889,14 @@ def test_kit_span_tokens_of_a_helpers_span_hold_only_that_helpers_responses(tmp_
         "main": {_KT_MODEL: _kt_leaf(3, fresh=6, write=60, read=600, out=6000)},
         "agent": {_KT_MODEL: _kt_leaf(3, fresh=15, write=150, read=1500, out=15000)},
     }
+    assert kit["workflows"] == {}
 
 
 def test_kit_workflow_tokens_add_up_every_run_of_a_kind(tmp_path):
     """Two Workflow calls, named review-x and review-y, one kind, each with a run folder of one
-    agent with one response: the kind's tokens are the two responses' sum beside its 2 runs, and
-    tokens.workflow holds both. The main-thread response that makes the first call counts under
-    main only, in no kind."""
+    agent with one response, the first written as two records: the kind's tokens are the two
+    responses' sum, each response once, beside its 2 runs, and tokens.workflow holds both. The
+    main-thread response that makes the first call counts under main only, in no kind."""
     call = _ks_block("w1", "Workflow", {"scriptPath": "wf/a.js"})
     main = [
         _kt_response(
@@ -11883,8 +11906,9 @@ def test_kit_workflow_tokens_add_up_every_run_of_a_kind(tmp_path):
         _kit_call("w2", "Workflow", "10:00:03", {"scriptPath": "wf/b.js"}),
         _kit_workflow_result("w2", "10:00:04", workflowName="review-y", runId="wf_r2"),
     ]
+    first = _ks_two_records("f1", _kt_usage(1, 10, 100, 1000), "10:00:05")
     runs = {
-        "wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))],
+        "wf_r1": [_A_TASK, *first],
         "wf_r2": [_A_TASK, _kt_response("f2", _kt_usage(2, 20, 200, 2000))],
     }
     kit = _ks_pass(tmp_path, main, runs=runs)
@@ -11898,6 +11922,31 @@ def test_kit_workflow_tokens_add_up_every_run_of_a_kind(tmp_path):
         "main": {_KT_MODEL: _kt_leaf(1, fresh=7, write=70, read=700, out=7000)},
         "workflow": {_KT_MODEL: _kt_leaf(2, fresh=3, write=30, read=300, out=3000)},
     }
+
+
+def test_kit_workflow_tokens_add_up_every_agent_of_a_run_in_its_folder_or_below(
+    tmp_path,
+):
+    """A Workflow call named review-x whose result names wf_r1, and three agents of that run,
+    each with one response: two agent files in wf_r1 and one in a folder nested in it. The run
+    id is the folder directly under subagents/workflows/, so all three are wf_r1's: the kind's
+    tokens are the three responses' sum beside its 1 run, and no unnamed kind is written, which
+    the nested agent would add were its own folder its run id."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r1"),
+    ]
+    responses = {
+        "wf_r1/agent-v.jsonl": _kt_response("f1", _kt_usage(1, 10, 100, 1000)),
+        "wf_r1/agent-w.jsonl": _kt_response("f2", _kt_usage(2, 20, 200, 2000)),
+        "wf_r1/nested/agent-x.jsonl": _kt_response("f3", _kt_usage(4, 40, 400, 4000)),
+    }
+    run_files = {path: [_A_TASK, row] for path, row in responses.items()}
+    kit = _ks_pass(tmp_path, main, run_files=run_files)
+    leaf = _kt_leaf(3, fresh=7, write=70, read=700, out=7000)
+    # The guard: all three agents are read, each response counted under tokens.workflow.
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {"3 review code/branch": {"main": 1, "tokens": leaf}}
 
 
 def test_kit_workflow_tokens_of_a_run_folder_no_result_names_go_to_unnamed(tmp_path):
@@ -11938,10 +11987,10 @@ def test_kit_workflow_tokens_of_an_agent_in_no_run_folder_go_to_unnamed(tmp_path
 def test_kit_workflow_tokens_of_a_run_only_a_resume_names_go_to_the_resumed_runs_kind(
     tmp_path,
 ):
-    """A run sample-build (the build kind) whose result names wf_r1, then a resume of wf_r1, with
-    no name of its own, whose result names wf_r9, and a folder wf_r9 whose agent makes one
-    response: the response is the build kind's tokens, the build kind keeps its 1 run, and no
-    unnamed kind is written, which the resume's own name would give."""
+    """A run sample-build (the build kind) whose result names wf_r1, then a resume of wf_r1 whose
+    result names wf_r9 and the name review-z, and a folder wf_r9 whose agent makes one response:
+    the response is the build kind's tokens, the build kind keeps its 1 run, and no review kind
+    is written, which the resume's own name would give, as the resumed run's kind comes first."""
     resume = {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"}
     main = [
         _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
@@ -11949,7 +11998,7 @@ def test_kit_workflow_tokens_of_a_run_only_a_resume_names_go_to_the_resumed_runs
             "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
         ),
         _kit_call("w2", "Workflow", "10:00:03", resume),
-        _kit_workflow_result("w2", "10:00:04", runId="wf_r9"),
+        _kit_workflow_result("w2", "10:00:04", workflowName="review-z", runId="wf_r9"),
     ]
     runs = {"wf_r9": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
     kit = _ks_pass(tmp_path, main, runs=runs)
@@ -11978,6 +12027,54 @@ def test_kit_workflow_tokens_of_a_resume_of_a_run_not_made_here_go_to_its_own_na
     assert kit["workflows"] == {
         "3 review code/branch": {
             "tokens": _kt_leaf(1, fresh=3, write=30, read=300, out=3000)
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_run_named_only_by_its_scripts_meta_go_to_that_kind(
+    tmp_path,
+):
+    """A Workflow call whose inline script's meta names sample-build and whose result names the
+    run wf_r1 but no workflowName, and a folder wf_r1 whose agent makes one response: the meta's
+    name gives the run its kind for its count and its tokens alike, so the build kind holds its
+    1 run and the response's figures, and no unnamed kind is written."""
+    meta = "export const meta = {\n  name: 'sample-build',\n  description: 'x',\n}\n"
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"script": meta}),
+        _kit_workflow_result("w1", "10:00:02", runId="wf_r1"),
+    ]
+    runs = {"wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000),
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_run_id_two_runs_name_go_to_the_first_runs_kind(
+    tmp_path,
+):
+    """Two Workflow calls whose results both name wf_r1, the first with the name sample-build
+    and the second with review-x, and a folder wf_r1 whose agent makes one response: the second
+    run, of a run id already counted, is not counted, and the run id keeps the first run's kind,
+    so the build kind holds the 1 run and the response's figures, and no review kind is
+    written."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("w2", "10:00:04", workflowName="review-x", runId="wf_r1"),
+    ]
+    runs = {"wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=1, write=10, read=100, out=1000),
         }
     }
 

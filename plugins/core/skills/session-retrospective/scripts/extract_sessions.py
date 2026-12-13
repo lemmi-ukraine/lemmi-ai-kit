@@ -4960,15 +4960,11 @@ def _kit_count(leaf, call):
         leaf["errors"] += 1
 
 
-def _kit_run_kinds(runs):
-    """{run id: kind} for each run id a Workflow result of the session names. A counted run gives
-    its id the kind _kit_workflows counts it under. A run id that only a resume names takes the
-    kind of the run the resume's resumeFromRunId names when that run was counted, else the kind of
-    the resume's own name."""
-    counted = {}
-    for run in runs:
-        if not run["resume"] and run["runId"] is not None:
-            counted.setdefault(run["runId"], workflow_kind(run["name"] or run["meta"]))
+def _kit_run_kinds(runs, counted):
+    """{run id: kind} for each run id a Workflow result of the session names: `counted`, the id of
+    each run _kit_workflows counted with the kind it counted the run under, and each run id that
+    only a resume names, which takes the kind of the run the resume's resumeFromRunId names when
+    that run was counted, else the kind of the resume's own name."""
     kinds = dict(counted)
     for run in runs:
         if run["resume"] and run["runId"] is not None and run["runId"] not in kinds:
@@ -4982,25 +4978,25 @@ def _kit_run_kinds(runs):
 
 def _kit_workflows(runs, run_tokens):
     """{kind: {thread: n, "tokens": {quantity: n}}} over the session's Workflow runs, a resume and
-    a repeated runId left out of the thread counts. The figures of each run in `run_tokens` add
-    to the kind of its run id (_kit_run_kinds); a run id no Workflow result names adds to
-    WORKFLOW_UNNAMED. A kind holds tokens only when some quantity is non-zero, so no kind is added
-    for an empty figure."""
-    counted, kinds = set(), {}
+    a repeated runId left out of the thread counts. The loop that counts the runs also maps each
+    counted run's id to the kind it counts the run under, so a repeated runId keeps its first
+    run's kind. The figures of each run in `run_tokens` add to the kind of its run id
+    (_kit_run_kinds); a run id no Workflow result names adds to WORKFLOW_UNNAMED. A kind holds
+    tokens only when some quantity is non-zero, so no kind is added for an empty figure."""
+    counted, kinds = {}, {}  # {run id: kind} of the counted runs; {kind: {thread: n}}
     for run in runs:
         if run["resume"] or run["runId"] in counted:
             continue
+        kind = workflow_kind(run["name"] or run["meta"])
         if run["runId"] is not None:
-            counted.add(run["runId"])
-        by_thread = kinds.setdefault(
-            workflow_kind(run["name"] or run["meta"]), defaultdict(int)
-        )
+            counted[run["runId"]] = kind
+        by_thread = kinds.setdefault(kind, defaultdict(int))
         by_thread[run["thread"]] += 1
     written = {
         kind: {thread: by_thread[thread] for thread in KIT_THREADS if by_thread[thread]}
         for kind, by_thread in kinds.items()
     }
-    kind_of, figures = _kit_run_kinds(runs), {}
+    kind_of, figures = _kit_run_kinds(runs, counted), {}
     for run_id, sums in run_tokens.items():
         kind = kind_of.get(run_id, WORKFLOW_UNNAMED)
         _kit_add(figures.setdefault(kind, dict.fromkeys(KIT_TOKEN_KEYS, 0)), sums)
@@ -5087,11 +5083,13 @@ def _kit_shell_usage(shell, registry, usage):
 #     span is left out, and an entry whose spans held no counted response has no spanTokens.
 #   * workflows[kind].tokens is {quantity: n} over the responses of every Workflow agent of every
 #     run of the kind. The run id is the agent's folder directly under subagents/workflows/. A
-#     run id that only a resume names takes the kind of the run it resumes when that run was
-#     counted, else the kind of the resume's own name (_kit_run_kinds); a folder whose id no
-#     Workflow result names, and an agent in no run folder, add to WORKFLOW_UNNAMED. A kind holds
-#     tokens only when some quantity is non-zero, so it can hold tokens and no thread count (a
-#     resume of a run the session did not count), and no kind is added for an empty figure.
+#     counted run's id takes the kind the run is counted under, so a run id that a later run
+#     names again keeps the first run's kind (_kit_workflows). A run id that only a resume names
+#     takes the kind of the run it resumes when that run was counted, else the kind of the
+#     resume's own name (_kit_run_kinds); a folder whose id no Workflow result names, and an
+#     agent in no run folder, add to WORKFLOW_UNNAMED. A kind holds tokens only when some
+#     quantity is non-zero, so it can hold tokens and no thread count (a resume of a run the
+#     session did not count), and no kind is added for an empty figure.
 #   * loadVersions is {plugin: {version: loads}}. A user record whose text (its string content, or
 #     its first text block that begins so) begins, after leading blanks, with KIT_BASE_DIR_PHRASE,
 #     as the record that follows a skill load does in any thread, is read on that line for a
