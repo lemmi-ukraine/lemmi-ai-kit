@@ -104,10 +104,10 @@ post-date occurrence count, and the escalation verdict when the trap recurs desp
 
 {The window's usage table, pasted as printed after the window's one usage sweep and its usage table run
 (references/kit-usage.md prints both and says how to read each part). Its parts follow here under their own
-headings: Kit entities, Mandated skills, Never used, Unregistered names, Context tables and Coverage, with
-the join diagnostics of Coverage beside them. A cell that reads "not measured" stays so, never 0. No count is
-a ranking, and low use alone is no reason to retire a skill. When the sweep or the table failed, write "not
-measured" and the reason here.}
+headings: Kit entities, Mandated skills, Never used, Unregistered names, Context tables, Tokens and Coverage,
+with the join diagnostics of Coverage beside them. A cell that reads "not measured" stays so, never 0. No
+count is a ranking, and low use alone is no reason to retire a skill. When the sweep or the table failed,
+write "not measured" and the reason here.}
 
 ## Sub-Agent Behavioral Findings
 {REQUIRED (Phase 3b) — never omit. If clean, state "sub-agents ran clean ({totalAgents} agents, 0 with errors)".

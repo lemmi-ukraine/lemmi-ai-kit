@@ -677,7 +677,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads the ledgers and learnings buffers of the project and of each repository "
             "directly inside it, and prints the window's usage table: kit entities, mandated "
-            "skills, never used, unregistered names, context tables and coverage. Writes "
+            "skills, never used, unregistered names, context tables, tokens and coverage. Writes "
             "nothing."
         ),
     )
