@@ -16,8 +16,8 @@ and **Codex**. Across five optional packs it carries 43 skills — a
 your project depends on — plus the files that hold your team's own conventions.
 
 **What it covers:** spec-driven development with approval gates · AI code review of your
-own work, a branch or a pull request · QA review of requirements, test cases and release
-candidates written by others · multi-agent orchestration and stacked pull requests · cited
+own work, a branch or a pull request · QA review of requirements and test cases written by
+others, and of release candidates · multi-agent orchestration and stacked pull requests · cited
 parallel research · a learning loop that turns session lessons into `AGENTS.md` rules · a
 team map for products split across several service repositories.
 
@@ -57,7 +57,7 @@ Ask for a change of medium size:
 Added in December 2026. [CHANGELOG.md](CHANGELOG.md) lists every change with its reason and
 the measurement behind it.
 
-- **QA review of what others wrote.** [`requirements-review`](#check-requirements-others-wrote-before-building-on-them)
+- **QA review before you build and before you release.** [`requirements-review`](#check-requirements-others-wrote-before-building-on-them)
   checks a ticket, an epic or a spec before design starts;
   [`test-case-review`](#check-test-cases-others-wrote-against-their-requirements) matches a test
   suite against its requirements from a blind baseline;
@@ -511,7 +511,8 @@ flowchart TB
     c -- "you approve the plan" --> d["promotions into rules, skills, READMEs"]
     d -- "you commit and copy the buffer" --> e["clean-up and landing audit"]
     e --> f["cross-reference check"]
-    f --> g["changelog entry and summary draft"]
+    f --> v["hypothesis validation: the approved verdicts written"]
+    v --> g["changelog entry and summary draft"]
     g --> h["consolidation critic"]
 ```
 
@@ -791,7 +792,7 @@ flowchart LR
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
 | Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
-| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so a skill to fix or retire is chosen from evidence |
+| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so which skills get used is read from evidence; low use alone is never a reason to retire one |
 | The claims are prose | The claims are tests. Pack boundaries, the path and portability contract, and the skill counts on this page are checked in CI |
 
 That last row is the one to check first, because it is the cheapest to verify and it
