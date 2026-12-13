@@ -17,12 +17,19 @@ import datetime
 import json
 import random
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from test_spec_check import imported_names, non_standard_imports
+from test_spec_check import (
+    copy_three_service,
+    imported_names,
+    non_standard_imports,
+    to_specs_layout,
+)
 from test_usage_ledger import (  # the usage cases' shared fixture and builders
+    _NOT_ROOT,  # pyright: ignore[reportPrivateUsage]
     _append_argv,  # pyright: ignore[reportPrivateUsage]
     _buffer,  # pyright: ignore[reportPrivateUsage]
     _entry,  # pyright: ignore[reportPrivateUsage]
@@ -41,8 +48,11 @@ from lemmi_ai_kit.usage_ledger import (
     UNATTRIBUTED,
     LedgerRecord,
     ledger_path,
+    parse_ledger_lines,
+    record_problem,
     session_record,
 )
+from lemmi_ai_kit.usage_team import records_equal
 
 _SINCE = "2027-01-04"
 _UNTIL = "2027-01-17"
@@ -409,7 +419,7 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
             "mandated = [1, 2]\n",
             ".ai/kit-usage.toml holds no `mandated` list of strings",
         ),
-        ("other = 1\n", ".ai/kit-usage.toml holds no `mandated` list of strings"),
+        ("mandated = 1\n", ".ai/kit-usage.toml holds no `mandated` list of strings"),
     ):
         _write(folder / ".ai" / "kit-usage.toml", text)
         mandated = _part(_table(capsys, folder), "Mandated skills")
@@ -1866,3 +1876,843 @@ def test_an_unreadable_ledger_is_named_in_the_tokens_part_beside_the_figures_rea
     )
     assert _row(tokens, "main") == ["main", "m-a", "3", "45", "2", "31", "0", "300"]
     assert _row(tokens, "alpha-task") == ["alpha-task", "1", "47", "35", "300"]
+
+
+# --- the team source: another member's records, each counted once --------------------------------
+#
+# A folder of the table that opts in (`share = true` in its `.ai/kit-usage.toml`, in a git
+# repository) adds its team files as one more source. The team files are planted here, name and
+# lines chosen, in the pattern the share writes: `.ai/team-usage/<YYYY-MM>/<YYYYMMDD>T<HHMMSS>Z-
+# <event>-<8 hex>.jsonl`, each line a ledger line. The cases about the model run the table's own
+# steps (`_merge`); the others read the printed table.
+
+_SHARE = "share = true\n"
+_TEAM = ".ai/team-usage"
+_UNSHARED = "- this machine's records the table counts that no team folder holds: "
+_BASH = ("tool", "Bash", "")
+
+
+def _opt_in(folder: Path, text: str = _SHARE) -> Path:
+    return _write(folder / ".ai" / "kit-usage.toml", text)
+
+
+def _team_name(stamp: str, event: str = "close", suffix: str = "0000000a") -> str:
+    """A team file's path under `.ai/team-usage/`, written at `stamp` (`YYYYMMDDTHHMMSS`): the
+    month folder of that time, then the time, the run's kind and 8 hex digits."""
+    return f"{stamp[:4]}-{stamp[4:6]}/{stamp}Z-{event}-{suffix}.jsonl"
+
+
+def _team_file(repository: Path, name: str, *lines: Mapping[str, object] | str) -> Path:
+    """A planted team file holding `lines`, each ending in LF: a record as its JSON, a text as
+    it is."""
+    text = "".join(
+        (line if isinstance(line, str) else json.dumps(line)) + "\n" for line in lines
+    )
+    return _write(repository / ".ai" / "team-usage" / name, text)
+
+
+def _bash(number: int) -> dict[str, object]:
+    return {"tools": {"main": {"Bash": number}}}
+
+
+def _merge(
+    project: Path, since: str = _SINCE, until: str = _UNTIL
+) -> tuple[usage_report.TeamSources, usage_report.Model]:
+    """What `usage table` does before it prints: the project's folders read, the team source of
+    each that opts in read and merged with them, and the model built over all of them."""
+    paths = usage_sweep.usage_folders(project)
+    folders = [
+        usage_report._folder(path, usage_sweep.folder_label(path, project))  # pyright: ignore[reportPrivateUsage]
+        for path in paths
+    ]
+    team = usage_report.read_team_sources(paths, project, folders)
+    model = usage_report.build_model(
+        [*folders, *team.folders],
+        datetime.date.fromisoformat(since),
+        datetime.date.fromisoformat(until),
+        load_manifest().registry,
+    )
+    return team, model
+
+
+def _source_records(source: usage_report.TeamSource) -> tuple[LedgerRecord, ...]:
+    """The records a team source brings into the model."""
+    assert source.folder is not None and source.folder.read is not None
+    return source.folder.read.records
+
+
+def _team_line(lines: Sequence[str], label: str = _TEAM) -> str:
+    return _coverage(lines, f"- team files (folder {label}):")
+
+
+def test_the_equality_key_agrees_with_records_equal_on_every_record_the_gate_accepts() -> (
+    None
+):
+    """Team copies are found through one text per record, never by comparing records in pairs.
+    Over lines the ledger's gate accepts, two texts are equal exactly when `records_equal` says
+    the records are: keys in another order, other spaces and an escaped letter give equal
+    records and equal texts; another count, `measured` false and another slug give neither.
+    Guard: the one value on which the two could part, a float count, is refused by the gate."""
+    base = _rec(_sid(1), "sample-task", counts=_bash(2))
+    text = json.dumps(base)
+    lines = [
+        text,
+        json.dumps({key: base[key] for key in reversed(list(base))}),
+        json.dumps(base, separators=(" , ", " : ")),
+        text.replace('"sample-task"', '"s\\u0061mple-task"'),
+        json.dumps({**base, "counts": _bash(3)}),
+        json.dumps({**base, "measured": False}),
+        json.dumps({**base, "slug": "other-task"}),
+    ]
+    read = parse_ledger_lines(("\n".join(lines) + "\n").encode("utf-8"))
+    records = [line.record for line in read.lines]
+    key = usage_report._equality_key  # pyright: ignore[reportPrivateUsage]
+
+    assert len(records) == len(lines)
+    assert len({line.encode("utf-8") for line in lines}) == len(lines)
+    assert [records_equal(base, record) for record in records] == [True] * 4 + [
+        False
+    ] * 3
+    assert [
+        (records_equal(first, second), key(first) == key(second))
+        for first in records
+        for second in records
+        if records_equal(first, second) != (key(first) == key(second))
+    ] == []
+    assert record_problem({**base, "counts": {"tools": {"main": {"Bash": 2.0}}}})
+
+
+def test_an_equal_team_copy_counts_once_and_this_machines_copy_first(
+    tmp_path: Path,
+) -> None:
+    """(1) This machine's ledger holds s1 with Bash 5; two team files hold s1 again, one with its
+    keys in another order. Counted by hand: s1 counts once, from this machine's folder `.`,
+    with Bash 5; 2 records read, both equal copies; the source brings no record. (2) No ledger;
+    s2 with Bash 7 in two team files: s2 counts once, from the source, Bash 7; 2 records read, 1
+    equal copy. Guard: the reordered line is not the ledger's line byte for byte, so only
+    equality of values finds it."""
+    mine = _project(tmp_path / "mine")
+    _opt_in(mine)
+    s1 = _rec(_sid(1), "sample-task", counts=_bash(5))
+    _ledger(mine, s1)
+    reordered = json.dumps({key: s1[key] for key in reversed(list(s1))})
+    _team_file(mine, _team_name("20270108T130000"), s1)
+    _team_file(mine, _team_name("20270108T140000", suffix="0000000b"), reordered)
+    theirs = _project(tmp_path / "theirs")
+    _opt_in(theirs)
+    s2 = _rec(_sid(2), "sample-task", counts=_bash(7))
+    _team_file(theirs, _team_name("20270108T130000"), s2)
+    _team_file(theirs, _team_name("20270108T140000", suffix="0000000b"), s2)
+
+    team, model = _merge(mine)
+    their_team, their_model = _merge(theirs)
+
+    assert reordered != json.dumps(s1)
+    (source,) = team.sources
+    assert (source.records, source.copies, source.conflicts) == (2, 2, 0)
+    assert _source_records(source) == ()
+    assert [(row.session, row.folder) for row in model.sessions.values()] == [
+        (_sid(1), ".")
+    ]
+    assert model.totals[_BASH].main == 5
+    (their_source,) = their_team.sources
+    assert (their_source.records, their_source.copies, their_source.conflicts) == (
+        2,
+        1,
+        0,
+    )
+    assert _source_records(their_source) == (s2,)
+    assert [(row.session, row.folder) for row in their_model.sessions.values()] == [
+        (_sid(2), _TEAM)
+    ]
+    assert their_model.totals[_BASH].main == 7
+
+
+def test_differing_copies_of_one_session_identity_are_left_out_and_counted(
+    tmp_path: Path,
+) -> None:
+    """(1) This machine holds s3 with Bash 5; a team file holds a record of s3's identity (its
+    session, slug, event and `at`) with Bash 50. Counted by hand: s3 counts 5, not 50, not 55
+    and not absent; 1 conflict. (2) No ledger; s4's identity in two team files with Bash 6 and
+    60, and s5 with Bash 1 in a third: s4 counts nowhere, neither measured nor not measured; 2
+    conflicts. Guard: s5 counts, Bash 1."""
+    mine = _project(tmp_path / "mine")
+    _opt_in(mine)
+    s3 = _rec(_sid(3), "sample-task", counts=_bash(5))
+    _ledger(mine, s3)
+    _team_file(mine, _team_name("20270108T130000"), {**s3, "counts": _bash(50)})
+    theirs = _project(tmp_path / "theirs")
+    _opt_in(theirs)
+    s4 = _rec(_sid(4), "sample-task", counts=_bash(6))
+    _team_file(theirs, _team_name("20270108T130000"), s4)
+    _team_file(
+        theirs,
+        _team_name("20270108T140000", suffix="0000000b"),
+        {**s4, "counts": _bash(60)},
+    )
+    _team_file(
+        theirs,
+        _team_name("20270108T150000", suffix="0000000c"),
+        _rec(_sid(5), "sample-task", counts=_bash(1)),
+    )
+
+    team, model = _merge(mine)
+    their_team, their_model = _merge(theirs)
+
+    (source,) = team.sources
+    assert (source.records, source.copies, source.conflicts) == (1, 0, 1)
+    assert [(row.session, row.folder) for row in model.sessions.values()] == [
+        (_sid(3), ".")
+    ]
+    assert model.totals[_BASH].main == 5
+    (their_source,) = their_team.sources
+    assert (their_source.records, their_source.copies, their_source.conflicts) == (
+        3,
+        0,
+        2,
+    )
+    assert set(their_model.sessions) == {_sid(5)}
+    assert their_model.not_measured == set()
+    assert their_model.totals[_BASH].main == 1
+
+
+def test_a_record_two_team_sources_hold_counts_once_and_a_local_copy_wins_a_conflict(
+    tmp_path: Path,
+) -> None:
+    """The project and its repository repo-r both opt in, and both team folders hold s1 (Bash
+    3) in a file of one name. This machine holds s9 `measured: false`, and the project's team
+    folder holds s9's identity measured, with Bash 50. Counted by hand: two sources, labelled
+    `.ai/team-usage` and `repo-r/.ai/team-usage`; s1 counts once, from the project's source,
+    and repo-r's source counts it as 1 equal copy; s9's team copy is a conflict, left out, so s9
+    reads not measured and its Bash 50 counts nowhere: Bash 3 in all."""
+    project = _project(tmp_path)
+    inner = _repo(project / "repo-r", ignores_usage=True)
+    s1 = _rec(_sid(1), "sample-task", counts=_bash(3))
+    s9 = _rec(_sid(9), "sample-task", measured=False)
+    _ledger(project, s9)
+    name = _team_name("20270108T130000")
+    _team_file(project, name, s1, {**s9, "measured": True, "counts": _bash(50)})
+    _team_file(inner, name, s1)
+    for folder in (project, inner):
+        _opt_in(folder)
+
+    team, model = _merge(project)
+
+    assert [source.label for source in team.sources] == [_TEAM, f"repo-r/{_TEAM}"]
+    assert [
+        (source.records, source.copies, source.conflicts) for source in team.sources
+    ] == [(2, 0, 1), (1, 1, 0)]
+    assert [(row.session, row.folder) for row in model.sessions.values()] == [
+        (_sid(1), _TEAM)
+    ]
+    assert model.not_measured == {_sid(9)}
+    assert model.totals[_BASH].main == 3
+
+
+def _lesson_at(key: str, entity: str, slug: str, at: str) -> LedgerRecord:
+    return {**_lesson(slug, [entity], key), "at": at}
+
+
+def test_a_lesson_counts_once_per_key_this_machines_record_first(
+    tmp_path: Path,
+) -> None:
+    """Lesson keys. k1: this machine's record (entity zzent-a, task-one) and a team record with
+    an earlier `at` (zzent-b, task-two). Team files only: k2 in file f-a at t2 (zzent-c,
+    task-three) and in f-b at t1 < t2 (zzent-d, task-four), f-a named before f-b; k3 with one
+    `at` in f-a (zzent-e, task-five) and f-b (zzent-f, task-six); k4 on lines 1 and 2 of f-c
+    (zzent-g, task-seven; zzent-h, task-eight). Counted by hand: k1 this machine's record; k2
+    f-b's, the earliest `at`, though its file is named later; k3 f-a's, the earlier file name;
+    k4 line 1's. So the lesson-tasks are zzent-a: task-one, zzent-d: task-four, zzent-e:
+    task-five, zzent-g: task-seven and nothing else; 4 lessons of the window, one per key; 7
+    team records read and 4 of them left out."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    k1, k2, k3, k4 = (f"00000000000000a{n}" for n in range(1, 5))
+    t1, t2, t3, t4 = (f"2027-01-05T1{n}:00:00Z" for n in range(4))
+    _ledger(project, _lesson("task-one", ["zzent-a"], k1))
+    _team_file(
+        project,
+        _team_name("20270106T120000", "lessons", "000000aa"),
+        _lesson_at(k1, "zzent-b", "task-two", "2027-01-05T09:00:00Z"),
+        _lesson_at(k2, "zzent-c", "task-three", t2),
+        _lesson_at(k3, "zzent-e", "task-five", t3),
+    )
+    _team_file(
+        project,
+        _team_name("20270107T120000", "lessons", "000000bb"),
+        _lesson_at(k2, "zzent-d", "task-four", t1),
+        _lesson_at(k3, "zzent-f", "task-six", t3),
+    )
+    _team_file(
+        project,
+        _team_name("20270107T130000", "lessons", "000000cc"),
+        _lesson_at(k4, "zzent-g", "task-seven", t4),
+        _lesson_at(k4, "zzent-h", "task-eight", t4),
+    )
+
+    team, model = _merge(project)
+
+    assert model.lesson_tasks == {
+        "zzent-a": {"task-one"},
+        "zzent-d": {"task-four"},
+        "zzent-e": {"task-five"},
+        "zzent-g": {"task-seven"},
+    }
+    assert model.lessons_in_window == 4
+    (source,) = team.sources
+    assert (source.records, source.lesson_copies, source.copies, source.conflicts) == (
+        7,
+        4,
+        0,
+        0,
+    )
+
+
+def test_the_table_counts_another_members_uses_closes_and_lessons(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This machine: session a1 in task-one (orchestrate loaded once on the main thread, Read 3)
+    and a2's hand-off record in task-two. Member B's team files: b1 in task-two (orchestrate
+    once, Read 4) as a hand-off record, then again in B's close of task-two, and B's lesson
+    naming orchestrate for task-two. Counted by hand: orchestrate 2 on the main thread over 2
+    tasks, task-two a lesson-task of it (1 of 2); Read 7 on the main thread; task-two closed in
+    the window, so no task is left unclosed. The control, the same folders with `share = true`
+    removed: orchestrate 1 in task-one with no lesson-task, Read 3, and task-two unclosed for 9
+    days."""
+    project = _project(tmp_path)
+    x = _id("orchestrate")
+    uses: dict[str, object] = {**_skill(x, main=1), "tools": {"main": {"Read": 3}}}
+    _ledger(
+        project,
+        _rec(_sid(1), "task-one", counts=uses),
+        _rec(_sid(2), "task-two", event="handoff"),
+    )
+    theirs: dict[str, object] = {**_skill(x, main=1), "tools": {"main": {"Read": 4}}}
+    _team_file(
+        project,
+        _team_name("20270108T100500", "handoff"),
+        _rec(
+            _sid(11),
+            "task-two",
+            event="handoff",
+            counts=theirs,
+            at="2027-01-08T10:00:00Z",
+        ),
+    )
+    _team_file(
+        project,
+        _team_name("20270108T150500", "close", "0000000b"),
+        _rec(_sid(11), "task-two", counts=theirs, at="2027-01-08T15:00:00Z"),
+        {**_lesson("task-two", [x], "00000000000000b1"), "at": "2027-01-08T15:00:00Z"},
+    )
+    unclosed = "Tasks with session records in the window and no close record: "
+
+    control = _table(capsys, project)
+    _opt_in(project)
+    lines = _table(capsys, project)
+
+    entity = _row(_part(lines, "Kit entities"), x)
+    assert (entity[2], entity[7], entity[8]) == (
+        "2",
+        "2: task-one (1), task-two (1)",
+        "1 of 2 tasks, too few for a rate",
+    )
+    assert _row(_part(lines, "Context tables"), "Read")[1:4] == ["7", "0", "0"]
+    mandated = _part(lines, "Mandated skills")
+    assert f"{unclosed}0" in mandated
+    assert not any(line.startswith("| task-two |") for line in mandated)
+    their_entity = _row(_part(control, "Kit entities"), x)
+    assert (their_entity[2], their_entity[7], their_entity[8]) == (
+        "1",
+        "1: task-one (1)",
+        "0 of 1 tasks, too few for a rate",
+    )
+    assert _row(_part(control, "Context tables"), "Read")[1] == "3"
+    assert f"{unclosed}1" in _part(control, "Mandated skills")
+    assert _row(_part(control, "Mandated skills"), "task-two") == ["task-two", "9"]
+
+
+def test_a_team_session_counts_in_the_window_of_its_newest_record_by_at_not_file_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Member B's session b2: its measured hand-off record (dated 2026-06-03, in the first week)
+    sits in a team file named later than the file of its measured close record (dated
+    2026-06-10, in the second week, with the later `at`); both files are in month folders far
+    more than two months older than any run of this test. Counted by hand: the first week
+    counts no session; the second counts b2 once, with the close record's 5 uses of
+    orchestrate, not the hand-off's 2. Guard: the team line reads 2 files read, so both month
+    folders were read."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    x = _id("orchestrate")
+    _team_file(
+        project,
+        _team_name("20260701T090000", "handoff", "0000000b"),
+        _rec(
+            _sid(29),
+            "sample-task",
+            day="2026-06-03",
+            event="handoff",
+            counts=_skill(x, main=2),
+            at="2026-06-03T18:00:00Z",
+        ),
+    )
+    _team_file(
+        project,
+        _team_name("20260611T090000", "close", "0000000a"),
+        _rec(
+            _sid(29),
+            "sample-task",
+            day="2026-06-10",
+            counts=_skill(x, main=5),
+            at="2026-06-10T18:00:00Z",
+        ),
+    )
+
+    first = _table(capsys, project, "2026-06-01", "2026-06-07")
+    second = _table(capsys, project, "2026-06-08", "2026-06-14")
+
+    assert _team_line(second).startswith(f"- team files (folder {_TEAM}): read 2, ")
+    assert _sessions_line(first) == "- sessions measured: 0; not measured: 0"
+    assert _part(first, "Kit entities") == ["", _NO_KIT_USE, ""]
+    assert _sessions_line(second) == "- sessions measured: 1; not measured: 0"
+    assert _row(_part(second, "Kit entities"), x)[2] == "5"
+
+
+def test_another_members_unmeasured_record_never_moves_a_measured_session(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This machine's measured record of a1 is dated 2027-01-06, in the first week; a team file
+    holds member B's `measured: false` record of a1 (a close that named a1's hand-off), dated
+    2027-01-12, in the second week, with a later `at`. Counted by hand: the first week counts a1
+    measured, the second neither measured nor not measured. Guard: the team record is read and
+    brought into the model, and the same record measured moves a1 to the second week."""
+    tables: dict[bool, list[list[str]]] = {}
+    for measured in (False, True):
+        project = _project(tmp_path / f"measured-{measured}")
+        _opt_in(project)
+        _ledger(
+            project, _rec(_sid(1), "sample-task", day="2027-01-06", counts=_bash(2))
+        )
+        _team_file(
+            project,
+            _team_name("20270112T130000"),
+            _rec(
+                _sid(1),
+                "other-task",
+                day="2027-01-12",
+                measured=measured,
+                counts=_bash(3) if measured else {},
+                at="2027-01-12T12:00:00Z",
+            ),
+        )
+        tables[measured] = [
+            _table(capsys, project, *window) for window in (_EARLY, _LATE)
+        ]
+
+    assert [_sessions_line(lines) for lines in tables[False]] == [
+        "- sessions measured: 1; not measured: 0",
+        "- sessions measured: 0; not measured: 0",
+    ]
+    kept = (
+        "records 1, of which equal copies counted once 0, lesson records of a key already "
+        "counted 0, conflicts left out 0;"
+    )
+    assert kept in _team_line(tables[False][1])
+    assert [_sessions_line(lines) for lines in tables[True]] == [
+        "- sessions measured: 0; not measured: 0",
+        "- sessions measured: 1; not measured: 0",
+    ]
+
+
+def test_the_team_line_counts_files_records_copies_and_lines_not_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Window 2027-01-04 to 2027-01-17. This machine's ledger: r1 (`at` and `date` in the
+    window), r2 (`at` in it, `date` 2027-01-02, before it), r3 (`date` in it, `at` after it), r4
+    (both in it). Team file f1: r4's copy and member B's b1; f2: B's b2, a line that is no JSON,
+    a `"v": 2` line, a version-1 line of no known shape and B's b3, whose `date` is 2026-02-30,
+    a day no calendar holds; and `notes.txt` in a month folder. Counted by hand: the source is
+    `.ai/team-usage`; its line: 2 files read, 1 of another name, 3 records (b3 is not one), 1
+    equal copy, 0 conflicts, lines not counted malformed 1, unknown version 1, unknown shape 2
+    (b3 among them). This machine's records the table counts and no team folder holds: 2, r1
+    and r3 (r2's `date` puts it in an earlier window, r4 is shared). The window of r2's date,
+    2027-01-01 to 2027-01-03, counts r2 alone: 1, though no `at` of this machine falls in it.
+    No `ledger blocked` line, and the ledger-lines-not-counted line is the one the table prints
+    with `share = true` removed."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    r4 = _rec(_sid(4), "sample-task", day="2027-01-09", counts=_bash(1))
+    _ledger(
+        project,
+        _rec(_sid(1), "sample-task", day="2027-01-08", counts=_bash(1)),
+        _rec(
+            _sid(2),
+            "sample-task",
+            day="2027-01-02",
+            counts=_bash(1),
+            at="2027-01-08T12:00:00Z",
+        ),
+        _rec(
+            _sid(3),
+            "sample-task",
+            day="2027-01-15",
+            counts=_bash(1),
+            at="2027-01-20T12:00:00Z",
+        ),
+        r4,
+    )
+    _team_file(
+        project,
+        _team_name("20270110T130000"),
+        r4,
+        _rec(_sid(11), "sample-task", day="2027-01-10", counts=_bash(2)),
+    )
+    _team_file(
+        project,
+        _team_name("20270112T130000", "sweep", "0000000b"),
+        _rec(_sid(12), "sample-task", day="2027-01-11", counts=_bash(2)),
+        "this is not json",
+        json.dumps({"v": 2, "type": "session"}),
+        json.dumps({"v": 1, "type": "zz"}),
+        _rec(_sid(13), "sample-task", day="2026-02-30", at="2027-01-12T12:00:00Z"),
+    )
+    _write(project / ".ai" / "team-usage" / "2027-01" / "notes.txt", "zz\n")
+
+    lines = _table(capsys, project)
+    earlier = _table(capsys, project, "2027-01-01", "2027-01-03")
+    (project / ".ai" / "kit-usage.toml").unlink()
+    alone = _table(capsys, project)
+
+    assert _coverage(lines, "- window:").endswith(f"; folders: ., {_TEAM}")
+    assert _team_line(lines) == (
+        f"- team files (folder {_TEAM}): read 2, could not be read 0, of another name 1; "
+        "records 3, of which equal copies counted once 1, lesson records of a key already "
+        "counted 0, conflicts left out 0; lines not counted: malformed 1, of an unknown "
+        "version 1, of an unknown shape 2"
+    )
+    assert _coverage(lines, _UNSHARED) == f"{_UNSHARED}2"
+    assert _coverage(earlier, _UNSHARED) == f"{_UNSHARED}1"
+    assert not any("ledger blocked" in line for line in lines)
+    ledger_figure = "- ledger lines not counted"
+    assert _coverage(lines, ledger_figure) == _coverage(alone, ledger_figure)
+    assert not any(_TEAM in line for line in alone)
+
+
+def test_a_specs_repository_that_opts_in_names_its_source_never_a_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The specs layout: the workspace is no repository, and its repository `specs` opts in
+    with no team folder yet. Counted by hand: the source is `specs/.ai/team-usage`, on the
+    folders line; its line reads 0 files read; `none before 2027-01-18` names it, with no
+    session record; no printed line holds the workspace's path. Guard: the path scan finds the
+    path in a planted line."""
+    workspace = copy_three_service(tmp_path)
+    to_specs_layout(workspace)
+    _opt_in(workspace / "specs")
+    label = f"specs/{_TEAM}"
+
+    lines = _table(capsys, workspace)
+
+    def holding_the_path(texts: Sequence[str]) -> list[str]:
+        return [
+            text
+            for text in texts
+            if str(workspace) in text or workspace.as_posix() in text
+        ]
+
+    assert _coverage(lines, "- window:").endswith(f", specs, {label}")
+    assert _team_line(lines, label).startswith(
+        f"- team files (folder {label}): read 0, could not be read 0, of another name 0; "
+        "records 0,"
+    )
+    assert (
+        _coverage(lines, f"- ledger: none before 2027-01-18 (folder {label}")
+        == f"- ledger: none before 2027-01-18 (folder {label}: no session record)"
+    )
+    assert holding_the_path(lines) == []
+    assert holding_the_path([f"planted {workspace}"]) != []
+
+
+def test_the_team_source_takes_part_in_the_days_with_no_data_and_in_no_store_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This machine's ledger holds records on 2027-01-04 and on --until, 2027-01-17, and a
+    finished sweep of the window (status `swept`; its aggregate's first session 2027-01-06); the
+    team source's records are dated 2027-01-04 and 2027-01-14, 3 days before --until. Counted by
+    hand: the source's days with no data are 2027-01-15 to 2027-01-17, this machine's none; no
+    line about a sweep or a session store names the source; the days with no transcript are
+    2027-01-04 to 2027-01-05, the line the table prints with `share = true` removed. Guard: a
+    folder with no sweep of the window does change that line, as the source would if it were
+    read as a session store."""
+
+    def project_at(folder: Path) -> Path:
+        project = _project(folder)
+        _ledger(
+            project,
+            _rec(_sid(1), "sample-task", day=_SINCE, counts=_bash(1)),
+            _rec(_sid(2), "sample-task", day=_UNTIL, counts=_bash(1)),
+        )
+        sweep = project / ".ai" / "tmp" / "usage-sweep"
+        _write(sweep / "status.json", _status_text(_SINCE, _UNTIL, "swept", "swept"))
+        aggregate = {
+            "generatedFor": {"since": _SINCE, "until": _UNTIL},
+            "sessions": [{"startTime": "2027-01-06T09:00:00Z"}],
+        }
+        _write(sweep / "aggregate.json", json.dumps(aggregate))
+        _team_file(
+            project,
+            _team_name("20270114T130000"),
+            _rec(_sid(11), "sample-task", day=_SINCE, counts=_bash(2)),
+            _rec(_sid(12), "sample-task", day="2027-01-14", counts=_bash(2)),
+        )
+        return project
+
+    project = project_at(tmp_path / "project")
+    unswept = project_at(tmp_path / "unswept")
+    _repo(unswept / "repo-r", ignores_usage=True)
+    alone = _table(capsys, project)
+    _opt_in(project)
+    lines = _table(capsys, project)
+    transcript = "- days with no transcript left"
+
+    assert [line for line in lines if line.startswith("- days with no data")] == [
+        "- days with no data (not measured), folder .: none",
+        f"- days with no data (not measured), folder {_TEAM}: 2027-01-15 to 2027-01-17",
+    ]
+    naming = [line for line in _part(lines, "Coverage") if _TEAM in line]
+    assert naming and not [
+        line
+        for line in naming
+        if any(word in line for word in ("sweep", "session store", "transcript"))
+    ]
+    assert (
+        _coverage(lines, transcript)
+        == _coverage(alone, transcript)
+        == (
+            "- days with no transcript left (counted from ledger records only): "
+            "2027-01-04 to 2027-01-05"
+        )
+    )
+    assert _coverage(_table(capsys, unswept), transcript) != _coverage(
+        alone, transcript
+    )
+
+
+@_NOT_ROOT
+def test_a_team_folder_or_file_that_cannot_be_read_reads_not_measured_never_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """(1) A team folder nobody may list (mode 0): its line reads not measured with the reason
+    and no figure, and the table prints this machine's record; the source is on no other line,
+    no `ledger could not be read` line among them. (2) One of two team files nobody may read: 1
+    file could not be read, and the other file's record counts (Bash 2 + 3 = 5 over 2
+    sessions). In both, the line of this machine's unshared records reads not measured with
+    the reason. The modes are restored before pytest removes the folders."""
+    unlisted = _project(tmp_path / "unlisted")
+    unread = _project(tmp_path / "unread")
+    for project in (unlisted, unread):
+        _opt_in(project)
+        _ledger(project, _rec(_sid(1), "sample-task", counts=_bash(2)))
+    _team_file(
+        unlisted,
+        _team_name("20270108T130000"),
+        _rec(_sid(2), "sample-task", counts=_bash(3)),
+    )
+    _team_file(
+        unread,
+        _team_name("20270108T130000"),
+        _rec(_sid(2), "sample-task", counts=_bash(3)),
+    )
+    closed = _team_file(
+        unread,
+        _team_name("20270108T140000", suffix="0000000b"),
+        _rec(_sid(3), "sample-task", counts=_bash(4)),
+    )
+    folder = unlisted / ".ai" / "team-usage"
+    folder.chmod(0)
+    closed.chmod(0)
+    try:
+        lines = _table(capsys, unlisted)
+        partly = _table(capsys, unread)
+    finally:
+        folder.chmod(0o755)
+        closed.chmod(0o644)
+
+    line = _team_line(lines)
+    assert line.startswith(
+        f"- team files (folder {_TEAM}): not measured (the folder could not be listed: "
+    )
+    assert not re.search(r"[0-9]", line), line
+    assert [text for text in lines if _TEAM in text] == [line]
+    assert _sessions_line(lines) == "- sessions measured: 1; not measured: 0"
+    assert _coverage(lines, _UNSHARED) == (
+        f"{_UNSHARED}not measured (a team folder could not be listed)"
+    )
+    assert _team_line(partly) == (
+        f"- team files (folder {_TEAM}): read 1, could not be read 1, of another name 0; "
+        "records 1, of which equal copies counted once 0, lesson records of a key already "
+        "counted 0, conflicts left out 0; lines not counted: malformed 0, of an unknown "
+        "version 0, of an unknown shape 0"
+    )
+    assert _row(_part(partly, "Context tables"), "Bash")[1] == "5"
+    assert _sessions_line(partly) == "- sessions measured: 2; not measured: 0"
+    assert _coverage(partly, _UNSHARED) == (
+        f"{_UNSHARED}not measured (team files that could not be read 1)"
+    )
+
+
+_LINKS = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="making a symbolic link needs a privilege on Windows",
+)
+
+
+@_LINKS
+def test_a_link_in_a_team_folder_or_in_its_place_is_never_followed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """(1) `.ai/team-usage` is a link to a folder elsewhere that holds a team file of s2 (Bash
+    3): the line reads not measured, the link never followed, and Bash counts this machine's 2
+    only. (2) A real team folder holds a team file of s2 (Bash 3) and, under a team file's name,
+    a link to a file elsewhere holding s3 (Bash 4): 1 file read, 1 could not be read; Bash 2 + 3
+    = 5, not 9. In both, the line of this machine's unshared records reads not measured. Guard:
+    the linked file is a team file the reader takes, line for line, when read directly."""
+    elsewhere = tmp_path / "elsewhere"
+    s2 = _rec(_sid(2), "sample-task", counts=_bash(3))
+    _team_file(elsewhere, _team_name("20270108T130000"), s2)
+    target = _team_file(
+        elsewhere,
+        _team_name("20270108T140000", suffix="0000000b"),
+        _rec(_sid(3), "sample-task", counts=_bash(4)),
+    )
+    linked = _project(tmp_path / "linked")
+    inner = _project(tmp_path / "inner")
+    for project in (linked, inner):
+        _opt_in(project)
+        _ledger(project, _rec(_sid(1), "sample-task", counts=_bash(2)))
+    (linked / ".ai" / "team-usage").symlink_to(
+        elsewhere / ".ai" / "team-usage", target_is_directory=True
+    )
+    _team_file(inner, _team_name("20270108T130000"), s2)
+    (
+        inner / ".ai" / "team-usage" / _team_name("20270108T140000", suffix="0000000b")
+    ).symlink_to(target)
+
+    through = _table(capsys, linked)
+    beside = _table(capsys, inner)
+
+    assert len(parse_ledger_lines(target.read_bytes()).lines) == 1
+    assert _team_line(through) == (
+        f"- team files (folder {_TEAM}): not measured (the folder is a link, which is never "
+        "followed)"
+    )
+    assert _row(_part(through, "Context tables"), "Bash")[1] == "2"
+    assert _coverage(through, _UNSHARED) == (
+        f"{_UNSHARED}not measured (a team folder could not be listed)"
+    )
+    assert _team_line(beside).startswith(
+        f"- team files (folder {_TEAM}): read 1, could not be read 1, of another name 0; "
+        "records 1,"
+    )
+    assert _row(_part(beside, "Context tables"), "Bash")[1] == "5"
+    assert _coverage(beside, _UNSHARED) == (
+        f"{_UNSHARED}not measured (team files that could not be read 1)"
+    )
+
+
+def test_a_folder_that_does_not_opt_in_adds_no_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder that holds team files and does not opt in, with no `.ai/kit-usage.toml`, with
+    `share = false` or with a file that names only `mandated`, prints the table of the same
+    folder with no team folder at all, line for line. Guard: with `share = true` it names the
+    source and counts its record (Bash 2 + 3 = 5)."""
+    plain = _project(tmp_path / "plain")
+    holding = _project(tmp_path / "holding")
+    for project in (plain, holding):
+        _ledger(project, _rec(_sid(1), "sample-task", counts=_bash(2)))
+    _team_file(
+        holding,
+        _team_name("20270108T130000"),
+        _rec(_sid(2), "sample-task", counts=_bash(3)),
+    )
+    texts = (None, "share = false\n", 'mandated = ["post-task-review"]\n')
+
+    pairs: list[tuple[list[str], list[str]]] = []
+    for text in texts:
+        for project in (plain, holding):
+            file = project / ".ai" / "kit-usage.toml"
+            if text is None:
+                file.unlink(missing_ok=True)
+            else:
+                _write(file, text)
+        pairs.append((_table(capsys, plain), _table(capsys, holding)))
+    _opt_in(holding)
+    shared = _table(capsys, holding)
+
+    assert [first == second for first, second in pairs] == [True, True, True]
+    assert _team_line(shared).startswith(f"- team files (folder {_TEAM}): read 1,")
+    assert _row(_part(shared, "Context tables"), "Bash")[1] == "5"
+    assert _row(_part(pairs[0][1], "Context tables"), "Bash")[1] == "2"
+
+
+def test_read_mandated_takes_a_file_with_no_mandated_key_as_the_kit_default(
+    tmp_path: Path,
+) -> None:
+    """Six folders: no file; `mandated = ["x"]`; `share = true` only; both; `mandated = [1, 2]`;
+    `mandated = [unclosed`. Read by hand: the kit's default list; ["x"]; the default list, its
+    source naming the file's missing `mandated` list and never `(no .ai/kit-usage.toml)`;
+    ["x"]; not measured; not measured."""
+    texts = (
+        None,
+        'mandated = ["x"]\n',
+        _SHARE,
+        f'mandated = ["x"]\n{_SHARE}',
+        "mandated = [1, 2]\n",
+        "mandated = [unclosed\n",
+    )
+    found: list[usage_report.Mandated] = []
+    for number, text in enumerate(texts):
+        folder = tmp_path / f"folder-{number}"
+        folder.mkdir()
+        if text is not None:
+            _write(folder / ".ai" / "kit-usage.toml", text)
+        found.append(usage_report.read_mandated(folder))
+    default = usage_report.DEFAULT_MANDATED
+
+    assert [(read.names, bool(read.problem)) for read in found] == [
+        (default, False),
+        (("x",), False),
+        (default, False),
+        (("x",), False),
+        ((), True),
+        ((), True),
+    ]
+    assert found[0].source == "the kit's default (no .ai/kit-usage.toml)"
+    assert found[2].source == (
+        "the kit's default (.ai/kit-usage.toml names no `mandated` list)"
+    )
+
+
+def test_a_kit_usage_file_with_no_mandated_key_lists_the_kit_default_in_the_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `.ai/kit-usage.toml` that names no `mandated` key (`other = 1`, as a team may write one
+    only to share) reads as the kit's default list in the Mandated part, its source saying the
+    file names no list: never not measured, never `(no .ai/kit-usage.toml)`."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)),
+    )
+    _write(folder / ".ai" / "kit-usage.toml", "other = 1\n")
+
+    mandated = _part(_table(capsys, folder), "Mandated skills")
+
+    assert (
+        "List: the kit's default (.ai/kit-usage.toml names no `mandated` list)."
+        in mandated
+    )
+    assert _row(mandated, _id("post-task-review"))[2] == "1 of 1 closed tasks"
+    assert not any(line.startswith("not measured") for line in mandated)
