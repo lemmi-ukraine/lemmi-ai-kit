@@ -95,7 +95,8 @@ Work through each dimension from [references/review-dimensions.md](references/re
    skip it for every other document. Dimension 5's testing bullets are about the *implementation's* tests and
    do not substitute for this pass, so a verification plan reviewed without Dimension 6 has been
    checked against nothing that applies to it.
-7. Quantified Claims — **only when a plan states attempts, retries, charges or a per-record field**.
+7. Quantified Claims — when it applies is the first paragraph of its section in
+   [references/review-dimensions.md](references/review-dimensions.md), the one place that states it.
 
 For every issue found, record it using the finding format from [references/finding-format.md](references/finding-format.md).
 
@@ -174,11 +175,18 @@ Skip this step for a spec with none of those headings.
 
 When the document cites lines of files (`path:line`, `<commit>:path:line`, `wt:path:line`), run the check below.
 Add `--at <commit>` when the document says which commit its plain `path:line` citations are lines at, and name a
-new `--tasks` file each run in the spec's `reviews/` folder, made first if absent: it never replaces a file or makes a
-folder. Record each finding as a Major marked `cite-check`, shown at the gate without stopping approval until the
-kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its first line, never clean. Answer its reading
-tasks from the quoted lines, or hand them to a fresh reader: it proves a citation resolves, never that it supports
-the claim.
+new `--tasks` file each run: in the spec's `reviews/` folder, made first if absent, when the review may write in the
+project; by an absolute path in a folder it may write that already exists (its own scratch folder) when it may not,
+as in a frozen copy. Only a review that may write nowhere runs without `--tasks`, and it says so in its record: a run
+without `--tasks` prints a count of reading tasks and none of their lines, so the citations' support was not checked.
+The check never replaces a file or makes a folder. Record each finding as a Major marked `cite-check`, shown at the
+gate without stopping approval until the kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its
+first line, never clean. Answer its reading tasks from the quoted lines, or hand them to a fresh reader: it proves a
+citation resolves, never that it supports the claim.
+
+A path in a table cell with "(line N)" in the prose is a form the check does not read. A document with only that
+form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
+check does read, the form is counted nowhere and the run can pass, exit 0. Resolve such a citation by hand.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>.md"
@@ -209,10 +217,10 @@ Each question must produce either a confident answer or a finding:
 4. **Problem evidence**: Does the document state — in operator-plain language, before any solution —
    WHAT problem it solves, HOW OFTEN it occurs (a measured figure with its window and source), and
    why now? If "how often" is unanswerable from the document, flag as Major. Measured failure
-   (2026-08-03, two spec sessions in one day): the operator had to interrogate the spec author —
+   (2026-08-03, two spec sessions in one day): the operator had to interrogate the document's author —
    "why do we nede these changes, what problems we want to solve, how often tthey occure" and
    "i still don't get why do we need this fdeature" / "explain me like for non tech person" — because
-   the motivation lived in a board row the document assumed the reader had. A spec that cannot answer
+   the motivation lived in a board row the document assumed the reader had. A document that cannot answer
    this question in its own text is asking the operator to approve on trust.
 
 5. **Inherited framing**: which claims did this plan **inherit rather than measure**? This is the
@@ -321,6 +329,11 @@ line it changed, and states the diff's result: eight fixing runs' records descri
   Present the document with all unresolved findings listed prominently at the top.
 - If **all Blockers and Questions are resolved**: the document is **APPROVED**.
   Present it normally, ending with the record line of [references/finding-format.md](references/finding-format.md); describe resolved findings only if they changed the document significantly.
+- If **a Major remains `[UNRESOLVED]`** with its justification and no Blocker or Question does: the document is
+  still **APPROVED**. List each such Major at the top of the presented document, in the block of
+  [references/finding-format.md](references/finding-format.md), and state the count in the record line; an
+  unresolved Major alone never makes a document NOT APPROVED. A `spec-check` or `cite-check` Major shown
+  unfixed (Steps 2.8 and 2.9) is listed and counted the same way.
 - **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
 - **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
   later, names the record of each mandated gate that covered it, or says "not run" beside that

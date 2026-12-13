@@ -21,13 +21,15 @@ uv run python -B -m lemmi_ai_kit new-pack <pack> --skill <skill-name>
 ```
 
 That copies this tree to `plugins/<pack>/`, substitutes the placeholders below,
-renames `skills/example-skill/` to the skill name you gave, and prints the
-registration steps it deliberately does not perform. See
+renames `skills/example-skill/` to the skill name you gave, writes
+`PACK_README.md` as the pack's own `README.md`, and prints the registration
+steps it deliberately does not perform. See
 [docs/authoring-a-pack.md](../../docs/authoring-a-pack.md) for the whole path
 from empty directory to green suite.
 
 This file is the only one `new-pack` does not copy: it documents the template,
-not the pack.
+not the pack. The pack's own README is written from the second template file,
+`PACK_README.md`.
 
 ## Placeholders
 

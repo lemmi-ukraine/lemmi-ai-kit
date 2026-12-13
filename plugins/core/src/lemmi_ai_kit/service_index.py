@@ -17,9 +17,16 @@ nothing in a repository is ever run, imported or executed.
 
 **The values**, each from its declared sources only:
 
-- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository. The first hit in
-  that table's order wins, then the shallowest path, then the path's byte order; a
-  `package.json` that does not parse is no hit.
+- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository, in three steps. A
+  file of `PROJECT_FILES` in the repository's root folder decides: the language with the most of
+  them, a tie going to the earlier language in that tuple. With none at the root, a language wins
+  only with more than `DOMINANCE` times the files of the next one. Otherwise the files disagree:
+  no value is written, a cell already in the map is kept, and the counts are listed for the team.
+  A `*.sln` counts only when the repository holds a `*.csproj`. Every `package.json` counts toward
+  JavaScript whether or not it parses. When JavaScript or TypeScript wins they are opened nearest
+  first: the first that parses is cited, each before it that does not is named as could not read,
+  and when none parses the language is decided again among the other build files. The file cited
+  is the language's shallowest, then the first in the table's order, then in byte order.
 - Test command: a `Test command: <command>` line in the repository's root `AGENTS.md`, then its
   root `README.md` (a list marker, surrounding backticks and fence lines are ignored); else the
   root `package.json`'s `scripts.test`, run as `<manager> test` when exactly one lock file names
@@ -218,8 +225,9 @@ PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
     "TypeScript",
     "JavaScript",
 )
-# The Language sources in the order that decides between them: a file-name pattern and the
-# language it names. A `package.json` names TypeScript instead of JavaScript when a
+# The Language sources: a file-name pattern and the language it names. `PROJECT_FILES` and the
+# counts decide the language; the order only picks which of two files of one language at one
+# depth is cited. A `package.json` names TypeScript instead of JavaScript when a
 # `tsconfig.json` sits beside it or it lists `typescript` among its dependencies or dev
 # dependencies. The flow-mapping code index keeps a copy of this table, held equal to it by a
 # test, because the skill's scripts cannot import this package.
@@ -232,6 +240,21 @@ LANGUAGE_SOURCES: tuple[tuple[str, str], ...] = (
     ("go.mod", GO),
     ("package.json", JAVASCRIPT),
 )
+CSHARP_PROJECT = "*.csproj"
+CSHARP_SOLUTION = "*.sln"
+# The build files that define a project of their language. One in the repository's root folder
+# decides the Language; the order is the tie order (C#, Go, Python). A requirements file or a
+# `package.json` is no project file: both turn up as tooling in repositories of other languages.
+PROJECT_FILES: tuple[str, ...] = (
+    CSHARP_PROJECT,
+    CSHARP_SOLUTION,
+    "go.mod",
+    "pyproject.toml",
+)
+# With no project file at the root, a language wins only with more than this many times the
+# build files of the next one; below that the files disagree and the team writes the Language.
+DOMINANCE = 3
+LANGUAGE_NOT_WRITTEN = "Language not written, the build files disagree"
 PACKAGE_JSON = "package.json"
 TSCONFIG = "tsconfig.json"
 TYPESCRIPT_PACKAGE = "typescript"
@@ -381,11 +404,12 @@ class Found:
 class Listed:
     """Something the team must name, pin or fill, printed as `<path[:line]>: <what>`.
 
-    `column` is the kit column whose value the listing stands for: Test command for a labelled
-    command or a `scripts.test` the kit cannot write, Produces for an interface, a GraphQL root
-    type or a route table. `name` is the name an OpenAPI document or a `.proto` service declares
-    in a form the kit cannot write. Each is None where it does not apply, so a construction that
-    names only the three fields above keeps working."""
+    `column` is the kit column whose value the listing stands for: Language for build files that
+    disagree, Test command for a labelled command or a `scripts.test` the kit cannot write,
+    Produces for an interface, a GraphQL root type or a route table. `name` is the name an
+    OpenAPI document or a `.proto` service declares in a form the kit cannot write. Each is None
+    where it does not apply, so a construction that names only the three fields above keeps
+    working."""
 
     path: Path
     line: int | None
@@ -536,6 +560,52 @@ def _language_rank(name: str) -> int | None:
         ),
         None,
     )
+
+
+@dataclass(frozen=True, order=True)
+class _Hit:
+    """A Language source the walk matched. Hits sort nearest first, then by the table's order,
+    then by path text."""
+
+    depth: int  # the parts of its repository-relative path: 1 in the root folder
+    rank: int  # its row in LANGUAGE_SOURCES
+    text: str  # its path as text, which settles a tie in byte order
+    path: Path
+
+
+def _is_project_file(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in PROJECT_FILES)
+
+
+def _project_order(language: str) -> int:
+    """Where a language's first project file stands in `PROJECT_FILES`: the order that settles
+    a tie at the root. A language with no project file stands last."""
+    return min(
+        (
+            PROJECT_FILES.index(pattern)
+            for pattern, named in LANGUAGE_SOURCES
+            if named == language and pattern in PROJECT_FILES
+        ),
+        default=len(PROJECT_FILES),
+    )
+
+
+def _by_count(hits: Sequence[_Hit]) -> list[tuple[str, int]]:
+    """The languages of `hits` with their file counts, most files first; equal counts go to the
+    language whose project file comes first in `PROJECT_FILES`, then to the language's name."""
+    counts: dict[str, int] = {}
+    for hit in hits:
+        language = LANGUAGE_SOURCES[hit.rank][1]
+        counts[language] = counts.get(language, 0) + 1
+    return sorted(
+        counts.items(), key=lambda item: (-item[1], _project_order(item[0]), item[0])
+    )
+
+
+def _shown_language(language: str) -> str:
+    """The name a disagreement line gives a language: no `package.json` is opened there, so its
+    count is JavaScript or TypeScript."""
+    return f"{JAVASCRIPT} or {TYPESCRIPT}" if language == JAVASCRIPT else language
 
 
 def _is_interface_file(name: str) -> bool:
@@ -699,7 +769,8 @@ class _Reader:
     """One repository's reads, over the walk it is handed: each value is read from a file
     opened through the guard, at most once by the value readers. A stamped index first digests
     every read file the walk found, so a read file is opened again for its values, and one the
-    digest could not read is handed to no reader."""
+    digest could not read is opened by no reader, though the Language still counts it by its
+    name, as a run with no stamp does."""
 
     def __init__(
         self, workspace_folder: Path, repository: workspace.Repository, walked: _Walk
@@ -736,7 +807,7 @@ class _Reader:
         matched = [path for path in self.files if self._is_source(path)]
         digests = self._digest(matched) if stamp else None
         readable = [path for path in matched if path not in self.refused]
-        self._language(readable)
+        self._language(matched)
         self._rules_file()
         self._test_command()
         self._produces(readable)
@@ -863,26 +934,69 @@ class _Reader:
 
     def _language(self, matched: Sequence[Path]) -> None:
         hits = sorted(
-            (
-                rank,
+            _Hit(
                 len(self._relative(path).parts),
+                rank,
                 self._relative(path).as_posix(),
                 path,
             )
             for path in matched
             if (rank := _language_rank(path.name)) is not None
         )
-        for rank, _, _, path in hits:
-            language = LANGUAGE_SOURCES[rank][1]
-            if path.name == PACKAGE_JSON:
-                package = self._package(path)
-                if package is None:
+        if not any(fnmatch.fnmatchcase(hit.path.name, CSHARP_PROJECT) for hit in hits):
+            # A solution in a repository with no project file is no C# signal: Visual Studio
+            # solutions also hold Python, F# and C++ projects.
+            hits = [
+                hit
+                for hit in hits
+                if not fnmatch.fnmatchcase(hit.path.name, CSHARP_SOLUTION)
+            ]
+        while hits:
+            root = [
+                hit
+                for hit in hits
+                if hit.depth == 1 and _is_project_file(hit.path.name)
+            ]
+            pool = root or hits
+            ranked = _by_count(pool)
+            if (
+                not root
+                and len(ranked) > 1
+                and ranked[0][1] <= DOMINANCE * ranked[1][1]
+            ):
+                counts = ", ".join(
+                    f"{_shown_language(language)} {count}" for language, count in ranked
+                )
+                nearest = min(hits, key=lambda hit: (hit.depth, hit.text))
+                self.listed.append(
+                    Listed(
+                        nearest.path,
+                        None,
+                        f"{LANGUAGE_NOT_WRITTEN}: {counts}",
+                        LANGUAGE,
+                    )
+                )
+                return
+            winner = ranked[0][0]
+            for hit in pool:
+                if LANGUAGE_SOURCES[hit.rank][1] != winner:
                     continue
-                beside = (str(path.parent), TSCONFIG) in self.named
-                if beside or _declares_typescript(package):
-                    language = TYPESCRIPT
-            self.found.append(Found(LANGUAGE, language, path, None))
-            return
+                path = hit.path
+                language = winner
+                if path.name == PACKAGE_JSON:
+                    package = None if path in self.refused else self._package(path)
+                    if package is None:
+                        continue
+                    # By the walk's name text, compared exactly: Path membership ignores case
+                    # on Windows.
+                    beside = (str(path.parent), TSCONFIG) in self.named
+                    if beside or _declares_typescript(package):
+                        language = TYPESCRIPT
+                self.found.append(Found(LANGUAGE, language, path, None))
+                return
+            # None of the winner's package.json files parses: the language is decided again
+            # among the other build files.
+            hits = [hit for hit in hits if LANGUAGE_SOURCES[hit.rank][1] != winner]
 
     def _rules_file(self) -> None:
         path = self._root_file(RULES_FILE)

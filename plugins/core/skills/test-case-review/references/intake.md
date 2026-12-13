@@ -22,7 +22,23 @@ The requirement side of the intake is requirements-review's. Link it, never rest
 - **The source register**
   ([The source register](../../requirements-review/references/collection.md#the-source-register)):
   a row per source, by reference, with the strongest version marker it exposes and what was read.
-  The grammar is The Sources table in [report-format.md](report-format.md).
+  The grammar is The Sources table in [report-format.md](report-format.md). The command that
+  requirements-review's source-register section shows names a script this skill does not have: a `file:` source's `hash:` marker comes
+  from this skill's own script, `--hash <file>` over the whole file, even when only part of it was
+  read (the row's Notes say which part), run when the file is read and again at Step 8 and on
+  resume ([The hash](checker.md#the-hash)); the one exception, shared case-side text inside the
+  reviewed file, is under The requirement sources:
+
+  ```text
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
+  ```
+
+  A re-check computes the piped form too, with the file's bytes passed unchanged: a redirect from the
+  file, never a pipe from a command that re-encodes text, such as PowerShell's `Get-Content`:
+
+  ```text
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<file>"
+  ```
 - **No copies** ([No copies](../../requirements-review/references/collection.md#no-copies)), for
   cases as for sources: a case body is read, hashed and quoted in short anchors, and never written
   to a file, scratch files included. The two exceptions each live in a new temporary folder
@@ -46,7 +62,13 @@ The requirement side of the intake is requirements-review's. Link it, never rest
   requirement mentions is not a source: it stays text inside the row of the source that mentions it.
   The one exception is shared case-side text the cases depend on (a shared step, a conventions
   section): a row of tier `given` with the Notes "case-side text; never in the reader's message", so
-  that Step 8 and a re-review read its marker again; it never reaches the reader.
+  that Step 8 and a re-review read its marker again; it never reaches the reader. When that text is
+  a section of the reviewed file itself, its `Version read` is the marker of that named section,
+  not of the whole file: cut it as a case in a file is cut (The case register, below), pipe it to
+  `--hash -`, and name the section in the Notes, so that a case edited elsewhere in the file leaves
+  it unchanged and the cases that use it are not reviewed again for that edit. Step 8, a resume and
+  a re-review cut and hash it the same way; a section that can no longer be found is `read-failed`
+  at Step 8, and counts as moved in a re-review.
 - **What the artifact lists among its sources** (a header line of a `test-cases.md` that names
   files) is a list of candidates. Read only that line, offer each file in the intake message as a
   candidate source row, and open one only when it is a requirement source.
@@ -107,7 +129,7 @@ Tiers, linked above.
 |---|---|
 | `rev` | `rev:<id>`, preferred, because a date moves on unrelated edits and can even go back |
 | `updated` | `updated:<timestamp>`, when no revision id is exposed |
-| `hash` | `hash:<12 hex>`, from the checker's `--hash`, for a file |
+| `hash` | `hash:<12 hex>`, for a file: the checker's `--hash <file>` over the whole file, even when only part of it was read |
 | `none` | `none`, for a paste, an agreement, or a source not opened or not read |
 
 ## Listing the cases, with their bodies closed
@@ -131,8 +153,9 @@ the cases.
 - **From an export file**, by its path. It sits where a sub-agent can reach it, so the baseline's
   `Reader` records that the cases were reachable.
 - **From a spec's `test-cases.md` or `test-plan.md`**, by path. Write the file's own `hash:` marker
-  in `Scope`, so a re-review can tell at once whether anything moved. The cases sit in the same
-  folder as the requirements, so the reader is never given that folder.
+  in `Scope`, from this skill's script, `--hash <file>` over the whole file
+  ([The hash](checker.md#the-hash)), so a re-review can tell at once whether anything moved. The
+  cases sit in the same folder as the requirements, so the reader is never given that folder.
 - **From a paste**, as given.
 
 For a file or an export, the count to compare with is the artifact's own declared count (a header
@@ -259,9 +282,13 @@ grammar is The Cases table in [report-format.md](report-format.md).
 - **Version read** is the tool's own stamp, a revision id before a last-updated time; `none` for a
   case in a file or a paste.
 - **Hash** is the checker's marker of the whole case body as the tool returned it, never reckoned by
-  hand: for a case in a file or an export, the block from its heading or its table row. Slice it
-  with a short command that prints only that case's lines (a line range, or a selection by id) and
-  pipe the output into `--hash -`; never print the whole file, and never write the body to a file.
+  hand: for a case in a file or an export, the block from its heading or its table row. A case
+  under a heading runs from that heading to the line before the next heading of the same or a
+  higher level, or to the end of the file; a case in a table is its row's one line. A file of
+  another shape is cut by a command you choose, and `Scope` records how the cases were sliced: this
+  rule, or that command. Slice it with a short command that prints only that case's lines (a line
+  range, or a selection by id) and pipe the output into `--hash -`; never print the whole file, and
+  never write the body to a file.
   For a file or an export of many cases, one command may loop over the ids, slice and hash each
   case, and print only `<id> <marker>` pairs. A connector read re-emits the body into the command.
   The checker drops a leading byte-order mark, turns line endings into LF and drops trailing
@@ -270,8 +297,10 @@ grammar is The Cases table in [report-format.md](report-format.md).
   several case ids is one case per id, each with the row's hash. A case that depends on shared text,
   such as a shared step or a conventions section, says so in its Notes: when the tool returns that
   text by reference, neither the stamp nor the hash moves with it, so the shared text is a source
-  row whose marker a re-review reads again. Compute the hash when you read the case, and again at
-  Step 8 for every case an approved finding cites, with the body on standard input:
+  row whose marker a re-review reads again; when the shared text is a section of the reviewed file,
+  that marker is the section's own (The requirement sources), and the Notes name the section.
+  Compute the hash when you read the case, and again at Step 8 for every case an approved finding
+  cites, with the body on standard input:
 
 ```text
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -

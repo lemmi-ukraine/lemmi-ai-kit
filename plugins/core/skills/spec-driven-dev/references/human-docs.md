@@ -6,7 +6,9 @@ update is planned, made and checked, and how a diagram or a status table stays t
 ## Scope
 
 Every project doc a person reads: the README, `docs/`, ADRs, runbooks, onboarding pages. AI
-instruction files (AGENTS.md, CLAUDE.md, skills, rules) are out: they have their own rules.
+instruction files (AGENTS.md, CLAUDE.md, skills, rules) are out: they have their own rules. A
+request collection the project records in its AGENTS.md is in scope too: QA and agents call the
+API from it ([Request collections](#request-collections)).
 
 ## When: the five moments
 
@@ -29,8 +31,12 @@ row per doc update:
 | Doc | What changes | Task | Done |
 | --- | --- | --- | --- |
 | `docs/orders.md` | the status table and its state diagram gain `refunded` | Task 4 | [ ] |
+| `api-collection/orders/Refund Order.yml` | the request for `POST /orders/:id/refund` is added | Task 4 | [ ] |
 
-"Doc" is the doc's path, and "What changes" names the diagram, table or section. "Task" is
+"Doc" is the doc's path, and "What changes" names the diagram, table or section; for a request
+file, which gets a row only where AGENTS.md records a collection
+([Request collections](#request-collections)), the request added, modified or removed, with its
+method and path. "Task" is
 filled when `tasks.md` is written, and "Done" is ticked at the close. Find the rows in two ways,
 because each misses what the other finds:
 
@@ -45,10 +51,97 @@ because each misses what the other finds:
    git grep -n -i -F -e "<changed path or name>" -- "*.md"
    ```
 
+   With a request collection recorded, also search its folder for each endpoint the design adds,
+   modifies or removes, as [Request collections](#request-collections) says.
+
 A spec with nothing to update writes one line in place of the table:
 `None: searched <where> for <what>.` A bare "none" is a finding, because it reads the same as a
 search nobody ran. The overview's `## Human docs to update` section is one line that links this
 table and never restates it ([overview-and-changes.md](overview-and-changes.md)).
+
+## Request collections
+
+A repository may keep one API request collection, for QA and AI agents to call its API from. It records the collection as one line of its AGENTS.md, below its `### Project rules`
+heading, the part kit-setup never rewrites: `API collection: <tool>, <folder>`. The tool is one
+lower-case word. The folder is relative to the repository root and may sit in one pair of
+backticks. A list marker before the line is allowed. The line's reason goes on the next line and
+states the duty: every change that adds, modifies or removes an endpoint adds, edits or deletes its
+request in the same pull request. AGENTS.md is always loaded, so that reason is what reaches Small
+work, which has no spec. Read the line with both commands:
+
+```bash
+grep -nE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*API collection:' AGENTS.md
+grep -n -i 'api collection:' AGENTS.md
+```
+
+**Where to read it.** Run both from the repository root of the service whose endpoint changes. A
+service with no AGENTS.md counts as having no line there: the last row below is for a file that
+exists and cannot be read. Only when the service's own file gives the row "no line", run both again
+on the AGENTS.md at the root of the tracked location, giving the commands that file's path: the git
+repository that holds the team map and the specs, named as the spec location by the `## Team map`
+pointer you loaded (the workspace folder, or a specs repository directly inside it); the map file
+that `team-map` names, `.ai/team-map.md`, sits below that root ([multi-service.md](multi-service.md)).
+Any other result at the service is answered by its own row, and the tracked location is not read. A
+workspace's setup asks once whether to use the collection and, on a yes, writes one line there for
+the whole project. A line found there counts as the service's own, with its folder read relative to
+the service's repository root. A line in the service's own AGENTS.md always wins, and then the
+tracked location's is not read for that service. Apply the rows below to whichever AGENTS.md you
+read, and count a folder that does not exist as a folder without `opencollection.yml`. No line at the
+service and none at the tracked location is the row "no line". A project with no team map has no
+tracked location.
+
+| Recorded | Then |
+| --- | --- |
+| no line | no step asks for a request file |
+| no line at the service, one line at the tracked location | read that line as the service's own and apply the rows below to it |
+| one line, tool `bruno`, a folder that holds `opencollection.yml` | these rules and [bruno-collection.md](bruno-collection.md) |
+| one line, another tool, a folder | these rules only; the kit has no recipe for that tool |
+| one line, tool `bruno`, a folder without `opencollection.yml` | ask the operator whether to run Bootstrap in [bruno-collection.md](bruno-collection.md), and plan no other request file until it has run |
+| two or more lines; no folder; any other text; or the second command finds more lines than the first | ask the operator, and plan no request file |
+| the first command exits 2 | no answer: ask the operator |
+
+1. **One recorded collection per repository,** in its recorded folder, holding the operations
+   the service's OpenAPI document lists. Never in `.specs/`: a spec may be deleted when its work
+   ships.
+2. **The OpenAPI document is the master and the collection a view of it,** as item 2 of "How"
+   sets up for a status table and its diagram, so the collection is not the second copy item 7
+   forbids.
+3. **One request per operation,** keyed by its HTTP method and its path.
+   - A variant of a request is an example inside it, never a second request.
+   - An endpoint the OpenAPI document leaves out, such as an internal one, gets no request in the
+     recorded collection. A project may keep such requests in a second folder beside it, which is
+     never recorded in AGENTS.md and which no rule here plans, searches or runs.
+4. **A removed endpoint's request is deleted in the same pull request.**
+5. **Search before adding.** Search the recorded folder for the endpoint's full path, as the
+   OpenAPI document lists it with every router prefix included, with the base-URL variable left
+   out. For a removed endpoint, use the full path the base commit served.
+   - **Write path parameters the collection's way.** Write each `{name}` the way the collection
+     writes a path parameter (`:name` for `bruno`). This is the exception to item 5 of "How",
+     because the tool rewrites path parameters.
+   - **Run it from the repository root.** `--untracked` also reads a request file this task wrote
+     and has not staged:
+
+   ```bash
+   git grep -n -F --untracked -e "/orders/:id" -- "<folder>/"
+   git grep -c -F --untracked -e "{{baseUrl}}" -- "<folder>/"
+   ```
+
+   - **Trust an empty answer only after the control.** The second command names the request files
+     the search can see; for another tool, use its base-URL variable in place of `{{baseUrl}}`. An
+     empty answer from the first counts only when the second names some: a misspelled folder makes
+     both print nothing. When the control names no file, stop and ask the operator: the folder or
+     the variable is not what the line says.
+   - **Filter by method and exact path.** The search names every request whose URL contains the
+     path, the other methods and the longer paths included. So open each file it names and read
+     the request's own method and URL (for `bruno`, the top-level `http.method` and `http.url`),
+     never the copies under `examples`. Keep only the
+     file whose method is the endpoint's and whose URL, without the base-URL variable and the query,
+     is exactly the path.
+   - **Act on what is kept.** The row modifies or deletes the kept file, or adds one when none is
+     kept. In work with no spec, the post-task-review Step 7 update does the same.
+6. **A project with its own code-to-docs matrix** adds the clause that the sample matrix's route
+   rows carry ("and the request collection where AGENTS.md records one") to its own route rows,
+   because post-task-review reads the project's matrix in place of the sample.
 
 ## How: diagrams and status tables
 

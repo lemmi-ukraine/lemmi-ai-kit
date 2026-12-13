@@ -66,6 +66,8 @@ import pytest
 
 from lemmi_ai_kit.manifest import PACKS
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # What a plugin install copies: every pack, from the manifest module. Anything under

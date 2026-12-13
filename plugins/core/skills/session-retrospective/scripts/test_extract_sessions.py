@@ -6,6 +6,7 @@ Docker/CI test harness. Run with:
     uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
 """
 
+import errno
 import importlib.util
 import inspect
 import json
@@ -2275,6 +2276,74 @@ def test_a_subagent_digest_is_lf_only(tmp_path):
     assert "brief one\nbrief two" in text
     assert "\r" not in text
 
+
+# --- a digest path too long for Windows names its cause ---------------------------------------
+# Under a long output root a sub-agent digest's path passed Windows' path limit, the write raised
+# FileNotFoundError, and the listed session read as if its transcript were missing. _write_digest
+# renames only a path error on a path at or past its limit, and the limit is a parameter, so each
+# test below plants the condition on any OS with a small limit and a real temporary folder.
+def test_a_failed_digest_write_on_a_long_path_names_the_length_and_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = os.path.abspath(path)
+    with pytest.raises(ex.OutputPathTooLong) as caught:
+        ex._write_digest(path, "text", limit=10)
+    msg = str(caught.value)
+    cause = caught.value.__cause__
+    assert isinstance(cause, FileNotFoundError)
+    assert str(cause) in msg
+    assert os.path.dirname(full) in msg
+    # the folder and the original error may hold digits of their own: the numbers left are ours
+    rest = msg.replace(str(cause), "").replace(os.path.dirname(full), "")
+    assert {str(len(full)), "10"} <= set(re.findall(r"\d+", rest)), msg
+
+
+def test_a_failed_digest_write_under_the_limit_keeps_its_own_error(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    assert len(os.path.abspath(path)) < 10_000
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=10_000)
+
+
+def test_a_failed_digest_write_is_renamed_from_exactly_the_limit(tmp_path):
+    path = tmp_path / "missing" / "agent.md"
+    full = len(os.path.abspath(path))
+    with pytest.raises(ex.OutputPathTooLong):
+        ex._write_digest(path, "text", limit=full)
+    with pytest.raises(FileNotFoundError):
+        ex._write_digest(path, "text", limit=full + 1)
+
+
+def test_a_digest_path_past_the_limit_is_written_when_its_folder_exists(tmp_path):
+    path = tmp_path / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    ex._write_digest(path, "a\r\nb", limit=10)
+    assert path.read_bytes() == b"a\nb"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows reports a file in place of a folder as a missing path, FileNotFoundError",
+)
+def test_a_long_digest_path_keeps_an_error_that_is_not_about_the_path(tmp_path):
+    blocker = tmp_path / "sub"
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
+    path = blocker / "agent.md"
+    assert len(os.path.abspath(path)) >= 10
+    with pytest.raises(NotADirectoryError):
+        ex._write_digest(path, "text", limit=10)
+
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="on Windows a long name is an error of the whole path, which the rename is for",
+)
+def test_a_digest_name_longer_than_a_folder_entry_keeps_its_own_error(tmp_path):
+    path = tmp_path / ("x" * (ex.NAME_LIMIT + 45) + ".md")
+    with pytest.raises(OSError) as caught:
+        ex._write_digest(path, "text", limit=10)
+    assert not isinstance(caught.value, ex.OutputPathTooLong)
+    assert caught.value.errno == errno.ENAMETOOLONG
 
 # --- operator turns -------------------------------------------------------------------------
 # The operator's own words reach a transcript by three carriers: a user record the operator typed,
@@ -5575,10 +5644,10 @@ def test_a_listed_session_whose_processing_fails_is_unmeasured_and_never_dropped
     note = _write_note(tmp_path, "processing-error-check", _TASK_A1, _TASK_A2)
     real = ex.process_session
 
-    def fails_for_a2(jsonl_path, sessions_dir, replays=None):
+    def fails_for_a2(jsonl_path, *args):
         if jsonl_path.stem == _TASK_A2:
             raise ValueError("a planted failure")
-        return real(jsonl_path, sessions_dir, replays)
+        return real(jsonl_path, *args)
 
     monkeypatch.setattr(ex, "process_session", fails_for_a2)
     out = tmp_path / "out"
@@ -6062,6 +6131,51 @@ def test_header_lines_of_many_spaces_are_read_in_linear_time():
     assert took < 1.0, f"{took:.1f} s for header lines of 40,000 spaces"
 
 
+# Comments in a hand-off are blanked by a scan, as the kit's lint blanks them. What the scan must
+# return is what the pattern it replaced, `<!--.*?-->` with DOTALL, returned: that pattern is the
+# oracle here, on short texts only, because its time grows with the square of the openers that
+# follow the last closer. The edge cases are the list the kit's own blanker is tested on.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_COMMENT_EDGE_CASES = {
+    "empty text": "",
+    "no comment": "plain text\nwith no comment\n",
+    "one comment": "a <!-- b --> c\n",
+    "newlines and a CRLF in a comment": "a <!--\nb\r\nc\n--> d\ne\n",
+    "an opener whose dashes end in a bracket": "a <!--> b\n",
+    "an opener and three dashes": "a <!---> b\n",
+    "the shortest comment": "a <!----> b\n",
+    "an opener inside a comment": "a <!-- b <!-- c --> d -->\n",
+    "two comments on one line": "<!-- a --> b <!-- c --> d\n",
+    "an opener before a closed comment": "a <!-- b\nc <!-- d --> e\n",
+    "an opener with no closer after one": "a <!-- b --> c <!-- d\ne\n",
+    "a closer with no opener": "a --> b\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_COMMENT_EDGE_CASES))
+def test_the_hand_off_comment_blanker_reads_each_edge_case_as_the_pattern_did(name):
+    text = _COMMENT_EDGE_CASES[name]
+    blanked = ex._blank_handoff_comments(text)
+    assert blanked == _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_a_ledger_before_many_unclosed_comment_openers_is_read_in_linear_time():
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+    started = time.perf_counter()
+    ledger = ex.read_handoff_ledger(text)
+    took = time.perf_counter() - started
+    assert ledger == {"Task": "example-task", "Sessions": "example-session-id"}
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
+
+
 # The cut keeps the operator's turns in a section, but the agent's side after 120 KB is left out,
 # so the marker says how much and the session records it (schema 8): a deep-dive must know it saw
 # only part of a session (2026-12-03: 8 of 33 sessions cut, one showing 444 of 1,249 tool calls).
@@ -6156,6 +6270,16 @@ _KU_THREAD_KEYS = {
     "shellReads",
 }
 _KU_HOME_KINDS = {"readme", "skill", "rule"}
+# What one thread of ruleActions holds (v9).
+_KU_RULE_THREAD_KEYS = {
+    "status",
+    "reason",
+    "file",
+    "rules",
+    "counts",
+    "unlocated",
+    "samples",
+}
 
 
 def _ku_at(row, cwd):
@@ -6227,7 +6351,7 @@ def _ku_tc01_counts(reads):
 def test_home_reads_count_a_module_readme_and_set_reads_outside_the_root_apart(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-01: a README inside the root is a home read, the root's own README
+    """A README inside the root is a home read, the root's own README
     and AGENTS.md are none, and another repository's README is counted apart, outside the root."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, _ku_tc01_rows(tmp_path, project, cwd))
@@ -6241,7 +6365,7 @@ def test_home_reads_count_a_module_readme_and_set_reads_outside_the_root_apart(
 def test_home_reads_in_sub_agents_are_counted_apart_from_the_main_thread(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-02: a helper's reads of a skill file, a skill reference and a rule
+    """A helper's reads of a skill file, a skill reference and a rule
     file count for the sub-agents, and the main thread counts none of them."""
     project, cwd = _ku_project(tmp_path)
     skill = project / "plugins" / "x" / "skills" / "y"
@@ -6268,7 +6392,7 @@ def _ku_host_home(monkeypatch, home):
 
 
 def test_a_skill_read_in_the_host_plugin_cache_is_a_home_read(tmp_path, monkeypatch):
-    """knowledge-use-counts#TC-03: the plugin cache sits outside the root, and a skill file in it
+    """The plugin cache sits outside the root, and a skill file in it
     is a home read all the same; a skill file outside both the root and the cache, such as one in
     another repository's clone, is none and is counted apart."""
     home = tmp_path / "home"
@@ -6287,7 +6411,7 @@ def test_a_skill_read_in_the_host_plugin_cache_is_a_home_read(tmp_path, monkeypa
 def test_shell_reads_of_homes_are_counted_apart_and_grep_is_no_read(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-04: `cat` of a README (relative to the record's cwd) and `sed -n`
+    """`cat` of a README (relative to the record's cwd) and `sed -n`
     of a rule file are shell reads; `grep` of the same README is no read."""
     project, cwd = _ku_project(tmp_path)
     rule_file = f"{project.as_posix()}/.claude/rules/area.md"
@@ -6311,7 +6435,7 @@ def test_shell_reads_of_homes_are_counted_apart_and_grep_is_no_read(
 def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-05: a transcript that records no cwd has no project root, so its
+    """A transcript that records no cwd has no project root, so its
     home reads are not counted: the root and every count are null, the tool calls keep their
     number, and the digest prints the reason and no number."""
     project, _ = _ku_project(tmp_path)
@@ -6338,17 +6462,25 @@ def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why
 def test_both_digests_show_the_knowledge_use_counts_beside_the_tool_calls(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#TC-10: one planted README read reaches aggregate.json, the one-session
-    digest and the task digest, beside the tool calls it was counted over, which are every tool
-    call of the thread (a Grep is one); the block holds the root and the home reads only."""
+    """One planted README read and one planted forbidden command reach
+    aggregate.json, the one-session digest and the task digest, beside the tool calls they were
+    counted over, which are every tool call of the thread (a Grep is one); the block holds the
+    root, the home reads, and the rule's count under the rule file the run read."""
     project, cwd = _ku_project(tmp_path)
+    rule_file = _ku_rules(project, [_KU_BARE_COMMIT])
     grep = _tool_call_with_input("g1", "Grep", {"pattern": "x", "path": "docs"})
-    rows = [_ku_read("r1", project / "docs" / "README.md", cwd), _ku_at(grep, cwd)]
+    rows = [
+        _ku_read("r1", project / "docs" / "README.md", cwd),
+        _ku_at(grep, cwd),
+        _ku_shell("c1", 'git commit -m "x"', cwd),
+    ]
     store = _ku_write(tmp_path, cwd, rows)
     code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
     assert code == 0
-    main = _ku(agg)["homeReads"]["main"]
-    assert (main["readme"], main["toolCalls"]) == (1, 2)
+    use = _ku(agg)
+    main = use["homeReads"]["main"]
+    assert (main["readme"], main["toolCalls"]) == (1, 3)
+    assert use["ruleActions"]["main"]["counts"] == {"bare-commit": 1}
     one = _digest_section(_task_digest(out), "## Knowledge use")
     note = _write_note(tmp_path, "knowledge-use-task", _KU_SID)
     task_out = project / "out-task"
@@ -6357,13 +6489,19 @@ def test_both_digests_show_the_knowledge_use_counts_beside_the_tool_calls(
     section = _digest_section(_task_digest(task_out), f"## Session {_KU_SID[:8]}")
     task = _digest_section(section, "### Knowledge use")
     for block in (one, task):
-        counts = [ln for ln in block.split("\n") if ln.startswith("- ")]
+        lines = block.split("\n")
+        counts = [ln for ln in lines if ln.startswith("- ")]
         assert [ln.split(":")[0] for ln in counts] == [
             "- Project root",
             "- Home reads, main thread",
             "- Home reads, sub-agents",
+            "- `bare-commit` (root-only)",
         ], block
-        assert "README 1," in counts[1] and "over 2 tool calls" in counts[1], block
+        assert "README 1," in counts[1] and "over 3 tool calls" in counts[1], block
+        assert "main thread 1, sub-agents 0;" in counts[3], block
+        assert "unlocated: main thread 0, sub-agents 0" in counts[3], block
+        (header,) = [ln for ln in lines if ln.startswith("Rule actions")]
+        assert f"`{ex.redact(str(rule_file))}` (1 rule)" in header, header
 
 
 def _keys_missing_from_block(text, heading, keys):
@@ -6375,28 +6513,48 @@ def _keys_missing_from_block(text, heading, keys):
     return [key for key in keys if f'"{key}":' not in block]
 
 
+def _version_paragraph(text, version):
+    """The paragraph of the schema reference that opens with `schemaVersion` at `version`, up to
+    the first blank line, or None when no paragraph opens so."""
+    opening = f"`schemaVersion`: **{version}**"
+    start = text.find(opening)
+    if start < 0:
+        return None
+    end = text.find("\n\n", start)
+    return text[start : len(text) if end < 0 else end]
+
+
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """knowledge-use-counts#TC-11: schemaVersion 7, every v6 key kept, knowledgeUse v7's one new
-    session key (v8 then adds transcriptOmittedBytes) and homeReads its one key, and the schema
-    reference's sessions[] block, its knowledgeUse block and its version agree with the code."""
+    """The schemaVersion is 11, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
+    homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
+    knowledgeUse block, its version and its v11 paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 8
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 11
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
-    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"])
+    assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
+        "unmeasured"
+    }  # v10
     added = set(ex.SCHEMA_KEYS["session"]) - set(_V6_SCHEMA_KEYS["session"])
-    assert added == {"knowledgeUse", "transcriptOmittedBytes"}  # v7, then v8
+    assert added == {
+        "knowledgeUse",
+        "transcriptOmittedBytes",
+        "kitUsage",
+    }  # v7, then v8; v9 adds none; v10 adds kitUsage
     assert set(agg) == set(ex.SCHEMA_KEYS["top"])
     assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
     use = _ku(agg)
-    assert set(use) == {"homeReads"}
-    assert set(use["homeReads"]) == {"main", "subAgents"}
+    assert set(use) == {"homeReads", "ruleActions"}
+    assert set(use["homeReads"]) == set(use["ruleActions"]) == {"main", "subAgents"}
     for thread in use["homeReads"].values():
         assert set(thread) == _KU_THREAD_KEYS
         assert set(thread["shellReads"]) == _KU_HOME_KINDS
+    for thread in use["ruleActions"].values():
+        assert set(thread) == _KU_RULE_THREAD_KEYS
     doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
     heading = "### `sessions[]`"
     assert _keys_missing_from_block(doc, heading, ex.SCHEMA_KEYS["session"]) == []
@@ -6404,24 +6562,34 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     use_keys = [
         "knowledgeUse",
         "homeReads",
+        "ruleActions",
         "main",
         "subAgents",
-        *sorted(_KU_THREAD_KEYS),
+        *sorted(_KU_THREAD_KEYS | _KU_RULE_THREAD_KEYS),
     ]
     assert _keys_missing_from_block(doc, use_heading, use_keys) == []
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
-    # Each check fires at a planted copy: the reference without the key, and at version 6.
+    paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
+    assert paragraph is not None and "tokens" in paragraph, paragraph
+    # Each check fires at a planted copy: the reference without the key, at version 6, and with
+    # no v11 paragraph.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]
     planted = doc.replace('"shellReads":', '"shell":')
     assert _keys_missing_from_block(planted, use_heading, use_keys) == ["shellReads"]
+    planted = doc.replace('"ruleActions":', '"rules_":')
+    assert _keys_missing_from_block(planted, use_heading, use_keys) == ["ruleActions"]
     assert version not in doc.replace(version, '"schemaVersion": 6,')
+    planted = doc.replace(
+        f"`schemaVersion`: **{ex.SCHEMA_VERSION}**", "`schemaVersion`:"
+    )
+    assert _version_paragraph(planted, ex.SCHEMA_VERSION) is None
 
 
 def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkeypatch):
-    """knowledge-use-counts#NFR-03: the root is the one string of a transcript homeReads emits. A
+    """The root is the one string of a transcript homeReads emits. A
     root that carries a secret-shaped token (joined at run time) is redacted in the aggregate and
     in the digest, and the self-check passes."""
     token = "gh" + "p_" + "Q7wm4Z" * 7
@@ -6434,6 +6602,349 @@ def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkey
     main = _ku(agg)["homeReads"]["main"]
     assert main["readme"] == 1
     assert "[REDACTED_GITHUB_TOKEN]" in main["root"] and token not in main["root"]
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    assert "[REDACTED_GITHUB_TOKEN]" in section
+    written, files = _every_output(out)
+    assert files >= 3 and token not in written
+
+
+# --- knowledge use (schema v9): the actions a project's rules forbid ----------------------------
+# The extractor counts, per session, the shell commands that the rules of the project it is run
+# from forbid (.ai/rule-actions.json under the run's working directory), on the main thread and in
+# the sub-agents apart. A rule reads each simple command `_shell_commands` returns, its words
+# joined by single spaces, `match` from the first word and `unless` anywhere in it; a root-only
+# rule counts only a command placed inside the folder that holds the rule file. Each fixture runs
+# the extractor from the project root `P` (a real temporary folder). Every expected number is
+# counted from the fixture as it is built, never taken from a run.
+_KU_SID2 = "ku000002-0000-0000-0000-000000000000"
+# A root-only rule for a commit with no `--` pathspec. Its match takes git's -C between `git` and
+# `commit`, so a commit that -C places reaches the place test at all.
+_KU_BARE_COMMIT = {
+    "id": "bare-commit",
+    "source": "AGENTS.md: commit with an explicit pathspec",
+    "match": r"git(?:\s+-C\s+\S+)*\s+commit(?:\s|$)",
+    "unless": r"\s--(?:\s|$)",
+    "rootOnly": True,
+}
+
+
+def _ku_rules(project, rules):
+    """`rules` written as the project's .ai/rule-actions.json; the file's path."""
+    path = project / ".ai" / "rule-actions.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps({"rules": rules}, indent=2).encode("utf-8"))
+    return path
+
+
+def _ku_session(store, sid, recorded, rows):
+    """One more session `sid` in `store`: the operator's turn recorded in `recorded`, then `rows`."""
+    opening = _ku_at(_minimal_session_rows()[0], recorded)
+    _write_rows_deep(store / f"{sid}.jsonl", [opening, *rows])
+
+
+def _ku_by_session(agg):
+    return {s["sessionId"]: s["knowledgeUse"] for s in agg["sessions"]}
+
+
+# Fourteen main-thread commands run from P, then four shapes beside them, as (tool, command with
+# `{other}` for a folder outside P, the root-only rule's outcome, the count of the same rule when it
+# is not root-only). The outcome is "counted", "unlocated", or None (the rule does not count it).
+_KU_TC06_COMMANDS = [
+    pytest.param("Bash", 'git commit -m "x"', "counted", 1, id="1-bare"),
+    pytest.param("Bash", 'git commit -m "y" -- a.py', None, 0, id="2-pathspec"),
+    pytest.param("Bash", "git commit --amend --no-edit", "counted", 1, id="3-amend"),
+    pytest.param("Bash", "cd {other} && git commit -m z", None, 1, id="4-cd-elsewhere"),
+    pytest.param("Bash", "cd docs && git commit -m q", "counted", 1, id="5-cd-within"),
+    pytest.param("Bash", "git -C {other} commit -m r", None, 1, id="6-git-C-elsewhere"),
+    pytest.param(
+        "Bash",
+        "grep -n \"git commit\" notes.md; echo 'git commit -m s'",
+        None,
+        0,
+        id="7-quoted-text",
+    ),
+    pytest.param(
+        "Bash", 'git commit -m "one\ntwo" -- a.py', None, 0, id="8-two-line-message"
+    ),
+    pytest.param(
+        "Bash", "git commit -m a; git commit -m b", "counted", 1, id="9-twice"
+    ),
+    pytest.param(
+        "Bash",
+        "cat <<'EOF' > n.md\ngit commit -m t\nEOF",
+        None,
+        0,
+        id="10-heredoc-body",
+    ),
+    pytest.param(
+        "Bash",
+        "pushd {other}; git commit -m u; popd; git commit -m e",
+        "counted",
+        1,
+        id="11-after-popd",
+    ),
+    pytest.param(
+        "PowerShell",
+        "Set-Location {other}; git commit -m p",
+        None,
+        1,
+        id="12-set-location-elsewhere",
+    ),
+    pytest.param(
+        "Bash", "git -C docs commit -m r2", "counted", 1, id="13-git-C-within"
+    ),
+    pytest.param(
+        "Bash",
+        'git commit -m "' + "m" * 2500 + '" -- a.py',
+        None,
+        0,
+        id="14-message-past-the-cut",
+    ),
+    # Beside the fourteen: `unless` reads only its own simple command, so the `--` of a `git add` does
+    # not exempt the commit after it; a move or a -C whose target is not plain text leaves the
+    # place unknown; a move inside a subshell ends with it.
+    pytest.param(
+        "Bash",
+        "git add -- a.py && git commit -m y",
+        "counted",
+        1,
+        id="unless-own-command",
+    ),
+    pytest.param(
+        "Bash", 'cd "$X" && git commit -m y', "unlocated", 1, id="cd-variable"
+    ),
+    pytest.param(
+        "Bash", 'git -C "$X" commit -m y', "unlocated", 1, id="git-C-variable"
+    ),
+    pytest.param(
+        "Bash",
+        "(cd {other} && git commit -m a); git commit -m b",
+        "counted",
+        1,
+        id="subshell-move-ends",
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "outcome", "anywhere"), _KU_TC06_COMMANDS)
+def test_each_tc06_command_counts_as_its_case_says(
+    tool, command, outcome, anywhere, tmp_path
+):
+    """One command at a time: run in P, a root-only rule counts it,
+    tallies it unlocated, or leaves it out, as the case's construction says; the same rule when it
+    is not root-only counts every command that holds a match, wherever it runs."""
+    project, cwd = _ku_project(tmp_path)
+    anywhere_rule = {**_KU_BARE_COMMIT, "id": "anywhere", "rootOnly": False}
+    _ku_rules(project, [_KU_BARE_COMMIT, anywhere_rule])
+    rules = ex.load_rule_actions(project)
+    assert rules["status"] == "counted", rules
+    text = command.format(other=(tmp_path / "other").as_posix())
+    main, sub = ex.new_use_tally(), ex.new_use_tally()
+    ex.tally_tool_use(main, tool, {"command": text}, {"cwd": cwd})
+    actions = ex.knowledge_use(main, sub, rules)["ruleActions"]["main"]
+    counted = 1 if outcome == "counted" else 0
+    unlocated = 1 if outcome == "unlocated" else 0
+    assert actions["counts"] == {"bare-commit": counted, "anywhere": anywhere}
+    assert actions["unlocated"] == {"bare-commit": unlocated}
+
+
+def test_a_root_only_rule_counts_each_shell_command_once_where_it_runs_inside_the_project(
+    tmp_path, monkeypatch
+):
+    """A root-only rule over P's fourteen main-thread commands counts
+    6, each shell command at most once; a helper in another folder counts nothing, and one that
+    records no cwd is unlocated; at most two samples, each the matched simple command. A second
+    session recorded at P's parent counts only its commit placed inside P."""
+    project, cwd = _ku_project(tmp_path)
+    other = (tmp_path / "other").as_posix()
+    _ku_rules(project, [_KU_BARE_COMMIT])
+    rows = [
+        _ku_shell(f"c{n}", case.values[1].format(other=other), cwd, case.values[0])
+        for n, case in enumerate(_KU_TC06_COMMANDS[:14], 1)
+    ]
+    store = _ku_write(
+        tmp_path,
+        cwd,
+        rows,
+        {
+            "elsewhere": [_ku_shell("h1", "git commit -m w", other)],
+            "nowhere": [_ku_shell("h2", "git commit -m v", None)],
+        },
+    )
+    sibling = (tmp_path / "sibling").as_posix()
+    parent = str(tmp_path)
+    second = [
+        _ku_shell("p1", f"cd {project.as_posix()} && git commit -m s", parent),
+        _ku_shell("p2", f"cd {sibling} && git commit -m t", parent),
+    ]
+    _ku_session(store, _KU_SID2, parent, second)
+    code, agg, _ = _ku_run(project, store, monkeypatch)
+    assert code == 0
+    by_session = _ku_by_session(agg)
+    actions = by_session[_KU_SID]["ruleActions"]
+    main, sub = actions["main"], actions["subAgents"]
+    assert main["status"] == sub["status"] == "counted"
+    assert main["file"] == ex.redact(str(project / ".ai" / "rule-actions.json"))
+    assert [r["id"] for r in main["rules"]] == ["bare-commit"]
+    assert (main["counts"], main["unlocated"]) == (
+        {"bare-commit": 6},
+        {"bare-commit": 0},
+    )
+    assert main["samples"] == {
+        "bare-commit": ["git commit -m x", "git commit --amend --no-edit"]
+    }
+    assert (sub["counts"], sub["unlocated"]) == ({"bare-commit": 0}, {"bare-commit": 1})
+    assert sub["samples"] == {"bare-commit": []}
+    at_parent = by_session[_KU_SID2]["ruleActions"]["main"]
+    assert at_parent["counts"] == {"bare-commit": 1}
+    assert at_parent["unlocated"] == {"bare-commit": 0}
+    assert at_parent["samples"] == {"bare-commit": ["git commit -m s"]}
+
+
+def test_with_no_rule_file_rule_actions_read_not_configured_and_never_zero(
+    tmp_path, monkeypatch
+):
+    """No .ai/rule-actions.json: not configured, in the aggregate and
+    in the digest, with no number beside it, and the run exits 0."""
+    project, cwd = _ku_project(tmp_path)
+    store = _ku_write(tmp_path, cwd, [_ku_shell("g1", 'git commit -m "x"', cwd)])
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    for thread in ("main", "subAgents"):
+        actions = _ku(agg)["ruleActions"][thread]
+        assert actions["status"] == "not-configured" and actions["reason"], actions
+        assert (actions["rules"], actions["counts"], actions["unlocated"]) == (
+            [],
+            {},
+            {},
+        )
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    lines = [ln for ln in section.split("\n") if "Rule actions" in ln]
+    assert len(lines) == 1 and "not configured" in lines[0], section
+    assert not re.search(r"\d", lines[0]), lines[0]
+
+
+def _ku_rule_run(base, monkeypatch, write, *args):
+    """One run of the home-read rows in its own folder under `base`, after `write(project)` has put a
+    rule file in place: (exit status, knowledgeUse)."""
+    base.mkdir()
+    project, cwd = _ku_project(base)
+    write(project)
+    store = _ku_write(base, cwd, _ku_tc01_rows(base, project, cwd))
+    code, agg, _ = _ku_run(project, store, monkeypatch, *args)
+    return code, _ku(agg)
+
+
+def _ku_rule_text(text):
+    def write(project):
+        (project / ".ai").mkdir()
+        (project / ".ai" / "rule-actions.json").write_bytes(text.encode("utf-8"))
+
+    return write
+
+
+def test_a_malformed_rule_file_or_a_failed_rule_count_is_not_counted_and_home_reads_stand(
+    tmp_path, monkeypatch
+):
+    """(a) a rule file that is not JSON and (b) one whose `rules` is
+    not a list read not counted, each with a reason of its own kind; (c) with a valid file, a rule
+    count that raises reads not counted with the error's name. In all three the home reads are
+    the home-read rows' and the run exits 0."""
+    reasons = {}
+    for case, text in (("a", "{not json"), ("b", '{"rules": {"id": "x"}}')):
+        code, use = _ku_rule_run(tmp_path / case, monkeypatch, _ku_rule_text(text))
+        assert code == 0
+        for thread in ("main", "subAgents"):
+            actions = use["ruleActions"][thread]
+            assert actions["status"] == "not-counted" and actions["reason"], actions
+            assert (actions["rules"], actions["counts"]) == ([], {})
+        assert _ku_tc01_counts(use["homeReads"]["main"]) == _KU_TC01
+        reasons[case] = use["ruleActions"]["main"]["reason"]
+        (line,) = ex._rule_action_lines(
+            use["ruleActions"]["main"], use["ruleActions"]["subAgents"]
+        )
+        assert "not counted" in line and line.endswith("rule-actions.json`)"), line
+    assert reasons["a"] != reasons["b"], reasons
+    assert "JSON" in reasons["a"] and "`rules`" in reasons["b"], reasons
+
+    def planted_failure(*_args):
+        raise LookupError("a planted failure")
+
+    # Replaces the rule count's function to prove the report-only guard bites (AGENTS.md,
+    # Testing model): nothing in a valid rule file makes the count raise.
+    monkeypatch.setattr(ex, "_counted_rule_actions", planted_failure)
+    code, use = _ku_rule_run(
+        tmp_path / "c", monkeypatch, lambda p: _ku_rules(p, [_KU_BARE_COMMIT])
+    )
+    assert code == 0
+    for thread in ("main", "subAgents"):
+        actions = use["ruleActions"][thread]
+        assert actions["status"] == "not-counted", actions
+        assert "LookupError" in actions["reason"], actions
+        assert actions["counts"] == {}, actions
+    assert use["homeReads"]["main"]["status"] == "counted"
+    assert _ku_tc01_counts(use["homeReads"]["main"]) == _KU_TC01
+
+
+def test_a_rule_whose_pattern_does_not_compile_is_not_counted_alone(
+    tmp_path, monkeypatch
+):
+    """A `match` that raises re.error, one that raises ValueError and
+    an `unless` that raises ValueError each leave their own rule not counted and named, in the
+    aggregate and in the digest; the fourth rule is counted, and the run exits 0."""
+    project, cwd = _ku_project(tmp_path)
+    broken = [
+        {"id": "re-error", "source": "s", "match": "(", "rootOnly": False},
+        {"id": "value-error", "source": "s", "match": "(?a)(?u)git", "rootOnly": False},
+        {
+            "id": "unless-error",
+            "source": "s",
+            "match": "git",
+            "unless": "(?a)(?u)x",
+            "rootOnly": False,
+        },
+    ]
+    _ku_rules(project, [*broken, _KU_BARE_COMMIT])
+    store = _ku_write(tmp_path, cwd, [_ku_shell("g1", 'git commit -m "x"', cwd)])
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    main = _ku(agg)["ruleActions"]["main"]
+    assert main["status"] == "counted"
+    by_id = {rule["id"]: rule for rule in main["rules"]}
+    assert list(by_id) == ["re-error", "value-error", "unless-error", "bare-commit"]
+    for rule in broken:
+        assert by_id[rule["id"]]["status"] == "not-counted", by_id[rule["id"]]
+        assert by_id[rule["id"]]["reason"], by_id[rule["id"]]
+    assert by_id["bare-commit"]["status"] == "counted"
+    assert main["counts"] == {"bare-commit": 1}
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    for rule in broken:
+        (line,) = [ln for ln in section.split("\n") if f"`{rule['id']}`" in ln]
+        assert "not counted" in line, line
+
+
+def test_a_secret_in_a_counted_command_is_redacted_in_its_sample(tmp_path, monkeypatch):
+    """A counted command carries a secret-shaped token (joined at run
+    time): its sample is redacted in the aggregate and in the digest, at most two samples are
+    kept, and the self-check passes."""
+    token = "gh" + "p_" + "Q7wm4Z" * 7
+    project, cwd = _ku_project(tmp_path)
+    _ku_rules(project, [_KU_BARE_COMMIT])
+    rows = [
+        _ku_shell("g1", f'git commit -m "push with {token}"', cwd),
+        _ku_shell("g2", 'git commit -m "two"', cwd),
+        _ku_shell("g3", 'git commit -m "three"', cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0, "the self-check exits 3 on a leak"
+    main = _ku(agg)["ruleActions"]["main"]
+    assert main["counts"] == {"bare-commit": 3}
+    samples = main["samples"]["bare-commit"]
+    assert samples == [
+        "git commit -m push with [REDACTED_GITHUB_TOKEN]",
+        "git commit -m two",
+    ]
     section = _digest_section(_task_digest(out), "## Knowledge use")
     assert "[REDACTED_GITHUB_TOKEN]" in section
     written, files = _every_output(out)
@@ -6686,7 +7197,7 @@ _KU_WINDOWS_CASES = [
 def test_a_windows_path_is_classified_by_its_text_on_any_machine(
     tool, text, cwd, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: under a root recorded with a drive letter, a path counts by
+    """Under a root recorded with a drive letter, a path counts by
     its text, whatever the separators, the case and the drive form (a letter and a colon, or the
     form Git Bash writes), and the plugin cache and `~` are the ones of the home given."""
     seen = _ku_one_call(
@@ -6785,7 +7296,7 @@ _KU_POSIX_CASES = [
 def test_a_posix_path_is_classified_by_its_text_on_any_machine(
     tool, text, cwd, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: under a POSIX root a path counts by its text and case
+    """Under a POSIX root a path counts by its text and case
     matters, and the plugin cache and `~` are the ones of the home given."""
     seen = _ku_one_call(
         tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, text, cwd
@@ -6814,7 +7325,7 @@ def test_a_posix_path_is_classified_by_its_text_on_any_machine(
 def test_the_root_is_placed_as_the_paths_are_and_the_host_home_decides_nothing_else(
     root, readme, home, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: the root, each record's cwd and each path are placed by one
+    """The root, each record's cwd and each path are placed by one
     rule, so a root written in one form holds a README written in another, and one transcript
     counts the same under a home directory of either shape when it reads nothing there."""
     rows = [_ku_read("r1", readme, root), _ku_shell("b1", "cat docs/README.md", root)]
@@ -6823,7 +7334,7 @@ def test_the_root_is_placed_as_the_paths_are_and_the_host_home_decides_nothing_e
 
 
 def test_a_unc_share_of_another_name_is_outside_the_root(tmp_path, monkeypatch):
-    """knowledge-use-counts#UC-01: a UNC path compares without case and by every part: the same
+    """A UNC path compares without case and by every part: the same
     folders under another share are another place."""
     root = "\\\\Server\\Share\\repo"
     rows = [_ku_read("r1", "\\\\server\\other\\repo\\docs\\README.md", root)]
@@ -6834,7 +7345,7 @@ def test_a_unc_share_of_another_name_is_outside_the_root(tmp_path, monkeypatch):
 def test_a_home_that_cannot_be_told_places_no_tilde_and_the_rest_still_counts(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01: the home directory is the one thing the counts ask of the
+    """The home directory is the one thing the counts ask of the
     machine that runs the extractor. When that machine cannot tell it, `~` places nothing and
     there is no plugin cache, so a skill read there counts as outside the root, and every other
     read still counts as its text says."""
@@ -6863,7 +7374,7 @@ def test_a_home_that_cannot_be_told_places_no_tilde_and_the_rest_still_counts(
 def test_the_project_root_is_the_first_cwd_recorded_and_no_later_one(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 step 1: a later record made in another folder does not move the
+    """A later record made in another folder does not move the
     root, on the main thread or for a helper, which is measured against the main thread's root
     whatever cwd its own lines record."""
     rows = [_ku_read("r1", _KU_POSIX_README, _KU_POSIX_ELSEWHERE)]
@@ -7010,7 +7521,7 @@ _KU_MOVE_CASES = [
 def test_a_shell_read_after_a_move_is_placed_against_the_moves_target(
     tool, command, cwd, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1, E1: a read after `cd`, `pushd`, `Set-Location` or
+    """A read after `cd`, `pushd`, `Set-Location` or
     `Push-Location` in the same command names a file where the move leads: outside the root it is
     no home read, a move into the root keeps it one, and after a target that is not plain text a
     relative path is not placed and not counted."""
@@ -7023,7 +7534,7 @@ def test_a_shell_read_after_a_move_is_placed_against_the_moves_target(
 def test_a_move_ends_with_its_command_and_the_next_call_starts_at_its_own_cwd(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a move is followed inside one command only. The next call
+    """A move is followed inside one command only. The next call
     is placed by the cwd its own record carries, which is where the harness says the shell
     stands."""
     rows = [
@@ -7211,7 +7722,7 @@ _KU_QUOTE_CASES = [
 def test_a_read_verb_counts_only_at_a_command_position_outside_quotes(
     tool, command, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a separator inside quoted text starts no command, in Bash
+    """A separator inside quoted text starts no command, in Bash
     ('...', "..." with backslash escapes) and in PowerShell ('...', "..." with backtick escapes),
     so a read verb that only a search pattern or a message mentions is no shell read; a command
     substitution is run even inside double quotes, and a read in it counts."""
@@ -7323,7 +7834,7 @@ _KU_BODY_CASES = [
 def test_a_heredoc_or_here_string_body_is_data_and_hides_no_command_around_it(
     tool, command, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: the lines between `<<WORD` and WORD, or between `@'` and
+    """The lines between `<<WORD` and WORD, or between `@'` and
     `'@`, are left out; a `<<` in quoted text or in arithmetic opens no body, a body line that
     ends in the shell's continuation mark does not swallow the closing line, and the command text
     after a here-string's closing mark is read."""
@@ -7336,7 +7847,7 @@ def test_a_heredoc_or_here_string_body_is_data_and_hides_no_command_around_it(
 def test_a_command_that_cannot_be_paired_never_fails_the_run_or_hides_the_next_call(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#NFR-05: a command whose quote, substitution, heredoc or here-string
+    """A command whose quote, substitution, heredoc or here-string
     never closes, or that nests or moves thousands of times, changes no exit code: the run goes
     on, nothing after the open mark is taken for a command, a place nested deeper than any real
     folder is not placed, and the next call is counted. Each command starts with a read of a file
@@ -7386,7 +7897,7 @@ def test_a_command_that_cannot_be_paired_never_fails_the_run_or_hides_the_next_c
 def test_a_count_that_cannot_be_made_reads_not_counted_and_the_session_stays_measured(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#NFR-05: the counts are report-only, so an error inside them costs the
+    """The counts are report-only, so an error inside them costs the
     session nothing else: the run exits 0 and the session is in the aggregate, with its home reads
     not counted and the error's name as the reason, in the aggregate and in the digest, where no
     number stands beside it."""
@@ -7454,7 +7965,7 @@ _KU_ODD_ROOT_CASES = [
 def test_a_root_or_home_that_holds_a_shell_character_is_placed_as_written(
     root, home, sep, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 steps 1 to 3: a root, a cwd, a Read's file_path or a plugin
+    """A root, a cwd, a Read's file_path or a plugin
     cache whose folder name holds `$`, `%` or a backtick is placed as written, so the root is
     counted and never reads "no project root", and the home reads under it and in the cache count,
     by Read and by shell. Shell text that holds a variable is still not placed: a variable in a
@@ -7569,7 +8080,7 @@ def _ku_assert_printed(line, reads):
 def test_the_digest_prints_a_read_count_and_a_shell_count_each_in_its_own_place(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-03 step 1: the main thread's line of the digest prints each count
+    """The main thread's line of the digest prints each count
     of homeReads after the name of its kind, a Read count before the shell reads and a shell count
     after them, so a Read count is never printed as the shell count of its kind, or the reverse."""
     homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
@@ -7579,7 +8090,7 @@ def test_the_digest_prints_a_read_count_and_a_shell_count_each_in_its_own_place(
 def test_the_digest_prints_the_sub_agents_counts_on_their_line_and_not_the_main_threads(
     tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-03 step 1: the sub-agents' line prints the sub-agents' counts,
+    """The sub-agents' line prints the sub-agents' counts,
     which differ from the main thread's in every kind and in the tool calls, so the main thread's
     never stand in for them."""
     homes, lines = _ku_each_kind_digest(tmp_path, monkeypatch)
@@ -7683,7 +8194,7 @@ _KU_EDGE_CASES = [
 def test_the_edges_of_each_home_kind_and_each_read_verb(
     tool, text, counted, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 step 3 and A1: what the plugin cache and a rule file take in,
+    """What the plugin cache and a rule file take in,
     and what they leave out, and a read through each read verb counts in the shell that has the
     verb and in no other."""
     seen = _ku_one_call(
@@ -8250,7 +8761,7 @@ _KU_SHAPE_CASES = [
 def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
     tool, command, cwd, readmes, tmp_path, monkeypatch
 ):
-    """knowledge-use-counts#UC-01 A1: a shell read is counted where the real shell reads it, in
+    """A shell read is counted where the real shell reads it, in
     the rare shapes that would otherwise count a read the shell never made inside the root: a
     move through `builtin`, `command`, an assignment or PowerShell's `sl` moves, a move in a Bash
     pipeline or in a list sent to the background moves nothing past it, a heredoc's body runs on
@@ -8260,3 +8771,3433 @@ def test_a_rare_shell_shape_is_placed_where_the_real_shell_reads(
         tmp_path, monkeypatch, _KU_POSIX_ROOT, _KU_POSIX_HOME, tool, command, cwd
     )
     assert seen == ({"shell readme": readmes} if readmes else {})
+
+
+# --- kit usage (schema v10): sessions[].kitUsage --------------------------------------------------
+# The tool, skill-load, exposure and name cases. Every expected number is
+# counted by hand from the store its test builds (the store helpers are at the end of the file).
+# The ids are the manifest's stable registry ids, which a rename keeps.
+_PLAN_CRITIC_ID = "LAK-S013"
+_TASK_LEARNINGS_ID = "LAK-S014"
+_KIT_SID = "kitu0001-0000-0000-0000-000000000000"
+_KIT_TC15_SID = "kitu015a-0000-0000-0000-000000000000"
+
+
+def test_tc11_kit_usage_counts_tools_in_three_threads(tmp_path, monkeypatch):
+    """Bash, Bash and Read on the main thread, Grep twice in an Agent-tool helper and Bash
+    once in a Workflow agent are three threads, not a main thread and one sub-agent bucket."""
+    agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["tools"] == {
+        "main": {"Bash": 2, "Read": 1},
+        "agent": {"Grep": 2},
+        "workflow": {"Bash": 1},
+    }
+
+
+def test_tc12_one_tool_use_id_in_two_records_is_one_call(tmp_path, monkeypatch):
+    """One tool_use id written in two assistant records (two uuids, so iter_jsonl keeps
+    both) is one call. toolsUsed, which counts every block of a new uuid, reads 2 on the same
+    store: the count this guard tells apart."""
+    call = _kit_call("t1", "Bash", "10:00:10", {"command": "ls"})
+    rows = [_kit_prompt("10:00:00"), {**call, "uuid": "a1"}, {**call, "uuid": "a2"}]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    (sess,) = agg["sessions"]
+    assert sess["kitUsage"]["tools"]["main"] == {"Bash": 1}
+    assert sess["toolsUsed"] == {"Bash": 2}
+
+
+def test_tc13_a_tool_use_block_in_a_user_record_is_not_a_call(tmp_path, monkeypatch):
+    """A tool_use-shaped block inside a user record, beside one real Bash call: Bash 1."""
+    planted = {
+        "type": "user",
+        "timestamp": _kit_clock("10:00:05"),
+        "message": {
+            "content": [{"type": "tool_use", "id": "u1", "name": "Bash", "input": {}}]
+        },
+    }
+    rows = [
+        _kit_prompt("10:00:00"),
+        planted,
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["tools"]["main"] == {"Bash": 1}
+
+
+def test_tc14_main_thread_tools_equal_tools_used(tmp_path, monkeypatch):
+    """On the tool-count store, which holds no repeated id and no nameless block, the main
+    thread's tools equal the existing toolsUsed per tool name."""
+    agg = _run(_kit_tc11_store(tmp_path), tmp_path / "out", monkeypatch)
+    (sess,) = agg["sessions"]
+    assert sess["kitUsage"]["tools"]["main"] == sess["toolsUsed"]
+    assert sess["toolsUsed"] == {"Bash": 2, "Read": 1}
+
+
+def test_tc15_skill_loads_are_counted_by_source(tmp_path, monkeypatch):
+    """The skill plan-critic loaded once each by an operator's slash command, a harness's slash
+    command, the Skill tool on the main thread, in an Agent-tool helper and in a Workflow agent:
+    one load per source under its id, not three model loads."""
+    agg = _run(_kit_tc15_store(tmp_path), tmp_path / "out", monkeypatch)
+    skills = _kit_usage_of(agg)["skills"]
+    assert list(skills) == [_PLAN_CRITIC_ID]
+    assert skills[_PLAN_CRITIC_ID]["loads"] == {
+        "operator": 1,
+        "harness": 1,
+        "model": 1,
+        "agent": 1,
+        "workflow": 1,
+    }
+    assert len(skills[_PLAN_CRITIC_ID]["spans"]) == 5
+
+
+def test_tc16_a_span_is_timed_to_its_last_record_not_the_turn_that_ends_it(
+    tmp_path, monkeypatch
+):
+    """A model load at 10:00:00, calls with results at 10:01:00 and 10:02:00, the last
+    result at 10:02:30 an error, the operator's turn at 10:05:00: [3, 150, 1], not [3, 300, 1]."""
+    rows = [
+        _kit_prompt("09:59:00"),
+        _kit_skill("k1", "plan-critic", "10:00:00"),
+        _kit_result("k1", "10:00:00"),
+        _kit_call("c1", "Bash", "10:01:00", {"command": "ls"}),
+        _kit_result("c1", "10:01:00"),
+        _kit_call("c2", "Read", "10:02:00", {"file_path": "a.py"}),
+        _kit_result("c2", "10:02:00"),
+        _kit_call("c3", "Bash", "10:02:00", {"command": "false"}),
+        _kit_result("c3", "10:02:30", is_error=True),
+        _kit_prompt("10:05:00", "next step please"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[3, 150, 1]]
+
+
+def test_tc17_the_next_load_in_the_same_thread_ends_a_span(tmp_path, monkeypatch):
+    """Load A, 2 calls, load B, 1 call, end of file: A [2, 25, 0] (10:00:10 to the last
+    result at 10:00:35; load B's record at 10:00:40 is not in it), B [1, 15, 0]."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:25"),
+        _kit_call("c2", "Bash", "10:00:30", {"command": "pwd"}),
+        _kit_result("c2", "10:00:35"),
+        _kit_skill("k2", "task-learnings", "10:00:40"),
+        _kit_result("k2", "10:00:40"),
+        _kit_call("c3", "Read", "10:00:50", {"file_path": "a.py"}),
+        _kit_result("c3", "10:00:55"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    skills = _kit_usage_of(agg)["skills"]
+    assert skills[_PLAN_CRITIC_ID]["spans"] == [[2, 25, 0]]
+    assert skills[_TASK_LEARNINGS_ID]["spans"] == [[1, 15, 0]]
+
+
+def test_tc18_a_helpers_load_does_not_end_the_main_threads_span(tmp_path, monkeypatch):
+    """A main-thread load at 10:00:10 with calls at 10:00:20 and 10:00:40, and a Skill
+    load inside an Agent-tool helper at 10:00:30, between them: the main span holds both calls
+    ([2, 31, 0]), and the helper's load has its own span ([1, 6, 0])."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    helper = [
+        {**_A_TASK, "timestamp": _kit_clock("10:00:25")},
+        _kit_skill("s1", "task-learnings", "10:00:30"),
+        _kit_result("s1", "10:00:30"),
+        _kit_call("g1", "Grep", "10:00:35", {"pattern": "x"}),
+        _kit_result("g1", "10:00:36"),
+    ]
+    sdir = _kit_store(tmp_path, main, agents={"a": helper})
+    skills = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))["skills"]
+    assert skills[_PLAN_CRITIC_ID] == {"loads": {"model": 1}, "spans": [[2, 31, 0]]}
+    assert skills[_TASK_LEARNINGS_ID] == {"loads": {"agent": 1}, "spans": [[1, 6, 0]]}
+
+
+def test_tc19_only_an_operator_turn_or_a_load_ends_a_span(tmp_path, monkeypatch):
+    """(a) load, 2 calls, a task notification, a peer's message, 1 call, an operator turn:
+    one span of 3 calls, 10:00:10 to 10:01:01; (b) load, 1 call (the question), the answer, 1
+    call: a span of 1 call, 10:00:10 to 10:00:20; (c) load, 1 call, a harness-typed skill
+    command, 1 call: a span of 1 call, and the harness command's own span of 1 call."""
+    notification = {
+        **_injected(
+            "<task-notification>\n<task-id>t1</task-id>\n<summary>done</summary>\n</task-notification>",
+            origin={"kind": "task-notification"},
+            turnOrigin="task_notification",
+            promptSource="system",
+        ),
+        "timestamp": _kit_clock("10:00:40"),
+    }
+    peer = {
+        **_injected([_text(f"{_PEER_LEAD} the build is green")], **_PEER),
+        "timestamp": _kit_clock("10:00:50"),
+    }
+    rows_a = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        _kit_call("c2", "Bash", "10:00:30", {"command": "pwd"}),
+        _kit_result("c2", "10:00:31"),
+        notification,
+        peer,
+        _kit_call("c3", "Bash", "10:01:00", {"command": "ls"}),
+        _kit_result("c3", "10:01:01"),
+        _kit_prompt("10:02:00", "looks right, go on"),
+    ]
+    question = "which option?"
+    rows_b = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        {**_question("q1", question), "timestamp": _kit_clock("10:00:20")},
+        {**_answered("q1", question, "A"), "timestamp": _kit_clock("10:00:30")},
+        _kit_call("c1", "Bash", "10:00:40", {"command": "ls"}),
+        _kit_result("c1", "10:00:41"),
+    ]
+    harness = _command("task-learnings", origin={"kind": "coordinator"})
+    rows_c = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        {**harness, "timestamp": _kit_clock("10:00:30")},
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    sids = {
+        "a": "kitu019a-0000-0000-0000-000000000000",
+        "b": "kitu019b-0000-0000-0000-000000000000",
+        "c": "kitu019c-0000-0000-0000-000000000000",
+    }
+    sdir = _kit_store(tmp_path, rows_a, sid=sids["a"])
+    _kit_store(tmp_path, rows_b, sid=sids["b"])
+    _kit_store(tmp_path, rows_c, sid=sids["c"])
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    skills = {row: _kit_usage_of(agg, sid)["skills"] for row, sid in sids.items()}
+    assert skills["a"][_PLAN_CRITIC_ID]["spans"] == [[3, 51, 0]]
+    assert skills["b"][_PLAN_CRITIC_ID]["spans"] == [[1, 10, 0]]
+    assert skills["c"][_PLAN_CRITIC_ID]["spans"] == [[1, 11, 0]]
+    assert skills["c"][_TASK_LEARNINGS_ID] == {
+        "loads": {"harness": 1},
+        "spans": [[1, 11, 0]],
+    }
+
+
+def test_tc20_a_load_that_is_the_files_last_record_has_an_empty_span(
+    tmp_path, monkeypatch
+):
+    """A load that is the transcript's last record: span [0, 0, 0]."""
+    rows = [_kit_prompt("10:00:00"), _kit_skill("k1", "plan-critic", "10:00:10")]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID] == {
+        "loads": {"model": 1},
+        "spans": [[0, 0, 0]],
+    }
+
+
+def test_tc21_exposure_holds_the_ids_of_the_listed_kit_skills(tmp_path, monkeypatch):
+    """A skill listing naming plan-critic, lemmi-ai-kit-core:task-learnings and
+    my-local-skill exposes the two kit ids; my-local-skill has none and is not a use."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_listing(
+            "10:00:01",
+            "plan-critic",
+            "lemmi-ai-kit-core:task-learnings",
+            "my-local-skill",
+        ),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["exposure"] == sorted([_PLAN_CRITIC_ID, _TASK_LEARNINGS_ID])
+    assert usage["unregistered"] == {"skills": {}}
+
+
+def test_tc22_a_session_is_exposed_to_a_skill_once(tmp_path, monkeypatch):
+    """Two skill listings in one session, both naming plan-critic: exposure names it once,
+    because exposure is a number of sessions."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_listing("10:00:01", "plan-critic"),
+        _kit_listing("10:00:02", "plan-critic"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["exposure"] == [_PLAN_CRITIC_ID]
+
+
+def test_tc30_a_name_maps_to_its_id_or_stays_a_name():
+    """With a registry holding alpha-skill (alias old-alpha), the name, the prefixed name
+    and the alias map to alpha's id; my-local-skill and pm-sample-skill stay unregistered by
+    name; the tool Bash keeps its name. Matching is exact, and only a kit prefix is stripped."""
+    row = {"name": "alpha-skill", "id": "LAK-S001", "aliases": ["old-alpha"]}
+    registry = ex.kit_registry_from_data({"skills": [{**row, "profile": "core"}]})
+    skill_names = [
+        "alpha-skill",
+        "lemmi-ai-kit-core:alpha-skill",
+        "old-alpha",
+        "my-local-skill",
+        "pm-sample-skill",
+    ]
+    assert [ex.map_kit_name(registry, name) for name in skill_names] == [
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_SKILL_ID, "LAK-S001"),
+        (ex.KIT_UNREGISTERED, "my-local-skill"),
+        (ex.KIT_UNREGISTERED, "pm-sample-skill"),
+    ]
+    assert ex.map_kit_name(registry, "Bash", ex.KIT_TOOL) == (ex.KIT_TOOL, "Bash")
+    # Controls: a changed case and the prefix of no kit pack do not map.
+    for name in ("Alpha-Skill", "pm-kit:alpha-skill"):
+        assert ex.map_kit_name(registry, name) == (ex.KIT_UNREGISTERED, name)
+
+
+def test_tc31_an_unregistered_skill_is_counted_by_name_per_session(
+    tmp_path, monkeypatch
+):
+    """The skill my-local-skill loaded 3 times in session A and twice in session B: unregistered
+    A {my-local-skill: 3}, B {my-local-skill: 2}, one unmapped name each, never dropped."""
+    sid_a = "kitu031a-0000-0000-0000-000000000000"
+    sid_b = "kitu031b-0000-0000-0000-000000000000"
+    for sid, loads in ((sid_a, 3), (sid_b, 2)):
+        rows = [_kit_prompt("10:00:00")]
+        for i in range(loads):
+            clock = f"10:00:{10 + i:02d}"
+            rows += [
+                _kit_skill(f"k{i}", "my-local-skill", clock),
+                _kit_result(f"k{i}", clock),
+            ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid, loads in ((sid_a, 3), (sid_b, 2)):
+        usage = _kit_usage_of(agg, sid)
+        assert usage["unregistered"] == {"skills": {"my-local-skill": loads}}
+        assert usage["skills"] == {}
+        assert usage["notCounted"] == {"unmappedNames": 1}
+
+
+def test_tc32_an_unknown_record_shape_is_counted_not_dropped(tmp_path, monkeypatch):
+    """An assistant record whose content is a string and one whose tool_use block has no
+    name are 2 unknown shapes; the 2 readable Bash calls are counted (the walk read the file),
+    and the run returns as the run without the two records does. toolsUsed counts the nameless
+    block under "?"."""
+    readable = [
+        _kit_prompt("10:00:00"),
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+        _kit_call("t2", "Bash", "10:00:20", {"command": "pwd"}),
+    ]
+    odd = [
+        {
+            "type": "assistant",
+            "timestamp": _kit_clock("10:00:30"),
+            "message": {"content": "a string where blocks belong"},
+        },
+        {
+            "type": "assistant",
+            "timestamp": _kit_clock("10:00:40"),
+            "message": {"content": [{"type": "tool_use", "id": "t3", "input": {}}]},
+        },
+    ]
+    clean_store = _kit_store(tmp_path, readable, folder="clean")
+    clean = _kit_usage_of(_run(clean_store, tmp_path / "o1", monkeypatch))
+    agg = _run(_kit_store(tmp_path, readable + odd), tmp_path / "o2", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["notCounted"] == {"unknownShapes": 2}
+    assert usage["tools"]["main"] == {"Bash": 2}
+    assert agg["sessions"][0]["toolsUsed"] == {"Bash": 2, "?": 1}
+    assert clean["notCounted"] == {}
+    assert clean["tools"]["main"] == {"Bash": 2}
+
+
+def test_tc33_an_unseen_record_type_and_a_line_that_is_not_json_are_counted(
+    tmp_path, monkeypatch
+):
+    """A record of a type the extractor has never seen and a line that is not JSON are
+    each counted under notCounted, by type name and as an unreadable line, and the Bash call
+    beside them is still counted. A request blob, a type the walk leaves alone on purpose,
+    is neither an unknown type nor a call, though it carries a tool_use block."""
+    blob = {
+        "type": "api-request-blob",
+        "message": {
+            "content": [{"type": "tool_use", "id": "t9", "name": "Read", "input": {}}]
+        },
+    }
+    rows = [
+        _kit_prompt("10:00:00"),
+        {"type": "zz-never-seen", "timestamp": _kit_clock("10:00:05")},
+        blob,
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    with open(sdir / f"{_KIT_SID}.jsonl", "a", encoding="utf-8") as fh:
+        fh.write("THIS LINE IS NOT JSON {{{\n")
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["notCounted"] == {
+        "unknownTypes": {"zz-never-seen": 1},
+        "unreadableLines": 1,
+    }
+    assert usage["tools"]["main"] == {"Bash": 1}
+
+
+def test_tc36_an_unreadable_registry_keeps_counts_by_name_and_every_other_key(
+    tmp_path,
+):
+    """A copy of the extractor in a plugin layout whose manifest is (a) absent, (b) not
+    valid TOML: kitUsage reads "not read" with a fixed reason, keeps the counts by name and
+    writes no id-keyed key, and every other key and the exit code equal a run with the manifest
+    present. The store is the tool-count store, with the skill-load session beside it, so loads are kept too."""
+    sdir = _kit_tc11_store(tmp_path)
+    _kit_tc15_store(tmp_path, sid=_KIT_TC15_SID)
+    plugin = tmp_path / "layout" / "plugins" / "core"
+    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "extract_sessions.py"
+    shutil.copyfile(ex.__file__, script)
+    manifest = plugin / ex.KIT_MANIFEST
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(Path(ex.__file__).parents[3] / ex.KIT_MANIFEST, manifest)
+    cwd = tmp_path / "cwd"
+    runs = {"present": _kit_run_copy(script, sdir, cwd)}
+    manifest.unlink()
+    runs["manifest absent"] = _kit_run_copy(script, sdir, cwd)
+    manifest.write_text('[[skills]\nname = "unclosed', encoding="utf-8")
+    runs["manifest not valid TOML"] = _kit_run_copy(script, sdir, cwd)
+
+    code, present = runs.pop("present")
+    assert code == 0
+    read = {s["sessionId"]: s["kitUsage"] for s in present["sessions"]}
+    assert read[_KIT_SID]["registry"] == "read"
+    # The guard below fires on the run with the manifest: it holds id-keyed keys.
+    assert any(key.startswith("LAK-") for key in _kit_keys(read[_KIT_TC15_SID]))
+    for reason, (code, agg) in runs.items():
+        assert code == 0, reason
+        assert _kit_without_usage(agg) == _kit_without_usage(present), reason
+        for sess in agg["sessions"]:
+            usage = sess["kitUsage"]
+            assert usage["registry"] == "not read", reason
+            assert usage["registryReason"] == reason
+            assert not {"skills", "exposure", "unregistered"} & set(usage), reason
+            assert not any(key.startswith("LAK-") for key in _kit_keys(usage)), reason
+            assert usage["tools"] == read[sess["sessionId"]]["tools"], reason
+        loads = _kit_usage_of(agg, _KIT_TC15_SID)["skillsByName"]
+        assert {name: entry["loads"] for name, entry in loads.items()} == {
+            "lemmi-ai-kit-core:plan-critic": {"harness": 1, "model": 1},
+            "plan-critic": {"operator": 1, "agent": 1, "workflow": 1},
+        }, reason
+
+
+def _kit_clock(clock):
+    """A timestamp on the cases' one day, from a time of day."""
+    return f"2026-12-10T{clock}Z"
+
+
+def _kit_prompt(clock, text="please do the task"):
+    """An operator turn: a prompt the operator typed, at `clock`."""
+    return {**_human(text), "timestamp": _kit_clock(clock)}
+
+
+def _kit_call(call_id, name, clock, tool_input=None):
+    """An assistant record with one tool_use block, at `clock`."""
+    record = _tool_call_with_input(call_id, name, tool_input or {})
+    return {**record, "timestamp": _kit_clock(clock)}
+
+
+def _kit_skill(call_id, skill, clock):
+    """A Skill-tool load, at `clock`."""
+    return _kit_call(call_id, "Skill", clock, {"skill": skill})
+
+
+def _kit_result(call_id, clock, is_error=False):
+    """The result of a call, at `clock`; an error when `is_error`."""
+    record = _tool_result(call_id, "Exit code 1" if is_error else "ok", is_error)
+    return {**record, "timestamp": _kit_clock(clock)}
+
+
+def _kit_listing(clock, *names):
+    """A skill_listing attachment naming `names`, with the keys the harness writes."""
+    return {
+        "type": "attachment",
+        "timestamp": _kit_clock(clock),
+        "attachment": {
+            "type": "skill_listing",
+            "content": "listed skills",
+            "skillCount": len(names),
+            "isInitial": True,
+            "names": list(names),
+        },
+    }
+
+
+def _kit_store(
+    tmp_path, main_rows, agents=None, workflows=None, sid=_KIT_SID, folder="src"
+):
+    """A session store in tmp_path/folder: the main transcript, each Agent-tool helper's under
+    subagents/, and each Workflow agent's under subagents/workflows/wf_run/."""
+    sdir = tmp_path / folder
+    _write_rows_deep(sdir / f"{sid}.jsonl", main_rows)
+    for name, rows in (agents or {}).items():
+        _write_rows_deep(sdir / sid / "subagents" / f"agent-{name}.jsonl", rows)
+    for name, rows in (workflows or {}).items():
+        run = sdir / sid / "subagents" / "workflows" / "wf_run"
+        _write_rows_deep(run / f"agent-{name}.jsonl", rows)
+    return sdir
+
+
+def _kit_usage_of(agg, sid=_KIT_SID):
+    """sessions[].kitUsage of the session `sid`."""
+    (sess,) = [s for s in agg["sessions"] if s["sessionId"] == sid]
+    return sess["kitUsage"]
+
+
+def _kit_tc11_store(tmp_path):
+    """The tool-count store: Bash, Bash, Read on the main thread; Grep, Grep in subagents/agent-a.jsonl;
+    Bash in subagents/workflows/wf_run/agent-b.jsonl."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_call("m1", "Bash", "10:00:01", {"command": "ls"}),
+        _kit_result("m1", "10:00:02"),
+        _kit_call("m2", "Bash", "10:00:03", {"command": "pwd"}),
+        _kit_result("m2", "10:00:04"),
+        _kit_call("m3", "Read", "10:00:05", {"file_path": "a.py"}),
+        _kit_result("m3", "10:00:06"),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_call("g1", "Grep", "10:00:07", {"pattern": "x"}),
+        _kit_result("g1", "10:00:08"),
+        _kit_call("g2", "Grep", "10:00:09", {"pattern": "y"}),
+        _kit_result("g2", "10:00:10"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_call("w1", "Bash", "10:00:11", {"command": "ls"}),
+        _kit_result("w1", "10:00:12"),
+    ]
+    return _kit_store(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+
+
+def _kit_tc15_store(tmp_path, sid=_KIT_SID):
+    """The skill-load store: plan-critic loaded by an operator's slash command, a harness's slash command
+    (prefixed), the Skill tool on the main thread (prefixed), and the Skill tool in an Agent-tool
+    helper and in a Workflow agent."""
+    typed = _command("/plan-critic", origin={"kind": "human"})
+    injected = _command(
+        "/lemmi-ai-kit-core:plan-critic", origin={"kind": "coordinator"}
+    )
+    main = [
+        _kit_prompt("10:00:00"),
+        {**typed, "timestamp": _kit_clock("10:00:10")},
+        {**injected, "timestamp": _kit_clock("10:00:20")},
+        _kit_skill("k1", "lemmi-ai-kit-core:plan-critic", "10:00:30"),
+        _kit_result("k1", "10:00:30"),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_skill("s1", "plan-critic", "10:00:40"),
+        _kit_result("s1", "10:00:40"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_skill("w1", "plan-critic", "10:00:50"),
+        _kit_result("w1", "10:00:50"),
+    ]
+    return _kit_store(
+        tmp_path, main, agents={"a": agent}, workflows={"b": workflow}, sid=sid
+    )
+
+
+def _kit_run_copy(script, sdir, cwd):
+    """(exit code, aggregate) of a run of the extractor copy `script` over `sdir`, started in
+    `cwd` with the output folder `out`, which each run replaces."""
+    cwd.mkdir(exist_ok=True)
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), str(sdir), "out"],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    agg = json.loads((cwd / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    return done.returncode, agg
+
+
+def _kit_without_usage(agg):
+    """The aggregate with every kitUsage and the run's own clock taken out."""
+    rest = json.loads(json.dumps(agg))
+    del rest["generatedFor"]["generatedAt"]
+    for sess in rest["sessions"]:
+        del sess["kitUsage"]
+    return rest
+
+
+def _kit_keys(value):
+    """Every key at any depth of a JSON value."""
+    if isinstance(value, dict):
+        return [k for key, item in value.items() for k in (key, *_kit_keys(item))]
+    if isinstance(value, list):
+        return [k for item in value for k in _kit_keys(item)]
+    return []
+
+
+# --- kit usage: the fix round's cases ---------------------------------------------------
+# Each case below failed, or could not fail, on the pass before the fix round; the comment of each
+# names the finding it answers.
+
+
+def test_kit_usage_a_copy_with_no_plugin_above_it_reads_as_an_absent_manifest(tmp_path):
+    """A copy of the extractor with fewer than four folders above it, run by its bare
+    name so that its own path has one folder above it, keeps every session; kitUsage reads "not
+    read" with the reason "manifest absent", and a Skill name that is no key is kept as _other."""
+    sdir = _kit_tc11_store(tmp_path)
+    _kit_tc15_store(tmp_path, sid=_KIT_TC15_SID)
+    odd_sid = "kitu0f1a-0000-0000-0000-000000000000"
+    odd = [_kit_prompt("10:00:00"), _kit_skill("k1", "~not-a-key", "10:00:10")]
+    _kit_store(tmp_path, odd, sid=odd_sid)
+    cwd = tmp_path / "shallow"
+    cwd.mkdir()
+    shutil.copyfile(ex.__file__, cwd / "extract_sessions.py")
+    runner = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", runner, "extract_sessions.py", str(sdir), "out"],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    agg = json.loads((cwd / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    assert sorted(s["sessionId"] for s in agg["sessions"]) == sorted(
+        [_KIT_SID, _KIT_TC15_SID, odd_sid]
+    )
+    for sess in agg["sessions"]:
+        assert sess["kitUsage"]["registry"] == "not read"
+        assert sess["kitUsage"]["registryReason"] == "manifest absent"
+    assert _kit_usage_of(agg, odd_sid)["skillsByName"] == {
+        "_other": {"loads": {"model": 1}, "spans": [[0, 0, 0]]}
+    }
+
+
+def test_kit_usage_a_failing_pass_costs_the_session_only_its_kit_usage(
+    tmp_path, monkeypatch, capsys
+):
+    """When the kit-usage pass raises, every session stays with every other key, only
+    kitUsage is absent, and stderr names the session by 8 characters and the error by its class,
+    never its message. Round 2, item 6: the session is listed in `unmeasured` as unreadable."""
+    sdir = _kit_tc11_store(tmp_path)
+    clean = _run(
+        sdir, tmp_path / "out", monkeypatch
+    )  # the second run replaces its output
+
+    def failing_pass(jsonl_path):
+        raise RuntimeError(f"planted failure with a path {jsonl_path}")
+
+    # Replaces the pass to prove the guard bites: no real store makes it raise on demand.
+    monkeypatch.setattr(ex, "kit_usage_for_session", failing_pass)
+    capsys.readouterr()
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    err = capsys.readouterr().err
+    (sess,) = agg["sessions"]
+    assert "kitUsage" not in sess
+    assert set(ex.SCHEMA_KEYS["session"]) - set(sess) == {"kitUsage"}
+    assert agg["unmeasured"] == [{"sessionId": _KIT_SID, "reason": "unreadable"}]
+    assert clean["unmeasured"] == []
+    rest = json.loads(json.dumps(agg))
+    del rest["generatedFor"]["generatedAt"]
+    rest["unmeasured"] = []
+    assert rest == _kit_without_usage(clean)
+    assert f"kitUsage not measured for {_KIT_SID[:8]}: RuntimeError" in err
+    assert "planted failure" not in err
+
+
+def _kit_caveat(clock):
+    """The harness's caveat before a built-in command's records."""
+    text = "<local-command-caveat>Caveat: generated by local commands.</local-command-caveat>"
+    return {**_injected(text, isMeta=True), "timestamp": _kit_clock(clock)}
+
+
+def _kit_local_output(clock, older=False):
+    """A built-in command's local output: a system record as current builds write it, or a user
+    record as older ones did."""
+    text = "<local-command-stdout>Context usage: 12%</local-command-stdout>"
+    if older:
+        return {**_injected(text), "timestamp": _kit_clock(clock)}
+    return {
+        "type": "system",
+        "subtype": "local_command",
+        "content": text,
+        "level": "info",
+        "timestamp": _kit_clock(clock),
+    }
+
+
+def _kit_expanded(clock):
+    """The prompt a skill or custom command expands into: a long isMeta user record."""
+    body = "Base directory for this skill: x\n\n# A skill\n" + "step " * 500
+    return {**_injected([_text(body)], isMeta=True), "timestamp": _kit_clock(clock)}
+
+
+def test_kit_usage_a_built_in_command_is_no_load_and_cuts_no_span(
+    tmp_path, monkeypatch
+):
+    """/context between a load and its calls, its output written as current
+    builds write it and as older ones did: the load's span holds both calls, and the command is
+    no load, no unregistered name and no unmapped name; slashCommands still lists it."""
+    sids = {
+        "system": "kitu0f2a-0000-0000-0000-000000000000",
+        "user": "kitu0f2b-0000-0000-0000-000000000000",
+    }
+    for form, sid in sids.items():
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_skill("k1", "plan-critic", "10:00:10"),
+            _kit_result("k1", "10:00:10"),
+            _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+            _kit_result("c1", "10:00:21"),
+            _kit_caveat("10:00:25"),
+            {**_command("/context"), "timestamp": _kit_clock("10:00:25")},
+            _kit_local_output("10:00:26", older=form == "user"),
+            _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+            _kit_result("c2", "10:00:41"),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for form, sid in sids.items():
+        usage = _kit_usage_of(agg, sid)
+        assert usage["skills"] == {
+            _PLAN_CRITIC_ID: {"loads": {"model": 1}, "spans": [[2, 31, 0]]}
+        }, form
+        assert usage["unregistered"] == {"skills": {}}, form
+        assert usage["notCounted"] == {}, form
+        assert "context" not in json.dumps(usage), form
+        (sess,) = [s for s in agg["sessions"] if s["sessionId"] == sid]
+        assert [c["command"] for c in sess["slashCommands"]] == ["context"], form
+
+
+def test_kit_usage_an_unregistered_command_that_expands_is_a_load(
+    tmp_path, monkeypatch
+):
+    """An unregistered slash command, typed by the operator or by the harness, that
+    expands into a prompt is a load under unregistered.skills, and it ends the span before it."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        {**_command("/my-local-skill"), "timestamp": _kit_clock("10:00:30")},
+        _kit_expanded("10:00:30"),
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+        {
+            **_command("/my-local-skill", isMeta=True),
+            "timestamp": _kit_clock("10:00:50"),
+        },
+        _kit_expanded("10:00:50"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["skills"][_PLAN_CRITIC_ID]["spans"] == [[1, 11, 0]]
+    assert usage["unregistered"] == {"skills": {"my-local-skill": 2}}
+    assert usage["notCounted"] == {"unmappedNames": 1}
+
+
+def test_kit_usage_a_record_stamped_before_its_load_does_not_stretch_the_span(
+    tmp_path, monkeypatch
+):
+    """A span's seconds run from the load's own timestamp: a call stamped 10:00:05 after
+    a load at 10:00:10, then one at 10:00:20, give 10 seconds, not 15."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:05", {"command": "ls"}),
+        _kit_result("c1", "10:00:06"),
+        _kit_call("c2", "Bash", "10:00:20", {"command": "pwd"}),
+        _kit_result("c2", "10:00:20"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[2, 10, 0]]
+
+
+def test_kit_usage_a_skill_name_that_is_no_key_counts_under_other(
+    tmp_path, monkeypatch
+):
+    """A Skill name loses one leading "/"; a name,
+    from the Skill tool or a slash command, that is empty, holds a path, a space or "..", starts
+    with "~" or runs past 80 characters counts under _other, never as its own key, and is still
+    one tool call. Controls: 80 characters and a single dot are keys."""
+    no_keys = ["", "/", "a/b", "plan critic", "x" * 81, "~my-skill", "my..skill"]
+    keys = ["y" * 80, "my.skill"]
+    rows = [_kit_prompt("10:00:00"), _kit_skill("k0", "/plan-critic", "10:00:01")]
+    for i, name in enumerate(no_keys + keys):
+        rows.append(_kit_skill(f"k{i + 1}", name, f"10:00:{10 + i:02d}"))
+    for i, name in enumerate(("~typed-skill", "z" * 81)):
+        clock = f"10:01:{i:02d}"
+        rows += [{**_command(f"/{name}"), "timestamp": _kit_clock(clock)}]
+        rows += [_kit_expanded(clock)]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1}
+    assert usage["unregistered"] == {
+        "skills": {"_other": len(no_keys) + 2, "y" * 80: 1, "my.skill": 1}
+    }
+    assert usage["tools"]["main"] == {"Skill": 1 + len(no_keys) + len(keys)}
+    # Round 2, item 5: distinct bare names before the key rule: the seven no-key names are six
+    # ("" and "/" both read ""), then the two typed ones and the two keys.
+    assert usage["notCounted"] == {"unmappedNames": 10}
+
+
+def test_kit_usage_every_registry_reason_fits_the_ledgers_phrase_rule():
+    """Every fixed phrase `registry` and `registryReason` can read is letters, spaces and ,;()-
+    only, at most 60 characters, as the usage ledger accepts; a planted path does not fit."""
+    rule = re.compile(r"[A-Za-z][A-Za-z ,;()-]{0,59}")
+    phrases = [
+        value
+        for name, value in vars(ex).items()
+        if name.startswith("REGISTRY_") and isinstance(value, str)
+    ]
+    assert len(phrases) == 6, phrases  # read, not read and the four reasons
+    assert [p for p in phrases if not rule.fullmatch(p)] == []
+    assert not rule.fullmatch("manifest absent at /x/manifest.toml")
+
+
+def test_kit_usage_one_tool_use_id_twice_in_one_record_is_one_call(
+    tmp_path, monkeypatch
+):
+    """One assistant record that holds the same tool_use id twice is one call in
+    kitUsage and two in toolsUsed: the stated exception to main equalling toolsUsed."""
+    block = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}
+    record = {
+        "type": "assistant",
+        "timestamp": _kit_clock("10:00:10"),
+        "message": {"content": [block, dict(block)]},
+    }
+    agg = _run(
+        _kit_store(tmp_path, [_kit_prompt("10:00:00"), record]),
+        tmp_path / "out",
+        monkeypatch,
+    )
+    (sess,) = agg["sessions"]
+    assert sess["kitUsage"]["tools"]["main"] == {"Bash": 1}
+    assert sess["toolsUsed"] == {"Bash": 2}
+
+
+def test_kit_usage_a_helpers_records_do_not_stretch_the_main_threads_span(
+    tmp_path, monkeypatch
+):
+    """A helper whose first record is stamped after the main
+    thread's last record leaves the main span at [2, 31, 0]; one span shared by every thread
+    would stretch it to the helper's record."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    helper = [
+        {**_A_TASK, "timestamp": _kit_clock("10:00:50")},
+        _kit_skill("s1", "task-learnings", "10:00:55"),
+        _kit_result("s1", "10:00:55"),
+        _kit_call("g1", "Grep", "10:01:00", {"pattern": "x"}),
+        _kit_result("g1", "10:01:01"),
+    ]
+    sdir = _kit_store(tmp_path, main, agents={"a": helper})
+    skills = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))["skills"]
+    assert skills[_PLAN_CRITIC_ID] == {"loads": {"model": 1}, "spans": [[2, 31, 0]]}
+    assert skills[_TASK_LEARNINGS_ID] == {"loads": {"agent": 1}, "spans": [[1, 6, 0]]}
+
+
+def test_kit_usage_cc_versions_are_every_version_sorted(tmp_path, monkeypatch):
+    """Records carrying 2.1.341 and 2.1.340 on the main thread and 2.1.339 in a helper
+    give all three, sorted."""
+    main = [
+        {**_kit_prompt("10:00:00"), "version": "2.1.341"},
+        {
+            **_kit_call("c1", "Bash", "10:00:10", {"command": "ls"}),
+            "version": "2.1.340",
+        },
+    ]
+    helper = [{**_A_TASK, "version": "2.1.339"}]
+    sdir = _kit_store(tmp_path, main, agents={"a": helper})
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["ccVersions"] == ["2.1.339", "2.1.340", "2.1.341"]
+
+
+def test_kit_usage_counts_every_load_past_the_slash_command_cap(tmp_path, monkeypatch):
+    """41 operator loads of one skill are 41 loads with 41 spans, where slashCommands
+    keeps SLASH_COMMANDS_CAP (40)."""
+    loads = ex.SLASH_COMMANDS_CAP + 1
+    rows = [_kit_prompt("10:00:00")]
+    for i in range(loads):
+        clock = f"10:01:{i:02d}"
+        rows.append({**_command("/plan-critic"), "timestamp": _kit_clock(clock)})
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    (sess,) = agg["sessions"]
+    entry = sess["kitUsage"]["skills"][_PLAN_CRITIC_ID]
+    assert entry["loads"] == {"operator": loads}
+    assert len(entry["spans"]) == loads
+    assert len(sess["slashCommands"]) == ex.SLASH_COMMANDS_CAP
+
+
+def test_kit_usage_a_message_typed_while_the_model_worked_ends_a_span(
+    tmp_path, monkeypatch
+):
+    """A queued_command attachment the operator typed is an operator turn and ends the
+    span: [1, 11, 0], not [2, 31, 0]."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_skill("k1", "plan-critic", "10:00:10"),
+        _kit_result("k1", "10:00:10"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+        {**_midturn("also check the docs"), "timestamp": _kit_clock("10:00:30")},
+        _kit_call("c2", "Bash", "10:00:40", {"command": "pwd"}),
+        _kit_result("c2", "10:00:41"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[1, 11, 0]]
+
+
+def test_kit_usage_an_error_in_a_helpers_span_counts_there(tmp_path, monkeypatch):
+    """A result marked is_error inside a helper's span counts in that span's errors."""
+    helper = [
+        {**_A_TASK, "timestamp": _kit_clock("10:00:25")},
+        _kit_skill("s1", "task-learnings", "10:00:30"),
+        _kit_result("s1", "10:00:30"),
+        _kit_call("g1", "Bash", "10:00:35", {"command": "false"}),
+        _kit_result("g1", "10:00:36", is_error=True),
+    ]
+    sdir = _kit_store(tmp_path, [_kit_prompt("10:00:00")], agents={"a": helper})
+    skills = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))["skills"]
+    assert skills[_TASK_LEARNINGS_ID] == {"loads": {"agent": 1}, "spans": [[1, 6, 1]]}
+
+
+def test_kit_usage_a_json_value_that_is_not_an_object_is_an_unreadable_line(
+    tmp_path, monkeypatch
+):
+    """A line that is valid JSON but not an object ([1]) counts under unreadableLines."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    with open(sdir / f"{_KIT_SID}.jsonl", "a", encoding="utf-8") as fh:
+        fh.write("[1]\n")
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["notCounted"] == {"unreadableLines": 1}
+    assert usage["tools"]["main"] == {"Bash": 1}
+
+
+def test_kit_usage_summary_and_progress_records_are_left_alone(tmp_path, monkeypatch):
+    """Summary and progress records, which process_session passes over, are neither an
+    unknown type nor a call, though a progress record carries a tool_use block."""
+    progress = {
+        "type": "progress",
+        "timestamp": _kit_clock("10:00:05"),
+        "data": {
+            "message": {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "tool_use", "id": "p1", "name": "Read"}]
+                },
+            }
+        },
+    }
+    rows = [
+        {"type": "summary", "summary": "a title", "leafUuid": "u1"},
+        _kit_prompt("10:00:00"),
+        progress,
+        _kit_call("t1", "Bash", "10:00:10", {"command": "ls"}),
+    ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["notCounted"] == {}
+    assert usage["tools"]["main"] == {"Bash": 1}
+
+
+# --- kit usage, part 2 (schema v10): commands, scripts, programs, Workflow runs, unmeasured -------
+# The command, script, program, Workflow-run and unmeasured cases. The console script's commands
+# are built from fragments, because tests/test_assets.py forbids that form in every shipped skill
+# file, this one included. Every expected number is counted by hand from the case's text.
+_CLI = "lemmi" + "-ai-kit"
+_LINT_ID = "LAK-C003"
+_SPEC_CHECK_ID = "LAK-C008"
+_KIT_CMD, _KIT_SCRIPT, _KIT_PROGRAM = "command", "script", "program"
+
+
+def _uses(command):
+    """The uses kit_shell_uses finds in one Bash command, which must leave nothing open."""
+    uses, unclosed = ex.kit_shell_uses(command)
+    assert unclosed == [], command
+    return uses
+
+
+_TC23_ROWS = [
+    pytest.param(
+        'uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit '
+        "lint learnings --project .ai/tmp/project",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="a-uv-run-module-lint-learnings",
+    ),
+    pytest.param(
+        _CLI + " audit-skills --fail-on major",
+        [(_KIT_CMD, "audit-skills", None)],
+        id="b-console-script",
+    ),
+    pytest.param(
+        "PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit publish-check",
+        [(_KIT_CMD, "publish-check", None)],
+        id="c-assignment-before-uv-run",
+    ),
+    pytest.param(
+        "python3 plugins/core/skills/session-retrospective/scripts/extract_sessions.py out "
+        "--session current",
+        [(_KIT_SCRIPT, "session-retrospective/extract_sessions.py", None)],
+        id="d-skill-script",
+    ),
+    pytest.param(
+        r"uv run --no-project python -B ..\skills\task-learnings\scripts\sample.py",
+        [(_KIT_SCRIPT, "task-learnings/sample.py", None)],
+        id="e-skill-script-with-backslashes",
+    ),
+    pytest.param(
+        "git status --porcelain && pytest -q",
+        [(_KIT_PROGRAM, "git", None), (_KIT_PROGRAM, "pytest", None)],
+        id="f-two-programs",
+    ),
+    pytest.param(
+        "/usr/bin/git log -1", [(_KIT_PROGRAM, "git", None)], id="g-path-stripped"
+    ),
+    pytest.param(
+        "cat <<'EOF' > f\n" + _CLI + " lint learnings\nEOF",
+        [(_KIT_PROGRAM, "cat", None)],
+        id="h-heredoc-body-is-no-command",
+    ),
+    pytest.param(
+        'echo "python -m lemmi_ai_kit lint learnings"',
+        [(_KIT_PROGRAM, "echo", None)],
+        id="i-quoted-text-is-no-command",
+    ),
+    pytest.param(
+        'bash -c "' + _CLI + ' lint handoffs"',
+        [(_KIT_PROGRAM, "bash", None)],
+        id="j-a-shell-is-the-program",
+    ),
+    pytest.param(
+        "python -m lemmi_ai_kit usage table --project .ai/tmp/project --since 2027-01-04 "
+        "--until 2027-01-17",
+        [(_KIT_CMD, "usage", None)],
+        id="k-usage",
+    ),
+    # Controls for rows h, i and j: the same text outside the heredoc body and the quotes is a
+    # support-CLI run, so the three rows above can fail.
+    pytest.param(
+        _CLI + " lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="h-control-the-body-line-as-a-command",
+    ),
+    pytest.param(
+        "python -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="i-control-unquoted",
+    ),
+    pytest.param(
+        _CLI + " lint handoffs",
+        [(_KIT_CMD, "lint", "handoffs")],
+        id="j-control-unquoted",
+    ),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _TC23_ROWS)
+def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expected):
+    """Each row of the decision table: a support-CLI run (lint with its target), a
+    skill-script run with either separator, or a program by its name; a heredoc body and quoted
+    text are no command."""
+    assert (ex.KIT_COMMAND, ex.KIT_SCRIPT, ex.KIT_PROGRAM) == (
+        _KIT_CMD,
+        _KIT_SCRIPT,
+        _KIT_PROGRAM,
+    )
+    assert _uses(command) == expected
+
+
+_TC23_MORE_SHAPES = [
+    pytest.param(
+        "uv run --with x -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="uv-run-module-flag",
+    ),
+    pytest.param(
+        # a quoted drive-letter interpreter path: Bash keeps its backslashes
+        '"C:\\Python311\\python.exe" -m lemmi_ai_kit spec-check',
+        [(_KIT_CMD, "spec-check", None)],
+        id="windows-python-exe",
+    ),
+    pytest.param(
+        "cd plugins && " + _CLI + " lint handoffs",
+        [(_KIT_PROGRAM, "cd", None), (_KIT_CMD, "lint", "handoffs")],
+        id="cd-then-lint",
+    ),
+    pytest.param(
+        "(cd plugins && " + _CLI + " lint handoffs) | tee log",
+        [
+            (_KIT_PROGRAM, "cd", None),
+            (_KIT_CMD, "lint", "handoffs"),
+            (_KIT_PROGRAM, "tee", None),
+        ],
+        id="a-subshell-is-no-program-its-commands-are",
+    ),
+    pytest.param(
+        "ls; git diff || make test | grep ok",
+        [
+            (_KIT_PROGRAM, "ls", None),
+            (_KIT_PROGRAM, "git", None),
+            (_KIT_PROGRAM, "make", None),
+            (_KIT_PROGRAM, "grep", None),
+        ],
+        id="list-and-or-pipe",
+    ),
+    pytest.param(
+        "for f in a b; do python -B $f; done",
+        [(_KIT_PROGRAM, "python", None)],
+        id="reserved-words-are-no-program",
+    ),
+    pytest.param(
+        "case $x in a|b) git status ;; *) ls ;; esac",
+        [(_KIT_PROGRAM, "git", None), (_KIT_PROGRAM, "ls", None)],
+        id="case-patterns-are-no-program",
+    ),
+    pytest.param(
+        "uv run --no-project plugins/core/skills/sample-skill/scripts/run_it.py",
+        [(_KIT_SCRIPT, "sample-skill/run_it.py", None)],
+        id="uv-run-of-a-skill-script",
+    ),
+    pytest.param(
+        "python -c 'import sys' && python -B -m pytest -q",
+        [(_KIT_PROGRAM, "python", None), (_KIT_PROGRAM, "python", None)],
+        id="python-without-the-kit-module",
+    ),
+    pytest.param("FOO=1 BAR=2", [], id="assignments-alone-run-nothing"),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _TC23_MORE_SHAPES)
+def test_tc23_more_shapes_of_a_command(command, expected):
+    """More shapes: a module run through `uv run -m`, a Windows interpreter, a `cd` before
+    a CLI run, a subshell, a list with `;`, `||` and a pipe, Bash's reserved words, a `case`
+    branch's patterns, `uv run` of a skill script and Python with no kit module."""
+    assert _uses(command) == expected
+
+
+_TC24_WRAPPED = [
+    "uv run pytest -q",
+    "env -i FOO=1 BAR=2 pytest -q",
+    "time pytest -q",
+    "time -p pytest -q",
+    "nice -n 10 pytest -q",
+    "nice -10 pytest -q",
+    "FOO=1 /usr/local/bin/env BAR=2 nice time uv --quiet run --no-sync pytest -q",
+    "uv run --python 3.11 --with pytest-xdist -- pytest -q",
+]
+
+
+@pytest.mark.parametrize("command", _TC24_WRAPPED)
+def test_tc24_a_wrapper_is_stripped_to_the_program_it_runs(command):
+    """`uv run` with its options, `env` with its assignments, `time` and `nice` are
+    stripped, and the program they run is counted."""
+    assert _uses(command) == [(_KIT_PROGRAM, "pytest", None)]
+
+
+def test_tc24_the_wrappers_alone_and_uv_without_run_are_programs():
+    """Control: a wrapper that runs nothing, and `uv` with a command other than `run`, is
+    itself the program, so the stripping above is what made pytest the program."""
+    assert _uses("uv sync --dev") == [(_KIT_PROGRAM, "uv", None)]
+    assert _uses("env") == [(_KIT_PROGRAM, "env", None)]
+    assert _uses("uv run --no-project") == [(_KIT_PROGRAM, "uv", None)]
+
+
+def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
+    """The table: every option UV_VALUE_OPTIONS names takes the next word as its value,
+    so the program after it is counted; an option the table does not name takes none, so the
+    word after it is the program, which is the control that shows the table is what reads the
+    value."""
+    for option in sorted(ex.UV_VALUE_OPTIONS):
+        command = f"uv run {option} value-word pytest -q"
+        assert _uses(command) == [(_KIT_PROGRAM, "pytest", None)], option
+        assert _uses(f"uv {option} value-word run pytest") == [
+            (_KIT_PROGRAM, "pytest", None)
+        ], option
+    assert _uses("uv run --zz-not-an-option value-word pytest") == [
+        (_KIT_PROGRAM, "value-word", None)
+    ]
+    assert _uses("uv run --no-project pytest") == [(_KIT_PROGRAM, "pytest", None)]
+    # 47 options (4 of them hidden), 6 of them with a short form too
+    assert len(ex.UV_VALUE_OPTIONS) == 53
+
+
+def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
+    tmp_path, monkeypatch
+):
+    """One Bash call running lint learnings and spec-check whose result is an error: lint
+    (target learnings) 1 error and spec-check 1 error, not the last command only. The same call
+    with a clean result, in a second session, counts no error."""
+    command = f"{_CLI} lint learnings && {_CLI} spec-check"
+    erred_sid = "kitu025a-0000-0000-0000-000000000000"
+    clean_sid = "kitu025b-0000-0000-0000-000000000000"
+    for sid, is_error in ((erred_sid, True), (clean_sid, False)):
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("b1", "Bash", "10:00:01", {"command": command}),
+            _kit_result("b1", "10:00:02", is_error=is_error),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg, erred_sid)["commands"] == {
+        _LINT_ID: {
+            "main": 1,
+            "errors": 1,
+            "targets": {"learnings": {"main": 1, "errors": 1}},
+        },
+        _SPEC_CHECK_ID: {"main": 1, "errors": 1},
+    }
+    assert _kit_usage_of(agg, clean_sid)["commands"] == {
+        _LINT_ID: {"main": 1, "targets": {"learnings": {"main": 1}}},
+        _SPEC_CHECK_ID: {"main": 1},
+    }
+
+
+def test_tc26_an_unterminated_quote_is_an_unparsed_command(tmp_path, monkeypatch):
+    """A Bash command with an unterminated quote beside one readable Read call:
+    unparsedCommands 1, the Read counted, nothing of the command counted, and the run exits as
+    it does without the command. A closed quote (the control) is no unparsed command."""
+    read = [
+        _kit_call("r1", "Read", "10:00:03", {"file_path": "a.py"}),
+        _kit_result("r1", "10:00:04"),
+    ]
+    codes, usages = {}, {}
+    for name, command in (
+        ("open", 'echo "unterminated'),
+        ("closed", 'echo "terminated"'),
+        ("none", None),
+    ):
+        rows = [_kit_prompt("10:00:00")]
+        if command is not None:
+            rows += [
+                _kit_call("b1", "Bash", "10:00:01", {"command": command}),
+                _kit_result("b1", "10:00:02"),
+            ]
+        sdir = _kit_store(tmp_path, rows + read, folder=name)
+        out = tmp_path / f"out-{name}"
+        codes[name] = _task_run(sdir, out, monkeypatch)
+        agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+        usages[name] = _kit_usage_of(agg)
+    assert codes == {"open": 0, "closed": 0, "none": 0}
+    assert usages["open"]["notCounted"] == {"unparsedCommands": 1}
+    assert usages["open"]["tools"]["main"] == {"Bash": 1, "Read": 1}
+    assert usages["open"]["programs"] == {}
+    assert usages["closed"]["notCounted"] == {}
+    assert usages["closed"]["programs"] == {"echo": {"main": 1}}
+
+
+_OPEN_AND_CLOSED = [
+    ("Bash", "echo 'a", ["quote"]),
+    ("Bash", "echo 'a'", []),
+    ("Bash", "echo $'a\\'", ["quote"]),
+    ("Bash", "echo $'a\\'b'", []),
+    ("Bash", 'echo "a', ["quote"]),
+    ("Bash", 'echo "a"', []),
+    ("Bash", "echo $(ls", ["substitution"]),
+    ("Bash", "echo $(ls)", []),
+    ("Bash", "echo `ls", ["substitution"]),
+    ("Bash", "echo `ls`", []),
+    ("Bash", "(ls", ["substitution"]),
+    ("Bash", "(ls)", []),
+    ("Bash", "cat <<EOF\nbody", ["heredoc"]),
+    ("Bash", "cat <<EOF", ["heredoc"]),
+    ("Bash", "cat <<EOF\nbody\nEOF", []),
+    ("Bash", "cat <<-EOF\n\tbody\n\tEOF\necho 'a", ["quote"]),
+    ("PowerShell", "Write-Output 'a''", ["quote"]),
+    ("PowerShell", "Write-Output 'a'''", []),
+]
+
+
+@pytest.mark.parametrize(("tool", "command", "left"), _OPEN_AND_CLOSED)
+def test_tc26_the_scan_reports_what_it_leaves_open_and_lists_the_same(
+    tool, command, left
+):
+    """The scan's out-argument: _shell_commands reports a quote, a substitution,
+    a group or a heredoc body that never closes, and nothing for the closed control beside each;
+    what it lists is the same with the out-argument and without it."""
+    found = []
+    assert ex._shell_commands(tool, command, found) == ex._shell_commands(tool, command)
+    assert found == left
+
+
+# The pairs below were written by running each pattern of the WORKFLOW_KINDS list, first match
+# winning, over one name chosen for each pattern; the last five names carry the alternatives the
+# classifier leaves out.
+_TC27_PAIRS = [
+    ("sample-build", "1 build code"),
+    ("code-fix", "2 fix rounds (code)"),
+    ("apply-changes", "4 write/edit specs"),
+    ("runbook-check", "7 review PR texts/runbooks/stack"),
+    ("readme-check", "6 review shipped docs"),
+    ("plan-critic", "5 review specs/plans"),
+    ("cold-read", "3 review code/branch"),
+    ("wave-two", "4 write/edit specs"),
+    ("research-sources", "8 research/analysis"),
+    ("run2", "unclassified"),
+    ("task7-cold", "unclassified"),
+    ("merge-stack", "unclassified"),
+    ("stack", "unclassified"),
+    ("rows-3", "unclassified"),
+]
+
+
+def test_tc27_each_workflow_name_gets_the_kind_of_its_first_matching_pattern():
+    """One name per generic pattern of WORKFLOW_KINDS gets that pattern's kind, in the
+    list's order; run2, task7-cold and merge-stack (and stack and rows-) are unclassified,
+    because their alternatives were left out; a run with no name is unnamed. Each of the nine
+    patterns is the first match of exactly one name, so a reordered list fails."""
+    assert [(name, ex.workflow_kind(name)) for name, _ in _TC27_PAIRS] == _TC27_PAIRS
+    assert ex.workflow_kind(None) == ex.workflow_kind("") == "unnamed"
+    assert ex.workflow_kind("SAMPLE-BUILD") == "1 build code"
+    first = [
+        next(i for i, (p, _) in enumerate(ex.WORKFLOW_KINDS) if re.search(p, name))
+        for name, kind in _TC27_PAIRS
+        if kind != "unclassified"
+    ]
+    assert first == list(range(len(ex.WORKFLOW_KINDS)))
+
+
+def _kit_workflow_result(call_id, clock, **result):
+    """The result of a Workflow call, with the record-level toolUseResult `result`."""
+    return {**_kit_result(call_id, clock), "toolUseResult": result}
+
+
+def test_tc28_a_workflow_run_is_counted_by_the_kind_of_its_name(tmp_path, monkeypatch):
+    """Three runs: the result's workflowName sample-build (the inline script's meta names
+    sample-review, and the result's name wins), workflowName null with the meta name
+    sample-review, and neither: the build kind 1, the review kind 1, unnamed 1, and no run name
+    anywhere in kitUsage, though the transcript holds both."""
+    meta = "export const meta = {\n  name: 'sample-review',\n  description: 'x',\n}\n"
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("w1", "Workflow", "10:00:01", {"script": meta}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", {"script": meta, "args": {}}),
+        _kit_workflow_result("w2", "10:00:04", workflowName=None, runId="wf_r2"),
+        _kit_call("w3", "Workflow", "10:00:05", {"scriptPath": "wf/run.js"}),
+        _kit_workflow_result("w3", "10:00:06", runId="wf_r3"),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["workflows"] == {
+        "1 build code": {"main": 1},
+        "3 review code/branch": {"main": 1},
+        "unnamed": {"main": 1},
+    }
+    text = (sdir / f"{_KIT_SID}.jsonl").read_text(encoding="utf-8")
+    written = json.dumps(usage)
+    for name in ("sample-build", "sample-review"):
+        assert name in text, name
+        assert name not in written, name
+
+
+def test_tc28_calls_are_counted_in_the_thread_that_made_them(tmp_path, monkeypatch):
+    """Threads: a Bash call and a Workflow run in an Agent-tool helper, a Bash call in a
+    Workflow agent, and a main-thread Bash call that has no result record: each in its thread,
+    and the call with no result counts no error."""
+    main = [
+        _kit_prompt("10:00:00"),
+        _kit_call("m1", "Bash", "10:00:01", {"command": "ls"}),
+    ]
+    agent = [
+        _A_TASK,
+        _kit_call("a1", "Bash", "10:00:02", {"command": "git status"}),
+        _kit_result("a1", "10:00:03", is_error=True),
+        _kit_call("a2", "Workflow", "10:00:04", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("a2", "10:00:05", workflowName="x-build", runId="wf_a"),
+    ]
+    workflow = [
+        _A_TASK,
+        _kit_call("f1", "Bash", "10:00:06", {"command": "pytest -q"}),
+        _kit_result("f1", "10:00:07"),
+    ]
+    sdir = _kit_store(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+    usage = _kit_usage_of(_run(sdir, tmp_path / "out", monkeypatch))
+    assert usage["programs"] == {
+        "git": {"agent": 1, "errors": 1},
+        "ls": {"main": 1},
+        "pytest": {"workflow": 1},
+    }
+    assert usage["workflows"] == {"1 build code": {"agent": 1}}
+
+
+def test_tc29_a_resumed_run_is_counted_once(tmp_path, monkeypatch):
+    """A run, then its resume (resumeFromRunId set to it, the same runId): 1 run, not 2.
+    A second call whose result repeats the runId is 1 run too; two runs with two runIds (the
+    control) are 2."""
+    shapes = {
+        "kitu029a-0000-0000-0000-000000000000": (
+            {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"},
+            "wf_r1",
+            1,
+        ),
+        "kitu029b-0000-0000-0000-000000000000": ({"scriptPath": "wf/a.js"}, "wf_r1", 1),
+        "kitu029c-0000-0000-0000-000000000000": ({"scriptPath": "wf/a.js"}, "wf_r2", 2),
+    }
+    for sid, (second, run_id, _) in shapes.items():
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+            _kit_workflow_result(
+                "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+            ),
+            _kit_call("w2", "Workflow", "10:00:03", second),
+            _kit_workflow_result(
+                "w2", "10:00:04", workflowName="sample-build", runId=run_id
+            ),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid, (_, _, runs) in shapes.items():
+        assert _kit_usage_of(agg, sid)["workflows"] == {"1 build code": {"main": runs}}
+
+
+def test_tc34_a_listed_session_that_cannot_be_read_is_named_in_unmeasured(
+    tmp_path, monkeypatch
+):
+    """Task mode with A (present), B (no file) and D (a folder named as a transcript, which
+    cannot be opened): unmeasured names B (no transcript) and D (unreadable) in the order given,
+    A is counted, and the run exits 5 as the task-mode test of a missing session pins. With A
+    and C both present (the control) the list is empty and the run exits 0."""
+    sid_a = "kitu034a-0000-0000-0000-000000000000"
+    sid_b = "kitu034b-0000-0000-0000-000000000000"
+    sid_c = "kitu034c-0000-0000-0000-000000000000"
+    sid_d = "kitu034d-0000-0000-0000-000000000000"
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("t1", "Bash", "10:00:01", {"command": "ls"}),
+    ]
+    sdir = _kit_store(tmp_path, rows, sid=sid_a)
+    _kit_store(tmp_path, rows, sid=sid_c)
+    (sdir / f"{sid_d}.jsonl").mkdir()
+    out = tmp_path / "out"
+    listed = ("--session", sid_a, "--session", sid_b, "--session", sid_d)
+    code = _task_run(sdir, out, monkeypatch, *listed)
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert code == ex.EXIT_UNMEASURED == 5
+    assert agg["unmeasured"] == [
+        {"sessionId": sid_b, "reason": "no transcript"},
+        {"sessionId": sid_d, "reason": "unreadable"},
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [sid_a]
+    assert _kit_usage_of(agg, sid_a)["programs"] == {"ls": {"main": 1}}
+    control = tmp_path / "control"
+    listed = ("--session", sid_a, "--session", sid_c)
+    assert _task_run(sdir, control, monkeypatch, *listed) == 0
+    agg = json.loads((control / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == []
+
+
+def test_tc35_a_window_session_with_no_user_message_is_named_in_unmeasured(
+    tmp_path, monkeypatch
+):
+    """Window mode with C (no user message) and D (one): C is in unmeasured and not in
+    sessions, D is counted and absent from unmeasured. E, with no user message and outside the
+    window, was not asked for and is not listed."""
+    sid_c = "kitu035c-0000-0000-0000-000000000000"
+    sid_d = "kitu035d-0000-0000-0000-000000000000"
+    sid_e = "kitu035e-0000-0000-0000-000000000000"
+    sdir = _kit_store(
+        tmp_path, [_kit_call("t1", "Bash", "10:00:01", {"command": "ls"})], sid=sid_c
+    )
+    _kit_store(
+        tmp_path,
+        [
+            _kit_prompt("10:00:00"),
+            _kit_call("t1", "Bash", "10:00:01", {"command": "ls"}),
+        ],
+        sid=sid_d,
+    )
+    early = _kit_call("t1", "Bash", "10:00:01", {"command": "ls"})
+    _kit_store(tmp_path, [{**early, "timestamp": "2026-11-01T10:00:01Z"}], sid=sid_e)
+    out = tmp_path / "out"
+    assert _task_run(sdir, out, monkeypatch, "--since", "2026-12-01") == 0
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == [{"sessionId": sid_c, "reason": "no user message"}]
+    assert [s["sessionId"] for s in agg["sessions"]] == [sid_d]
+
+
+# SCHEMA_KEYS at commit 85baa25, the base of the kit-usage build : the keys before v10.
+_BASE_SCHEMA_KEYS = {
+    "top": [
+        "schemaVersion",
+        "generatedFor",
+        "stats",
+        "errorTaxonomy",
+        "subAgentErrorTaxonomy",
+        "sessions",
+        "deepDiveCandidates",
+        "subAgentDeepDiveCandidates",
+    ],
+    "session": [
+        "sessionId",
+        "title",
+        "gitBranch",
+        "startTime",
+        "endTime",
+        "counts",
+        "transcriptBytes",
+        "toolsUsed",
+        "errorsByCategory",
+        "behavior",
+        "skillInvocations",
+        "askUserQuestions",
+        "subAgents",
+        "transcriptPath",
+        "backtrackingMarkers",
+        "slashCommands",
+        "models",
+        "compactions",
+        "userRejected",
+        "hookDenials",
+        "environmentShapes",
+        "knowledgeUse",
+        "transcriptOmittedBytes",
+    ],
+}
+
+
+def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
+    tmp_path, monkeypatch
+):
+    """On test_end_to_end's own store (that test is run here, so its assertions hold
+    too), the aggregate's keys are the base commit's plus the top-level unmeasured, each
+    session's are the base commit's plus kitUsage, and the schema version is above 8. The
+    store's session with no user message, which that test has the walk skip, is the one
+    unmeasured item."""
+    test_end_to_end(tmp_path, monkeypatch)
+    agg = json.loads((tmp_path / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    assert set(agg) == set(_BASE_SCHEMA_KEYS["top"]) | {"unmeasured"}
+    assert agg["sessions"]
+    for sess in agg["sessions"]:
+        assert set(sess) == set(_BASE_SCHEMA_KEYS["session"]) | {"kitUsage"}
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION > 8
+    assert agg["unmeasured"] == [
+        {"sessionId": "bbbbbbbb-0000", "reason": "no user message"}
+    ]
+    # The extractor's own schema check fires at a planted aggregate that lacks the new top-level
+    # key (round 2, item 13 d: the comparison that stood here could never fail).
+    planted = {key: value for key, value in agg.items() if key != "unmeasured"}
+    with pytest.raises(ValueError, match="unmeasured"):
+        ex._validate_schema(planted)
+    ex._validate_schema(agg)  # the control: the aggregate as written passes
+
+
+def test_tc23_a_name_that_does_not_fit_a_counts_key_is_counted_under_other(
+    tmp_path, monkeypatch
+):
+    """Keys: a program name of 81 characters, one that starts
+    with `~` and one that holds `..` are counted under _other, with their uses and errors; one of
+    80 characters keeps its name; `lint --help` has no target (round 2, item 11: an option is no
+    target); a subcommand that does not fit goes to unregistered.commands as _other, beside
+    zz-sample-sub, which fits."""
+    long_ok = "q" * 80
+    commands = [
+        ("p" * 81 + " -x", True),
+        ("~tool run", False),
+        ("tool..x run", False),
+        (long_ok, False),
+        (f"{_CLI} lint --help", False),
+        ("python -m lemmi_ai_kit ..x", False),
+        ("python -m lemmi_ai_kit zz-sample-sub table", False),
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, (command, is_error) in enumerate(commands):
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}", is_error=is_error),
+        ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["programs"] == {
+        "_other": {"main": 3, "errors": 1},
+        long_ok: {"main": 1},
+    }
+    assert usage["commands"] == {_LINT_ID: {"main": 1}}
+    assert usage["unregistered"]["commands"] == {"_other": 1, "zz-sample-sub": 1}
+    assert usage["notCounted"] == {"unmappedNames": 2}
+    keyed = ("programs", "commands", "scripts")
+    keys = [key for part in keyed for key in _kit_keys(usage[part])]
+    keys += list(usage["unregistered"]["commands"])
+    assert keys and all(ex.KIT_KEY_RE.fullmatch(key) for key in keys), keys
+    for name in ("p" * 81, "~tool", "tool..x", "..x"):
+        assert ex._kit_key(name) == "_other", name
+
+
+def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
+    """Commands: with the manifest absent, the support-CLI runs are kept by subcommand
+    name in commandsByName, lint with its target, and neither commands nor unregistered is
+    written; with it present (the control) they are keyed by id, and zz-sample-sub, which the registry
+    does not hold, is unregistered."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kit_call("b1", "Bash", "10:00:01", {"command": f"{_CLI} lint learnings"}),
+        _kit_result("b1", "10:00:02"),
+        _kit_call(
+            "b2",
+            "Bash",
+            "10:00:03",
+            {"command": "python -m lemmi_ai_kit zz-sample-sub x"},
+        ),
+        _kit_result("b2", "10:00:04"),
+    ]
+    sdir = _kit_store(tmp_path, rows)
+    plugin = tmp_path / "layout" / "plugins" / "core"
+    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "extract_sessions.py"
+    shutil.copyfile(ex.__file__, script)
+    manifest = plugin / ex.KIT_MANIFEST
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(Path(ex.__file__).parents[3] / ex.KIT_MANIFEST, manifest)
+    code, present = _kit_run_copy(script, sdir, tmp_path / "cwd")
+    assert code == 0
+    read = _kit_usage_of(present)
+    assert read["commands"] == {
+        _LINT_ID: {"main": 1, "targets": {"learnings": {"main": 1}}}
+    }
+    assert read["unregistered"]["commands"] == {"zz-sample-sub": 1}
+    manifest.unlink()
+    code, absent = _kit_run_copy(script, sdir, tmp_path / "cwd")
+    assert code == 0
+    usage = _kit_usage_of(absent)
+    assert usage["commandsByName"] == {
+        "lint": {"main": 1, "targets": {"learnings": {"main": 1}}},
+        "zz-sample-sub": {"main": 1},
+    }
+    assert not {"commands", "unregistered"} & set(usage)
+    assert usage["programs"] == read["programs"] == {}
+
+
+# --- kit usage: the second fix round's cases -----------------------------------------
+# Each case below failed, or could not fail, on the pass before the round; the comment of each names
+# the item of the round's findings list it answers. A drive-letter Windows path names no real user: `someone`.
+_SOMEONE = "C:\\Users\\someone"
+
+
+def _kit_usage_without_registry(tmp_path, sdir):
+    """sessions[].kitUsage of every session over `sdir`, from a copy of the extractor whose plugin
+    has no manifest, so that the registry reads "not read" and loads are kept by name."""
+    scripts = tmp_path / "bare" / "plugins" / "core" / "skills" / "x" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copyfile(ex.__file__, scripts / "extract_sessions.py")
+    code, agg = _kit_run_copy(scripts / "extract_sessions.py", sdir, tmp_path / "cwd")
+    assert code == 0
+    usages = {s["sessionId"]: s["kitUsage"] for s in agg["sessions"]}
+    assert {u["registryReason"] for u in usages.values()} == {"manifest absent"}
+    return usages
+
+
+def test_kit_usage_a_held_command_at_the_end_or_before_an_assistant_record_is_a_load(
+    tmp_path, monkeypatch
+):
+    """Item 2: an unmapped slash command that is the transcript's last record, or that only an
+    assistant record follows, is a load: odd-cmd 1 under unregistered.skills in each session;
+    with the registry not read its spans are [0, 0, 0] and [1, 11, 0]."""
+    command = {**_command("/odd-cmd"), "timestamp": _kit_clock("10:00:10")}
+    end_sid = "kitu2a01-0000-0000-0000-000000000000"
+    next_sid = "kitu2a02-0000-0000-0000-000000000000"
+    stores = {
+        end_sid: [_kit_prompt("10:00:00"), command],
+        next_sid: [
+            _kit_prompt("10:00:00"),
+            command,
+            _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+            _kit_result("c1", "10:00:21"),
+        ],
+    }
+    for sid, rows in stores.items():
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid in stores:
+        usage = _kit_usage_of(agg, sid)
+        assert usage["unregistered"] == {"skills": {"odd-cmd": 1}}, sid
+        assert usage["notCounted"] == {"unmappedNames": 1}, sid
+    by_name = _kit_usage_without_registry(tmp_path, sdir)
+    assert {sid: usage["skillsByName"] for sid, usage in by_name.items()} == {
+        end_sid: {"odd-cmd": {"loads": {"operator": 1}, "spans": [[0, 0, 0]]}},
+        next_sid: {"odd-cmd": {"loads": {"operator": 1}, "spans": [[1, 11, 0]]}},
+    }
+
+
+def test_kit_usage_a_mapped_command_is_a_load_though_local_output_follows(
+    tmp_path, monkeypatch
+):
+    """Item 3: a slash command the registry maps opens its load at once, so a built-in's local
+    output after it does not undo the load: plan-critic 1 operator load, span [1, 11, 0]."""
+    rows = [
+        _kit_prompt("10:00:00"),
+        {**_command("/plan-critic"), "timestamp": _kit_clock("10:00:10")},
+        _kit_local_output("10:00:11"),
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:21"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["skills"] == {
+        _PLAN_CRITIC_ID: {"loads": {"operator": 1}, "spans": [[1, 11, 0]]}
+    }
+    assert usage["unregistered"] == {"skills": {}}
+
+
+def test_kit_usage_a_load_with_no_timestamp_is_timed_from_the_next_stamped_record(
+    tmp_path, monkeypatch
+):
+    """Item 4: a Skill load with no timestamp starts its span at the first stamped record after
+    it: a call at 10:00:20 and its result at 10:00:41 give 21 seconds, not 0."""
+    load = _kit_skill("k1", "plan-critic", "10:00:10")
+    del load["timestamp"]
+    rows = [
+        _kit_prompt("10:00:00"),
+        load,
+        _kit_call("c1", "Bash", "10:00:20", {"command": "ls"}),
+        _kit_result("c1", "10:00:41"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    assert _kit_usage_of(agg)["skills"][_PLAN_CRITIC_ID]["spans"] == [[1, 21, 0]]
+
+
+def test_kit_usage_unmapped_names_are_distinct_names_before_the_key_rule(
+    tmp_path, monkeypatch
+):
+    """Item 5: two subcommands that are no key (..x and ..y) are two unmapped names though both
+    count under _other; zz-a twice is one: unmappedNames 3."""
+    rows = [_kit_prompt("10:00:00")]
+    for i, sub in enumerate(("..x", "..y", "zz-a", "zz-a")):
+        command = f"python -m lemmi_ai_kit {sub}"
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    usage = _kit_usage_of(agg)
+    assert usage["unregistered"]["commands"] == {"_other": 2, "zz-a": 2}
+    assert usage["notCounted"] == {"unmappedNames": 3}
+
+
+def test_validate_schema_lets_only_a_session_listed_unmeasured_lack_kit_usage():
+    """Item 6: a session with no kitUsage passes the schema check only when `unmeasured` lists
+    it; the same aggregate with the list empty is refused."""
+    session = dict.fromkeys(ex.SCHEMA_KEYS["session"])
+    del session["kitUsage"]
+    session["sessionId"] = _KIT_SID
+    agg = dict.fromkeys(ex.SCHEMA_KEYS["top"])
+    agg["sessions"] = [session]
+    agg["unmeasured"] = [{"sessionId": _KIT_SID, "reason": "unreadable"}]
+    ex._validate_schema(agg)
+    agg["unmeasured"] = []
+    with pytest.raises(ValueError, match="kitUsage"):
+        ex._validate_schema(agg)
+
+
+def test_unmeasured_is_grouped_by_reason_each_group_in_the_order_given():
+    """Item 15 (the order the schema reference states): task-mode items, sessions whose
+    kit-usage pass failed and dropped sessions are grouped by reason (no transcript, unreadable,
+    no user message), each group in the order given."""
+    task = [
+        ("x", f"{ex.UNMEASURED_PROCESSING_ERROR} (RuntimeError)"),
+        ("y", ex.UNMEASURED_NO_TRANSCRIPT),
+        ("z", ex.UNMEASURED_UNREADABLE),
+        ("w", ex.UNMEASURED_NO_TRANSCRIPT),
+    ]
+    got = ex.unmeasured_sessions(task, ["v"], ["k"])
+    assert [(item["sessionId"], item["reason"]) for item in got] == [
+        ("y", "no transcript"),
+        ("w", "no transcript"),
+        ("x", "unreadable"),
+        ("z", "unreadable"),
+        ("k", "unreadable"),
+        ("v", "no user message"),
+    ]
+
+
+_WINDOWS_PYTHON = _SOMEONE + "\\AppData\\Local\\Programs\\Python\\Python311\\python.exe"
+_WINDOWS_PATH_ROWS = [
+    pytest.param(
+        _WINDOWS_PYTHON + " -m lemmi_ai_kit lint learnings",
+        [(_KIT_CMD, "lint", "learnings")],
+        id="unquoted-python-exe",
+    ),
+    pytest.param(
+        f'"{_WINDOWS_PYTHON}" -m lemmi_ai_kit lint learnings',
+        [(_KIT_CMD, "lint", "learnings")],
+        id="quoted-python-exe",
+    ),
+    pytest.param(
+        _SOMEONE + "\\tools\\mytool.exe --flag",
+        [(_KIT_PROGRAM, "mytool.exe", None)],
+        id="unquoted-tool",
+    ),
+    pytest.param(
+        # a drive-letter path
+        "D:\\tools\\mytool.exe && git status",
+        [(_KIT_PROGRAM, "mytool.exe", None), (_KIT_PROGRAM, "git", None)],
+        id="another-drive",
+    ),
+    pytest.param(
+        "\\\\host\\share\\tools\\mytool.exe -x",
+        [(_KIT_PROGRAM, "mytool.exe", None)],
+        id="unc-path",
+    ),
+    pytest.param(
+        # a drive-letter path
+        'echo "C:\\dir\\" && git status"',
+        [(_KIT_PROGRAM, "echo", None)],
+        id="a-drive-path-inside-a-quoted-string-is-left-alone",
+    ),
+]
+
+
+@pytest.mark.parametrize(("command", "expected"), _WINDOWS_PATH_ROWS)
+def test_kit_usage_an_unquoted_windows_path_keeps_its_separators(command, expected):
+    """Item 9: an unquoted drive-letter or UNC path loses no separator to Bash's escape, so the
+    interpreter is Python and a tool is its file name; a quoted string is left as Bash reads
+    it, an escaped quote inside it included."""
+    assert _uses(command) == expected
+
+
+def test_kit_usage_a_drive_or_a_backslash_in_a_name_counts_under_other(
+    tmp_path, monkeypatch
+):
+    """Item 9: a name that starts with a drive letter or holds a backslash is no key of any
+    kind, and no key of a session's kitUsage holds the user name of a Windows path."""
+    for name in ("C:UserssomeoneAppData", "C:tool.exe", "a\\b", "d:x"):
+        for kind in (ex.KIT_PROGRAM, ex.KIT_SCRIPT, ex.KIT_SKILL, ex.KIT_COMMAND):
+            assert ex._kit_key(name, kind) == "_other", (name, kind)
+    commands = [
+        _WINDOWS_PYTHON + " -m lemmi_ai_kit lint learnings",
+        _SOMEONE + "\\tools\\mytool.exe --flag",
+        "C:someone.exe -x",
+        "python -m lemmi_ai_kit lint " + _SOMEONE + "\\notes.md",
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, command in enumerate(commands):
+        rows += [
+            _kit_call(f"b{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"b{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["programs"] == {"_other": {"main": 1}, "mytool.exe": {"main": 1}}
+    assert usage["commands"] == {
+        _LINT_ID: {
+            "main": 2,
+            "targets": {"_other": {"main": 1}, "learnings": {"main": 1}},
+        }
+    }
+    assert "someone" not in json.dumps(usage)
+
+
+def test_kit_key_a_skill_or_command_name_follows_the_strict_rule_a_program_the_ledgers(
+    tmp_path, monkeypatch
+):
+    """Item 10: one key rule per kind. A skill or subcommand name named _other or starting with
+    `_`, `[` or `-`, or holding `(` or `@`, counts under _other (no name merges with the
+    bucket); the same names but the one with `@` (an address shape, no key of any kind), `[`,
+    `g++` and `python3.11` are a program's keys."""
+    names = ["_other", "a(b)", "[x]", "-x", "foo@bar"]
+    for name in names:
+        assert ex._kit_key(name, ex.KIT_SKILL) == "_other", name
+        assert ex._kit_key(name, ex.KIT_COMMAND) == "_other", name
+    for name in [*names[:-1], "[", "g++", "python3.11"]:
+        assert ex._kit_key(name, ex.KIT_PROGRAM) == name, name
+    assert ex._kit_key("foo@bar", ex.KIT_PROGRAM) == "_other"
+    assert ex._kit_key("lemmi-ai-kit-core:plan-critic", ex.KIT_SKILL) != "_other"
+    assert _uses("[ -f a ] && g++ -o a a.c && python3.11 -V") == [
+        (_KIT_PROGRAM, "[", None),
+        (_KIT_PROGRAM, "g++", None),
+        (_KIT_PROGRAM, "python3.11", None),
+    ]
+    rows = [_kit_prompt("10:00:00")]
+    for i, name in enumerate(names):
+        rows.append(_kit_skill(f"k{i}", name, f"10:00:{10 + i:02d}"))
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["unregistered"] == {"skills": {"_other": len(names)}}
+    assert usage["notCounted"] == {"unmappedNames": len(names)}
+
+
+_LINT_TARGET_ROWS = [
+    ("--project x learnings", "learnings"),
+    ("--project=x learnings", "learnings"),
+    ("--since 2026-01-01 --list-entries handoffs", "handoffs"),
+    ("--stand-in 'a b=c' --print-digest p handoffs FILE", "handoffs"),
+    ("--resolve-anchors --check-digests -- handoffs", "handoffs"),
+    ("learnings --project x", "learnings"),
+    ("--project x", None),
+    ("--help", None),
+    ("-h", None),
+]
+
+
+@pytest.mark.parametrize(("rest", "target"), _LINT_TARGET_ROWS)
+def test_kit_usage_lint_target_is_the_first_word_past_lints_options(rest, target):
+    """Item 11: lint's options, and the value of each option that takes one, are no target; the
+    first word left is, and with none left there is none."""
+    for runner in (_CLI, "python -m lemmi_ai_kit"):
+        assert _uses(f"{runner} lint {rest}") == [(_KIT_CMD, "lint", target)], runner
+
+
+def test_kit_lint_options_are_the_cli_parsers_own(monkeypatch):
+    """Item 11: KIT_LINT_OPTIONS names every option of the support CLI's `lint` parser, and says
+    of each whether it takes a value, as cli._build_parser() builds them."""
+    # Sets an input the import reads: the package sits inside the plugin payload.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    cli = importlib.import_module("lemmi_ai_kit.cli")
+    subcommands = cli._build_parser()._subparsers._group_actions[0].choices
+    actions = subcommands["lint"]._actions
+    parsed = {s: action.nargs != 0 for action in actions for s in action.option_strings}
+    assert parsed == ex.KIT_LINT_OPTIONS
+    assert {"--project": True, "--list-entries": False}.items() <= parsed.items()
+
+
+def test_tc27_a_name_two_patterns_find_gets_the_first_and_review_fix_is_no_fix_round():
+    """Item 13 a: readme-review is found by the shipped-docs pattern and, later, by the
+    code-review pattern (listed below by running the list), and the first wins; review-fix holds
+    `fix`, but the fix-rounds pattern refuses a name that holds `review`, so it is a code
+    review. code-fix (the control) is a fix round."""
+    found = [k for p, k in ex.WORKFLOW_KINDS if re.search(p, "readme-review")]
+    assert found == ["6 review shipped docs", "3 review code/branch"]
+    assert ex.workflow_kind("readme-review") == "6 review shipped docs"
+    assert ex.workflow_kind("review-fix") == "3 review code/branch"
+    assert ex.workflow_kind("code-fix") == "2 fix rounds (code)"
+
+
+def test_tc29_a_resume_with_no_run_id_or_a_new_one_is_not_a_second_run(
+    tmp_path, monkeypatch
+):
+    """Item 13 b: a resume whose result carries no runId, or a runId not seen before, counts no
+    second run: 1 run each, where only the resume flag tells it apart."""
+    results = {
+        "kitu029d-0000-0000-0000-000000000000": {"workflowName": "sample-build"},
+        "kitu029e-0000-0000-0000-000000000000": {
+            "workflowName": "sample-build",
+            "runId": "wf_r9",
+        },
+    }
+    for sid, result in results.items():
+        rows = [
+            _kit_prompt("10:00:00"),
+            _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+            _kit_workflow_result(
+                "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+            ),
+            _kit_call("w2", "Workflow", "10:00:03", {"resumeFromRunId": "wf_r1"}),
+            _kit_workflow_result("w2", "10:00:04", **result),
+        ]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sid in results:
+        assert _kit_usage_of(agg, sid)["workflows"] == {"1 build code": {"main": 1}}
+
+
+def test_tc35_a_session_only_the_full_parse_dates_is_not_unmeasured_outside_the_window(
+    tmp_path, monkeypatch
+):
+    """Item 13 c: F, with no user message, dated 2026-11-01 and ending in a record longer than
+    the pre-scan's tail with no timestamp, is not settled by the pre-scan; the full parse dates
+    it outside the window, so it is not listed. G, the same shape dated in the window (the
+    control), is listed as `no user message`."""
+    sid_f = "kitu035f-0000-0000-0000-000000000000"
+    sid_g = "kitu035g-0000-0000-0000-000000000000"
+    pad = {"type": "summary", "summary": "x" * (ex.PRESCAN_TAIL_BYTES + 1000)}
+    sdir = None
+    for sid, day in ((sid_f, "2026-11-01"), (sid_g, "2026-12-10")):
+        call = _kit_call("t1", "Bash", "10:00:01", {"command": "ls"})
+        rows = [{**call, "timestamp": f"{day}T10:00:01Z"}, pad]
+        sdir = _kit_store(tmp_path, rows, sid=sid)
+        first, last = ex.prescan_date_range(sdir / f"{sid}.jsonl")
+        assert (first[:10], last) == (day, None), sid
+    out = tmp_path / "out"
+    assert _task_run(sdir, out, monkeypatch, "--since", "2026-12-01") == 0
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["unmeasured"] == [{"sessionId": sid_g, "reason": "no user message"}]
+    assert agg["sessions"] == []
+
+
+_FUNCTION_AND_EMPTY_ROWS = [
+    pytest.param("f() { echo hi; git status; }", [("git",)], id="function-on-one-line"),
+    pytest.param(
+        "f()\n{\n  echo hi\n}\nf", [("echo",), ("f",)], id="function-on-lines"
+    ),
+    pytest.param("ls; \\", [("ls",)], id="a-lone-backslash"),
+    pytest.param('"" && ls', [("ls",)], id="an-empty-quoted-word"),
+    pytest.param("f x", [("f",)], id="control-a-program"),
+]
+
+
+@pytest.mark.parametrize(("command", "programs"), _FUNCTION_AND_EMPTY_ROWS)
+def test_kit_usage_a_function_definition_and_an_empty_word_run_nothing(
+    command, programs
+):
+    """Item 16: a function definition `name()` runs no program (the body's first command on its
+    line is joined to it by the scan, see _kit_simple_commands), and neither does an empty
+    program word; a function called by name later is a program like any other."""
+    assert _uses(command) == [(_KIT_PROGRAM, name, None) for (name,) in programs]
+
+
+# --- kit usage: the third fix round's cases --------------------------------------------
+# Each case below failed on the pass before the round; its docstring names the fix it answers.
+
+
+def test_kit_usage_of_a_hostile_session_passes_the_ledgers_gate_and_loses_no_use(
+    tmp_path, monkeypatch
+):
+    """Fix 1: tool names with a space, a `/`, a leading `(` and 81 characters, a record of type
+    `a b/c`, a record with no type and a version `1.0 beta (x)`. Every key and ccVersions item of
+    the session's kitUsage passes the usage ledger's gate, and no use is lost: _other holds the
+    four tools' uses, each unknown type is counted, and the dropped version is an unknown shape."""
+    hostile = ["my tool", "a/b", "(odd)", "t" * 81]
+    rows = [{**_kit_prompt("10:00:00"), "version": "2.1.341"}]
+    for i, name in enumerate([*hostile, "Read"]):
+        rows.append(_kit_call(f"h{i}", name, f"10:00:{i + 1:02d}"))
+    rows += [
+        {"type": "a b/c", "timestamp": _kit_clock("10:00:20")},
+        {"timestamp": _kit_clock("10:00:21")},
+        {**_kit_prompt("10:00:22", "go on"), "version": "1.0 beta (x)"},
+    ]
+    usage = _kit_usage_of(
+        _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    )
+    assert usage["tools"]["main"] == {"Read": 1, "_other": len(hostile)}
+    assert usage["ccVersions"] == ["2.1.341"]
+    assert usage["notCounted"] == {
+        "unknownShapes": 1,
+        "unknownTypes": {"_no_type": 1, "_other": 1},
+    }
+    # The one check that imports the package: the gate is the usage ledger's own, which the
+    # extractor, a skill script, cannot import. Sets an input the import reads: the package sits
+    # inside the plugin payload.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    ledger = importlib.import_module("lemmi_ai_kit.usage_ledger")
+    counts = {k: v for k, v in usage.items() if k not in ("ccVersions", "notCounted")}
+    assert ledger.counts_problem(counts) is None
+    record = ledger.session_record(
+        session=_KIT_SID,
+        slug="sample-task",
+        event="close",
+        date="2026-12-10",
+        at="2026-12-10T10:00:30Z",
+        measured=True,
+        kit="0.0.0",
+        cc=usage["ccVersions"],
+        counts=counts,
+        not_counted=usage["notCounted"],
+    )
+    assert ledger.record_problem(record) is None
+
+
+def test_kit_usage_an_escaped_quote_outside_quotes_opens_no_quoted_string():
+    """`don\\'t` escapes its quote, so the drive-letter path after it is unquoted and
+    keeps its separators: the program is t2.exe, and no name holds the path's user name."""
+    # a drive-letter path after an escaped quote
+    command = "echo don\\'t; " + _SOMEONE + "\\bin\\t2.exe; echo 'y'"
+    uses = _uses(command)
+    assert uses == [
+        (_KIT_PROGRAM, "echo", None),
+        (_KIT_PROGRAM, "t2.exe", None),
+        (_KIT_PROGRAM, "echo", None),
+    ]
+    assert "someone" not in repr(uses)
+
+
+def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
+    """The support CLI's parser takes a unique prefix of an option (argparse's
+    allow_abbrev), so `--proj x` is `--project x` and the target is `learnings`, not `x`."""
+    for runner in (_CLI, "python -m lemmi_ai_kit"):
+        uses = _uses(f"{runner} lint --proj x learnings")
+        assert uses == [(_KIT_CMD, "lint", "learnings")], runner
+
+
+# --- a window walk never drops a session whose processing raises ------------------------------
+
+_WALK_CLEAN = "walk0001-0000-0000-0000-000000000000"
+_WALK_SURROGATE = "walk0002-0000-0000-0000-000000000000"
+_WALK_DEEP = "walk0003-0000-0000-0000-000000000000"
+# A JSON line nested deeper than the parser's recursion limit (1000 by default).
+_DEEP_LINE = "[" * 5000 + "]" * 5000
+
+
+def _walk_rows(text="please do the task"):
+    """One operator turn and one Bash call, on the cases' one day."""
+    return [
+        _kit_prompt("10:00:00", text),
+        _kit_call("w1", "Bash", "10:00:01", {"command": "git status"}),
+        _kit_result("w1", "10:00:02"),
+    ]
+
+
+def _window_run(sdir, out, monkeypatch, since="2026-12-10", until="2026-12-10"):
+    """A window walk as the usage sweep runs it: --since and --until, no session named."""
+    argv = [
+        "extract_sessions.py",
+        str(sdir),
+        _relative_out(monkeypatch, out),
+        "--since",
+        since,
+        "--until",
+        until,
+        "--self-check",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    ex.main()
+    return json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+
+
+def test_a_window_walk_lists_a_session_whose_processing_raises_as_unmeasured(
+    tmp_path, monkeypatch
+):
+    """A lone surrogate in an operator turn: the session's processing raises, since its
+    transcript cannot be written as UTF-8. A window walk lists it in `unmeasured` as unreadable,
+    leaves it out of `sessions` and leaves no digest of it behind; the clean session of the same
+    store reads as it does in a store of its own. Guard: processing the plant alone raises."""
+    lone = "zz " + chr(0xD800) + " zz"
+    sdir = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN)
+    _kit_store(tmp_path, _walk_rows(lone), sid=_WALK_SURROGATE)
+    alone = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN, folder="alone")
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch)
+    control = _window_run(alone, tmp_path / "control", monkeypatch)
+
+    assert agg["unmeasured"] == [
+        {
+            "sessionId": _WALK_SURROGATE,
+            "reason": ex.UNMEASURED_REASON_UNREADABLE,
+            "startTime": "2026-12-10T10:00:00Z",
+            "endTime": "2026-12-10T10:00:02Z",
+        }
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN]
+    assert not (tmp_path / "out" / "sessions" / f"{_WALK_SURROGATE}.md").exists()
+    assert _kit_usage_of(agg, _WALK_CLEAN) == _kit_usage_of(control, _WALK_CLEAN)
+    assert agg["sessions"][0]["counts"] == control["sessions"][0]["counts"]
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    with pytest.raises(UnicodeEncodeError):
+        ex.process_session(sdir / f"{_WALK_SURROGATE}.jsonl", probe)
+
+
+def test_a_line_nested_deeper_than_the_parser_reads_is_one_unreadable_line(
+    tmp_path, monkeypatch
+):
+    """A line nested 5000 deep makes the parser raise RecursionError, which is no ValueError:
+    iter_jsonl counts it as an unreadable line and goes on, so a window walk measures its
+    session from its other lines (one unreadable line not counted), in no `unmeasured` item, and
+    the clean session beside it reads as it does alone. Guard: the parser raises on the line."""
+    with pytest.raises(RecursionError):
+        json.loads(_DEEP_LINE)
+    sdir = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN)
+    _kit_store(tmp_path, _walk_rows(), sid=_WALK_DEEP)
+    with (sdir / f"{_WALK_DEEP}.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(_DEEP_LINE + "\n")
+    unreadable = []
+    read = list(ex.iter_jsonl(sdir / f"{_WALK_DEEP}.jsonl", unreadable=unreadable))
+    alone = _kit_store(tmp_path, _walk_rows(), sid=_WALK_CLEAN, folder="alone")
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch)
+    control = _window_run(alone, tmp_path / "control", monkeypatch)
+
+    assert (len(read), unreadable) == (3, [4])
+    assert agg["unmeasured"] == []
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN, _WALK_DEEP]
+    deep = _kit_usage_of(agg, _WALK_DEEP)
+    assert deep["notCounted"] == {"unreadableLines": 1}
+    assert deep["tools"] == _kit_usage_of(control, _WALK_CLEAN)["tools"]
+    assert _kit_usage_of(agg, _WALK_CLEAN) == _kit_usage_of(control, _WALK_CLEAN)
+
+
+_WALK_OLD = "walk0004-0000-0000-0000-000000000000"
+
+
+def _dated_rows(day, text="please do the task"):
+    """`_walk_rows` on `day` instead of the cases' one day."""
+    return [
+        {**row, "timestamp": row["timestamp"].replace("2026-12-10", day)}
+        for row in _walk_rows(text)
+    ]
+
+
+def test_a_raising_session_carries_its_prescan_times_and_is_listed_only_in_its_window(
+    tmp_path, monkeypatch
+):
+    """Two sessions whose processing raises (a lone surrogate in an operator turn), one on
+    2027-01-08 and one on 2026-11-01, and a clean one on 2027-01-09. A window walk of 2027-01-04
+    to 2027-01-17 lists the first in `unmeasured` with the first and last timestamp of its
+    transcript, as `startTime` and `endTime` (the keys of a `sessions[]` entry), so that a reader
+    dates it by its own day; the second lies outside the window and is not listed, as `sessions`
+    keeps no session outside it."""
+    lone = "zz " + chr(0xD800) + " zz"
+    sdir = tmp_path / "src"
+    _write_rows_deep(sdir / f"{_WALK_SURROGATE}.jsonl", _dated_rows("2027-01-08", lone))
+    _write_rows_deep(sdir / f"{_WALK_OLD}.jsonl", _dated_rows("2026-11-01", lone))
+    _write_rows_deep(sdir / f"{_WALK_CLEAN}.jsonl", _dated_rows("2027-01-09"))
+
+    agg = _window_run(sdir, tmp_path / "out", monkeypatch, "2027-01-04", "2027-01-17")
+
+    assert agg["unmeasured"] == [
+        {
+            "sessionId": _WALK_SURROGATE,
+            "reason": ex.UNMEASURED_REASON_UNREADABLE,
+            "startTime": "2027-01-08T10:00:00Z",
+            "endTime": "2027-01-08T10:00:02Z",
+        }
+    ]
+    assert [s["sessionId"] for s in agg["sessions"]] == [_WALK_CLEAN]
+
+
+# --- a credential or an address typed as a command's first word is never a key ----------------
+
+
+def _planted_words():
+    """Three first words no key may hold, each joined from fragments at run time so that no
+    token-shaped text sits in this file: a GitHub token's shape, an Anthropic key's shape and an
+    address."""
+    body = "".join(("Zq8", "Lm4", "Xw2")) * 4  # 36 characters
+    return (
+        "gh" + "p_" + body,
+        "sk" + "-ant-" + "api03-" + body,
+        "zz.someone" + "@" + "example." + "org",
+    )
+
+
+def test_a_credential_or_an_address_as_a_first_word_counts_under_other(
+    tmp_path, monkeypatch
+):
+    """A Bash command whose first word has a GitHub token's shape, an Anthropic key's shape or
+    an address, and a lint run naming each as its target: each counts under _other in
+    `programs` and among the lint targets, none appears anywhere in the aggregate, and the run's
+    leak gate passes (exit 0). `git`, `python3.11`, `g++` and `[` stay their own keys. Guard:
+    each plant fits the program rule's pattern, so only the new check keeps it out."""
+    planted = _planted_words()
+    for word in planted:
+        assert ex.KIT_KEY_RE.fullmatch(word) and " " not in word and "/" not in word
+    commands = [f"{word} --version" for word in planted]
+    commands += [f"python -m lemmi_ai_kit lint {word}" for word in planted]
+    commands += ["git status", "python3.11 -V", "g++ -o a a.c", "[ -f a ]"]
+    rows = [_kit_prompt("10:00:00")]
+    for i, command in enumerate(commands):
+        rows += [
+            _kit_call(f"c{i}", "Bash", f"10:00:{2 * i + 1:02d}", {"command": command}),
+            _kit_result(f"c{i}", f"10:00:{2 * i + 2:02d}"),
+        ]
+    out = tmp_path / "out"
+
+    try:
+        agg = _run(_kit_store(tmp_path, rows), out, monkeypatch)
+        code = 0
+    except SystemExit as stopped:
+        agg, code = None, stopped.code
+
+    assert code == 0
+    usage = _kit_usage_of(agg)
+    assert usage["programs"] == {
+        "[": {"main": 1},
+        "_other": {"main": 3},
+        "g++": {"main": 1},
+        "git": {"main": 1},
+        "python3.11": {"main": 1},
+    }
+    assert usage["commands"][_LINT_ID]["targets"] == {"_other": {"main": 3}}
+    text = (out / "aggregate.json").read_text(encoding="utf-8")
+    assert [word for word in planted if word in text] == []
+
+
+# --- kit usage: tokens per response and the plugin version of each load -------------------------
+# Each case calls the pass on a store written to tmp_path; every expected number is counted by
+# hand from the records the case writes. A response's records carry its message.id, model and
+# usage, as Claude Code writes them; the records of the other kit-usage cases carry neither id nor
+# usage, so they are no response.
+_KT_MODEL = "claude-a-1"
+
+
+def _kt_usage(fresh, write, read, output, **detail):
+    """A message.usage: the four API quantities, then any detail keys given."""
+    return {
+        "input_tokens": fresh,
+        "cache_creation_input_tokens": write,
+        "cache_read_input_tokens": read,
+        "output_tokens": output,
+        **detail,
+    }
+
+
+def _kt_record(message, clock="10:00:05", blocks=None, **record):
+    """An assistant record whose message holds the keys of `message` and the content `blocks`
+    (one text block when none are given)."""
+    return {
+        "type": "assistant",
+        "timestamp": _kit_clock(clock),
+        "message": {"content": blocks or [_text("ok")], **message},
+        **record,
+    }
+
+
+def _kt_response(message_id, usage, model=_KT_MODEL, **record):
+    """A record of the response `message_id` of `model`, which carries `usage`."""
+    return _kt_record({"id": message_id, "model": model, "usage": usage}, **record)
+
+
+def _kt_pass(tmp_path, main_rows, agents=None, workflows=None):
+    """kitUsage of the store written to tmp_path (an operator's prompt, then `main_rows`), from a
+    direct call of the pass."""
+    rows = [_kit_prompt("10:00:00"), *main_rows]
+    sdir = _kit_store(tmp_path, rows, agents=agents, workflows=workflows)
+    return ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+
+
+def _kt_leaf(
+    responses, fresh=0, write5m=0, write1h=0, write=0, read=0, thinking=0, out=0
+):
+    """The figures of one model key as the pass writes them: its non-zero quantities only."""
+    leaf = {
+        "responses": responses,
+        "input": fresh,
+        "cacheWrite5m": write5m,
+        "cacheWrite1h": write1h,
+        "cacheWriteOther": write,
+        "cacheRead": read,
+        "outputThinking": thinking,
+        "outputOther": out,
+    }
+    return {key: n for key, n in leaf.items() if n}
+
+
+def test_kit_tokens_count_a_response_written_as_three_records_once(tmp_path):
+    """One response written as a thinking, a text and a tool_use record, each record with the
+    response's usage, counts once: responses 1, input 2, cache write 30, cache read 400 and
+    output 50, not three times each. The tool_use block is still read as a call."""
+    usage = _kt_usage(2, 30, 400, 50)
+    blocks = (
+        [{"type": "thinking", "thinking": "a plan"}],
+        [_text("listing the folder")],
+        [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}],
+    )
+    rows = [
+        _kt_response("m1", usage, blocks=list(b), uuid=f"r{i}")
+        for i, b in enumerate(blocks)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    # The guard: the transcript written holds three records of the one response.
+    written = (tmp_path / "src" / f"{_KIT_SID}.jsonl").read_text(encoding="utf-8")
+    ids = [
+        record.get("message", {}).get("id")
+        for record in map(json.loads, written.splitlines())
+    ]
+    assert ids.count("m1") == 3
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+    assert kit["tools"]["main"] == {"Bash": 1}
+
+
+def test_kit_tokens_add_the_responses_of_one_model(tmp_path):
+    """Two responses of one model in one transcript: each quantity is the sum of the two, and
+    responses 2."""
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), clock="10:00:06"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(2, fresh=5, write=37, read=900, out=120)}
+    }
+
+
+def test_kit_tokens_count_a_response_in_two_transcripts_once_under_the_thread_read_first(
+    tmp_path,
+):
+    """A response in the main transcript and again, with the same id and usage, in an Agent-tool
+    helper counts once, under main. The helper's own response counts under agent, which shows
+    the helper is read."""
+    replayed = _kt_response("m1", _kt_usage(2, 30, 400, 50))
+    helper = [_A_TASK, replayed, _kt_response("m2", _kt_usage(3, 7, 500, 70))]
+    kit = _kt_pass(tmp_path, [replayed], agents={"a": helper})
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)},
+        "agent": {_KT_MODEL: _kt_leaf(1, fresh=3, write=7, read=500, out=70)},
+    }
+
+
+def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(
+    tmp_path,
+):
+    """A cache write of 30 split 10 for five minutes and 20 for an hour, and an output of 50 of
+    which 40 is thinking: the buckets are input 2, cacheWrite5m 10, cacheWrite1h 20, cacheRead
+    400, outputThinking 40 and outputOther 10, with no cacheWriteOther, and they sum to 482, the
+    response's four API quantities. An iterations list of double the figures adds nothing."""
+    split = {"ephemeral_5m_input_tokens": 10, "ephemeral_1h_input_tokens": 20}
+    doubled = _kt_usage(
+        4,
+        60,
+        800,
+        100,
+        cache_creation={
+            "ephemeral_5m_input_tokens": 20,
+            "ephemeral_1h_input_tokens": 40,
+        },
+        output_tokens_details={"thinking_tokens": 80},
+    )
+    usage = _kt_usage(
+        2,
+        30,
+        400,
+        50,
+        cache_creation=split,
+        output_tokens_details={"thinking_tokens": 40},
+        iterations=[doubled],
+    )
+    kit = _kt_pass(tmp_path, [_kt_response("m1", usage)])
+    leaf = kit["tokens"]["main"][_KT_MODEL]
+    assert leaf == {
+        "responses": 1,
+        "input": 2,
+        "cacheWrite5m": 10,
+        "cacheWrite1h": 20,
+        "cacheRead": 400,
+        "outputThinking": 40,
+        "outputOther": 10,
+    }
+    buckets = sum(n for key, n in leaf.items() if key != "responses")
+    assert buckets == 482 == sum(usage[key] for key in ex.KIT_API_QUANTITIES)
+
+
+def test_kit_tokens_read_an_absent_or_null_detail_as_no_split(tmp_path):
+    """Three responses of cache write 30 and output 50: one with no detail objects, one with
+    both null, one with every split and thinking value null. Each is readable and wholly
+    cacheWriteOther and outputOther: responses 3, cacheWriteOther 90, outputOther 150."""
+    null_values = {
+        "cache_creation": {
+            "ephemeral_5m_input_tokens": None,
+            "ephemeral_1h_input_tokens": None,
+        },
+        "output_tokens_details": {"thinking_tokens": None},
+    }
+    rows = [
+        _kt_response("m1", _kt_usage(1, 30, 2, 50)),
+        _kt_response(
+            "m2",
+            _kt_usage(1, 30, 2, 50, cache_creation=None, output_tokens_details=None),
+        ),
+        _kt_response("m3", _kt_usage(1, 30, 2, 50, **null_values)),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(3, fresh=3, write=90, read=6, out=150)}
+    }
+    assert "unreadableUsage" not in kit["notCounted"]
+
+
+def test_kit_tokens_keep_each_model_apart(tmp_path):
+    """Responses of claude-a-1 (two) and claude-b-2 (one) are two keys, each with its own sums."""
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), model="claude-b-2"),
+        _kt_response("m3", _kt_usage(5, 0, 0, 10)),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "claude-a-1": _kt_leaf(2, fresh=7, write=30, read=400, out=60),
+            "claude-b-2": _kt_leaf(1, fresh=3, write=7, read=500, out=70),
+        }
+    }
+
+
+def test_kit_tokens_count_a_missing_or_unfit_model_under_other(tmp_path):
+    """A response with no model and one whose model holds a blank and a slash are both counted
+    under _other of their thread, summed."""
+    rows = [
+        _kt_record({"id": "m1", "usage": _kt_usage(2, 30, 400, 50)}),
+        _kt_response("m2", _kt_usage(3, 7, 500, 70), model="claude a/1"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {"_other": _kt_leaf(2, fresh=5, write=37, read=900, out=120)}
+    }
+
+
+def test_kit_tokens_append_each_pricing_flag_that_differs_from_its_default(tmp_path):
+    """Six responses of claude-a-1: the default flags; speed fast; tier priority with geo us;
+    speed fast with tier priority; no speed and a null tier; the tier "a b". The keys are the
+    model name for the first and the fifth, then :fast, :priority:us and :fast:priority in the
+    flags' order, and _other for the tier that fits no key."""
+    flags = [
+        {"speed": "standard", "service_tier": "standard", "inference_geo": "global"},
+        {"speed": "fast"},
+        {"service_tier": "priority", "inference_geo": "us"},
+        {"speed": "fast", "service_tier": "priority"},
+        {"service_tier": None},
+        {"service_tier": "a b"},
+    ]
+    rows = [
+        _kt_response(f"m{i}", _kt_usage(1, 0, 0, 1, **flag))
+        for i, flag in enumerate(flags)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "_other": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1": _kt_leaf(2, fresh=2, out=2),
+            "claude-a-1:fast": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1:fast:priority": _kt_leaf(1, fresh=1, out=1),
+            "claude-a-1:priority:us": _kt_leaf(1, fresh=1, out=1),
+        }
+    }
+
+
+def test_kit_tokens_read_a_flag_that_is_not_a_string_as_its_default(tmp_path):
+    """A response whose speed is a number, whose tier is a boolean and whose geo is a list is
+    keyed by its model name alone."""
+    flags = {"speed": 1, "service_tier": True, "inference_geo": ["us"]}
+    kit = _kt_pass(tmp_path, [_kt_response("m1", _kt_usage(1, 0, 0, 1, **flags))])
+    assert kit["tokens"] == {"main": {_KT_MODEL: _kt_leaf(1, fresh=1, out=1)}}
+
+
+def test_kit_tokens_leave_out_a_response_whose_quantities_are_all_zero(tmp_path):
+    """A session whose only response is a <synthetic> one with all four quantities 0, and which
+    loads no skill, is measured with tokens {} and loadVersions {}, and no <synthetic> or _other
+    key is written anywhere. The control: the same response with an output of 1 is counted,
+    under _other, so the key scan can fire."""
+    synthetic = _kt_response("m1", _kt_usage(0, 0, 0, 0), model="<synthetic>")
+    kit = _kt_pass(tmp_path / "zero", [synthetic])
+    # The guard: the pass ran on the session.
+    assert kit["registry"] == "read"
+    assert kit["tokens"] == {}
+    assert kit["loadVersions"] == {}
+    assert not {"<synthetic>", "_other"} & set(_kit_keys(kit))
+    assert "<synthetic>" not in json.dumps(kit)
+    assert "unreadableUsage" not in kit["notCounted"]
+    counted = _kt_response("m1", _kt_usage(0, 0, 0, 1), model="<synthetic>")
+    control = _kt_pass(tmp_path / "one", [counted])
+    assert control["tokens"] == {"main": {"_other": _kt_leaf(1, out=1)}}
+    assert "_other" in _kit_keys(control)
+
+
+def test_kit_tokens_count_each_unreadable_usage_and_leave_a_record_with_neither_key_alone(
+    tmp_path,
+):
+    """One readable response beside eleven assistant records whose usage cannot be read, one per
+    cause, and one record with neither message.id nor message.usage: unreadableUsage is 11 and
+    tokens holds the readable response alone. The record with neither key adds to neither."""
+    nothing = {"cache_creation_input_tokens": 1, "cache_read_input_tokens": 1}
+    causes = [
+        _kt_record({"model": _KT_MODEL, "usage": _kt_usage(1, 1, 1, 1)}),
+        _kt_response("u2", "1 1 1 1"),
+        _kt_response("u3", {"input_tokens": 1, **nothing}),
+        _kt_response("u4", _kt_usage(-1, 1, 1, 1)),
+        _kt_response("u5", _kt_usage(1, 1, True, 1)),
+        _kt_response("u6", _kt_usage(1, 1, 1, "5")),
+        _kt_response(
+            "u7", _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": 60})
+        ),
+        _kt_response(
+            "u8",
+            _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": "40"}),
+        ),
+        _kt_response("u9", _kt_usage(1, 30, 1, 1, cache_creation=[10, 20])),
+        _kt_response(
+            "u10",
+            _kt_usage(
+                1,
+                30,
+                1,
+                1,
+                cache_creation={
+                    "ephemeral_5m_input_tokens": -10,
+                    "ephemeral_1h_input_tokens": 30,
+                },
+            ),
+        ),
+        _kt_response(
+            "u11",
+            _kt_usage(
+                1,
+                30,
+                1,
+                1,
+                cache_creation={
+                    "ephemeral_5m_input_tokens": 20,
+                    "ephemeral_1h_input_tokens": 20,
+                },
+            ),
+        ),
+    ]
+    neither = _kit_call("c1", "Bash", "10:00:20", {"command": "ls"})
+    assert not {"id", "usage"} & set(neither["message"])
+    rows = [_kt_response("m1", _kt_usage(2, 30, 400, 50)), *causes, neither]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 11
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+    assert kit["tools"]["main"] == {"Bash": 1}
+
+
+def test_kit_tokens_read_an_id_without_usage_or_a_usage_without_a_string_id_as_unreadable(
+    tmp_path,
+):
+    """A record with only one of message.id and message.usage is unreadable, not no response:
+    a numeric id beside a readable usage counts 1, and a response id with no usage counts 1 at
+    its first record and nothing at its second, as a later record of a response adds nothing."""
+    rows = [
+        _kt_record({"id": 7, "model": _KT_MODEL, "usage": _kt_usage(1, 1, 1, 1)}),
+        _kt_record({"id": "m9", "model": _KT_MODEL}, uuid="r1"),
+        _kt_record({"id": "m9", "model": _KT_MODEL}, uuid="r2"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {}
+
+
+def test_kit_tokens_read_a_float_or_a_boolean_where_a_count_belongs_as_unreadable(
+    tmp_path,
+):
+    """One readable response beside three records whose usage cannot be read: an input of 2.0, a
+    float though a whole one; a five-minute cache write of true; a thinking count of 40.0.
+    unreadableUsage is 3 and tokens holds the readable response alone."""
+    split = {"ephemeral_5m_input_tokens": True, "ephemeral_1h_input_tokens": 20}
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("u1", _kt_usage(2.0, 30, 400, 50)),
+        _kt_response("u2", _kt_usage(1, 30, 1, 1, cache_creation=split)),
+        _kt_response(
+            "u3",
+            _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": 40.0}),
+        ),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 3
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+
+
+def test_kit_tokens_read_a_figure_above_the_bound_as_unreadable_and_one_at_it_as_a_count(
+    tmp_path,
+):
+    """A count is at most 10**12. Six records are unreadable: four with one of the four API
+    quantities at 10**12 + 1, one with a five-minute write and one with a thinking count of
+    10**12 + 1, each larger than any whole the bound allows. A response with 10**12 in each of
+    the four quantities, its five-minute write and its thinking count, and one with an input and
+    a one-hour write of 10**12, are counted figure for figure, and their inputs add up to
+    2 * 10**12: the bound holds for each figure, not for a sum."""
+    top = 10**12
+    at_top = _kt_usage(
+        top,
+        top,
+        top,
+        top,
+        cache_creation={"ephemeral_5m_input_tokens": top},
+        output_tokens_details={"thinking_tokens": top},
+    )
+    hour = {"ephemeral_1h_input_tokens": top}
+    rows = [
+        _kt_response("m1", at_top),
+        _kt_response("m2", _kt_usage(top, top, 0, 1, cache_creation=hour)),
+        _kt_response("u1", _kt_usage(top + 1, 0, 0, 1)),
+        _kt_response("u2", _kt_usage(1, top + 1, 0, 1)),
+        _kt_response("u3", _kt_usage(1, 0, top + 1, 1)),
+        _kt_response("u4", _kt_usage(1, 0, 0, top + 1)),
+        _kt_response(
+            "u5",
+            _kt_usage(
+                1, top, 0, 1, cache_creation={"ephemeral_5m_input_tokens": top + 1}
+            ),
+        ),
+        _kt_response(
+            "u6",
+            _kt_usage(1, 0, 0, top, output_tokens_details={"thinking_tokens": top + 1}),
+        ),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 6
+    leaf = _kt_leaf(
+        2, fresh=2 * top, write5m=top, write1h=top, read=top, thinking=top, out=1
+    )
+    assert kit["tokens"] == {"main": {_KT_MODEL: leaf}}
+
+
+def test_kit_tokens_two_huge_figures_under_one_key_leave_the_aggregate_written(
+    tmp_path, monkeypatch
+):
+    """Two responses of one model whose input has 4,300 digits, the most Python reads from text:
+    the sum of the two has more digits than Python writes as text, which stopped the whole run
+    before it wrote its aggregate. Both are unreadable usage, and the run writes its aggregate
+    with tokens {}."""
+    big = 10**4300 - 1
+    # The guard: the JSON writer refuses the sum the two would make.
+    with pytest.raises(ValueError):
+        json.dumps(2 * big)
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kt_response("m1", _kt_usage(big, 0, 0, 1)),
+        _kt_response("m2", _kt_usage(big, 0, 0, 1), clock="10:00:06"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    kit = _kit_usage_of(agg)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {}
+
+
+def test_kit_tokens_read_an_empty_flag_as_its_default(tmp_path):
+    """An empty speed, service_tier or inference_geo reads as its default, as an absent one does:
+    a tier of "" gives the model name alone, with no trailing `:`, and an empty speed beside the
+    tier priority gives claude-a-1:priority, with no empty part between."""
+    flags = [
+        {"service_tier": ""},
+        {"speed": "", "service_tier": "priority"},
+        {"inference_geo": ""},
+    ]
+    rows = [
+        _kt_response(f"m{i}", _kt_usage(1, 0, 0, 1, **flag))
+        for i, flag in enumerate(flags)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            _KT_MODEL: _kt_leaf(2, fresh=2, out=2),
+            "claude-a-1:priority": _kt_leaf(1, fresh=1, out=1),
+        }
+    }
+
+
+def test_kit_tokens_key_a_model_name_by_the_program_rule_not_a_skills_or_a_scripts(
+    tmp_path,
+):
+    """The whole model key takes the program rule. A model name with a [1m] suffix and one with
+    a + build part fit it, though not the name rule of a skill: each is counted under its own
+    key. A model name with a / and no blank, claude/x-1, fits the rule of a skill script but not
+    the program rule: it is counted under _other."""
+    names = ["claude-x-1[1m]", "claude-x-1+b2"]
+    slashed = "claude/x-1"
+    # The guard: the name rule refuses the first two and the script rule keeps the third, so the
+    # case tells the program rule apart from both.
+    assert [ex._kit_key(name, ex.KIT_SKILL) for name in names] == ["_other", "_other"]
+    assert ex._kit_key(slashed, ex.KIT_SCRIPT) == slashed
+    rows = [
+        _kt_response("m1", _kt_usage(1, 0, 0, 1), model=names[0]),
+        _kt_response("m2", _kt_usage(2, 0, 0, 2), model=names[1]),
+        _kt_response("m3", _kt_usage(4, 0, 0, 4), model=slashed),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "_other": _kt_leaf(1, fresh=4, out=4),
+            "claude-x-1[1m]": _kt_leaf(1, fresh=1, out=1),
+            "claude-x-1+b2": _kt_leaf(1, fresh=2, out=2),
+        }
+    }
+
+
+def test_kit_load_versions_count_a_cache_segment_only_on_the_phrase_line_once_a_record(
+    tmp_path,
+):
+    """A session whose only load is a project's own skill, whose body quotes a plugin-cache path,
+    has loadVersions {}: only the base directory's own line is read. In a second session, a base
+    directory under a folder named myplugins/cache and one under a folder named skillsx count
+    nothing, as the segment is made of whole path parts; a record with two base-directory blocks
+    counts its first, pack-i, once; and a record whose first block names a project's own folder
+    counts nothing, though its second block names a plugin cache."""
+    phrase = "Base directory for this skill:"
+    cache = "/u/x/.claude/plugins/cache/m"
+    own = f"{phrase} /u/proj-q/.claude/skills/own-skill"
+    body = f"# Own skill\n\nOnce installed, the kit's copy is at {cache}/pack-g/7.0.0/skills/s."
+    alone = _kt_pass(
+        tmp_path / "own",
+        _kt_load_blocks("k1", "own-skill", "10:00:10", f"{own}\n\n{body}"),
+    )
+    rows = [
+        *_kt_load(
+            "k2",
+            "plan-critic",
+            "10:00:20",
+            "/u/x/myplugins/cache/m/pack-h/8.0.0/skills/s",
+        ),
+        *_kt_load("k3", "plan-critic", "10:00:30", f"{cache}/pack-k/1.0.0/skillsx/s"),
+        *_kt_load_blocks(
+            "k4",
+            "plan-critic",
+            "10:00:40",
+            f"{phrase} {cache}/pack-i/9.0.0/skills/a\n\n# A",
+            f"{phrase} {cache}/pack-j/9.1.0/skills/b\n\n# B",
+        ),
+        *_kt_load_blocks(
+            "k5",
+            "plan-critic",
+            "10:00:50",
+            f"{own}\n\n# Own skill",
+            f"{phrase} {cache}/pack-l/1.2.0/skills/c\n\n# C",
+        ),
+    ]
+    kit = _kt_pass(tmp_path / "rest", rows)
+    # The guard: every load is counted, in skills or in unregistered.
+    for usage, n in ((alone, 1), (kit, 4)):
+        loads = sum(sum(entry["loads"].values()) for entry in usage["skills"].values())
+        assert loads + sum(usage["unregistered"]["skills"].values()) == n
+    assert alone["loadVersions"] == {}
+    assert kit["loadVersions"] == {"pack-i": {"9.0.0": 1}}
+
+
+def test_kit_tokens_read_an_empty_id_as_unreadable_and_an_empty_model_as_no_name(
+    tmp_path,
+):
+    """Two records whose message.id is empty are unreadable, each counted, rather than one
+    response that the second folds into. A response whose model name is empty is counted under
+    _other, even with a flag that alone would make a key."""
+    rows = [
+        _kt_response("", _kt_usage(1, 0, 0, 1)),
+        _kt_response("", _kt_usage(2, 0, 0, 2)),
+        _kt_response("m1", _kt_usage(3, 0, 0, 3, speed="fast"), model=""),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {"main": {"_other": _kt_leaf(1, fresh=3, out=3)}}
+
+
+def _kt_base_dir(path, clock, as_block=True, lead=""):
+    """The record that follows a skill load: it names the skill's base directory `path`, as a
+    text block or as string content, after the blanks `lead`."""
+    text = f"{lead}Base directory for this skill: {path}\n\n# A skill\n\nIts body."
+    return {
+        "type": "user",
+        "isMeta": True,
+        "timestamp": _kit_clock(clock),
+        "message": {"role": "user", "content": [_text(text)] if as_block else text},
+    }
+
+
+def _kt_load(call_id, skill, clock, path, **shape):
+    """A Skill-tool load, its result, and the base-directory record that follows it."""
+    return [
+        _kit_skill(call_id, skill, clock),
+        _kit_result(call_id, clock),
+        _kt_base_dir(path, clock, **shape),
+    ]
+
+
+def _kt_load_blocks(call_id, skill, clock, *texts):
+    """A Skill-tool load and its result, then the record that follows it written with one text
+    block for each text in `texts`, as given."""
+    record = {
+        "type": "user",
+        "isMeta": True,
+        "timestamp": _kit_clock(clock),
+        "message": {"role": "user", "content": [_text(text) for text in texts]},
+    }
+    return [_kit_skill(call_id, skill, clock), _kit_result(call_id, clock), record]
+
+
+def test_kit_load_versions_count_the_plugin_and_version_a_base_directory_names(
+    tmp_path,
+):
+    """Six skill loads, each followed by its base-directory record: a text block; string content
+    under a folder with a blank; a project's own skill; a Windows path after leading blanks; a
+    version with a + in an Agent-tool helper; a version with an @ in a Workflow agent. And an
+    operator's prompt that quotes a base-directory line after other text. loadVersions counts
+    the four plugin-cache versions, the + kept and the @ one under _other, the quoted line
+    counts nothing, and no other part of any path is written anywhere in kitUsage."""
+    cache = "/u/x/.claude/plugins/cache/m"
+    # A Windows load path, built from its parts so the file holds no absolute path.
+    windows = "\\".join(
+        ("C:", "Users", "x", ".claude", "plugins", "cache", "m", "pack-c", "3.0.0", "skills", "s")
+    )
+    quoted = "Base directory for this skill: /u/.claude/plugins/cache/m/pack-f/6.0.0/skills/s"
+    main = [
+        *_kt_load("k1", "plan-critic", "10:00:10", f"{cache}/pack-a/1.0.0/skills/s"),
+        *_kt_load(
+            "k2",
+            "task-learnings",
+            "10:00:20",
+            "/u/a b/.claude/plugins/cache/m/pack-b/2.0.0/skills/s",
+            as_block=False,
+        ),
+        *_kt_load("k3", "own-skill", "10:00:30", "/u/proj-q/.claude/skills/own-skill"),
+        *_kt_load("k4", "plan-critic", "10:00:40", windows, lead="  "),
+        _kit_prompt("10:00:50", f"see this line: {quoted}"),
+    ]
+    agent = [
+        _A_TASK,
+        *_kt_load("s1", "plan-critic", "10:01:00", f"{cache}/pack-d/4.0.0+b5/skills/s"),
+    ]
+    workflow = [
+        _A_TASK,
+        *_kt_load("w1", "plan-critic", "10:01:10", f"{cache}/pack-e/5.0.0@x/skills/s"),
+    ]
+    kit = _kt_pass(tmp_path, main, agents={"a": agent}, workflows={"b": workflow})
+    # The guard: the six loads are counted, in skills or in unregistered.
+    loads = sum(sum(entry["loads"].values()) for entry in kit["skills"].values())
+    assert loads + sum(kit["unregistered"]["skills"].values()) == 6
+    assert kit["loadVersions"] == {
+        "pack-a": {"1.0.0": 1},
+        "pack-b": {"2.0.0": 1},
+        "pack-c": {"3.0.0": 1},
+        "pack-d": {"4.0.0+b5": 1},
+        "pack-e": {"_other": 1},
+    }
+    parts = ["/u/", "a b", "proj-q", "Users", ".claude", "plugins", "cache", "C:"]
+    parts += ["pack-f", "6.0.0", "5.0.0@x"]
+    # The scan can fire: every part is in the records the store holds.
+    written = json.dumps([*main, *agent, *workflow])
+    assert [part for part in parts if part in written] == parts
+    assert [part for part in parts if part in json.dumps(kit)] == []
+
+
+# --- kit usage: tokens per skill span and per Workflow kind ------------------------------------
+# Each case calls the pass on a store written to tmp_path, as the token cases above do, and every
+# expected number is counted by hand from the records the case writes. Each response's usage is
+# _kt_usage(a, b, c, d) with no split and no thinking, so its buckets are input a,
+# cacheWriteOther b, cacheRead c and outputOther d, and the digits tell the responses apart in
+# any sum.
+
+
+def _ks_block(call_id, name, tool_input):
+    """A tool_use block."""
+    return {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
+
+
+def _ks_load(message_id, usage, call_id, skill, clock):
+    """A response that holds a Skill call of `skill`, and the call's result."""
+    block = _ks_block(call_id, "Skill", {"skill": skill})
+    return [
+        _kt_response(message_id, usage, clock=clock, blocks=[block]),
+        _kit_result(call_id, clock),
+    ]
+
+
+def _ks_bash(call_id, clock, response=None):
+    """A Bash call at `clock`: made by a response when `response` is (message id, usage), else in
+    the kit-usage cases' shape, with neither message.id nor message.usage."""
+    if response is None:
+        return _kit_call(call_id, "Bash", clock, {"command": "ls"})
+    block = _ks_block(call_id, "Bash", {"command": "ls"})
+    return _kt_response(*response, clock=clock, blocks=[block])
+
+
+def _ks_two_records(message_id, usage, clock):
+    """One response written as two records, a thinking one and a text one, each with a uuid of
+    its own and the response's id and usage, as Claude Code writes a response of two blocks."""
+    thinking = {"type": "thinking", "thinking": "a plan"}
+    return [
+        _kt_response(
+            message_id, usage, clock=clock, blocks=[block], uuid=f"{message_id}-{n}"
+        )
+        for n, block in enumerate((thinking, _text("ok")))
+    ]
+
+
+def _ks_pass(tmp_path, main_rows, agents=None, runs=None, run_files=None):
+    """kitUsage of the store written to tmp_path, from a direct call of the pass: an operator's
+    prompt, then `main_rows`; each Agent-tool helper of `agents`; for each run folder of `runs`,
+    {folder: rows}, one Workflow agent under subagents/workflows/<folder>/; and each Workflow
+    agent of `run_files`, {its path under subagents/workflows/: rows}."""
+    rows = [_kit_prompt("10:00:00"), *main_rows]
+    sdir = _kit_store(tmp_path, rows, agents=agents)
+    base = sdir / _KIT_SID / "subagents" / "workflows"
+    for folder, agent_rows in (runs or {}).items():
+        _write_rows_deep(base / folder / "agent-w.jsonl", agent_rows)
+    for path, agent_rows in (run_files or {}).items():
+        _write_rows_deep(base / path, agent_rows)
+    return ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+
+
+def _ks_one_span_rows():
+    """Responses r1 to r5 on the main thread: r2 holds a Skill call of plan-critic, r3 is written
+    as two records, and an operator's prompt comes between r4 and r5."""
+    return [
+        _kt_response("r1", _kt_usage(1, 10, 100, 1000), clock="10:00:01"),
+        *_ks_load("r2", _kt_usage(2, 20, 200, 2000), "k1", "plan-critic", "10:00:02"),
+        *_ks_two_records("r3", _kt_usage(3, 30, 300, 3000), "10:00:03"),
+        _kt_response("r4", _kt_usage(4, 40, 400, 4000), clock="10:00:04"),
+        _kit_prompt("10:00:05", "next step please"),
+        _kt_response("r5", _kt_usage(5, 50, 500, 5000), clock="10:00:06"),
+    ]
+
+
+# The one span of the store above holds r3 and r4, r3 once though it is written as two records:
+# r2, which loads the skill, is counted before the span its call opens, and the operator's prompt
+# ends the span before r5.
+_KS_ONE_SPAN_TOKENS = {
+    "responses": [2],
+    "input": [7],
+    "cacheWriteOther": [70],
+    "cacheRead": [700],
+    "outputOther": [7000],
+}
+
+
+def test_kit_span_tokens_hold_the_responses_in_a_span_not_the_one_that_opens_it(
+    tmp_path,
+):
+    """r1, then r2 holding a Skill call of plan-critic, r3 written as two records, r4, an
+    operator's prompt and r5: the skill's one span holds r3 once and r4 (responses 2, input 7,
+    cacheWriteOther 70, cacheRead 700, outputOther 7000), r1, r2 and r5 are in no span, and
+    tokens.main holds all five. Had r2 joined the span, responses would read 3 and input 9; had
+    r5, input 12; had r3's second record added it again, responses 3 and input 10."""
+    kit = _kt_pass(tmp_path, _ks_one_span_rows())
+    entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert entry["spans"] == [[0, 2, 0]]
+    assert entry["spanTokens"] == _KS_ONE_SPAN_TOKENS
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(5, fresh=15, write=150, read=1500, out=15000)}
+    }
+
+
+def test_kit_span_tokens_give_the_response_that_loads_the_next_skill_to_the_span_before(
+    tmp_path,
+):
+    """r1 loads plan-critic, r2, r3 loads task-learnings, r4: plan-critic's span holds r2 and r3,
+    since r3 is counted while that span is open, before its own call opens the next; the
+    task-learnings span holds r4 alone."""
+    rows = [
+        *_ks_load("r1", _kt_usage(1, 10, 100, 1000), "k1", "plan-critic", "10:00:01"),
+        _kt_response("r2", _kt_usage(2, 20, 200, 2000), clock="10:00:02"),
+        *_ks_load(
+            "r3", _kt_usage(3, 30, 300, 3000), "k2", "task-learnings", "10:00:03"
+        ),
+        _kt_response("r4", _kt_usage(4, 40, 400, 4000), clock="10:00:04"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [2],
+        "input": [5],
+        "cacheWriteOther": [50],
+        "cacheRead": [500],
+        "outputOther": [5000],
+    }
+    assert kit["skills"][_TASK_LEARNINGS_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [4],
+        "cacheWriteOther": [40],
+        "cacheRead": [400],
+        "outputOther": [4000],
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(4, fresh=10, write=100, read=1000, out=10000)}
+    }
+
+
+def test_kit_span_tokens_keep_one_entry_per_span_and_leave_out_a_quantity_zero_in_all(
+    tmp_path,
+):
+    """plan-critic loaded by r1, then again by r2, whose input is 0, then an operator's prompt and
+    r3: spans keeps its two entries, every spanTokens list has two entries, the second 0 (r2 is
+    in the first span, and the second span holds no response), and input, which r1 and r3 carry
+    outside the spans, is left out."""
+    rows = [
+        *_ks_load("r1", _kt_usage(1, 10, 100, 1000), "k1", "plan-critic", "10:00:01"),
+        *_ks_load("r2", _kt_usage(0, 20, 200, 2000), "k2", "plan-critic", "10:00:02"),
+        _kit_prompt("10:00:03", "next step please"),
+        _kt_response("r3", _kt_usage(3, 30, 300, 3000), clock="10:00:04"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert entry["spans"] == [[0, 0, 0], [0, 0, 0]]
+    assert entry["spanTokens"] == {
+        "responses": [1, 0],
+        "cacheWriteOther": [20, 0],
+        "cacheRead": [200, 0],
+        "outputOther": [2000, 0],
+    }
+    # The guard: the session's responses carry input, only outside the spans.
+    assert kit["tokens"]["main"][_KT_MODEL]["input"] == 4
+
+
+def test_kit_span_tokens_stand_beside_spans_in_skills_by_name_when_the_registry_is_not_read(
+    tmp_path,
+):
+    """The one-span store, run by a copy of the extractor whose plugin has no manifest: the load
+    is kept by name, and skillsByName's plan-critic holds the same spans and spanTokens as the
+    registry's id does when the manifest is read; no skills key is written."""
+    sdir = _kit_store(tmp_path, [_kit_prompt("10:00:00"), *_ks_one_span_rows()])
+    usage = _kit_usage_without_registry(tmp_path, sdir)[_KIT_SID]
+    assert usage["registry"] == "not read"
+    assert "skills" not in usage
+    entry = usage["skillsByName"]["plan-critic"]
+    assert entry["spans"] == [[0, 2, 0]]
+    assert entry["spanTokens"] == _KS_ONE_SPAN_TOKENS
+
+
+def test_kit_span_tokens_of_a_helpers_span_hold_only_that_helpers_responses(tmp_path):
+    """An Agent-tool helper: h1 loads plan-critic, then h2 and h3. The main thread: m1 loads
+    task-learnings, m2, an operator's prompt at 10:00:15, between h1 and h2 by timestamp, and m3.
+    The helper's span holds h2 and h3, uncut by the main thread's prompt; the main span holds m2
+    alone, though h1 falls inside it by timestamp; tokens.agent holds h1 to h3, and workflows is
+    {}: an Agent-tool helper's responses are in no Workflow kind."""
+    main = [
+        *_ks_load(
+            "m1", _kt_usage(1, 10, 100, 1000), "k1", "task-learnings", "10:00:01"
+        ),
+        _kt_response("m2", _kt_usage(2, 20, 200, 2000), clock="10:00:12"),
+        _kit_prompt("10:00:15", "next step please"),
+        _kt_response("m3", _kt_usage(3, 30, 300, 3000), clock="10:00:16"),
+    ]
+    helper = [
+        _A_TASK,
+        *_ks_load("h1", _kt_usage(4, 40, 400, 4000), "s1", "plan-critic", "10:00:10"),
+        _kt_response("h2", _kt_usage(5, 50, 500, 5000), clock="10:00:20"),
+        _kt_response("h3", _kt_usage(6, 60, 600, 6000), clock="10:00:30"),
+    ]
+    kit = _kt_pass(tmp_path, main, agents={"a": helper})
+    helper_entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert helper_entry["loads"] == {"agent": 1}
+    assert helper_entry["spanTokens"] == {
+        "responses": [2],
+        "input": [11],
+        "cacheWriteOther": [110],
+        "cacheRead": [1100],
+        "outputOther": [11000],
+    }
+    assert kit["skills"][_TASK_LEARNINGS_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [2],
+        "cacheWriteOther": [20],
+        "cacheRead": [200],
+        "outputOther": [2000],
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(3, fresh=6, write=60, read=600, out=6000)},
+        "agent": {_KT_MODEL: _kt_leaf(3, fresh=15, write=150, read=1500, out=15000)},
+    }
+    assert kit["workflows"] == {}
+
+
+def test_kit_workflow_tokens_add_up_every_run_of_a_kind(tmp_path):
+    """Two Workflow calls, named review-x and review-y, one kind, each with a run folder of one
+    agent with one response, the first written as two records: the kind's tokens are the two
+    responses' sum, each response once, beside its 2 runs, and tokens.workflow holds both. The
+    main-thread response that makes the first call counts under main only, in no kind."""
+    call = _ks_block("w1", "Workflow", {"scriptPath": "wf/a.js"})
+    main = [
+        _kt_response(
+            "m1", _kt_usage(7, 70, 700, 7000), clock="10:00:01", blocks=[call]
+        ),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r1"),
+        _kit_call("w2", "Workflow", "10:00:03", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("w2", "10:00:04", workflowName="review-y", runId="wf_r2"),
+    ]
+    first = _ks_two_records("f1", _kt_usage(1, 10, 100, 1000), "10:00:05")
+    runs = {
+        "wf_r1": [_A_TASK, *first],
+        "wf_r2": [_A_TASK, _kt_response("f2", _kt_usage(2, 20, 200, 2000))],
+    }
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "main": 2,
+            "tokens": _kt_leaf(2, fresh=3, write=30, read=300, out=3000),
+        }
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=7, write=70, read=700, out=7000)},
+        "workflow": {_KT_MODEL: _kt_leaf(2, fresh=3, write=30, read=300, out=3000)},
+    }
+
+
+def test_kit_workflow_tokens_add_up_every_agent_of_a_run_in_its_folder_or_below(
+    tmp_path,
+):
+    """A Workflow call named review-x whose result names wf_r1, and three agents of that run,
+    each with one response: two agent files in wf_r1 and one in a folder nested in it. The run
+    id is the folder directly under subagents/workflows/, so all three are wf_r1's: the kind's
+    tokens are the three responses' sum beside its 1 run, and no unnamed kind is written, which
+    the nested agent would add were its own folder its run id."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r1"),
+    ]
+    responses = {
+        "wf_r1/agent-v.jsonl": _kt_response("f1", _kt_usage(1, 10, 100, 1000)),
+        "wf_r1/agent-w.jsonl": _kt_response("f2", _kt_usage(2, 20, 200, 2000)),
+        "wf_r1/nested/agent-x.jsonl": _kt_response("f3", _kt_usage(4, 40, 400, 4000)),
+    }
+    run_files = {path: [_A_TASK, row] for path, row in responses.items()}
+    kit = _ks_pass(tmp_path, main, run_files=run_files)
+    leaf = _kt_leaf(3, fresh=7, write=70, read=700, out=7000)
+    # The guard: all three agents are read, each response counted under tokens.workflow.
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {"3 review code/branch": {"main": 1, "tokens": leaf}}
+
+
+def test_kit_workflow_tokens_of_a_run_folder_no_result_names_go_to_unnamed(tmp_path):
+    """A run sample-build whose result names wf_r1, which has no folder, and a folder wf_r7 that
+    no Workflow result names, whose agent makes one response: that response's figures are the
+    unnamed kind's tokens, with no thread count, and the build kind keeps its run and no
+    tokens."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+    ]
+    runs = {"wf_r7": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    # The guard: the folder's agent made a counted response.
+    leaf = _kt_leaf(1, fresh=1, write=10, read=100, out=1000)
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {
+        "1 build code": {"main": 1},
+        "unnamed": {"tokens": leaf},
+    }
+
+
+def test_kit_workflow_tokens_of_an_agent_in_no_run_folder_go_to_unnamed(tmp_path):
+    """A Workflow agent written directly under subagents/workflows/, in no run folder, has no run
+    id for a result to name: its response counts under tokens.workflow and under the unnamed
+    kind's tokens, so the kinds' tokens still add up to the workflow thread's."""
+    sdir = _kit_store(tmp_path, [_kit_prompt("10:00:00")])
+    path = sdir / _KIT_SID / "subagents" / "workflows" / "agent-w.jsonl"
+    _write_rows_deep(path, [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))])
+    kit = ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+    leaf = _kt_leaf(1, fresh=1, write=10, read=100, out=1000)
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {"unnamed": {"tokens": leaf}}
+
+
+@pytest.mark.parametrize("own_name", [None, "review-z"], ids=["nameless", "named"])
+def test_kit_workflow_tokens_of_a_run_only_a_resume_names_go_to_the_resumed_runs_kind(
+    tmp_path, own_name
+):
+    """A run sample-build (the build kind) whose result names wf_r1, then a resume of wf_r1 whose
+    result names wf_r9, with no name of its own or with the name review-z, and a folder wf_r9
+    whose agent makes one response: either way the response is the build kind's tokens and the
+    build kind keeps its 1 run. The kind the resume's own name would give, unnamed for the
+    nameless one and a review kind for review-z, is not written, as the resumed run's kind comes
+    first."""
+    resume = {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"}
+    named = {"workflowName": own_name} if own_name else {}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", resume),
+        _kit_workflow_result("w2", "10:00:04", runId="wf_r9", **named),
+    ]
+    runs = {"wf_r9": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000),
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_resume_of_a_run_not_made_here_go_to_its_own_names_kind(
+    tmp_path,
+):
+    """A resume of wf_r0, a run no Workflow call of the session made, whose result names wf_r8
+    and the name review-x, and a folder wf_r8 whose agent makes one response: the response is
+    the review kind's tokens, and that kind holds no thread count, since a resume is not counted
+    as a run."""
+    resume = {"resumeFromRunId": "wf_r0", "scriptPath": "wf/a.js"}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", resume),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r8"),
+    ]
+    runs = {"wf_r8": [_A_TASK, _kt_response("f1", _kt_usage(3, 30, 300, 3000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "tokens": _kt_leaf(1, fresh=3, write=30, read=300, out=3000)
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_resume_named_only_by_its_scripts_meta_go_to_that_kind(
+    tmp_path,
+):
+    """A resume of wf_r0, a run no Workflow call of the session made, whose inline script's meta
+    names review-x and whose result names wf_r8 but no workflowName, and a folder wf_r8 whose
+    agent makes one response: the resume's own name is read as a counted run's is, the meta's
+    name when the result gives none, so the response is the review kind's tokens, that kind
+    holds no thread count, and no unnamed kind is written."""
+    meta = "export const meta = {\n  name: 'review-x',\n  description: 'x',\n}\n"
+    resume = {"resumeFromRunId": "wf_r0", "script": meta}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", resume),
+        _kit_workflow_result("w1", "10:00:02", runId="wf_r8"),
+    ]
+    runs = {"wf_r8": [_A_TASK, _kt_response("f1", _kt_usage(3, 30, 300, 3000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "tokens": _kt_leaf(1, fresh=3, write=30, read=300, out=3000)
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_run_named_only_by_its_scripts_meta_go_to_that_kind(
+    tmp_path,
+):
+    """A Workflow call whose inline script's meta names sample-build and whose result names the
+    run wf_r1 but no workflowName, and a folder wf_r1 whose agent makes one response: the meta's
+    name gives the run its kind for its count and its tokens alike, so the build kind holds its
+    1 run and the response's figures, and no unnamed kind is written."""
+    meta = "export const meta = {\n  name: 'sample-build',\n  description: 'x',\n}\n"
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"script": meta}),
+        _kit_workflow_result("w1", "10:00:02", runId="wf_r1"),
+    ]
+    runs = {"wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000),
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_run_id_two_runs_name_go_to_the_first_runs_kind(
+    tmp_path,
+):
+    """Two Workflow calls whose results both name wf_r1, the first with the name sample-build
+    and the second with review-x, and a folder wf_r1 whose agent makes one response: the second
+    run, of a run id already counted, is not counted, and the run id keeps the first run's kind,
+    so the build kind holds the 1 run and the response's figures, and no review kind is
+    written."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("w2", "10:00:04", workflowName="review-x", runId="wf_r1"),
+    ]
+    runs = {"wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=1, write=10, read=100, out=1000),
+        }
+    }
+
+
+def test_kit_span_and_workflow_tokens_hold_a_sum_past_the_bound_of_one_figure(tmp_path):
+    """A count is at most 10**12, and nothing bounds a sum of counts. m1 loads plan-critic, and
+    its span holds m2 and m3; a Workflow call named sample-build runs wf_r1, whose agent makes f1
+    and f2; m2, m3, f1 and f2 each have an input of 10**12. The span's input is [2 * 10**12] and
+    the build kind's input 2 * 10**12, each response counted figure for figure, as tokens adds
+    them."""
+    top = 10**12
+    main = [
+        *_ks_load("m1", _kt_usage(1, 0, 0, 1), "k1", "plan-critic", "10:00:01"),
+        _kt_response("m2", _kt_usage(top, 0, 0, 1), clock="10:00:02"),
+        _kt_response("m3", _kt_usage(top, 0, 0, 1), clock="10:00:03"),
+        _kit_call("w1", "Workflow", "10:00:04", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:05", workflowName="sample-build", runId="wf_r1"
+        ),
+    ]
+    run = [
+        _A_TASK,
+        _kt_response("f1", _kt_usage(top, 0, 0, 1)),
+        _kt_response("f2", _kt_usage(top, 0, 0, 1)),
+    ]
+    kit = _ks_pass(tmp_path, main, runs={"wf_r1": run})
+    assert kit["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [2],
+        "input": [2 * top],
+        "outputOther": [2],
+    }
+    assert kit["workflows"] == {
+        "1 build code": {"main": 1, "tokens": _kt_leaf(2, fresh=2 * top, out=2)}
+    }
+
+
+def _ks_quiet_pass(tmp_path, span_response=None, unnamed_response=None):
+    """kitUsage of a store with a load of plan-critic and a Bash call in its span, a Workflow call
+    named sample-build whose result names the run wf_a, whose agent makes a Bash call, and a
+    folder wf_b that no result names, whose agent makes one too. The span's call and wf_b's are
+    made by responses when `span_response` and `unnamed_response` are given; no other record
+    carries message.id or message.usage."""
+    main = [
+        _kit_skill("k1", "plan-critic", "10:00:01"),
+        _kit_result("k1", "10:00:01"),
+        _ks_bash("c1", "10:00:02", span_response),
+        _kit_result("c1", "10:00:03"),
+        _kit_call("w1", "Workflow", "10:00:04", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:05", workflowName="sample-build", runId="wf_a"
+        ),
+    ]
+    runs = {
+        "wf_a": [_A_TASK, _ks_bash("f1", "10:00:06"), _kit_result("f1", "10:00:07")],
+        "wf_b": [
+            _A_TASK,
+            _ks_bash("g1", "10:00:08", unnamed_response),
+            _kit_result("g1", "10:00:09"),
+        ],
+    }
+    return _ks_pass(tmp_path, main, runs=runs)
+
+
+def test_kit_token_figures_add_no_key_to_a_session_whose_records_carry_no_usage(
+    tmp_path,
+):
+    """The kit-usage cases' shape, in which no assistant record carries message.id or
+    message.usage: tokens is {}, no unreadableUsage is counted, the skill's entry holds its loads
+    and its span [2, 4, 0] only, the build kind its run only, and no unnamed kind is written,
+    though both run folders are read. The control, the same store with the span's Bash call and
+    wf_b's made by responses, gets spanTokens and an unnamed kind, so each check can fire."""
+    kit = _ks_quiet_pass(tmp_path / "quiet")
+    assert kit["tokens"] == {}
+    assert "unreadableUsage" not in kit["notCounted"]
+    assert kit["skills"] == {
+        _PLAN_CRITIC_ID: {"loads": {"model": 1}, "spans": [[2, 4, 0]]}
+    }
+    assert kit["workflows"] == {"1 build code": {"main": 1}}
+    # The guard: both run folders' agents were read.
+    assert kit["tools"]["workflow"] == {"Bash": 2}
+    control = _ks_quiet_pass(
+        tmp_path / "control",
+        span_response=("c1m", _kt_usage(1, 10, 100, 1000)),
+        unnamed_response=("g1m", _kt_usage(2, 20, 200, 2000)),
+    )
+    assert control["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [1],
+        "cacheWriteOther": [10],
+        "cacheRead": [100],
+        "outputOther": [1000],
+    }
+    assert control["workflows"] == {
+        "1 build code": {"main": 1},
+        "unnamed": {"tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000)},
+    }

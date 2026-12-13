@@ -69,6 +69,8 @@ from test_publication_hygiene import (
     _tracked_text_files,  # pyright: ignore[reportPrivateUsage]
 )
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Both anchors are optional and captured, so the ABSENCE of one is what fails, and

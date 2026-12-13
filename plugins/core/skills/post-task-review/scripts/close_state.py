@@ -27,10 +27,15 @@ and a 30-second limit (a fetch that fails or times out says the push state is un
 buffer uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
 another session's work in a shared checkout, is not the task's and does not count.
 
+A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
+stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
+disk, never committed): <paths>") and does not make the line `no` by itself. Git status still runs
+over it, so a staged change of an ignored path counts like any other uncommitted change.
+
 EXIT CODES
     0  the line was printed
-    2  could not measure: not a git repository, no --paths, a task path that matches nothing or
-       that git ignores, git missing, failing or slower than its limit (nothing is printed)
+    2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
+       missing, failing or slower than its limit (nothing is printed)
 """
 
 from __future__ import annotations
@@ -68,19 +73,31 @@ def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProces
         raise Unmeasured("git is not installed") from exc
 
 
-def unmatched_paths(root: Path, paths: list[str]) -> list[str]:
-    """Task paths git cannot answer for: absent from disk and index, or ignored.
+def classify_paths(
+    root: Path, paths: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """Split the task's paths into (unmatched, ignored, measurable).
 
-    `git status -- <path>` prints nothing for a path that matches nothing, so a mistyped path
-    read as clean and the line said yes (the cold read of 2026-12-03 fired it)."""
-    out: list[str] = []
+    Unmatched: absent from disk and index. `git status -- <path>` prints nothing for a path that
+    matches nothing, so a mistyped path read as clean and the line said yes (the cold read of
+    2026-12-03 fired it). Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
+    ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
+    line. Measurable: every path that is not unmatched, ignored ones included, because git status
+    still lists a staged change of an ignored path and never lists an untracked ignored file."""
+    unmatched: list[str] = []
+    ignored: list[str] = []
+    measurable: list[str] = []
     for path in paths:
         if not (root / path).exists():
             if git(root, "ls-files", "--error-unmatch", "--", path).returncode != 0:
-                out.append(path)
-        elif git(root, "check-ignore", "-q", "--", path).returncode == 0:
-            out.append(f"{path} (ignored by git)")
-    return out
+                unmatched.append(path)
+            else:
+                measurable.append(path)
+        else:
+            if git(root, "check-ignore", "-q", "--", path).returncode == 0:
+                ignored.append(path)
+            measurable.append(path)
+    return unmatched, ignored, measurable
 
 
 def lessons_for(root: Path, slug: str) -> int:
@@ -94,7 +111,12 @@ def lessons_for(root: Path, slug: str) -> int:
 
 
 def push_note(root: Path, fetch: bool) -> str:
-    """How many commits the branch holds that its upstream does not, as a note."""
+    """How many commits on HEAD no remote-tracking ref holds, as a note.
+
+    Counted against every remote, not the upstream: a branch made from `origin/main` and pushed
+    without `-u` still tracks `origin/main`, so a count ahead of the upstream called work the remote
+    held "not pushed". With no remote at all the count is the whole history. A branch with no
+    upstream that holds unpushed commits, or whose count fails, keeps the no-upstream words."""
     if fetch:
         try:
             done = git(root, "fetch", "--quiet", timeout=FETCH_SECONDS)
@@ -103,14 +125,16 @@ def push_note(root: Path, fetch: bool) -> str:
         if done.returncode != 0:
             return "push state unknown (fetch failed)"
     upstream = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    if upstream.returncode != 0:
+    counted = git(root, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    unpushed = counted.stdout.strip() if counted.returncode == 0 else ""
+    if upstream.returncode != 0 and unpushed != "0":
         branch = git(root, "branch", "--show-current").stdout.strip() or "HEAD"
-        return f"{branch} has no upstream, not pushed"
-    counted = git(root, "rev-list", "--count", "@{upstream}..HEAD")
-    ahead = counted.stdout.strip()
-    if counted.returncode != 0 or not ahead.isdigit():
+        note = f"{branch} has no upstream, not pushed"
+    elif not unpushed.isdigit():
         return "push state unknown (rev-list failed)"
-    note = "pushed" if ahead == "0" else f"{ahead} commit(s) not pushed"
+    else:
+        note = "pushed" if unpushed == "0" else f"{unpushed} commit(s) not pushed"
+    # Every note above is read from the remote-tracking refs, so without a fetch each says so.
     return note if fetch else f"{note} (cached, not fetched)"
 
 
@@ -144,14 +168,17 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    missing = unmatched_paths(root, args.paths)
+    missing, ignored, measurable = classify_paths(root, args.paths)
     if missing:
         raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
-    status = git(root, "status", "--porcelain", "--untracked-files=all", "--", *args.paths)
-    if status.returncode != 0:
-        raise Unmeasured(f"git status failed: {status.stderr.strip()}")
-
-    dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+    dirty: list[str] = []
+    if measurable:  # an empty pathspec would make `git status --` scan the whole repository
+        status = git(
+            root, "status", "--porcelain", "--untracked-files=all", "--", *measurable
+        )
+        if status.returncode != 0:
+            raise Unmeasured(f"git status failed: {status.stderr.strip()}")
+        dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
@@ -161,6 +188,14 @@ def report(args: argparse.Namespace) -> int:
         push_note(root, fetch=not args.no_fetch),
         f"{lessons_for(root, args.slug)} lesson(s) for {args.slug} in .ai/learnings.md",
     ]
+    if ignored:
+        shown = ", ".join(ignored[:3]) + (
+            f" and {len(ignored) - 3} more" if len(ignored) > 3 else ""
+        )
+        notes.insert(
+            0,
+            f"{len(ignored)} task path(s) git-ignored (kept on disk, never committed): {shown}",
+        )
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:

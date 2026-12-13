@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 import pytest
@@ -674,15 +674,19 @@ def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
         ({"setup.cfg": "[metadata]\n"}, "Python"),
         ({"requirements-dev.txt": "pytest\n"}, "Python"),
         ({"src/Billing/Billing.csproj": "<Project />\n"}, "C#"),
-        ({"Billing.sln": "\n"}, "C#"),
+        ({"Billing.sln": "\n", "src/Billing/Billing.csproj": "<Project />\n"}, "C#"),
         ({"go.mod": "module example.test/x\n"}, "Go"),
         ({"package.json": "{}\n", "tsconfig.json": "{}\n"}, "TypeScript"),
         ({"package.json": '{"devDependencies": {"typescript": "5"}}\n'}, "TypeScript"),
         ({"package.json": "{}\n"}, "JavaScript"),
         ({"README.md": "# x\n"}, "-"),
         ({"package.json": '{"dependencies": {"typescript": "5"}}\n'}, "TypeScript"),
+        # A solution in a repository with no project file is no C# signal
+        # (service-index-language-choice): Visual Studio solutions also hold Python, F# and C++
+        # projects. Case e was this file alone.
+        ({"Billing.sln": "\n"}, "-"),
     ],
-    ids=list("abcdefghijk"),
+    ids=list("abcdefghijkl"),
 )
 def test_the_language_comes_from_declared_build_files_only(
     tmp_path: Path, files: dict[str, str], language: str
@@ -696,11 +700,13 @@ def test_the_language_comes_from_declared_build_files_only(
         assert "Language" not in fields_to_fill(index)
 
 
-def test_the_first_hit_follows_the_source_order_then_depth_then_path(
+def test_the_cited_file_is_the_nearest_of_the_winning_language_then_the_first_in_path_order(
     tmp_path: Path,
 ) -> None:
-    """multi-service-specs#TC-420"""
-    # (a) three sources at one root: the source order decides, never the walk's order.
+    """multi-service-specs#TC-420, whose "first hit wins" order the root project rule replaced
+    (service-index-language-choice): what it still pins is which file of the winning language
+    is cited, and that an unparseable package.json is no hit."""
+    # (a) three sources at one root: the root project file decides, never the walk's order.
     index = one_repository(
         tmp_path / "a",
         {
@@ -710,15 +716,20 @@ def test_the_first_hit_follows_the_source_order_then_depth_then_path(
         },
     )
     assert index.cell("Language") == "Python"
-    # Within one source: the shallowest path, then the path's byte order.
+    # Within one language: the shallowest path first, whatever the byte order says, then the
+    # table's order, then the path's byte order.
     index = one_repository(
         tmp_path / "depth",
-        {"svc/x/pyproject.toml": "[project]\n", "api/pyproject.toml": "[project]\n"},
+        {"a/x/pyproject.toml": "[project]\n", "b/pyproject.toml": "[project]\n"},
     )
     (language,) = found(index, "Language")
-    assert (
-        spec_tables.shown(language.path, index.repository.path) == "api/pyproject.toml"
+    assert spec_tables.shown(language.path, index.repository.path) == "b/pyproject.toml"
+    index = one_repository(
+        tmp_path / "depth-over-order",
+        {"requirements.txt": "pytest\n", "api/pyproject.toml": "[project]\n"},
     )
+    (language,) = found(index, "Language")
+    assert spec_tables.shown(language.path, index.repository.path) == "requirements.txt"
     index = one_repository(
         tmp_path / "order",
         {"b/go.mod": "module b\n", "a/go.mod": "module a\n"},
@@ -732,6 +743,371 @@ def test_the_first_hit_follows_the_source_order_then_depth_then_path(
     assert unread_paths(index) == ["package.json"]
     assert index.cell("Language") == "-"
     assert "Language" in fields_to_fill(index)
+
+
+# --- service-index-language-choice: the Language rule ----------------------------------------
+
+MANIFEST_BODIES = {
+    "pyproject.toml": "[project]\n",
+    "go.mod": "module example.test/x\n",
+    "package.json": "{}\n",
+    "requirements.txt": "pytest\n",
+    ".csproj": "<Project />\n",
+    ".sln": "\n",
+}
+BROKEN_JSON = "{not json\n"
+NOT_WRITTEN = "Language not written, the build files disagree"
+
+
+def manifests(*paths: str) -> dict[str, str]:
+    """Each path with the smallest content its file type needs to be read."""
+
+    def body(path: str) -> str:
+        pure = PurePosixPath(path)
+        return MANIFEST_BODIES.get(pure.name) or MANIFEST_BODIES.get(pure.suffix, "\n")
+
+    return {path: body(path) for path in paths}
+
+
+def projects(count: int, folder: str = "src") -> list[str]:
+    """`count` project files, each in a folder of its own."""
+    return [f"{folder}/P{number}/P{number}.csproj" for number in range(count)]
+
+
+def test_a_tools_folders_requirements_file_does_not_outvote_the_services_solution(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T1: the shape a real .NET service had. The solution sits one
+    folder down, its projects and one Python tool folder's requirements file at the same depth
+    below it, and the table's order used to put the Python file first."""
+    index = one_repository(
+        tmp_path,
+        manifests(
+            "Service/Service.sln",
+            *projects(4, "Service"),
+            "tools/load-tests/requirements.txt",
+        ),
+    )
+    assert index.cell("Language") == "C#"
+    # The solution is the cited file, not a project: it is the language's shallowest.
+    (language,) = found(index, "Language")
+    assert (
+        spec_tables.shown(language.path, index.repository.path) == "Service/Service.sln"
+    )
+
+
+LANGUAGE_RULE_CASES = [
+    pytest.param(
+        manifests("package.json", *projects(4)),
+        "C#",
+        id="T2-a-root-tooling-file-over-four-nested-projects",
+    ),
+    pytest.param(
+        manifests("go.mod", "pyproject.toml", "package.json"),
+        "Go",
+        id="T3-one-project-file-of-each-ecosystem-at-the-root",
+    ),
+    pytest.param(
+        manifests("App.csproj", "go.mod"),
+        "C#",
+        id="T3b-a-tie-at-the-root-goes-to-csharp-first",
+    ),
+    pytest.param(
+        manifests(
+            "X.sln",
+            *projects(1),
+            "docs/package.json",
+            "web/package.json",
+            "e2e/package.json",
+            "tools/package.json",
+        ),
+        "C#",
+        id="T3c-a-root-solution-beats-a-nested-majority",
+    ),
+    pytest.param(
+        manifests("go.mod", "package.json", "docs/package.json"),
+        "Go",
+        id="T4-a-root-project-file-beats-tooling-manifests",
+    ),
+    pytest.param(
+        manifests(
+            "pyproject.toml", "package.json", "infra/package.json", "web/package.json"
+        ),
+        "Python",
+        id="T5-a-root-project-file-beats-a-nested-majority",
+    ),
+    pytest.param(
+        manifests("src/X.sln", *projects(3), "docs/requirements.txt"),
+        "C#",
+        id="T6-no-root-file-and-a-clear-majority",
+    ),
+    pytest.param(
+        manifests(*projects(7), "docs/requirements.txt", "tools/requirements.txt"),
+        "C#",
+        id="T6b-seven-to-two-is-more-than-three-times",
+    ),
+    pytest.param(
+        manifests(
+            "a/pyproject.toml",
+            "b/pyproject.toml",
+            "c/pyproject.toml",
+            "d/pyproject.toml",
+            "tools/go.mod",
+            "docs/package.json",
+        ),
+        "Python",
+        id="T6c-the-most-files-win-against-two-rivals",
+    ),
+    pytest.param(
+        manifests(
+            "package.json",
+            "tsconfig.json",
+            "web/package.json",
+            "e2e/package.json",
+            "docs/package.json",
+            "api/pyproject.toml",
+        ),
+        "TypeScript",
+        id="T9-typescript-through-the-majority",
+    ),
+    pytest.param(
+        manifests("X.sln", "requirements.txt"),
+        "Python",
+        id="T13-a-solution-in-a-repository-with-no-project-is-no-csharp-signal",
+    ),
+    pytest.param(
+        manifests("requirements.txt", *projects(4)),
+        "C#",
+        id="T14-a-root-requirements-file-is-no-project-file",
+    ),
+    pytest.param(
+        manifests("setup.cfg", *projects(4)),
+        "C#",
+        id="T15-a-root-setup-cfg-is-no-project-file",
+    ),
+]
+
+
+@pytest.mark.parametrize(("files", "language"), LANGUAGE_RULE_CASES)
+def test_the_language_follows_the_root_project_file_then_a_clear_majority(
+    tmp_path: Path, files: dict[str, str], language: str
+) -> None:
+    """service-index-language-choice#T2 to T6c, T9 and T13 to T15."""
+    index = one_repository(tmp_path, files)
+    assert index.cell("Language") == language
+    assert "Language" not in fields_to_fill(index)
+
+
+@pytest.mark.parametrize(
+    ("files", "line"),
+    [
+        pytest.param(
+            manifests(*projects(3), "tools/requirements.txt"),
+            f"tools/requirements.txt: {NOT_WRITTEN}: C# 3, Python 1",
+            id="T7-three-to-one-is-not-a-clear-majority",
+        ),
+        pytest.param(
+            manifests(*projects(6), "docs/requirements.txt", "tools/requirements.txt"),
+            f"docs/requirements.txt: {NOT_WRITTEN}: C# 6, Python 2",
+            id="T7b-six-to-two-is-not-more-than-three-times",
+        ),
+        pytest.param(
+            manifests("api/pyproject.toml", "admin/package.json", "e2e/package.json"),
+            f"admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1",
+            id="T8-nothing-settles-it",
+        ),
+        pytest.param(
+            manifests("package.json", "requirements-dev.txt"),
+            f"package.json: {NOT_WRITTEN}: Python 1, JavaScript or TypeScript 1",
+            id="T8b-a-tie-lists-python-before-javascript",
+        ),
+    ],
+)
+def test_a_language_the_build_files_do_not_settle_is_listed_and_not_written(
+    tmp_path: Path, files: dict[str, str], line: str
+) -> None:
+    """service-index-language-choice#T7 and T8: the cell stays empty for the team, and the counts
+    are listed under the nearest build file, then the first in path order. A `package.json` is
+    not opened here, so its count reads JavaScript or TypeScript."""
+    index = one_repository(tmp_path, files)
+    assert index.cell("Language") == "-"
+    assert "Language" in fields_to_fill(index)
+    assert line in listed(index)
+
+
+def test_a_contested_language_is_listed_in_the_run_and_leaves_the_exit_code_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """service-index-language-choice#T8, through the command: the value is left for the team and
+    the run still ends 0, because a listed value is not a finding."""
+    ws = tmp_path / "ws"
+    contested = manifests(
+        "api/pyproject.toml", "admin/package.json", "e2e/package.json"
+    )
+    for relative, content in contested.items():
+        write(ws / "svc" / relative, content)
+    git_init(ws / "svc")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    run = si(capsys, ws, "--tracked-location", str(specs))
+    assert run.code == 0, run.out
+    assert (
+        f"svc/admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1"
+    ) in run.lines
+    assert "svc: fill Language (owner -)" in run.lines
+
+
+def test_a_language_cell_the_team_wrote_stays_when_the_build_files_disagree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """service-index-language-choice#T8: files that do not settle a Language leave the cell the
+    team wrote alone, and the run still lists the counts for the team to read beside it."""
+    ws = tmp_path / "ws"
+    contested = manifests(
+        "api/pyproject.toml", "admin/package.json", "e2e/package.json"
+    )
+    for relative, content in contested.items():
+        write(ws / "svc" / relative, content)
+    git_init(ws / "svc")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
+    map_file = map_of(specs)
+    assert rows_of(written(map_file))["svc"].language == "-"
+    set_cell(map_file, "svc", "Language", "Go")
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    assert rows_of(written(map_file))["svc"].language == "Go"
+    assert (
+        f"svc/admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1"
+    ) in run.lines
+
+
+def test_a_language_cell_the_kit_recorded_stays_when_the_build_files_come_to_disagree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """service-index-language-choice#T8 under team-map-provenance's ownership rule: a Language
+    the provenance block records as the kit's is a value no source declares once the build
+    files disagree, yet the disagreement lists it for its column, so the write keeps the cell
+    instead of removing it, and says nothing is removed."""
+    ws = tmp_path / "ws"
+    write(
+        ws / "svc" / "api" / "pyproject.toml",
+        manifests("api/pyproject.toml")["api/pyproject.toml"],
+    )
+    git_init(ws / "svc")
+    specs = ws / "specs"
+    specs.mkdir()
+    git_init(specs)
+    assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
+    map_file = map_of(specs)
+    assert rows_of(written(map_file))["svc"].language == "Python"
+    assert "kit Language Python" in written(map_file)
+    for relative, content in manifests(
+        "admin/package.json", "e2e/package.json"
+    ).items():
+        write(ws / "svc" / relative, content)
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    assert rows_of(written(map_file))["svc"].language == "Python"
+    assert not [
+        line for line in run.lines if "Language" in line and "removed" in line
+    ], run.out
+    assert (
+        f"svc/admin/package.json: {NOT_WRITTEN}: JavaScript or TypeScript 2, Python 1"
+    ) in run.lines
+
+
+def test_a_refused_package_json_counts_for_the_language_with_and_without_a_stamp(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice's counting rule under team-map-provenance's stamp: a
+    `package.json` the digest refuses (a link to a file outside the workspace) still counts by
+    its name for the Language and is opened by no reader, so a stamped run and an unstamped one
+    reach the same verdict: here the build files disagree and no Language is written."""
+    ws = tmp_path / "ws"
+    repository = ws / "svc"
+    repository.mkdir(parents=True)
+    git_init(repository)
+    write(
+        repository / "api" / "pyproject.toml",
+        manifests("api/pyproject.toml")["api/pyproject.toml"],
+    )
+    outside = tmp_path / "outside.json"
+    write(outside, manifests("web/package.json")["web/package.json"])
+    (repository / "web").mkdir()
+    (repository / "web" / "package.json").symlink_to(outside)
+    for stamp in (False, True):
+        (index,) = service_index.index_workspace(ws, stamp=stamp)
+        assert index.cell("Language") == "-", (stamp, index.found)
+        assert [item.column for item in index.listed if NOT_WRITTEN in item.what] == [
+            "Language"
+        ], (stamp, index.listed)
+
+
+def test_a_package_json_that_did_not_win_is_not_read_for_the_language(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T10: a repository whose project file decides opens no
+    package.json for its Language, so a broken one is not a could-not-read finding. (Other
+    readers still open it and report a parse failure under their own field.)"""
+    index = one_repository(
+        tmp_path,
+        {"pyproject.toml": "[project]\n", "web/package.json": BROKEN_JSON},
+    )
+    assert index.cell("Language") == "Python"
+    assert unread_paths(index) == []
+
+
+def test_a_broken_nearest_package_json_leaves_the_language_to_the_next_one(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T11: the broken file is named, and the next package.json
+    of the language decides TypeScript against JavaScript."""
+    index = one_repository(
+        tmp_path,
+        {
+            "package.json": BROKEN_JSON,
+            "web/package.json": '{"devDependencies": {"typescript": "5"}}\n',
+        },
+    )
+    assert index.cell("Language") == "TypeScript"
+    assert unread_paths(index) == ["package.json"]
+
+
+def test_when_javascript_wins_and_no_package_json_parses_the_other_hits_decide(
+    tmp_path: Path,
+) -> None:
+    """service-index-language-choice#T12, multi-service-specs#CL-45: every package.json counts
+    toward JavaScript; when none parses each is listed as could not read, and the Language comes
+    from the other build files."""
+    index = one_repository(
+        tmp_path,
+        {
+            "package.json": BROKEN_JSON,
+            "a/package.json": BROKEN_JSON,
+            "b/package.json": BROKEN_JSON,
+            "c/package.json": BROKEN_JSON,
+            "tools/pyproject.toml": "[project]\n",
+        },
+    )
+    assert index.cell("Language") == "Python"
+    assert unread_paths(index) == [
+        "package.json",
+        "a/package.json",
+        "b/package.json",
+        "c/package.json",
+    ]
+
+
+def test_every_project_file_is_a_language_source() -> None:
+    """service-index-language-choice: `PROJECT_FILES` and `LANGUAGE_SOURCES` hold one fact
+    twice, which patterns name a language, so a pattern renamed in one cannot silently stop
+    deciding."""
+    patterns = {pattern for pattern, _ in service_index.LANGUAGE_SOURCES}
+    assert set(service_index.PROJECT_FILES) <= patterns
 
 
 # --- C-407: the Test command reader ----------------------------------------------------------
@@ -7301,9 +7677,10 @@ def test_a_listing_names_the_kit_column_it_stands_for_and_an_interface_its_decla
     tmp_path: Path,
 ) -> None:
     """team-map-provenance's design, Technical Approach 3: `Listed.column` is set by each
-    listing that stands for a kit column's value, a `Test command:` line the kit cannot write
-    and a `scripts.test` no single lock file names for Test command, an OpenAPI document, a
-    `.proto` service, a GraphQL root type and a route table for Produces; `Listed.name` only by
+    listing that stands for a kit column's value: build files that disagree for Language (whose
+    column the refused-package test asserts), a `Test command:` line the kit cannot write and a
+    `scripts.test` no single lock file names for Test command, an OpenAPI document, a `.proto`
+    service, a GraphQL root type and a route table for Produces; `Listed.name` only by
     an OpenAPI or `.proto` listing, the declared name the kit could not write. Each branch that
     lists a `Test command:` line sets its column: one holding a character outside ASCII (a), a
     control character (c, BEL, in `AGENTS.md`) and a `|` (d, in `README.md`); an OpenAPI title

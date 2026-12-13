@@ -266,7 +266,7 @@ remain subject to your authorization.
 
 #### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off
+- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict
 - **Skill:** Core · [post-task-review](plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
@@ -669,8 +669,8 @@ permissions. There is no sandbox between a skill and your working tree. That is 
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
 
-Core also registers three command hooks. One stops entries being removed from
-`.ai/learnings.md` unless a consolidation plan was approved that day; the other two do
+Core also registers four command hooks. One stops entries being removed from
+`.ai/learnings.md` unless a consolidation plan was approved that day; the other three do
 nothing until a project switches them on. [What each hook does](plugins/core/README.md#hooks).
 
 ## License

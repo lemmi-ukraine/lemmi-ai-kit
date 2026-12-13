@@ -176,10 +176,7 @@ def _content_lines(document: Document) -> list[str]:
     """One string per line of `document`: a fenced line is empty and an HTML comment is blanked
     with its line breaks kept, so the line a string sits at is the line it came from."""
     text = "\n".join("" if line.fenced else line.text for line in document.lines)
-    blanked = checks.HTML_COMMENT_RE.sub(
-        lambda match: "\n" * match.group().count("\n"), text
-    )
-    return blanked.split("\n")[: len(document.lines)]
+    return checks.blank_html_comments(text).split("\n")[: len(document.lines)]
 
 
 def _blocks(lines: Sequence[str]) -> list[_Block]:

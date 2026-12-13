@@ -46,9 +46,12 @@ in the 2026-09-14 local check. Upgrade an existing Claude Core first. Codex
 users add or refresh Core explicitly.
 
 All five packs were installed locally from source on Claude Code 2.1.266 and
-Codex 0.154.0 on 2026-09-14, with installed bytes matching source. The source
-changes remain unpublished, and the `owner/repo` marketplace shorthand has not
-been exercised against this repository on either host. The
+Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
+installed from a local checkout. The repository is public and publishes its
+releases, and its public-repository marketplace commands, which use the
+`owner/repo` shorthand, were verified from clean temporary client configurations
+with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21 (README, [How far these
+have been proven](../README.md#how-far-these-have-been-proven)). The
 [install section](adoption-guide.md#3-install) shows the local commands and
 distinguishes the two clients' path spellings.
 

@@ -22,12 +22,18 @@ What makes a green case mean something:
   into CRLF and the contract is LF. The subprocess runs without `PYTHONUTF8`, so a converter
   that reads the eval file in the locale's encoding fails on the non-ASCII prompt wherever
   that encoding is not UTF-8.
+* **The keys `files` and `assertions`.** A test that lists a fixture reads the whole output
+  tree, so a copy of the fixture or a stray `case.yaml` fails it. Each refusal puts an
+  existing file or folder where only the rule under test can refuse it: a file outside the
+  skill folder is refused for where it is, a folder for being one, a file listed twice for
+  the repeat.
 """
 
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -728,3 +734,498 @@ def test_tc11_a_conversion_changes_nothing_outside_the_output_folder(
     assert any(digest != "dir" for digest in skill_before.values())
     assert {path: after.get(path) for path in skill_before} == skill_before
     assert {path: after.get(path) for path in before} == before
+
+
+# --- the keys `files` and `assertions` ----------------------------------------------------
+#
+# Each test cites the verification-plan case it carries out as
+# `test-case-review-follow-ups#TC-nn`. The `test_tcNN` names above belong to the eval-suite
+# spec, so these take none.
+
+_REPO_ROOT = _THIS_FILE.parents[1]
+
+# Every shipped skill's eval file, as a glob from the repository root.
+_SHIPPED_EVAL_FILES = "plugins/*/skills/*/evals/evals.json"
+# TC-01 plants its unknown key in a copy of test-case-review's eval file.
+_TCR = "test-case-review"
+_TCR_SKILL = _REPO_ROOT / "plugins" / "core" / "skills" / _TCR
+
+# Two assertion sentences, each with a marker word the other lacks.
+_ALPHA = "The answer never names alpha-file."
+_BETA = "The answer never edits beta-file."
+
+
+def _assertion_md(sentence: str) -> str:
+    """graders/assertion-<n>.md as the contract spells it: an llm grader that reads the
+    trace, then two lines, with no blank line after the closing fence."""
+    return (
+        "---\n"
+        "type: llm\n"
+        "focus: trace\n"
+        "---\n"
+        f"PASS if the run shows this expected behaviour: {sentence}\n"
+        "FAIL if it does not, or if it does the opposite.\n"
+    )
+
+
+def _expected_md(expected_output: str) -> str:
+    """graders/expected.md as it has always been, so that an eval with the new keys gets
+    exactly what an eval without them gets."""
+    return (
+        "---\n"
+        "type: llm\n"
+        "---\n"
+        "\n"
+        f"PASS if the final answer shows this expected behaviour: {expected_output}\n"
+        "FAIL if it does not, or if it does the opposite.\n"
+    )
+
+
+def _plain_case_paths(*eval_ids: int) -> set[str]:
+    """What `test_tc01` gives each case: `prompt.md` and the one llm grader. A copy of a
+    fixture, or a `case.yaml`, is an extra path."""
+    return {
+        f"{_SKILL}-{eval_id}{tail}"
+        for eval_id in eval_ids
+        for tail in ("", "/graders", "/graders/expected.md", "/prompt.md")
+    }
+
+
+def _fixture(job: _Job, relative: str, data: bytes = b"Invented fixture.\n") -> Path:
+    """A fixture file below the skill folder, with the folders above it."""
+    path = job.skill_dir / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def _second_eval_with(**extra: object) -> str:
+    """An eval file whose first eval is valid and whose second also holds `extra`: the bad
+    input comes second."""
+    return _doc(_FIRST, {**_SECOND, **extra})
+
+
+def _quoted(text: str) -> str:
+    """A key or path as a refusal line prints it: JSON-quoted, so it stays on one line."""
+    return json.dumps(text)
+
+
+# --- the real eval files ------------------------------------------------------------------
+#
+# TC-01: every shipped eval file converts, and a planted unknown key is refused. No shipped
+# eval file lists fixtures or assertions; the tests below run those keys on invented files.
+
+
+def _shipped_eval_files_on_disk() -> set[str]:
+    return {
+        path.relative_to(_REPO_ROOT).as_posix()
+        for path in _REPO_ROOT.glob(_SHIPPED_EVAL_FILES)
+    }
+
+
+def _shipped_eval_files_in_git() -> set[str]:
+    """The same files as git lists them. `:(glob)` keeps each `*` inside one folder level,
+    as the walk's does: in a plain pathspec a `*` also matches `/`."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", f":(glob){_SHIPPED_EVAL_FILES}"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        pytest.fail(
+            "not a git work tree, so the shipped eval files cannot be listed twice"
+        )
+    return {raw for raw in listed.stdout.decode("utf-8").split("\0") if raw}
+
+
+def test_every_shipped_eval_file_converts_and_a_planted_unknown_key_does_not(
+    tmp_path: Path,
+) -> None:
+    """test-case-review-follow-ups#TC-01. Two lists of the shipped eval files, a walk and
+    git's, must agree; every file in them converts; and a copy of one with an unknown key
+    planted in it is refused, which shows the refusal can fire."""
+    on_disk = _shipped_eval_files_on_disk()
+    in_git = _shipped_eval_files_in_git()
+    assert on_disk == in_git, sorted(on_disk ^ in_git)
+    tcr_evals = _TCR_SKILL / "evals" / "evals.json"
+    assert tcr_evals.relative_to(_REPO_ROOT).as_posix() in on_disk, sorted(on_disk)
+    for number, relative in enumerate(sorted(on_disk), start=1):
+        evals_file = _REPO_ROOT / relative
+        document = cast("dict[str, object]", json.loads(evals_file.read_bytes()))
+        evals = cast("list[dict[str, object]]", document["evals"])
+        assert len(evals) > 0, relative
+        out_dir = tmp_path / f"suite-{number}"
+
+        result = _run(evals_file.parents[1], out_dir)
+
+        assert (result.returncode, result.stderr) == (_WRITTEN, ""), (relative, result)
+        names = sorted(path.name for path in out_dir.iterdir())
+        assert names == sorted(
+            f"{document['skill_name']}-{item['id']}" for item in evals
+        ), relative
+
+    planted_skill = tmp_path / "planted" / "skill"
+    shutil.copytree(_TCR_SKILL / "evals", planted_skill / "evals")
+    planted_file = planted_skill / "evals" / "evals.json"
+    planted = cast("dict[str, object]", json.loads(planted_file.read_bytes()))
+    first = cast("list[dict[str, object]]", planted["evals"])[0]
+    first["assertion"] = "The run never edits a file."
+    planted_file.write_bytes(json.dumps(planted).encode("utf-8"))
+
+    refused = _run(planted_skill, tmp_path / "planted" / "suite")
+
+    line = _refusal(refused, planted_file)
+    assert re.match(rf"eval #?{first['id']}: ", line), line
+    assert '"assertion"' in line, line
+
+
+# --- the converter's rules, on invented eval files (TC-08 to TC-16) -------------------------
+
+
+@pytest.mark.usefixtures("converter_can_write")
+def test_each_assertion_becomes_a_trace_grader_of_its_own(tmp_path: Path) -> None:
+    """test-case-review-follow-ups#TC-08. One grader per sentence, numbered from 1 in list
+    order, each an llm grader that reads the trace; `expected.md` is what it always was."""
+    expected_output = "Use the installed skill tools."
+    job = _job(
+        tmp_path,
+        _doc(
+            {
+                **_eval(1, "Prompt one.", expected_output),
+                "assertions": [_ALPHA, _BETA],
+            }
+        ),
+    )
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    # A single grader holding both sentences, or no grader per sentence, is another set.
+    assert _graders(job, 1) == {"expected.md", "assertion-1.md", "assertion-2.md"}
+    for number, sentence, other in ((1, _ALPHA, _BETA), (2, _BETA, _ALPHA)):
+        text = _case_file(job, 1, f"graders/assertion-{number}.md")
+        frontmatter, body = _split(text)
+        # Without `focus: trace` the runner reads the last message only.
+        assert _keys(frontmatter) == {"type": "llm", "focus": "trace"}, text
+        assert body.strip("\n").split("\n") == [
+            f"PASS if the run shows this expected behaviour: {sentence}",
+            "FAIL if it does not, or if it does the opposite.",
+        ]
+        assert sentence in text and other not in text, text
+        assert text == _assertion_md(sentence)
+    expected = _case_file(job, 1, "graders/expected.md")
+    assert expected == _expected_md(expected_output)
+    assert _ALPHA not in expected and _BETA not in expected
+
+
+@pytest.mark.usefixtures("converter_can_write")
+def test_assertion_graders_sit_beside_the_trigger_graders(tmp_path: Path) -> None:
+    """test-case-review-follow-ups#TC-09. A trigger start and an assertion each add their
+    own graders; neither takes the other's place."""
+    job = _job(
+        tmp_path,
+        _doc(
+            {
+                **_eval(1, "Prompt one.", "Trigger. Explain the limits."),
+                "assertions": [_ALPHA],
+            },
+            {
+                **_eval(2, "Prompt two.", "Do not trigger; route to review."),
+                "assertions": [_BETA],
+            },
+        ),
+    )
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    assert _graders(job, 1) == {"expected.md", "skill-fired.md", "assertion-1.md"}
+    assert _graders(job, 2) == {"expected.md", "skill-not-fired.md", "assertion-1.md"}
+    # The tool graders are the ones `test_tc04` and `test_tc05` pin.
+    fired = _grader_keys(job, 1, "skill-fired.md")
+    assert set(fired) == {"type", "tool", "input_match"}
+    assert (fired["type"], fired["tool"]) == ("tool_used", "Skill")
+    _assert_skill_call_pattern(fired["input_match"])
+    assert _grader_keys(job, 2, "skill-not-fired.md") == {
+        "type": "tool_used",
+        "tool": "Skill",
+        "input_match": fired["input_match"],
+        "min": "0",
+        "max": "0",
+    }
+    assert _case_file(job, 1, "graders/assertion-1.md") == _assertion_md(_ALPHA)
+    assert _case_file(job, 2, "graders/assertion-1.md") == _assertion_md(_BETA)
+
+
+def test_an_assertion_sentence_stays_in_the_body_byte_for_byte(tmp_path: Path) -> None:
+    """A sentence is only ever the body, as a prompt is: one that holds a fence line or a
+    `key: value` line must not become frontmatter."""
+    sentence = (
+        "Before the fence.\n---\ntype: tool_used\nfocus: files\n---\n"
+        "She said \"never\" and 'then' left: café — 日本語 ✓\r\nafter"
+    )
+    job = _job(tmp_path, _doc({**_FIRST, "assertions": [sentence]}))
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    written = (job.out_dir / f"{_SKILL}-1" / "graders" / "assertion-1.md").read_bytes()
+    assert written == _assertion_md(sentence).encode("utf-8")
+    frontmatter, _ = _split(written.decode("utf-8"))
+    assert _keys(frontmatter) == {"type": "llm", "focus": "trace"}
+
+
+@pytest.mark.usefixtures("converter_can_write")
+@pytest.mark.parametrize("key", ["files", "assertions"])
+def test_an_empty_files_or_assertions_list_is_refused_and_writes_nothing(
+    tmp_path: Path, key: str
+) -> None:
+    """test-case-review-follow-ups#TC-10."""
+    empty: list[str] = []
+    job = _job(tmp_path, _second_eval_with(**{key: empty}))
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    line = _refusal(result, job.evals_file)
+    assert re.match(_ABOUT_EVAL_2, line), line
+    assert f'"{key}"' in line, line
+    assert _tree(job.out_dir) == {}
+
+
+def test_a_listed_fixture_is_checked_and_not_copied(tmp_path: Path) -> None:
+    """test-case-review-follow-ups#TC-11. The fixture holds CRLF line ends and non-ASCII
+    bytes, so a converter that copied it would copy those too."""
+    job = _job(tmp_path, _doc({**_FIRST, "files": ["evals/files/a.md"]}))
+    fixture = _fixture(
+        job, "evals/files/a.md", "Zeile eins\r\ncafé — 日本語\r\n".encode()
+    )
+    before = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    # The converter runs from the folder the suite was started in, not from the skill
+    # folder: a check that looked for the path there would refuse a fixture that is present.
+    assert not (Path.cwd() / "evals" / "files" / "a.md").exists()
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    # Exactly the paths of a case without `files`: no copy of a.md and no case.yaml.
+    assert set(_tree(job.out_dir)) == _plain_case_paths(1)
+    case = job.out_dir / f"{_SKILL}-1"
+    prompt = _PLAIN[0][1]
+    assert (case / "prompt.md").read_bytes() == _prompt_md(1, prompt).encode("utf-8")
+    assert _case_file(job, 1, "graders/expected.md") == _expected_md(_PLAIN[0][2])
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == before
+
+
+_LAYOUTS = [
+    pytest.param(
+        ["evals/files/a.md", "evals/files/sub/b.md"],
+        None,
+        id="a-file-in-a-sub-folder",
+    ),
+    pytest.param(
+        ["evals/files/a.md"],
+        ["evals/files/a.md"],
+        id="one-file-listed-by-two-evals",
+    ),
+    pytest.param(
+        ["evals/files/prompt.md"],
+        None,
+        id="a-fixture-named-like-the-cases-prompt",
+    ),
+]
+
+
+@pytest.mark.parametrize(("first_files", "second_files"), _LAYOUTS)
+def test_fixture_layouts_are_accepted_and_none_is_copied(
+    tmp_path: Path, first_files: list[str], second_files: list[str] | None
+) -> None:
+    """test-case-review-follow-ups#TC-12. A file in a sub-folder is accepted as one at the
+    top is; the repeat rule is about one eval's list, so two evals may share a file; and a
+    fixture named `prompt.md` leaves the case's own `prompt.md` as generated."""
+    second = _SECOND if second_files is None else {**_SECOND, "files": second_files}
+    job = _job(tmp_path, _doc({**_FIRST, "files": first_files}, second))
+    for relative in {*first_files, *(second_files or [])}:
+        _fixture(job, relative, b"Fixture bytes that no generated file holds.\n")
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    assert set(_tree(job.out_dir)) == _plain_case_paths(1, 2)
+    for eval_id, prompt, expected_output in _PLAIN:
+        case = job.out_dir / f"{_SKILL}-{eval_id}"
+        written = (case / "prompt.md").read_bytes()
+        assert written == _prompt_md(eval_id, prompt).encode("utf-8")
+        assert _case_file(job, eval_id, "graders/expected.md") == _expected_md(
+            expected_output
+        )
+
+
+@pytest.mark.usefixtures("converter_can_write")
+@pytest.mark.parametrize(
+    "listed",
+    [
+        pytest.param("a.md", id="at-the-skill-folder-root"),
+        pytest.param("./a.md", id="with-a-leading-dot"),
+        pytest.param("evals/../a.md", id="a-dotdot-that-comes-back-inside"),
+        pytest.param("evals/files/../../a.md", id="two-dotdots-that-come-back-inside"),
+        pytest.param("evals\\..\\a.md", id="backslash-separators"),
+    ],
+)
+def test_a_path_that_stays_inside_the_skill_folder_is_accepted_however_it_is_written(
+    tmp_path: Path, listed: str
+) -> None:
+    """test-case-review-follow-ups#TC-16. `a.md` sits at the skill folder's root, inside
+    the folder and outside `evals/files/`. The refusals of a path that leaves the folder
+    are for where it points, not for how deep it is or for holding a `..`."""
+    job = _job(tmp_path, _doc({**_FIRST, "files": [listed]}))
+    _fixture(job, "a.md")
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    assert (result.returncode, result.stderr) == (_WRITTEN, ""), result
+    assert set(_tree(job.out_dir)) == _plain_case_paths(1)
+
+
+# A string with a lone surrogate escape: valid JSON that no UTF-8 file can hold, and no
+# path the operating system can look at.
+_SURROGATE_IN_ASSERTIONS = (
+    '{"skill_name": "demo-skill", "evals": ['
+    + json.dumps(_FIRST)
+    + ', {"id": 2, "prompt": "Prompt.", "expected_output": "Expected.",'
+    + ' "assertions": ["\\ud800"]}]}'
+)
+_SURROGATE_IN_FILES = _SURROGATE_IN_ASSERTIONS.replace("assertions", "files")
+
+_BAD_NEW_KEYS = [
+    pytest.param(
+        _second_eval_with(assertion=["x"]), ['"assertion"'], id="unknown-key-assertion"
+    ),
+    pytest.param(
+        _second_eval_with(expectations=["x"]),
+        ['"expectations"'],
+        id="unknown-key-expectations",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals/files/absent.md"]),
+        ['"files"', _quoted("evals/files/absent.md")],
+        id="files-path-does-not-exist",
+    ),
+    pytest.param(
+        _second_eval_with(files=["../outside.md"]),
+        ['"files"', _quoted("../outside.md")],
+        id="files-path-leaves-the-folder-by-dotdot",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals/../../outside.md"]),
+        ['"files"', _quoted("evals/../../outside.md")],
+        id="files-path-leaves-the-folder-after-normalising",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals\\..\\..\\outside.md"]),
+        ['"files"', _quoted("evals\\..\\..\\outside.md")],
+        id="files-path-leaves-the-folder-by-backslashes",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals/files"]),
+        ['"files"', _quoted("evals/files")],
+        id="files-path-names-a-folder",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals/files/a.md", "evals/files/a.md"]),
+        ['"files"', _quoted("evals/files/a.md")],
+        id="files-path-listed-twice",
+    ),
+    pytest.param(
+        _second_eval_with(files=["evals/files/a.md", "evals/files/../files/a.md"]),
+        ['"files"', _quoted("evals/files/../files/a.md")],
+        id="files-path-listed-twice-and-spelled-differently",
+    ),
+    pytest.param(
+        _second_eval_with(files="evals/files/a.md"), ['"files"'], id="files-is-a-string"
+    ),
+    pytest.param(_second_eval_with(files=None), ['"files"'], id="files-is-null"),
+    pytest.param(_second_eval_with(files=[7]), ['"files"'], id="files-holds-a-number"),
+    pytest.param(
+        _second_eval_with(files=[""]), ['"files"'], id="files-holds-an-empty-string"
+    ),
+    pytest.param(
+        _second_eval_with(files=["   "]), ['"files"'], id="files-holds-whitespace"
+    ),
+    pytest.param(
+        _second_eval_with(files=["a\u0000b"]),
+        ['"files"', _quoted("a\u0000b")],
+        id="files-holds-a-nul-character",
+    ),
+    pytest.param(_SURROGATE_IN_FILES, ['"files"'], id="files-holds-a-lone-surrogate"),
+    pytest.param(
+        _second_eval_with(assertions=_ALPHA),
+        ['"assertions"'],
+        id="assertions-is-a-string",
+    ),
+    pytest.param(
+        _second_eval_with(assertions=None), ['"assertions"'], id="assertions-is-null"
+    ),
+    pytest.param(
+        _second_eval_with(assertions=[7]),
+        ['"assertions"'],
+        id="assertions-holds-a-number",
+    ),
+    pytest.param(
+        _second_eval_with(assertions=[_ALPHA, ""]),
+        ['"assertions"'],
+        id="assertions-holds-an-empty-string",
+    ),
+    pytest.param(
+        _second_eval_with(assertions=[" \t\n"]),
+        ['"assertions"'],
+        id="assertions-holds-whitespace",
+    ),
+    pytest.param(
+        _SURROGATE_IN_ASSERTIONS,
+        ['"assertions"'],
+        id="assertions-holds-a-lone-surrogate",
+    ),
+]
+
+
+@pytest.mark.usefixtures("converter_can_write")
+@pytest.mark.parametrize(("text", "mentions"), _BAD_NEW_KEYS)
+def test_a_malformed_new_key_is_refused_and_writes_nothing_even_after_a_valid_eval(
+    tmp_path: Path, text: str, mentions: list[str]
+) -> None:
+    """test-case-review-follow-ups#TC-15. The fixtures and the file beside the skill folder
+    exist, so the rows that name them are refused by the rule under test and not for a
+    missing file."""
+    job = _job(tmp_path, text)
+    _fixture(job, "evals/files/a.md")
+    (tmp_path / "outside.md").write_bytes(b"A file beside the skill folder.\n")
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    line = _refusal(result, job.evals_file)
+    assert re.match(_ABOUT_EVAL_2, line), line
+    for mention in mentions:
+        assert mention in line, line
+    # Not even the first, valid eval's case: the whole file is judged before a write.
+    assert _tree(job.out_dir) == {}
+
+
+@pytest.mark.usefixtures("converter_can_write")
+def test_an_absolute_files_path_is_refused_even_when_its_file_exists(
+    tmp_path: Path,
+) -> None:
+    """test-case-review-follow-ups#TC-15, the absolute-path row: the path is computed from
+    the folder `tmp_path` names, so the file is there and only the location rule can
+    refuse it."""
+    outside = tmp_path / "outside.md"
+    outside.write_bytes(b"A file outside the skill folder.\n")
+    assert outside.is_absolute()
+    job = _job(tmp_path, _second_eval_with(files=[str(outside)]))
+
+    result = _run(job.skill_dir, job.out_dir)
+
+    line = _refusal(result, job.evals_file)
+    assert re.match(_ABOUT_EVAL_2, line), line
+    assert '"files"' in line and _quoted(str(outside)) in line, line
+    assert _tree(job.out_dir) == {}

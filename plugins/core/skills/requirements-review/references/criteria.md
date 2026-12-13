@@ -95,19 +95,19 @@ The checker holds the Settled by column: a finding under a `role` criterion must
   scope? False positive: asking for an operation, a state or a non-functional target the change
   does not touch. While any register row was not read in full (`partial`, `title-only`,
   `not-opened`, `could-not-read`), a gap says "no source read states", never "no source states".
-  Bad: "Refund rules are incomplete." Good: absent after criterion 3 of `ticket:ABC-123`: "No
-  source read states the outcome of a partial refund. Which amount is returned, and what does the
-  customer see?"
+  Bad: "Renewal rules are incomplete." Good: absent after criterion 3 of `ticket:ABC-123`: "No
+  source read states the outcome of a partial renewal. Which copies are renewed, and what does the
+  member see?"
 - **Consistency.** Is each fact the same wherever it is stated? False positive: a child item that
   narrows its parent and says so; two wordings with one meaning.
   Bad: "Criterion 3 is wrong; use the page." Good: one finding quoting criterion 3 ("within 24
-  hours") and section 2 of the refund page, version 12 ("within 2 working days"): "Which is
+  hours") and section 2 of the renewal page, version 12 ("within 2 working days"): "Which is
   current, and who decides?"
 - **Unambiguity.** Would two readers build the same thing? False positive: vague words inside a
-  rationale clause ("so that customers trust us"), and a quality word whose measure is given
+  rationale clause ("so that members trust us"), and a quality word whose measure is given
   elsewhere in the same source.
-  Bad: "Vague word: immediately." Good: "'The balance is updated immediately' reads as A: before
-  the payment response returns; B: within some seconds, by a background job. Which is meant, and
+  Bad: "Vague word: immediately." Good: "'The due date is updated immediately' reads as A: before
+  the renewal response returns; B: within some seconds, by a background job. Which is meant, and
   if B, what is the bound?"
 - **Testability.** Can a test tell pass from fail from what is written? Models flag this criterion
   far more often than people do (in one published comparison, more than any criterion but
@@ -127,8 +127,8 @@ The checker holds the Settled by column: a finding under a `role` criterion must
 - **Currency.** Does the authoritative text reflect the latest decision? Never flag a source for
   being old: a stable page is not wrong because nobody edited it.
   Bad: "The page was last edited long ago." Good: "The owner's comment of 2026-11-20 on
-  `ticket:ABC-123` sets the limit at 50 items; criterion 4 still says 20. Update the criterion, or
-  confirm that 20 stands?"
+  `ticket:ABC-123` sets the limit at 3 renewals; criterion 4 still says 2. Update the criterion, or
+  confirm that 2 stands?"
 - **Correctness.** Is this the right requirement, needed, and free of a solution nobody asked for?
   Only a stakeholder can say. False positive: the reviewer's preference stated as an error.
   Bad: "Criterion 2 is incorrect." Good, to the domain expert: "We read criterion 2 as excluding
@@ -166,7 +166,7 @@ finding's.
 | `minor` | A reader or whoever does the activity would settle it with little risk, or it has no effect on the activity's result | Vague wording with one sensible reading; a missing negative case of low consequence; terminology |
 
 - **A Blocker names what it blocks** in its `Blocks` field: the activity and the consequence, as
-  "test design: no expected result can be written for a partial refund". Bad: "Blocker: unclear
+  "test design: no expected result can be written for a partial renewal". Bad: "Blocker: unclear
   wording".
 - **An exposure finding is always `major`,** for a secret and for personal data alike. It stops no
   downstream activity, so it is never a `blocker`, and either left in a page is never `minor`; the
@@ -304,7 +304,7 @@ data shown, exposed data, a group of users unable to work), or it processes data
 ask, offer the representations a requirement can take: left out on purpose, described in words,
 given by example, compared with a reference system ("no slower than the current import"), partly
 quantified, fully quantified. A label's wording needs no service level; a new bulk import of
-customer records needs questions on volume, time budget and audit.
+member records needs questions on volume, time budget and audit.
 
 When the text says another source covers an area (a metrics page, a capacity document) and that
 source was not read in full, do not ask for the area's numbers: list the area under Not checked,
