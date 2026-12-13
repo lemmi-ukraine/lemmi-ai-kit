@@ -5534,6 +5534,22 @@ def appended(path: Path, text: str = "One more line.\n") -> None:
     path.write_bytes(path.read_bytes() + text.encode("utf-8"))
 
 
+# A `Test command:` line, which a root `AGENTS.md` of B0 does not hold: a part the readers take
+# (team-map-provenance#CH-39).
+UV_COMMAND_LINE = "Test command: uv run pytest\n"
+
+
+def orders_command_changed(ws: Path) -> None:
+    """W2's orders `Test command:` line, line 6 of its `AGENTS.md`, given another command: an
+    edit inside a part the readers take (team-map-provenance#TC-66 as team-map-provenance#CH-39
+    words it)."""
+    plant_line(
+        ws / "orders" / "AGENTS.md",
+        "Test command: uv run pytest",
+        ["Test command: uv run pytest -q"],
+    )
+
+
 def without_provenance(map_file: Path) -> None:
     """team-map-provenance#P-noblock: the provenance block's lines, and the blank line before
     them, taken out of `map_file`, as a kit older than this change wrote it."""
@@ -5802,9 +5818,10 @@ def test_a_run_that_names_a_spec_prints_no_freshness_and_keeps_its_exit_code(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
 ) -> None:
     """team-map-provenance#TC-107 (team-map-provenance#AC-19) and team-map-provenance#TC-154 (2)
-    (team-map-provenance#NFR-08): B0 with its block taken out, or with one line appended to
-    orders' `AGENTS.md`. Positive precondition: the scan alone says so, (a) exit 2, every
-    service named in the order of the fixture's rows, (b) exit 1 with orders' finding. With
+    (team-map-provenance#NFR-08): B0 with its block taken out, or with the line `Test command:
+    uv run pytest` appended to orders' `AGENTS.md`, which holds no such line, a part the readers
+    take (team-map-provenance#CH-39). Positive precondition: the scan alone says so, (a) exit 2,
+    every service named in the order of the fixture's rows, (b) exit 1 with orders' finding. With
     `--spec` the run prints exactly what the clean fixture prints today and exits 0, and its
     report carries no freshness."""
     ws = copy_three_service(tmp_path)
@@ -5815,7 +5832,7 @@ def test_a_run_that_names_a_spec_prints_no_freshness_and_keeps_its_exit_code(
         first = could_not_measure((services, reason_text(provenance.Reason.NO_BLOCK)))
         assert (alone.code, alone.lines[0]) == (2, first), alone.out
     else:
-        appended(ws / "orders" / "AGENTS.md")
+        appended(ws / "orders" / "AGENTS.md", UV_COMMAND_LINE)
         alone = scan_of(capsys, ws)
         assert alone.code == 1, alone.out
         assert [(p.kind, p.subject) for p in alone.findings] == [
@@ -5876,14 +5893,18 @@ def test_a_repeated_service_gets_one_verdict_at_its_first_row(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-map-provenance#TC-28 (team-map-provenance#UC-01 A7, team-map-provenance#AC-17): W2
-    with billing's row repeated by hand and `billing/README.md` edited. Billing gets one
+    with billing's row repeated by hand and the `Test command:` line of `billing/README.md`
+    given another command, a part the readers take (team-map-provenance#CH-39). Billing gets one
     `changed-since-read` finding, at its first row, beside today's `duplicate-id` at the second;
     the scan line counts two services, not three rows."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     map_file = ws / MAP_FILE
     row = _lines(map_file)[row_number(ws, "billing") - 1]
     first, second = repeat_line(map_file, row)
-    appended(ws / "billing" / "README.md")
+    readme = ws / "billing" / "README.md"
+    plant_line(
+        readme, "Test command: dotnet test", ["Test command: dotnet test --no-build"]
+    )
     run = scan_of(capsys, ws)
     expected = [
         f"{MAP_SHOWN}:{first}: MAJOR changed-since-read: billing: billing/README.md (edited)",
@@ -5978,9 +5999,10 @@ def test_an_accepted_changed_service_stays_accepted_through_a_later_edit(
 ) -> None:
     """team-map-provenance#TC-108 (team-map-provenance#AC-20): W2, orders' OpenAPI document
     edited, and the finding written into the accepted-findings file (positive precondition: its
-    one entry is keyed by the service alone). Then a second file of orders edited: the finding,
-    now naming both files, prints after `pre-existing:`, no new finding, exit 0, and the file
-    is byte-identical."""
+    one entry is keyed by the service alone). Then a second file of orders edited, its
+    `Test command:` line, a part the readers take (team-map-provenance#CH-39): the finding, now
+    naming both files, prints after `pre-existing:`, no new finding, exit 0, and the file is
+    byte-identical."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     bumped(ws)
     wrote = scan_of(capsys, ws, "--write-baseline")
@@ -5989,7 +6011,7 @@ def test_an_accepted_changed_service_stays_accepted_through_a_later_edit(
     key = accepted_findings.Key("spec-check", MAP_SHOWN, "changed-since-read", "orders")
     assert accepted_findings.read(ws, file) == {key: 1}
     held = file.read_bytes()
-    appended(ws / "orders" / "AGENTS.md")
+    orders_command_changed(ws)
     run = scan_of(capsys, ws, "--baseline")
     row = row_number(ws, "orders")
     old = (
@@ -6437,8 +6459,9 @@ def test_what_the_last_write_could_not_read_is_named_until_a_write_reads_it(
     """team-map-provenance#TC-17 (2) and team-map-provenance#TC-165 (2), the scan's half
     (team-map-provenance#UC-01 A3): W2 written again while `folder` could not be listed (mode
     0o111: `orders/.git` is still found), then listable again. The scan names what the write
-    could not read and exits 2; with one line appended to `orders/AGENTS.md`, the measured
-    difference outranks it, the finding names both, and the run exits 1. Skipped and counted
+    could not read and exits 2; with orders' `Test command:` line given another command, a part
+    the readers take (team-map-provenance#CH-39), the measured difference outranks it, the
+    finding names both, and the run exits 1. Skipped and counted
     where a mode-0o111 folder can still be listed (Windows, root)."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     target = ws / folder
@@ -6455,7 +6478,7 @@ def test_what_the_last_write_could_not_read_is_named_until_a_write_reads_it(
         target.chmod(0o755)
     capsys.readouterr()
     if edited:
-        appended(ws / "orders" / "AGENTS.md")
+        orders_command_changed(ws)
     run = scan_of(capsys, ws)
     if edited:
         first = (

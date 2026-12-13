@@ -51,6 +51,7 @@ from test_spec_check import (
     TEAM_MAP_BEGIN,
     TEAM_MAP_END,
     TEAM_ROWS,
+    UV_COMMAND_LINE,
     Printed,
     Run,
     _header_only,  # pyright: ignore[reportPrivateUsage]
@@ -1632,13 +1633,14 @@ def test_a_run_that_names_a_spec_leaves_an_accepted_changed_since_read_entry_alo
     tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str
 ) -> None:
     """team-map-provenance#TC-113 and team-map-provenance#TC-114 (team-map-provenance#AC-24):
-    B0 with one line appended to orders' `AGENTS.md`, its finding written into the file by the
-    scan (positive precondition), and one more entry for the same file written by hand, which
-    no run finds. With `--spec`, `--baseline` prints one stale line, the other entry's, and no
+    B0 with the line `Test command: uv run pytest` appended to orders' `AGENTS.md`, which holds
+    no such line, a part the readers take (team-map-provenance#CH-39), its finding written into
+    the file by the scan (positive precondition), and one more entry for the same file written
+    by hand, which no run finds. With `--spec`, `--baseline` prints one stale line, the other entry's, and no
     line holds `changed-since-read`; `--write-baseline` keeps orders' entry and drops the other,
     so the write did replace its scope. Both exit 0."""
     ws = copy_three_service(tmp_path)
-    appended(ws / "orders" / "AGENTS.md")
+    appended(ws / "orders" / "AGENTS.md", UV_COMMAND_LINE)
     place = ws / FILE
     wrote = spec_run(capsys, ws, "--write-baseline")
     assert wrote.code == 0, wrote.out

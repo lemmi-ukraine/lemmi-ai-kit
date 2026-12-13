@@ -6061,6 +6061,43 @@ def digest_of(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()[:16]
 
 
+def parts_digest_of(parts: Mapping[str, object]) -> str:
+    """The stamp's digest of a file's parts, computed here as the design's The digest fixes it
+    (team-map-provenance#CH-39): the parts as JSON with sorted keys, `ensure_ascii` and the
+    separators `,` and `:`, then `sha256:` and the first 16 hex digits of SHA-256 over its
+    UTF-8 bytes."""
+    text = json.dumps(parts, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def markdown_parts(
+    test: str | None = None, routes: Sequence[str] = (), readable: bool = True
+) -> dict[str, object]:
+    """The parts of a root `AGENTS.md` or `README.md`, written out here with the design's kind
+    tag: whether it could be read for its content, the command of its first `Test command:`
+    line, and the lines of its Routes sections in document order."""
+    return {
+        "kind": "root-markdown",
+        "readable": readable,
+        "test": test,
+        "routes": list(routes),
+    }
+
+
+def package_parts(
+    parsed: bool = True, typescript: bool = False, test: str | None = None
+) -> dict[str, object]:
+    """The parts of a `package.json`, written out here with the design's kind tag: whether it
+    parses as a JSON object, whether `typescript` is a key of its dependencies, and the root
+    file's `scripts.test` string."""
+    return {
+        "kind": "package.json",
+        "parsed": parsed,
+        "typescript": typescript,
+        "test": test,
+    }
+
+
 def run_section(run: Run, title: str) -> list[str]:
     """The lines of the run's `<title>` section, by the count its heading states."""
     (head,) = [at for at, line in enumerate(run.lines) if line.startswith(f"{title}: ")]
@@ -6077,7 +6114,9 @@ def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
 ) -> None:
     """team-map-provenance#UC-01 step 1 (team-map-provenance#D-19): one walk per service,
     handed to the reader, so the values and the stamp describe one listing. A recorder counts
-    the walks; each stamp's `file` records are the source files of its service's one walk."""
+    the walks; each stamp's `file` records are the source files of its service's one walk, less
+    a `tsconfig.json` with no `package.json` in its folder (team-map-provenance#CH-39, rule 6;
+    team-map-provenance#TC-174 plants one, which this fixture does not hold)."""
     ws = copy_four_language(tmp_path)
     walks: dict[str, list[list[Path]]] = {}
     real = service_index._walk  # pyright: ignore[reportPrivateUsage]
@@ -6096,34 +6135,42 @@ def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
     for index in indexes:
         root = index.repository.path
         (files,) = walks[index.repository.name]
+        names = {(path.parent, path.name) for path in files}
         sources = {
             path.relative_to(root).as_posix()
             for path in files
             if service_index.is_source(root, path)
+            and (path.name != "tsconfig.json" or (path.parent, "package.json") in names)
         }
         assert sources, index.repository.name
         assert set(stamped_files(index)) == sources, index.repository.name
 
 
 @pytest.mark.parametrize(
-    ("plant", "proper", "text"),
+    ("plant", "proper", "text", "parts"),
     [
         pytest.param(
             "readme.md",
             "README.md",
             "# orders\n\nTest command: planted-readme-command\n",
+            markdown_parts("planted-readme-command"),
             id="readme",
         ),
         pytest.param(
             "makefile",
             "Makefile",
             ".PHONY: test\n\ntest:\n\tplanted-make-command\n",
+            None,
             id="makefile",
         ),
     ],
 )
 def test_a_root_file_named_in_another_case_gives_no_value_and_no_stamped_file(
-    tmp_path: Path, plant: str, proper: str, text: str
+    tmp_path: Path,
+    plant: str,
+    proper: str,
+    text: str,
+    parts: Mapping[str, object] | None,
 ) -> None:
     """team-map-provenance#R-13 (team-map-provenance#D-19): the readers find a root file by the
     walk's own name text, so a root `readme.md` or `makefile` is no source on any system: no
@@ -6133,7 +6180,9 @@ def test_a_root_file_named_in_another_case_gives_no_value_and_no_stamped_file(
     plant would decide. The same text under the proper name, in a copy of its own, gives the
     value and is stamped (the control). Linux and macOS compare `Path` names exactly, so no
     system the build runs on shows R-13 by itself: the task's mutation run fires this case at a
-    root-file lookup that ignores case and at one that opens a built path."""
+    root-file lookup that ignores case and at one that opens a built path. The control's
+    `README.md` is stamped with the digest of its parts, its command and no Routes line, and its
+    `Makefile` with the digest of its bytes (team-map-provenance#CH-39)."""
     indexes: dict[str, service_index.RepositoryIndex] = {}
     for folder, name in (("plant", plant), ("control", proper)):
         ws = copy_four_language(tmp_path / folder)
@@ -6147,7 +6196,8 @@ def test_a_root_file_named_in_another_case_gives_no_value_and_no_stamped_file(
     assert not [item for item in planted.listed if item.path.name == plant]
     assert plant not in stamped_files(planted), planted.stamp
     assert [item.path.name for item in found(control, "Test command")] == [proper]
-    assert stamped_files(control)[proper] == digest_of(text.encode())
+    expected = digest_of(text.encode()) if parts is None else parts_digest_of(parts)
+    assert stamped_files(control)[proper] == expected
 
 
 @pytest.mark.parametrize(
@@ -6773,23 +6823,43 @@ NOT_SOURCES: dict[str, str] = {
     "web/package-lock.json": "{}\n",
     "CLAUDE.md": "# kinds\n",
 }
+# The read kinds whose digest covers the parts the readers take (team-map-provenance#CH-39),
+# their parts written out from the text above: no `typescript` key and no `scripts.test` in
+# either `package.json`, the root `AGENTS.md`'s command, and no Routes section anywhere.
+READ_PARTS: dict[str, dict[str, object]] = {
+    "package.json": package_parts(),
+    "web/package.json": package_parts(),
+    "AGENTS.md": markdown_parts("make check"),
+    "README.md": markdown_parts(),
+}
+# A `tsconfig.json` in a folder that holds no `package.json`: a source by its name, which the
+# stamp leaves out (team-map-provenance#CH-39, rule 6).
+LONE_TSCONFIG: dict[str, str] = {"tools/tsconfig.json": "{}\n"}
 
 
 def test_every_source_kind_is_stamped_by_its_class(tmp_path: Path) -> None:
     """team-map-provenance#AC-10 (the design's Source classes): each read kind is stamped with
     its digest, a root `Makefile` after a `Test command:` line included, and each kind counted
     by its name alone with none; a name near a source's that the source rule does not accept is
-    not stamped. The class function gives each file the table's class, None for no source."""
-    files = {**READ_KINDS, **BY_NAME_KINDS, **NOT_SOURCES}
+    not stamped. A `package.json` and the root `AGENTS.md` and `README.md` carry the digest of
+    the parts the readers take, the other read kinds that of their bytes; a `tsconfig.json`
+    with no `package.json` beside it is in no record, though the class function, from the path
+    alone, still gives it `BY_NAME` (team-map-provenance#CH-39). The class function gives each
+    file the table's class, None for no source."""
+    files = {**READ_KINDS, **BY_NAME_KINDS, **NOT_SOURCES, **LONE_TSCONFIG}
     index = stamped_repository(tmp_path, files)
     root = index.repository.path
     assert index.unread == (), [problem.render(root) for problem in index.unread]
     assert found(index, "Test command")[0].path.name == "AGENTS.md"
     expected: dict[str, str | None] = {
-        path: digest_of(text.encode()) for path, text in READ_KINDS.items()
+        path: parts_digest_of(READ_PARTS[path])
+        if path in READ_PARTS
+        else digest_of(text.encode())
+        for path, text in READ_KINDS.items()
     }
     expected.update(dict.fromkeys(BY_NAME_KINDS))
     assert stamped_files(index) == expected
+    assert not set(LONE_TSCONFIG) & set(stamped_files(index))
     assert stamped_unread(index) == []
     assert index.surface.hashed == len(READ_KINDS)
     classes = {path: service_index.source_class(root, root / path) for path in files}
@@ -6797,6 +6867,7 @@ def test_every_source_kind_is_stamped_by_its_class(tmp_path: Path) -> None:
         **dict.fromkeys(READ_KINDS, service_index.READ),
         **dict.fromkeys(BY_NAME_KINDS, service_index.BY_NAME),
         **dict.fromkeys(NOT_SOURCES),
+        **dict.fromkeys(LONE_TSCONFIG, service_index.BY_NAME),
     }
 
 
@@ -6839,6 +6910,210 @@ def test_the_stamp_digest_reads_crlf_as_lf_and_keeps_a_lone_cr_and_a_byte_order_
     assert digests == [digest_of(first), digest_of(second)]
     assert all(re.fullmatch(r"sha256:[0-9a-f]{16}", digest) for digest in digests)
     assert (digests[0] == digests[1]) is same
+
+
+# The three kinds digested by their parts, as team-map-provenance#TC-179 plants them.
+PARTS_FILES: dict[str, str] = {
+    "AGENTS.md": "# AGENTS.md\n\nTest command: uv run pytest\n",
+    "README.md": (
+        "# billing\n\nTest command: dotnet test\n\n## Routes\n\n"
+        "| Method | Path |\n|---|---|\n| POST | /invoices |\n"
+    ),
+    "package.json": package_json(
+        scripts={"test": "vitest run"}, devDependencies={"typescript": "5.4.5"}
+    ),
+}
+# Their readable parts, written out here as the design's The digest gives them.
+PARTS_EXPECTED: dict[str, dict[str, object]] = {
+    "AGENTS.md": markdown_parts(test="uv run pytest"),
+    "README.md": markdown_parts(
+        test="dotnet test",
+        routes=["", "| Method | Path |", "|---|---|", "| POST | /invoices |"],
+    ),
+    "package.json": package_parts(typescript=True, test="vitest run"),
+}
+
+
+def byte_forms(text: str) -> dict[str, bytes]:
+    """`text` in the four byte forms of team-map-provenance#TC-179: LF, CRLF, a lone CR for each
+    line feed, and LF after a leading byte-order mark."""
+    lf = text.encode()
+    return {
+        "lf": lf,
+        "crlf": lf.replace(b"\n", b"\r\n"),
+        "lone-cr": lf.replace(b"\n", b"\r"),
+        "byte-order-mark": b"\xef\xbb\xbf" + lf,
+    }
+
+
+@pytest.mark.parametrize("name", list(PARTS_FILES))
+def test_the_parts_digest_is_one_for_lf_crlf_a_lone_cr_and_a_byte_order_mark(
+    tmp_path: Path, name: str
+) -> None:
+    """team-map-provenance#TC-179 (team-map-provenance#NFR-01, team-map-provenance#AC-09;
+    team-map-provenance#CH-39, rule 5): a root `AGENTS.md`, a root `README.md` with a Routes
+    section and a root `package.json`, each in four byte forms, give the digest function the
+    write and the verdict share one digest, `sha256:` and 16 lower-case hex digits: the parts
+    come from the parsed text. Control: the whole-file digest of the LF form differs from that
+    of the lone-CR form and from that of the marked form, so the files separate the two rules
+    (team-map-provenance#TC-131 (b) and (c))."""
+    forms = byte_forms(PARTS_FILES[name])
+    digests: dict[str, str] = {}
+    for form, data in forms.items():
+        root = tmp_path / form
+        write(root / name, data)
+        digests[form] = service_index.digest_file(tmp_path, root, root / name)
+    assert len(set(digests.values())) == 1, digests
+    assert all(re.fullmatch(r"sha256:[0-9a-f]{16}", one) for one in digests.values())
+    # The one digest is the file's readable parts, never a content fault's marker, which would
+    # also make the four forms equal.
+    assert digests["lf"] == parts_digest_of(PARTS_EXPECTED[name]), digests
+    whole = {form: service_index.stamp_digest(data) for form, data in forms.items()}
+    assert whole["lf"] != whole["lone-cr"], whole
+    assert whole["lf"] != whole["byte-order-mark"], whole
+
+
+# The readers' own functions, from which team-map-provenance#TC-180 derives a file's parts.
+labelled = service_index._labelled  # pyright: ignore[reportPrivateUsage]
+json_object = service_index._json_object  # pyright: ignore[reportPrivateUsage]
+declares_typescript = service_index._declares_typescript  # pyright: ignore[reportPrivateUsage]
+
+
+def readers_parts(root: Path, relative: str) -> dict[str, object]:
+    """The parts of the file `relative` of the service folder `root`, derived here from the
+    readers' own outputs (team-map-provenance#TC-180 (1)): `read_document`, then for a root
+    Markdown file `_labelled`, and `spec_tables.sections` at levels 1 to 6 over the headings that
+    hold `Routes`, each line once in document order; for a `package.json` `_json_object`,
+    `_declares_typescript` and, for the root one only, the `scripts.test` string of the parsed
+    object, as the Test command reader takes it. A file the reader refuses gives the fixed
+    marker's parts."""
+    path = root / relative
+    if path.name == "package.json":
+        try:
+            package = json_object(spec_tables.read_document(path, markdown=False))
+        except spec_tables.CouldNotMeasure:
+            return package_parts(parsed=False)
+        scripts = package.get("scripts")
+        test = (
+            cast("dict[str, object]", scripts).get("test")
+            if isinstance(scripts, dict)
+            else None
+        )
+        given = test if isinstance(test, str) and path.parent == root else None
+        return package_parts(True, declares_typescript(package), given)
+    try:
+        document = spec_tables.read_document(path, markdown=True)
+    except spec_tables.CouldNotMeasure:
+        return markdown_parts(readable=False)
+    label = labelled(document)
+    inside = {
+        line.number: line.text
+        for level in range(1, 7)
+        for section in spec_tables.sections(document.lines, level)
+        if "Routes" in section.heading.text
+        for line in section.lines
+    }
+    command = None if label is None else label[1]
+    return markdown_parts(command, [inside[number] for number in sorted(inside)])
+
+
+# team-map-provenance#TC-180's planted files, one service folder a row: the file and its text.
+PINNED_FILES: dict[str, tuple[str, str]] = {
+    "a": (
+        "AGENTS.md",
+        "# AGENTS.md\n\n```text\nTest command: fenced-command\n```\n\n"
+        "Test command: second-command\n\n### Routes\n\n"
+        "| Method | Path |\n|---|---|\n| GET | /orders |\n",
+    ),
+    "b": (
+        "README.md",
+        "# Routes\n\n| Method | Path |\n|---|---|\n| GET | /one |\n\n"
+        "```text\n## Routes\nthe fenced heading is text\n```\n\n"
+        "# Other\n\nProse no Routes section holds.\n\n#### Routes of the admin\n\n"
+        "| Method | Path |\n|---|---|\n| POST | /admin |\n",
+    ),
+    "c": (
+        "package.json",
+        package_json(scripts={"test": "jest"}, dependencies={"typescript": "5.4.5"}),
+    ),
+    "d": ("web/package.json", package_json(name="web", scripts={"test": "vitest run"})),
+    "e": ("AGENTS.md", "# AGENTS.md\n\n```text\nTest command: never-closed\n"),
+    "f": ("package.json", "[]\n"),
+}
+# The rows whose file the reader refuses for its content, and the marker's parts each gives.
+REFUSED_PARTS: dict[str, dict[str, object]] = {
+    "e": markdown_parts(readable=False),
+    "f": package_parts(parsed=False),
+}
+
+
+def pinned_folder(tmp_path: Path, row: str) -> tuple[Path, Path, str]:
+    """The workspace, the service folder and the planted file of TC-180's row `row`."""
+    relative, text = PINNED_FILES[row]
+    ws = tmp_path / "ws"
+    plant_repository(ws, "repo", {relative: text})
+    return ws, ws / "repo", relative
+
+
+@pytest.mark.parametrize("row", list(PINNED_FILES))
+def test_the_parts_digest_is_the_digest_of_what_the_readers_take(
+    tmp_path: Path, row: str
+) -> None:
+    """team-map-provenance#TC-180 (team-map-provenance#AC-10; team-map-provenance#CH-39, rules
+    1 to 3; team-map-provenance#R-01): for each planted file, (1) its parts derived here from the
+    readers' own outputs and digested as the design serializes them equal (2) the digest
+    function the write and the verdict share, and (3) the stamp of a stamped index holds that
+    digest: a first `Test command:` line inside a closed code block, Routes sections at levels
+    1, 3 and 4, a `## Routes` line inside a code block, a root and a nested `scripts.test`, in
+    (d) no test, since only the root `package.json` gives one. (e) and (f), a code block that
+    never closes and a `package.json` that is a JSON array: the reader refuses the file, the
+    shared function gives the fixed marker's digest, and the stamp holds no digest for it and an
+    `unread` record of its path (rule 3). The pin's planted positive is the next case."""
+    ws, root, relative = pinned_folder(tmp_path, row)
+    parts = readers_parts(root, relative)
+    shared = service_index.digest_file(ws, root, root / relative)
+    assert shared == parts_digest_of(parts), parts
+    index = stamped(ws, "repo")
+    if row in REFUSED_PARTS:
+        assert parts == REFUSED_PARTS[row], parts
+        assert stamped_files(index) == {relative: None}, index.stamp
+        assert stamped_unread(index) == [relative], index.stamp
+    else:
+        assert parts["readable" if relative.endswith(".md") else "parsed"] is True
+        assert stamped_files(index)[relative] == shared, index.stamp
+        assert stamped_unread(index) == [], index.stamp
+    if row == "d":
+        assert parts["test"] is None, parts
+
+
+def raw_text_routes(document: spec_tables.Document) -> list[str]:
+    """A Routes part re-implemented by a raw-text pattern: the lines below each line that starts
+    `#` and holds `Routes`, up to the next line that starts `#`. It takes a `## Routes` line
+    inside a code block for a heading, which the readers' own parse does not."""
+    taken: list[str] = []
+    inside = False
+    for line in document.lines:
+        if line.text.startswith("#"):
+            inside = "Routes" in line.text
+        elif inside:
+            taken.append(line.text)
+    return taken
+
+
+def test_the_pin_of_the_parts_to_the_readers_kills_a_routes_part_found_by_raw_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-map-provenance#TC-180's planted positive (team-map-provenance#R-01,
+    team-map-provenance#NFR-12): on row (b)'s `README.md`, the parts derived from the readers'
+    outputs give the shared digest; with the digest function's Routes part replaced by a
+    raw-text search for lines that start `#` and hold `Routes`, which takes the `## Routes` line
+    inside the code block for a heading, the two differ, so the pin fails for such a digest."""
+    ws, root, relative = pinned_folder(tmp_path, "b")
+    derived = parts_digest_of(readers_parts(root, relative))
+    assert service_index.digest_file(ws, root, root / relative) == derived
+    # Replaces code, to prove a guard bites: a digest that re-implements one reader.
+    monkeypatch.setattr(service_index, "_routes_part", raw_text_routes)
+    assert service_index.digest_file(ws, root, root / relative) != derived
 
 
 def value_reader_opens(ws: Path) -> list[tuple[Path, Path]]:
@@ -7087,8 +7362,10 @@ def test_a_stamped_index_digests_the_files_it_reads_and_runs_nothing_they_hold(
     `package.json` hold commands that would leave a marker file if run. The control: each
     command, run for real in a copy of its service (`make test`, and the `scripts.test` line
     through the shell as npm runs it), leaves its marker, which is then deleted. The stamped index
-    digests both (the positive precondition: the digest step read them) and no marker exists.
-    A control whose tool is missing here is skipped and counted, never a pass."""
+    digests both (the positive precondition: the digest step read them) and no marker exists:
+    the `Makefile` by its bytes, the `package.json` by its parts, which hold the planted script
+    as its `scripts.test` string (team-map-provenance#CH-39). A control whose tool is missing
+    here is skipped and counted, never a pass."""
     ws = copy_four_language(tmp_path)
     marker = tmp_path / "EXECUTED-MAKE"
     edit(
@@ -7127,8 +7404,8 @@ def test_a_stamped_index_digests_the_files_it_reads_and_runs_nothing_they_hold(
     assert stamped_files(shipping)["Makefile"] == digest_of(
         (ws / "shipping" / "Makefile").read_bytes()
     )
-    assert stamped_files(portal)["package.json"] == digest_of(
-        (ws / "portal" / "package.json").read_bytes()
+    assert stamped_files(portal)["package.json"] == parts_digest_of(
+        package_parts(typescript=True, test=script)
     )
     assert not list(tmp_path.glob("EXECUTED-*"))
     if missing:
@@ -9596,6 +9873,34 @@ W2_RECORDS: tuple[tuple[str, str | None], ...] = (
     ("file pyproject.toml", None),
     ("file schema.graphql", None),
 )
+# The parts of W2's four read files that are digested by their parts (team-map-provenance#CH-39),
+# written out here from the fixture's text: billing's `AGENTS.md` holds no `Test command:` line
+# and no Routes section; its `README.md` gives `dotnet test` and the five lines of its `## Routes`
+# section; orders' `AGENTS.md` gives `uv run pytest`; `clients/js/package.json` parses, declares
+# no `typescript` and, being no root file, gives no test.
+W2_PARTS: dict[str, dict[str, object]] = {
+    "billing/AGENTS.md": markdown_parts(),
+    "billing/README.md": markdown_parts(
+        "dotnet test",
+        [
+            "",
+            "| Method | Path |",
+            "|---|---|",
+            "| POST | /invoices |",
+            "| GET | /invoices/{id} |",
+        ],
+    ),
+    "orders/AGENTS.md": markdown_parts("uv run pytest"),
+    "orders/clients/js/package.json": package_parts(),
+}
+
+
+def w2_digest(ws: Path, path: str) -> str:
+    """The digest TC-05 derives for W2's read file `path`: of its parts for the four files
+    `W2_PARTS` holds, of its bytes with CRLF read as LF for the others."""
+    if path in W2_PARTS:
+        return parts_digest_of(W2_PARTS[path])
+    return digest_of((ws / path).read_bytes())
 
 
 def test_the_written_block_is_the_block_derived_outside_the_kit(
@@ -9603,12 +9908,14 @@ def test_the_written_block_is_the_block_derived_outside_the_kit(
 ) -> None:
     """team-map-provenance#TC-05 (team-map-provenance#UC-01 step 4): W2's map file holds, from
     the begin marker to the end marker, the block derived from the grammar, its order and the
-    fixture's files, each digest computed here from the file's bytes, CRLF read as LF; and
+    fixture's files, each digest computed here: from the file's bytes, CRLF read as LF, for the
+    `.proto` file and the OpenAPI document, and from the parts written out in `W2_PARTS` for the
+    two `AGENTS.md`, the `README.md` and the `package.json` (team-map-provenance#CH-39); and
     team-map-provenance#TC-88 (team-map-provenance#AC-15): the block's first line is the begin
     marker the module composes, below the overview's end marker, with no digest above it."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     records = [
-        text if path is None else f"{text} {digest_of((ws / path).read_bytes())}"
+        text if path is None else f"{text} {w2_digest(ws, path)}"
         for text, path in W2_RECORDS
     ]
     assert provenance_lines(ws) == [provenance.BEGIN, *records, provenance.END]
@@ -10127,7 +10434,10 @@ def test_the_fixtures_stored_block_is_the_block_a_write_makes(
     """The three-service fixture's map file holds the block a write of this kit makes
     (team-map-provenance#TC-12 (2)): the copy with its block deleted, written once, gives back
     the stored file byte for byte, its table lines unchanged and `kit values changed: 0`; the
-    copy written as it is gives back the same bytes."""
+    copy written as it is gives back the same bytes. Each service's one read file is its root
+    `AGENTS.md`, which holds no `Test command:` line, no Routes section and no code block that
+    never closes, so its record carries the digest of those parts, recomputed here, one value
+    for the four (team-map-provenance#CH-39)."""
     stored = (THREE_SERVICE / MAP_FILE).read_bytes()
     assert workspace.PROVENANCE.encode() in stored
     plain = copy_three_service(tmp_path / "plain")
@@ -10137,6 +10447,10 @@ def test_the_fixtures_stored_block_is_the_block_a_write_makes(
     assert run.code == 0, run.out
     assert kit_changes(run) == []
     assert table_lines(written(map_of(plain))) == table
+    records = [line for line in provenance_lines(plain) if line.startswith("file ")]
+    digested = [line for line in records if " sha256:" in line]
+    agents = f"file AGENTS.md {parts_digest_of(markdown_parts())}"
+    assert digested == [agents] * 4, records
     assert map_of(plain).read_bytes() == stored
     kept = freshness_workspace(tmp_path / "kept", capsys, "three-service")
     assert map_of(kept).read_bytes() == stored
@@ -11079,20 +11393,20 @@ def test_a_freshly_written_map_reads_unchanged_for_every_service(
     assert snapshot(ws) == before
 
 
-def appended(path: Path, text: str) -> Plant:
-    """A plant that adds `text` at the end of `path`, relative to the workspace."""
-    return lambda ws: write(ws / path, written(ws / path) + text)
-
-
 def deleted(path: Path) -> Plant:
     return lambda ws: (ws / path).unlink()
 
 
+# orders' `Test command:` line, line 6 of its `AGENTS.md`, with another command: an edit inside a
+# part the readers take (team-map-provenance#TC-66 as team-map-provenance#CH-39 words it).
+ORDERS_COMMAND_EDITED = replaced_in(
+    ORDERS_AGENTS, "Test command: uv run pytest\n", "Test command: uv run pytest -q\n"
+)
 # Each measured difference and the verdict of orders it gives (team-map-provenance#AC-07).
 DIFFERENCES: dict[str, tuple[Plant, str]] = {
     "a read file edited": (p_edit, "orders/openapi.yaml (edited)"),
-    "prose appended to the rules file": (
-        appended(ORDERS_AGENTS, "One more line of prose.\n"),
+    "the rules file's test command edited": (
+        ORDERS_COMMAND_EDITED,
         "orders/AGENTS.md (edited)",
     ),
     "a read file appeared": (admin_added, "orders/api/admin.openapi.yaml (appeared)"),
@@ -11102,11 +11416,7 @@ DIFFERENCES: dict[str, tuple[Plant, str]] = {
     ),
     "a stamped file gone": (deleted(ORDERS_OPENAPI), "orders/openapi.yaml (gone)"),
     "all three at once": (
-        planted(
-            appended(ORDERS_AGENTS, "One more line of prose.\n"),
-            admin_added,
-            deleted(ORDERS_OPENAPI),
-        ),
+        planted(ORDERS_COMMAND_EDITED, admin_added, deleted(ORDERS_OPENAPI)),
         "orders/AGENTS.md (edited), orders/api/admin.openapi.yaml (appeared), "
         "orders/openapi.yaml (gone)",
     ),
@@ -11120,7 +11430,9 @@ def test_each_measured_difference_names_its_file_and_leaves_the_other_service_un
     """team-map-provenance#TC-65 to team-map-provenance#TC-69 at the function level
     (team-map-provenance#AC-07 rows 1 to 5): W2, then one difference in orders, or three at once.
     Orders reads `changed since read`, naming each file with its change in the order of its
-    printed path, and billing `unchanged`."""
+    printed path, and billing `unchanged`. The rules file's edit lies in its `Test command:`
+    line, a part the readers take; prose outside the parts reads `unchanged`
+    (team-map-provenance#TC-168, team-map-provenance#CH-39)."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     plant, files = DIFFERENCES[difference]
     plant(ws)
@@ -11160,6 +11472,17 @@ def by_name_workspace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Pat
     return ws
 
 
+def by_name_edit(target: Path) -> None:
+    """team-map-provenance#TC-75's edit of `target`, one of the files `by_name_workspace` copied
+    into orders: a line feed appended to a file counted by its name, and for the control, the
+    `package.json`, its `scripts.test` string `vitest run` made `vitest run --coverage`, a part
+    the readers take (team-map-provenance#CH-39)."""
+    if target.name == "package.json":
+        edit(target, '"vitest run"', '"vitest run --coverage"')
+    else:
+        write(target, target.read_bytes() + b"\n")
+
+
 @pytest.mark.parametrize(
     ("name", "verdict"),
     [
@@ -11178,16 +11501,16 @@ def test_an_edit_to_a_file_counted_by_its_name_is_no_change(
     """team-map-provenance#TC-75 and team-map-provenance#TC-76 at the function level
     (team-map-provenance#AC-10): orders' lock file or `tsconfig.json`, files counted by their
     name, edited after the write, leave orders `unchanged`, and neither is opened; the control
-    edits `package.json`, a read file of the same folder. Positive preconditions: orders' entry
-    holds both by-name files with no digest and `package.json` with one, and the edit changes
-    the file's bytes."""
+    edits the `scripts.test` of `package.json`, a read file of the same folder, in a part the
+    readers take (`by_name_edit`). Positive preconditions: orders' entry holds both by-name
+    files with no digest and `package.json` with one, and the edit changes the file's bytes."""
     ws = by_name_workspace(tmp_path, capsys)
     entry = entry_of(ws, "orders")
     assert {"file package-lock.json", "file tsconfig.json"} <= set(entry), entry
     assert any(line.startswith("file package.json sha256:") for line in entry), entry
     target = ws / "orders" / name
     before = target.read_bytes()
-    write(target, before + b"\n")
+    by_name_edit(target)
     assert target.read_bytes() != before
     block = workspace.find_team_map(ws)
     seen = opens_recorded(monkeypatch)
@@ -11195,6 +11518,51 @@ def test_an_edit_to_a_file_counted_by_its_name_is_no_change(
     opened = opened_under(seen, ws / "orders")
     assert "openapi.yaml" in opened, sorted(opened)
     assert not {"package-lock.json", "tsconfig.json"} & opened, sorted(opened)
+
+
+@pytest.mark.parametrize(
+    "script",
+    [pytest.param('"\\ud800"', id="lone-surrogate"), pytest.param('"x"', id="control")],
+)
+def test_a_lone_surrogate_in_scripts_test_is_written_with_exit_0_and_reads_unchanged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], script: str
+) -> None:
+    """team-map-provenance#TC-173 (team-map-provenance#UC-01 step 4, team-map-provenance#NFR-05;
+    team-map-provenance#CH-39, rule 4): TC-171's workspace built with the `scripts.test` of
+    `orders/package.json` written as the JSON text `"\\ud800"` before its first write, a lone
+    surrogate that `json.loads` accepts and strict UTF-8 cannot encode; the control writes
+    `"x"`. (1) The write exits 0, prints no traceback and no line that holds `unexpected`, and
+    orders' entry holds `file package.json` with a digest. (2) Orders' lookup reads `unchanged`.
+    (3) The write again exits 0 and gives back the map file's bytes."""
+    ws = w2_before_its_write(tmp_path)
+    for name in ("package.json", "package-lock.json", "tsconfig.json"):
+        shutil.copyfile(FOUR_LANGUAGE / "portal" / name, ws / "orders" / name)
+    edit(ws / "orders" / "package.json", '"vitest run"', script)
+    code = main(
+        [
+            "service-index",
+            "--workspace",
+            str(ws),
+            "--tracked-location",
+            str(ws),
+            "--write",
+        ]
+    )
+    first = capsys.readouterr()
+    assert code == 0, first
+    assert "unexpected" not in first.out and "Traceback" not in first.err, first
+    (record,) = [
+        line for line in entry_of(ws, "orders") if line.startswith("file package.json")
+    ]
+    assert re.fullmatch(r"file package\.json sha256:[0-9a-f]{16}", record), record
+    stored = map_of(ws).read_bytes()
+    code = main(["team-map", "--workspace", str(ws), "--service", "orders"])
+    looked = capsys.readouterr()
+    assert code == 0, looked
+    assert "freshness orders: unchanged" in looked.out.splitlines(), looked.out
+    again = si(capsys, ws, "--write")
+    assert again.code == 0, again.out
+    assert map_of(ws).read_bytes() == stored
 
 
 @pytest.mark.parametrize(
@@ -11917,9 +12285,10 @@ def test_the_verdicts_import_nothing_a_service_holds(
     [
         (service_index, "_walk"),
         (service_index, "stamp_digest"),
+        (service_index, "parts_digest"),
         (provenance, "compare"),
     ],
-    ids=["the walk", "the digest", "the comparison"],
+    ids=["the walk", "the digest", "the parts digest", "the comparison"],
 )
 def test_a_failure_that_maps_to_no_reason_leaves_verdicts(
     tmp_path: Path,
@@ -11930,9 +12299,11 @@ def test_a_failure_that_maps_to_no_reason_leaves_verdicts(
 ) -> None:
     """team-map-provenance#TC-135 at the function level (team-map-provenance#NFR-02): W2, its
     verdicts first computed as `unchanged` (the positive precondition: the call answers on this
-    workspace). Then the walk, the stamp's digest or the comparison is replaced by one that
-    raises `RuntimeError`, which maps to no reason for `unknown`: the error leaves `verdicts`,
-    so no defect of the kit reads as `unchanged` or as any other verdict."""
+    workspace). Then the walk, the stamp's digest of a file's bytes (reached by W2's OpenAPI
+    document and `.proto` file), its digest of a file's parts (reached by W2's `AGENTS.md`,
+    `README.md` and `package.json`: team-map-provenance#CH-39) or the comparison is replaced by
+    one that raises `RuntimeError`, which maps to no reason for `unknown`: the error leaves
+    `verdicts`, so no defect of the kit reads as `unchanged` or as any other verdict."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     assert texts(judged(ws)) == dict.fromkeys(W2_SERVICES, "unchanged")
 

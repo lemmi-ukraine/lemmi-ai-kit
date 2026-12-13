@@ -27,20 +27,20 @@ Spec location: the workspace folder, `.specs/`
 service billing
 kit Language C#
 kit Rules file billing/AGENTS.md
-file AGENTS.md sha256:4be2653cb6ba86c8
+file AGENTS.md sha256:c4672bb8b2617d80
 file billing.csproj
 
 service orders
 kit Language Python
 kit Rules file orders/AGENTS.md
-file AGENTS.md sha256:e0188d2c7a358139
+file AGENTS.md sha256:c4672bb8b2617d80
 file pyproject.toml
 
 service payments
 kit Rules file payments/AGENTS.md
-file AGENTS.md sha256:fc0d2de1e6981a9f
+file AGENTS.md sha256:c4672bb8b2617d80
 
 service shipping
 kit Rules file shipping/AGENTS.md
-file AGENTS.md sha256:0d3a5da9a1c3f248
+file AGENTS.md sha256:c4672bb8b2617d80
 <!-- lemmi-ai-kit:end workspace-provenance -->

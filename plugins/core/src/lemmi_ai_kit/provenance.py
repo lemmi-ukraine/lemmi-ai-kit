@@ -1,8 +1,9 @@
 """The provenance block: the third kit-marked block of the map file, below the overview, which
 only `service-index` writes and the team never edits. Per service it records the kit's own
 values, so a value the block does not record is the team's, and the stamp: the service's source
-files at the last write, the digest of each file a value is read from, and what that write could
-not read.
+files at the last write, a digest of each file a value is read from, taken by the indexer's rule
+for its kind (of the parts the readers take, or of the bytes), and what that write could not
+read.
 
 The block holds records only, one a line, a single space between fields and no indentation; a
 line that is empty or holds spaces only is skipped:
@@ -22,11 +23,11 @@ A path is relative to the service's folder, its segments joined by `/`, and esca
 each byte of the name as the file system holds it that is not a letter, a digit, `.`, `_`, `-`
 or `/` is written `%` and two upper-case hex digits. A record is then one line of printable
 ASCII whatever a name holds, and the block and a listing of the folder are compared as escaped
-text, never decoded. A digest is `sha256:` and the first 16 hex digits of the document digest its
-caller computed (`digest_prefix`). `compose` writes the entries by service name, each with its
-`kit` records in column order and then its `file` and `unread` records by escaped path, so two
-clones that hold the same commits write the same bytes; the begin marker's note tells a reader of
-the raw file where each service's freshness is shown.
+text, never decoded. A digest is `sha256:` and the first 16 hex digits of the SHA-256 digest its
+caller computed, by either of the indexer's rules (`digest_prefix`). `compose` writes the entries
+by service name, each with its `kit` records in column order and then its `file` and `unread`
+records by escaped path, so two clones that hold the same commits write the same bytes; the begin
+marker's note tells a reader of the raw file where each service's freshness is shown.
 
 `read` finds the block as every kit block is found (`workspace.marked_blocks`: through the guard,
 decoded strictly, a begin marker with no end refused at its line), refuses a second block at its
@@ -180,8 +181,9 @@ def unescape(escaped: str) -> bytes:
 
 
 def digest_prefix(digest: str) -> str:
-    """What a `file` record keeps of a document digest its caller computed, in lower-case hex
-    (`checks.document_digest`): `sha256:` and the first 16 digits."""
+    """What a `file` record keeps of a SHA-256 digest its caller computed in lower-case hex, of a
+    file's bytes (`checks.document_digest`) or of the parts the readers take of it: `sha256:` and
+    the first 16 digits."""
     return f"{DIGEST}{digest[:DIGEST_DIGITS]}"
 
 
@@ -355,7 +357,8 @@ def _path_defect(path: str, *, folder: bool) -> str | None:
 
 # The sentence printed once with the verdicts: what a stamp cannot see.
 BLIND_SPOT = (
-    "Freshness compares only the files service-index reads to fill a row; a change anywhere "
+    "Freshness compares only the files service-index reads to fill a row, and in a "
+    "package.json or a root AGENTS.md or README.md only the parts it reads; a change anywhere "
     "else in the service, its code included, reads as unchanged."
 )
 

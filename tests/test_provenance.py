@@ -67,7 +67,9 @@ HEAD = (
 )
 
 # The clean block every plant changes one line of: two entries, a `kit` record of each column,
-# Produces twice, a read file with a digest, a file counted by its name and an `unread` mark.
+# Produces twice, a read file with a digest, a file counted by its name and an `unread` mark. Its
+# digests are samples of the record's form, taken from the design's example; no case reads them
+# against a file.
 CLEAN = (
     Entry(
         "billing",
@@ -116,7 +118,10 @@ CLEAN_RECORDS = (
 )
 CLEAN_BLOCK = (provenance.BEGIN, *CLEAN_RECORDS, provenance.END)
 
-# The three-service fixture's four entries as the design's example records them, in order.
+# The three-service fixture's four entries as the design's example records them, in order. The
+# example's digests are illustrative and predate team-map-provenance#CH-39: they are whole-file
+# digests of each `AGENTS.md`, while the committed fixture holds the digests of their parts that a
+# write makes, one value for the four. The cases here read only the records' form and order.
 FIXTURE = (
     Entry(
         "billing",
@@ -1420,10 +1425,12 @@ def test_the_digest_check_sees_a_planted_digest() -> None:
 
 def test_the_blind_spot_sentence_is_the_approved_printed_form() -> None:
     """team-map-provenance#D-07's sentence, a printed form of the lookup and the scan
-    (team-map-provenance#TC-64's last line): one line of printable ASCII with no digest."""
+    (team-map-provenance#TC-64's last line), as team-map-provenance#CH-39 words it: one line of
+    printable ASCII with no digest."""
     sentence = provenance.BLIND_SPOT
     assert sentence == (
-        "Freshness compares only the files service-index reads to fill a row; a change "
+        "Freshness compares only the files service-index reads to fill a row, and in a "
+        "package.json or a root AGENTS.md or README.md only the parts it reads; a change "
         "anywhere else in the service, its code included, reads as unchanged."
     )
     assert all(" " <= char <= "~" for char in sentence)

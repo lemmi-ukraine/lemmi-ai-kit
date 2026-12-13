@@ -112,7 +112,9 @@ stops the run before anything is written, its dry run too, naming the map file a
 saying that deleting the block lets the next write start over. The run then composes the block
 anew and whole: an entry for each service repository it indexed, by the first row of its
 Service, with the kit's values after the merge and the stamp of the run's walk (every source
-file, the digest of each file a value is read from, and what could not be read).
+file but a `tsconfig.json` with no `package.json` beside it, a digest of each file a value is read
+from, which covers only the parts the readers take of a `package.json` and of the root `AGENTS.md`
+and `README.md`, and what could not be read).
 
 Without `--write` the run prints the merged team map, the overview, the provenance block it would
 write and the pointer, the values read with their sources, the section `kit values changed`
@@ -175,6 +177,7 @@ from __future__ import annotations
 
 import bisect
 import fnmatch
+import hashlib
 import itertools
 import json
 import os
@@ -197,6 +200,7 @@ from lemmi_ai_kit.spec_tables import (
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
+    Section,
     SourceLine,
     TeamMapRow,
     read_document,
@@ -267,9 +271,13 @@ UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
 NOT_REGULAR = "it is not a regular file; not opened"
 # The two classes of a source file. A read file's content can change a kit column's value, so a
-# stamp holds its digest; a file counted by its name changes a value by its presence alone, so a
-# stamp lists it with no digest and it is never opened for one.
+# stamp holds its digest (`digest_file`: of the parts the readers take for a `package.json` and
+# the root `AGENTS.md` and `README.md`, of the bytes for the others); a file counted by its name
+# changes a value by its presence alone, so a stamp lists it with no digest and it is never opened
+# for one.
 READ, BY_NAME = "read", "by name"
+# The kind tags of the two objects whose digest stands for a file's parts (`_file_parts`).
+PACKAGE_PARTS, MARKDOWN_PARTS = "package.json", "root-markdown"
 # The two kinds of a stamp's records, named as the provenance block names them.
 FILE_RECORD, UNREAD_RECORD = "file", "unread"
 
@@ -440,8 +448,8 @@ class StampRecord:
     `FILE_RECORD` for a source file the walk found, read or by name, or `UNREAD_RECORD` for a
     file or folder the run could not read. `path` is relative to the service's folder, `/`
     between its segments, escaped (`provenance.escape`), and `.` for the folder itself or a path
-    outside it. `digest` is a read file's digest as the block keeps it (`stamp_digest`), None for
-    a file counted by its name and for one the run could not read."""
+    outside it. `digest` is a read file's digest as the block keeps it (`digest_file`, by the
+    file's kind), None for a file counted by its name and for one the run could not read."""
 
     kind: str
     path: str
@@ -464,8 +472,9 @@ class RepositoryIndex:
     declared: tuple[Declared, ...] = ()
     dependencies: tuple[Dependency, ...] = ()
     # The stamp a run that writes the provenance block asks for: every source file the walk
-    # found, each read file's digest, and what could not be read; files by path, then unread
-    # marks by path. `()` when no stamp was asked for.
+    # found but a `tsconfig.json` with no `package.json` beside it, each read file's digest by its
+    # kind, and what could not be read; files by path, then unread marks by path. `()` when no
+    # stamp was asked for.
     stamp: tuple[StampRecord, ...] = ()
 
     def values(self, column: str) -> list[Found]:
@@ -540,7 +549,9 @@ def _is_interface_file(name: str) -> bool:
 def is_source(root: Path, path: Path) -> bool:
     """Whether the walk of the repository at `root` takes the file at `path` as a declared
     source: by its name, compared as text and exactly on every system, and for the root files
-    and the lock files by its sitting directly in `root`. Nothing is opened."""
+    and the lock files by its sitting directly in `root`. Nothing is opened. The path alone
+    decides; a stamp and a verdict's listing count a `tsconfig.json` only beside a `package.json`
+    (`_counted`)."""
     name = path.name
     if _language_rank(name) is not None or name == TSCONFIG:
         return True
@@ -570,23 +581,40 @@ def source_class(root: Path, path: Path) -> str | None:
 
 
 def stamp_digest(data: bytes) -> str:
-    """The digest a stamp keeps of a read file's bytes: the kit's document digest, which reads
-    each CRLF as LF and keeps a lone CR and a byte-order mark, cut to the provenance block's
+    """The digest a stamp keeps of the bytes of a read file that is digested whole (an OpenAPI
+    document, a `.proto` file, the root `Makefile`): the kit's document digest, which reads each
+    CRLF as LF and keeps a lone CR and a byte-order mark, cut to the provenance block's
     prefix."""
     return provenance.digest_prefix(checks.document_digest(data))
 
 
-def digest_file(workspace_folder: Path, path: Path) -> str:
-    """The stamp's digest of the read file at `path`, opened only through the workspace guard
-    and only when it is a regular file. Could not measure, and never opened, when it resolves
-    outside the workspace (the entry `_document` records for such a file), when it is no
-    regular file (an open of a named pipe with no writer never returns) or when the system will
-    not say what it is; could not measure when its bytes cannot be read."""
+def parts_digest(parts: Mapping[str, object]) -> str:
+    """The digest a stamp keeps of the parts the readers take of a file (`_file_parts`): the
+    parts as JSON with sorted keys, every character outside ASCII escaped, so a lone surrogate
+    in a test script cannot fail the encoding, and fixed separators, so two clones give the same
+    bytes; then SHA-256 over its UTF-8 bytes, cut to the provenance block's prefix."""
+    text = json.dumps(parts, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return provenance.digest_prefix(hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
+    """The stamp's digest of the read file at `path` of the service whose folder is `root`, by
+    its kind: of the parts the value readers take for a `package.json` anywhere and for the root
+    `AGENTS.md` and `README.md` (`_file_parts`, `parts_digest`), of its bytes for every other
+    read file (`stamp_digest`). The write and the verdict both call it. The file is opened only
+    through the workspace guard and only when it is a regular file. Could not measure, and never
+    opened, when it resolves outside the workspace (the entry `_document` records for such a
+    file), when it is no regular file (an open of a named pipe with no writer never returns) or
+    when the system will not say what it is; could not measure when its bytes cannot be read. A
+    content fault in a file digested by its parts is no failure: it gives the fixed marker's
+    parts. No other exception leaves it."""
     opened = workspace.guard(workspace_folder, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, OUTSIDE)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, NOT_REGULAR)
+    if _parts_kind(root, path) is not None:
+        return parts_digest(_file_parts(root, path, opened))
     try:
         data = opened.read_bytes()
     except OSError as error:
@@ -594,6 +622,67 @@ def digest_file(workspace_folder: Path, path: Path) -> str:
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
     return stamp_digest(data)
+
+
+def _parts_kind(root: Path, path: Path) -> str | None:
+    """The kind tag of a file whose digest covers the parts the readers take: a `package.json`
+    anywhere, or the `AGENTS.md` or `README.md` directly in the service's folder `root`; None
+    for a file digested by its bytes. The name is compared as text, exactly, as the readers find
+    a root file."""
+    if path.name == PACKAGE_JSON:
+        return PACKAGE_PARTS
+    if path.parent == root and path.name in MARKDOWN_SOURCES:
+        return MARKDOWN_PARTS
+    return None
+
+
+def _file_parts(root: Path, path: Path, opened: Path) -> dict[str, object]:
+    """The parts the value readers take of the `package.json` or root Markdown file at `path`,
+    read from `opened`, the path the workspace guard returned, with the readers' own functions:
+    `read_document`, as Markdown for the two Markdown files only, then `_json_object`,
+    `_declares_typescript` and `_test_script` for a `package.json`, the last for the root one
+    only, and `_labelled` and `_routes_part` for a Markdown file. A content fault (bytes that are
+    not UTF-8 text or hold a byte `read_document` refuses, a code block that never closes, a
+    `package.json` that is no JSON object) gives the fixed marker: `parsed` or `readable` false,
+    no test and no routes. A file whose bytes cannot be read is could not measure, as
+    `read_document` says it: its error then names no line, where a content fault names one."""
+    markdown = _parts_kind(root, path) == MARKDOWN_PARTS
+    try:
+        document: Document | None = read_document(path, opened, markdown=markdown)
+    except CouldNotMeasure as problem:
+        if problem.line is None:
+            raise
+        document = None
+    if markdown:
+        label = None if document is None else _labelled(document)
+        return {
+            "kind": MARKDOWN_PARTS,
+            "readable": document is not None,
+            "test": None if label is None else label[1],
+            "routes": [] if document is None else _routes_part(document),
+        }
+    package: dict[str, object] | None = None
+    if document is not None:
+        try:
+            package = _json_object(document)
+        except CouldNotMeasure:
+            package = None
+    at_root = path.parent == root
+    return {
+        "kind": PACKAGE_PARTS,
+        "parsed": package is not None,
+        "typescript": package is not None and _declares_typescript(package),
+        "test": _test_script(package) if package is not None and at_root else None,
+    }
+
+
+def _counted(path: Path, names: Collection[tuple[str, str]]) -> bool:
+    """Whether a stamp and a verdict's listing count the source file at `path`, given the walk's
+    names (each file's folder and name, as text): every source file but a `tsconfig.json` with
+    no `package.json` in its folder, which no reader uses (a `tsconfig.json` counts only in
+    `_language`'s `beside`). The source rule itself stays the path's alone (`is_source`), so the
+    walk, the readers and `Surface` still count such a file."""
+    return path.name != TSCONFIG or (str(path.parent), PACKAGE_JSON) in names
 
 
 def _stamp_path(root: Path, path: Path) -> str:
@@ -654,6 +743,7 @@ class _Reader:
         self._listed_only(readable)
         hashed = None if digests is None else len(digests)
         surface = Surface(self.folders, len(matched), self.opened, hashed)
+        stamped = [path for path in matched if _counted(path, self.named)]
         return RepositoryIndex(
             self.repository,
             tuple(self.found),
@@ -664,22 +754,25 @@ class _Reader:
             tuple(self.notes),
             tuple(self.declared),
             tuple(self.dependencies),
-            () if digests is None else self._stamp(matched, digests),
+            () if digests is None else self._stamp(stamped, digests),
         )
 
     # --- the stamp -------------------------------------------------------------------------
 
     def _digest(self, matched: Sequence[Path]) -> dict[Path, str]:
-        """The digest of each read file of `matched`, taken before any value is read, so a file
-        edited between its digest and its read leaves a stamp older than the values: the next
-        lookup then reads a change. A file the digest cannot read gets its one unread entry and
-        is refused to every reader. A file counted by its name is never opened here."""
+        """The digest of each read file of `matched` by its kind (`digest_file`), taken before
+        any value is read, so a file edited between its digest and its read leaves a stamp older
+        than the values: the next lookup then reads a change. A file the digest cannot read gets
+        its one unread entry and is refused to every reader. A content fault in a file digested
+        by its parts is no failure here: the file gets the marker's digest, and a reader that
+        opens it then lists it as could not read, so the stamp keeps no digest for it (`_stamp`).
+        A file counted by its name is never opened here."""
         digests: dict[Path, str] = {}
         for path in matched:
             if source_class(self.root, path) != READ:
                 continue
             try:
-                digests[path] = digest_file(self.workspace, path)
+                digests[path] = digest_file(self.workspace, self.root, path)
             except CouldNotMeasure as problem:
                 self.unread.append(problem)
                 self.refused.add(path)
@@ -688,10 +781,11 @@ class _Reader:
     def _stamp(
         self, matched: Sequence[Path], digests: Mapping[Path, str]
     ) -> tuple[StampRecord, ...]:
-        """A `file` record for every source file of the walk, with the digest of each read
-        file, and an `unread` record for each path of the walk's could-not-list folders and of
-        the reads that failed, once each. A file the run could not read keeps no digest: no
-        value was taken from it."""
+        """A `file` record for every source file of `matched`, the walk's source files less a
+        `tsconfig.json` with no `package.json` beside it (`index`, `_counted`), with the digest
+        of each read file, and an `unread` record for each path of the walk's could-not-list
+        folders and of the reads that failed, once each. A file the run could not read keeps no
+        digest: no value was taken from it."""
         marked = {_stamp_path(self.root, problem.path) for problem in self.unread}
         files = {_stamp_path(self.root, path): digests.get(path) for path in matched}
         return (
@@ -817,10 +911,7 @@ class _Reader:
         names; True when the file declares one, written or listed."""
         path = self._root_file(PACKAGE_JSON)
         package = None if path is None or path in self.refused else self._package(path)
-        scripts = (
-            None if package is None else _json_object_value(package.get("scripts"))
-        )
-        if path is None or scripts is None or not isinstance(scripts.get("test"), str):
+        if path is None or package is None or _test_script(package) is None:
             return False
         document = self.documents[path]
         assert document is not None  # the package parsed, so its document was read
@@ -1178,13 +1269,19 @@ def _facts(
     workspace_folder: Path, root: Path, entry: provenance.Entry
 ) -> provenance.Facts:
     """What the verdict of the service whose folder is `root` and whose block entry is `entry`
-    is computed from: the walk's source files and the folders it could not list, by escaped path
-    as a stamp records them, and the digest now of each stamped file with a digest that the walk
-    lists, None for one that cannot be read now. A file under a path an `unread` record names
-    waits for a write and is not opened."""
+    is computed from: the walk's source files, less a `tsconfig.json` with no `package.json`
+    beside it as a write leaves it out (`_counted`), and the folders it could not list, by
+    escaped path as a stamp records them; and the digest now of each stamped file with a digest
+    that the walk lists, taken by its kind as a write takes it (`digest_file`), None for one
+    that cannot be read now. A content fault in a file digested by its parts gives the marker's
+    digest, not None. A file under a path an `unread` record names waits for a write and is not
+    opened."""
     walked = _walk(root)
+    names = {(str(path.parent), path.name) for path in walked.files}
     listed = {
-        _stamp_path(root, path): path for path in walked.files if is_source(root, path)
+        _stamp_path(root, path): path
+        for path in walked.files
+        if is_source(root, path) and _counted(path, names)
     }
     digests: dict[str, str | None] = {}
     for escaped, stamped in entry.files.items():
@@ -1192,7 +1289,7 @@ def _facts(
         if path is None or stamped.digest is None or _waits(escaped, entry.unread):
             continue
         try:
-            digests[escaped] = digest_file(workspace_folder, path)
+            digests[escaped] = digest_file(workspace_folder, root, path)
         except CouldNotMeasure:
             digests[escaped] = None
     return provenance.Facts(
@@ -1249,19 +1346,34 @@ def _make_test_target(document: Document) -> int | None:
     )
 
 
+def _routes_sections(document: Document) -> Iterator[Section]:
+    """Each section, at levels 1 to 6, whose heading holds "Routes", over the readers' parse with
+    its fenced flags: where the route tables are read, and the parts digest's Routes part."""
+    for level in range(1, 7):
+        for section in sections(document.lines, level):
+            if ROUTES_WORD in section.heading.text:
+                yield section
+
+
 def _route_tables(document: Document) -> list[int]:
     """The header line of each Method and Path table under a heading that holds "Routes"."""
     found: list[int] = []
-    for level in range(1, 7):
-        for section in sections(document.lines, level):
-            if ROUTES_WORD not in section.heading.text:
-                continue
-            found += [
-                line
-                for line in _method_path_headers(section.lines)
-                if line not in found
-            ]
+    for section in _routes_sections(document):
+        found += [
+            line for line in _method_path_headers(section.lines) if line not in found
+        ]
     return sorted(found)
+
+
+def _routes_part(document: Document) -> list[str]:
+    """The parts digest's Routes part: the text of every line inside a Routes section, in
+    document order, each line once where sections overlap, without its number."""
+    inside = {
+        line.number: line.text
+        for section in _routes_sections(document)
+        for line in section.lines
+    }
+    return [inside[number] for number in sorted(inside)]
 
 
 def _method_path_headers(lines: Sequence[SourceLine]) -> Iterator[int]:
@@ -1419,6 +1531,14 @@ def _declares_typescript(package: Mapping[str, object]) -> bool:
         TYPESCRIPT_PACKAGE in (_json_object_value(package.get(key)) or {})
         for key in DEPENDENCY_KEYS
     )
+
+
+def _test_script(package: Mapping[str, object]) -> str | None:
+    """`scripts.test` of a parsed `package.json` when it is a string, the one form the Test
+    command reader takes; None otherwise."""
+    scripts = _json_object_value(package.get("scripts"))
+    test = None if scripts is None else scripts.get("test")
+    return test if isinstance(test, str) else None
 
 
 def _json_line(document: Document, keys: Sequence[str]) -> int | None:
