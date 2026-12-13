@@ -11288,14 +11288,16 @@ def test_kit_tokens_read_a_flag_that_is_not_a_string_as_its_default(tmp_path):
 
 
 def test_kit_tokens_leave_out_a_response_whose_quantities_are_all_zero(tmp_path):
-    """A session whose only response is a <synthetic> one with all four quantities 0 is measured
-    with tokens {}, and no <synthetic> or _other key is written anywhere. The control: the same
-    response with an output of 1 is counted, under _other, so the key scan can fire."""
+    """A session whose only response is a <synthetic> one with all four quantities 0, and which
+    loads no skill, is measured with tokens {} and loadVersions {}, and no <synthetic> or _other
+    key is written anywhere. The control: the same response with an output of 1 is counted,
+    under _other, so the key scan can fire."""
     synthetic = _kt_response("m1", _kt_usage(0, 0, 0, 0), model="<synthetic>")
     kit = _kt_pass(tmp_path / "zero", [synthetic])
     # The guard: the pass ran on the session.
     assert kit["registry"] == "read"
     assert kit["tokens"] == {}
+    assert kit["loadVersions"] == {}
     assert not {"<synthetic>", "_other"} & set(_kit_keys(kit))
     assert "<synthetic>" not in json.dumps(kit)
     assert "unreadableUsage" not in kit["notCounted"]
@@ -11381,6 +11383,191 @@ def test_kit_tokens_read_an_id_without_usage_or_a_usage_without_a_string_id_as_u
     assert kit["tokens"] == {}
 
 
+def test_kit_tokens_read_a_float_or_a_boolean_where_a_count_belongs_as_unreadable(
+    tmp_path,
+):
+    """One readable response beside three records whose usage cannot be read: an input of 2.0, a
+    float though a whole one; a five-minute cache write of true; a thinking count of 40.0.
+    unreadableUsage is 3 and tokens holds the readable response alone."""
+    split = {"ephemeral_5m_input_tokens": True, "ephemeral_1h_input_tokens": 20}
+    rows = [
+        _kt_response("m1", _kt_usage(2, 30, 400, 50)),
+        _kt_response("u1", _kt_usage(2.0, 30, 400, 50)),
+        _kt_response("u2", _kt_usage(1, 30, 1, 1, cache_creation=split)),
+        _kt_response(
+            "u3",
+            _kt_usage(1, 1, 1, 50, output_tokens_details={"thinking_tokens": 40.0}),
+        ),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 3
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
+    }
+
+
+def test_kit_tokens_read_a_figure_above_the_bound_as_unreadable_and_one_at_it_as_a_count(
+    tmp_path,
+):
+    """A count is at most 10**12. Six records are unreadable: four with one of the four API
+    quantities at 10**12 + 1, one with a five-minute write and one with a thinking count of
+    10**12 + 1, each larger than any whole the bound allows. A response with 10**12 in each of
+    the four quantities, its five-minute write and its thinking count, and one with a one-hour
+    write of 10**12, are counted figure for figure."""
+    top = 10**12
+    at_top = _kt_usage(
+        top,
+        top,
+        top,
+        top,
+        cache_creation={"ephemeral_5m_input_tokens": top},
+        output_tokens_details={"thinking_tokens": top},
+    )
+    hour = {"ephemeral_1h_input_tokens": top}
+    rows = [
+        _kt_response("m1", at_top),
+        _kt_response("m2", _kt_usage(0, top, 0, 1, cache_creation=hour)),
+        _kt_response("u1", _kt_usage(top + 1, 0, 0, 1)),
+        _kt_response("u2", _kt_usage(1, top + 1, 0, 1)),
+        _kt_response("u3", _kt_usage(1, 0, top + 1, 1)),
+        _kt_response("u4", _kt_usage(1, 0, 0, top + 1)),
+        _kt_response(
+            "u5",
+            _kt_usage(
+                1, top, 0, 1, cache_creation={"ephemeral_5m_input_tokens": top + 1}
+            ),
+        ),
+        _kt_response(
+            "u6",
+            _kt_usage(1, 0, 0, top, output_tokens_details={"thinking_tokens": top + 1}),
+        ),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["notCounted"]["unreadableUsage"] == 6
+    assert kit["tokens"] == {
+        "main": {
+            _KT_MODEL: _kt_leaf(
+                2, fresh=top, write5m=top, write1h=top, read=top, thinking=top, out=1
+            )
+        }
+    }
+
+
+def test_kit_tokens_two_huge_figures_under_one_key_leave_the_aggregate_written(
+    tmp_path, monkeypatch
+):
+    """Two responses of one model whose input has 4,300 digits, the most Python reads from text:
+    the sum of the two has more digits than Python writes as text, which stopped the whole run
+    before it wrote its aggregate. Both are unreadable usage, and the run writes its aggregate
+    with tokens {}."""
+    big = 10**4300 - 1
+    # The guard: the JSON writer refuses the sum the two would make.
+    with pytest.raises(ValueError):
+        json.dumps(2 * big)
+    rows = [
+        _kit_prompt("10:00:00"),
+        _kt_response("m1", _kt_usage(big, 0, 0, 1)),
+        _kt_response("m2", _kt_usage(big, 0, 0, 1), clock="10:00:06"),
+    ]
+    agg = _run(_kit_store(tmp_path, rows), tmp_path / "out", monkeypatch)
+    kit = _kit_usage_of(agg)
+    assert kit["notCounted"]["unreadableUsage"] == 2
+    assert kit["tokens"] == {}
+
+
+def test_kit_tokens_read_an_empty_flag_as_its_default(tmp_path):
+    """An empty speed, service_tier or inference_geo reads as its default, as an absent one does:
+    a tier of "" gives the model name alone, with no trailing `:`, and an empty speed beside the
+    tier priority gives claude-a-1:priority, with no empty part between."""
+    flags = [
+        {"service_tier": ""},
+        {"speed": "", "service_tier": "priority"},
+        {"inference_geo": ""},
+    ]
+    rows = [
+        _kt_response(f"m{i}", _kt_usage(1, 0, 0, 1, **flag))
+        for i, flag in enumerate(flags)
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            _KT_MODEL: _kt_leaf(2, fresh=2, out=2),
+            "claude-a-1:priority": _kt_leaf(1, fresh=1, out=1),
+        }
+    }
+
+
+def test_kit_tokens_keep_a_model_name_only_the_program_rule_allows_under_its_own_key(
+    tmp_path,
+):
+    """A model name with a [1m] suffix and one with a + build part fit the program rule, which
+    the whole model key takes, though not the name rule of a skill: each is counted under its
+    own key, not under _other."""
+    names = ["claude-x-1[1m]", "claude-x-1+b2"]
+    # The guard: the name rule refuses both, so the case tells the two rules apart.
+    assert [ex._kit_key(name, ex.KIT_SKILL) for name in names] == ["_other", "_other"]
+    rows = [
+        _kt_response("m1", _kt_usage(1, 0, 0, 1), model=names[0]),
+        _kt_response("m2", _kt_usage(2, 0, 0, 2), model=names[1]),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["tokens"] == {
+        "main": {
+            "claude-x-1[1m]": _kt_leaf(1, fresh=1, out=1),
+            "claude-x-1+b2": _kt_leaf(1, fresh=2, out=2),
+        }
+    }
+
+
+def test_kit_load_versions_count_a_cache_segment_only_on_the_phrase_line_once_a_record(
+    tmp_path,
+):
+    """A session whose only load is a project's own skill, whose body quotes a plugin-cache path,
+    has loadVersions {}: only the base directory's own line is read. In a second session, a base
+    directory under a folder named myplugins/cache and one under a folder named skillsx count
+    nothing, as the segment is made of whole path parts; a record with two base-directory blocks
+    counts its first, pack-i, once; and a record whose first block names a project's own folder
+    counts nothing, though its second block names a plugin cache."""
+    phrase = "Base directory for this skill:"
+    cache = "/u/x/.claude/plugins/cache/m"
+    own = f"{phrase} /u/proj-q/.claude/skills/own-skill"
+    body = f"# Own skill\n\nOnce installed, the kit's copy is at {cache}/pack-g/7.0.0/skills/s."
+    alone = _kt_pass(
+        tmp_path / "own",
+        _kt_load_blocks("k1", "own-skill", "10:00:10", f"{own}\n\n{body}"),
+    )
+    rows = [
+        *_kt_load(
+            "k2",
+            "plan-critic",
+            "10:00:20",
+            "/u/x/myplugins/cache/m/pack-h/8.0.0/skills/s",
+        ),
+        *_kt_load("k3", "plan-critic", "10:00:30", f"{cache}/pack-k/1.0.0/skillsx/s"),
+        *_kt_load_blocks(
+            "k4",
+            "plan-critic",
+            "10:00:40",
+            f"{phrase} {cache}/pack-i/9.0.0/skills/a\n\n# A",
+            f"{phrase} {cache}/pack-j/9.1.0/skills/b\n\n# B",
+        ),
+        *_kt_load_blocks(
+            "k5",
+            "plan-critic",
+            "10:00:50",
+            f"{own}\n\n# Own skill",
+            f"{phrase} {cache}/pack-l/1.2.0/skills/c\n\n# C",
+        ),
+    ]
+    kit = _kt_pass(tmp_path / "rest", rows)
+    # The guard: every load is counted, in skills or in unregistered.
+    for usage, n in ((alone, 1), (kit, 4)):
+        loads = sum(sum(entry["loads"].values()) for entry in usage["skills"].values())
+        assert loads + sum(usage["unregistered"]["skills"].values()) == n
+    assert alone["loadVersions"] == {}
+    assert kit["loadVersions"] == {"pack-i": {"9.0.0": 1}}
+
+
 def test_kit_tokens_read_an_empty_id_as_unreadable_and_an_empty_model_as_no_name(
     tmp_path,
 ):
@@ -11416,6 +11603,18 @@ def _kt_load(call_id, skill, clock, path, **shape):
         _kit_result(call_id, clock),
         _kt_base_dir(path, clock, **shape),
     ]
+
+
+def _kt_load_blocks(call_id, skill, clock, *texts):
+    """A Skill-tool load and its result, then the record that follows it written with one text
+    block for each text in `texts`, as given."""
+    record = {
+        "type": "user",
+        "isMeta": True,
+        "timestamp": _kit_clock(clock),
+        "message": {"role": "user", "content": [_text(text) for text in texts]},
+    }
+    return [_kit_skill(call_id, skill, clock), _kit_result(call_id, clock), record]
 
 
 def test_kit_load_versions_count_the_plugin_and_version_a_base_directory_names(

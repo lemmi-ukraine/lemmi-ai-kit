@@ -5064,15 +5064,16 @@ def _kit_shell_usage(shell, registry, usage):
 #     are all 0 (Claude Code's own <synthetic> messages) is not counted.
 #   * The model key is message.model with each flag of KIT_MODEL_FLAGS that differs from its
 #     default appended after a `:`, in that order (`claude-opus-5-5:fast`); a flag that is absent,
-#     null or not a string reads as its default. The whole key then takes the program rule of
-#     _kit_key, so a key that fits no rule, and a response with no model name, are counted under
-#     KIT_OTHER_KEY of the thread. A key is never split at its `:`.
+#     null, empty or not a string reads as its default. The whole key then takes the program rule
+#     of _kit_key, so a key that fits no rule, and a response with no model name, are counted
+#     under KIT_OTHER_KEY of the thread. A key is never split at its `:`.
 #   * notCounted.unreadableUsage counts each record whose usage cannot be read, which adds nothing
 #     else: no non-empty string message.id, a usage that is not an object, one of the four API
-#     quantities missing or not a count (an integer, 0 or more; a boolean is not one), a
-#     cache_creation or output_tokens_details that is neither null nor an object, a split or
-#     thinking value that is neither null nor a count, or a split part, the split's sum or a
-#     thinking count larger than its whole. A record of an id met before adds nothing here either.
+#     quantities missing or not a count (an integer from 0 to KIT_TOKEN_COUNT_MAX; a boolean is
+#     not one), a cache_creation or output_tokens_details that is neither null nor an object, a
+#     split or thinking value that is neither null nor a count, or a split part, the split's sum
+#     or a thinking count larger than its whole. A record of an id met before adds nothing here
+#     either.
 #   * spanTokens, beside each entry's `spans` (in `skills`, or `skillsByName` when the registry is
 #     not read), is {quantity: [n, ...]}: a counted response's figures go to the span open in its
 #     own transcript when it is counted, so the response that holds the Skill call opening a span
@@ -5109,6 +5110,10 @@ KIT_TOKEN_BUCKETS = (
     "outputOther",
 )
 KIT_TOKEN_KEYS = ("responses", *KIT_TOKEN_BUCKETS)  # the order tokens writes them in
+# The largest figure read as a count. No response comes near it; a larger one, which only a
+# hand-made transcript holds, is unreadable usage, so no sum of figures can grow past the digits
+# Python writes as text, which would leave the whole run's aggregate unwritten.
+KIT_TOKEN_COUNT_MAX = 10**12
 # The pricing flags of a usage, each with its default, in the order a model key appends them.
 KIT_MODEL_FLAGS = (
     ("speed", "standard"),
@@ -5123,8 +5128,12 @@ KIT_PLUGIN_CACHE_RE = re.compile(
 
 
 def _kit_token_count(value):
-    """True for a token count: an integer, 0 or more. A boolean is not one."""
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    """True for a token count: an integer from 0 to KIT_TOKEN_COUNT_MAX. A boolean is not one."""
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= KIT_TOKEN_COUNT_MAX
+    )
 
 
 def _kit_detail(usage, key, parts):
@@ -5183,7 +5192,7 @@ def _kit_model_key(model, usage):
     parts = [model]
     for flag, default in KIT_MODEL_FLAGS:
         value = usage.get(flag)
-        if isinstance(value, str) and value != default:
+        if isinstance(value, str) and value and value != default:
             parts.append(value)
     return _kit_key(":".join(parts))
 
