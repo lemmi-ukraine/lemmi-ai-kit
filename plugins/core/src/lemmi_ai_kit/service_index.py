@@ -273,8 +273,8 @@ NOT_REGULAR = "it is not a regular file; not opened"
 # The two classes of a source file. A read file's content can change a kit column's value, so a
 # stamp holds its digest (`digest_file`: of the parts the readers take for a `package.json` and
 # the root `AGENTS.md` and `README.md`, of the bytes for the others); a file counted by its name
-# changes a value by its presence alone, so a stamp lists it with no digest and it is never opened
-# for one.
+# changes a value by its presence alone, so a stamp lists it with no digest, a `tsconfig.json` only
+# beside a `package.json` (`_counted`), and it is never opened for one.
 READ, BY_NAME = "read", "by name"
 # The kind tags of the two objects whose digest stands for a file's parts (`_file_parts`).
 PACKAGE_PARTS, MARKDOWN_PARTS = "package.json", "root-markdown"
