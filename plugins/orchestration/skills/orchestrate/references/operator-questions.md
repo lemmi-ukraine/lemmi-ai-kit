@@ -1,4 +1,4 @@
-# Operator questions: ask last, one at a time, and keep the independent work running
+# Operator questions: ask last, at most three at a time, and keep the independent work running
 
 Read this before you ask the operator anything in the middle of the work, and before you write a
 hand-off that waits on an answer. It adds to the operator-interface rules in item 9 of the brief
@@ -10,7 +10,7 @@ contract in `SKILL.md` and does not repeat them.
   holds your turn until it is answered: one question dialog held a session's turn for about an hour
   while its three background jobs, which took about half an hour, had long finished, and the three
   questions after it took seconds (observed, 2026-11-04). With several questions waiting, ask first
-  the one whose answer frees the most blocked work; one question per turn still holds.
+  the ones whose answers free the most blocked work, at most three in one dialog.
 - **While a helper you supervise is running, ask in a plain message, not the question dialog, and
   save your checkpoint first.** The dialog holds your turn, so neither the helper's completion
   notice nor a stop rule you must act on reaches you until it is answered; a plain message ends
@@ -22,11 +22,13 @@ contract in `SKILL.md` and does not repeat them.
 
 ## How to ask
 
-- **Ask one question per turn, in one call, and make it stand alone.** The operator may see only the
-  dialog, so name the items and say what you found instead of pointing at earlier text. Before a
-  step that needs more than a yes, name every input it needs in that one question, each path and
-  choice and where a credential will be entered, never the credential itself, so that one reply
-  can start it.
+- **Ask at most three questions a dialog, in one call, each standalone, leading with what goes wrong
+  and defining in one plain sentence every id or name the operator may not know (a package, a
+  project, a version).** Before the dialog, post the build list in text (each item: what it changes,
+  where it lands, its status). The operator may see only the dialog, so name the items and say what
+  you found instead of pointing at earlier text. Before a step that needs more than a yes, name
+  every input it needs in its question, each path and choice and where a credential will be
+  entered, never the credential itself, so that one reply can start it.
 - **Mark the recommended option, which item 9 already puts first.** Offer two to four options, each
   with its consequence, so the operator chooses between outcomes, not between labels.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the

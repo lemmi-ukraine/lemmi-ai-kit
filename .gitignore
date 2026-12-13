@@ -14,5 +14,8 @@ build/
 # OS
 .DS_Store
 
+# Kit usage ledger: counts per task, kept on the machine that made them, never tracked
+.ai/usage/
+
 # Local env
 .env

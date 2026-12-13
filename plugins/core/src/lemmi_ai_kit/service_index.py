@@ -13,9 +13,16 @@ never opened, and nothing in a repository is ever run, imported or executed.
 
 **The values**, each from its declared sources only:
 
-- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository. The first hit in
-  that table's order wins, then the shallowest path, then the path's byte order; a
-  `package.json` that does not parse is no hit.
+- Language: the build files of `LANGUAGE_SOURCES`, anywhere in the repository, in three steps. A
+  file of `PROJECT_FILES` in the repository's root folder decides: the language with the most of
+  them, a tie going to the earlier language in that tuple. With none at the root, a language wins
+  only with more than `DOMINANCE` times the files of the next one. Otherwise the files disagree:
+  no value is written, a cell already in the map is kept, and the counts are listed for the team.
+  A `*.sln` counts only when the repository holds a `*.csproj`. Every `package.json` counts toward
+  JavaScript whether or not it parses. When JavaScript or TypeScript wins they are opened nearest
+  first: the first that parses is cited, each before it that does not is named as could not read,
+  and when none parses the language is decided again among the other build files. The file cited
+  is the language's shallowest, then the first in the table's order, then in byte order.
 - Test command: a `Test command: <command>` line in the repository's root `AGENTS.md`, then its
   root `README.md` (a list marker, surrounding backticks and fence lines are ignored); else the
   root `package.json`'s `scripts.test`, run as `<manager> test` when exactly one lock file names
@@ -105,7 +112,11 @@ team's table: the first `--write` moves it into the map file, the pointer taking
 place, and says so naming both files, as the dry run does before it. A map file beside such a
 table, one holding every row of the other with every non-empty cell unchanged, is a move that
 stopped halfway; the run reads the fuller copy and finishes it. Any other pair, like two
-copies in two folders, is could not measure, and nothing is written.
+copies in two folders, is could not measure, and nothing is written. An `AGENTS.md` an older
+kit created may still say on line 3, `OLDER_HEADER_LINE`, that it holds the team map: a dry
+run and every write that compose the pointer name that line before the `AGENTS.md` size line,
+for the team to edit by hand once the run has written the pointer, because the run never
+rewrites a line outside its blocks.
 
 **The way back.** `--in-agents-md` keeps or returns to the old layout, with no map file and
 no pointer: without `--write` the run proposes both blocks for `AGENTS.md` and gives its
@@ -157,6 +168,7 @@ from lemmi_ai_kit.spec_tables import (
     read_team_map_table,
     sections,
     shown,
+    split_lines,
     split_values,
 )
 
@@ -167,8 +179,9 @@ PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
     "TypeScript",
     "JavaScript",
 )
-# The Language sources in the order that decides between them: a file-name pattern and the
-# language it names. A `package.json` names TypeScript instead of JavaScript when a
+# The Language sources: a file-name pattern and the language it names. `PROJECT_FILES` and the
+# counts decide the language; the order only picks which of two files of one language at one
+# depth is cited. A `package.json` names TypeScript instead of JavaScript when a
 # `tsconfig.json` sits beside it or it lists `typescript` among its dependencies or dev
 # dependencies. The flow-mapping code index keeps a copy of this table, held equal to it by a
 # test, because the skill's scripts cannot import this package.
@@ -181,6 +194,21 @@ LANGUAGE_SOURCES: tuple[tuple[str, str], ...] = (
     ("go.mod", GO),
     ("package.json", JAVASCRIPT),
 )
+CSHARP_PROJECT = "*.csproj"
+CSHARP_SOLUTION = "*.sln"
+# The build files that define a project of their language. One in the repository's root folder
+# decides the Language; the order is the tie order (C#, Go, Python). A requirements file or a
+# `package.json` is no project file: both turn up as tooling in repositories of other languages.
+PROJECT_FILES: tuple[str, ...] = (
+    CSHARP_PROJECT,
+    CSHARP_SOLUTION,
+    "go.mod",
+    "pyproject.toml",
+)
+# With no project file at the root, a language wins only with more than this many times the
+# build files of the next one; below that the files disagree and the team writes the Language.
+DOMINANCE = 3
+LANGUAGE_NOT_WRITTEN = "Language not written, the build files disagree"
 PACKAGE_JSON = "package.json"
 TSCONFIG = "tsconfig.json"
 TYPESCRIPT_PACKAGE = "typescript"
@@ -260,8 +288,10 @@ POINTER_BEGIN = (
     "<!-- lemmi-ai-kit:begin team-map (service-index writes this pointer; the table is in "
     ".ai/team-map.md) -->"
 )
+# Its one slot takes `map_location`'s text, filled with `str.replace`, never `str.format`, so a
+# brace the sentence may hold later cannot break it.
 POINTER_SENTENCE = (
-    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "Their team map, which no instruction file loads, is {map_location}: before you classify "
     "or plan a task under the workspace, read the whole table there, or print it with the "
     "kit's `team-map` command."
 )
@@ -277,6 +307,14 @@ HEADER = (
     "",
     "This file holds the workspace's team map or a pointer to it, written by kit-setup's "
     "workspace mode.",
+)
+# The third line kits on `main` from `1b06286` (PR #26) until `859fa87` (PR #28) wrote into an
+# `AGENTS.md` they created. Once the pointer stands there it is untrue, and the run never
+# rewrites a line outside its blocks: while line 3 still says it, the run names the line for
+# the team to edit by hand.
+OLDER_HEADER_LINE = (
+    "This file holds the workspace's team map and overview, written by kit-setup's workspace "
+    "mode."
 )
 STOPPED = "--- service-index: stopped; nothing written ---"
 # The last line of a run stopped partway through its writes, which the next run finishes.
@@ -429,6 +467,52 @@ def _language_rank(name: str) -> int | None:
     )
 
 
+@dataclass(frozen=True, order=True)
+class _Hit:
+    """A Language source the walk matched. Hits sort nearest first, then by the table's order,
+    then by path text."""
+
+    depth: int  # the parts of its repository-relative path: 1 in the root folder
+    rank: int  # its row in LANGUAGE_SOURCES
+    text: str  # its path as text, which settles a tie in byte order
+    path: Path
+
+
+def _is_project_file(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in PROJECT_FILES)
+
+
+def _project_order(language: str) -> int:
+    """Where a language's first project file stands in `PROJECT_FILES`: the order that settles
+    a tie at the root. A language with no project file stands last."""
+    return min(
+        (
+            PROJECT_FILES.index(pattern)
+            for pattern, named in LANGUAGE_SOURCES
+            if named == language and pattern in PROJECT_FILES
+        ),
+        default=len(PROJECT_FILES),
+    )
+
+
+def _by_count(hits: Sequence[_Hit]) -> list[tuple[str, int]]:
+    """The languages of `hits` with their file counts, most files first; equal counts go to the
+    language whose project file comes first in `PROJECT_FILES`, then to the language's name."""
+    counts: dict[str, int] = {}
+    for hit in hits:
+        language = LANGUAGE_SOURCES[hit.rank][1]
+        counts[language] = counts.get(language, 0) + 1
+    return sorted(
+        counts.items(), key=lambda item: (-item[1], _project_order(item[0]), item[0])
+    )
+
+
+def _shown_language(language: str) -> str:
+    """The name a disagreement line gives a language: no `package.json` is opened there, so its
+    count is JavaScript or TypeScript."""
+    return f"{JAVASCRIPT} or {TYPESCRIPT}" if language == JAVASCRIPT else language
+
+
 def _is_interface_file(name: str) -> bool:
     return (
         OPENAPI_NAME_RE.fullmatch(name) is not None
@@ -537,26 +621,62 @@ class _Reader:
 
     def _language(self, matched: Sequence[Path]) -> None:
         hits = sorted(
-            (
-                rank,
+            _Hit(
                 len(self._relative(path).parts),
+                rank,
                 self._relative(path).as_posix(),
                 path,
             )
             for path in matched
             if (rank := _language_rank(path.name)) is not None
         )
-        for rank, _, _, path in hits:
-            language = LANGUAGE_SOURCES[rank][1]
-            if path.name == PACKAGE_JSON:
-                package = self._package(path)
-                if package is None:
+        if not any(fnmatch.fnmatchcase(hit.path.name, CSHARP_PROJECT) for hit in hits):
+            # A solution in a repository with no project file is no C# signal: Visual Studio
+            # solutions also hold Python, F# and C++ projects.
+            hits = [
+                hit
+                for hit in hits
+                if not fnmatch.fnmatchcase(hit.path.name, CSHARP_SOLUTION)
+            ]
+        while hits:
+            root = [
+                hit
+                for hit in hits
+                if hit.depth == 1 and _is_project_file(hit.path.name)
+            ]
+            pool = root or hits
+            ranked = _by_count(pool)
+            if (
+                not root
+                and len(ranked) > 1
+                and ranked[0][1] <= DOMINANCE * ranked[1][1]
+            ):
+                counts = ", ".join(
+                    f"{_shown_language(language)} {count}" for language, count in ranked
+                )
+                nearest = min(hits, key=lambda hit: (hit.depth, hit.text))
+                self.listed.append(
+                    Listed(nearest.path, None, f"{LANGUAGE_NOT_WRITTEN}: {counts}")
+                )
+                return
+            winner = ranked[0][0]
+            for hit in pool:
+                if LANGUAGE_SOURCES[hit.rank][1] != winner:
                     continue
-                beside = path.parent / TSCONFIG in self.present
-                if beside or _declares_typescript(package):
-                    language = TYPESCRIPT
-            self.found.append(Found(LANGUAGE, language, path, None))
-            return
+                path = hit.path
+                language = winner
+                if path.name == PACKAGE_JSON:
+                    package = self._package(path)
+                    if package is None:
+                        continue
+                    beside = path.parent / TSCONFIG in self.present
+                    if beside or _declares_typescript(package):
+                        language = TYPESCRIPT
+                self.found.append(Found(LANGUAGE, language, path, None))
+                return
+            # None of the winner's package.json files parses: the language is decided again
+            # among the other build files.
+            hits = [hit for hit in hits if LANGUAGE_SOURCES[hit.rank][1] != winner]
 
     def _rules_file(self) -> None:
         path = self.root / RULES_FILE
@@ -2224,6 +2344,21 @@ def spec_location(workspace_folder: Path, tracked: Path) -> str:
     return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
 
 
+def map_location(workspace_folder: Path, tracked: Path) -> str:
+    """The map file as the pointer's sentence names it, as `spec_location` names the spec
+    folder: in the parent layout from the workspace folder; in the specs layout from both
+    starting folders, inside the specs repository, where a Codex spec author starts, and from
+    the workspace folder, where a Claude Code session starts through the parent `CLAUDE.md`'s
+    import. The name holds no pipe and no backtick: `_usable` refuses one first."""
+    if workspace.same_path(tracked, workspace_folder):
+        return f"`{workspace.MAP_FILE}` in the workspace folder"
+    name = tracked.name
+    return (
+        f"`{workspace.MAP_FILE}` in the specs repository `{name}`, "
+        f"`{name}/{workspace.MAP_FILE}` from the workspace folder"
+    )
+
+
 def team_map_block(
     rows: Sequence[MapRow], location: str, columns: Sequence[str] = TEAM_MAP_COLUMNS
 ) -> list[str]:
@@ -2243,11 +2378,14 @@ def team_map_block(
     ]
 
 
-def pointer_block(location: str, services: Sequence[str]) -> list[str]:
+def pointer_block(
+    location: str, map_location: str, services: Sequence[str]
+) -> list[str]:
     """The pointer, begin marker to end marker: the `## Team map` heading, the map's Spec
-    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE`. It holds
-    no table and no absolute path: the file is shared through git, and each reader knows its
-    own kit folder."""
+    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE` with
+    `map_location`, the map file as `map_location()` names it, in its slot. It holds no table
+    and no absolute path: the file is shared through git, and each reader knows its own kit
+    folder."""
     return [
         POINTER_BEGIN,
         "## Team map",
@@ -2256,7 +2394,7 @@ def pointer_block(location: str, services: Sequence[str]) -> list[str]:
         "",
         f"Services: {', '.join(dict.fromkeys(services))}",
         "",
-        POINTER_SENTENCE,
+        POINTER_SENTENCE.replace("{map_location}", map_location),
         TEAM_MAP_END,
     ]
 
@@ -2649,7 +2787,11 @@ def run(
     overview = overview_block(merged.rows)
     pointer = None
     if not in_agents_md:
-        pointer = pointer_block(location, [row.service for row in merged.rows])
+        pointer = pointer_block(
+            location,
+            map_location(root, prepared.tracked),
+            [row.service for row in merged.rows],
+        )
     try:
         composed = _composed(prepared, team, overview, pointer)
     except CouldNotMeasure as problem:
@@ -2708,15 +2850,52 @@ def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[st
     ]
 
 
+def _says_older_header(agents: bytes) -> bool:
+    """Whether line 3 of `agents`, a composed `AGENTS.md`, is `OLDER_HEADER_LINE`, in any line
+    ending, with a byte order mark dropped. A byte that does not decode makes its line no
+    match, so the check never stops a run."""
+    lines = split_lines(agents.decode("utf-8-sig", errors="replace"))
+    return len(lines) >= 3 and lines[2] == OLDER_HEADER_LINE
+
+
+def _older_header(
+    prepared: _Prepared, composed: _Composed, finished: bool
+) -> list[str]:
+    """The line naming line 3 of `AGENTS.md` when it is `OLDER_HEADER_LINE`, which says the file
+    holds the team map, untrue once the pointer stands there: the team edits it by hand. It says
+    the file holds the pointer after a write, and in a dry run that finds the pointer already
+    beside its map file (`found.pointer`); any other dry run says the file would hold it once
+    written, naming no move, because in a file edited by hand none may be pending. None in the
+    old layout, which makes the line true, and when line 3 says anything else. It names no map
+    file, so it never reads as the move."""
+    if composed.map_file is None or not _says_older_header(composed.agents):
+        return []
+    said = (
+        f"{shown(prepared.agents, prepared.workspace)}:3 is an older kit's line that says "
+        "this file holds the team map and overview"
+    )
+    if not finished and prepared.found.pointer is None:
+        return [
+            f"{said}; once written it would hold the pointer, not the team map: edit that "
+            "line by hand after the write, the run never rewrites a line outside its blocks"
+        ]
+    return [
+        f"{said}; the file holds the pointer, not the team map: edit that line by hand, the "
+        "run never rewrites a line outside its blocks"
+    ]
+
+
 def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
     """The dry run's size lines, the map file's first, if the run writes one, and `AGENTS.md`'s
-    last, with the move between them when the run would make one."""
+    last, with the move between them when the run would make one, and after it the line
+    naming an older kit's line 3 of `AGENTS.md` when that line is still there."""
     root = prepared.workspace
     lines: list[str] = []
     if composed.map_file is not None:
         size = len(composed.map_file)
         lines.append(f"{shown(prepared.map_file, root)}: would be {size} bytes")
     lines += _moving(prepared, composed, finished=False)
+    lines += _older_header(prepared, composed, finished=False)
     lines.append(
         f"{shown(prepared.agents, root)}: would be {len(composed.agents)} bytes"
     )
@@ -2749,7 +2928,8 @@ def _written(
     way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
     it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
     back stopped at the folder has done both files, and its lines say so before the reason. The
-    lines of what was done, the move when there was one, `AGENTS.md`'s last; and what stopped
+    lines of what was done, the move when there was one, then the line naming an older kit's
+    line 3 of `AGENTS.md` when that line is still there, `AGENTS.md`'s last; and what stopped
     it, if anything did."""
     root = prepared.workspace
     done: list[str] = []
@@ -2771,6 +2951,7 @@ def _written(
         except CouldNotMeasure as problem:
             return [*done, agents], problem
     moved = _moving(prepared, composed, finished=True)
+    older = _older_header(prepared, composed, finished=True)
     if composed.map_file is None and prepared.found.map_file is not None:
         # Both files are done: a folder the system will not remove is said after them.
         folder = prepared.map_file.parent
@@ -2781,7 +2962,7 @@ def _written(
                 )
         except CouldNotMeasure as problem:
             return [*done, *moved, agents], problem
-    return [*done, *moved, *emptied, agents], None
+    return [*done, *moved, *older, *emptied, agents], None
 
 
 def _stopped(line: str, done: Sequence[str] = ()) -> Report:

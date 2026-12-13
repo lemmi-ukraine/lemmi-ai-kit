@@ -25,6 +25,9 @@ replaces it, through every shell the harness may use that exists on this machine
   folder off the import path and a sibling module would not be found;
 - the session-start nudge, registered on its own event, prints nothing until its project holds the
   switch file, and prints its lines once the file is there, in every shell;
+- the memory-lesson hook, registered on the event that follows a file write, prints nothing for
+  a memory-note write until its project holds the switch file, and once the file is there the
+  registered string hands on the very bytes the script prints, in every shell;
 - the old, unwrapped command exits non-zero on a missing script, which is the control that shows
   this probe can see the failure at all.
 
@@ -59,6 +62,13 @@ _SCRIPT_REFERENCE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([A-Za-z0-9_.-]+
 _DRAIN = "gate_learnings_drain.py"
 _PREFIX = "gate_shell_prefix.py"
 _NUDGE = "nudge_learnings_drain.py"
+_REMIND = "remind_memory_lessons.py"
+
+# The memory-lesson hook is registered once for each file tool, because the host's `if` field
+# narrows a handler to matching paths and names one tool. The filter is the form tried in a
+# live session: the memory folder of any project under the default configuration folder.
+_FILE_TOOLS = ("Write", "Edit", "MultiEdit")
+_NOTE_FILTER = "{tool}(~/.claude/projects/*/memory/*)"
 
 _SHELLS = ("bash", "sh", "powershell", "pwsh")
 _POWERSHELLS = ("powershell", "pwsh")
@@ -116,6 +126,7 @@ class _Registered(NamedTuple):
     timeout: int | None
     kind: str
     event: str
+    condition: str | None  # the handler's `if` field
 
 
 def _registered() -> list[_Registered]:
@@ -138,13 +149,20 @@ def _registered() -> list[_Registered]:
                         cast("int | None", hook.get("timeout")),
                         str(hook.get("type")),
                         event,
+                        cast("str | None", hook.get("if")),
                     )
                 )
     return found
 
 
+def _entries(script: str) -> list[_Registered]:
+    """Every registration of a script: one for most hooks, one per file tool for the
+    memory-lesson hook."""
+    return [item for item in _registered() if item.script == script]
+
+
 def _entry(script: str) -> _Registered:
-    matching = [item for item in _registered() if item.script == script]
+    matching = _entries(script)
     assert len(matching) == 1, (
         f"expected exactly one registration of {script}: {matching}"
     )
@@ -258,6 +276,37 @@ def _session_start(project: Path) -> bytes:
     ).encode("utf-8")
 
 
+def _memory_note(config: Path) -> Path:
+    """A memory note in a configuration directory made for the test: the folder is created, and
+    the hook reads neither it nor the note."""
+    note = config / "projects" / "some-project" / "memory" / "note.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    return note
+
+
+def _remind_project(path: Path, *, switched_on: bool) -> Path:
+    """A project with or without the memory-lesson hook's switch file."""
+    (path / ".ai").mkdir(parents=True)
+    if switched_on:
+        (path / ".ai" / "memory-lesson-hook.json").write_text(
+            '{"enabled": true}', encoding="utf-8"
+        )
+    return path
+
+
+def _note_write(note: Path, project: Path) -> bytes:
+    """What the harness hands a PostToolUse hook on stdin after a Write of `note`."""
+    return json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(note), "content": "body"},
+            "tool_response": {"filePath": str(note), "type": "create"},
+            "cwd": str(project),
+        }
+    ).encode("utf-8")
+
+
 def _fixture_root(base: Path, name: str, *scripts: str) -> Path:
     """A plugin folder holding the fixture under each script name given; with none, an empty folder."""
     root = base / name
@@ -272,14 +321,18 @@ def _fixture_root(base: Path, name: str, *scripts: str) -> Path:
 
 
 def _find(script: str) -> str | None:
-    matching = [item.command for item in _registered() if item.script == script]
-    return matching[0] if len(matching) == 1 else None
+    """The one command a script is registered with, or None when it is not registered or its
+    registrations disagree: a hook registered once per file tool still has one command to
+    launch."""
+    commands = {item.command for item in _registered() if item.script == script}
+    return commands.pop() if len(commands) == 1 else None
 
 
 def _jobs(base: Path) -> dict[str, _Job]:
     """Every launch to make. An entry that is not registered gets no launch, so the tests for it
     fail by name instead of the whole fixture failing before any test can say why."""
     drain, prefix, nudge = _find(_DRAIN), _find(_PREFIX), _find(_NUDGE)
+    remind = _find(_REMIND)
     old = f'uv run --no-project --python ">=3.11" python -B "{_PLACEHOLDER}/hooks/{_DRAIN}"'
     empty = _fixture_root(base, "empty")
     both = _fixture_root(base, "both", _DRAIN, _PREFIX)
@@ -325,6 +378,14 @@ def _jobs(base: Path) -> dict[str, _Job]:
     nudge_on = _nudge_project(base / "nudge_on", switched_on=True)
     nudge_off = _nudge_project(base / "nudge_off", switched_on=False)
     nudge_on_env = {"CLAUDE_PROJECT_DIR": str(nudge_on)}
+    memory_config = base / "memory_config"
+    note = _memory_note(memory_config)
+    remind_on = _remind_project(base / "remind_on", switched_on=True)
+    remind_off = _remind_project(base / "remind_off", switched_on=False)
+    remind_on_env = {
+        "CLAUDE_PROJECT_DIR": str(remind_on),
+        "CLAUDE_CONFIG_DIR": str(memory_config),
+    }
     text = "привіт ☃ plain"
     jobs: dict[str, _Job] = {
         "old command, script missing": _Job(old, empty, _mode("echo"), {})
@@ -342,6 +403,10 @@ def _jobs(base: Path) -> dict[str, _Job]:
         if nudge is not None:
             jobs[f"malformed stdin ({label}), drain nudge"] = _Job(
                 nudge, real, payload, nudge_on_env
+            )
+        if remind is not None:
+            jobs[f"malformed stdin ({label}), memory-lesson hook"] = _Job(
+                remind, real, payload, remind_on_env
             )
     # Each scenario runs on one entry; the entries share one launcher (asserted separately), and
     # the scripts are each exercised by the scenarios that matter to them.
@@ -384,6 +449,19 @@ def _jobs(base: Path) -> dict[str, _Job]:
             _session_start(nudge_off),
             {"CLAUDE_PROJECT_DIR": str(nudge_off)},
         )
+    if remind is not None:
+        jobs["script missing, memory-lesson hook"] = _Job(
+            remind, empty, _mode("echo"), {}
+        )
+        jobs["real memory-lesson hook, switch file present"] = _Job(
+            remind, real, _note_write(note, remind_on), remind_on_env
+        )
+        jobs["real memory-lesson hook, no switch file"] = _Job(
+            remind,
+            real,
+            _note_write(note, remind_off),
+            {**remind_on_env, "CLAUDE_PROJECT_DIR": str(remind_off)},
+        )
     return jobs
 
 
@@ -421,9 +499,10 @@ class _Results:
 
     def __init__(self, base: Path) -> None:
         self.done: dict[tuple[str, str], subprocess.CompletedProcess[bytes]] = {}
+        self.jobs: dict[str, _Job] = {}
         if shutil.which("uv") is None:
             return
-        jobs = _jobs(base)
+        jobs = self.jobs = _jobs(base)
         shells = [name for name in _SHELLS if _shell_argv(name)[0] is not None]
         with ThreadPoolExecutor(max_workers=6) as pool:
             futures = {
@@ -454,7 +533,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> _Results:
 def test_every_registered_script_exists_and_every_hook_script_is_registered() -> None:
     registered = {item.script for item in _registered()}
     on_disk = {path.name for path in _HOOKS_DIR.glob("*.py")}
-    assert registered == {_DRAIN, _PREFIX, _NUDGE}, registered
+    assert registered == {_DRAIN, _PREFIX, _NUDGE, _REMIND}, registered
     assert registered == on_disk, (
         f"registered but absent: {sorted(registered - on_disk)}; present but not registered: {sorted(on_disk - registered)}"
     )
@@ -477,11 +556,14 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
     """The launcher is the same text in every entry, so a fix to it cannot reach only some hooks."""
     # `type` is required, and the hooks reference gives it five values; only a "command" entry runs
     # the shell string the launcher is. Asserted per script, so every entry is named.
-    assert {item.script: item.kind for item in _registered()} == {
-        _DRAIN: "command",
-        _PREFIX: "command",
-        _NUDGE: "command",
-    }, "every registered entry must be a command hook"
+    assert sorted((item.script, item.kind) for item in _registered()) == sorted(
+        [
+            (_DRAIN, "command"),
+            (_PREFIX, "command"),
+            (_NUDGE, "command"),
+            *[(_REMIND, "command")] * len(_FILE_TOOLS),
+        ]
+    ), "every registered entry must be a command hook"
     shapes = {item.command.replace(item.script, "<script>") for item in _registered()}
     assert len(shapes) == 1, f"the entries do not share a launcher: {sorted(shapes)}"
     (shape,) = shapes
@@ -546,7 +628,7 @@ def test_the_import_scan_sees_a_module_that_is_not_in_the_standard_library() -> 
     ]
 
 
-@pytest.mark.parametrize("script", [_DRAIN, _PREFIX, _NUDGE])
+@pytest.mark.parametrize("script", [_DRAIN, _PREFIX, _NUDGE, _REMIND])
 def test_a_registered_hook_script_imports_only_the_standard_library(
     script: str,
 ) -> None:
@@ -572,12 +654,33 @@ def test_the_matchers_cover_the_tools_each_hook_judges() -> None:
     assert set(_entry(_PREFIX).matcher.split("|")) == {"Bash", "PowerShell"}
 
 
+def test_the_memory_lesson_hook_has_one_handler_per_file_tool_behind_its_path_filter() -> (
+    None
+):
+    """One handler for each file tool: its matcher is that tool, and its `if` names the same
+    tool and the memory folder of any project under the default configuration folder. A
+    handler without the filter would start the launcher on every write of its tool, and a
+    filter that names another tool would never match its own handler's calls."""
+    handlers = _entries(_REMIND)
+    assert sorted(item.matcher for item in handlers) == sorted(_FILE_TOOLS), handlers
+    for item in handlers:
+        assert item.condition == _NOTE_FILTER.format(tool=item.matcher), item
+        assert item.event == "PostToolUse", item
+    # No other hook is filtered: each judges every call its matcher names.
+    assert {
+        item.script: item.condition for item in _registered() if item.script != _REMIND
+    } == {_DRAIN: None, _PREFIX: None, _NUDGE: None}
+
+
 def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
-    assert {item.script: item.event for item in _registered()} == {
-        _DRAIN: "PreToolUse",
-        _PREFIX: "PreToolUse",
-        _NUDGE: "SessionStart",
-    }
+    assert sorted((item.script, item.event) for item in _registered()) == sorted(
+        [
+            (_DRAIN, "PreToolUse"),
+            (_PREFIX, "PreToolUse"),
+            (_NUDGE, "SessionStart"),
+            *[(_REMIND, "PostToolUse")] * len(_FILE_TOOLS),
+        ]
+    )
 
 
 def test_the_nudge_runs_when_a_session_opens_and_not_when_one_is_compacted() -> None:
@@ -620,6 +723,7 @@ def test_the_old_unwrapped_command_fails_on_a_missing_script(
         "script missing, learnings guard",
         "script missing, shell-prefix hook",
         "script missing, drain nudge",
+        "script missing, memory-lesson hook",
     ],
 )
 def test_a_missing_script_exits_zero_and_prints_nothing(
@@ -675,10 +779,17 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
     """A guard that cannot read its input must not block unrelated work, whichever shell reads the
     registered string: empty input, text that is not JSON, bytes that are not UTF-8 and a payload
     cut short, for every hook. The nudge is handed this in a project that holds its switch file
-    and is due, so a hook that failed to fail open would print its line."""
+    and is due, so a hook that failed to fail open would print its line; the memory-lesson hook
+    is handed it with its switch on, and its own test below is the control that the same
+    command prints for a payload it can use."""
     failures: list[str] = []
     for label in _MALFORMED_STDIN:
-        for hook in ("shell-prefix hook", "learnings guard", "drain nudge"):
+        for hook in (
+            "shell-prefix hook",
+            "learnings guard",
+            "drain nudge",
+            "memory-lesson hook",
+        ):
             name = f"malformed stdin ({label}), {hook}"
             done = results.get(shell, name)
             if (done.returncode, done.stdout) != (0, b""):
@@ -770,6 +881,44 @@ def test_the_real_drain_nudge_prints_nothing_without_its_switch_file(
     assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
 
 
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_memory_lesson_hook_prints_its_reply_through_the_registered_string(
+    shell: str, results: _Results
+) -> None:
+    """The control for the silences: a Write of a memory note, in a project that holds the switch
+    file, gets the hook's one JSON reply, and the registered string hands the harness the very
+    bytes the script prints when it is run directly on the same input."""
+    name = "real memory-lesson hook, switch file present"
+    done = results.get(shell, name)
+    job = results.jobs[name]
+    direct = subprocess.run(
+        [sys.executable, "-B", str(_HOOKS_DIR / _REMIND)],
+        input=job.stdin,
+        capture_output=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **job.env},
+        timeout=60,
+        check=False,
+    )
+    assert direct.returncode == 0 and direct.stdout, direct.stderr[-300:]
+    assert (done.returncode, done.stdout) == (0, direct.stdout), done.stderr[-300:]
+    reply = cast(dict[str, Any], json.loads(done.stdout.decode("ascii")))
+    assert set(reply) == {"hookSpecificOutput"}
+    inner = cast(dict[str, Any], reply["hookSpecificOutput"])
+    assert set(inner) == {"hookEventName", "additionalContext"}
+    assert inner["hookEventName"] == "PostToolUse"
+    assert isinstance(inner["additionalContext"], str) and inner["additionalContext"]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_memory_lesson_hook_prints_nothing_without_its_switch_file(
+    shell: str, results: _Results
+) -> None:
+    """The default every adopter gets: a memory-note write and no switch file, so exit 0 and no
+    output."""
+    done = results.get(shell, "real memory-lesson hook, no switch file")
+    assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
+
+
 # ------------------------------------------------------------ the README's account of the hooks
 
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -795,7 +944,9 @@ def test_the_readme_counts_the_registered_hooks_and_has_a_table_row_for_each() -
     section = _readme_section("## Hooks")
     registered = _registered()
 
-    assert f"Core registers {_NUMBER_WORDS[len(registered)]} command hooks" in " ".join(
+    # A count of hooks as scripts: a hook registered once per file tool is still one hook.
+    scripts = {item.script for item in registered}
+    assert f"Core registers {_NUMBER_WORDS[len(scripts)]} command hooks" in " ".join(
         section.split()
     )
     for item in registered:

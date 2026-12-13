@@ -42,7 +42,10 @@ a table with one row dropped. Scripts run from an installed copy in `tmp_path`, 
 `tests/test_flow_mapping.py` installs the skill, as a subprocess or loaded in-process by path with
 bytecode writing off. The C#, Go and TypeScript cases run the real helper and never skip: a helper
 that cannot load fails the case with its message, and its first call on a cold uv cache is made
-once per session by `helper_ready`, never inside a case's own time limit.
+once per module run by `helper_ready`, never inside a case's own time limit. The module runs
+its uv calls in a temporary uv cache (`uv_cache`), removed when it ends and never the
+contributor's; the three cases that set `UV_CACHE_DIR` themselves keep a cache of their own
+under `tmp_path`.
 """
 
 from __future__ import annotations
@@ -55,8 +58,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -87,7 +91,36 @@ NOT_CHECKED = "NOT CHECKED"
 SIBLINGS = ("code_index", "flow_support", "vfm")
 
 
-# --- the installed copy and its scripts ------------------------------------------------------
+# --- the uv cache, the installed copy and its scripts ----------------------------------------
+
+
+@pytest.fixture(scope="module", autouse=True)
+def uv_cache() -> Iterator[Path]:
+    """A uv cache of this module's own, made before any case and removed after the last.
+
+    Every case installs a copy of the skill in its own `tmp_path`, and uv keys the environment
+    of a script with inline metadata (the helper `ts_symbols.py`) by the script's path, so each
+    copy that reaches the real uv made an environment of its own in the contributor's uv cache,
+    and nothing deleted it. So `UV_CACHE_DIR` points at a temporary folder for the whole module
+    run, and the cases that call the real uv fetch the helper's pinned grammars once per module
+    run into it, not into the contributor's cache.
+
+    Two things fix its order. It is module-scoped because the `monkeypatch` fixture is
+    function-scoped and cannot be used here, and because `helper_ready` runs the real helper:
+    pytest builds a higher-scoped fixture first, so a session-scoped `helper_ready` would have
+    run in the real cache before this one existed. `helper_ready` is module-scoped too and asks
+    for this fixture by name, so the cache is set before it runs whatever the autouse order. The
+    cache is in `tempfile`'s folder, not under pytest's base temp folder, which pytest keeps for
+    its last three runs. The variable is put back when the module ends, so no other test module
+    sees it, and a case that sets `UV_CACHE_DIR` itself (`monkeypatch.setenv`) is put back to
+    this folder, not to the contributor's.
+    """
+    with (
+        tempfile.TemporaryDirectory(prefix="uv-cache-") as folder,
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        patch.setenv("UV_CACHE_DIR", folder)
+        yield Path(folder)
 
 
 @pytest.fixture
@@ -1494,11 +1527,12 @@ def helper_document(script: Path, root: Path, languages: str) -> dict[str, Any]:
     return json.loads(done.stdout.decode("utf-8"))
 
 
-@pytest.fixture(scope="session")
-def helper_ready() -> None:
-    """One helper run before the first case that reads C#, Go or TypeScript: a cold uv cache is
-    filled here, so no case's own call pays the fetch, and a helper that cannot load fails here
-    with its own message instead of skipping."""
+@pytest.fixture(scope="module")
+def helper_ready(uv_cache: Path) -> None:
+    """One helper run before the first case that reads C#, Go or TypeScript: the cold uv cache
+    (`uv_cache`, new for every module run) is filled here, so no case's own call pays the fetch,
+    and a helper that cannot load fails here with its own message instead of skipping."""
+    assert os.environ["UV_CACHE_DIR"] == str(uv_cache)
     entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
     helper_document(
         skill_dir(entry) / HELPER_SCRIPT,

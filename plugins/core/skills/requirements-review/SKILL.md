@@ -216,24 +216,24 @@ which file sends you to which step is in [references/gate.md](references/gate.md
 ```text
 A finding's wording
 BAD   F-3 unambiguity minor: "Vague word: immediately."
-GOOD  F-3 unambiguity minor, question for the analyst. S-1 criterion 5: "the balance is updated
+GOOD  F-3 unambiguity minor, question for the analyst. S-1 criterion 5: "the due date is updated
       immediately" [unique]. A: before the confirmation is shown; B: within some seconds, by a
-      background job. A test needs the moment it can check the balance: which is meant, and if
+      background job. A test needs the moment it can check the due date: which is meant, and if
       B, within how many seconds?
 
 A contradiction
 BAD   "Criterion 3 is wrong; use the page's deadline."
 GOOD  F-1 consistency major, issue for the product owner. S-1 criterion 3, version
       updated:2026-12-01T09:40Z: "within 24 hours" [unique]; S-3 section Deadlines, version rev:12:
-      "within 2 working days" [unique]. Test design and support would check different deadlines.
-      Which is current, and who decides?
+      "within 2 working days" [unique]. Test design and the librarians would check different
+      deadlines. Which is current, and who decides?
 
 A gap
-BAD   The reviewer writes "a partial refund returns the item price minus shipping" into the
-      finding, as if a source said it.
+BAD   The reviewer writes "a partial renewal skips the copies with a hold" into the finding, as
+      if a source said it.
 GOOD  F-2 completeness blocker, question for the analyst. Absent; it belongs after criterion 3 of
-      S-1. Blocks test design: no expected result can be written for a partial refund. Which
-      amount is returned, and what does the customer see?
+      S-1. Blocks test design: no expected result can be written for a partial renewal. Which
+      copies are renewed, and what does the member see?
 ```
 
 ## Anti-patterns

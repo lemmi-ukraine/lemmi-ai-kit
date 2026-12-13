@@ -9,7 +9,7 @@ and it is the only part of this document that unblocks other work.
 
 Companion documents:
 - [2026-08-22-i2-portability-triage.md](2026-08-22-i2-portability-triage.md) §5–§6, §11 D2 — the decision this implements
-- [../../tasks/I2-TECH-port-upstream-skills.md](../../tasks/I2-TECH-port-upstream-skills.md) — the charter, whose OP-2 D2 revises
+- `tasks/I2-TECH-port-upstream-skills.md` (private planning artifact — not committed to this repository) — the charter of initiative I2, "port the upstream skills", whose OP-2 D2 revises
 
 ---
 

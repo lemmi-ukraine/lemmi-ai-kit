@@ -1,7 +1,7 @@
 # Post-Task Review Checklist
 
 Quick-reference checklist for the review process, Step 0 through Step 9. Use this to verify
-completeness. **It is the whole pipeline or it is not a review** — this checklist previously
+completeness. **It is the whole pipeline or it is not a review** (the light stop of `effort-weights.md` § 3 is the one exception) — this checklist previously
 listed only Steps 1–8, so the blast-radius step and the mandatory CLOSE self-challenge were
 invisible to anyone working from it.
 

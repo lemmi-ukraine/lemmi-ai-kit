@@ -6,7 +6,23 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **8**. v8 renames and removes no key and moves no count. It adds
+`schemaVersion`: **10**. v10 renames and removes no key and moves no count. It adds
+`sessions[].kitUsage`: per session, the use of the kit's skills and of Claude Code's tools, by
+registry id and by thread, with its support-CLI runs, skill-script runs, other programs and Workflow
+runs (§ `sessions[].kitUsage`, below). It also adds the top-level `unmeasured`: the sessions a
+task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
+walk dropped for having no user message, each with its reason (§ `unmeasured`, below). `SCHEMA_KEYS` gains the session key and
+the top-level key. **A report that compares a window with one built by v9 must say so:** that
+window has no kit-use counts and no `unmeasured` list, so they read "not measured" there, never 0.
+
+v9 renames and removes no key and moves no count. It adds
+`sessions[].knowledgeUse.ruleActions` beside `homeReads`: per session, main thread and sub-agents
+apart, the shell commands that the rules of the project the run is started from forbid, read from
+that project's `.ai/rule-actions.json` (§ `sessions[].knowledgeUse`, below). `SCHEMA_KEYS` gains no
+key, since the new one sits inside `knowledgeUse`. **A report that compares a window with one built
+by v8 must say so:** that window has no rule counts, so they read "not measured" there, never 0.
+
+v8 renames and removes no key and moves no count. It adds
 `sessions[].transcriptOmittedBytes`, the bytes of transcript lines the 120 KB cap left out of the
 session digest (0 under the cap; the operator's turns, kept in the section after the marker,
 are not counted), and the cut's marker now says how many lines and KB it left out:
@@ -79,16 +95,41 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 8,
+  "schemaVersion": 10,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
   "subAgentErrorTaxonomy": { … },  // see below — same shape as errorTaxonomy, computed over sub-agent transcripts
   "deepDiveCandidates": { … },         // v4 — deterministic Phase-3 selection (see below)
   "subAgentDeepDiveCandidates": { … }, // v4 — deterministic Phase-3b selection (see below)
-  "sessions": [ { … } ]            // see below
+  "sessions": [ { … } ],           // see below
+  "unmeasured": [ { "sessionId": "…", "reason": "no transcript" } ]   // v10 — sessions asked for and not measured (see below)
 }
 ```
+
+### `unmeasured` (v10)
+
+The sessions the run was asked for and could not count, so that a total over `sessions` is never
+read as complete when it is not. Each item is `{ "sessionId": "…", "reason": "…" }`, and
+the reason is one of three fixed words, never a path or a message:
+
+- `no transcript`: task mode was given the id and the session folder holds no transcript of that
+  name (deleted after 30 days, or made on another machine);
+- `unreadable`: task mode was given the id and its transcript exists but could not be opened or
+  processed (stderr and the digest give the longer reason); in any mode, a session whose
+  processing raised; or, in any mode, a session whose
+  kit-usage pass failed: it stays in `sessions` with every other key and no `kitUsage`
+  (§ `sessions[].kitUsage`), and the run's exit code does not change;
+- `no user message`: outside task mode, a session in the window that the walk drops for having
+  no user message.
+
+The items are grouped by reason, in the order above, each group in the order given (task mode:
+the order of the ids; otherwise the order of the transcripts' file names). Task mode still exits 5
+when one of its ids is unmeasured (§ Task mode); a session outside `--since`/`--until` is not
+asked for and is never listed. The list is empty when every session asked for was counted. In a
+window walk the item of a session whose processing raised also holds `startTime` and `endTime`,
+the first and last timestamp the date prescan found in its transcript (each only when found), the
+keys and shape of a `sessions[]` entry, so that a reader dates the session by its own day.
 
 ### `deepDiveCandidates` / `subAgentDeepDiveCandidates` (v4)
 
@@ -250,7 +291,8 @@ taxonomies.
   "userRejected": 0,             // v4 (additive) — per-session count of user-rejected results (see `errorTaxonomy`); kept out of errorsByCategory and NOT capped like the samples
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
-  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
+  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
+  "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted (see § sessions[].kitUsage)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -303,12 +345,13 @@ used a skill, set against sessions that did not, can also differ in model (`mode
 (`counts`, `transcriptBytes`) and kind of work (`toolsUsed`), so match the two groups on those
 fields first.
 
-### `sessions[].knowledgeUse` (v7)
+### `sessions[].knowledgeUse` (v7; `ruleActions` v9)
 
-Whether the knowledge the kit records gets read: per session, the reads of the kit's **homes** (a
-module README, a skill file, a rule file), on the main thread and in the sub-agents apart, each
-beside the tool calls it was counted over. It is report-only: the counts sit beside the classes,
-never in them, so no error class, exit code or digest gate moves.
+Whether the knowledge the kit records gets used: per session, the reads of the kit's **homes** (a
+module README, a skill file, a rule file) and, since v9, the shell commands a project's own rules
+forbid, on the main thread and in the sub-agents apart, the home reads beside the tool calls they
+were counted over. It is report-only: the counts sit beside the classes, never in them, so no
+error class, exit code or digest gate moves.
 
 ```jsonc
 "knowledgeUse": {
@@ -323,6 +366,18 @@ never in them, so no error class, exit code or digest gate moves.
       "shellReads": { "readme": 1, "skill": 0, "rule": 0 }   // shell reads of a home, by kind
     },
     "subAgents": { … }             // the same keys, over every sub-agent of the session together
+  },
+  "ruleActions": {                 // v9
+    "main": {
+      "status": "counted",         // or "not-configured" / "not-counted", with the reason
+      "reason": null,
+      "file": "~/…/project/.ai/rule-actions.json",   // the file the run read, redacted
+      "rules": [ { "id": "no-force-push", "source": "CONTRIBUTING.md, …", "rootOnly": true, "status": "counted", "reason": null } ],
+      "counts": { "no-force-push": 1 },      // per counted rule: the shell commands it counted
+      "unlocated": { "no-force-push": 0 },   // per counted rootOnly rule: commands with no known place
+      "samples": { "no-force-push": ["git push --force origin main"] }   // up to 2 per rule, redacted
+    },
+    "subAgents": { … }             // the same keys, over every sub-agent of the session together
   }
 }
 ```
@@ -333,6 +388,14 @@ the error's name); the session stays in the run and the exit code does not chang
 `readme`, `skill`, `rule`, `outsideRoot` and `shellReads` are then `null`, and `toolCalls` keeps its
 number, because counting tool calls needs no root. Write the reason, never a 0. Both threads carry
 the same status: the sub-agents are measured against the main thread's root.
+
+Rule actions are `not-configured` when the run's working directory holds no
+`.ai/rule-actions.json`, and `not-counted` when the file cannot be read, is not UTF-8 JSON or is not
+in the format below, each with a reason of its own, or when counting them raised (`could not be
+counted`, with the error's name); `counts`, `unlocated` and `samples` are then empty, and the home
+reads stand. A rule whose `match` or `unless` does not compile (`re.error`, or `ValueError` for
+flags that cannot go together) is `not-counted` in `rules`, with its reason, and has no key in
+`counts`; the others are counted. Both threads carry the same status: they read one file.
 
 **Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
 either thread, does not move it.
@@ -393,8 +456,138 @@ as `outsideRoot`.
 The text cannot tell what a run did, so a read that an `&&` skipped, or one after a move that
 failed, is counted where the text places it.
 
-The root, the one string `homeReads` holds, passes `redact()`, and `--self-check` scans the
-aggregate and the digests it reaches.
+**Rule actions (v9).** A project lists the actions its rules forbid in `.ai/rule-actions.json`,
+read once per run from the **working directory of the run**: the project the extractor is started
+from, whatever folder a session started in. The kit ships no list: one project's rules read as
+every project's would be wrong for the rest, so a project writes its own, for example:
+
+```json
+{
+  "rules": [
+    {
+      "id": "no-force-push",
+      "source": "CONTRIBUTING.md, Branches: never force-push a shared branch",
+      "match": "git(?:\\s+-C\\s+\\S+)*\\s+push(?=\\s).*\\s(?:-f|--force)(?:\\s|$)",
+      "rootOnly": true
+    }
+  ]
+}
+```
+
+- Each rule has `id` (a non-empty string, used once), `source` (the rule it stands for), `match` (a
+  Python `re` pattern) and `rootOnly` (`true` or `false`); `unless` (a pattern) is optional. A file
+  that breaks this is not counted as a whole, with the rule and key named.
+- A rule applies to `Bash` and `PowerShell` calls only, and reads each **simple command** of a call
+  as the shell reads it (the parser of the shell reads above): its words, quotes removed, each word
+  cut at 2,000 characters, joined by single spaces. The body of a heredoc or of a PowerShell
+  here-string, a `#` comment and the words after a redirect are not in it. `match` must match from
+  the first word (`re.match`), so a quoted argument (an `echo`'s, a `grep`'s, a commit message)
+  never starts a match, though a quoted verb (`"git" commit`) does, and a wrapper or an assignment
+  before the verb (`timeout 60` before `git …`, `X=1` before `uv run …`) is the pattern's to allow.
+  `unless` is searched in the same simple command, every word of it, and in no other: a `--` in a
+  `git add` before a commit does not exempt the commit, and neither does an `export` earlier in the
+  call; and a quoted word that holds ` -- ` (a commit message) exempts a commit, an undercount. A
+  call counts at most once per rule, however many of its simple commands match.
+- The 2,000-character cut bounds the length a pattern reads, not the time it takes: a pattern with
+  nested quantifiers (`(a+)+`) can still stall a run, so keep patterns linear.
+- A `rootOnly` rule counts a command only where it runs inside the folder that holds the rule file
+  (the run's working directory), not the session's root: the record's `cwd`, then each move before
+  the command that still holds there, followed as for the shell reads above, and for a git command
+  its own `-C` options before the subcommand, each placed against the one before. A move into that
+  folder or within it keeps the command there; a command placed elsewhere counts nowhere. One
+  whose place is not known (no `cwd`, a move or `-C` to a target that is not plain text, or a
+  `popd` or `Pop-Location` with nothing to go back to) is tallied in `unlocated`, beside the
+  count and never in it.
+- `samples` keep up to two matched simple commands per rule and thread, cut at 200 characters, to
+  audit what a pattern matched. A pattern can match a command that is not the action, or miss one
+  that is: the words after a redirect are dropped, so a `--` written after one is not seen, and a
+  command run through a script or an alias is not seen at all. Read the samples.
+
+The root, the one string `homeReads` holds, the rule file's path, each rule's id, source and
+reason, and every sample pass `redact()`, and `--self-check` scans the aggregate and the digests
+they reach.
+
+### `sessions[].kitUsage` (v10)
+
+How much of the kit and of Claude Code each session used, counted by registry id and by thread, in a
+pass of its own that reads the main transcript and every sub-agent and Workflow-agent transcript
+once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
+sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
+are written; a reader takes a missing one as 0. The object holds no message text, command argument,
+path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
+by the session's first 8 characters and the error's class; every other key stays, and the session
+is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
+extractor refuses to write an aggregate with any other.
+
+| Key | Holds |
+|---|---|
+| `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
+| `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, or a name is no key (below) and counts under `_other` |
+| `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
+| `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
+| `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
+| `scripts` | `{ "<skill>/<file>.py": use leaf }`: skill-script runs, an interpreter (`python`, `python3`, `uv run … python`) or the script itself run on a path `…/skills/<skill>/scripts/<file>.py`, with either separator |
+| `programs` | `{ program: use leaf }`: every other command, by the program's name with its path stripped and no argument; a wrapper is not the program (below) |
+| `workflows` | `{ kind: { "main", "agent", "workflow" } }`: Workflow runs by kind (below); no run name is kept |
+| `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too; `commands` is there only when one is; a name that is no key (below) counts under `_other` |
+| `notCounted` | `unknownShapes`, `unknownTypes` (by record type name, a record with no `type` as `_no_type`, a name that is no key (below) under `_other`), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unparsedCommands`, `unmappedNames` (the distinct bare names under `unregistered`, skills and commands together, counted before the key rule, so two names under `_other` are two): what the pass could not count, each with its number |
+
+A **use leaf** is `{ "main": n, "agent": n, "workflow": n, "errors": n }`, the uses by thread and the
+uses whose call's result was marked `is_error`.
+
+**Commands, scripts and programs** come from the Bash calls. PowerShell calls are not read, and
+neither is the Windows `py` launcher as an interpreter: a support-CLI run through it counts as the
+program `py` (both decided, not defects). Each
+call's text is split into its simple commands as a shell reads them: the text of a quote or of a
+heredoc body is no command, so `bash -c "…"`, `echo "…"`, `eval`, `xargs` and `sudo` count as
+themselves and nothing inside their quoted text counts. Bash's reserved words (`if`, `for`, `do`,
+`done`, …), the patterns of a `case` branch, a function definition `name()` and an empty program
+word (a lone backslash, `""`) are no command; the first command of a function's body, when it
+stands on the definition's line, is not read either, as with `function name {`. An unquoted
+Windows absolute path (a drive-letter path or a `\\host\share\…` path) is read with its separators, which
+Bash's escape would otherwise remove: a drive-letter path ending in `python.exe` is a Python interpreter and
+`C:\…\mytool.exe` the program `mytool.exe`. A wrapper is stripped to the program
+it runs: leading `NAME=value` assignments, `env` with its options and assignments, `time`, `nice`,
+and `uv run` with its options (and the options of `uv` before `run`); `uv run -m <module>` and
+`uv run <file>.py` run Python. A program or a script path written through a variable
+(`$PROG`, `$DIR/run.py`) counts by the word as written, never by the value the shell would give
+it, even when the same command set the variable first (a known limit, decided, not a defect). A support-CLI run is a Python interpreter (`python`, `python3`, a
+version such as `python3.11`, each with or without `.exe`) running the `lemmi_ai_kit` module with
+the `-m` option and a subcommand, or the console script `lemmi-ai-kit` followed by a subcommand. A call whose result is an error gives one
+error to each use the call made: in `a && b` both get it. A call whose text leaves a quote, a
+substitution or subshell (`$(`, a backtick, `(`), or a heredoc body open is not split at all: it
+is counted once under `notCounted.unparsedCommands` and nowhere else. Braces are not matched: an
+unbalanced `{` group is split and its commands are counted, and a `)` that closes nothing is read
+as the end of a `case` pattern, so the commands before it in its pipeline are not counted; neither
+counts as an unparsed command.
+
+**Keys.** Every name the pass turns into a key is kept only when it fits the rule of its kind. A
+skill's or a support-CLI subcommand's name (`skills`, `skillsByName`, `commandsByName`,
+`unregistered`) is 1 to 80 letters, digits and `:_.-`, the first a letter or a digit, so no name
+can be or merge with `_other`. A program, a `lint` target, a tool (`tools`), a record type
+(`notCounted.unknownTypes`) and a script fit the usage ledger's key pattern (1 to 80 characters,
+the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
+`/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
+a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
+any kind and counts under `_other`. Any other name is counted under the key `_other` of the same
+map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
+item outside the ledger's version shape is left out and counted (above). The workflow kinds are
+the extractor's own fixed phrases. So every key and item of `kitUsage` fits the usage ledger's
+gate, nothing is lost, and the ledger never refuses the session's record for a name the
+transcript holds.
+
+**Workflow runs.** Each Workflow call is a run, counted in the thread that made it. Its name is the
+result record's `toolUseResult.workflowName`, else the `name` of the `meta` object of the call's
+inline `script` (read as text, never run); with neither, the run is `unnamed`. The kind is the first
+pattern of `WORKFLOW_KINDS`, a fixed list in the extractor, found in the name in lower case, else
+`unclassified`. **The kinds are a heuristic over run names**, not a label the run carries. A resume
+(`resumeFromRunId` set) and a `runId` already counted in the session are not counted again.
+
+**Registry not read.** `commands`, like `skills`, `exposure` and `unregistered`, is absent; the
+support-CLI runs are kept by subcommand name in `commandsByName` (`{ name: use leaf }`), beside
+`skillsByName`. `scripts`, `programs`, `workflows`, `tools`, `ccVersions` and `notCounted` are
+written as with the registry read.
 
 ## Redaction & privacy
 
@@ -491,8 +684,11 @@ reached `aggregate.json` only, which `task-learnings` never reads. The digest's 
 **The Knowledge use block** (`## Knowledge use`, between the sub-agent block and the operator turns,
 v7) prints `sessions[].knowledgeUse`: the project root, then for the main thread and for the
 sub-agents the home reads by kind with the tool calls beside them, the reads outside the root, and
-the shell reads by kind. A status other than `counted` prints its reason and no number. It never
-moves the `Gate`.
+the shell reads by kind. Since v9 a line after them names the rule file the run read and its number
+of rules, and each rule follows with its count on the main thread and in the sub-agents, a
+root-only rule's unlocated commands beside it, and up to two redacted samples per thread; a file
+that is not configured or not counted prints one line with its reason instead. A status other than
+`counted` prints its reason and no number. It never moves the `Gate`.
 
 **Re-asks are deliberately NOT detected.** Corrections have lexical markers that
 `sweep_user_corrections.py` can grep; a re-ask is the same request restated in different words and
@@ -540,8 +736,13 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
   project's folder. `--since` and `--until` are ignored, as with one `--session`.
 - **Every listed id ends measured or unmeasured, with its reason:** `no transcript in this
   project's session folder`, `transcript unreadable`, or `processing error (<exception type>)`.
-  An unmeasured id is printed on stderr and listed in the digest, and nothing else is written about
-  it (what a failed session left in `sessions/` is removed). A listed session with no operator turn,
+  `processing error (OutputPathTooLong)` means a sub-agent digest's path reached Windows' path
+  limit, 260 characters, and could not be written (stderr gives its length and folder): run again
+  with a shorter output folder. An output folder so long that the session's `sub` folder itself
+  cannot be created still reads `processing error (FileNotFoundError)`; the cure is the same.
+  An unmeasured id is printed on stderr, listed in the digest and, since v10, in the aggregate's
+  `unmeasured` with a fixed reason (§ `unmeasured`), and nothing else is written about it (what a
+  failed session left in `sessions/` is removed). A listed session with no operator turn,
   even one with no user message at all, is measured, because its helpers may have done the task's
   work; with no user message its `transcriptPath` is null. A session that ran in another project's
   folder is measured by a run of its own with that folder as the first argument.

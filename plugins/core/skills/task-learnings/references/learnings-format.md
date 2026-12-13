@@ -15,6 +15,7 @@ optional — see § Routing Fields):
 - **Finding**: The specific insight discovered
 - **Impact**: What to do differently going forward
 - **Category**: architecture | pitfall | external-api | performance | pattern | convention | interaction
+- **Entity**: <ids of what was in use or at fault, the cause first; none if nothing>
 - **Home**: agents-rule | skill:<name> | readme:<path> | comment:<file>:<symbol> | tasks:<tasks/FILE.md> | roadmap | memory
 - **Enforce-via**: lint | test | template | script | prose
 - **Verify-at**: <live file path or symbol that anchors the claim>
@@ -31,6 +32,7 @@ optional — see § Routing Fields):
 | Finding | Yes | One concrete insight per entry |
 | Impact | Yes | Must be actionable — "do X" or "avoid Y" |
 | Category | Yes | Must be one of the canonical slugs (see below) |
+| Entity | Written always; the lint does not require it | What was in use or at fault, comma-separated, the cause first (see § Entity) |
 | Home | No | Routing HINT for the consolidator (see § Routing Fields) — one of the listed forms |
 | Enforce-via | No | How the promoted guidance should bind; `lint`/`test`/`template`/`script` outrank `prose` |
 | Verify-at | No | A live anchor (`<module path>` / `ClassName.method`) for cheap actuality re-checks |
@@ -102,6 +104,30 @@ gate remains the authoritative routing decision, and the consolidator must verif
   refactor rot silently; `branch:`/`until:` makes the expiry visible so the consolidator can
   archive expired entries without re-litigating them.
 
+## Entity
+
+`Entity` links the entry to what it is about, so that the usage ledger (the `usage` command's `lessons`
+form, run by `task-learnings` Step 5 and by `session-retrospective` Phase 7) keeps the link after the
+consolidator drains the buffer. Its value is a comma-separated list, **the first item the cause**: the thing whose
+use or fault produced the lesson, then what else was in use.
+
+| What the item names | How it is written |
+|---------------------|-------------------|
+| A kit skill, or a support-CLI command | Its registry id: `LAK-S` or `LAK-C` plus three digits, in the `id` field of its row in `manifest.toml` (`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml`, a `[[skills]]` or a `[[commands]]` row). Look it up there, never from memory: a renamed entity keeps its id and lists its old name under `aliases` |
+| A Claude Code tool | `cc:<Tool>`, for example `cc:Bash`, which also covers a shell program run through it |
+| A skill the registry does not list (a project's own) | Its name |
+| Nothing the kit or a tool is involved in | The word `none` |
+
+```markdown
+- **Entity**: <registry id of the cause>, cc:Bash, <name of a project's own skill>
+```
+
+The entry's Context keeps the task slug exactly as the hand-off's `Task:` line spells it; that is what ties
+the entry to its task. `lint learnings` checks each id and reports an unknown or malformed one as a note
+naming the entry, and says so when the registry cannot be read; neither changes its verdict, and the entry
+stays as written. An entry with no Entity line still passes: the usage table then derives an entity from
+its other fields and marks it `derived`, which is a guess, so write the line.
+
 ## Canonical Categories
 
 Exactly **seven** categories exist. Each entry lives under the matching `## <section header>` in
@@ -154,6 +180,7 @@ them when reading; never add NEW entries under a non-canonical section.
 - **Finding**: The scheduler stored each reminder as a local time plus the offset in force on the day it was saved, then compared it against the current time. When daylight saving began, the saved offset was out of date, so every comparison was off by an hour. The written convention said to store times "consistently" and never named a zone.
 - **Impact**: Store and compare instants in UTC, and convert to the user's zone only when displaying. Reject a timestamp that arrives without an offset instead of guessing one.
 - **Category**: convention
+- **Entity**: none
 - **Home**: agents-rule
 - **Enforce-via**: test
 - **Verify-at**: Reminders.due

@@ -52,9 +52,21 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 1. If the question is underspecified (no scope/region/timeframe), ask 2–3 clarifying questions first —
    same discipline as the built-in deep-research.
 2. Decompose the question into sub-questions / angles.
-3. Size the owner count by complexity (Anthropic multi-agent heuristic): simple fact-finding → 1;
-   direct comparison / a few facets → 2–4; broad/complex → 5–10+. Fanning out costs ~15× the tokens of
-   a single pass, so only proceed at **≥2 owners**.
+3. Size the owner count by complexity, at most 4 owners, and at most 6 agents in the whole run: the
+   planner, the owners and any follow-up or verification agents count together (starting values, not
+   calibrated; the Orchestration pack's `orchestrate/references/fan-out-budget.md` sets the same run
+   cap). More than 4 owners, or more than 6 agents in the run, only after you gave the operator the
+   token estimate and the decision and they agreed. An owner may carry
+   several related angles. If the angles cannot be grouped into 4 coherent owners and no operator can
+   answer in this run, keep the angles the decision depends on most, as many as 4 owners can carry,
+   pass only those to the planner, and list each angle left out as a coverage caveat in Phase 5. Simple fact-finding → 1; direct comparison / a few
+   facets → 2–4; broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed
+   at **≥2 owners**.
+   Write one line, `Decision: <what this report informs>`, and put it first in the planner prompt
+   (Phase 2) and in every owner prompt (Phase 3): a fan-out with no decision to inform has no point at
+   which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
+   owners in one message, so read the usage window before Phase 3 where the host shows one (with no reading,
+   say so in Phase 5's caveats) and lower the owner count if it cannot hold them.
    **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
@@ -63,7 +75,7 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 ### Phase 2 — Plan sources (build the manifest)
 Spawn **one** planner sub-agent (Agent tool, `general-purpose`) that **reads and follows**
 `research-source-planner/SKILL.md` + its references on the question (do not Skill-tool-invoke it — read
-and follow, to avoid skill nesting). Pass: the question, the angles from Phase 1, `mode: workflow`, the
+and follow, to avoid skill nesting). Pass: the question, the angles kept in Phase 1, the owner count from Phase 1 (the planner adds no owner), `mode: workflow`, the
 fixed manifest path, and this constraint — **assign every kept source to exactly one owner (full static
 assignment); do NOT leave an unclaimed pool**, because this orchestrator dispatches owners as subagents
 and does not run the dynamic CAS claim loop, so a pooled row would silently go unworked. It returns the
@@ -71,7 +83,8 @@ manifest path + a summary (owner ids, kept/dropped/dup counts, plus any row it c
 - **Gate (verify independently — don't trust the self-report):** read the manifest yourself and confirm
   MECE directly — every `keep`, non-`duplicate_of` row has exactly one `owner` (no empty, no double),
   frontmatter `owners` matches the `owner` column set, **no `unclaimed` rows remain**, and counters
-  match the table. If anything fails, send it back once with the specific defect. When it passes, set
+  match the table. If anything fails, send it back once with the specific defect, to the same planner (resumed; a planner
+  started again counts in the run's cap). When it passes, set
   the manifest `status: ready`.
 
 ### Phase 3 — Fan out owners (parallel, disjoint)
@@ -97,9 +110,10 @@ canonicalize the URL (planner dedup L1) and check it against the manifest's exis
 **if it already exists as any row, discard it** (it's already covered; handoffs are expected to be
 mostly no-ops *because* the manifest is already deduplicated). Append only genuinely-new survivors as
 new Sources rows (you, the orchestrator, are the single writer). If a survivor is worth analyzing, run
-**one** smaller disjoint fan-out wave over just those rows — append each new row already populated with
-its assigned `owner` (static path; the wave owners write nothing); otherwise record them as coverage
-caveats for Phase 5. Never analyze a handoff inline, and never give
+**one** smaller disjoint fan-out wave (within the run's cap of 6 agents, with the planner and the owners
+counted) over just those rows — append each new row already populated with
+its assigned `owner` (static path; the wave owners write nothing); otherwise, or when the cap leaves no agent for the wave and no operator agrees to more, record them as
+coverage caveats for Phase 5. Never analyze a handoff inline, and never give
 two owners the same new row.
 
 ### Phase 4 — Verify (optional; off by default)
@@ -110,7 +124,11 @@ look equivalent). Run it when the user asks for rigor, or selectively on finding
 source-credibility** run (goal = a trusted-source backbone, not just coverage), the caller SHOULD enable
 verify on the `central` claims — but verify stays **off by default**; do not auto-trigger it from a fuzzy
 "audit framing" guess (that risks a ~15×-cost misfire), the caller opts in per run. When you do verify, spawn 3 refute-briefed
-verifiers per finding (≥2 refutations kill it); use the `importance` rating to target `central` claims
+verifiers per finding (one finding's verifiers per wave) and count them in the run's cap of 6 agents. The
+planner and n owners leave 5 − n, so one finding's 3 verifiers fit only with 2 owners or fewer, and fewer
+still after a restarted planner or a Phase 3b wave. When they do not fit, give the operator the token estimate first and verify
+only after they agreed; with no operator to ask, verify only the findings whose 3 verifiers fit in what the cap leaves, and list each finding left
+unverified as a Phase 5 caveat (≥2 refutations kill a verified one); use the `importance` rating to target `central` claims
 first (verify *all* `central` findings only if the user wants built-in-style rigor). Verifier agents are
 an explicit **read-only exception** to single-owner fetching: they MAY re-fetch the disputed source to
 check it, but do not own it, write no analysis, and emit only a refute/uphold vote — verification, not a
@@ -118,7 +136,7 @@ second analysis, so ownership disjointness is unaffected.
 
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite
-sources by `id` → `canonical_url`, and list caveats (unresolved `needs-more`/`blocked` sources, weak
+sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, findings Phase 4 could not verify within the run's cap, unresolved `needs-more`/`blocked` sources, weak
 `quality_tier`s). When owners disagree, apply the conflict rule **verified evidence outranks prior
 assertion**. Finally set the manifest `status: done` (this orchestrator is the manifest's single writer
 once fan-out completes).

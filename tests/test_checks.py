@@ -29,6 +29,9 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from test_content_safety import (
+    _INTERNAL_IDS,  # pyright: ignore[reportPrivateUsage]
+)
 from upstream_sync import (
     ENV_VAR,
     SyncRecordError,
@@ -38,6 +41,7 @@ from upstream_sync import (
     resolve_upstream,
 )
 
+import lemmi_ai_kit.manifest as manifest_module
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.cli import (
     _build_parser,  # pyright: ignore[reportPrivateUsage]
@@ -1146,6 +1150,194 @@ def test_a_non_canonical_section_is_a_note_not_a_failure() -> None:
     assert not [f for f in findings if not f.note]
 
 
+# A synthetic session id, built from pieces so that no line of this file holds a token of that
+# shape: a UUID whose third group opens with a version digit and whose fourth opens with a
+# variant digit. Never a fragment of a real id.
+_SESSION_ID_PARTS = ("12345678", "1234", "4abc", "8abc", "123456789abc")
+_PLANTED_SESSION_ID = "-".join(_SESSION_ID_PARTS)
+_NO_ID = "an earlier session"
+
+
+def test_the_lint_reads_the_session_id_shape_the_payload_scan_reads() -> None:
+    """Two copies of one fact: the shape the payload scan forbids in shipped files and the shape
+    the lint notes in an entry. The package cannot import the tests, so it holds its own copy."""
+    scanned = {why: pattern for pattern, why in _INTERNAL_IDS}["a host session id"]
+
+    assert checks.SESSION_ID_SHAPE_RE.pattern == scanned.pattern
+    assert checks.SESSION_ID_SHAPE_RE.flags == scanned.flags
+    assert scanned.search(f"recorded by {_PLANTED_SESSION_ID}")
+
+
+def _learnings_with(*contexts: str, title: str = "A second thing") -> str:
+    """An intake of well-formed entries in one canonical section, one entry per Context given.
+    The last entry carries `title`; the others are numbered."""
+    entries = [
+        f"### [2026-08-22] {title if number == len(contexts) else f'Entry {number}'}\n"
+        f"- **Context**: {context}\n"
+        "- **Finding**: it bites\n"
+        "- **Impact**: do not do that\n"
+        "- **Category**: pitfall\n"
+        for number, context in enumerate(contexts, start=1)
+    ]
+    return "# Project Learnings\n\n---\n\n## Common Pitfalls\n\n" + "\n".join(entries)
+
+
+def _planted_entry_without_its_impact(text: str) -> str:
+    """The intake with the Impact field taken out of the entry that holds the planted id, and
+    out of no other entry."""
+    kept = f"seen in {_PLANTED_SESSION_ID}\n- **Finding**: it bites\n"
+    assert text.count(kept + "- **Impact**: do not do that\n") == 1
+    broken = text.replace(kept + "- **Impact**: do not do that\n", kept)
+    assert broken.count("- **Impact**") == text.count("- **Impact**") - 1
+    return broken
+
+
+def _entry_line(text: str, number: int) -> int:
+    """The line of the `number`th entry heading of an intake."""
+    headings = [
+        index
+        for index, line in enumerate(text.splitlines(), start=1)
+        if line.startswith("### ")
+    ]
+    return headings[number - 1]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "the body",
+        "the body in upper case",
+        "the title",
+        "the body twice and the title",
+        "a fenced line",
+    ],
+)
+def test_an_entry_that_holds_a_session_id_shape_draws_one_note_with_its_line(
+    place: str,
+) -> None:
+    """Two well-formed entries: the second holds the planted id and draws one note with its own
+    line, the first draws none, and the same text without the id draws nothing at all."""
+    planted = {
+        "the body": _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID} once"),
+        "the body in upper case": _learnings_with(
+            "plain", f"seen in {_PLANTED_SESSION_ID.upper()} once"
+        ),
+        "the title": _learnings_with(
+            "plain", "plain too", title=f"Found in {_PLANTED_SESSION_ID}"
+        ),
+        "the body twice and the title": _learnings_with(
+            "plain",
+            f"{_PLANTED_SESSION_ID} and {_PLANTED_SESSION_ID.upper()}",
+            title=f"Found in {_PLANTED_SESSION_ID}",
+        ),
+        "a fenced line": _learnings_with("plain", "plain too")
+        + f"\n```text\nresume {_PLANTED_SESSION_ID}\n```\n",
+    }[place]
+    assert _PLANTED_SESSION_ID in planted.lower()
+    assert checks.lint_learnings(_learnings_with("plain", "plain too"), "x.md") == []
+
+    findings = checks.lint_learnings(planted, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(planted, 2), True)]
+    assert _PLANTED_SESSION_ID.lower() not in findings[0].message.lower(), (
+        "the note repeats the token it reports"
+    )
+    without = planted.replace(_PLANTED_SESSION_ID.upper(), _NO_ID).replace(
+        _PLANTED_SESSION_ID, _NO_ID
+    )
+    assert checks.lint_learnings(without, "x.md") == []
+
+
+@pytest.mark.parametrize(
+    "near_miss",
+    [
+        "0123456789abcdef" * 2 + "01234567",
+        "2026-08-22",
+        "2026-08-22T10:15:30",
+        "-".join(("12345678", "1234", "0abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "9abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "7abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "cabc", "123456789abc")),
+        _PLANTED_SESSION_ID + "0",
+        "0" + _PLANTED_SESSION_ID,
+    ],
+    ids=[
+        "a 40-character commit id",
+        "a date",
+        "a date and time",
+        "a UUID-like token with version digit 0",
+        "a UUID-like token with version digit 9",
+        "a UUID-like token with variant digit 7",
+        "a UUID-like token with variant digit c",
+        "the id with one more digit after it",
+        "the id with one more digit before it",
+    ],
+)
+def test_a_token_near_the_session_id_shape_draws_no_note(near_miss: str) -> None:
+    """The planted id fires in the same text, in the second entry, so the third entry's silence
+    is the token's and not the check's."""
+    text = _learnings_with(
+        "plain", f"seen in {_PLANTED_SESSION_ID}", f"seen in {near_miss} once"
+    )
+
+    findings = checks.lint_learnings(text, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(text, 2), True)]
+
+
+def test_the_session_id_note_neither_hides_nor_replaces_a_finding_the_lint_already_reports() -> (
+    None
+):
+    """The planted entry also lacks a required field. What fails the run is exactly what fails it
+    for the same text without the id, and the note is there as well."""
+    broken = _planted_entry_without_its_impact(
+        _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    )
+
+    with_id = checks.lint_learnings(broken, "x.md")
+    without_id = checks.lint_learnings(
+        broken.replace(_PLANTED_SESSION_ID, _NO_ID), "x.md"
+    )
+
+    assert without_id and not [f for f in without_id if f.note]
+    assert [f for f in with_id if not f.note] == without_id
+    assert [(f.line, f.note) for f in with_id if f.note] == [
+        (_entry_line(broken, 2), True)
+    ]
+
+
+def test_lint_learnings_prints_the_session_id_note_and_keeps_its_exit_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the command: the note alone leaves the exit code at 0; beside a missing field the
+    exit code is 1 as it is today, the missing-field line is printed and the note is too."""
+    sound = _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    broken = _planted_entry_without_its_impact(sound)
+    line = _entry_line(sound, 2)
+
+    def lines_of(root: Path) -> list[str]:
+        """The printed lines that name the planted entry's line, without their location."""
+        where = checks.display_path(checks.target_path("learnings", root), root)
+        prefix = f"{where}:{line}: "
+        printed = capsys.readouterr().out.splitlines()
+        assert _PLANTED_SESSION_ID not in "\n".join(printed)
+        return [
+            text.removeprefix(prefix) for text in printed if text.startswith(prefix)
+        ]
+
+    first = _project(tmp_path / "sound", learnings=sound)
+    assert main(["lint", "learnings", "--project", str(first)]) == 0
+    notes = lines_of(first)
+    assert len(notes) == 1 and not notes[0].startswith("ERROR ")
+
+    second = _project(tmp_path / "broken", learnings=broken)
+    assert main(["lint", "learnings", "--project", str(second)]) == 1
+    printed = lines_of(second)
+    assert sorted(printed) == sorted(
+        ["ERROR entry missing required field 'Impact'", notes[0]]
+    )
+
+
 # --- hand-offs ----------------------------------------------------------------------------
 
 
@@ -1256,12 +1448,168 @@ def test_a_status_outside_the_vocabulary_is_rejected() -> None:
     assert any("must state one of" in m for m in messages)
 
 
+_STATUS_WORDS = "'## Status' must state one of"
+
+
+def _with_status(body: str) -> str:
+    """`_GOOD_HANDOFF` with `body` as the text of its `## Status`, its last section."""
+    text = _GOOD_HANDOFF.replace("in-progress. The second half is not done.\n", body)
+    assert text != _GOOD_HANDOFF, "the plant must change the status"
+    return text
+
+
+def _status_findings_of(text: str) -> list[checks.LintFinding]:
+    return [f for f in checks.lint_handoff(text, "h.md") if _STATUS_WORDS in f.message]
+
+
+def test_a_status_word_lower_in_the_section_does_not_pass_its_first_line() -> None:
+    first = "**Status:** done - shipped"
+    text = _with_status(f"{first}\n\nThe build is green and building is not blocked.\n")
+
+    found = _status_findings_of(text)
+
+    assert [f.line for f in found] == [text.splitlines().index(first) + 1]
+    assert not found[0].note
+    assert found[0].message.endswith(", found 'done'"), found[0].message
+
+
+@pytest.mark.parametrize("after", ["", " - the rest of the line", ".", ":", ","])
+@pytest.mark.parametrize("label", ["", "**Status:** ", "**Status:**"])
+@pytest.mark.parametrize("word", ["in-progress", "blocked", "ready-for-review"])
+def test_each_status_word_opens_the_section_with_or_without_its_label(
+    word: str, label: str, after: str
+) -> None:
+    assert _status_findings_of(_with_status(f"{label}{word}{after}\n")) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "found"),
+    [
+        ("in-progressive", "'in-progressive'"),
+        ("**Status:** in-progressive work", "'in-progressive'"),
+        ("**Status:**", "nothing"),
+        ("x" * 50, repr("x" * 40)),
+        ("**done**", "'done'"),
+    ],
+)
+def test_a_first_line_that_does_not_open_with_a_status_word_fails_at_that_line(
+    first: str, found: str
+) -> None:
+    text = _with_status(f"\n{first}\nblocked\n")
+
+    found_at = [
+        (f.line, f.message.endswith(f", found {found}"))
+        for f in _status_findings_of(text)
+    ]
+
+    assert found_at == [(text.splitlines().index(first) + 1, True)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["**ready-for-review.**", "**blocked**", "**Status:** **in-progress** - the rest"],
+)
+def test_a_status_word_wrapped_in_bold_is_read_as_the_word(first: str) -> None:
+    assert _status_findings_of(_with_status(f"{first}\n")) == []
+
+
+def test_a_no_break_space_after_a_status_word_ends_the_word() -> None:
+    assert (
+        _status_findings_of(_with_status("**Status:** in-progress\u00a0- the rest\n"))
+        == []
+    )
+
+
+def test_a_status_section_with_no_line_fails_at_line_one() -> None:
+    found_at = [
+        (f.line, f.message.endswith(", found nothing"))
+        for f in _status_findings_of(_with_status("\n"))
+    ]
+
+    assert found_at == [(1, True)]
+
+
 def test_handoff_examples_inside_html_comments_are_ignored() -> None:
     """Comments hold deliberately-bad teaching examples, but line numbers must stay true."""
     text = _GOOD_HANDOFF.replace(
         "## Scope", "<!--\n## Status\nnot a real section\n-->\n\n## Scope"
     )
     assert checks.lint_handoff(text, "h.md") == []
+
+
+# What the comment blanker must return, as the pattern it replaced read it: the oracle of the tests
+# below. It runs on short texts only, because its time grows with the square of the openers that
+# follow the last closer.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _blanked_by_the_pattern(text: str) -> str:
+    return _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+# Each case is one edge of what a comment is; the same list is kept beside the session extractor's
+# own copy of the blanker.
+_COMMENT_EDGE_CASES = (
+    pytest.param("", id="empty text"),
+    pytest.param("plain text\nwith no comment\n", id="no comment"),
+    pytest.param("a <!-- b --> c\n", id="one comment"),
+    pytest.param("a <!--\nb\r\nc\n--> d\ne\n", id="newlines and a CRLF in a comment"),
+    pytest.param("a <!--> b\n", id="an opener whose dashes end in a bracket"),
+    pytest.param("a <!---> b\n", id="an opener and three dashes"),
+    pytest.param("a <!----> b\n", id="the shortest comment"),
+    pytest.param("a <!-- b <!-- c --> d -->\n", id="an opener inside a comment"),
+    pytest.param("<!-- a --> b <!-- c --> d\n", id="two comments on one line"),
+    pytest.param("a <!-- b\nc <!-- d --> e\n", id="an opener before a closed comment"),
+    pytest.param("a <!-- b --> c <!-- d\ne\n", id="an opener with no closer after one"),
+    pytest.param("a --> b\n", id="a closer with no opener"),
+)
+
+
+@pytest.mark.parametrize("text", _COMMENT_EDGE_CASES)
+def test_the_comment_blanker_reads_each_edge_case_as_the_pattern_did(text: str) -> None:
+    blanked = checks.blank_html_comments(text)
+
+    assert blanked == _blanked_by_the_pattern(text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_the_comment_blanker_equals_the_pattern_on_every_short_text() -> None:
+    """Every text of 0 to 7 characters over the four characters of a comment's marks and a
+    newline, compared with the pattern one by one."""
+    alphabet = "<!->\n"
+    texts = [""]
+    longest = [""]
+    for _ in range(7):
+        longest = [text + mark for text in longest for mark in alphabet]
+        texts.extend(longest)
+    assert len(texts) == (len(alphabet) ** 8 - 1) // (len(alphabet) - 1)
+
+    differ = [
+        text
+        for text in texts
+        if checks.blank_html_comments(text) != _blanked_by_the_pattern(text)
+    ]
+
+    assert differ == [], differ[:5]
+
+
+def test_a_note_of_many_unclosed_comment_openers_is_read_in_linear_time() -> None:
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+
+    started = time.perf_counter()
+    ledger = checks.parse_handoff_ledger(text)
+    took = time.perf_counter() - started
+
+    assert ledger["Task"] == "example-task"
+    assert ledger["Sessions"] == "example-session-id"
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
 
 
 def test_a_missing_handoff_directory_is_a_no_op(tmp_path: Path) -> None:
@@ -3647,3 +3995,433 @@ def test_the_planner_no_longer_prints_the_retired_continuation_status(
     assert _RETIRED_CONTINUATION_STATUS not in text, (
         f"initiative-planner {'/'.join(parts)} still prints {_RETIRED_CONTINUATION_STATUS!r}"
     )
+
+
+# --- learnings: the Entity check ----------------------------------------------------------
+#
+# `Entity` is an optional field. Its check is a note and nothing else, so no test here may find a
+# failing finding that the same buffer without its Entity lines does not have.
+
+_ENTITY_STRAY_ID = "LAK-S999"
+_ENTITY_STRAY_NOTE = f"Entity id '{_ENTITY_STRAY_ID}' is shaped like a kit id but no registry row holds it"
+_ENTITY_EMPTY_NOTE = "Entity value is empty"
+_ENTITY_GAP_NOTE = "Entity list has an empty item between commas"
+_ENTITY_BARE_TOOL_NOTE = "Entity item 'cc:' names no tool, write 'cc:<Tool>'"
+
+
+def _learnings_with_entity(value: str | None) -> str:
+    """`_GOOD_LEARNINGS` with an `Entity` field of this value; `None` leaves the field out."""
+    if value is None:
+        return _GOOD_LEARNINGS
+    return _GOOD_LEARNINGS + f"- **Entity**: {value}".rstrip() + "\n"
+
+
+def _entity_registry() -> manifest_module.Registry:
+    """One live skill with an alias, one live subcommand and one retired skill."""
+    data: dict[str, object] = {
+        "skills": [
+            {
+                "name": "kit-a",
+                "id": "LAK-S001",
+                "aliases": ["old-kit-a"],
+                "profile": "core",
+                "invocation": "user",
+                "summary": "a skill",
+            }
+        ],
+        "commands": [{"name": "lint", "id": "LAK-C001", "aliases": []}],
+        "retired": [
+            {
+                "name": "gone-skill",
+                "id": "LAK-S003",
+                "kind": "skill",
+                "retired": "2026-12-01",
+            }
+        ],
+    }
+    return manifest_module.registry_from_data(data)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "LAK-S001",
+        "LAK-C001",
+        "LAK-S003",
+        "kit-a",
+        "old-kit-a",
+        "gone-skill",
+        "lint",
+        "`LAK-S001`",
+        "LAK-S001, cc:Bash, none",
+        "my-local-skill",
+        "cc:Bash",
+        "cc: Bash",
+        "none",
+        "LAK-skill",
+        # A known id with text around it is still a known id.
+        "LAK-S001 (the cause)",
+        "LAK-S001.",
+        "**LAK-S001**",
+        "[LAK-S001]",
+        "LAK-S001; LAK-C001",
+        # Not a token: a name that holds an id-shaped run joined to other word characters or hyphens.
+        "LAK-S001-foo",
+        "old-LAK-S999",
+        "xLAK-S999",
+        "LAK-S12abc",
+    ],
+)
+def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing(
+    value: str,
+) -> None:
+    """kit-usage-analytics#TC-85, function level: a live id of either kind, a retired id, a name, an alias, a retired
+    name, a backticked id, a list, a Claude Code tool, `none`, a bare name the registry does not
+    list, a known id with text around it, and a name that merely contains an id-shaped run all pass
+    with no finding and no note."""
+    text = _learnings_with_entity(value)
+
+    assert checks.lint_learnings(text, "x.md", registry=_entity_registry()) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "problems"),
+    [
+        (_ENTITY_STRAY_ID, (_ENTITY_STRAY_NOTE,)),
+        # A held id written in other case is reported as a spelling, not as an id no row holds.
+        (
+            "lak-s001",
+            ("Entity id 'lak-s001' is not written as the registry id LAK-S001",),
+        ),
+        (
+            "Lak-C001",
+            ("Entity id 'Lak-C001' is not written as the registry id LAK-C001",),
+        ),
+        # The control: the same shape, held by no row in any case.
+        (
+            "lak-s999",
+            (
+                "Entity id 'lak-s999' is shaped like a kit id but no registry row holds it",
+            ),
+        ),
+        # An id with text around it is still an id: one note, for the token.
+        ("LAK-S999 (the cause)", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S999.", (_ENTITY_STRAY_NOTE,)),
+        ("**LAK-S999**", (_ENTITY_STRAY_NOTE,)),
+        ("[LAK-S999]", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S999; LAK-S001", (_ENTITY_STRAY_NOTE,)),
+        ("LAK-S001 (see LAK-S999)", (_ENTITY_STRAY_NOTE,)),
+        (
+            "LAK-S999 and LAK-S998",
+            ("Entity id 'LAK-S999' is", "Entity id 'LAK-S998' is"),
+        ),
+        ("LAK-X001", ("Entity id 'LAK-X001' is shaped like a kit id",)),
+        ("LAK-S12", ("Entity id 'LAK-S12' is shaped like a kit id",)),
+        (
+            "LAK-S001, LAK-S998, LAK-S999",
+            ("Entity id 'LAK-S998' is", "Entity id 'LAK-S999' is"),
+        ),
+        ("LAK-S999, LAK-S999", (_ENTITY_STRAY_NOTE,)),
+        ("", (_ENTITY_EMPTY_NOTE,)),
+        ("``", (_ENTITY_EMPTY_NOTE,)),
+        ("LAK-S001,", (_ENTITY_GAP_NOTE,)),
+        ("LAK-S001, , lint, ,", (_ENTITY_GAP_NOTE,)),
+        ("cc:", (_ENTITY_BARE_TOOL_NOTE,)),
+        ("cc:  ", (_ENTITY_BARE_TOOL_NOTE,)),
+        ("kit-a, cc:, LAK-S999", (_ENTITY_BARE_TOOL_NOTE, _ENTITY_STRAY_NOTE)),
+    ],
+)
+def test_entity_problems_are_notes_one_per_entry_per_problem(
+    value: str, problems: tuple[str, ...]
+) -> None:
+    """kit-usage-analytics#TC-85, function level: an id-shaped token no row holds (any letter, either case, with or
+    without text around it), an empty value, an empty item and a bare `cc:` each give ONE note
+    naming the entry and its line, however often the problem repeats in the value; none of them is
+    a finding."""
+    _assert_entity_notes(_learnings_with_entity(value), problems)
+
+
+def _assert_entity_notes(text: str, problems: tuple[str, ...]) -> None:
+    """The first entry of `text` draws exactly these notes, in order, and no finding."""
+    findings = checks.lint_learnings(text, "x.md", registry=_entity_registry())
+
+    assert [f for f in findings if not f.note] == []
+    assert len(findings) == len(problems)
+    for finding, problem in zip(findings, problems, strict=True):
+        assert finding.note
+        assert problem in finding.message
+        assert "[2026-08-22] A thing that bites" in finding.message
+        assert finding.line == _entry_line(text, 1)
+
+
+def test_an_entity_line_inside_a_code_fence_is_an_example_and_is_not_read() -> None:
+    """kit-usage-analytics#TC-85, function level: a fenced `- **Entity**:` example in an entry's body is not the
+    entry's Entity. The control is the same line unfenced, which gives its note; beside a real
+    Entity line, only the real one is read."""
+    example = "```\n- **Entity**: LAK-S999\n```\n"
+
+    _assert_entity_notes(_GOOD_LEARNINGS + example, ())
+    _assert_entity_notes(
+        _GOOD_LEARNINGS + "- **Entity**: LAK-S999\n", (_ENTITY_STRAY_NOTE,)
+    )
+    _assert_entity_notes(
+        _GOOD_LEARNINGS + example + "- **Entity**: LAK-S998\n",
+        ("Entity id 'LAK-S998' is",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "problems"),
+    [
+        # A double append: the stray id is on the second line, which `fields_of` would not see.
+        (("LAK-S001", "LAK-S999"), (_ENTITY_STRAY_NOTE,)),
+        # The controls: on the first line, and nothing wrong on either line.
+        (("LAK-S999", "LAK-S001"), (_ENTITY_STRAY_NOTE,)),
+        (("LAK-S001", "lint"), ()),
+        # The same problem on both lines is one note; different problems are one note each.
+        (("LAK-S999", "LAK-S999"), (_ENTITY_STRAY_NOTE,)),
+        (("", "LAK-S999"), (_ENTITY_EMPTY_NOTE, _ENTITY_STRAY_NOTE)),
+    ],
+)
+def test_every_entity_line_of_an_entry_is_checked_once_per_distinct_problem(
+    values: tuple[str, ...], problems: tuple[str, ...]
+) -> None:
+    """kit-usage-analytics#TC-85, function level: an entry with several `- **Entity**:` lines (a double append) has
+    each of them checked, and a problem that repeats across them gives one note."""
+    lines = "".join(f"- **Entity**: {value}".rstrip() + "\n" for value in values)
+
+    _assert_entity_notes(_GOOD_LEARNINGS + lines, problems)
+
+
+def test_a_retired_id_is_a_known_id_and_an_unlisted_one_is_not() -> None:
+    """kit-usage-analytics#TC-98: given a registry that holds one retired id, `LAK-S003`, an entry whose Entity is that
+    id draws no note; the control, the same entry with `LAK-S998`, draws exactly one."""
+    registry = manifest_module.Registry(
+        skills=(),
+        commands=(),
+        retired=(
+            manifest_module.RetiredEntry(
+                id="LAK-S003",
+                name="gone-skill",
+                kind="skill",
+                retired="2026-12-01",
+                replaced_by=None,
+            ),
+        ),
+    )
+
+    assert (
+        checks.lint_learnings(
+            _learnings_with_entity("LAK-S003"), "x.md", registry=registry
+        )
+        == []
+    )
+    control = checks.lint_learnings(
+        _learnings_with_entity("LAK-S998"), "x.md", registry=registry
+    )
+    assert len(control) == 1
+    assert control[0].note
+    assert "Entity id 'LAK-S998' is shaped like a kit id" in control[0].message
+
+
+def test_entity_is_checked_only_for_entries_the_since_policy_keeps() -> None:
+    """kit-usage-analytics#TC-85, function level: an entry the `since` policy skips is skipped by the Entity check too;
+    the control is the same buffer with an earlier `since`."""
+    text = _learnings_with_entity(_ENTITY_STRAY_ID)
+    registry = _entity_registry()
+
+    kept = checks.lint_learnings(
+        text, "x.md", since=date(2026, 8, 1), registry=registry
+    )
+    skipped = checks.lint_learnings(
+        text, "x.md", since=date(2026, 9, 1), registry=registry
+    )
+
+    assert [f.note for f in kept] == [True]
+    assert skipped == []
+
+
+def test_entity_is_checked_in_a_non_canonical_section_too() -> None:
+    """kit-usage-analytics#TC-85, function level: an entry under a section that is tolerated until drained is still an
+    entry, so its Entity value is checked; the section's own note stays."""
+    text = _learnings_with_entity(_ENTITY_STRAY_ID).replace(
+        "## Common Pitfalls", "## Some Other Bucket"
+    )
+    findings = checks.lint_learnings(text, "x.md", registry=_entity_registry())
+
+    assert all(f.note for f in findings)
+    assert [("tolerated until drained" in f.message) for f in findings] == [True, False]
+    assert _ENTITY_STRAY_NOTE in findings[1].message
+
+
+_ENTITY_ROWS: list[tuple[str, str | None]] = [
+    ("live id", "LAK-S001"),
+    ("name", "kit-setup"),
+    ("stray id", _ENTITY_STRAY_ID),
+    ("tool", "cc:Bash"),
+    ("local skill", "my-local-skill"),
+    ("nothing", "none"),
+    ("malformed", ""),
+    ("no entity", None),
+]
+
+
+def _entity_buffer(*, with_a_finding: bool) -> str:
+    """An intake with one entry per row of `_ENTITY_ROWS`; with a finding, a last entry also lacks
+    its Impact, which fails the run."""
+    entries = [
+        f"### [2026-08-22] {title}\n"
+        "- **Context**: doing the task\n"
+        "- **Finding**: it bites\n"
+        "- **Impact**: do not do that\n"
+        "- **Category**: pitfall\n"
+        + (f"- **Entity**: {value}".rstrip() + "\n" if value is not None else "")
+        for title, value in _ENTITY_ROWS
+    ]
+    if with_a_finding:
+        entries.append(
+            "### [2026-08-22] no impact\n"
+            "- **Context**: doing the task\n"
+            "- **Finding**: it bites\n"
+            "- **Category**: pitfall\n"
+        )
+    return "# Project Learnings\n\n---\n\n## Common Pitfalls\n\n" + "\n".join(entries)
+
+
+def _lint_learnings_run(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, list[str]]:
+    """The exit code of `lint learnings` on a project and the lines it printed."""
+    code = main(["lint", "learnings", "--project", str(root)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def _error_messages(printed: list[str]) -> list[str]:
+    """The failing findings among the printed lines, without their `where:line: ERROR ` prefix."""
+    return [line.partition(": ERROR ")[2] for line in printed if ": ERROR " in line]
+
+
+@pytest.mark.parametrize("with_a_finding", [False, True], ids=["passing", "failing"])
+def test_lint_learnings_notes_a_stray_entity_id_and_a_malformed_line_and_no_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], with_a_finding: bool
+) -> None:
+    """kit-usage-analytics#TC-85: through the command, a buffer with Entity values of every form prints one note for the
+    stray `LAK-S999` and one for the malformed line, naming their entries, and none for the others;
+    the exit code, the finding count and the findings are those of the same buffer without its
+    Entity lines, on a passing buffer and on a failing one. The shipped registry holds no alias, so
+    the alias form of the case is a live name here, and aliases are covered at function level."""
+    registry = manifest_module.load_manifest().registry
+    assert _ENTITY_STRAY_ID not in {
+        row.id for row in (*registry.skills, *registry.commands, *registry.retired)
+    }, "the planted stray id must not be a registry id, or this test has no positive"
+    text = _entity_buffer(with_a_finding=with_a_finding)
+    without = "\n".join(
+        line for line in text.splitlines() if not line.startswith("- **Entity**")
+    )
+    assert without.count("Entity") == 0 and text.count("- **Entity**") == 7
+
+    with_code, with_out = _lint_learnings_run(
+        _project(tmp_path / "with", learnings=text), capsys
+    )
+    without_code, without_out = _lint_learnings_run(
+        _project(tmp_path / "without", learnings=without), capsys
+    )
+
+    notes = [line for line in with_out if "Entity" in line]
+    where = ".ai/learnings.md"
+    assert len(notes) == 2
+    assert notes[0].startswith(f"{where}:{_entry_line(text, 3)}: ")
+    assert "[2026-08-22] stray id" in notes[0]
+    assert _ENTITY_STRAY_NOTE in notes[0]
+    assert notes[1].startswith(f"{where}:{_entry_line(text, 7)}: ")
+    assert "[2026-08-22] malformed" in notes[1]
+    assert _ENTITY_EMPTY_NOTE in notes[1]
+    assert not [line for line in without_out if "Entity" in line]
+
+    count = 1 if with_a_finding else 0
+    verdict = (
+        "LINT FAILED (1 finding(s))" if with_a_finding else "LINT PASSED (0 finding(s))"
+    )
+    assert with_code == without_code == count
+    assert (
+        with_out[-2:]
+        == without_out[-2:]
+        == [
+            f"--- learnings: {count} finding(s) ---",
+            verdict,
+        ]
+    )
+    assert _error_messages(with_out) == _error_messages(without_out)
+    assert len(_error_messages(with_out)) == count
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (
+            manifest_module.ManifestError("registry broken on purpose"),
+            "ManifestError: registry",
+        ),
+        (
+            FileNotFoundError(2, "No such file or directory", "/nowhere/manifest.toml"),
+            "(FileNotFoundError);",
+        ),
+        (ValueError("bad toml (at line 3, column 1)"), "ValueError: bad toml"),
+    ],
+    ids=["manifest error", "missing file", "bad toml"],
+)
+def test_an_unreadable_registry_gives_one_note_and_leaves_the_verdict(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    reason: str,
+) -> None:
+    """kit-usage-analytics#TC-86: with the registry read made to fail, `lint learnings` prints exactly one note that the
+    Entity check did not run, with the reason and no path in it, and none of the per-value notes;
+    the exit code and the finding count are those of the run that could read it."""
+    root = _project(tmp_path, learnings=_entity_buffer(with_a_finding=True))
+    readable_code, readable_out = _lint_learnings_run(root, capsys)
+    # The control: with a readable registry the same buffer prints its two per-value notes.
+    assert len([line for line in readable_out if "Entity" in line]) == 2
+
+    def unreadable() -> NoReturn:
+        raise error
+
+    # This replaces the registry read to prove the guard bites: the shipped registry is readable,
+    # so only a read that fails can reach the branch under test.
+    monkeypatch.setattr(checks, "load_manifest", unreadable)
+    code, out = _lint_learnings_run(root, capsys)
+
+    notes = [line for line in out if "Entity" in line]
+    assert len(notes) == 1
+    assert "Entity check did not run" in notes[0]
+    assert reason in notes[0]
+    assert "manifest.toml" not in "\n".join(out)
+    assert code == readable_code == 1
+    assert (
+        out[-2:]
+        == readable_out[-2:]
+        == [
+            "--- learnings: 1 finding(s) ---",
+            "LINT FAILED (1 finding(s))",
+        ]
+    )
+
+
+def test_an_unreadable_registry_is_not_read_for_a_buffer_with_no_entity_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """kit-usage-analytics#TC-86, the other side: a buffer with no Entity value gives nothing to check, so the registry
+    is never read and an unreadable one draws no note; the control is a buffer with one."""
+
+    def unreadable() -> NoReturn:
+        raise manifest_module.ManifestError("registry broken on purpose")
+
+    # This replaces the registry read to prove the guard bites: a read would raise.
+    monkeypatch.setattr(checks, "load_manifest", unreadable)
+
+    assert checks.lint_learnings(_GOOD_LEARNINGS, "x.md") == []
+    (note,) = checks.lint_learnings(_learnings_with_entity("none"), "x.md")
+    assert note.note
+    assert "Entity check did not run" in note.message
