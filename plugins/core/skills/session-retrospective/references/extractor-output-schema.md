@@ -523,8 +523,8 @@ pass of its own that reads the main transcript and every sub-agent and Workflow-
 once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
 sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
 are written; a reader takes a missing one as 0, except that every token figure of a session with no
-`tokens`, and every load version of one with no `loadVersions`, reads not measured, never 0
-(**Not measured**, below). The object holds no message text, command argument,
+`tokens` (its `notCounted.unreadableUsage` too), and every load version of one with no `loadVersions`, reads not
+measured, never 0 (**Not measured**, below). The object holds no message text, command argument,
 path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
 by the session's first 8 characters and the error's class; every other key stays, and the session
 is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
@@ -551,7 +551,7 @@ to **Size limit** below describe them.
 | `skills[id].spanTokens`, `skillsByName[name].spanTokens` | `{ quantity: [n, …] }` beside the entry's `spans`: one list per quantity, each as long as `spans` and in its order, each item the figures of the responses counted while that span was open (**Spans and kinds**, below); a quantity that is 0 in every span is left out, and the key is absent when every quantity is 0 in every span |
 | `workflows[kind].tokens` | `{ quantity: n }` over the responses of every Workflow agent of every run of the kind, a run that only a resume names included (**Spans and kinds**, below); absent when it holds no non-zero figure, and no kind is added for an empty one; a kind can hold `tokens` and no thread count: a resume of a run the session did not count, or `unnamed` for the agents of a run no Workflow result names |
 | `loadVersions` | `{ plugin: { version: loads } }`: the plugin and the plugin version that each skill load's base-directory record names (**Load versions**, below); `{}` when no load named one; absent only in an aggregate older than v11 |
-| `notCounted.unreadableUsage` | the assistant records whose usage could not be read (**Unreadable usage**, below); such a record adds no token figure |
+| `notCounted.unreadableUsage` | the assistant records whose usage could not be read (**Unreadable usage**, below); such a record adds no token figure; in a session or record with no `tokens` (older than v11) it reads not measured, never 0 |
 
 A **use leaf** is `{ "main": n, "agent": n, "workflow": n, "errors": n }`, the uses by thread and the
 uses whose call's result was marked `is_error`.
@@ -677,7 +677,8 @@ every token figure and load version of its sessions as not measured, never 0. In
 `tokens`, a missing `spanTokens`, a missing kind `tokens` and a missing quantity read 0. The usage
 ledger copies these keys into each session record's `counts`, and `unreadableUsage` into its
 `notCounted`, and a record reads as its session does: one whose `counts` holds no `tokens` reads
-not measured for every token figure, and one with no `loadVersions` for every load version, never 0.
+not measured for every token figure and for `unreadableUsage`, and one with no `loadVersions` for every load version,
+never 0.
 
 **Size limit.** The usage ledger's gate refuses a record whose `counts` holds more than 20,000
 values in all, each key of an object and each item of a list being one value (a span is one).

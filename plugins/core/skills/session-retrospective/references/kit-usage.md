@@ -104,7 +104,7 @@ ignored by git. Two kinds of record go in.
   (`loadVersions`), and the figures that could not be counted include the records whose token usage could not be
   read (`unreadableUsage`), which Coverage's records-not-counted line names beside the others. The table prints
   no token figure and no load version. A record written before the extractor counted tokens has no `tokens` in
-  its counts: its token figures and load versions read "not measured", never 0. A newer measured record of one
+  its counts: its token figures, load versions and count of unreadable usage read "not measured", never 0. A newer measured record of one
   session and slug supersedes the older one, and a not-measured record never does; readers take the newest
   measured one. A session with no task is under `unattributed`.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
