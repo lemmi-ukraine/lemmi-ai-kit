@@ -1276,3 +1276,415 @@ def test_both_flags_rank_unchecked_anchors_above_a_changed_document(
     assert lines[-1] == (
         "LINT COULD NOT MEASURE (1 finding(s), anchor resolution did not run)"
     )
+
+
+# --- the other notes of the note's task ------------------------------------------------------
+#
+# digest-check-names-newer-handoff: a run that finds a changed digest names the later notes of
+# the note's task, then those of its own day, read from its `Task:` line and the file names in
+# `.ai/handoffs/`. Every note here is a v3 note of the made-up task `plant-task`; the unchanged
+# run below passes with 0 findings, which shows the note conforms, so a pointer line is never
+# a finding's side effect. Beside each note the search must name sits one it must skip.
+
+_SLUG = "plant-task"
+_WRITER = "11111111-2222-4333-8444-555555555555"  # made up in the shape of a session id
+_FOLDER = ".ai/handoffs"
+_OLDER = f"{_FOLDER}/2026-12-09-{_SLUG}.md"
+_TASK_LINE = 4  # the label, the title and a blank line come first
+_NEWER = "newer hand-off of task 'plant-task': "
+_SAME_DAY = (
+    "hand-off of task 'plant-task' from the same day, its name does not say which is "
+    "newer: "
+)
+
+
+def _v3_note(
+    day: str, *anchors: str, task_lines: tuple[str, ...] = (f"Task: {_SLUG}",)
+) -> str:
+    """A conforming v3 note of `plant-task` written on `day`, with `anchors` added to its
+    Durable anchors; `task_lines` stands where its one `Task:` line is."""
+    ledger = [
+        *task_lines,
+        f"Sessions: {_WRITER}",
+        f"Written: {day} 14:05 by {_WRITER}",
+        "Lessons: none",
+        "Delegation: none, because judgment is the work",
+        "Safe to close: no - pytest still running",
+    ]
+    return (
+        "<!-- handoff-contract: v3 -->\n"
+        f"# Hand-off: {_SLUG}\n\n" + "\n".join(ledger) + "\n\n"
+        "## Scope\nThe one slice. Not the rest.\n\n"
+        "## Durable anchors\n"
+        + "\n".join(["- branch `feature/thing`", *anchors])
+        + "\n\n"
+        "## Preconditions\n- `git status --short` -> clean tree\n\n"
+        "## Verification\n- `pytest -q` -> 0 failed\n\n"
+        "## Status\nin-progress. The second half is not done.\n\n"
+        "## Continue\nPaste into a new session: `Read the note and follow it.`\n"
+        "Next step: one sentence.\n\n"
+        "## Orchestrator summary\nDone: one thing. Open: one thing.\n"
+    )
+
+
+def _digest_of_a() -> str:
+    return checks.format_digest_line("docs/a.md", _sha(_A))
+
+
+def _task_project(
+    base: Path, checked: str, text: str, others: tuple[str, ...] = ()
+) -> Path:
+    """A project holding `docs/a.md` as `_A`, the note `text` at `checked`, and at each path
+    of `others` a v3 note of the task dated as its name says."""
+    root = base / "project"
+    (root / _FOLDER).mkdir(parents=True)
+    (root / "docs").mkdir()
+    (root / "docs" / "a.md").write_bytes(_A)
+    (root / checked).write_text(text, encoding="utf-8", newline="\n")
+    for other in others:
+        body = _v3_note(Path(other).name[:10])
+        (root / other).write_text(body, encoding="utf-8", newline="\n")
+    return root
+
+
+def _check_note(
+    capsys: pytest.CaptureFixture[str], root: Path, checked: str
+) -> tuple[int, list[str]]:
+    return _run(
+        capsys, "lint", "handoffs", checked, "--check-digests", "--project", str(root)
+    )
+
+
+def _pointers(lines: list[str], checked: str, line: int = _TASK_LINE) -> list[str]:
+    """What the run said about the task's other notes, each line without its prefix.
+
+    Read below the note's own lint, which ends at its `--- handoffs:` line, because a finding
+    of that lint can sit on the `Task:` line too.
+    """
+    ends = [n for n, found in enumerate(lines) if found.startswith("--- handoffs:")]
+    assert len(ends) == 1, lines
+    head = f"{checked}:{line}: "
+    return [
+        found[len(head) :] for found in lines[ends[0] + 1 :] if found.startswith(head)
+    ]
+
+
+def test_a_changed_digest_names_the_newer_note_of_the_same_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-01: the 2026-12-10 case. The note a session
+    followed records a document that has since changed, and a later note of its task exists;
+    the failure names that note."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}--landing.md"
+    root = _task_project(
+        tmp_path, _OLDER, _v3_note("2026-12-09", _digest_of_a()), (newer,)
+    )
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    assert f"{_OLDER}:{_TASK_LINE}: {_NEWER}{newer}" in lines, lines
+
+
+def test_only_later_and_same_day_notes_of_the_task_are_named_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-02: later notes come first, latest date first and
+    then by name, then the notes of the checked note's own day, by name. An earlier note, the
+    note itself, another task whose slug starts with this one's, a part the name form refuses
+    and the README are never named, and the run writes nothing."""
+    later = (
+        f"{_FOLDER}/2026-12-11-{_SLUG}.md",
+        f"{_FOLDER}/2026-12-10-{_SLUG}--landing.md",
+        f"{_FOLDER}/2026-12-10-{_SLUG}.md",
+    )
+    same_day = (
+        f"{_FOLDER}/2026-12-09-{_SLUG}--b.md",
+        f"{_FOLDER}/2026-12-09-{_SLUG}--close.md",
+    )
+    skipped = (
+        f"{_FOLDER}/2026-12-08-{_SLUG}.md",
+        f"{_FOLDER}/2026-12-11-{_SLUG}-two.md",
+        f"{_FOLDER}/2026-12-11-{_SLUG}--Bad.md",
+    )
+    root = _task_project(
+        tmp_path,
+        _OLDER,
+        _v3_note("2026-12-09", _digest_of_a()),
+        (*later, *same_day, *skipped),
+    )
+    (root / _FOLDER / "README.md").write_text("# Hand-offs\n", encoding="utf-8")
+    (root / "docs" / "a.md").write_bytes(_B)
+    before = _snapshot(root)
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    assert _pointers(lines, _OLDER) == [
+        *(f"{_NEWER}{note}" for note in later),
+        *(f"{_SAME_DAY}{note}" for note in same_day),
+    ], lines
+    assert _snapshot(root) == before
+
+
+def test_a_changed_digest_with_no_newer_note_says_so_and_what_it_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-03: with only an earlier note beside it, the run
+    names no note and says how many hand-offs it read, so a zero shows its surface. The count
+    is the hand-offs `handoff_files` lists: the README and a results folder are not among
+    them."""
+    earlier = f"{_FOLDER}/2026-12-08-{_SLUG}.md"
+    root = _task_project(
+        tmp_path, _OLDER, _v3_note("2026-12-09", _digest_of_a()), (earlier,)
+    )
+    (root / _FOLDER / "README.md").write_text("# Hand-offs\n", encoding="utf-8")
+    results = root / _FOLDER / f"2026-12-09-{_SLUG}"
+    results.mkdir()
+    (results / "gates.txt").write_text("exit 0\n", encoding="utf-8")
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    assert _pointers(lines, _OLDER) == [
+        f"no newer hand-off of task '{_SLUG}' among 2 file(s) in {_FOLDER}/"
+    ], lines
+
+
+def test_the_pointer_changes_neither_the_exit_nor_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-04: with a newer note present, an unchanged
+    document prints no pointer and passes; a changed one keeps the verdict and the summary it
+    always had."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
+    root = _task_project(
+        tmp_path, _OLDER, _v3_note("2026-12-09", _digest_of_a()), (newer,)
+    )
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 0, lines
+    assert _pointers(lines, _OLDER) == [], lines
+    assert _summary(lines) == _summary_line("1 line(s): 1 unchanged, 0 changed, 0")
+    assert lines[-1] == "LINT PASSED (0 finding(s))"
+
+    (root / "docs" / "a.md").write_bytes(_B)
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    assert _pointers(lines, _OLDER) == [f"{_NEWER}{newer}"], lines
+    assert _summary(lines) == _summary_line("1 line(s): 0 unchanged, 1 changed, 0")
+    assert lines[-1] == "LINT FAILED (1 finding(s))"
+
+
+def _summary_line(counts: str) -> str:
+    """The `--- digests:` line in full, as the check printed it before this change."""
+    return f"--- digests: {counts} could not measure; a digest binds bytes, not meaning ---"
+
+
+@pytest.mark.parametrize(
+    ("anchors", "verdict"),
+    [
+        pytest.param(
+            (checks.format_digest_line("docs/gone.md", _sha(_A)),),
+            "LINT COULD NOT MEASURE (0 finding(s), 1 digest line(s) not measured)",
+            id="only-unmeasured",
+        ),
+        pytest.param(
+            (),
+            "LINT COULD NOT MEASURE (0 finding(s), no digest line)",
+            id="no-digest-line",
+        ),
+    ],
+)
+def test_a_run_with_no_changed_digest_names_no_other_note(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    anchors: tuple[str, ...],
+    verdict: str,
+) -> None:
+    """digest-check-names-newer-handoff#TC-07: AC-05's other half. With a newer note present,
+    a run whose only digest cannot be measured (its document is gone), or that records none,
+    prints no pointer and keeps the verdict and exit it always had."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
+    root = _task_project(tmp_path, _OLDER, _v3_note("2026-12-09", *anchors), (newer,))
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 2, lines
+    assert not any("hand-off of task" in line for line in lines), lines
+    assert not any("could not look" in line for line in lines), lines
+    _no_usage_error(lines)
+    assert lines[-1] == verdict
+
+
+def test_two_changed_digests_name_each_other_note_once_after_the_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-08: AC-01's "one line for each other file" when
+    the note records two documents and both changed: the pointer comes once, after every
+    ERROR line and before the summary."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
+    note = _v3_note(
+        "2026-12-09", _digest_of_a(), checks.format_digest_line("docs/b.md", _sha(_B))
+    )
+    root = _task_project(tmp_path, _OLDER, note, (newer,))
+    (root / "docs" / "a.md").write_bytes(_B)
+    (root / "docs" / "b.md").write_bytes(_A)
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    pointer = f"{_OLDER}:{_TASK_LINE}: {_NEWER}{newer}"
+    assert lines.count(pointer) == 1, lines
+    errors = [n for n, line in enumerate(lines) if ": ERROR document changed" in line]
+    summary = next(n for n, line in enumerate(lines) if line.startswith("--- digests:"))
+    assert len(errors) == 2, lines
+    assert max(errors) < lines.index(pointer) < summary, lines
+    assert lines[-1] == "LINT FAILED (2 finding(s))"
+
+
+@pytest.mark.parametrize(
+    ("checked", "label", "tail"),
+    [
+        pytest.param(
+            f"{_FOLDER}/2026-12-09-{_SLUG}-review.md",
+            "v2",
+            "",
+            id="v2-note-named-unlike-its-task",
+        ),
+        pytest.param(
+            _OLDER,
+            "v3",
+            "\n```text\nTask: other-task\n```\n",
+            id="task-line-quoted-in-a-fence-below-the-header",
+        ),
+    ],
+)
+def test_the_slug_comes_from_the_one_task_line_of_the_header_block(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    checked: str,
+    label: str,
+    tail: str,
+) -> None:
+    """digest-check-names-newer-handoff#TC-09: the slug is the header block's one `Task:`
+    line, whatever the version label: never the file name, which only a v3 note must carry
+    the slug in, and never a `Task:` line quoted below the first `## ` heading."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
+    text = _v3_note("2026-12-09", _digest_of_a()).replace("v3", label, 1) + tail
+    root = _task_project(tmp_path, checked, text, (newer,))
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, checked)
+
+    assert code == 1, lines
+    assert _pointers(lines, checked) == [f"{_NEWER}{newer}"], lines
+
+
+def test_a_hand_off_folder_that_cannot_be_listed_says_it_could_not_look(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-10: `.ai/handoffs` is a link to itself, and the
+    checked note lies outside it. A listing that failed is never "no newer note", the shown
+    path is never resolved, and the verdict and exit are the ones the run had before this
+    change."""
+    checked = f"docs/2026-12-09-{_SLUG}.md"
+    root = _task_project(tmp_path, checked, _v3_note("2026-12-09", _digest_of_a()))
+    folder = root / _FOLDER
+    folder.rmdir()
+    try:
+        os.symlink(folder.name, folder)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system refuses to make a symbolic link")
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, checked)
+
+    assert code == 1, lines
+    assert _pointers(lines, checked) == [
+        f"could not look for a newer hand-off: {_FOLDER}/ could not be listed (OSError)"
+    ], lines
+    _no_usage_error(lines)
+    assert lines[-1] == "LINT FAILED (1 finding(s))"
+
+
+@pytest.mark.parametrize(
+    ("checked", "task_lines", "line", "why"),
+    [
+        pytest.param(
+            _OLDER,
+            (),
+            1,
+            "the note has no 'Task:' line above its first '## ' heading",
+            id="no-task-line",
+        ),
+        pytest.param(
+            _OLDER,
+            (f"Task: {_SLUG}", f"Task: {_SLUG}"),
+            _TASK_LINE,
+            "the note has 2 'Task:' lines, so it names no one task",
+            id="two-task-lines",
+        ),
+        pytest.param(
+            _OLDER,
+            ("Task: Plant_Task",),
+            _TASK_LINE,
+            "the note's 'Task:' line does not hold a task's slug",
+            id="not-a-slug",
+        ),
+        pytest.param(
+            f"{_FOLDER}/{_SLUG}.md",
+            (f"Task: {_SLUG}",),
+            _TASK_LINE,
+            "the note's file name does not open with a YYYY-MM-DD date",
+            id="no-date-in-the-name",
+        ),
+    ],
+)
+def test_a_note_whose_task_or_day_cannot_be_read_says_it_could_not_look(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    checked: str,
+    task_lines: tuple[str, ...],
+    line: int,
+    why: str,
+) -> None:
+    """digest-check-names-newer-handoff#TC-05: a newer note of the task exists, but the
+    checked note names no one task or no day, so the run says it could not look and names
+    nothing."""
+    newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
+    text = _v3_note("2026-12-09", _digest_of_a(), task_lines=task_lines)
+    root = _task_project(tmp_path, checked, text, (newer,))
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, checked)
+
+    assert code == 1, lines
+    assert _pointers(lines, checked, line) == [
+        f"could not look for a newer hand-off: {why}"
+    ], lines
+    assert not any(_NEWER in found for found in lines), lines
+
+
+def test_a_link_loop_named_for_the_task_is_named_and_the_run_does_not_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """digest-check-names-newer-handoff#TC-06: telling the note from itself must not resolve
+    a link, since `Path.resolve()` raises on a loop on Python 3.11; the loop is listed by its
+    name like any other note."""
+    root = _task_project(tmp_path, _OLDER, _v3_note("2026-12-09", _digest_of_a()))
+    loop = root / _FOLDER / f"2026-12-10-{_SLUG}--loop.md"
+    try:
+        os.symlink(loop.name, loop)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system refuses to make a symbolic link")
+    (root / "docs" / "a.md").write_bytes(_B)
+
+    code, lines = _check_note(capsys, root, _OLDER)
+
+    assert code == 1, lines
+    assert _pointers(lines, _OLDER) == [f"{_NEWER}{_FOLDER}/{loop.name}"], lines

@@ -63,6 +63,8 @@ from test_doc_references import (
     _anchors_in,  # pyright: ignore[reportPrivateUsage]
 )
 
+pytestmark = pytest.mark.whole_surface
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _PLUGINS = "plugins"

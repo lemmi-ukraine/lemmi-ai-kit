@@ -20,18 +20,34 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `brief-check` — the multi-service brief lint: one brief's Service section against
   the workspace's team map. Read-only unless `--write-baseline`; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
-  child repositories and, with a spec, the spec's declared ids against each other.
-  Read-only unless `--write-baseline`; see `spec_check.py`.
+  child repositories and, with a spec, the spec's declared ids against each other; without a
+  spec, also each service's freshness since the last `service-index --write`. Read-only unless
+  `--write-baseline`, which writes nothing and exits 2 when a service's freshness could not be
+  measured. Exit 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when a
+  service's freshness could not be measured and no finding is left; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
-  repository declares; with `--write`, put them into the tracked location's `.ai/team-map.md`
+  repository declares, and the provenance block that records the kit's values and the source
+  files each service was read from (a dry run prints the would-be block, a write prints no
+  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
-  or return to the old layout, both in that AGENTS.md. See `service_index.py`.
+  or return to the old layout, the team map and the overview in that AGENTS.md and no block.
+  Exit 0 every declared source read, 2 could not measure or refused. See `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
-  from, found as the multi-service checks find it (`workspace.find_team_map`). Read-only.
+  from, found as the multi-service checks find it (`workspace.find_team_map`); then each
+  printed service's freshness, one line per service, and a sentence on what freshness cannot
+  see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
   see `cite_check.py`.
+- `usage` — record a task's kit usage in the usage ledger: `usage append` takes the counts of an
+  extractor aggregate, `usage lessons` the entries of the learnings buffer. Appends to
+  `.ai/usage/ledger.jsonl`, creates its lock file `.ai/usage/ledger.jsonl.lock` beside it, and
+  writes nothing else; exits 0 when nothing was recorded, printing why.
+  `usage sweep` records a window's sessions no hand-off or close recorded (the extractor writes
+  its output under `.ai/tmp/usage-sweep/`), and `usage table` prints the window's usage table,
+  writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py` and
+  `usage_report.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -58,11 +74,15 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    provenance,
     publish,
     scaffold,
     service_index,
     spec_check,
     spec_tables,
+    usage_commands,
+    usage_report,
+    usage_sweep,
     workspace,
 )
 from lemmi_ai_kit.manifest import (
@@ -210,7 +230,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "LF), after the usual lint of the note: exit 1 for a document that changed or "
             "a finding of the note's own lint, 2 for a document missing or unreadable, "
             "anchors that --resolve-anchors could not check, or a note with no Digest "
-            "line and no finding"
+            "line and no finding. On a changed document it also names the notes in "
+            ".ai/handoffs/ of the note's 'Task:' slug dated later, latest date first, then "
+            "those of its own day (a file name orders days, not the notes of one day), or "
+            "says it found none or could not look"
         ),
     )
     lint_p.add_argument(
@@ -233,9 +256,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "The mechanical subset of the skill-review checklist. Findings are review "
             "input, not process failures, so the default exit code is 0 -- use --fail-on "
             "to gate on a severity. Under --fail-on, a finding at that severity or worse "
-            "exits 1, even when no skill folder was found; a run that found no skill "
-            "folder and no such finding exits 2: it could not measure the fleet, which "
-            "is never a pass."
+            "exits 1; otherwise a run that found no skill folder to audit exits 2: it "
+            "could not measure the fleet, which is never a pass. An empty .claude/skills/ "
+            "still has CLAUDE.md's index checked, so a ghost listing there is a MAJOR "
+            "finding; with no .claude/skills/ at all (outside a checkout of this kit) no "
+            "check runs, so such a listing goes unmeasured."
         ),
     )
     audit_p.add_argument(
@@ -377,13 +402,19 @@ def _build_parser() -> argparse.ArgumentParser:
     spec_check_p = sub.add_parser(
         "spec-check",
         allow_abbrev=False,
-        help="the multi-service drift check: a spec's declared ids against each other and the workspace",
+        help=(
+            "the multi-service drift check: a spec's declared ids against each other and the "
+            "workspace, and without --spec each service's freshness"
+        ),
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
-            "contract: hops. Only declared ids are compared. Read-only unless "
-            "--write-baseline. Exit 0 clean, 1 findings, 2 could not measure or no verdict. "
-            "Every path is absolute."
+            "contract: hops. Only declared ids are compared. Without --spec it also judges "
+            "each service's freshness since the last service-index --write. Read-only unless "
+            "--write-baseline, which writes nothing and exits 2 when a service's freshness "
+            "could not be measured. Exit 0 clean, 1 findings, 2 could not measure or no "
+            "verdict, and 2 too when a service's freshness could not be measured and no "
+            "finding is left. Every path is absolute."
         ),
     )
     spec_check_p.add_argument(
@@ -413,12 +444,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "Walks each child git repository of the workspace and reads only declared "
             "sources: build files, AGENTS.md and README.md, OpenAPI, .proto and GraphQL "
             "files and route tables. Without --write it prints the merged team map, the "
-            "overview, the pointer, the fields the team must fill and every source it could "
-            "not read; with --write it writes the team map and the overview into the tracked "
-            "location's .ai/team-map.md, and the pointer to it into its AGENTS.md, and "
-            "nothing else. With --in-agents-md it keeps or returns to the old layout: both "
-            "blocks in AGENTS.md, and with --write the map file removed. Exit 0 every "
-            "declared source read, 2 could not measure or refused. Every path is absolute."
+            "overview, the provenance block that records the kit's values and the source "
+            "files each service was read from, the pointer, the kit values it changed, the "
+            "fields the team must fill and every source it could not read; with --write it "
+            "writes the three blocks into the tracked location's .ai/team-map.md, and the "
+            "pointer to it into its AGENTS.md, and nothing else, and prints no digest. With "
+            "--in-agents-md it keeps or returns to the old layout: the team map and the "
+            "overview in AGENTS.md, no provenance block, and with --write the map file "
+            "removed. Exit 0 every declared source read, 2 could not measure or refused, a "
+            "provenance block it cannot read included. Every path is absolute."
         ),
     )
     service_index_p.add_argument(
@@ -439,8 +473,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help=(
-            "write the team map and the overview into the tracked location's "
-            ".ai/team-map.md, and the pointer into its AGENTS.md"
+            "write the team map, the overview and the provenance block into the tracked "
+            "location's .ai/team-map.md, and the pointer into its AGENTS.md; with "
+            "--in-agents-md, the old layout instead"
         ),
     )
     service_index_p.add_argument(
@@ -460,8 +495,13 @@ def _build_parser() -> argparse.ArgumentParser:
             "Finds the workspace's team map as the multi-service checks do: in the workspace "
             "folder, then in each child repository, its .ai/team-map.md and then its "
             "AGENTS.md. Prints the table's header, its delimiter row and every row, or with "
-            "--service that service's row, then the file it read. Read-only. Exit 0 printed, "
-            "1 no such service, 2 could not measure. Every path is absolute."
+            "--service that service's row, then the file it read; then, for each printed "
+            "service in the order of its first row, a line freshness <service>: unchanged, "
+            "changed since read with the files, or unknown with the reason, and last a "
+            "sentence on what freshness cannot see. Read-only: it opens the search's files "
+            "and the printed services' read files only. Exit 0 printed, whatever the "
+            "freshness, 1 no such service, 2 could not measure; exit 1 and 2 print one line "
+            "and no freshness. Every path is absolute."
         ),
     )
     team_map_p.add_argument(
@@ -473,7 +513,10 @@ def _build_parser() -> argparse.ArgumentParser:
     team_map_p.add_argument(
         "--service",
         metavar="NAME",
-        help="the service whose row to print, named as its folder is; without it, the whole table",
+        help=(
+            "the service whose row and freshness to print, named as its folder is; without "
+            "it, the whole table and the freshness of each of its services"
+        ),
     )
 
     cite_check_p = sub.add_parser(
@@ -558,7 +601,143 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    usage_p = sub.add_parser(
+        "usage",
+        help="record a task's kit usage counts and its lessons in the usage ledger",
+        description=(
+            "Appends to the usage ledger, .ai/usage/ledger.jsonl in the project: counts and "
+            "lesson links that outlive the 30-day transcript sweep and the learnings buffer's "
+            "drains. Run inside another step (task-learnings), so it exits 0 whenever it ran, "
+            "printing 'usage not recorded: <reason>' when it wrote nothing; only a usage error "
+            "exits 2. It writes nothing else (but the extractor output of 'usage sweep', "
+            "under .ai/tmp/usage-sweep/), and nothing at all when git would track the "
+            "ledger (it prints the line to add to .gitignore). 'usage table' only reads. "
+            "Every path is absolute."
+        ),
+    )
+    usage_sub = usage_p.add_subparsers(dest="usage_command", required=True)
+
+    usage_append_p = usage_sub.add_parser(
+        "append",
+        help="append one record per session of an extractor aggregate",
+        description=(
+            "Appends a session record per sessions[] entry of the aggregate that has a "
+            "kitUsage, and a not-measured record per item of its unmeasured list. Prints how "
+            "many sessions were appended (a new session for the slug), already present (a "
+            "measured record superseding one) and not measured, then the sessions measured and "
+            "not measured, the records not counted and the names unmapped. A newer measured "
+            "record supersedes an older one for the same session and slug; nothing is "
+            "rewritten."
+        ),
+    )
+    usage_append_p.add_argument(
+        "--aggregate",
+        required=True,
+        metavar="FILE",
+        help=(
+            "the extractor's aggregate.json, as an absolute path; a relative path is "
+            "refused and nothing is written"
+        ),
+    )
+    usage_append_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=(
+            "the project whose ledger the records go into (its .ai/usage/ledger.jsonl), as an "
+            "absolute path; a relative path is refused and nothing is written"
+        ),
+    )
+    usage_append_p.add_argument(
+        "--slug",
+        required=True,
+        metavar="SLUG",
+        help=(
+            "the task's slug: 2 to 5 words of lowercase letters and digits joined by '-', at "
+            "most 40 characters. Another value writes nothing; only its length is printed"
+        ),
+    )
+    usage_append_p.add_argument(
+        "--event",
+        required=True,
+        choices=usage_commands.APPEND_EVENTS,
+        help="the step that records: a hand-off or the task's close",
+    )
+
+    usage_lessons_p = usage_sub.add_parser(
+        "lessons",
+        help="record each learnings-buffer entry the ledger does not hold yet",
+        description=(
+            "Reads the project's .ai/learnings.md and appends a lesson record per entry whose "
+            "key (a short hash of its date and heading) the ledger does not hold: the entry's "
+            "task slug and entity ids, the ids it names or, with none, the ones found in its "
+            "text. Prints how many entries were recorded and how many were already recorded."
+        ),
+    )
+    usage_lessons_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=(
+            "the project whose .ai/learnings.md is read and whose ledger the records go "
+            "into, as an absolute path (a relative path is refused and nothing is written); "
+            "a repository directly inside it that holds .ai/ lends its slugs"
+        ),
+    )
+
+    usage_sweep_p = usage_sub.add_parser(
+        "sweep",
+        help="record the window's sessions that no hand-off or close recorded",
+        description=(
+            "For the project and each repository directly inside it, runs the session "
+            "extractor over the window on that folder's own session store (output under "
+            ".ai/tmp/usage-sweep/) and appends a sweep record per session its ledger holds no "
+            "measured record of: under the Task: slug of each hand-off naming it, else under "
+            "'unattributed'. A folder with no session store is named and skipped; a failed "
+            "extractor run is named with its reason and appends nothing."
+        ),
+    )
+    _add_usage_window(usage_sweep_p, "whose folders are swept")
+    usage_table_p = usage_sub.add_parser(
+        "table",
+        help="print the window's per-entity usage table as Markdown",
+        description=(
+            "Reads the ledgers and learnings buffers of the project and of each repository "
+            "directly inside it, and prints the window's usage table: kit entities, mandated "
+            "skills, never used, unregistered names, context tables and coverage. Writes "
+            "nothing."
+        ),
+    )
+    _add_usage_window(usage_table_p, "whose folders are read")
+
     return parser
+
+
+def _add_usage_window(parser: argparse.ArgumentParser, project_role: str) -> None:
+    """`--project`, `--since` and `--until` of `usage sweep` and `usage table`."""
+    parser.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=f"the project {project_role}: it and each repository directly inside it",
+    )
+    for flag, side in (("--since", "first"), ("--until", "last")):
+        parser.add_argument(
+            flag,
+            required=True,
+            metavar="YYYY-MM-DD",
+            type=_usage_day,
+            help=f"the {side} day of the window, included",
+        )
+
+
+def _usage_day(text: str) -> date:
+    try:
+        return usage_report.parse_day(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not a calendar date in the form YYYY-MM-DD: {text!r}"
+        ) from None
 
 
 def _project_root(raw: str | None) -> Path:
@@ -795,12 +974,43 @@ def _digest_verdict(
     return "PASSED (0 finding(s))", 0
 
 
+def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
+    """What a run with a changed digest says about the note's task's other notes."""
+    if found.problem:
+        return [f"could not look for a newer hand-off: {found.problem}"]
+    if not found.notes:
+        return [
+            f"no newer hand-off of task '{found.slug}' among {found.scanned} file(s) "
+            f"in {found.folder}/"
+        ]
+    return [
+        f"newer hand-off of task '{found.slug}': {note.path}"
+        if note.order == "later"
+        else f"hand-off of task '{found.slug}' from the same day, its name does not say "
+        f"which is newer: {note.path}"
+        for note in found.notes
+    ]
+
+
+def _print_same_task_notes(root: Path, path: Path, where: str, text: str) -> None:
+    """After a changed digest, name the other notes of the note's task, or say why not.
+
+    No line here is a finding, and none changes the exit or the verdict: the run has already
+    failed on the changed digest. They point the receiver at the note it may need instead.
+    """
+    found = checks.same_task_notes(text, path, root)
+    for line in _same_task_lines(found):
+        print(checks.ascii_safe(f"{where}:{found.line}: {line}"))
+
+
 def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
-    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests."""
+    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests,
+    and on a changed digest the other notes of its task."""
     run = _lint_handoffs(root, named, resolve_anchors)
     path = _handoff_file(named, root)
     where = checks.display_path(path, root)
-    results = checks.check_handoff_digests(checks.read_text(path), where, root)
+    text = checks.read_text(path)
+    results = checks.check_handoff_digests(text, where, root)
     for result in results:
         if result.state == "changed":
             line = f"{result.where}:{result.line}: ERROR {result.message}"
@@ -813,6 +1023,8 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
         print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
     changed = sum(1 for result in results if result.state == "changed")
     unmeasured = sum(1 for result in results if result.state == "unmeasured")
+    if changed:
+        _print_same_task_notes(root, path, where, text)
     print(
         checks.ascii_safe(
             f"--- digests: {len(results)} line(s): "
@@ -1328,6 +1540,11 @@ PACK_TEMPLATE = "plugins/_template"
 # is skipped and a `skills/<name>/README.md` would still be copied (and still be a bug).
 _TEMPLATE_ONLY: frozenset[str] = frozenset({"README.md"})
 
+# Copied under another name: the pack's own README is written from its own template file,
+# because the suite requires one in every pack and the template's README is skipped above.
+# Keyed by the relative posix path in the template, valued by the one in the new pack.
+_TEMPLATE_RENAMES: dict[str, str] = {"PACK_README.md": "README.md"}
+
 # Renamed to the author's skill name on copy.
 _TEMPLATE_SKILL_DIR = "example-skill"
 
@@ -1479,6 +1696,10 @@ def _pack_layout(template: Path, skill: str) -> list[tuple[Path, Path]]:
         relative = source.relative_to(template)
         if relative.as_posix() in _TEMPLATE_ONLY:
             continue
+        renamed = _TEMPLATE_RENAMES.get(relative.as_posix())
+        if renamed is not None:
+            pairs.append((source, Path(renamed)))
+            continue
         parts = list(relative.parts)
         if len(parts) > 2 and parts[0] == "skills" and parts[1] == _TEMPLATE_SKILL_DIR:
             parts[1] = skill
@@ -1491,6 +1712,7 @@ def _pack_layout(template: Path, skill: str) -> list[tuple[Path, Path]]:
     required = (
         ".claude-plugin/plugin.json",
         ".codex-plugin/plugin.json",
+        "README.md",
         f"skills/{skill}/SKILL.md",
     )
     missing = [name for name in required if name not in produced]
@@ -1536,12 +1758,14 @@ def _registration_steps(
     """The chokepoints a new pack must be registered in, and what to add to each.
 
     Derived, not written down. The marketplace pair comes from the same constant the
-    publish guard reads, so a manifest added there appears here too. The two package
-    paths are computed because spelling either as a literal would put a repo-layout path
-    into a file that ships inside a plugin payload, where there is no `plugins/<pack>/`
-    above it.
+    publish guard reads, so a manifest added there appears here too. The package paths
+    and Core's two manifests are computed because spelling any of them as a literal would
+    put a repo-layout path into a file that ships inside a plugin payload, where there is
+    no `plugins/<pack>/` above it. A test is named by its function, never by its line: a
+    line number is stale after the next edit above it.
     """
     package_dir = _package_dir_relative(repo)
+    core_root = Path(package_dir).parent.parent.as_posix()
     assets = _relative_to_repo(
         assets_root(), repo, f"{package_dir}/{assets_root().name}"
     )
@@ -1550,7 +1774,9 @@ def _registration_steps(
         (
             relative,
             f'add "{plugin_name}" with source {source} -- copy the `source` syntax '
-            "this file's existing entries use (the two hosts spell it differently)",
+            "this file's existing entries use (the two hosts spell it differently) and "
+            "every other field they carry (a Codex entry also needs `policy` and "
+            "`category`)",
         )
         for relative in publish.MARKETPLACE_MANIFESTS
         if (repo / relative).is_file()
@@ -1558,19 +1784,44 @@ def _registration_steps(
     steps += [
         (
             f"{package_dir}/manifest.py",
-            f'add "{pack}" to Pack, PACKS and PACK_PLUGIN_NAMES, add its profile to '
-            "PROFILES, and map that profile in pack_for_profile()",
+            f'add "{pack}" to Pack, PACKS and PACK_PLUGIN_NAMES, and its profile (the '
+            "pack's own name) to PROFILES; pack_for_profile() accepts any profile that "
+            "is a pack, so it needs no edit",
         ),
-        (f"{assets}/manifest.toml", "one [[skills]] entry per skill in the pack"),
+        (
+            f"{assets}/manifest.toml",
+            "one [[skills]] entry per skill in the pack, each with `name`, `profile` "
+            "(the pack's, from the step above), `invocation` and `summary`, and with `id` "
+            "(the next free LAK-Snnn, never reused) and `aliases` (a list, empty for a "
+            "new skill)",
+        ),
         (
             "docs/upstream-sync.toml",
             "one row per skill, SORTED BY NAME, each with an explicit `upstream` "
-            "(empty string when there is no counterpart)",
+            "(empty string when there is no counterpart) and a `direction` "
+            '("kit-origin" when `upstream` is empty)',
         ),
         (
             "README.md",
             "update the skill counts (tests/test_readme_counts.py derives them from "
             "the asset manifest)",
+        ),
+        (
+            "tests/test_upstream_sync.py",
+            'add each skill whose row says direction = "kit-origin" to the pinned set '
+            "in test_the_kit_origin_set_is_the_measured_one",
+        ),
+        (
+            f"plugins/{pack}/.claude-plugin/plugin.json and tests/test_plugin.py",
+            "only if the pack needs Core: declare it in `dependencies` as "
+            "skill-authoring's manifest does, and add the pack to the set in "
+            "test_claude_native_pack_dependencies",
+        ),
+        (
+            f"{core_root}/.claude-plugin/plugin.json and "
+            f"{core_root}/.codex-plugin/plugin.json",
+            "restamp Core: manifest.py and manifest.toml change its payload, and "
+            "publish-check blocks until both manifests carry one new version",
         ),
     ]
     return steps
@@ -1723,7 +1974,9 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "judge the run by the accepted-findings file in the tracked location: a finding it "
-            "accepts prints as pre-existing, and only one it does not accept sets exit 1"
+            "accepts prints as pre-existing, and only one it does not accept sets exit 1; "
+            "with none left, spec-check's workspace scan still exits 2 when it could not "
+            "measure a service's freshness"
         ),
     )
     group.add_argument(
@@ -1731,7 +1984,10 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "write this run's findings into the accepted-findings file in the tracked location, "
-            "replacing the entries of the files this run reads; exit 0 when written. A "
+            "replacing the entries of the files this run reads; exit 0 when written. A run "
+            "that could not measure or gave no verdict writes nothing and exits 2, and so "
+            "does spec-check's workspace scan when it could not measure a service's "
+            "freshness. A "
             "person's command, never an agent's: the file is reviewed in the tracked "
             "location's pull request"
         ),
@@ -1793,10 +2049,15 @@ def _printable(line: str) -> str:
 
 def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
-    row `service` names) as the file holds them, then the file read; 1 when no row names
+    row `service` names) as the file holds them, then the file read, then a tail a reader can
+    drop: one `freshness` line per printed service, in the order of its first row and once
+    however many rows name it (`service_index.verdicts`), and the sentence on what freshness
+    cannot see (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
-    `service`. It writes nothing, and opens files only through the search, which passes each
-    through the workspace guard."""
+    `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
+    reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
+    the search's files, each through the workspace guard, and the read files of the printed
+    services that the provenance block holds a digest for, as `verdicts` opens them."""
     if not given.is_absolute():
         return [
             f"could not measure: --workspace {given.as_posix()} is a relative path; every "
@@ -1852,7 +2113,13 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
         lines.append(
             f"{where}: a character outside ASCII or a control character is printed as ?"
         )
-    return [*lines, f"read from {where}"], 0
+    # The tail a reader can drop: one verdict per printed service, in the order of its first
+    # row, a repeated Service once, then the sentence once. Only the failures that give a reason
+    # for `unknown` are caught inside `verdicts`; any other leaves the lookup for `main`.
+    printed = list(dict.fromkeys(row.service for row in chosen))
+    judged = service_index.verdicts(folder, block, printed)
+    tail = [judged[name].line for name in printed]
+    return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
 def _cmd_team_map(args: argparse.Namespace) -> int:
@@ -1886,6 +2153,66 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _print_usage(lines: list[str]) -> int:
+    """Print what a `usage` command reports and exit 0: these commands run inside another step,
+    which a failure to record must never stop (only a usage error, caught by argparse, exits 2)."""
+    for line in lines:
+        print(checks.ascii_safe(line))
+    return 0
+
+
+def _cmd_usage_append(args: argparse.Namespace) -> int:
+    return _print_usage(
+        usage_commands.append_usage(
+            aggregate=cast(str, args.aggregate),
+            project=cast(str, args.project),
+            slug=cast(str, args.slug),
+            event=cast(str, args.event),
+        )
+    )
+
+
+def _cmd_usage_lessons(args: argparse.Namespace) -> int:
+    return _print_usage(usage_commands.record_lessons(project=cast(str, args.project)))
+
+
+def _usage_window(args: argparse.Namespace) -> tuple[date, date]:
+    since, until = cast(date, args.since), cast(date, args.until)
+    if since > until:
+        raise _UsageError(
+            f"--since {since.isoformat()} is after --until {until.isoformat()}"
+        )
+    return since, until
+
+
+def _cmd_usage_sweep(args: argparse.Namespace) -> int:
+    since, until = _usage_window(args)
+    return _print_usage(
+        usage_sweep.sweep_usage(
+            project=cast(str, args.project), since=since, until=until
+        )
+    )
+
+
+def _cmd_usage_table(args: argparse.Namespace) -> int:
+    since, until = _usage_window(args)
+    return _print_usage(
+        usage_report.usage_table(
+            project=cast(str, args.project), since=since, until=until
+        )
+    )
+
+
+def _cmd_usage(args: argparse.Namespace) -> int:
+    if args.usage_command == "append":
+        return _cmd_usage_append(args)
+    if args.usage_command == "sweep":
+        return _cmd_usage_sweep(args)
+    if args.usage_command == "table":
+        return _cmd_usage_table(args)
+    return _cmd_usage_lessons(args)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -1916,6 +2243,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_team_map(args)
         if args.command == "cite-check":
             return _cmd_cite_check(args)
+        if args.command == "usage":
+            return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         print(f"error: {exc}")
         return 2

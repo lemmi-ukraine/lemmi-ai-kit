@@ -212,7 +212,8 @@
       {"key": "delete", "label": "Delete a case"},
       {"key": "link", "label": "Link a case to its item"},
       {"key": "move-level", "label": "Move a check to its level"},
-      {"key": "automate", "label": "Automate a case"}
+      {"key": "automate", "label": "Automate a case"},
+      {"key": "record", "label": "Make runs record their evidence"}
     ],
     "destinations": [
       {"key": "new-item", "label": "A new tracker item the person creates", "takes_value": false},

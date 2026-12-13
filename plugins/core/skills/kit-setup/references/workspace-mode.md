@@ -11,15 +11,18 @@ sends you here; read this page whole before step 1.
 |---|---|
 | workspace | the parent folder that holds the team's service repositories; never a worker's sandbox, which stays its own repository |
 | tracked location | the one git repository that holds the map file, the pointer and the specs: the workspace folder, or a specs repository directly inside it |
-| map file | `.ai/team-map.md` of the tracked location: the team map and the workspace overview, each in its marked block. No instruction file loads it, so a session reads it on demand |
+| map file | `.ai/team-map.md` of the tracked location: the team map, the workspace overview and the provenance block, each in its marked block. No instruction file loads it, so a session reads it on demand |
+| provenance block | the map file's `workspace-provenance` block, below the overview, which only `service-index` writes: for each service, the values of its row that are the kit's, and the stamp: its source files at the last `--write` (a `tsconfig.json` only beside a `package.json`), with a digest of each file whose content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the parts the kit reads), and what that write could not read |
 | pointer | the `team-map` block at the top of the tracked location's `AGENTS.md`: its `## Team map` heading, the spec location, the service names and one sentence that says where the table is. It holds no table |
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 
 Every write waits for the team lead's yes. Only the `service-index` command writes the map file and
-the pointer, and it keeps every value the team wrote; every path it takes is absolute. The fields it
-leaves empty are filled by the team lead, never from a guess and never from the parent's own
-`CLAUDE.md`.
+the pointer; it keeps the values the team wrote; in the map file, one equal to what its source
+declares becomes the kit's, and the ones it recorded as its own follow their sources, except in the
+run that moves the table there and for a service with a source it could not read (the merge rule,
+below); every path it takes is absolute. The fields it leaves empty are filled by the team
+lead, never from a guess and never from the parent's own `CLAUDE.md`.
 
 ## The six steps
 
@@ -58,10 +61,14 @@ nothing, and never runs or imports anything from a repository:
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>"
 ```
 
-Show the team lead what it printed: the proposed team map and overview, which `--write` puts into the
-map file, and the pointer `AGENTS.md` would hold, with the size each file would have; every command a
-row would carry, because sessions will run it; each value it read, with its file and line; the fields
-left for the team, each with its row's owner (the Owner and Consumes cells, and the event and
+Show the team lead what it printed: the proposed team map and overview, and the provenance block
+below them, which `--write` puts into the map file, and the pointer `AGENTS.md` would hold, with the
+size each file would have; every command a row would carry, because sessions will run it; each value
+it read, with its file and line; each value of the kit's that the write would rewrite or remove, and
+each interface it would add to a Produces cell that already holds one, listed under
+`kit values changed`, because a yes approves those changes too (a value that only fills an empty
+cell shows in the proposed table); the fields left for
+the team, each with its row's owner (the Owner and Consumes cells, and the event and
 shared-library interfaces, of every service are always there, because no file declares them); and
 every source it could not read. When the tracked location's `AGENTS.md` already holds the table,
 written before the map file existed, the run also says that the team map would move to the map file
@@ -120,15 +127,42 @@ count): if you keep one at or above the tracked location, your sessions stop rea
 the pointer to the team map included, unless you set **Project instructions** to
 `claude-md-and-agents-md`.
 
+**The API request collection, optional.** After step 4's run, ask the team lead once whether this
+project's services use an API request collection. The rules for it are in
+[human-docs.md](../../spec-driven-dev/references/human-docs.md), "Request collections". When step 3 was
+declined, say that the option needs step 4 and ask nothing. Otherwise read the tracked location's
+`AGENTS.md` with the two commands those rules give, before asking:
+
+- A line already recorded is printed as recorded, and nothing is asked.
+- A result those rules answer "ask the operator" (two lines, no folder, any other text, or an exit
+  of 2) is printed with that answer, and nothing is asked or written.
+- Otherwise ask one question for the whole project, never one per service, naming how many services
+  step 2 found: use the collection for every service, yes or not now.
+
+On a yes, write one line below `### Project rules` of the tracked location's `AGENTS.md`, after the
+last rule, or in place of the italic empty-state line when there is none (kit-setup's Step 3 does the
+same for a real rule), and outside every kit marker: the tool `bruno`, then the default folder
+`docs/api-collection`, which each service reads relative to its own repository root. Put the reason
+on the next line: the line applies to every service of this workspace that has no line of its own,
+and every change that adds, modifies or removes an endpoint adds, edits or deletes its request in the
+same pull request. On a "not now", write nothing and say that running this setup again asks again.
+Nothing is written into a service repository by this question, and the question runs no service's
+code: Bootstrap, which exports a service's OpenAPI document, is the reader's to offer on the first
+endpoint change.
+
 ### 5. Write the map file and the pointer
 
-Before anything is written, settle two things with the team lead. Before a `--write` first writes a
-map file, have them tell every member of the team to update the kit (Update the kit first, below).
+Before anything is written, settle two things with the team lead. Before the first `--write` with
+this kit, whether or not a map file exists yet, have them tell every member of the team to update the
+kit (Update the kit first, below).
 And the plain command below also moves a table that an earlier run wrote into `AGENTS.md` (below):
 when the tracked location's `AGENTS.md` holds the table, print the same command with
 `--in-agents-md` beside it, as the way to keep the old layout (the same option is the way back to
-it, below), and let the team lead choose. Then, on the team lead's yes to step 2's proposal, run the
-chosen command, the plain `--write` when there is no choice to make:
+it, below), and let the team lead choose. Say what the old layout now costs: it records no
+provenance block, so while it lasts every service's freshness reads `unknown`, the workspace scan
+exits 2 with no finding left, and its `--write-baseline` writes nothing. Then, on the team lead's
+yes to step 2's proposal, run the chosen command, the plain `--write` when there is no choice to
+make:
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --write
@@ -139,24 +173,32 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 The run writes the map file first and then `AGENTS.md`. The map file, `.ai/team-map.md` of the
-tracked location, holds a short header, the `team-map` block with the table and the
-`workspace-overview` block. A block already there is replaced where it stands, and every value the
-team wrote in the team map is kept, the table's header too: a team that reorders its columns or
-adds one keeps them, and a row the indexer fills is written in that header's order with the team's
-added cells. The overview is generated from the team map's rows, one line per service with what it
-produces and who consumes it, so an edit inside it is overwritten: the team's own edits belong in
-the team map. `AGENTS.md` gets the pointer where the team map block stood, or, on a first write,
+tracked location, holds a short header, the `team-map` block with the table, the
+`workspace-overview` block and, below it, the `workspace-provenance` block. A block already
+there is replaced where it stands. In the team map the values the team wrote are kept, and so
+is the table's header: a team that reorders its columns or adds one keeps them, and a row the
+indexer fills is written in that header's order with the team's added cells; the values the
+kit recorded as its own follow their sources, except in the run that moves the table and for a
+service with a source the run could not read (the merge rule, below). The overview is
+generated from the team map's rows, one line per service with what it produces and who
+consumes it, so an edit inside it is overwritten: the team's own edits belong in the team map.
+`AGENTS.md` gets the pointer where the team map block stood, or, on a first write,
 first under its title and ahead of the kit's rules, so the generic rules are what comes last if the
 file is ever cut; the overview's block is taken out, and every byte outside the kit's blocks is
 kept. When step 4 was declined and `AGENTS.md` does not exist, the run creates it with a short
 header and the pointer only. The trade-off in one sentence: only the pointer loads in every
 session, and a session reads the map on demand.
 
-The run refuses a block with broken markers in either file, a table it cannot read, a tracked
-location whose repository ignores the map file's path, a row the team wrote for a service whose name
-holds a pipe (the pointer's line naming it would read as a table), and an `AGENTS.md` of 32,768
-bytes or more, and then writes neither file. Its dry run stops the same way on each of these but the
-size check, which runs only with `--write`: the dry run prints the would-be size instead. The size
+The run refuses a block with broken markers in either file, a table it cannot read, a provenance
+block it cannot parse, such as one holding a digest that is not `sha256:` and 16 lower-case hex
+digits (it names the line, and deleting the whole block lets the next write start over), a tracked
+location whose repository ignores the map file's path, a row the team wrote for a service whose
+name holds a pipe (the pointer's line naming it would read as a table), and an `AGENTS.md` of
+32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
+but the size check, which runs only with `--write`: the dry run prints the would-be size instead.
+The way back (below) writes no provenance block and no pointer: a provenance block whose markers are
+whole goes with the file whatever it holds, and a service name with a pipe does not stop it; a block
+with a broken marker still stops it, as text the team wrote. The size
 check is on `AGENTS.md`, the file every session loads, and not on the map file; its refusal prints
 the size and how many bytes to cut. Otherwise the run prints each file's size after writing, the map
 file's first and `AGENTS.md`'s last. Read the last line: `bytes after writing` says it wrote, even
@@ -166,7 +208,7 @@ between the two files, running the same command again finishes the pair: a way b
 `--in-agents-md` again, because a run without it moves the table out once more. A way back stopped
 only at an emptied `.ai/` it could not remove has done both files: delete that folder by hand. Then
 give the team lead the fields still to fill. They write them into the table's cells in the map file
-by hand, and a later run keeps them.
+by hand, and a later run treats them as the team's values (the merge rule, below).
 
 **A created `.ai/`.** A tracked location with no `.ai/` folder, as when step 4 was declined, gets
 one: once every check has passed, and only when the run writes the map file, the run makes it and
@@ -182,25 +224,53 @@ the pointer takes its block's place, and step 2's dry run said so first. A map f
 table in one folder, one holding every row of the other with every non-empty cell unchanged, is a
 move that stopped halfway: the run reads the fuller copy and finishes it. Any other pair, and any
 two team maps in two places, is could not measure naming both: nothing is written, and the team
-keeps one by deleting the other.
+keeps one by deleting the other. When the run names line 3 of `AGENTS.md` as an older kit's line
+saying the file holds the team map and overview, tell the team lead to edit that line by hand once
+the run has written the pointer, because the run never rewrites a line outside its blocks.
 
 **The old layout, and the way back.** `--in-agents-md` keeps the table and the overview in
 `AGENTS.md`, or returns them there. With a map file it is the way back: both blocks go into
 `AGENTS.md` in the pointer's place, under the same size check, and then the map file is removed,
-and its `.ai/` folder with it when nothing else is in it (`removed .ai`). A map file that holds
-anything besides its header and its two blocks, notes the team keeps there for one, would go with
-it: the way back then stops with exit 2, its dry run too, naming the first such line, and writes
-nothing until the team moves that text out.
+and its `.ai/` folder with it when nothing else is in it (`removed .ai`). Its provenance block goes
+with the file, and the run says so: the old layout records no kit values and no stamps, and the next
+write without `--in-agents-md` records them again, classifying each cell as a first write does.
+Anything else the map file holds besides its header and the kit's blocks, notes the team keeps there
+for one, would go with it too: the way back then stops with exit 2, its dry run too, naming the first
+such line, and writes nothing until the team moves that text out. A kit that predates the provenance
+block takes that block for such text and stops at its first line (Update the kit first, below).
 With no map file it writes the old layout as before, both blocks in `AGENTS.md`; without `--write`
 it prints that old-layout proposal and its would-be size, with no size check. A later run stays on
 the old layout only when it is given the option again, because a `--write` without the option moves
 the table once more.
 
-**Update the kit first.** Before a `--write` first writes a map file, tell the team lead to have every
-member of the team update the kit. A kit that predates the map file cannot read a moved map: its
-`service-index`, `spec-check` and `brief-check` stop with exit 2 and
-`could not measure: no table under the team-map block`, and write nothing, because the pointer
-keeps the block id `team-map` and holds no table.
+**Update the kit first.** Before the first `--write` with this kit, whether or not a map file exists
+yet, tell the team lead to have every member of the team update the kit. A kit that predates the map
+file cannot read a moved map: its `service-index`, `spec-check` and `brief-check` stop with exit 2
+and `could not measure: no table under the team-map block`, and write nothing, because the pointer
+keeps the block id `team-map` and holds no table. A kit that predates the provenance block reads,
+looks up and checks a map file that holds one as if it held none, and its write keeps the block as
+it is, but its way back stops with exit 2 at the block's first line, as at text the team wrote.
+
+The workspace scan (`spec-check` with `--workspace` and no `--spec`) judges each service's freshness
+as the lookup does (below). A service that reads `changed since read` is a Major
+`changed-since-read` finding at its first row of the table; the services that read `unknown` are
+named on one line above the findings (the first, or the second when the run could not measure for
+another reason), which says it could not measure their freshness, and with no finding
+left that run exits 2. The scan line counts the verdicts, and the same sentence on what freshness
+cannot see follows it. So until this kit's first `--write` records the provenance block, a scan with
+no finding left exits 2. While a service the scan judges reads `unknown`, `--write-baseline` writes
+nothing and exits 2, and the scan does not exit 0 under `--baseline`. A reason that lasts keeps it
+so: the table kept in `AGENTS.md`, the old layout, or a service with no source file; in the old
+layout the scan writes no accepted-findings file until `service-index` with `--write` moves the
+table into the map file (a run with `--spec` judges no freshness and still writes it). A row that
+names no service repository directly inside the workspace is left out of the freshness, unless a
+reason holds for the whole map (the table in `AGENTS.md`, no provenance block, or one the kit cannot
+read), and reported once as `row-without-folder`; a team that accepts
+that finding can reach exit 0. An
+accepted `changed-since-read` finding is keyed by its service alone, so it also accepts the
+service's next one, whatever files it names, until `--write-baseline` writes the file again; while
+the service reads `unchanged` or `unknown`, the scan prints the entry as `stale:` with that note.
+A run that names a spec judges no freshness.
 
 **Reading the map on demand.** The lookup prints the table's header and rows, or with `--service`
 that service's row, and the file it read, and writes nothing. Exit 0 means it printed; exit 1 means
@@ -211,6 +281,52 @@ map, or could not read the one it found, and the line says which files and why:
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>"
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>
 ```
+
+On exit 0 the lookup then prints one `freshness <service>:` line for each service it printed,
+once each and in the order of the service's first row, and last one sentence: freshness
+compares only the files `service-index` reads to fill a row, and in a `package.json` or a root
+`AGENTS.md` or `README.md` only the parts it reads, so a change anywhere else in the service, its
+code included, reads as unchanged. Exits 1 and 2 print no freshness, and no verdict changes the
+exit code. The lookup compares the service's source files, opening each file whose content can
+change a value, with the stamp the last `service-index` with `--write` recorded in the provenance
+block; it compares a `package.json` and the root `AGENTS.md` and `README.md` only by the parts
+`service-index` reads from them, and a `tsconfig.json` only where a `package.json` sits beside it.
+A verdict is one of three:
+
+- `unchanged`: the source files are the ones the stamp lists, and each file whose content can change
+  a value still has the digest the stamp records, which for those three files is a digest of the
+  parts read.
+- `changed since read`: a file the kit read to fill the row has changed, which does not mean that a
+  value has. It names each such file with `(edited)`, `(appeared)` or `(gone)`, then, after
+  `could not read:`, each file or folder that the last write could not read or that cannot be
+  listed or read now. Any edit of an OpenAPI document, a `.proto` file or the root `Makefile` that
+  changes more than its line endings (a CRLF reads as LF) reads `changed since read` until the
+  next `service-index` with `--write`; in a root rules file or `README.md` only an edit of the
+  command on the first `Test command:` line that gives one, or of a Routes section, does, and in a
+  `package.json` only one that changes whether the file parses as a JSON object or declares
+  `typescript` in `dependencies` or `devDependencies`, or the root one's `scripts.test`; so does a
+  root `README.md` left with a code block that never closes or with bytes that are not UTF-8 text,
+  while a root rules file left so gives no verdict: the lookup, the workspace scan and
+  `service-index` stop with exit 2 at its line. A Routes section runs to the next heading of its
+  level or above, so a line added at its end, even the blank line above a new heading placed
+  directly below it, counts. A prose-only edit of a root rules file or `README.md`, outside the
+  first `Test command:` line that gives one and its Routes sections, reads `unchanged`. An edit
+  inside a Routes section or to the root `scripts.test` string still reads `changed since read`,
+  though its dry run lists no change of that service under `kit values changed`; the write
+  records the new digests, and the lookup reads `unchanged` again.
+- `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
+  the map file holds no provenance block yet, which the next approved `--write` records; the block
+  cannot be read, at the line it names, and deleting the whole block lets the next write start over
+  (a well-formed `file` line that disagrees with the kit's source rule stops no write, and the next
+  write replaces it: a file whose content can change a value with no digest, a file counted by its
+  name with one, or a path that is no source file); no service repository directly inside the
+  workspace has the row's exact name, which the line says as
+  `no service repository directly inside the workspace is named <service>` (no such folder, a
+  folder that is no git repository, the specs repository, a child link, or a folder the row names
+  in another form, such as another case); the block has no entry for the service yet; the last
+  `--write` could not read a file of the service; a folder of it cannot be listed now; a file read
+  for a value cannot be read now; or neither the block nor the folder lists a source file of the
+  service, which lasts as long as the service has none.
 
 ### 6. Services stay as they are
 
@@ -240,7 +356,8 @@ templates and learnings once. The kit's checks look for the nearest `.ai/` befor
 so a service with no `.ai/` of its own resolves to the parent as its kit project. A Codex worker
 started inside a service reads only that service's files, so its brief carries its row of the team
 map and the line that prints the lookup. Run workspace mode again when a service is added: step 1
-takes the location from the team map, and the merge rule below keeps what the team wrote.
+takes the location from the team map, and the merge rule below adds the new service's row and keeps
+the team's values.
 
 ## What the indexer reads
 
@@ -251,9 +368,9 @@ of the workspace that is itself a link is never entered, wherever it leads, and 
 listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
 row without a folder.
 
-| Value | Declared source (the first hit wins, except for Produces) |
+| Value | Declared source (the first hit wins, except for Language and Produces) |
 |---|---|
-| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript) |
+| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript). A `*.csproj`, `*.sln`, `go.mod` or `pyproject.toml` in the repository's root folder decides: the language with the most of them, a tie going to C#, then Go, then Python. With none there, a language wins only with more than three times the build files of the next. Otherwise the files disagree: nothing is written (a cell already in the map is kept), and the counts are listed for the team to fill. A `*.sln` counts only when the repository holds a `*.csproj` |
 | Test command | a line `Test command: <command>` in the root `AGENTS.md`, then the root `README.md`; else the root `package.json`'s `scripts.test`, written `<manager> test` for the one lock file beside it; else a root `Makefile` `test` target, written `make test` |
 | Rules file | `AGENTS.md` at the repository root |
 | Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts |
@@ -271,9 +388,12 @@ character, a pipe or a backtick; a value holding a control character is listed a
 document in flow style, is reported as could not measure with its name, and its interfaces are listed.
 
 `service-index` with `--write` copies values, such as a service's test command, from each service's
-own repository into the team map and the overview in the map file. It withholds a value with an
-unprintable or non-ASCII character, a pipe or a backtick, but does not look for secrets: read both
-blocks before you commit them.
+own repository into the team map and the overview in the map file, and into the provenance block the
+kit's values, the paths of each service's source files (a `tsconfig.json` only beside a
+`package.json`) and a digest of each file whose content can change a value (for a `package.json`
+and the root `AGENTS.md` and `README.md`, of the parts the kit reads). It withholds a value with an
+unprintable or non-ASCII character, a pipe or a backtick, but does not look for secrets: read all
+three blocks before you commit them.
 
 **Evidence, listed and never written.** Under each service's event interfaces the indexer lists its
 AsyncAPI documents (`asyncapi.yaml`, `asyncapi.yml`, `asyncapi.json`, `*.asyncapi.*`): each 3.x
@@ -294,11 +414,27 @@ did before. These lines count in the `listed for the team` total.
 
 **The merge rule.** The table it merges into is the map file's, or the old table in `AGENTS.md` until
 the first `--write` moves it. Rows are keyed by Service. A value the indexer reads fills an empty
-cell. When a cell already holds a different value, the team's stays, because the team map is the
-master, and the run reports the difference. A new repository gets a new row. A row whose folder is
-gone is kept and reported as `row-without-folder`, never deleted. The cost: a value the indexer wrote
-earlier looks like the team's on the next run, so a changed declaration, a version bump, is reported
-and not written; the team accepts it by clearing the cell.
+cell. A new repository gets a new row. A row whose folder is gone is kept and reported as
+`row-without-folder`, never deleted. In the map-file layout the provenance block records which values
+of the Language, Rules file, Test command and Produces cells are the kit's: one it wrote, or one it
+found equal to what a source declares. A kit value follows its source: when the declaration changes,
+the write rewrites it, and when no source declares it any more, the write removes it; an interface a
+source declares that the cell lacks is added to Produces, unless the cell holds a team interface of
+that name, so the first write after the move, or the first with this kit over a map file an older
+kit wrote, can add one beside the team's value. The dry run lists each of these under
+`kit values changed`, and a yes approves them with the rest. Every other value is the team's, Owner
+and Consumes always: it stays, because the team map is the master, and the run reports the
+difference as `kept as`. A cell the team clears is handed back: the next write fills it from its
+source and records the value as the kit's.
+
+The old layout, the run that moves the table into the map file, and a service with a source the run
+could not read keep the rule from before the provenance block: a cell that holds a value keeps it,
+and the run reports the difference. The cost in the old layout and the move: a value the indexer
+wrote earlier looks like the team's on the next run, so a changed declaration, a version bump,
+is reported and not written; the team accepts it by clearing the cell. A value the move kept
+because it differed from its source stays the team's on later runs too. A service with a source
+the run could not read keeps its kit values as the kit's, and the first write that reads every
+source again rewrites them.
 
 ## Instruction files another tool wrote
 

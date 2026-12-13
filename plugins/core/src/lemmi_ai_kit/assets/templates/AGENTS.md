@@ -102,10 +102,15 @@ SKILL CREATION                          PERIODIC (weekly/biweekly)
 
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
-1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the full review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). The `post-task-review` skill is the authority on its own step list; do not restate a step COUNT here, it goes stale.
+1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, started when the task began) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. The `post-task-review` skill is the authority on its own step list; do not restate a step COUNT here, it goes stale. The skill's `references/effort-weights.md` has the start command.
 2. **Learnings extraction** (all tasks) — Extract project-level findings and append to `.ai/learnings.md`. See the `task-learnings` skill.
 3. **Documentation updates** — If any modified files affect docs (per the project's own code-to-docs matrix, else the sample in `references/doc-impact-matrix.md` in the `post-task-review` skill), update the affected documentation.
 4. **Rebuild/restart** — TODO(project): if the project runs long-lived services, list the rebuild/restart command needed after code changes.
+
+### Replying to the user
+- End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first and put these lines after it. When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
+- Keep the reply to 150 words, not counting a report or STOP that a skill prescribes, unless the user asked for detail; put the rest in a file the reply links.
+- At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
 
 ### Learnings system
 - `.ai/learnings.md` is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim `.ai/learnings.md` itself only for not-yet-promoted intake entries.
@@ -158,7 +163,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 
 ### Post-task review
 Uses: post-task-review (workflow), task-learnings (task), commit-message (task)
-- Run the full post-task review at every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off. A close with no changed files still runs every step, reading the report's claims where there is no diff, and always Step 9. Inside a workflow skill, run it as its own top-level step after that workflow ends (a workflow skill is never invoked from inside another).
+- Run the post-task review at every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off. A close with no changed files still runs every step at the task's close, reading the report's claims where there is no diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only (`review_weight.py`, see `references/effort-weights.md` of the `post-task-review` skill). Inside a workflow skill, run it as its own top-level step after that workflow ends (a workflow skill is never invoked from inside another).
 - Step 0: dependency and blast radius — list the dependents of every changed symbol and mark each checked or unknown, before the code review (see the `post-task-review` skill).
 - Steps 1–6: code review and convention compliance (see the `post-task-review` skill).
 - Step 7: documentation impact analysis — check and update affected docs.

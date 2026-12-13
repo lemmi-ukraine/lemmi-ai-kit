@@ -12,7 +12,7 @@ Use this matrix to determine which documentation files to check when code in a g
 | Code Path Changed | Check These Docs |
 |-------------------|-----------------|
 | `backend/app/features/{feature}/` (any file) | `backend/app/features/{feature}/README.md` |
-| `backend/app/features/{feature}/api/routes.py` | `docs/onboarding/{feature}/` FLOW docs |
+| `backend/app/features/{feature}/api/routes.py` | `docs/onboarding/{feature}/` FLOW docs, and the request collection where AGENTS.md records one ([human-docs.md](../../spec-driven-dev/references/human-docs.md#request-collections)) |
 | `backend/app/features/{feature}/storage/entities/` | `docs/onboarding/{feature}/` data model sections |
 | `backend/app/features/{feature}/services/` | `docs/onboarding/{feature}/` service docs |
 | New feature created | Must create `backend/app/features/{feature}/README.md` |
@@ -34,7 +34,7 @@ Use this matrix to determine which documentation files to check when code in a g
 | Code Path Changed | Check These Docs |
 |-------------------|-----------------|
 | `backend/app/services/` (cross-cutting session/service modules) | Related `docs/onboarding/` docs and `FLOW-` sequence docs (e.g., session lifecycle, initialization flows) |
-| `backend/app/api/` | The system overview doc in `docs/onboarding/` |
+| `backend/app/api/` | The system overview doc in `docs/onboarding/`, and the request collection where AGENTS.md records one ([human-docs.md](../../spec-driven-dev/references/human-docs.md#request-collections)) |
 
 ### Database and Migrations
 
@@ -66,7 +66,8 @@ Did you create a new feature?
   └─ NO ↓
 
 Did you change an API endpoint (add/modify/remove)?
-  └─ YES → Check FLOW docs and feature README
+  └─ YES → Check FLOW docs, feature README, and the request collection where AGENTS.md
+           records one (human-docs.md, "Request collections", in the spec-driven-dev skill)
   └─ NO ↓
 
 Did you change database schema?
@@ -92,7 +93,7 @@ Did you change only internal service logic with no external behavior change?
 
 - Added a new WebSocket event type → update FLOW docs
 - Changed the authentication flow → update auth README and onboarding
-- Added a new API endpoint → update feature README
+- Added a new API endpoint → update feature README, and add its request where AGENTS.md records a request collection ([human-docs.md](../../spec-driven-dev/references/human-docs.md#request-collections))
 - Changed job processing behavior → update relevant FLOW docs
 - Created a new feature → create feature README
 

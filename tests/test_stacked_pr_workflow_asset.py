@@ -24,6 +24,8 @@ from typing import NamedTuple
 
 import pytest
 
+pytestmark = pytest.mark.whole_surface
+
 _ROOT = Path(__file__).resolve().parents[1]
 _PLUGINS = _ROOT / "plugins"
 _DOC = (

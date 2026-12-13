@@ -50,7 +50,7 @@
 
 ## API Changes
 
-<!-- New or modified endpoints. Skip if no API changes. -->
+<!-- Each endpoint this work adds, modifies or removes, one row each; its Description says which. Skip if no API changes. -->
 
 | Method | Path | Description | Auth Required |
 |--------|------|-------------|---------------|
@@ -64,9 +64,11 @@
 
 ## Risk Assessment
 
-| Id | Risk | Likelihood | Impact | Mitigation |
-|----|------|-----------|--------|------------|
-| R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} |
+<!-- Covered by: one or more of test-planner's methods, each with what it checks, or why the risk is accepted. -->
+
+| Id | Risk | Likelihood | Impact | Mitigation | Covered by |
+|----|------|-----------|--------|------------|------------|
+| R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} | {automated \| observability \| manual \| accepted-unverified}: {the check, or why the risk is accepted} |
 
 ## Alternatives Considered
 

@@ -1,0 +1,675 @@
+#!/usr/bin/env python3
+"""Say whether a stop is light or full, from what git and the file system report since the task began.
+
+WHY THIS EXISTS
+---------------
+The post-task review runs at every completion event. A stop before the task's close that changed
+nothing outside `.ai/`, `.specs/` and `tasks/` (a hand-off, a gate report, a precondition stop) can
+close with Step 9, a checkpoint and the close line, and leave Steps 0 to 8 for the task's close. A
+light mode the session chooses for itself becomes the default, so the weight is computed here, from
+the task's own start record, and a session never picks it.
+
+USAGE
+-----
+At the task's start, before its first edit:
+
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>
+        [--repo <dir> ...] [--workspace <dir> ...] [--record <file>] [--force]
+
+At each stop, from the repository where `start` ran, with only the slug:
+
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" check --slug <task slug>
+        [--record <file>]
+
+`start` always records the repository it runs in, plus each `--repo` (the top folder of a repository),
+and writes one record per task, in the main worktree of the current repository
+(`.ai/tmp/review-starts/<slug>.json`; a repository whose git folder is not named `.git`, such as a bare
+repository or a submodule, needs `--record <file>`). The record holds the time, every worktree of each
+repository with its HEAD, every branch and tag with its commit, every stash entry, and the entry names
+of each `--workspace` folder (a folder with no commit of its own, whose top-level files `check`
+compares by file time). `check` takes every scope from the record, never from the command line, and
+needs the current repository to be one of the recorded ones. A record is never replaced without
+`--force`, and `--force` is refused while the record shows changes since its start: a flag must not turn
+a full into a light.
+
+`check` lists the offenders, one line each, then ends with one line:
+
+    Close weight: light
+    Close weight: full - <n> path(s) outside .ai/, .specs/ and tasks/ changed since <start>
+    Close weight: full - could not measure: <reason>
+
+An offender is a path outside `.ai/`, `.specs/` and `tasks/` that: git status shows in a recorded
+worktree (staged, unstaged, deleted, untracked, both paths of a rename); differs between a recorded
+worktree's HEAD at the start and its working tree now; differs between a branch or tag at the start
+and now, or whose branch or tag is gone; was touched by a commit reachable now from any branch, tag,
+stash entry or worktree HEAD that the recorded tips did not hold, or that a worktree's HEAD reflog
+recorded after the start; or sits in a file marked
+`assume-unchanged` (and so cannot be measured). A worktree of a recorded repository that the record
+does not hold is an offender, and so is, in a recorded workspace folder, an entry that is new
+(other than `.ai`, `.specs` and `tasks`), removed, or a regular file whose modification or change time
+is after the start. Git-ignored files are outside the weight. Work done in a separate clone, an export
+or on another machine, a commit made only on a detached HEAD in a worktree that was then removed,
+and a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since
+the start (reflogs expire, `git reflog expire` empties them, a removed worktree takes its own away, and a
+commit dated before the start is dated so in its reflog), is not seen: run the full review then. Commits
+that a fetch brings in are not the task's work and do not count.
+
+EXIT CODES
+    0  light: nothing outside the allowed paths changed. Only this status means light.
+    1  full: the offenders are listed
+    2  could not measure (no record, a record that does not check out, a repository that is not in the
+       record, bad arguments, git missing, failing or slower than 60 seconds, a git older than the
+       options used: `worktree list -z` needs 2.36 and `--path-format` 2.31, any other error): the stop
+       runs the full review
+
+Python 3.11 or later, standard library only. Every path comes from git's NUL-separated output or from
+the file system; git's own settings that change its output (`log.diffMerges`, `log.showRoot`,
+`log.showSignature`) are overridden on the command line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import NoReturn
+
+GIT_SECONDS = 60
+VERSION = 1
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+OBJECT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+REF_NAME = re.compile(r"refs/[^\s\x00-\x1f]+")
+ALLOWED_PREFIXES = (".ai/", ".specs/", "tasks/")
+ALLOWED_TOP_NAMES = frozenset({".ai", ".specs", "tasks"})
+RECORD_DIR = (".ai", "tmp", "review-starts")
+FUTURE_SLACK_SECONDS = 60
+
+
+class Unmeasured(Exception):
+    """Raised when the weight cannot be measured: the caller runs the full review."""
+
+
+def git(folder: Path, *args: str) -> bytes:
+    """Run git in `folder` with prompts off; return stdout bytes, or raise Unmeasured."""
+    try:
+        done = subprocess.run(
+            ["git", *args],
+            cwd=folder,
+            capture_output=True,
+            timeout=GIT_SECONDS,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise Unmeasured("git is not installed") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise Unmeasured(f"git {args[0]} ran past {GIT_SECONDS} seconds") from exc
+    except OSError as exc:
+        raise Unmeasured(f"git could not be started ({exc})") from exc
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
+        raise Unmeasured(
+            f"git {args[0]} failed: {said[0] if said else done.returncode}"
+        )
+    return done.stdout
+
+
+def text(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace")
+
+
+def nul_fields(raw: bytes) -> list[str]:
+    return [text(field) for field in raw.split(b"\0") if field]
+
+
+def allowed(path: str) -> bool:
+    return path.startswith(ALLOWED_PREFIXES)
+
+
+def real(path: str | Path) -> str:
+    return os.path.realpath(path)
+
+
+def common_dir(folder: Path) -> str:
+    """The repository's shared git folder, absolute."""
+    return text(
+        git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    ).strip()
+
+
+def record_path(here: Path, slug: str, record: str | None) -> Path:
+    """Where the slug's record lives: under the main worktree of the repository `here` is in."""
+    if record is not None:
+        return Path(record).resolve()
+    common = Path(common_dir(here))
+    if common.name != ".git":
+        raise Unmeasured(
+            "this repository's git folder is not named .git (a bare repository or a "
+            "submodule): pass --record <file>"
+        )
+    return common.parent.joinpath(*RECORD_DIR, f"{slug}.json")
+
+
+class Tree:
+    """One worktree as git lists it."""
+
+    def __init__(self, path: Path, head: str | None, prunable: bool) -> None:
+        self.path = path
+        self.head = head
+        self.prunable = prunable
+
+
+def worktrees(any_folder: Path) -> list[Tree]:
+    """The repository's worktrees, bare entries left out; prunable ones are marked."""
+    out: list[Tree] = []
+    path: Path | None = None
+    head: str | None = None
+    prunable = False
+    bare = False
+    listing = text(git(any_folder, "worktree", "list", "--porcelain", "-z"))
+    for line in [*listing.split("\0"), ""]:
+        if line == "":
+            if path is not None and not bare:
+                out.append(Tree(path, head, prunable))
+            path, head, prunable, bare = None, None, False, False
+        elif line.startswith("worktree "):
+            path = Path(line[len("worktree ") :])
+        elif line.startswith("HEAD "):
+            candidate = line[len("HEAD ") :]
+            ok = OBJECT_ID.fullmatch(candidate) and set(candidate) != {"0"}
+            head = candidate if ok else None
+        elif line == "bare":
+            bare = True
+        elif line.startswith("prunable"):
+            prunable = True
+    return out
+
+
+def refs(any_folder: Path) -> dict[str, str]:
+    """Every branch and tag as name -> commit id."""
+    listing = text(
+        git(
+            any_folder,
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/heads",
+            "refs/tags",
+        )
+    )
+    out: dict[str, str] = {}
+    for line in listing.splitlines():
+        sha, _, name = line.partition(" ")
+        out[name] = sha
+    return out
+
+
+def stashes(any_folder: Path) -> list[str]:
+    return text(git(any_folder, "stash", "list", "--format=%H")).split()
+
+
+def top_of(folder: Path) -> str:
+    return text(git(folder, "rev-parse", "--show-toplevel")).strip()
+
+
+def start(args: argparse.Namespace) -> int:
+    if not SLUG.fullmatch(args.slug):
+        raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,39} in full")
+    here = Path.cwd()
+    target = record_path(here, args.slug, args.record)
+    if target.exists() and args.force:
+        try:
+            existing = load(target, args.slug)
+        except Unmeasured:
+            existing = None  # a record that cannot be read may be replaced
+        if existing is not None and evaluate(existing, here):
+            raise Unmeasured(
+                f"{target} shows changes since its start, and --force would hide them: "
+                "this task's stops stay full until its close runs every step"
+            )
+    folders = [Path(top_of(here))]
+    repo_args: list[str] = args.repo or []
+    for item in repo_args:
+        folder = Path(item).resolve()
+        if not folder.is_dir() or real(top_of(folder)) != real(folder):
+            raise Unmeasured(f"--repo must be the top folder of a repository: {folder}")
+        folders.append(folder)
+    repos: list[dict[str, object]] = []
+    shown: list[str] = []
+    seen: set[str] = set()
+    for folder in folders:
+        common = real(common_dir(folder))
+        if common in seen:
+            continue
+        seen.add(common)
+        found = worktrees(folder)
+        shown += [f"{tree.path}={tree.head}" for tree in found if not tree.prunable]
+        repos.append(
+            {
+                "common_dir": common,
+                "worktrees": [
+                    {"path": str(tree.path), "head": tree.head}
+                    for tree in found
+                    if not tree.prunable
+                ],
+                "refs": refs(folder),
+                "stashes": stashes(folder),
+            }
+        )
+    workspaces: list[dict[str, object]] = []
+    workspace_args: list[str] = args.workspace or []
+    for item in workspace_args:
+        folder = Path(item).resolve()
+        if not folder.is_dir():
+            raise Unmeasured(f"workspace folder is not a folder: {folder}")
+        workspaces.append({"path": str(folder), "entries": sorted(os.listdir(folder))})
+    now = time.time()
+    record = {
+        "version": VERSION,
+        "slug": args.slug,
+        "started": datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "started_epoch": now,
+        "repos": repos,
+        "workspaces": workspaces,
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(
+        dir=target.parent, prefix=".tmp-", suffix=".json"
+    )
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(record, stream, indent=2)
+            stream.write("\n")
+        if args.force:
+            os.replace(temporary, target)
+        else:
+            try:
+                os.link(temporary, target)
+            except FileExistsError as exc:
+                raise Unmeasured(
+                    f"a record for {args.slug} exists at {target}; --force replaces it"
+                ) from exc
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    print(f"review_weight: start recorded at {target}")
+    for line in shown:
+        print(line)
+    return 0
+
+
+class Repo:
+    """One recorded repository."""
+
+    def __init__(
+        self,
+        common: str,
+        trees: list[tuple[Path, str | None]],
+        recorded_refs: dict[str, str],
+        recorded_stashes: list[str],
+    ) -> None:
+        self.common = common
+        self.trees = trees
+        self.refs = recorded_refs
+        self.stashes = recorded_stashes
+
+
+class Start:
+    """A validated start record."""
+
+    def __init__(self, slug: str, started: str, epoch: float) -> None:
+        self.slug = slug
+        self.started = started
+        self.epoch = epoch
+        self.repos: list[Repo] = []
+        self.workspaces: list[tuple[Path, list[str]]] = []
+
+
+def _items(value: object, what: str) -> list[object]:
+    if not isinstance(value, list):
+        raise Unmeasured(f"the record's {what} is not a list")
+    return list(value)  # pyright: ignore[reportUnknownArgumentType]
+
+
+def _fields(value: object, what: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise Unmeasured(f"the record's {what} is not an object")
+    fields: dict[str, object] = {}
+    for key, item in value.items():  # pyright: ignore[reportUnknownVariableType]
+        fields[str(key)] = item  # pyright: ignore[reportUnknownArgumentType]
+    return fields
+
+
+def _folder(value: object, what: str) -> Path:
+    if (
+        not isinstance(value, str)
+        or not os.path.isabs(value)
+        or not os.path.isdir(value)
+    ):
+        raise Unmeasured(
+            f"the record's {what} is not an absolute existing folder: {value!r}"
+        )
+    return Path(value)
+
+
+def _object_id(value: object, what: str) -> str:
+    if not isinstance(value, str) or not OBJECT_ID.fullmatch(value):
+        raise Unmeasured(f"the record's {what} is not an object id: {value!r}")
+    return value
+
+
+def load(path: Path, slug: str) -> Start:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise Unmeasured(
+            f"no start record for {slug} (run `review_weight.py start --slug {slug}`); "
+            "a start run now covers later stops only"
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise Unmeasured(f"the record {path} cannot be read ({exc})") from exc
+    body = _fields(data, "top level")
+    version = body.get("version")
+    if isinstance(version, bool) or version != VERSION or body.get("slug") != slug:
+        raise Unmeasured(
+            f"the record {path} is not a version {VERSION} record for {slug}"
+        )
+    started, epoch = body.get("started"), body.get("started_epoch")
+    if not isinstance(started, str) or isinstance(epoch, bool):
+        raise Unmeasured("the record holds no start time")
+    if not isinstance(epoch, (int, float)) or not math.isfinite(epoch):
+        raise Unmeasured("the record's start time is not a finite number")
+    if epoch > time.time() + FUTURE_SLACK_SECONDS:
+        raise Unmeasured("the record's start time is in the future")
+    result = Start(slug, started, float(epoch))
+    for item in _items(body.get("repos"), "repos"):
+        repo = _fields(item, "repo")
+        common = _folder(repo.get("common_dir"), "repo folder")
+        found: list[tuple[Path, str | None]] = []
+        for entry in _items(repo.get("worktrees"), "worktrees"):
+            fields = _fields(entry, "worktree")
+            head = fields.get("head")
+            found.append(
+                (
+                    _folder(fields.get("path"), "worktree"),
+                    None if head is None else _object_id(head, "worktree HEAD"),
+                )
+            )
+        if not found:
+            raise Unmeasured("the record holds a repository with no worktree")
+        recorded_refs: dict[str, str] = {}
+        for name, sha in _fields(repo.get("refs"), "refs").items():
+            if not REF_NAME.fullmatch(name):
+                raise Unmeasured(f"the record's ref name is not a ref: {name!r}")
+            recorded_refs[name] = _object_id(sha, "ref commit")
+        listed = [
+            _object_id(sha, "stash entry")
+            for sha in _items(repo.get("stashes"), "stashes")
+        ]
+        result.repos.append(Repo(real(common), found, recorded_refs, listed))
+    for item in _items(body.get("workspaces"), "workspaces"):
+        fields = _fields(item, "workspace")
+        names = [
+            str(name) for name in _items(fields.get("entries"), "workspace entries")
+        ]
+        result.workspaces.append(
+            (_folder(fields.get("path"), "workspace folder"), names)
+        )
+    if not result.repos:
+        raise Unmeasured("the record holds no repository")
+    return result
+
+
+def status_paths(worktree: Path) -> list[str]:
+    """Every path `git status` shows (both paths of a rename), from the NUL-separated form."""
+    fields = text(
+        git(
+            worktree,
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        )
+    ).split("\0")
+    out: list[str] = []
+    index = 0
+    while index < len(fields):
+        field = fields[index]
+        index += 1
+        if len(field) < 4:
+            continue
+        out.append(field[3:])
+        if field[0] in "RC" or field[1] in "RC":
+            if index < len(fields):
+                out.append(fields[index])
+            index += 1
+    return out
+
+
+def diff_paths(folder: Path, *revisions: str) -> list[str]:
+    """Paths that differ between two commits, or between a commit and the working tree."""
+    return nul_fields(
+        git(
+            folder,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=none",
+            *revisions,
+        )
+    )
+
+
+def hidden_paths(worktree: Path) -> list[str]:
+    """Paths whose edits git is told not to show (assume-unchanged, or skip-worktree and present)."""
+    out: list[str] = []
+    for entry in nul_fields(git(worktree, "ls-files", "-v", "-z")):
+        flag, name = entry[:1], entry[2:]
+        if flag == "h" or (flag == "S" and (worktree / name).exists()):
+            out.append(name)
+    return out
+
+
+def reflog_commits(trees: list[Tree], epoch: float) -> list[str]:
+    """Commits that the HEAD reflog of each live worktree recorded since the start.
+
+    Only HEAD reflogs are read: `git log --reflog` also reads the reflogs of remote-tracking refs,
+    and a `git fetch` after the start would then turn every stop full.
+    """
+    since = f"--since=@{max(int(epoch) - 1, 0)}"
+    seen: dict[str, None] = {}
+    for tree in trees:
+        if tree.prunable or tree.head is None:
+            continue
+        for sha in text(
+            git(tree.path, "reflog", "show", "--format=%H", since, "HEAD")
+        ).split():
+            seen[sha] = None
+    return list(seen)
+
+
+def committed_paths(
+    folder: Path, trees: list[Tree], recorded_tips: list[str], epoch: float
+) -> list[str]:
+    """Paths of every commit made since the start that the recorded tips did not hold.
+
+    Two walks: the commits reachable now from a branch, tag, stash entry or worktree HEAD, and the
+    commits that a worktree's HEAD reflog recorded after the start, which finds work on a branch
+    that was created, committed on and deleted (a pushed one included) before this check.
+    """
+    common = [
+        "log",
+        "-z",
+        "--diff-merges=separate",
+        "--root",
+        "--no-show-signature",
+        "--name-only",
+        "--no-renames",
+        "--format=",
+    ]
+    heads = [tree.head for tree in trees if tree.head is not None]
+    walks = [[*common, *heads, "--branches", "--tags", *stashes(folder)]]
+    logged = reflog_commits(trees, epoch)
+    if logged:  # a walk with no commit named would start from HEAD
+        walks.append([*common, *logged])
+    out: list[str] = []
+    for walk in walks:
+        out += nul_fields(git(folder, *walk, "--not", *recorded_tips))
+    return out
+
+
+def workspace_offenders(folder: Path, recorded: list[str], epoch: float) -> list[str]:
+    out: list[str] = []
+    now = set(os.listdir(folder))
+    for name in sorted(now - set(recorded) - ALLOWED_TOP_NAMES):
+        out.append(f"{folder}: {name} (new)")
+    for name in sorted(set(recorded) - now - ALLOWED_TOP_NAMES):
+        out.append(f"{folder}: {name} (removed)")
+    for name in sorted(now & set(recorded)):
+        info = os.lstat(folder / name)
+        if stat.S_ISREG(info.st_mode) and (
+            info.st_mtime > epoch or info.st_ctime > epoch
+        ):
+            out.append(f"{folder}: {name} (changed after the start)")
+    return out
+
+
+def evaluate(record: Start, here: Path) -> list[tuple[str, str]]:
+    """Every offender since the start as (line, path); empty means light."""
+    if real(common_dir(here)) not in {repo.common for repo in record.repos}:
+        raise Unmeasured("this repository is not one of the record's repositories")
+    found: list[tuple[str, str]] = []
+
+    def add(label: str, path: str) -> None:
+        if all(seen != path for _, seen in found):  # one line per path, the first label
+            found.append((f"{label}: {path}", path))
+
+    for repo in record.repos:
+        first = repo.trees[0][0]
+        now = worktrees(first)
+        known = {str(path) for path, _ in repo.trees}
+        for tree in now:
+            if str(tree.path) not in known and not tree.prunable:
+                add("worktree added since the start", str(tree.path))
+        for path, head in repo.trees:
+            for name in status_paths(path):
+                if not allowed(name):
+                    add(f"changed in {path}", name)
+            if head is not None:
+                for name in diff_paths(path, head):
+                    if not allowed(name):
+                        add(f"differs from the start in {path}", name)
+            for name in hidden_paths(path):
+                if not allowed(name):
+                    add(f"cannot be measured (hidden from git) in {path}", name)
+        current = refs(first)
+        for name, old in repo.refs.items():
+            new = current.get(name)
+            if new is None:
+                add("deleted since the start", name)
+            elif new != old:
+                for path in diff_paths(first, old, new):
+                    if not allowed(path):
+                        add(f"{name} moved since the start", path)
+        tips = [
+            *repo.refs.values(),
+            *repo.stashes,
+            *[head for _, head in repo.trees if head is not None],
+        ]
+        for name in committed_paths(first, now, tips, record.epoch):
+            if not allowed(name):
+                add(f"committed since the start in {first}", name)
+    for folder, entries in record.workspaces:
+        for line in workspace_offenders(folder, entries, record.epoch):
+            add("workspace", line)
+    return found
+
+
+def check(args: argparse.Namespace) -> int:
+    if not SLUG.fullmatch(args.slug):
+        raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,39} in full")
+    here = Path.cwd()
+    record = load(record_path(here, args.slug, args.record), args.slug)
+    found = evaluate(record, here)
+    for line, _ in found:
+        print(line)
+    if found:
+        distinct = len({path for _, path in found})
+        print(
+            f"Close weight: full - {distinct} path(s) outside .ai/, .specs/ and tasks/ "
+            f"changed since {record.started}"
+        )
+        return 1
+    print("Close weight: light")
+    return 0
+
+
+class _Parser(argparse.ArgumentParser):
+    """An argument error is a could-not-measure, not a usage exit with no weight line."""
+
+    def error(self, message: str) -> NoReturn:
+        raise Unmeasured(f"bad arguments: {message}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    words = sys.argv[1:] if argv is None else argv
+    command = words[0] if words else ""
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    try:
+        parser = _Parser(
+            description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        )
+        commands = parser.add_subparsers(
+            dest="command", required=True, parser_class=_Parser
+        )
+        for name in ("start", "check"):
+            sub = commands.add_parser(name)
+            sub.add_argument("--slug", required=True, help="the task's slug")
+            sub.add_argument(
+                "--record",
+                help="the record file, where the default place does not hold",
+            )
+            if name == "start":
+                sub.add_argument(
+                    "--repo",
+                    action="append",
+                    help="another repository's top folder (this one is always recorded)",
+                )
+                sub.add_argument(
+                    "--workspace",
+                    action="append",
+                    help="a folder with no commit of its own",
+                )
+                sub.add_argument(
+                    "--force",
+                    action="store_true",
+                    help="replace a record that shows no change since its start",
+                )
+        args = parser.parse_args(words)
+        return start(args) if args.command == "start" else check(args)
+    except Unmeasured as exc:
+        _refuse(command, str(exc))
+    except Exception as exc:  # noqa: BLE001 - every error is a cannot-measure, never a crash
+        _refuse(command, f"{type(exc).__name__}: {exc}")
+    return 2
+
+
+def _refuse(command: str, reason: str) -> None:
+    if command == "start":
+        print(f"review_weight: could not record the start: {reason}", file=sys.stderr)
+    else:
+        print(f"Close weight: full - could not measure: {reason}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

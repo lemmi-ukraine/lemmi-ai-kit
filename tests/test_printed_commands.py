@@ -71,6 +71,7 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple, cast
@@ -79,6 +80,8 @@ import pytest
 
 from lemmi_ai_kit.cli import _build_parser  # pyright: ignore[reportPrivateUsage]
 from lemmi_ai_kit.manifest import PACKS, assets_root
+
+pytestmark = pytest.mark.whole_surface
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _ASSETS = "plugins/core/src/lemmi_ai_kit/assets/"
@@ -292,6 +295,8 @@ def _dummy(name: str) -> str:
         ("file", "HANDOFF.md"),
         ("project", "PROJECT"),
         ("skills", "SKILLS"),
+        # `usage sweep` and `usage table` parse `--since` and `--until` as dates.
+        ("yyyy-mm-dd", "2027-01-04"),
     ):
         if marker in lowered:
             return value
@@ -409,7 +414,13 @@ def _raw_project(command: str) -> str | None:
 # path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
 # `<absolute flow document>`, `<absolute folder>` for service-index's tracked location.
-_PATH_FLAGS = ("--workspace", "--spec", "--flows", "--tracked-location")
+_PATH_FLAGS = (
+    "--workspace",
+    "--spec",
+    "--flows",
+    "--tracked-location",
+    "--aggregate",
+)
 _ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
 
 
@@ -548,6 +559,7 @@ def _module_problems(
             "service-index": "workspace",
             "team-map": "workspace",
             "cite-check": "project",
+            "usage": "project",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -1451,6 +1463,264 @@ def test_the_cite_check_count_sees_each_shape_a_file_prints() -> None:
     prose = "The `cite-check` subcommand resolves line citations.\n"
     counts = [len(_cite_check_lines(text)) for text in (fenced, span, lint, prose)]
     assert counts == [1, 1, 0, 0], counts
+
+
+# `usage`'s printed lines (kit-usage-analytics). The parser requires `--project`, so a line without
+# it is refused as a `parse` finding, and `--aggregate` takes a path, so it takes the
+# absolute-placeholder rule of `_PATH_FLAGS` like the other subcommands' path flags. Every plant
+# below is read by the parser it is aimed at: a `relative-project` plant must raise that finding
+# and no `parse` one, or the rule never read the line.
+_USAGE_APPEND = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event close'
+)
+_USAGE_LESSONS = f'{_UV} usage lessons --project "<absolute project root>"'
+_USAGE_NO_PROJECT: tuple[str, ...] = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    "--slug <slug> --event close",
+    f"{_UV} usage lessons",
+)
+_USAGE_RELATIVE_AGGREGATE: tuple[str, ...] = (
+    f'{_UV} usage append --aggregate "<aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event close',
+    f"{_UV} usage append --aggregate out/aggregate.json "
+    '--project "<absolute project root>" --slug <slug> --event close',
+)
+_USAGE_BAD_EVENT = (
+    f'{_UV} usage append --aggregate "<absolute aggregate file>" '
+    '--project "<absolute project root>" --slug <slug> --event merge'
+)
+
+
+def _usage_lines(text: str) -> list[_Element]:
+    """The printed commands of one markdown text that run `usage`, read off the first word after
+    the module, so a line the kit's parser refuses is still counted and then named."""
+    return [
+        element
+        for element in _printed_elements(text)
+        if _MODULE.search(element.text)
+        and _cli_namespace(element.text)[0][:1] == ["usage"]
+    ]
+
+
+def _walked_surface() -> list[str]:
+    """The scan surface read by a walk of the tree, the instrument with no git in it, so the test
+    below also runs in an export. `test_the_scan_surface_is_what_it_claims` holds this walk equal
+    to git's list of the same files wherever git is there."""
+    markdown = {
+        path
+        for path in _walked(_REPO_ROOT / "plugins", frozenset({".md"}))
+        if not path.startswith(_ASSETS)
+    }
+    return sorted(markdown | _walked(assets_root(), _ASSET_SUFFIXES))
+
+
+def test_every_shipped_usage_line_parses_and_names_its_project() -> None:
+    """kit-usage-analytics#TC-89: each printed `usage` line parses with the real parser, names its `--project` and
+    breaks no rule of the scan. The number found is printed: while it is 0 the loop below read
+    nothing, and the planted lines of the next test are what shows the rules fire."""
+    surface = _walked_surface()
+    # Guard: a walk that saw nothing would pass the loop below on nothing.
+    missing = sorted(set(_PRINT_A_COMMAND) - set(surface))
+    assert surface and not missing, f"the walk lacks {missing} ({len(surface)} files)"
+    lines = [
+        (relative, element)
+        for relative in surface
+        for element in _usage_lines(_read(relative))
+    ]
+    print(
+        f"kit-usage-analytics#TC-89 scan surface: {len(surface)} shipped markdown and asset text files "
+        f"(a walk, no git), {len(lines)} printed `usage` line(s) found"
+        + (
+            " (zero today: no shipped skill or reference prints a usage command yet)"
+            if not lines
+            else ""
+        )
+    )
+    for relative, element in lines:
+        _, namespace, error = _cli_namespace(element.text)
+        where = f"{relative}:{element.line}"
+        assert namespace is not None, f"{where}: the kit's parser refuses it: {error}"
+        assert namespace.project is not None, f"{where}: names no --project"
+        breaking = [
+            _render(relative, finding)
+            for finding in _findings(relative, _read(relative))
+            if finding.line == element.line and finding.command
+        ]
+        assert not breaking, "\n".join(breaking)
+
+
+def test_each_planted_usage_line_is_caught_and_the_pinned_lines_are_clean() -> None:
+    """kit-usage-analytics#TC-89: a `usage` line with no `--project` is caught (the parser refuses it, naming the
+    flag), a relative `--aggregate` is caught (the path rule, and the parser read the line), a bad
+    `--event` is caught, and the pinned lines raise nothing: the negative half."""
+    for text in _USAGE_NO_PROJECT:
+        found = _findings(_CORE, _fence(text))
+        assert [finding.rule for finding in found] == ["parse"], (text, found)
+        assert "--project" in found[0].message, found[0].message
+    for text in _USAGE_RELATIVE_AGGREGATE:
+        found = _findings(_CORE, _fence(text))
+        assert [finding.rule for finding in found] == ["relative-project"], (
+            text,
+            found,
+        )
+        assert "--aggregate" in found[0].message, found[0].message
+    bad_event = _findings(_CORE, _fence(_USAGE_BAD_EVENT))
+    assert [finding.rule for finding in bad_event] == ["parse"], bad_event
+    assert "merge" in bad_event[0].message, bad_event[0].message
+    for text in (_USAGE_APPEND, _USAGE_LESSONS):
+        clean = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(text))]
+        assert not clean, f"clean text was flagged: {text!r}\n" + "\n".join(clean)
+
+
+def test_the_usage_line_count_sees_each_shape_a_file_prints() -> None:
+    """kit-usage-analytics#TC-89's guard on its own count: a fenced line and an inline span are counted, and a `lint`
+    line and a sentence that only names the subcommand are not, so a zero or a count of two
+    cannot be met by other text."""
+    fenced = _fence(_USAGE_APPEND)
+    span = f"Run `{_USAGE_LESSONS}` now.\n"
+    lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
+    prose = "The `usage` subcommand records a task's counts.\n"
+    counts = [len(_usage_lines(text)) for text in (fenced, span, lint, prose)]
+    assert counts == [1, 1, 0, 0], counts
+
+
+# `usage sweep` and `usage table` (kit-usage-analytics#T7): the lines session-retrospective will
+# print. `--since` and `--until` are dates, printed as the `<YYYY-MM-DD>` placeholder.
+_USAGE_WINDOW = (
+    '--project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>'
+)
+_USAGE_SWEEP = f"{_UV} usage sweep {_USAGE_WINDOW}"
+_USAGE_TABLE = f"{_UV} usage table {_USAGE_WINDOW}"
+
+
+def test_the_sweep_and_table_lines_parse_and_their_plants_are_caught() -> None:
+    """A printed `usage sweep` or `usage table` line parses with the real parser and raises no
+    finding, and its window reads as two dates; the plants are caught: no `--project` (the
+    parser refuses it), a relative project root, a `--since` that is no date, and no `--until`."""
+    for text in (_USAGE_SWEEP, _USAGE_TABLE):
+        words, namespace, error = _cli_namespace(text)
+        assert namespace is not None, error
+        assert words[:2] in (["usage", "sweep"], ["usage", "table"])
+        assert (str(namespace.since), str(namespace.until)) == (
+            "2027-01-04",
+            "2027-01-04",
+        )
+        clean = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(text))]
+        assert not clean, f"clean text was flagged: {text!r}\n" + "\n".join(clean)
+        assert len(_usage_lines(_fence(text))) == 1
+        plants = {
+            "parse --project": text.replace('--project "<absolute project root>" ', ""),
+            "relative-project": text.replace("<absolute project root>", "proj"),
+            "parse --since": text.replace(
+                "--since <YYYY-MM-DD>", "--since <window start>"
+            ),
+            "parse --until": text.replace(" --until <YYYY-MM-DD>", ""),
+        }
+        for expected, plant in plants.items():
+            rule, _, flag = expected.partition(" ")
+            found = _findings(_CORE, _fence(plant))
+            assert [finding.rule for finding in found] == [rule], (plant, found)
+            assert flag in found[0].message, found[0].message
+
+
+# The `usage` subcommands the shipped skills run (design, Approach item 3): task-learnings runs
+# `append` and `lessons`, session-retrospective `sweep`, `table` and `lessons`. A subcommand the
+# parser adds that no skill runs needs no printed line, so the list is not read off the parser;
+# the parser is read only to hold the list to names that exist.
+_USAGE_RUN_BY_SKILLS: tuple[str, ...] = ("append", "lessons", "sweep", "table")
+
+
+def _usage_subcommands() -> tuple[str, ...]:
+    """Every subcommand of `usage`, from the parser that declares them."""
+    for action in _subcommand_parser("usage")._actions:  # pyright: ignore[reportPrivateUsage]
+        choices = cast("dict[str, object] | None", getattr(action, "choices", None))
+        if choices:
+            return tuple(sorted(choices))
+    raise AssertionError(
+        "the `usage` parser declares no subcommands -- the probe is broken"
+    )
+
+
+def _usage_lines_by_subcommand(texts: Mapping[str, str]) -> dict[str, list[str]]:
+    """Per `usage` subcommand, where each of its printed lines stands (`file:line`), over the
+    markdown texts given. The subcommand is the word after `usage`, read before the parse, so a
+    line the parser refuses is still counted for the subcommand it names."""
+    found: dict[str, list[str]] = {}
+    for relative, text in texts.items():
+        for element in _usage_lines(text):
+            words = _cli_namespace(element.text)[0]
+            name = words[1] if len(words) > 1 else ""
+            found.setdefault(name, []).append(f"{relative}:{element.line}")
+    return found
+
+
+def _missing_usage_subcommands(texts: Mapping[str, str]) -> list[str]:
+    """The subcommands of `_USAGE_RUN_BY_SKILLS` that no text prints a line for."""
+    printed = _usage_lines_by_subcommand(texts)
+    return [name for name in _USAGE_RUN_BY_SKILLS if not printed.get(name)]
+
+
+def test_every_usage_subcommand_the_skills_run_has_a_printed_line() -> None:
+    """kit-usage-analytics#TC-89, the every-subcommand row: `append`, `lessons`, `sweep` and `table` each have at
+    least one printed line in the shipped skills and references. The number of `usage` lines found
+    is printed (run with `-s` to see it): a count of 0 reads nothing, and the planted tree of the
+    next test is what shows a missing subcommand is caught."""
+    surface = _walked_surface()
+    missing_files = sorted(set(_PRINT_A_COMMAND) - set(surface))
+    assert surface and not missing_files, (
+        f"the walk lacks {missing_files} ({len(surface)} files)"
+    )
+    assert set(_USAGE_RUN_BY_SKILLS) <= set(_usage_subcommands()), (
+        f"the parser's `usage` subcommands {_usage_subcommands()} lack one of "
+        f"{_USAGE_RUN_BY_SKILLS}"
+    )
+    printed = _usage_lines_by_subcommand({name: _read(name) for name in surface})
+    total = sum(len(places) for places in printed.values())
+    print(
+        f"kit-usage-analytics#TC-89 every-subcommand row: {total} printed `usage` line(s) in {len(surface)} shipped "
+        "files (a walk, no git): "
+        + ", ".join(
+            f"{name} {len(printed.get(name, []))}" for name in _USAGE_RUN_BY_SKILLS
+        )
+    )
+    assert total, (
+        "no printed `usage` line was found, so every subcommand reads as missing"
+    )
+    absent = [name for name in _USAGE_RUN_BY_SKILLS if not printed.get(name)]
+    assert not absent, (
+        f"no shipped skill or reference prints a `usage` line for {absent} "
+        f"(lines found per subcommand: { {k: len(v) for k, v in sorted(printed.items())} })"
+    )
+
+
+def test_a_tree_missing_one_usage_subcommand_line_is_caught() -> None:
+    """kit-usage-analytics#TC-89's guard fired at planted trees: with all four lines present nothing is missing, and
+    with each one left out in turn exactly that subcommand is named. Text that only names a
+    subcommand in prose, a `lint` line and a line of another subcommand print nothing for it."""
+    lines = {
+        "append": _USAGE_APPEND,
+        "lessons": _USAGE_LESSONS,
+        "sweep": _USAGE_SWEEP,
+        "table": _USAGE_TABLE,
+    }
+    assert tuple(lines) == _USAGE_RUN_BY_SKILLS, "a plant is missing for a subcommand"
+    whole = {_CORE: _fence(*lines.values())}
+    assert _missing_usage_subcommands(whole) == []
+    for dropped in _USAGE_RUN_BY_SKILLS:
+        tree = {
+            _CORE: _fence(*(line for name, line in lines.items() if name != dropped))
+        }
+        assert _missing_usage_subcommands(tree) == [dropped], dropped
+        assert [len(v) for v in _usage_lines_by_subcommand(tree).values()] == [1, 1, 1]
+    prose = "The `usage` command's `table` form prints the window's usage table.\n"
+    lint = _fence(f'{_UV} lint all --project "<absolute project root>"')
+    spread = {
+        "plugins/core/skills/a/SKILL.md": _fence(_USAGE_APPEND, _USAGE_LESSONS),
+        "plugins/core/skills/b/SKILL.md": _fence(_USAGE_SWEEP) + prose + lint,
+    }
+    assert _missing_usage_subcommands(spread) == ["table"]
+    assert _missing_usage_subcommands({}) == list(_USAGE_RUN_BY_SKILLS)
 
 
 def test_a_mention_outside_any_code_span_breaks_the_instrument_agreement() -> None:
