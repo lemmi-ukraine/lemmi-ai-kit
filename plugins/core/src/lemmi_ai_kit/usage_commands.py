@@ -29,6 +29,10 @@ session is recorded in the window that holds its last day; its `at` is the run's
 
 `usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
 or a ledger it cannot read is skipped and counted, never named.
+
+Both end with the share, whatever their own outcome, when `--project` is an absolute folder: if
+a team repository opts in for it, the records that repository lacks are copied there
+(`usage_share`), and its `usage share:` line follows the run's own lines.
 """
 
 from __future__ import annotations
@@ -62,6 +66,7 @@ from lemmi_ai_kit.usage_ledger import (
     session_record,
     slug_is_valid,
 )
+from lemmi_ai_kit.usage_share import LESSONS_EVENT, share_lines
 
 # What `usage append --event` takes: the events a task-learnings step records. The ledger's own
 # `sweep` event is the sweep's.
@@ -520,13 +525,27 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
     return _append_lines(tally, skipped)
 
 
-def append_usage(*, aggregate: str, project: str, slug: str, event: str) -> list[str]:
-    """The lines `usage append` prints. A reading or writing failure is a printed reason, never
-    an exception: the step this runs in goes on."""
+def _shared(project: str, event: str) -> list[str]:
+    """The share's lines at the end of a run at `project`, whatever the run's own outcome
+    (`usage_share`): none when `--project` is not an absolute folder, since that run records
+    nothing, and none when no folder opts in."""
+    if _relative_path_refusal("--project", project) is not None:
+        return []
     try:
-        return _append(aggregate, project, slug, event)
+        folder = _project_folder(project)
+    except OSError:
+        return []
+    return [] if folder is None else share_lines(folder, [folder], event)
+
+
+def append_usage(*, aggregate: str, project: str, slug: str, event: str) -> list[str]:
+    """The lines `usage append` prints, then the share's. A reading or writing failure is a
+    printed reason, never an exception: the step this runs in goes on."""
+    try:
+        lines = _append(aggregate, project, slug, event)
     except OSError as error:
-        return [f"{NOT_RECORDED}{_short(error)}"]
+        lines = [f"{NOT_RECORDED}{_short(error)}"]
+    return [*lines, *_shared(project, event)]
 
 
 # --- usage lessons ------------------------------------------------------------------------------
@@ -688,8 +707,10 @@ def _lessons(project: str) -> list[str]:
 
 
 def record_lessons(*, project: str) -> list[str]:
-    """The lines `usage lessons` prints. A failure is a printed reason, never an exception."""
+    """The lines `usage lessons` prints, then the share's. A failure is a printed reason, never
+    an exception."""
     try:
-        return _lessons(project)
+        lines = _lessons(project)
     except (ManifestError, OSError) as error:
-        return [f"{NOT_RECORDED}{_short(error)}"]
+        lines = [f"{NOT_RECORDED}{_short(error)}"]
+    return [*lines, *_shared(project, LESSONS_EVENT)]
