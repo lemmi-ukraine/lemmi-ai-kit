@@ -23,9 +23,10 @@ After each folder's run, swept, skipped or failed alike, the sweep writes that f
 A sweep record's `date` is the day the session belongs to (`session_own_day`: its last day,
 else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
 is earlier. A session whose own timestamps put that day after `--until` still ran after the
-window: the sweep records nothing for it and counts it on a line of its own, and the next
-window's sweep or the task's close records it. A session with no timestamp has the run's day,
-kept within the window. A record's `at` is one reading of the clock for the run.
+window: the sweep records nothing for it and, unless the ledger already holds a measured record
+of it, counts it on a line of its own; the next window's sweep or the task's close records it.
+A session with no timestamp has the run's day, kept within the window. A record's `at` is one
+reading of the clock for the run.
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ from lemmi_ai_kit.usage_ledger import (
     LedgerRead,
     LedgerRecord,
     append_records,
+    read_ledger,
     sessions_with_measured_record,
     slug_is_valid,
 )
@@ -403,9 +405,9 @@ def _unmeasured_offer(item: object, window: _Window) -> _Offer | None:
 
 def _offers(
     aggregate: dict[str, object], attribution: Attribution, window: _Window
-) -> tuple[list[_Offer], int, int]:
+) -> tuple[list[_Offer], int, set[str]]:
     """Every session the aggregate names, once, as offers, how many entries name no usable id,
-    and how many sessions are left for a later window (`_left_for_later`).
+    and the sessions left for a later window (`_left_for_later`).
 
     An entry whose `kitUsage` is missing or of an unknown shape is a session the run could not
     measure: it is offered as `measured: false`, as an `unmeasured` item is. A session named
@@ -432,7 +434,7 @@ def _offers(
         else:
             (measured if offer.measured else not_measured)[offer.session] = offer
     kept = [offer for session, offer in not_measured.items() if session not in measured]
-    return [*measured.values(), *kept], unusable, len(later)
+    return [*measured.values(), *kept], unusable, later
 
 
 @dataclass
@@ -565,7 +567,14 @@ def _record_folder(
         return _failed(
             label, "the aggregate holds no sessions[].kitUsage", StatusReason.NO_OUTPUT
         )
-    offers, unusable, later = _offers(data, attribution, window)
+    # Read once, without the lock, for the printed figure below and nothing else: a session left
+    # for a later window that a hand-off or a close already measured is not waiting for anything.
+    try:
+        recorded = sessions_with_measured_record(read_ledger(folder).records)
+    except OSError:
+        recorded = set[str]()  # unreadable: none counts as recorded, as before the read
+    offers, unusable, left = _offers(data, attribution, window)
+    later = len(left - recorded)
     tally = SweepTally(found=len(offers), unusable=unusable)
     if offers:  # with nothing to offer, the ledger is not touched at all
         try:

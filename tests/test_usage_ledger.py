@@ -4814,7 +4814,9 @@ def test_a_folder_with_no_store_and_a_record_of_the_window_takes_part_in_the_tab
 ) -> None:
     """W's extractor exits 3 and W has no ledger; R has no session store, and its ledger holds one
     session record dated 2027-01-08 (Bash 1). R takes part with its own days, so the table is
-    built and shows R's record; W's days read not measured under W's label, and R's none."""
+    built and shows R's record; W's days read not measured under W's label, and so do R's days
+    before its first record, which Coverage's `ledger: none before` line names for R too. The
+    days after it, which R's finished no-store sweep covered, are not named."""
     space = _workspace(tmp_path, monkeypatch)
     bash = {"tools": {"main": {"Bash": 1}}}
     _ledger(
@@ -4836,7 +4838,36 @@ def test_a_folder_with_no_store_and_a_record_of_the_window_takes_part_in_the_tab
         "- days with no data (not measured), folder .: 2027-01-04 to 2027-01-17"
         in lines
     )
-    assert "- days with no data (not measured), folder repo-r: none" in lines
+    assert (
+        "- days with no data (not measured), folder repo-r: 2027-01-04 to 2027-01-07"
+        in lines
+    )
+    assert "- ledger: none before 2027-01-08 (folder repo-r)" in lines
+
+
+def test_a_folder_with_no_store_and_a_record_before_the_window_takes_no_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same with R's one record dated 2027-01-02, before --since: R holds nothing of the
+    window, so it is left out of every day as a folder with no store, and with W failed the
+    whole window reads not measured, never 0."""
+    space = _workspace(tmp_path, monkeypatch)
+    bash = {"tools": {"main": {"Bash": 1}}}
+    _ledger(
+        space.r,
+        _lines({**_session(_S5, slug="other-task", counts=bash), "date": "2027-01-02"}),
+    )
+    # Replaced to prove the guard bites: a stand-in that fails in W only.
+    monkeypatch.setattr(
+        usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, "sys.exit(3)")
+    )
+
+    _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert _status_of(space.r) == _status("no_store", "no session store")
+    assert "- sessions measured: not measured; not measured: not measured" in lines
+    assert "No kit skill or command was used in the window." not in lines
 
 
 def test_a_folder_with_no_store_leaves_the_days_another_folder_measured_measured(
@@ -4974,6 +5005,59 @@ def test_a_close_between_two_sweeps_dates_a_session_past_until_once_in_its_last_
     assert "- sessions measured: 1; not measured: 0" in second_week
     assert _md_row(second_week, "Bash")[1] == "1"
     assert "- sessions measured: 1; not measured: 0" in both_weeks
+
+
+def test_a_session_left_for_later_is_counted_only_when_the_ledger_holds_no_record_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S1 and S2 both run on 2027-01-08 and 2027-01-09; a hand-off recorded S1 on 2027-01-08.
+    The sweep of 2027-01-04 to 2027-01-08 leaves both for the next window, writes nothing, and
+    counts only S2 as waiting: S1 already has its record."""
+    space = _workspace(tmp_path, monkeypatch)
+    store = _store(space.home, space.w)
+    _stored_across(store, _S1, "2027-01-08", "2027-01-09")
+    _stored_across(store, _S2, "2027-01-08", "2027-01-09")
+    bash = {"tools": {"main": {"Bash": 1}}}
+    handoff = {**_session(_S1, counts=bash), "event": "handoff", "date": "2027-01-08"}
+    path = _ledger(space.w, _lines(handoff))
+    before = _sha(path)
+
+    _, out = _run(capsys, _sweep_argv(space.w, *_FIRST_WEEK))
+
+    assert (
+        "usage sweep: .: sessions that last past --until, left to the next window: 1"
+        in out
+    )
+    assert _sha(path) == before
+
+
+def test_an_unmeasured_item_of_a_session_left_for_later_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The shape of a failed kit-usage pass: a planted aggregate holds S1 in `sessions` with no
+    `kitUsage` and a last day after --until, and S1's `unmeasured` item, with no times. S1 is
+    left for the next window by its entry, so its item writes no `measured: false` record
+    either: nothing is written and S1 is counted as waiting."""
+    space = _workspace(tmp_path, monkeypatch)
+    entry = {
+        "sessionId": _S1,
+        "startTime": "2027-01-17T10:00:00Z",
+        "endTime": "2027-01-18T00:30:00Z",
+    }
+    planted = _aggregate(
+        tmp_path / "planted.json", [entry], [{"sessionId": _S1, "reason": "unreadable"}]
+    )
+    # Replaced to prove the guard bites: a stand-in that plants the aggregate in W.
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", _planting(tmp_path, space.w, planted))
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    assert not ledger_path(space.w).exists()
+    assert out[0].startswith("usage sweep: .: sessions found 0 "), out
+    assert (
+        "usage sweep: .: sessions that last past --until, left to the next window: 1"
+        in out
+    )
 
 
 def test_a_session_whose_only_day_is_before_the_window_is_dated_since(

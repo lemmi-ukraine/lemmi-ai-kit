@@ -11,13 +11,13 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
   its reason, to tell a day a finished sweep covered from one it did not (UC-03 E2);
 - `<project>/.ai/kit-usage.toml` for the mandated skills, and the kit's registry for names.
 
-The window is `--since` to `--until`, both included; no clock is read. A record counts when its
-`date` is in the window, and per (session, slug) only the newest measured record (a "row"). Every
-total counts a session once, by its newest row, however many slugs it has; a per-task cell counts
-it under each slug. Missing data reads not measured, never 0: per folder, the days before its
-first session record (UC-03 E1) and the days after its last one that no finished sweep of that
-folder covered. The table prints ids, registry names, slugs, tool, program and Workflow-kind
-names, folder labels, counts and dates only: never a path.
+The window is `--since` to `--until`, both included; no clock is read. Per (session, slug) only
+the newest measured record of the ledger, of any date, counts (a "row"), and only when its
+`date` is in the window. Every total counts a session once, by its newest row, however many
+slugs it has; a per-task cell counts it under each slug. Missing data reads not measured, never
+0: per folder, the days before its first session record (UC-03 E1) and the days after its last
+one that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
+tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
 
 The six parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
 Unregistered names, Context tables and Coverage.
@@ -495,6 +495,23 @@ def _rows(
     return rows
 
 
+def _window_rows(
+    folders: Sequence[Folder],
+    since: datetime.date,
+    until: datetime.date,
+    registry: Registry,
+) -> dict[tuple[str, str], Row]:
+    """The rows of the window: per (session, slug), the newest measured record of every ledger,
+    of any date (the rule of `_rows`), kept only when its `date` lies from `since` to `until`.
+    A session is counted in the one window that holds the date of its newest record, so a later
+    record that dates it on another day takes it out of an earlier window's table."""
+    return {
+        pair: row
+        for pair, row in _rows(folders, None, datetime.date.max, registry).items()
+        if since <= row.day <= until
+    }
+
+
 def _days(since: datetime.date, until: datetime.date) -> list[datetime.date]:
     return [
         since + datetime.timedelta(days=offset)
@@ -610,7 +627,10 @@ def _lessons(model: Model) -> None:
 def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
     """The days before its first `session` record, and the days after its last
     one that no finished sweep of this folder covered (a failed sweep covers none). A sweep that
-    found no session store covers every day of its window: there is nothing to count there."""
+    found no session store covers every day of its window: there is nothing to count there. Its
+    days before the first record are left out too, unless the folder's ledger holds a session
+    record dated in the window (`_dated_in`): then it takes part, and those days are named as
+    any folder's are."""
     dated = [
         day
         for record in (folder.read.records if folder.read is not None else ())
@@ -619,10 +639,12 @@ def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
     ]
     first, last = (min(dated), max(dated)) if dated else (None, None)
     status = folder.status
+    recorded = _dated_in(folder, window[0], window[-1])
     before = [
         day
         for day in window
-        if (first is None or day < first) and not _no_store_over(folder, day)
+        if (first is None or day < first)
+        and (recorded or not _no_store_over(folder, day))
     ]
     uncovered = [
         day
@@ -675,7 +697,7 @@ def build_model(
 ) -> Model:
     model = Model(since=since, until=until, registry=registry, folders=folders)
     records = _session_records(folders)
-    model.rows = _rows(folders, since, until, registry)
+    model.rows = _window_rows(folders, since, until, registry)
     model.rows_until = _rows(folders, None, until, registry)
     _count_once(model)
     _not_measured(model, records)

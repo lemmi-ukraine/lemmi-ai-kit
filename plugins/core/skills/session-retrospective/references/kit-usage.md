@@ -81,11 +81,12 @@ A 0 means a thing was measured and not used. Copy "not measured" as printed and 
 or as a reason to remove anything.
 
 A session record carries the day of its session: the session's last day, else its first, else the day of the run.
-A hand-off, a close and a sweep date a session alike, so a session is recorded once, in the window that holds its
-last day, whichever of them records it first. A session still running past a sweep's `--until` waits: that sweep
-records nothing for it and prints how many waited, and the next window's sweep or the task's close records it. The
-record's `at` is the time of the run that wrote it, and a task counts as closed in the window of the run that wrote
-its close record.
+A hand-off, a close and a sweep date a session alike. The table counts a session of a task in the one window that
+holds the date of its newest record, so a later record that dates it on a later day, such as the close of a session
+a hand-off recorded while it ran, moves it out of an earlier window's table. A session still running past a
+sweep's `--until` waits: that sweep records nothing for it, prints how many such sessions have no record yet, and
+the next window's sweep or the task's close records it. The record's `at` is the time of the run that wrote it, and a task counts as closed
+in the window of the run that wrote its close record.
 
 ## The ledger, in words
 

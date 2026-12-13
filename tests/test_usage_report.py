@@ -857,6 +857,109 @@ def test_tc_79_a_session_under_two_slugs_counts_once_in_totals_and_under_each_ta
     )
 
 
+_EARLY = ("2027-01-04", "2027-01-10")
+_LATE = ("2027-01-11", "2027-01-17")
+_BOTH = ("2027-01-04", "2027-01-17")
+
+
+def _sessions_line(lines: Sequence[str]) -> str:
+    return _coverage(lines, "- sessions measured")
+
+
+def test_a_session_a_newer_record_re_dates_counts_only_in_the_window_of_that_date(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hand-off recorded session S while it ran, dated 2027-01-10, with 2 uses of X; the task's
+    close recorded it again, dated 2027-01-11, its final last day, with 5. Before the close the
+    table of 2027-01-04 to 2027-01-10 counts S; after it that table counts S 0 times, the table
+    of 2027-01-11 to 2027-01-17 once and the table of both once, by the close's 5 uses."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    handoff = _rec(
+        _sid(1),
+        "sample-task",
+        day="2027-01-10",
+        event="handoff",
+        counts=_skill(x, main=2),
+    )
+    close = _rec(_sid(1), "sample-task", day="2027-01-11", counts=_skill(x, main=5))
+    _ledger(folder, handoff)
+    before = _table(capsys, folder, *_EARLY)
+    _ledger(folder, handoff, close)
+
+    after = {
+        window: _table(capsys, folder, *window) for window in (_EARLY, _LATE, _BOTH)
+    }
+
+    assert _sessions_line(before) == "- sessions measured: 1; not measured: 0"
+    assert {window: _sessions_line(lines) for window, lines in after.items()} == {
+        _EARLY: "- sessions measured: 0; not measured: 0",
+        _LATE: "- sessions measured: 1; not measured: 0",
+        _BOTH: "- sessions measured: 1; not measured: 0",
+    }
+    assert _row(_part(after[_BOTH], "Kit entities"), x)[2] == "5"
+
+
+def test_a_newer_record_of_the_same_day_keeps_the_session_once_in_its_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The hand-off and the close both date S 2027-01-10: the table of 2027-01-04 to 2027-01-10
+    counts S once, by the close's 5 uses (not 7, not 2)."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            event="handoff",
+            counts=_skill(x, main=2),
+        ),
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            at="2027-01-10T18:00:00Z",
+            counts=_skill(x, main=5),
+        ),
+    )
+
+    lines = _table(capsys, folder, *_EARLY)
+
+    assert _sessions_line(lines) == "- sessions measured: 1; not measured: 0"
+    assert _row(_part(lines, "Kit entities"), x)[2] == "5"
+
+
+def test_each_task_of_a_session_is_judged_by_its_own_newest_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Session S served two tasks: sample-task's hand-off dated it 2027-01-10 (2 uses of X) and its
+    close 2027-01-11 (5); other-task's close dated it 2027-01-10 (3). Each (session, task) pair
+    goes by its own newest record: the table of 2027-01-04 to 2027-01-10 counts S under
+    other-task only, and the table of 2027-01-11 to 2027-01-17 under sample-task only."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            event="handoff",
+            counts=_skill(x, main=2),
+        ),
+        _rec(_sid(1), "other-task", day="2027-01-10", counts=_skill(x, main=3)),
+        _rec(_sid(1), "sample-task", day="2027-01-11", counts=_skill(x, main=5)),
+    )
+
+    early = _row(_part(_table(capsys, folder, *_EARLY), "Kit entities"), x)
+    late = _row(_part(_table(capsys, folder, *_LATE), "Kit entities"), x)
+
+    assert (early[2], early[7]) == ("3", "1: other-task (3)")
+    assert (late[2], late[7]) == ("5", "1: sample-task (5)")
+
+
 # --- AC-08: context tables ------------------------------------------------------------------------
 
 
