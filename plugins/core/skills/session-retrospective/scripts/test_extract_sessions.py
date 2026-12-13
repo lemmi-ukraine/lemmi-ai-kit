@@ -11468,3 +11468,378 @@ def test_kit_load_versions_count_the_plugin_and_version_a_base_directory_names(
     written = json.dumps([*main, *agent, *workflow])
     assert [part for part in parts if part in written] == parts
     assert [part for part in parts if part in json.dumps(kit)] == []
+
+
+# --- kit usage: tokens per skill span and per Workflow kind ------------------------------------
+# Each case calls the pass on a store written to tmp_path, as the token cases above do, and every
+# expected number is counted by hand from the records the case writes. Each response's usage is
+# _kt_usage(a, b, c, d) with no split and no thinking, so its buckets are input a,
+# cacheWriteOther b, cacheRead c and outputOther d, and the digits tell the responses apart in
+# any sum.
+
+
+def _ks_block(call_id, name, tool_input):
+    """A tool_use block."""
+    return {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
+
+
+def _ks_load(message_id, usage, call_id, skill, clock):
+    """A response that holds a Skill call of `skill`, and the call's result."""
+    block = _ks_block(call_id, "Skill", {"skill": skill})
+    return [
+        _kt_response(message_id, usage, clock=clock, blocks=[block]),
+        _kit_result(call_id, clock),
+    ]
+
+
+def _ks_bash(call_id, clock, response=None):
+    """A Bash call at `clock`: made by a response when `response` is (message id, usage), else in
+    the kit-usage cases' shape, with neither message.id nor message.usage."""
+    if response is None:
+        return _kit_call(call_id, "Bash", clock, {"command": "ls"})
+    block = _ks_block(call_id, "Bash", {"command": "ls"})
+    return _kt_response(*response, clock=clock, blocks=[block])
+
+
+def _ks_pass(tmp_path, main_rows, agents=None, runs=None):
+    """kitUsage of the store written to tmp_path, from a direct call of the pass: an operator's
+    prompt, then `main_rows`; each Agent-tool helper of `agents`; and for each run folder of
+    `runs`, {folder: rows}, one Workflow agent under subagents/workflows/<folder>/."""
+    rows = [_kit_prompt("10:00:00"), *main_rows]
+    sdir = _kit_store(tmp_path, rows, agents=agents)
+    for folder, agent_rows in (runs or {}).items():
+        path = sdir / _KIT_SID / "subagents" / "workflows" / folder / "agent-w.jsonl"
+        _write_rows_deep(path, agent_rows)
+    return ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+
+
+def _ks_one_span_rows():
+    """Responses r1 to r5 on the main thread: r2 holds a Skill call of plan-critic, and an
+    operator's prompt comes between r4 and r5."""
+    return [
+        _kt_response("r1", _kt_usage(1, 10, 100, 1000), clock="10:00:01"),
+        *_ks_load("r2", _kt_usage(2, 20, 200, 2000), "k1", "plan-critic", "10:00:02"),
+        _kt_response("r3", _kt_usage(3, 30, 300, 3000), clock="10:00:03"),
+        _kt_response("r4", _kt_usage(4, 40, 400, 4000), clock="10:00:04"),
+        _kit_prompt("10:00:05", "next step please"),
+        _kt_response("r5", _kt_usage(5, 50, 500, 5000), clock="10:00:06"),
+    ]
+
+
+# The one span of the store above holds r3 and r4: r2, which loads the skill, is counted before
+# the span its call opens, and the operator's prompt ends the span before r5.
+_KS_ONE_SPAN_TOKENS = {
+    "responses": [2],
+    "input": [7],
+    "cacheWriteOther": [70],
+    "cacheRead": [700],
+    "outputOther": [7000],
+}
+
+
+def test_kit_span_tokens_hold_the_responses_in_a_span_not_the_one_that_opens_it(
+    tmp_path,
+):
+    """r1, then r2 holding a Skill call of plan-critic, r3, r4, an operator's prompt and r5: the
+    skill's one span holds r3 and r4 (responses 2, input 7, cacheWriteOther 70, cacheRead 700,
+    outputOther 7000), r1, r2 and r5 are in no span, and tokens.main holds all five. Had r2
+    joined the span, responses would read 3 and input 9; had r5, input 12."""
+    kit = _kt_pass(tmp_path, _ks_one_span_rows())
+    entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert entry["spans"] == [[0, 2, 0]]
+    assert entry["spanTokens"] == _KS_ONE_SPAN_TOKENS
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(5, fresh=15, write=150, read=1500, out=15000)}
+    }
+
+
+def test_kit_span_tokens_give_the_response_that_loads_the_next_skill_to_the_span_before(
+    tmp_path,
+):
+    """r1 loads plan-critic, r2, r3 loads task-learnings, r4: plan-critic's span holds r2 and r3,
+    since r3 is counted while that span is open, before its own call opens the next; the
+    task-learnings span holds r4 alone."""
+    rows = [
+        *_ks_load("r1", _kt_usage(1, 10, 100, 1000), "k1", "plan-critic", "10:00:01"),
+        _kt_response("r2", _kt_usage(2, 20, 200, 2000), clock="10:00:02"),
+        *_ks_load(
+            "r3", _kt_usage(3, 30, 300, 3000), "k2", "task-learnings", "10:00:03"
+        ),
+        _kt_response("r4", _kt_usage(4, 40, 400, 4000), clock="10:00:04"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    assert kit["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [2],
+        "input": [5],
+        "cacheWriteOther": [50],
+        "cacheRead": [500],
+        "outputOther": [5000],
+    }
+    assert kit["skills"][_TASK_LEARNINGS_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [4],
+        "cacheWriteOther": [40],
+        "cacheRead": [400],
+        "outputOther": [4000],
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(4, fresh=10, write=100, read=1000, out=10000)}
+    }
+
+
+def test_kit_span_tokens_keep_one_entry_per_span_and_leave_out_a_quantity_zero_in_all(
+    tmp_path,
+):
+    """plan-critic loaded by r1, then again by r2, whose input is 0, then an operator's prompt and
+    r3: spans keeps its two entries, every spanTokens list has two entries, the second 0 (r2 is
+    in the first span, and the second span holds no response), and input, which r1 and r3 carry
+    outside the spans, is left out."""
+    rows = [
+        *_ks_load("r1", _kt_usage(1, 10, 100, 1000), "k1", "plan-critic", "10:00:01"),
+        *_ks_load("r2", _kt_usage(0, 20, 200, 2000), "k2", "plan-critic", "10:00:02"),
+        _kit_prompt("10:00:03", "next step please"),
+        _kt_response("r3", _kt_usage(3, 30, 300, 3000), clock="10:00:04"),
+    ]
+    kit = _kt_pass(tmp_path, rows)
+    entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert entry["spans"] == [[0, 0, 0], [0, 0, 0]]
+    assert entry["spanTokens"] == {
+        "responses": [1, 0],
+        "cacheWriteOther": [20, 0],
+        "cacheRead": [200, 0],
+        "outputOther": [2000, 0],
+    }
+    # The guard: the session's responses carry input, only outside the spans.
+    assert kit["tokens"]["main"][_KT_MODEL]["input"] == 4
+
+
+def test_kit_span_tokens_stand_beside_spans_in_skills_by_name_when_the_registry_is_not_read(
+    tmp_path,
+):
+    """The one-span store, run by a copy of the extractor whose plugin has no manifest: the load
+    is kept by name, and skillsByName's plan-critic holds the same spans and spanTokens as the
+    registry's id does when the manifest is read; no skills key is written."""
+    sdir = _kit_store(tmp_path, [_kit_prompt("10:00:00"), *_ks_one_span_rows()])
+    usage = _kit_usage_without_registry(tmp_path, sdir)[_KIT_SID]
+    assert usage["registry"] == "not read"
+    assert "skills" not in usage
+    entry = usage["skillsByName"]["plan-critic"]
+    assert entry["spans"] == [[0, 2, 0]]
+    assert entry["spanTokens"] == _KS_ONE_SPAN_TOKENS
+
+
+def test_kit_span_tokens_of_a_helpers_span_hold_only_that_helpers_responses(tmp_path):
+    """An Agent-tool helper: h1 loads plan-critic, then h2 and h3. The main thread: m1 loads
+    task-learnings, m2, an operator's prompt at 10:00:15, between h1 and h2 by timestamp, and m3.
+    The helper's span holds h2 and h3, uncut by the main thread's prompt; the main span holds m2
+    alone, though h1 falls inside it by timestamp; tokens.agent holds h1 to h3."""
+    main = [
+        *_ks_load(
+            "m1", _kt_usage(1, 10, 100, 1000), "k1", "task-learnings", "10:00:01"
+        ),
+        _kt_response("m2", _kt_usage(2, 20, 200, 2000), clock="10:00:12"),
+        _kit_prompt("10:00:15", "next step please"),
+        _kt_response("m3", _kt_usage(3, 30, 300, 3000), clock="10:00:16"),
+    ]
+    helper = [
+        _A_TASK,
+        *_ks_load("h1", _kt_usage(4, 40, 400, 4000), "s1", "plan-critic", "10:00:10"),
+        _kt_response("h2", _kt_usage(5, 50, 500, 5000), clock="10:00:20"),
+        _kt_response("h3", _kt_usage(6, 60, 600, 6000), clock="10:00:30"),
+    ]
+    kit = _kt_pass(tmp_path, main, agents={"a": helper})
+    helper_entry = kit["skills"][_PLAN_CRITIC_ID]
+    assert helper_entry["loads"] == {"agent": 1}
+    assert helper_entry["spanTokens"] == {
+        "responses": [2],
+        "input": [11],
+        "cacheWriteOther": [110],
+        "cacheRead": [1100],
+        "outputOther": [11000],
+    }
+    assert kit["skills"][_TASK_LEARNINGS_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [2],
+        "cacheWriteOther": [20],
+        "cacheRead": [200],
+        "outputOther": [2000],
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(3, fresh=6, write=60, read=600, out=6000)},
+        "agent": {_KT_MODEL: _kt_leaf(3, fresh=15, write=150, read=1500, out=15000)},
+    }
+
+
+def test_kit_workflow_tokens_add_up_every_run_of_a_kind(tmp_path):
+    """Two Workflow calls, named review-x and review-y, one kind, each with a run folder of one
+    agent with one response: the kind's tokens are the two responses' sum beside its 2 runs, and
+    tokens.workflow holds both. The main-thread response that makes the first call counts under
+    main only, in no kind."""
+    call = _ks_block("w1", "Workflow", {"scriptPath": "wf/a.js"})
+    main = [
+        _kt_response(
+            "m1", _kt_usage(7, 70, 700, 7000), clock="10:00:01", blocks=[call]
+        ),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r1"),
+        _kit_call("w2", "Workflow", "10:00:03", {"scriptPath": "wf/b.js"}),
+        _kit_workflow_result("w2", "10:00:04", workflowName="review-y", runId="wf_r2"),
+    ]
+    runs = {
+        "wf_r1": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))],
+        "wf_r2": [_A_TASK, _kt_response("f2", _kt_usage(2, 20, 200, 2000))],
+    }
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "main": 2,
+            "tokens": _kt_leaf(2, fresh=3, write=30, read=300, out=3000),
+        }
+    }
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=7, write=70, read=700, out=7000)},
+        "workflow": {_KT_MODEL: _kt_leaf(2, fresh=3, write=30, read=300, out=3000)},
+    }
+
+
+def test_kit_workflow_tokens_of_a_run_folder_no_result_names_go_to_unnamed(tmp_path):
+    """A run sample-build whose result names wf_r1, which has no folder, and a folder wf_r7 that
+    no Workflow result names, whose agent makes one response: that response's figures are the
+    unnamed kind's tokens, with no thread count, and the build kind keeps its run and no
+    tokens."""
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+    ]
+    runs = {"wf_r7": [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    # The guard: the folder's agent made a counted response.
+    leaf = _kt_leaf(1, fresh=1, write=10, read=100, out=1000)
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {
+        "1 build code": {"main": 1},
+        "unnamed": {"tokens": leaf},
+    }
+
+
+def test_kit_workflow_tokens_of_an_agent_in_no_run_folder_go_to_unnamed(tmp_path):
+    """A Workflow agent written directly under subagents/workflows/, in no run folder, has no run
+    id for a result to name: its response counts under tokens.workflow and under the unnamed
+    kind's tokens, so the kinds' tokens still add up to the workflow thread's."""
+    sdir = _kit_store(tmp_path, [_kit_prompt("10:00:00")])
+    path = sdir / _KIT_SID / "subagents" / "workflows" / "agent-w.jsonl"
+    _write_rows_deep(path, [_A_TASK, _kt_response("f1", _kt_usage(1, 10, 100, 1000))])
+    kit = ex.kit_usage_for_session(sdir / f"{_KIT_SID}.jsonl")
+    leaf = _kt_leaf(1, fresh=1, write=10, read=100, out=1000)
+    assert kit["tokens"] == {"workflow": {_KT_MODEL: leaf}}
+    assert kit["workflows"] == {"unnamed": {"tokens": leaf}}
+
+
+def test_kit_workflow_tokens_of_a_run_only_a_resume_names_go_to_the_resumed_runs_kind(
+    tmp_path,
+):
+    """A run sample-build (the build kind) whose result names wf_r1, then a resume of wf_r1, with
+    no name of its own, whose result names wf_r9, and a folder wf_r9 whose agent makes one
+    response: the response is the build kind's tokens, the build kind keeps its 1 run, and no
+    unnamed kind is written, which the resume's own name would give."""
+    resume = {"resumeFromRunId": "wf_r1", "scriptPath": "wf/a.js"}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:02", workflowName="sample-build", runId="wf_r1"
+        ),
+        _kit_call("w2", "Workflow", "10:00:03", resume),
+        _kit_workflow_result("w2", "10:00:04", runId="wf_r9"),
+    ]
+    runs = {"wf_r9": [_A_TASK, _kt_response("f1", _kt_usage(2, 20, 200, 2000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "1 build code": {
+            "main": 1,
+            "tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000),
+        }
+    }
+
+
+def test_kit_workflow_tokens_of_a_resume_of_a_run_not_made_here_go_to_its_own_names_kind(
+    tmp_path,
+):
+    """A resume of wf_r0, a run no Workflow call of the session made, whose result names wf_r8
+    and the name review-x, and a folder wf_r8 whose agent makes one response: the response is
+    the review kind's tokens, and that kind holds no thread count, since a resume is not counted
+    as a run."""
+    resume = {"resumeFromRunId": "wf_r0", "scriptPath": "wf/a.js"}
+    main = [
+        _kit_call("w1", "Workflow", "10:00:01", resume),
+        _kit_workflow_result("w1", "10:00:02", workflowName="review-x", runId="wf_r8"),
+    ]
+    runs = {"wf_r8": [_A_TASK, _kt_response("f1", _kt_usage(3, 30, 300, 3000))]}
+    kit = _ks_pass(tmp_path, main, runs=runs)
+    assert kit["workflows"] == {
+        "3 review code/branch": {
+            "tokens": _kt_leaf(1, fresh=3, write=30, read=300, out=3000)
+        }
+    }
+
+
+def _ks_quiet_pass(tmp_path, span_response=None, unnamed_response=None):
+    """kitUsage of a store with a load of plan-critic and a Bash call in its span, a Workflow call
+    named sample-build whose result names the run wf_a, whose agent makes a Bash call, and a
+    folder wf_b that no result names, whose agent makes one too. The span's call and wf_b's are
+    made by responses when `span_response` and `unnamed_response` are given; no other record
+    carries message.id or message.usage."""
+    main = [
+        _kit_skill("k1", "plan-critic", "10:00:01"),
+        _kit_result("k1", "10:00:01"),
+        _ks_bash("c1", "10:00:02", span_response),
+        _kit_result("c1", "10:00:03"),
+        _kit_call("w1", "Workflow", "10:00:04", {"scriptPath": "wf/a.js"}),
+        _kit_workflow_result(
+            "w1", "10:00:05", workflowName="sample-build", runId="wf_a"
+        ),
+    ]
+    runs = {
+        "wf_a": [_A_TASK, _ks_bash("f1", "10:00:06"), _kit_result("f1", "10:00:07")],
+        "wf_b": [
+            _A_TASK,
+            _ks_bash("g1", "10:00:08", unnamed_response),
+            _kit_result("g1", "10:00:09"),
+        ],
+    }
+    return _ks_pass(tmp_path, main, runs=runs)
+
+
+def test_kit_token_figures_add_no_key_to_a_session_whose_records_carry_no_usage(
+    tmp_path,
+):
+    """The kit-usage cases' shape, in which no assistant record carries message.id or
+    message.usage: tokens is {}, no unreadableUsage is counted, the skill's entry holds its loads
+    and its span [2, 4, 0] only, the build kind its run only, and no unnamed kind is written,
+    though both run folders are read. The control, the same store with the span's Bash call and
+    wf_b's made by responses, gets spanTokens and an unnamed kind, so each check can fire."""
+    kit = _ks_quiet_pass(tmp_path / "quiet")
+    assert kit["tokens"] == {}
+    assert "unreadableUsage" not in kit["notCounted"]
+    assert kit["skills"] == {
+        _PLAN_CRITIC_ID: {"loads": {"model": 1}, "spans": [[2, 4, 0]]}
+    }
+    assert kit["workflows"] == {"1 build code": {"main": 1}}
+    # The guard: both run folders' agents were read.
+    assert kit["tools"]["workflow"] == {"Bash": 2}
+    control = _ks_quiet_pass(
+        tmp_path / "control",
+        span_response=("c1m", _kt_usage(1, 10, 100, 1000)),
+        unnamed_response=("g1m", _kt_usage(2, 20, 200, 2000)),
+    )
+    assert control["skills"][_PLAN_CRITIC_ID]["spanTokens"] == {
+        "responses": [1],
+        "input": [1],
+        "cacheWriteOther": [10],
+        "cacheRead": [100],
+        "outputOther": [1000],
+    }
+    assert control["workflows"] == {
+        "1 build code": {"main": 1},
+        "unnamed": {"tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000)},
+    }
