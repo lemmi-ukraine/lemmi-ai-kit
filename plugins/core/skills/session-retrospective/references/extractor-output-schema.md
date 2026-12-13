@@ -550,7 +550,9 @@ Bash's escape would otherwise remove: a drive-letter path ending in `python.exe`
 `C:\…\mytool.exe` the program `mytool.exe`. A wrapper is stripped to the program
 it runs: leading `NAME=value` assignments, `env` with its options and assignments, `time`, `nice`,
 and `uv run` with its options (and the options of `uv` before `run`); `uv run -m <module>` and
-`uv run <file>.py` run Python. A support-CLI run is a Python interpreter (`python`, `python3`, a
+`uv run <file>.py` run Python. A program or a script path written through a variable
+(`$PROG`, `$DIR/run.py`) counts by the word as written, never by the value the shell would give
+it, even when the same command set the variable first (a known limit, decided, not a defect). A support-CLI run is a Python interpreter (`python`, `python3`, a
 version such as `python3.11`, each with or without `.exe`) running the `lemmi_ai_kit` module with
 the `-m` option and a subcommand, or the console script `lemmi-ai-kit` followed by a subcommand. A call whose result is an error gives one
 error to each use the call made: in `a && b` both get it. A call whose text leaves a quote, a
