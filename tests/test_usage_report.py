@@ -1674,7 +1674,7 @@ def _import_problems(source: str) -> tuple[list[str], int]:
 def test_tc_88_the_ledger_report_sweep_and_extractor_import_the_standard_library_only() -> (
     None
 ):
-    """kit-usage-analytics#TC-88: every import of the four modules is in `sys.stdlib_module_names` (or the kit's own
+    """Every import of each module in `_MODULES` is in `sys.stdlib_module_names` (or the kit's own
     package), and none is a network module. Guard: each module's import count is printed and
     above 0; a planted `urllib.request` import and a planted third-party import are caught."""
     for module in _MODULES:

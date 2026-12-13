@@ -1353,6 +1353,146 @@ def test_a_version_or_a_plugin_named_other_names_no_version(tmp_path: Path) -> N
     ]
 
 
+def test_a_version_held_with_no_load_counts_toward_no_split_and_names_no_version(
+    tmp_path: Path,
+) -> None:
+    """A version that a session's `loadVersions` holds with 0 loads, which the ledger's gate lets
+    through, is not a version that session named. plan-critic with 3 spans in a session on Core
+    1.0.0 and 2 in one holding 1.0.0 (2 loads) and 2.0.0 (0 loads): the window holds one Core
+    version, so its whole-window row only, no version column and no version line. Then the
+    window adds 3 spans in a session on 2.0.0 and 2 in one holding 2.0.0 (2 loads) and 3.0.0 (0
+    loads): split by 1.0.0 and 2.0.0, 5 spans each, and no `mixed` row and no 3.0.0 row. Guard:
+    with 2.0.0 at 1 load, the first window splits and its second session goes to `mixed`."""
+    plan_critic = _id("plan-critic")
+    first = _spans_record(
+        1901, {plan_critic: _scaled([10, 20, 30])}, {_CORE: {"1.0.0": 3}}
+    )
+
+    def second(load: int) -> LedgerRecord:
+        return _spans_record(
+            1902,
+            {plan_critic: _scaled([40, 50])},
+            {_CORE: {"1.0.0": 2, "2.0.0": load}},
+        )
+
+    one = [first, second(0)]
+    two = [
+        *one,
+        _spans_record(
+            1903, {plan_critic: _scaled([100, 200, 300])}, {_CORE: {"2.0.0": 3}}
+        ),
+        _spans_record(
+            1904,
+            {plan_critic: _scaled([400, 500])},
+            {_CORE: {"2.0.0": 2, "3.0.0": 0}},
+        ),
+    ]
+    assert _block(_tokens(tmp_path / "loaded", first, second(1)), "Skill spans") == [
+        _SPLIT_HEADER,
+        [plan_critic, "whole window", "5", "30", "3", "300"],
+        ["", "1.0.0", "3", *[_TOO_FEW.format(3)] * 3],
+        ["", "mixed", "2", *[_TOO_FEW.format(2)] * 3],
+    ]
+
+    part = _tokens(tmp_path / "one", *one)
+    assert _block(part, "Skill spans") == [
+        _SPAN_HEADER,
+        [plan_critic, "5", "30", "3", "300"],
+    ]
+    assert f"- {VERSION_LINE}" not in part
+    assert _block(_tokens(tmp_path / "two", *two), "Skill spans") == [
+        _SPLIT_HEADER,
+        [plan_critic, "whole window", "10", "50", "5", "500"],
+        ["", "1.0.0", "5", "30", "3", "300"],
+        ["", "2.0.0", "5", "300", "30", "3000"],
+    ]
+
+
+def test_other_held_with_no_load_leaves_a_session_on_its_one_version(
+    tmp_path: Path,
+) -> None:
+    """A version key `_other` that a session's `loadVersions` holds with 0 loads, which the
+    ledger's gate lets through, is not named either. plan-critic with 5 spans in sessions on Core
+    1.0.0, the second of them also holding `_other` at 0 loads, and 5 in sessions on 2.0.0: its
+    whole-window row, and beneath it 1.0.0 and 2.0.0 with 5 spans each, and no `mixed` row.
+    Guard: with `_other` at 1 load, that session's 2 spans go to `mixed`."""
+    plan_critic = _id("plan-critic")
+
+    def window(other: int) -> list[LedgerRecord]:
+        return [
+            _spans_record(
+                2001, {plan_critic: _scaled([10, 20, 30])}, {_CORE: {"1.0.0": 3}}
+            ),
+            _spans_record(
+                2002,
+                {plan_critic: _scaled([40, 50])},
+                {_CORE: {"1.0.0": 2, "_other": other}},
+            ),
+            _spans_record(
+                2003, {plan_critic: _scaled([100, 200, 300])}, {_CORE: {"2.0.0": 3}}
+            ),
+            _spans_record(
+                2004, {plan_critic: _scaled([400, 500])}, {_CORE: {"2.0.0": 2}}
+            ),
+        ]
+
+    assert _block(_tokens(tmp_path / "loaded", *window(1)), "Skill spans") == [
+        _SPLIT_HEADER,
+        [plan_critic, "whole window", "10", "50", "5", "500"],
+        ["", "1.0.0", "3", *[_TOO_FEW.format(3)] * 3],
+        ["", "2.0.0", "5", "300", "30", "3000"],
+        ["", "mixed", "2", *[_TOO_FEW.format(2)] * 3],
+    ]
+
+    assert _block(_tokens(tmp_path / "none", *window(0)), "Skill spans") == [
+        _SPLIT_HEADER,
+        [plan_critic, "whole window", "10", "50", "5", "500"],
+        ["", "1.0.0", "5", "30", "3", "300"],
+        ["", "2.0.0", "5", "300", "30", "3000"],
+    ]
+
+
+def test_two_versions_of_a_plugin_with_no_span_of_its_skills_print_no_version_column_or_line(
+    tmp_path: Path,
+) -> None:
+    """Two sessions with token figures, on Core 1.0.0 and 2.0.0 and both on Orchestration 0.1.0,
+    whose only spans are orchestrate's (a live Orchestration skill, 5 spans): the window holds two
+    Core versions, but no Core skill has a span, so no version row prints: orchestrate's one row,
+    no version column and no version line. Guard: one span of plan-critic, a live Core skill, in
+    the first session prints the version column, its 1.0.0 row and the version line."""
+    plan_critic, orchestrate = _id("plan-critic"), _id("orchestrate")
+
+    def window(core: Mapping[str, object]) -> list[LedgerRecord]:
+        return [
+            _spans_record(
+                2101,
+                {orchestrate: _scaled([1, 2, 3]), **core},
+                {_CORE: {"1.0.0": 1}, _ORCHESTRATION: {"0.1.0": 1}},
+            ),
+            _spans_record(
+                2102,
+                {orchestrate: _scaled([4, 5])},
+                {_CORE: {"2.0.0": 1}, _ORCHESTRATION: {"0.1.0": 1}},
+            ),
+        ]
+
+    spanned = _tokens(tmp_path / "spanned", *window({plan_critic: _scaled([60])}))
+    assert _block(spanned, "Skill spans") == [
+        _SPLIT_HEADER,
+        [plan_critic, "whole window", "1", *[_TOO_FEW.format(1)] * 3],
+        ["", "1.0.0", "1", *[_TOO_FEW.format(1)] * 3],
+        [orchestrate, "whole window", "5", "3", "0", "30"],
+    ]
+    assert f"- {VERSION_LINE}" in spanned
+
+    part = _tokens(tmp_path / "none", *window({}))
+    assert _block(part, "Skill spans") == [
+        _SPAN_HEADER,
+        [orchestrate, "5", "3", "0", "30"],
+    ]
+    assert f"- {VERSION_LINE}" not in part
+
+
 def test_a_kinds_runs_and_figures_sum_over_its_sessions_and_one_with_neither_has_no_row(
     tmp_path: Path,
 ) -> None:

@@ -556,7 +556,7 @@ class FolderDays:
 
 @dataclass
 class Model:
-    """Everything the six parts print, computed once."""
+    """Everything the seven parts print, computed once."""
 
     since: datetime.date
     until: datetime.date
