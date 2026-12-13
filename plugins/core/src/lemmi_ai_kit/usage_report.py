@@ -419,6 +419,9 @@ class Row:
     order: int
     kit: str
     uses: dict[Key, Use]
+    # The record's `counts` as read. The Tokens part reads the token figures of the rows it
+    # prints from it, each row once, so a record outside the window costs no token read.
+    counts: dict[str, object]
     not_counted: dict[str, object]
     exposure: tuple[str, ...]
 
@@ -465,6 +468,7 @@ def _row(
         order=index * 1_000_000_000 + order,
         kit=_text(record, "kit"),
         uses=counts_uses(counts, registry),
+        counts=counts,
         not_counted=_mapping(record.get("notCounted")),
         exposure=_exposure_of(counts),
     )
