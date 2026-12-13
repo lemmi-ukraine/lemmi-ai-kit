@@ -1,5 +1,5 @@
 """`usage table` (`lemmi_ai_kit.usage_report`): the per-entity usage table of a window (Story 1,
-AC-01 to AC-10; UC-03 steps 5 and 6), and TC-51 and TC-88.
+AC-01 to AC-10; UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
 
 WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders: the ledger is
 written as JSON lines built by the ledger's own `session_record`, the learnings buffer as Markdown,
@@ -222,7 +222,7 @@ _SEVEN = ("aa-task", "bb-task", "cc-task", "dd-task", "ee-task", "ff-task", "gg-
 def test_tc_66_a_skills_row_shows_uses_errors_median_span_tasks_and_lesson_tasks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-66: X in sessions of 7 tasks; uses main 5, agent 3, workflow 2; spans [3,60,0],
+    """kit-usage-analytics#TC-66: X in sessions of 7 tasks; uses main 5, agent 3, workflow 2; spans [3,60,0],
     [5,120,1], [9,600,0]; lessons of 2 of the 7 tasks name X (and one of a task outside them,
     which is no lesson-task of X). Counted by hand: uses 5, 3, 2; errors 1; median span 5 calls
     and 2.0 minutes (the mean would be 4.3); 7 tasks; 2 of 7 lesson-tasks, 29%."""
@@ -269,7 +269,7 @@ def test_tc_66_a_skills_row_shows_uses_errors_median_span_tasks_and_lesson_tasks
 def test_tc_67_ten_tasks_are_all_named_and_the_eleventh_is_counted_as_one_more(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-67: X in 10 tasks gives 10 slugs and no "and N more"; in 11, the first 10 sorted and
+    """kit-usage-analytics#TC-67: X in 10 tasks gives 10 slugs and no "and N more"; in 11, the first 10 sorted and
     "and 1 more"."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
@@ -295,7 +295,7 @@ def test_tc_67_ten_tasks_are_all_named_and_the_eleventh_is_counted_as_one_more(
 def test_tc_68_a_mandated_skill_reads_as_closed_tasks_that_loaded_it_with_no_rank(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-68: no `.ai/kit-usage.toml`; 9 tasks closed in the window, 7 with a post-task-review
+    """kit-usage-analytics#TC-68: no `.ai/kit-usage.toml`; 9 tasks closed in the window, 7 with a post-task-review
     load; 2 tasks with hand-off records only, both with a load; 1 task closed the day before the
     window, with a load. Counted by hand: 7 of 9 (not 9 of 11, not 7 of 10, not 8 of 10). The
     kit entities are ordered by id, never by load count: plan-critic has more loads than
@@ -356,7 +356,7 @@ def test_tc_68_a_mandated_skill_reads_as_closed_tasks_that_loaded_it_with_no_ran
 def test_tc_69_the_projects_list_replaces_the_default(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-69: `mandated = ["spec-driven-dev"]`: spec-driven-dev is in the mandated table and
+    """kit-usage-analytics#TC-69: `mandated = ["spec-driven-dev"]`: spec-driven-dev is in the mandated table and
     post-task-review, a default, is not (D-12)."""
     folder = _project(tmp_path)
     _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["spec-driven-dev"]\n')
@@ -375,7 +375,7 @@ def test_tc_69_the_projects_list_replaces_the_default(
 def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_default(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-70: `.ai/kit-usage.toml` that is not TOML: the mandated table reads not measured with
+    """kit-usage-analytics#TC-70: `.ai/kit-usage.toml` that is not TOML: the mandated table reads not measured with
     the reason, and no default skill appears in its place (CH-06). So does a file with no list
     of strings. The control, a valid file, shows its row."""
     folder = _project(tmp_path)
@@ -413,7 +413,7 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
 def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_newest_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-100: 12 tasks with session records in the window, 10 with a close record; the other 2
+    """kit-usage-analytics#TC-100: 12 tasks with session records in the window, 10 with a close record; the other 2
     have their newest records 3 and 9 days before `--until` (2027-01-14 and 2027-01-08). One of
     them closes after the window ends, which is no close for this window; the other has an older
     record too, so the newest decides. Counted by hand: 2 tasks, 3 and 9 days."""
@@ -484,7 +484,7 @@ def test_a_task_is_closed_in_the_window_of_the_run_that_wrote_its_close(
 def test_tc_71_a_skill_never_used_is_listed_with_the_sessions_that_listed_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-71: Y has no load in the window and 13 of the window's sessions listed it (a session
+    """kit-usage-analytics#TC-71: Y has no load in the window and 13 of the window's sessions listed it (a session
     before the window listed it too, and is not counted). Counted by hand: listed in 13; a skill
     no session listed reads listed in 0, a measured 0; the line against retiring is there."""
     folder = _project(tmp_path)
@@ -509,7 +509,7 @@ def test_tc_71_a_skill_never_used_is_listed_with_the_sessions_that_listed_it(
 def test_tc_72_with_no_skill_listing_in_the_window_exposure_reads_not_measured(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-72: no session of the window recorded a skill listing: Y's exposure reads not measured,
+    """kit-usage-analytics#TC-72: no session of the window recorded a skill listing: Y's exposure reads not measured,
     never `listed in 0`."""
     folder = _project(tmp_path)
     _ledger(
@@ -528,7 +528,7 @@ def test_tc_72_with_no_skill_listing_in_the_window_exposure_reads_not_measured(
 def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-73: skill A in 4 tasks, lessons of 1 name it; skill B in 5 tasks, lessons of 1. Counted
+    """kit-usage-analytics#TC-73: skill A in 4 tasks, lessons of 1 name it; skill B in 5 tasks, lessons of 1. Counted
     by hand: A reads `1 of 4 tasks, too few for a rate`; B reads `1 of 5 tasks (20%)`."""
     folder = _project(tmp_path)
     a, b = _id("orchestrate"), _id("flow-mapping")
@@ -556,7 +556,7 @@ def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
 def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-74: the ledger's first record is dated 2027-01-11, and no transcript is left: the table
+    """kit-usage-analytics#TC-74: the ledger's first record is dated 2027-01-11, and no transcript is left: the table
     for 2027-01-04 to 2027-01-17 names exactly 2027-01-04 to 2027-01-10 as not measured, with no
     0 beside them; 2027-01-11 is measured. The last record is dated `--until`, so that no day
     lies after it for a sweep to cover (the case below covers those days)."""
@@ -700,7 +700,7 @@ def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
 def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-77: a project-local skill loaded 3 times in one session and 2 in another. Counted by
+    """kit-usage-analytics#TC-77: a project-local skill loaded 3 times in one session and 2 in another. Counted by
     hand: one `unregistered` row with that name and 5 uses (not 2, not 3)."""
     folder = _project(tmp_path)
     _ledger(
@@ -748,7 +748,7 @@ def _tc_78_records(x: str) -> list[Mapping[str, object]]:
 def test_tc_78_the_share_of_uses_with_a_task_is_of_uses_not_of_sessions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-78: counted by hand: with a task main 60 of 100 = 60%, sub-agents 10 of 40 = 25%; the
+    """kit-usage-analytics#TC-78: counted by hand: with a task main 60 of 100 = 60%, sub-agents 10 of 40 = 25%; the
     unattributed row main 40, sub-agents 30. Must not be 70% (the share of sessions)."""
     folder = _project(tmp_path)
     _ledger(folder, *_tc_78_records(_id("orchestrate")))
@@ -764,7 +764,7 @@ def test_tc_78_the_share_of_uses_with_a_task_is_of_uses_not_of_sessions(
 def test_tc_82_coverage_prints_each_denominator_as_its_own_number(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-82: 3 sessions measured and 1 not; not counted 2 unknown shapes and 5 unparsed
+    """kit-usage-analytics#TC-82: 3 sessions measured and 1 not; not counted 2 unknown shapes and 5 unparsed
     commands; 4 names unmapped; uses with a task main 60, sub-agents 10, without 40 and 30."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
@@ -836,7 +836,7 @@ def test_a_hand_edited_record_of_any_shape_the_table_cannot_use_is_counted(
 def test_tc_79_a_session_under_two_slugs_counts_once_in_totals_and_under_each_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-79: session S with 12 uses of X under sample-task and other-task: X's total 12, not 24;
+    """kit-usage-analytics#TC-79: session S with 12 uses of X under sample-task and other-task: X's total 12, not 24;
     each task's cell 12; one session measured."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
@@ -1228,7 +1228,7 @@ def test_of_two_records_with_one_at_the_later_place_in_the_ledger_is_the_newest(
 def test_tc_80_context_tables_split_threads_carry_no_id_and_sum_past_fifteen(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-80: Bash main 4, sub-agents 6 (agent 4, workflow 2); Workflow kind `build` 2 runs;
+    """kit-usage-analytics#TC-80: Bash main 4, sub-agents 6 (agent 4, workflow 2); Workflow kind `build` 2 runs;
     program `git` main 3, agent 1; 15 programs in all, then 16. Counted by hand: each table has
     main, agent and workflow columns; no cell holds an id; 15 programs give 15 rows; 16 give 15
     rows and a row summing the one left (the last by name among the 1-use programs)."""
@@ -1280,7 +1280,7 @@ def test_tc_80_context_tables_split_threads_carry_no_id_and_sum_past_fifteen(
 def test_tc_99_each_context_row_names_the_tasks_it_served(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-99: Bash in sessions of sample-task (2) and other-task (1); Workflow kind `build` in
+    """kit-usage-analytics#TC-99: Bash in sessions of sample-task (2) and other-task (1); Workflow kind `build` in
     sample-task only; program `git` (4) in an unattributed session only. Counted by hand: Bash
     names 2 tasks, `build` 1, `git` none, and git's 4 uses sit in the unattributed row."""
     folder = _project(tmp_path)
@@ -1318,7 +1318,7 @@ def test_tc_99_each_context_row_names_the_tasks_it_served(
 def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-81: a buffer with 2 entries naming X, Context sample-task, which closed in the window;
+    """kit-usage-analytics#TC-81: a buffer with 2 entries naming X, Context sample-task, which closed in the window;
     X is used in sample-task and other-task. `usage lessons`; table: 1 lesson-task of 2 (the
     positive); the buffer drained; table: still 1 (AC-09); an unrecorded entry naming X for
     other-task; table: 2."""
@@ -1356,7 +1356,7 @@ def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
 def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-83: a buffer with 4 entries without Entity, 3 naming `task-learnings` in their Finding
+    """kit-usage-analytics#TC-83: a buffer with 4 entries without Entity, 3 naming `task-learnings` in their Finding
     and 1 naming nothing derivable: the share 1 of 4."""
     folder = _project(tmp_path)
     _ledger(
@@ -1390,7 +1390,7 @@ def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
 def test_tc_84_coverage_lists_the_seven_join_diagnostics_by_their_headings(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-84: the 7 numbered headings of metric-validity-check's `join-diagnostics.md` are the 7
+    """kit-usage-analytics#TC-84: the 7 numbered headings of metric-validity-check's `join-diagnostics.md` are the 7
     diagnostics Coverage lists, in order (the file's sign `≥` printed as `>=`); gap distribution
     and window sensitivity read not applicable; the spot-read is left to the reader."""
     reference = (
@@ -1447,13 +1447,13 @@ def test_records_of_two_kit_versions_are_both_read_and_a_missing_key_is_0_uses(
     )
 
 
-# --- TC-51: a malformed ledger line ----------------------------------------------------------------
+# --- kit-usage-analytics#TC-51: a malformed ledger line ----------------------------------------------------------------
 
 
 def test_tc_51_a_malformed_line_is_skipped_counted_and_named_with_the_last_good_date(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-51: TC-49's ledger, a good record, a line that is not JSON, a good record (both dated
+    """kit-usage-analytics#TC-51: kit-usage-analytics#TC-49's ledger, a good record, a line that is not JSON, a good record (both dated
     2026-12-11): line 2 is skipped and counted, and Coverage names the block at line 2 with the
     date of the last good record. The good records still count: one row."""
     folder = _project(tmp_path)
@@ -1658,12 +1658,12 @@ def _import_problems(source: str) -> tuple[list[str], int]:
 def test_tc_88_the_ledger_report_sweep_and_extractor_import_the_standard_library_only() -> (
     None
 ):
-    """TC-88: every import of the four modules is in `sys.stdlib_module_names` (or the kit's own
+    """kit-usage-analytics#TC-88: every import of the four modules is in `sys.stdlib_module_names` (or the kit's own
     package), and none is a network module. Guard: each module's import count is printed and
     above 0; a planted `urllib.request` import and a planted third-party import are caught."""
     for module in _MODULES:
         problems, count = _import_problems(module.read_text(encoding="utf-8"))
-        print(f"TC-88: {module.name} reads {count} import(s)")
+        print(f"kit-usage-analytics#TC-88: {module.name} reads {count} import(s)")
         assert count > 0, module
         assert problems == [], (module.name, problems)
     assert _import_problems("import urllib.request\n")[0] == ["urllib"]

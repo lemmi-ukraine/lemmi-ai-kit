@@ -4075,7 +4075,7 @@ def _entity_registry() -> manifest_module.Registry:
 def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing(
     value: str,
 ) -> None:
-    """TC-85, function level: a live id of either kind, a retired id, a name, an alias, a retired
+    """kit-usage-analytics#TC-85, function level: a live id of either kind, a retired id, a name, an alias, a retired
     name, a backticked id, a list, a Claude Code tool, `none`, a bare name the registry does not
     list, a known id with text around it, and a name that merely contains an id-shaped run all pass
     with no finding and no note."""
@@ -4134,7 +4134,7 @@ def test_entity_values_that_name_something_known_or_are_plain_names_draw_nothing
 def test_entity_problems_are_notes_one_per_entry_per_problem(
     value: str, problems: tuple[str, ...]
 ) -> None:
-    """TC-85, function level: an id-shaped token no row holds (any letter, either case, with or
+    """kit-usage-analytics#TC-85, function level: an id-shaped token no row holds (any letter, either case, with or
     without text around it), an empty value, an empty item and a bare `cc:` each give ONE note
     naming the entry and its line, however often the problem repeats in the value; none of them is
     a finding."""
@@ -4155,7 +4155,7 @@ def _assert_entity_notes(text: str, problems: tuple[str, ...]) -> None:
 
 
 def test_an_entity_line_inside_a_code_fence_is_an_example_and_is_not_read() -> None:
-    """TC-85, function level: a fenced `- **Entity**:` example in an entry's body is not the
+    """kit-usage-analytics#TC-85, function level: a fenced `- **Entity**:` example in an entry's body is not the
     entry's Entity. The control is the same line unfenced, which gives its note; beside a real
     Entity line, only the real one is read."""
     example = "```\n- **Entity**: LAK-S999\n```\n"
@@ -4186,7 +4186,7 @@ def test_an_entity_line_inside_a_code_fence_is_an_example_and_is_not_read() -> N
 def test_every_entity_line_of_an_entry_is_checked_once_per_distinct_problem(
     values: tuple[str, ...], problems: tuple[str, ...]
 ) -> None:
-    """TC-85, function level: an entry with several `- **Entity**:` lines (a double append) has
+    """kit-usage-analytics#TC-85, function level: an entry with several `- **Entity**:` lines (a double append) has
     each of them checked, and a problem that repeats across them gives one note."""
     lines = "".join(f"- **Entity**: {value}".rstrip() + "\n" for value in values)
 
@@ -4194,7 +4194,7 @@ def test_every_entity_line_of_an_entry_is_checked_once_per_distinct_problem(
 
 
 def test_a_retired_id_is_a_known_id_and_an_unlisted_one_is_not() -> None:
-    """TC-98: given a registry that holds one retired id, `LAK-S003`, an entry whose Entity is that
+    """kit-usage-analytics#TC-98: given a registry that holds one retired id, `LAK-S003`, an entry whose Entity is that
     id draws no note; the control, the same entry with `LAK-S998`, draws exactly one."""
     registry = manifest_module.Registry(
         skills=(),
@@ -4225,7 +4225,7 @@ def test_a_retired_id_is_a_known_id_and_an_unlisted_one_is_not() -> None:
 
 
 def test_entity_is_checked_only_for_entries_the_since_policy_keeps() -> None:
-    """TC-85, function level: an entry the `since` policy skips is skipped by the Entity check too;
+    """kit-usage-analytics#TC-85, function level: an entry the `since` policy skips is skipped by the Entity check too;
     the control is the same buffer with an earlier `since`."""
     text = _learnings_with_entity(_ENTITY_STRAY_ID)
     registry = _entity_registry()
@@ -4242,7 +4242,7 @@ def test_entity_is_checked_only_for_entries_the_since_policy_keeps() -> None:
 
 
 def test_entity_is_checked_in_a_non_canonical_section_too() -> None:
-    """TC-85, function level: an entry under a section that is tolerated until drained is still an
+    """kit-usage-analytics#TC-85, function level: an entry under a section that is tolerated until drained is still an
     entry, so its Entity value is checked; the section's own note stays."""
     text = _learnings_with_entity(_ENTITY_STRAY_ID).replace(
         "## Common Pitfalls", "## Some Other Bucket"
@@ -4305,7 +4305,7 @@ def _error_messages(printed: list[str]) -> list[str]:
 def test_lint_learnings_notes_a_stray_entity_id_and_a_malformed_line_and_no_more(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], with_a_finding: bool
 ) -> None:
-    """TC-85: through the command, a buffer with Entity values of every form prints one note for the
+    """kit-usage-analytics#TC-85: through the command, a buffer with Entity values of every form prints one note for the
     stray `LAK-S999` and one for the malformed line, naming their entries, and none for the others;
     the exit code, the finding count and the findings are those of the same buffer without its
     Entity lines, on a passing buffer and on a failing one. The shipped registry holds no alias, so
@@ -4377,7 +4377,7 @@ def test_an_unreadable_registry_gives_one_note_and_leaves_the_verdict(
     error: Exception,
     reason: str,
 ) -> None:
-    """TC-86: with the registry read made to fail, `lint learnings` prints exactly one note that the
+    """kit-usage-analytics#TC-86: with the registry read made to fail, `lint learnings` prints exactly one note that the
     Entity check did not run, with the reason and no path in it, and none of the per-value notes;
     the exit code and the finding count are those of the run that could read it."""
     root = _project(tmp_path, learnings=_entity_buffer(with_a_finding=True))
@@ -4412,7 +4412,7 @@ def test_an_unreadable_registry_gives_one_note_and_leaves_the_verdict(
 def test_an_unreadable_registry_is_not_read_for_a_buffer_with_no_entity_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """TC-86, the other side: a buffer with no Entity value gives nothing to check, so the registry
+    """kit-usage-analytics#TC-86, the other side: a buffer with no Entity value gives nothing to check, so the registry
     is never read and an unreadable one draws no note; the control is a buffer with one."""
 
     def unreadable() -> NoReturn:

@@ -191,7 +191,7 @@ def _globbed_skill_folders() -> set[str]:
 
 
 def test_tc01_real_manifest_matches_real_skill_folders_and_cli_subcommands() -> None:
-    """TC-01 (repository): every skill folder and every CLI subcommand has a live row, and
+    """kit-usage-analytics#TC-01 (repository): every skill folder and every CLI subcommand has a live row, and
     every live row has a folder or a subcommand."""
     registry = load_manifest().registry
     folders = set(shipped_skill_dirs())
@@ -202,11 +202,11 @@ def test_tc01_real_manifest_matches_real_skill_folders_and_cli_subcommands() -> 
         len(row.aliases) for row in (*registry.skills, *registry.commands)
     )
     print(
-        f"TC-01 scan surface: {sizes}, {len(registry.skills)} skill rows,"
+        f"kit-usage-analytics#TC-01 scan surface: {sizes}, {len(registry.skills)} skill rows,"
         f" {len(registry.commands)} command rows, {alias_count} aliases,"
         f" {len(registry.retired)} retired rows in the shipped file"
         " (while the aliases and the retired rows are 0, the checks on them are vacuous"
-        " on the shipped file; the synthetic base in TC-10 runs them)"
+        " on the shipped file; the synthetic base in kit-usage-analytics#TC-10 runs them)"
     )
 
     # Guard: a scan that saw nothing would pass every comparison below.
@@ -287,7 +287,7 @@ def test_the_real_manifest_gives_every_skill_and_command_an_ordered_unique_id() 
 
 
 def test_tc10_lookup_maps_every_known_name_and_rejects_an_unknown_one() -> None:
-    """TC-10 (repository, first half): on the real manifest every live name, alias and
+    """kit-usage-analytics#TC-10 (repository, first half): on the real manifest every live name, alias and
     retired name, bare and with the prefix of every pack in PACKS, gives its row's id."""
     registry = load_manifest().registry
     prefixes = ("", *(f"{PACK_PLUGIN_NAMES[pack]}:" for pack in PACKS))
@@ -297,7 +297,7 @@ def test_tc10_lookup_maps_every_known_name_and_rejects_an_unknown_one() -> None:
     # nothing there: the synthetic base, which has both, runs them for real.
     synthetic = _assert_every_name_maps(registry_from_data(_base()), prefixes)
     print(
-        f"TC-10 names compared: shipped file {real.names} names"
+        f"kit-usage-analytics#TC-10 names compared: shipped file {real.names} names"
         f" ({real.aliases} alias lookups, {real.retired} retired lookups;"
         f" {real.foreign_prefix_hits} with a foreign pack's prefix);"
         f" synthetic base {synthetic.names} names"
@@ -327,11 +327,11 @@ def test_tc10_lookup_maps_every_known_name_and_rejects_an_unknown_one() -> None:
     # (the usage feature's extractor task); it is not repeated here.
 
 
-# --- TC-02, TC-03: folders and subcommands ----------------------------------------------------
+# --- kit-usage-analytics#TC-02, kit-usage-analytics#TC-03: folders and subcommands ----------------------------------------------------
 
 
 def test_tc02_a_skill_folder_without_a_row_fails_naming_the_folder() -> None:
-    """TC-02 (function): rows alpha-skill, beta-skill; folders add gamma-skill: fails
+    """kit-usage-analytics#TC-02 (function): rows alpha-skill, beta-skill; folders add gamma-skill: fails
     naming gamma-skill; without it, passes; a row without a folder fails naming the row."""
     listed = {"alpha-skill", "beta-skill"}
     folders = {"alpha-skill", "beta-skill", "gamma-skill"}
@@ -354,7 +354,7 @@ def test_tc02_a_skill_folder_without_a_row_fails_naming_the_folder() -> None:
 
 
 def test_tc03_a_subcommand_without_a_row_and_a_row_without_a_subcommand_fail() -> None:
-    """TC-03 (function): subcommands alpha, beta with a row for alpha only fails naming
+    """kit-usage-analytics#TC-03 (function): subcommands alpha, beta with a row for alpha only fails naming
     beta; a row gamma with no subcommand fails naming gamma; a matching pair passes."""
     alpha = CommandEntry("alpha", "LAK-C001", ())
     beta = CommandEntry("beta", "LAK-C002", ())
@@ -387,11 +387,11 @@ def test_ex_a_subcommand_with_two_live_rows_fails_naming_both_rows() -> None:
     assert "LAK-C002" in str(info.value)
 
 
-# --- TC-04 to TC-08: ids, collisions and aliases ----------------------------------------------
+# --- kit-usage-analytics#TC-04 to kit-usage-analytics#TC-08: ids, collisions and aliases ----------------------------------------------
 
 
 def test_tc04_the_id_shape_and_the_aliases_list_are_enforced_per_row() -> None:
-    """TC-04 (function): LAK-S007 on a skill row and LAK-C012 on a command row pass; the
+    """kit-usage-analytics#TC-04 (function): LAK-S007 on a skill row and LAK-C012 on a command row pass; the
     seven fail rows (LAK-S07, LAK-S0007, LAK-X007, LAK-C007 on a skill row, lak-s007, no
     id, no aliases key) and a few more fail, each naming its row and no other: an empty
     alias, an `aliases` that is not a list and an `id` that is not a string too."""
@@ -455,8 +455,9 @@ def test_tc04_the_id_shape_and_the_aliases_list_are_enforced_per_row() -> None:
 
 
 def test_tc05_two_live_rows_with_one_id_fail_naming_both_rows() -> None:
-    """TC-05 (function): two live rows with id LAK-S001 fail naming both rows."""
-    registry_from_data(_base())  # the control (TC-08's base): passes
+    """kit-usage-analytics#TC-05 (function): two live rows with id LAK-S001 fail naming both rows."""
+    # The control (the base of kit-usage-analytics#TC-08): it passes.
+    registry_from_data(_base())
     data = _base()
     _rows(data, "skills")[1]["id"] = "LAK-S001"
     message = _fails(data)
@@ -466,7 +467,7 @@ def test_tc05_two_live_rows_with_one_id_fail_naming_both_rows() -> None:
 
 
 def test_tc06_a_live_row_taking_a_retired_id_fails_naming_both_rows() -> None:
-    """TC-06 (function): a [[retired]] row LAK-S003 and a live row taking LAK-S003 fail
+    """kit-usage-analytics#TC-06 (function): a [[retired]] row LAK-S003 and a live row taking LAK-S003 fail
     naming both rows."""
     registry_from_data(_base())  # the control: passes
     data = _base()
@@ -478,7 +479,7 @@ def test_tc06_a_live_row_taking_a_retired_id_fails_naming_both_rows() -> None:
 
 
 def test_tc07_a_name_that_is_another_entitys_alias_fails_naming_both_rows() -> None:
-    """TC-07 (function): beta-skill lists alias alpha-skill while alpha-skill is a live
+    """kit-usage-analytics#TC-07 (function): beta-skill lists alias alpha-skill while alpha-skill is a live
     row: fails naming both rows."""
     registry_from_data(_base())  # the control: passes
     data = _base()
@@ -498,8 +499,8 @@ def test_ex_a_skill_alias_that_is_a_command_name_fails_naming_both_rows() -> Non
 
 
 def test_tc08_the_valid_base_passes_with_its_rows_intact() -> None:
-    """TC-08 (function): disjoint live ids and aliases plus a retired row with a date and
-    a replacement pass, and nothing is lost in parsing (the negative control of TC-05..07)."""
+    """kit-usage-analytics#TC-08 (function): disjoint live ids and aliases plus a retired row with a date and
+    a replacement pass, and nothing is lost in parsing (the negative control of kit-usage-analytics#TC-05..07)."""
     registry = registry_from_data(_base())
     assert [(s.name, s.id, s.aliases) for s in registry.skills] == [
         ("alpha-skill", "LAK-S001", ()),
@@ -558,7 +559,7 @@ def test_ex_a_retired_row_whose_kind_and_id_letter_disagree_fails() -> None:
 
 def test_ex_a_replaced_by_that_is_not_a_live_id_fails_naming_the_row() -> None:
     """EX-05 (function): replaced_by must be a live id: an unknown id and the retired row's
-    own id both fail naming the row; TC-08's live replacement passes."""
+    own id both fail naming the row; kit-usage-analytics#TC-08's live replacement passes."""
     for bad in ("LAK-S099", "LAK-S003"):
         data = _base()
         _rows(data, "retired")[0]["replaced_by"] = bad
@@ -661,7 +662,7 @@ def test_ex_the_existing_row_errors_keep_their_words() -> None:
 
 
 def test_tc09_lookup_maps_a_name_an_alias_and_a_prefixed_alias_to_one_id() -> None:
-    """TC-09 (function): beta-skill with aliases ["old-beta"]: lookup of beta-skill,
+    """kit-usage-analytics#TC-09 (function): beta-skill with aliases ["old-beta"]: lookup of beta-skill,
     old-beta and lemmi-ai-kit-core:old-beta all give beta-skill's id."""
     registry = registry_from_data(_base())
     for asked in ("beta-skill", "old-beta", "lemmi-ai-kit-core:old-beta"):
@@ -686,7 +687,7 @@ def test_tc09_lookup_maps_a_name_an_alias_and_a_prefixed_alias_to_one_id() -> No
 
 
 def test_tc09_lookup_is_exact_and_scoped_to_one_kind() -> None:
-    """TC-09 (function, negatives): an unknown name, a wrong case, a second prefix, an
+    """kit-usage-analytics#TC-09 (function, negatives): an unknown name, a wrong case, a second prefix, an
     unknown prefix, a wrong kind and an empty name all give None."""
     registry = registry_from_data(_base())
     cases: tuple[tuple[str, Kind], ...] = (
@@ -995,7 +996,7 @@ def test_manifest_from_data_keeps_its_check_order_and_its_old_messages() -> None
 
 
 def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> None:
-    """TC-10 (repository, second half): the session extractor's own name lookup, which
+    """kit-usage-analytics#TC-10 (repository, second half): the session extractor's own name lookup, which
     cannot import this package, gives the id Registry.lookup gives for a skill, and none
     where it gives none. Compared on the real manifest, read from the extractor's own
     plugin, and on a synthetic one with an alias, a retired skill, a command and a skill in
@@ -1081,7 +1082,9 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
             if data is None
             else _rows(every_pack, "skills")
         )
-        print(f"TC-10: {compared} names compared over {rows} skill rows")
+        print(
+            f"kit-usage-analytics#TC-10: {compared} names compared over {rows} skill rows"
+        )
         assert compared > rows, f"{compared} names compared, {rows} skill rows"
         assert wrong == [], wrong[:10]
         assert hits and misses, f"{hits} names with an id, {misses} without"

@@ -3,7 +3,7 @@ the OS lock, append-only records where the newest measured one wins, the slug ru
 lesson records (key, slug, written and derived entities).
 
 WHAT KEEPS IT HONEST. Every test drives the real functions against real temporary folders and
-the real `git`; the process cases (TC-54 to TC-56) start real interpreters that take the real OS
+the real `git`; the process cases (kit-usage-analytics#TC-54 to kit-usage-analytics#TC-56) start real interpreters that take the real OS
 lock, and each carries a guard that fails the case when it did not test what it names (two
 writers that never overlapped, a helper that never held the lock). Every refusal has a control
 beside it that writes. Git's global and system config are replaced by the test's own, so a
@@ -808,7 +808,7 @@ def test_the_slug_rule_gives_the_hand_off_lint_verdict_on_every_row() -> None:
     assert {slug_is_valid(value) for value in _COMPARED} == {True, False}
 
 
-# --- lesson keys (TC-44) ------------------------------------------------------------------------
+# --- lesson keys (kit-usage-analytics#TC-44) ------------------------------------------------------------------------
 
 # Heading words use only letters outside a-f, so none can appear inside a hex key by chance.
 _HEADING_WORDS = ("quorum", "rhythm", "glyph", "lynx", "joust")
@@ -886,7 +886,7 @@ def test_tc_44_the_key_is_16_hex_digits_of_date_and_heading_only() -> None:
     assert [word for word in _HEADING_WORDS if word in stored] == []
 
 
-# --- lesson entities (TC-47) --------------------------------------------------------------------
+# --- lesson entities (kit-usage-analytics#TC-47) --------------------------------------------------------------------
 
 _TC_47: tuple[tuple[str, str, Mapping[str, str], tuple[str, ...]], ...] = (
     (
@@ -2451,7 +2451,7 @@ def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
 # --- `usage append` and `usage lessons` (UC-02): the commands task-learnings runs ----------------
 #
 # Every case below drives the real `main([...])` against a real repository and the real `git`. An
-# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`; only TC-87 runs the
+# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`; only kit-usage-analytics#TC-87 runs the
 # real extractor, on a synthetic store. Each expected number is counted from the case text.
 
 _SESSION_C = "cccccccc-3333-4ccc-8ccc-cccccccccccc"
@@ -2550,13 +2550,13 @@ def _text_of(record: LedgerRecord, field: str) -> str:
     return value
 
 
-# --- TC-38: one record per session, the classes and the denominators ---------------------------
+# --- kit-usage-analytics#TC-38: one record per session, the classes and the denominators ---------------------------
 
 
 def test_tc_38_append_writes_a_record_per_session_and_prints_the_classes_and_denominators(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-38: sessions A and B measured, C in `unmeasured`; A holds 2 unknown shapes, 1 unmapped
+    """kit-usage-analytics#TC-38: sessions A and B measured, C in `unmeasured`; A holds 2 unknown shapes, 1 unmapped
     name and the Claude Code versions 9.9.1 and 9.9.2. Counted by hand: 3 records; appended 2,
     already present 0, not measured 1; records not counted 2; names unmapped 1."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -2620,7 +2620,7 @@ def test_tc_38_append_writes_a_record_per_session_and_prints_the_classes_and_den
 def test_tc_38_the_not_counted_figures_are_summed_over_the_appended_sessions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-38 (NFR-05): records not counted is every figure of every appended session but the
+    """kit-usage-analytics#TC-38 (NFR-05): records not counted is every figure of every appended session but the
     unmapped names, `unknownTypes` summed over its types. Counted by hand: A 1 + (2 + 3) + 4 + 5
     = 15, B 10, so 25; names unmapped 6 (A's)."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -2884,13 +2884,13 @@ def test_a_relative_project_is_refused_by_both_commands_and_nothing_is_written(
     assert len(_records(folder)) == 2
 
 
-# --- TC-39: a usage error exits 2 and writes nothing -----------------------------------------
+# --- kit-usage-analytics#TC-39: a usage error exits 2 and writes nothing -----------------------------------------
 
 
 def test_tc_39_a_bad_event_and_a_missing_slug_exit_2_and_write_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-39: on an empty ledger, `--event merge` and then no `--slug` each exit 2 with the ledger
+    """kit-usage-analytics#TC-39: on an empty ledger, `--event merge` and then no `--slug` each exit 2 with the ledger
     byte for byte as it was; the control with valid arguments writes."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     path = _ledger(folder, "")
@@ -2919,13 +2919,13 @@ def test_tc_39_a_bad_event_and_a_missing_slug_exit_2_and_write_nothing(
     assert _sha(path) != before
 
 
-# --- TC-43, TC-45, TC-46: the lessons -----------------------------------------------------------
+# --- kit-usage-analytics#TC-43, kit-usage-analytics#TC-45, kit-usage-analytics#TC-46: the lessons -----------------------------------------------------------
 
 
 def test_tc_43_lessons_records_each_entry_with_its_entities(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-43: E1 names an id and `cc:Bash`, E2 names `none`, E3 has no Entity line and its Finding
+    """kit-usage-analytics#TC-43: E1 names an id and `cc:Bash`, E2 names `none`, E3 has no Entity line and its Finding
     names task-learnings. Counted by hand: 3 records; E1 [alpha, cc:Bash] written, E2 [none]
     written, E3 [task-learnings] derived."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -2972,7 +2972,7 @@ def test_tc_43_lessons_records_each_entry_with_its_entities(
 def test_tc_45_a_recorded_entry_is_never_recorded_again(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-45: TC-43's ledger, `usage lessons` again, then on buffers with no new entry (a body
+    """kit-usage-analytics#TC-45: kit-usage-analytics#TC-43's ledger, `usage lessons` again, then on buffers with no new entry (a body
     edited, an entry drained, an empty buffer, no buffer): 0 records each time, exit 0. The
     control, a new entry, is recorded. Two entries of one key: the first is recorded."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3027,7 +3027,7 @@ def test_tc_45_a_recorded_entry_is_never_recorded_again(
 def test_tc_46_a_lesson_takes_the_first_known_slug_of_its_context(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-46: a hand-off of sample-task and one of third-task, and a ledger session record of
+    """kit-usage-analytics#TC-46: a hand-off of sample-task and one of third-task, and a ledger session record of
     other-task, are the known slugs. Context (a) `post-task-review sample-task` is sample-task;
     (b) `post-task-review` has none; (c) `other-task`; (d) `third-task sample-task` is third-task;
     (e) `Sample_Task` has none."""
@@ -3162,13 +3162,13 @@ def test_an_unreadable_registry_prints_the_reason_and_writes_nothing(
     assert not ledger_path(folder).exists()
 
 
-# --- TC-48: what git says of the ledger decides whether anything is written ------------------
+# --- kit-usage-analytics#TC-48: what git says of the ledger decides whether anything is written ------------------
 
 
 def test_tc_48_row_1_and_3_an_ignored_repository_and_a_folder_outside_git_are_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-48 rows 1 (the control: `.ai/usage/` ignored) and 3 (no `.git` in or above the folder)
+    """kit-usage-analytics#TC-48 rows 1 (the control: `.ai/usage/` ignored) and 3 (no `.git` in or above the folder)
     write."""
     aggregate = _one_session(tmp_path / "aggregate.json")
     ignored = _repo(tmp_path / "ignored", ignores_usage=True)
@@ -3187,7 +3187,7 @@ def test_tc_48_row_1_and_3_an_ignored_repository_and_a_folder_outside_git_are_wr
 def test_tc_48_rows_2_and_6_a_repository_that_would_track_the_ledger_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-48 row 2 (`usage append`) and row 6 (`usage lessons`) on a repository without the ignore
+    """kit-usage-analytics#TC-48 row 2 (`usage append`) and row 6 (`usage lessons`) on a repository without the ignore
     line: nothing is written, the output names the line and the file to add it to, exit 0."""
     folder = _repo(tmp_path / "repo", ignores_usage=False)
     aggregate = _one_session(tmp_path / "aggregate.json")
@@ -3267,13 +3267,13 @@ def test_tc_48_row_7_dubious_ownership_names_git_exit_128(
     assert not (folder / ".ai").exists()
 
 
-# --- TC-49 and TC-50: a malformed ledger stops the append -----------------------------------
+# --- kit-usage-analytics#TC-49 and kit-usage-analytics#TC-50: a malformed ledger stops the append -----------------------------------
 
 
 def test_tc_49_a_non_json_line_stops_the_append_and_names_the_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-49: a ledger of 3 lines whose line 2 is not JSON: nothing written, the file's SHA-256
+    """kit-usage-analytics#TC-49: a ledger of 3 lines whose line 2 is not JSON: nothing written, the file's SHA-256
     unchanged, the file and line 2 printed, exit 0. The control, the same ledger without that
     line, takes the append."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3297,7 +3297,7 @@ def test_tc_49_a_non_json_line_stops_the_append_and_names_the_line(
 def test_tc_50_a_last_line_cut_mid_record_stops_the_append_and_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-50: what a crash mid-write leaves, the third record cut with no newline: as TC-49, naming
+    """kit-usage-analytics#TC-50: what a crash mid-write leaves, the third record cut with no newline: as kit-usage-analytics#TC-49, naming
     line 3. The control, the same line completed, takes the append."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     first = _session(_SESSION_B, slug="other-task")
@@ -3318,7 +3318,7 @@ def test_tc_50_a_last_line_cut_mid_record_stops_the_append_and_names_it(
     assert control[0] == "usage: appended 1, already present 0, not measured 0"
 
 
-# --- TC-53: the slug rule, and a refused slug is never echoed ---------------------------------
+# --- kit-usage-analytics#TC-53: the slug rule, and a refused slug is never echoed ---------------------------------
 
 _TC_53_ACCEPTED = ("ab-cd", "a1-b2-c3-d4-e5", _FORTY)
 _TC_53_REFUSED = (
@@ -3333,7 +3333,7 @@ _TC_53_REFUSED = (
 def test_tc_53_an_accepted_slug_is_written_and_a_refused_one_writes_nothing_and_is_not_echoed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-53: `ab-cd`, `a1-b2-c3-d4-e5` and a 2-word slug of 40 characters are written; each of five
+    """kit-usage-analytics#TC-53: `ab-cd`, `a1-b2-c3-d4-e5` and a 2-word slug of 40 characters are written; each of five
     refused values, each its own sentinel, writes nothing, its length appears in the output and its
     text does not; exit 0."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3359,13 +3359,13 @@ def test_tc_53_an_accepted_slug_is_written_and_a_refused_one_writes_nothing_and_
         assert _sha(path) == before
 
 
-# --- TC-57: why usage was not recorded differs per cause --------------------------------------
+# --- kit-usage-analytics#TC-57: why usage was not recorded differs per cause --------------------------------------
 
 
 def test_tc_57_a_missing_a_non_json_and_an_older_aggregate_each_say_why_and_write_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-57: `--aggregate` names a missing file, a file that is not JSON, an aggregate with no
+    """kit-usage-analytics#TC-57: `--aggregate` names a missing file, a file that is not JSON, an aggregate with no
     kitUsage (an older extractor): each prints that usage was not recorded with a reason that
     differs from the others, the ledger is unchanged, exit 0. The control writes."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3773,7 +3773,7 @@ def test_a_session_with_only_a_not_measured_record_is_new_when_it_is_measured(
     assert again[0] == "usage: appended 0, already present 1, not measured 0"
 
 
-# --- TC-87: nothing the operator typed reaches the ledger ----------------------------------------
+# --- kit-usage-analytics#TC-87: nothing the operator typed reaches the ledger ----------------------------------------
 
 _EXTRACTOR = (
     Path(__file__).resolve().parents[1]
@@ -3845,7 +3845,7 @@ def _transcript_rows(folder: Path) -> list[dict[str, object]]:
 def test_tc_87_no_planted_string_and_no_part_of_the_temporary_path_reach_the_ledger(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-87: a synthetic store holds an operator turn with `zzsent-message`, a Bash command with
+    """kit-usage-analytics#TC-87: a synthetic store holds an operator turn with `zzsent-message`, a Bash command with
     the argument `--name zzsent-arg` and a path under this test's temporary folder, a Workflow run
     named `zzsent-run-build` and a buffer entry headed `zzsent-heading`. The real extractor, then
     `usage append`, then `usage lessons`: no `zzsent` string and no part of the temporary folder's
@@ -3920,7 +3920,7 @@ def test_a_key_may_start_with_a_dot_a_colon_or_a_dash_but_never_with_a_slash() -
     assert usage_ledger.counts_problem(reason) is None
 
 
-# --- the ledger read through `usage table` (TC-40 to TC-42, TC-52) -------------------------------
+# --- the ledger read through `usage table` (kit-usage-analytics#TC-40 to kit-usage-analytics#TC-42, kit-usage-analytics#TC-52) -------------------------------
 #
 # These cases append with the real `usage append` and read with the real `usage table`, whose
 # Markdown they read by row: a tool's row in the context tables, Coverage's lines.
@@ -3951,7 +3951,7 @@ def _bash_aggregate(path: Path, bash: int, session: str = _SESSION_A) -> Path:
 def test_tc_40_a_close_after_a_handoff_supersedes_it_in_the_table(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-40: append A as `handoff` with Bash 2, then as `close` with Bash 5: the file holds 2
+    """kit-usage-analytics#TC-40: append A as `handoff` with Bash 2, then as `close` with Bash 5: the file holds 2
     records and the table counts A's Bash as 5, not 7 (a sum) and not 2 (the first)."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     two = _bash_aggregate(tmp_path / "two.json", 2)
@@ -3970,7 +3970,7 @@ def test_tc_40_a_close_after_a_handoff_supersedes_it_in_the_table(
 def test_tc_41_a_measured_false_record_supersedes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-41: A's `close` record with Bash 5, then A again with `measured: false`: the file holds
+    """kit-usage-analytics#TC-41: A's `close` record with Bash 5, then A again with `measured: false`: the file holds
     the new record (the positive), the append prints appended 0, already present 0, not measured
     1, and the table still counts 5, with A measured."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3994,7 +3994,7 @@ def test_tc_41_a_measured_false_record_supersedes_nothing(
 def test_tc_42_one_session_under_two_slugs_keeps_both_rows(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-42: A appended for `sample-task`, then for `other-task`: both rows are read, neither
+    """kit-usage-analytics#TC-42: A appended for `sample-task`, then for `other-task`: both rows are read, neither
     supersedes the other; the session counts once in the totals (Bash 1)."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     aggregate = _bash_aggregate(tmp_path / "one.json", 1)
@@ -4018,7 +4018,7 @@ def test_tc_42_one_session_under_two_slugs_keeps_both_rows(
 def test_tc_52_a_record_of_an_unknown_version_is_counted_and_the_append_still_writes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-52: a record with `"v": 99`: the table skips and counts it (1 of an unknown version,
+    """kit-usage-analytics#TC-52: a record with `"v": 99`: the table skips and counts it (1 of an unknown version,
     never read as 0 uses), and `usage append` then writes, the line being one JSON object."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
     future = {**_session(), "v": 99}
@@ -4171,7 +4171,7 @@ def _rows_of(folder: Path) -> set[tuple[str, str, str]]:
 
 
 def _tc_59(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Workspace:
-    """TC-59's workspace: S1 and S2 in W's store, S1 named by R's hand-off; S3 and S6 in R's
+    """kit-usage-analytics#TC-59's workspace: S1 and S2 in W's store, S1 named by R's hand-off; S3 and S6 in R's
     store, S3 with a row in R's ledger."""
     space = _workspace(tmp_path, monkeypatch)
     w_store, r_store = _store(space.home, space.w), _store(space.home, space.r)
@@ -4187,7 +4187,7 @@ def _tc_59(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Workspace:
 def test_tc_59_the_sweep_records_each_stores_sessions_in_that_folders_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-59: W's ledger gains S1 under `sample-task` (R's hand-off names it) and S2 under
+    """kit-usage-analytics#TC-59: W's ledger gains S1 under `sample-task` (R's hand-off names it) and S2 under
     `unattributed`, both event `sweep`; R's ledger gains nothing for S3 (it has a row) and S6
     under `unattributed`; W's ledger has no S6 and R's no S1. Counted by hand: W found 2,
     appended 2 (attributed 1, unattributed 1); R found 2, appended 1, covered 1."""
@@ -4231,7 +4231,7 @@ def test_tc_59_the_sweep_records_each_stores_sessions_in_that_folders_ledger(
 def test_tc_60_a_session_two_hand_offs_name_gets_a_row_per_slug(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-60: S4, in W's store, named by `sample-task` in R's hand-offs and `other-task` in W's
+    """kit-usage-analytics#TC-60: S4, in W's store, named by `sample-task` in R's hand-offs and `other-task` in W's
     own: two rows for S4 in W's ledger, appended as 2 attributed records."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S4, "2027-01-08")
@@ -4250,7 +4250,7 @@ def test_tc_60_a_session_two_hand_offs_name_gets_a_row_per_slug(
 def test_tc_61_a_task_value_that_is_no_slug_is_skipped_and_only_its_length_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-61: a hand-off with `Task: Zzsent_Task` (11 characters) naming S5, no other hand-off:
+    """kit-usage-analytics#TC-61: a hand-off with `Task: Zzsent_Task` (11 characters) naming S5, no other hand-off:
     S5 goes under `unattributed`; the output holds the length, never the text."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S5, "2027-01-08")
@@ -4270,7 +4270,7 @@ def test_tc_61_a_task_value_that_is_no_slug_is_skipped_and_only_its_length_print
 def test_tc_62_a_folder_with_no_session_store_is_named_and_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-62: R has no session store: R is named as skipped, W is swept, and R gets no ledger."""
+    """kit-usage-analytics#TC-62: R has no session store: R is named as skipped, W is swept, and R gets no ledger."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S1, "2027-01-08")
 
@@ -4321,7 +4321,7 @@ def _stand_in(tmp_path: Path, target: Path, action: str) -> Path:
 def test_tc_63_a_failing_extractor_marks_its_folder_not_measured_and_the_rest_go_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-63: the extractor exits 3 in W: W reads not measured with the reason and gets nothing;
+    """kit-usage-analytics#TC-63: the extractor exits 3 in W: W reads not measured with the reason and gets nothing;
     R is swept; exit 0."""
     space = _tc_59(tmp_path, monkeypatch)
     # Replaced to prove the guard bites: a stand-in that fails in W only.
@@ -4345,7 +4345,7 @@ def test_tc_63_a_failing_extractor_marks_its_folder_not_measured_and_the_rest_go
 def test_tc_64_an_extractor_past_its_time_marks_its_folder_not_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-64: the limit lowered to 1 s and the extractor sleeping 5 s in W: as TC-63."""
+    """kit-usage-analytics#TC-64: the limit lowered to 1 s and the extractor sleeping 5 s in W: as kit-usage-analytics#TC-63."""
     space = _tc_59(tmp_path, monkeypatch)
     # Replaced to prove the guard bites: a lower limit and a stand-in that overruns it in W.
     monkeypatch.setattr(usage_sweep, "EXTRACTOR_TIMEOUT_SECONDS", 1.0)
@@ -4367,7 +4367,7 @@ def test_tc_64_an_extractor_past_its_time_marks_its_folder_not_measured(
 def test_tc_65_the_extractor_writes_under_the_folder_never_the_working_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-65: run from an empty working folder: the output lands under W/.ai/tmp/usage-sweep/
+    """kit-usage-analytics#TC-65: run from an empty working folder: the output lands under W/.ai/tmp/usage-sweep/
     and the working folder stays empty."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S1, "2027-01-08")
@@ -4384,7 +4384,7 @@ def test_tc_65_the_extractor_writes_under_the_folder_never_the_working_folder(
 def test_tc_97_a_close_that_lands_while_the_extractor_runs_keeps_the_session_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-97: TC-59's workspace; the extractor stand-in first runs `usage append` for S2 under
+    """kit-usage-analytics#TC-97: kit-usage-analytics#TC-59's workspace; the extractor stand-in first runs `usage append` for S2 under
     `sample-task`, then the real extractor. W's ledger holds S2 under `sample-task` only, with no
     `sweep` record: the sweep re-read the ledger under the lock (CH-12). S1 is still swept."""
     space = _tc_59(tmp_path, monkeypatch)
@@ -4442,7 +4442,7 @@ def test_a_session_with_only_a_measured_false_record_is_still_swept(
 def test_tc_58_each_step_only_appends_and_the_sweeps_clearing_leaves_the_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-58: a store of A and B, a hand-off naming A, a buffer entry not yet recorded; the
+    """kit-usage-analytics#TC-58: a store of A and B, a hand-off naming A, a buffer entry not yet recorded; the
     appends cover A. `append handoff`, `append close`, `usage lessons`, `usage sweep`: after each
     the file is longer and the bytes before it are its prefix (NFR-03 c). The sweep cleared its
     output folder of an older run (the planted transcript and aggregate are gone) and the ledger
@@ -4482,7 +4482,7 @@ def test_tc_58_each_step_only_appends_and_the_sweeps_clearing_leaves_the_ledger(
 def test_tc_75_days_with_no_transcript_are_named_and_counted_from_the_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-75: ledger records for 2027-01-04 to 2027-01-06; the store holds transcripts from
+    """kit-usage-analytics#TC-75: ledger records for 2027-01-04 to 2027-01-06; the store holds transcripts from
     2027-01-07 only. Sweep, then the table for 2027-01-04 to 2027-01-17: those three days are
     counted from the ledger (3 + 2 sessions measured) and named as days with no transcript."""
     space = _workspace(tmp_path, monkeypatch)
@@ -4529,7 +4529,7 @@ def test_tc_75_days_with_no_transcript_are_named_and_counted_from_the_ledger(
 def test_tc_76_with_no_ledger_the_table_is_this_runs_and_names_where_the_ledger_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-76: no ledger file; the store's sessions start on 2027-01-11. Sweep, then the table for
+    """kit-usage-analytics#TC-76: no ledger file; the store's sessions start on 2027-01-11. Sweep, then the table for
     2027-01-04 to 2027-01-17: built from this run's records (2 sessions), Coverage states
     `ledger: none before 2027-01-11`, and 2027-01-04 to 2027-01-10 read not measured."""
     space = _workspace(tmp_path, monkeypatch)
@@ -4674,7 +4674,7 @@ def _stored_across(store: Path, session: str, first_day: str, last_day: str) -> 
 def test_a_failed_sweep_reads_not_measured_in_the_table_with_its_reason_never_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 E2 (a): TC-63's workspace, W's ledger holding one record dated 2027-01-02, before
+    """UC-03 E2 (a): kit-usage-analytics#TC-63's workspace, W's ledger holding one record dated 2027-01-02, before
     the window; W's extractor exits 3. Each folder's status file says how its sweep ended. The
     table names W not measured with that reason, counts every day of the window (all after W's
     last record) not measured for W, names none of them as having no transcript left, and no

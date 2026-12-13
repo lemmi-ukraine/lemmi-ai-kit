@@ -1516,7 +1516,7 @@ def _walked_surface() -> list[str]:
 
 
 def test_every_shipped_usage_line_parses_and_names_its_project() -> None:
-    """TC-89: each printed `usage` line parses with the real parser, names its `--project` and
+    """kit-usage-analytics#TC-89: each printed `usage` line parses with the real parser, names its `--project` and
     breaks no rule of the scan. The number found is printed: while it is 0 the loop below read
     nothing, and the planted lines of the next test are what shows the rules fire."""
     surface = _walked_surface()
@@ -1529,7 +1529,7 @@ def test_every_shipped_usage_line_parses_and_names_its_project() -> None:
         for element in _usage_lines(_read(relative))
     ]
     print(
-        f"TC-89 scan surface: {len(surface)} shipped markdown and asset text files "
+        f"kit-usage-analytics#TC-89 scan surface: {len(surface)} shipped markdown and asset text files "
         f"(a walk, no git), {len(lines)} printed `usage` line(s) found"
         + (
             " (zero today: no shipped skill or reference prints a usage command yet)"
@@ -1551,7 +1551,7 @@ def test_every_shipped_usage_line_parses_and_names_its_project() -> None:
 
 
 def test_each_planted_usage_line_is_caught_and_the_pinned_lines_are_clean() -> None:
-    """TC-89: a `usage` line with no `--project` is caught (the parser refuses it, naming the
+    """kit-usage-analytics#TC-89: a `usage` line with no `--project` is caught (the parser refuses it, naming the
     flag), a relative `--aggregate` is caught (the path rule, and the parser read the line), a bad
     `--event` is caught, and the pinned lines raise nothing: the negative half."""
     for text in _USAGE_NO_PROJECT:
@@ -1574,7 +1574,7 @@ def test_each_planted_usage_line_is_caught_and_the_pinned_lines_are_clean() -> N
 
 
 def test_the_usage_line_count_sees_each_shape_a_file_prints() -> None:
-    """TC-89's guard on its own count: a fenced line and an inline span are counted, and a `lint`
+    """kit-usage-analytics#TC-89's guard on its own count: a fenced line and an inline span are counted, and a `lint`
     line and a sentence that only names the subcommand are not, so a zero or a count of two
     cannot be met by other text."""
     fenced = _fence(_USAGE_APPEND)
@@ -1585,7 +1585,7 @@ def test_the_usage_line_count_sees_each_shape_a_file_prints() -> None:
     assert counts == [1, 1, 0, 0], counts
 
 
-# `usage sweep` and `usage table` (kit-usage-analytics T7): the lines session-retrospective will
+# `usage sweep` and `usage table` (kit-usage-analytics#T7): the lines session-retrospective will
 # print. `--since` and `--until` are dates, printed as the `<YYYY-MM-DD>` placeholder.
 _USAGE_WINDOW = (
     '--project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>'
@@ -1662,7 +1662,7 @@ def _missing_usage_subcommands(texts: Mapping[str, str]) -> list[str]:
 
 
 def test_every_usage_subcommand_the_skills_run_has_a_printed_line() -> None:
-    """TC-89, the every-subcommand row: `append`, `lessons`, `sweep` and `table` each have at
+    """kit-usage-analytics#TC-89, the every-subcommand row: `append`, `lessons`, `sweep` and `table` each have at
     least one printed line in the shipped skills and references. The number of `usage` lines found
     is printed (run with `-s` to see it): a count of 0 reads nothing, and the planted tree of the
     next test is what shows a missing subcommand is caught."""
@@ -1678,7 +1678,7 @@ def test_every_usage_subcommand_the_skills_run_has_a_printed_line() -> None:
     printed = _usage_lines_by_subcommand({name: _read(name) for name in surface})
     total = sum(len(places) for places in printed.values())
     print(
-        f"TC-89 every-subcommand row: {total} printed `usage` line(s) in {len(surface)} shipped "
+        f"kit-usage-analytics#TC-89 every-subcommand row: {total} printed `usage` line(s) in {len(surface)} shipped "
         "files (a walk, no git): "
         + ", ".join(
             f"{name} {len(printed.get(name, []))}" for name in _USAGE_RUN_BY_SKILLS
@@ -1695,7 +1695,7 @@ def test_every_usage_subcommand_the_skills_run_has_a_printed_line() -> None:
 
 
 def test_a_tree_missing_one_usage_subcommand_line_is_caught() -> None:
-    """TC-89's guard fired at planted trees: with all four lines present nothing is missing, and
+    """kit-usage-analytics#TC-89's guard fired at planted trees: with all four lines present nothing is missing, and
     with each one left out in turn exactly that subcommand is named. Text that only names a
     subcommand in prose, a `lint` line and a line of another subcommand print nothing for it."""
     lines = {

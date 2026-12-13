@@ -4376,7 +4376,7 @@ def kit_usage_for_session(jsonl_path):
 #         "<skill>/<file>.py";
 #       - any other program, by its name with its path stripped and no argument kept. A shell,
 #         `eval`, `xargs` or `sudo` is itself the program: the quoted command it runs is text.
-#     A call whose result is marked is_error gives one error to each use the call made (R-06); a
+#     A call whose result is marked is_error gives one error to each use the call made; a
 #     call with no result gives none. A call whose text leaves a quote, a substitution or
 #     subshell, or a heredoc body open is not read for uses: it is counted once under
 #     notCounted.unparsedCommands.
