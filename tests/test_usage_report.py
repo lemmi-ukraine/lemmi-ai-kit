@@ -33,6 +33,7 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _token_aggregate,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
 )
+from test_usage_tokens import _mixed_window  # pyright: ignore[reportPrivateUsage]
 
 from lemmi_ai_kit import usage_report, usage_sweep
 from lemmi_ai_kit.manifest import load_manifest, repository_root
@@ -170,6 +171,13 @@ def _part(lines: Sequence[str], heading: str) -> list[str]:
     return list(lines[start + 1 : end])
 
 
+def _without_part(lines: Sequence[str], heading: str) -> list[str]:
+    """The table without one `###` part: from its heading to the next part's heading."""
+    start = lines.index(f"### {heading}")
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("### "))
+    return [*lines[:start], *lines[end:]]
+
+
 def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
@@ -200,10 +208,11 @@ def test_the_row_and_part_readers_find_what_they_name() -> None:
         _row(_part(lines, "A"), "z")
 
 
-def test_the_table_has_exactly_the_six_parts_in_order(
+def test_the_table_has_exactly_the_seven_parts_in_order(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Design "The table": six `###` parts, in order, and no other heading."""
+    """Design "The table": seven `###` parts, in order, Tokens between Context tables and
+    Coverage, and no other heading."""
     folder = _project(tmp_path)
     _ledger(
         folder, _rec(_sid(1), "sample-task", counts=_skill(_id("orchestrate"), main=1))
@@ -215,6 +224,7 @@ def test_the_table_has_exactly_the_six_parts_in_order(
         "### Never used",
         "### Unregistered names",
         "### Context tables",
+        "### Tokens",
         "### Coverage",
     ]
 
@@ -1649,6 +1659,7 @@ _MODULES = (
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_ledger.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_report.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_sweep.py",
+    _SOURCE / "src" / "lemmi_ai_kit" / "usage_tokens.py",
     _SOURCE / "skills" / "session-retrospective" / "scripts" / "extract_sessions.py",
 )
 
@@ -1714,17 +1725,18 @@ def _capture_keys_removed(counts: object) -> tuple[dict[str, object], set[str]]:
     return kept, held
 
 
-def test_token_keys_leave_the_table_unchanged_and_unreadable_usage_moves_one_coverage_line(
+def test_token_keys_leave_the_other_parts_unchanged_and_unreadable_usage_moves_one_coverage_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The ledger `usage append` writes of the token store's two sessions, and two copies of it:
     one with token capture's keys removed (`tokens`, every `spanTokens`, every Workflow kind's
     `tokens` and `loadVersions`), one with `unreadableUsage` 6 added to session B's record. The
-    first copy's table is the ledger's, line for line; the second's differs in one line only,
-    Coverage's records-not-counted line, which names `unreadableUsage 6` beside A's Bash call
-    left open. Guard: the ledger holds all four keys with figures in them, the kind that held
-    only tokens is in the ledger and not in the first copy, and the table prints plan-critic's
-    Kit entities row with its two loads on the main thread."""
+    first copy's table is the ledger's in every part but Tokens, line for line (that part prints
+    the ledger's figures, and reads not measured for the copy); the second's differs in one line
+    only, Coverage's records-not-counted line, which names `unreadableUsage 6` beside A's Bash
+    call left open. Guard: the ledger holds all four keys with figures in them, the kind that
+    held only tokens is in the ledger and not in the first copy, and the table prints
+    plan-critic's Kit entities row with its two loads on the main thread."""
     ledger = _project(tmp_path / "ledger")
     _run(capsys, _append_argv(_token_aggregate(tmp_path / "capture"), ledger))
     text = ledger_path(ledger).read_text(encoding="utf-8")
@@ -1755,7 +1767,7 @@ def test_token_keys_leave_the_table_unchanged_and_unreadable_usage_moves_one_cov
     unreadable_table = _table(capsys, unreadable, *_TOKEN_WINDOW)
 
     assert _row(_part(table, "Kit entities"), _id("plan-critic"))[2] == "2"
-    assert without_table == table
+    assert _without_part(without_table, "Tokens") == _without_part(table, "Tokens")
     assert len(unreadable_table) == len(table)
     moved = [
         (line, other)
@@ -1765,3 +1777,92 @@ def test_token_keys_leave_the_table_unchanged_and_unreadable_usage_moves_one_cov
     six = f"{_NOT_COUNTED}unparsedCommands 1, unreadableUsage 6"
     assert moved == [(f"{_NOT_COUNTED}unparsedCommands 1", six)]
     assert _coverage(unreadable_table, _NOT_COUNTED) == six
+
+
+# --- the Tokens part: its place, the other parts unmoved, an unreadable ledger -------------------
+#
+# The ledger is the Tokens part's mixed window (tests/test_usage_tokens.py): two sessions with
+# token figures, one measured without them, one never measured, an `unreadableUsage` of 2.
+
+_SEVEN_PARTS = [
+    "### Kit entities",
+    "### Mandated skills",
+    "### Never used",
+    "### Unregistered names",
+    "### Context tables",
+    "### Tokens",
+    "### Coverage",
+]
+
+
+def test_the_part_remover_takes_out_one_part_whole() -> None:
+    """Guard: the remover the cases below lean on takes a planted part from its heading to the
+    next part's, and raises on a part that is not there."""
+    lines = ["### A", "- a", "", "### B", "- b", "", "### C", "- c"]
+    assert _without_part(lines, "B") == ["### A", "- a", "", "### C", "- c"]
+    with pytest.raises(ValueError):
+        _without_part(lines, "D")
+
+
+def test_token_figures_print_in_their_own_part_and_move_no_other_part(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The mixed window's ledger, and a copy with every token key removed (`tokens`, every
+    `spanTokens`, every kind's `tokens` and `loadVersions`; `notCounted` kept): both tables print
+    the seven parts in order, Tokens between Context tables and Coverage, and the six other parts
+    are the same line for line. Guard: the ledger held all four keys, the two Tokens parts differ
+    (figures over two sessions, then not measured over three), and Coverage names the
+    `unreadableUsage` of 2 in both."""
+    records = _mixed_window()
+    stripped: list[LedgerRecord] = []
+    held: set[str] = set()
+    for record in records:
+        counts, removed = _capture_keys_removed(record["counts"])
+        stripped.append({**record, "counts": counts})
+        held |= removed
+    assert held == {"tokens", "loadVersions", "skills.spanTokens", "workflows.tokens"}
+    with_figures = _project(tmp_path / "with")
+    _ledger(with_figures, *records)
+    without = _project(tmp_path / "without")
+    _ledger(without, *stripped)
+
+    table = _table(capsys, with_figures)
+    copy = _table(capsys, without)
+
+    for lines in (table, copy):
+        assert [line for line in lines if line.startswith("#")] == _SEVEN_PARTS
+        assert _coverage(lines, _NOT_COUNTED) == f"{_NOT_COUNTED}unreadableUsage 2"
+    assert _without_part(copy, "Tokens") == _without_part(table, "Tokens")
+    assert _part(table, "Tokens")[1] == (
+        "- sessions with token figures: 2; measured without them: 1; not measured: 1; "
+        "token figures not read: 0"
+    )
+    assert _part(copy, "Tokens")[1:3] == [
+        "not measured: no session record in the window holds token figures",
+        "- sessions with token figures: 0; measured without them: 3; not measured: 1; "
+        "token figures not read: 0",
+    ]
+
+
+def test_an_unreadable_ledger_is_named_in_the_tokens_part_beside_the_figures_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project whose ledger holds the mixed window, and a repository inside it whose ledger is
+    a directory the table cannot read: Coverage names the repository's folder as before, and the
+    Tokens part names it, by the same label, in its denominators and prints the project's
+    figures."""
+    folder = _project(tmp_path)
+    _ledger(folder, *_mixed_window())
+    repository = _repo(folder / "repo-r", ignores_usage=True)
+    ledger_path(repository).mkdir(parents=True)
+
+    table = _table(capsys, folder)
+
+    assert _coverage(table, "- ledger could not be read (folder repo-r): ")
+    tokens = _part(table, "Tokens")
+    assert tokens[1] == (
+        "- sessions with token figures: 2; measured without them: 1; not measured: 1; "
+        "token figures not read: 0; ledgers that could not be read: folder repo-r"
+    )
+    assert _row(tokens, "main") == ["main", "m-a", "3", "45", "2", "31", "0", "300"]
+    assert _row(tokens, "alpha-task") == ["alpha-task", "1", "47", "35", "300"]

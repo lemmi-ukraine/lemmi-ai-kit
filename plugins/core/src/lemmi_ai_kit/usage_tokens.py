@@ -1,4 +1,4 @@
-"""The token figures of one usage-ledger record, read for `usage table`.
+"""The token figures of a usage-ledger record, and the Tokens part `usage table` prints from them.
 
 Token capture (the session extractor, whose figures `usage append` copies into each `session`
 record's `counts`) keeps a session's counted API responses by thread and model key (`tokens`), the
@@ -25,15 +25,29 @@ The value holds counts and the keys capture wrote (threads, model keys, skill id
 names, plugin names and versions), as written and in the record's order: no session id, path or
 text. The objects that hold the figures (`skills`, `skillsByName`, `workflows` and their entries)
 are read as the use counts read them: one that is not an object holds nothing.
+
+The Tokens part (`render_part`) reads the figures of the rows of the table's window, each row
+once: the newest row of each session, and that session's other rows for the Tasks block, so a
+record outside the window costs no read. A session has token figures when its newest row has
+them, and every block is over those sessions, each counted once, but Tasks: there each of their
+rows counts under its own slug with its own record's figures, and `unattributed` holds only the
+sessions with no task slug in the window. The part prints its denominators, then four blocks in
+orders no figure moves (by thread and model; skill spans, with a row per plugin version beneath a
+skill when the window's sessions loaded two versions of its plugin; Workflow kinds; tasks), then
+the fixed lines that say what the numbers mean. Every number is an integer: a count, a sum of one
+quantity, or one of the two named sums of capture's buckets, which never overlap (fresh input and
+output); no cell adds two models, and nothing prints a price, a session id, a path or text.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import statistics
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
 from lemmi_ai_kit.manifest import Registry
+from lemmi_ai_kit.usage_ledger import UNATTRIBUTED
 
 # The quantities of one set of figures, in the order capture writes them: the responses counted
 # and the seven token buckets, which never overlap.
@@ -353,3 +367,407 @@ def read_token_figures(
         load_versions=versions,
         not_read=models_left_out + spans.left_out + kinds_left_out + versions_left_out,
     )
+
+
+# --- the Tokens part ----------------------------------------------------------------------------
+
+HEADING = "### Tokens"
+# The line every part of the table prints when no day of the window was measured.
+_NO_LEDGER_DATA = "not measured: no ledger data for any day of the window"
+_NO_TOKEN_FIGURES = "not measured: no session record in the window holds token figures"
+# Under this many spans, each of a row's three medians reads "n of 5, too few for a median", as
+# the table's lesson rate does under 5 tasks.
+MEDIAN_MIN_SPANS = 5
+# The version key capture writes for a version that fits no key: it names no version, so it is
+# never a row and never counts toward the two versions that split a skill.
+_NO_VERSION = "_other"
+WHOLE_WINDOW = "whole window"
+MIXED = "mixed"
+VERSION_NOT_RECORDED = "version not recorded"
+# Each printed once under the blocks; the version line only when a version row prints.
+FIXED_LINES: tuple[str, ...] = (
+    "Cache read counts context sent again on every turn, so it is shown apart and never added "
+    "to the other columns.",
+    "Models are kept apart only in the by-thread-and-model block: a Workflow kind's, a task's "
+    "and a span's figures hold every model their responses used.",
+    "A skill span's figures are the turns between its load and the next operator turn, which "
+    "include the work it started.",
+    "Kinds are a heuristic over run names, and a kind's figures also hold the runs that only a "
+    "resume names, which its run count leaves out, so a kind can show figures beside 0 runs, "
+    "and `unnamed` holds runs with no name, resumes with no name of a run the session did not "
+    "count, and run folders no Workflow result names.",
+    "Calls that never reach a transcript (titles, compaction) are not counted, nor are "
+    "responses whose usage could not be read, which Coverage's records-not-counted line names "
+    "as `unreadableUsage`.",
+    "A session under two tasks counts under both, and once in every other block.",
+)
+VERSION_LINE = (
+    "A version row names a build of the whole plugin, which moves with any change to the pack "
+    "and with each rebuild, not with the skill, and the sessions of two versions ran different "
+    "tasks, so a difference between their medians is not shown to come from the skill's own "
+    "text; these are the builds its sessions loaded, not Coverage's kit versions that counted."
+)
+# The headers. Every column is one quantity or one of the two named sums of capture's buckets:
+# fresh input (`input` and the three cache-write buckets) and output (thinking and other output).
+_MODEL_HEADER: tuple[str, ...] = (
+    "thread",
+    "model",
+    "responses",
+    "output",
+    "of which thinking",
+    "fresh input",
+    "of which 1-hour cache write",
+    "cache read",
+)
+_SPAN_COLUMNS: tuple[str, ...] = (
+    "spans",
+    "median output per span",
+    "median fresh input per span",
+    "median cache read per span",
+)
+_KIND_HEADER: tuple[str, ...] = ("kind", "runs", "output", "fresh input", "cache read")
+_TASK_HEADER: tuple[str, ...] = (
+    "task",
+    "sessions",
+    "output",
+    "fresh input",
+    "cache read",
+)
+
+
+@dataclass(frozen=True)
+class TokenRow:
+    """One row of the table's window as the Tokens part reads it: the session and the slug whose
+    newest measured record it is, that record's `counts`, and its Workflow runs by kind as the
+    use counts read them."""
+
+    session: str
+    slug: str
+    counts: Mapping[str, object]
+    runs: Mapping[str, int]
+
+
+@dataclass(frozen=True)
+class TokenWindow:
+    """What the Tokens part reads of one table. `newest`: each session's newest row of the
+    window. `rows`: every row of the window, the newest ones among them. `with_task`: the
+    sessions with a row under a task slug. `not_measured`: how many sessions of the window have
+    no measured record. `no_data`: no day of the window was measured. `unreadable`: the label of
+    each folder whose ledger could not be read."""
+
+    newest: tuple[TokenRow, ...]
+    rows: tuple[TokenRow, ...]
+    with_task: frozenset[str]
+    not_measured: int
+    no_data: bool
+    unreadable: tuple[str, ...]
+
+
+class _Read:
+    """The token figures of the rows the part prints, each row read once. `with_figures`: per
+    session whose newest row has figures, that row and its figures; `without`: how many newest
+    rows have none. `by_task`: each row of those sessions whose own record has figures, the
+    newest ones included, for the Tasks block."""
+
+    def __init__(self, window: TokenWindow, registry: Registry) -> None:
+        read: dict[tuple[str, str], TokenFigures | None] = {}
+        self.with_figures: dict[str, tuple[TokenRow, TokenFigures]] = {}
+        self.without = 0
+        for row in window.newest:
+            figures = read_token_figures(row.counts, registry)
+            read[(row.session, row.slug)] = figures
+            if figures is None:
+                self.without += 1
+            else:
+                self.with_figures[row.session] = (row, figures)
+        self.by_task: list[tuple[TokenRow, TokenFigures]] = []
+        for row in window.rows:
+            if row.session not in self.with_figures:
+                continue
+            pair = (row.session, row.slug)
+            if pair not in read:
+                read[pair] = read_token_figures(row.counts, registry)
+            figures = read[pair]
+            if figures is not None:
+                self.by_task.append((row, figures))
+
+
+def _quantities(figures: Figures) -> tuple[int, ...]:
+    return (
+        figures.responses,
+        figures.input,
+        figures.cache_write_5m,
+        figures.cache_write_1h,
+        figures.cache_write_other,
+        figures.cache_read,
+        figures.output_thinking,
+        figures.output_other,
+    )
+
+
+def _plus(one: Figures, other: Figures) -> Figures:
+    """Two sets of figures added quantity by quantity, never one quantity into another."""
+    return Figures(
+        *(a + b for a, b in zip(_quantities(one), _quantities(other), strict=True))
+    )
+
+
+def _summed(figures: Iterable[Figures]) -> Figures:
+    total = _ZERO
+    for one in figures:
+        total = _plus(total, one)
+    return total
+
+
+def _output(figures: Figures) -> int:
+    """Output: thinking and other output."""
+    return figures.output_thinking + figures.output_other
+
+
+def _fresh_input(figures: Figures) -> int:
+    """Fresh input: input and the three cache-write buckets, the tokens read that were not in
+    cache."""
+    return (
+        figures.input
+        + figures.cache_write_5m
+        + figures.cache_write_1h
+        + figures.cache_write_other
+    )
+
+
+def _sum_cells(figures: Figures) -> list[str]:
+    return [str(_output(figures)), str(_fresh_input(figures)), str(figures.cache_read)]
+
+
+def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    """A Markdown table as the table's other parts print one, or `None.` with no row."""
+    if not rows:
+        return ["None."]
+    return [
+        "| " + " | ".join(header) + " |",
+        "|" + "|".join("---" for _ in header) + "|",
+        *(
+            "| " + " | ".join(cell.replace("|", "/") for cell in row) + " |"
+            for row in rows
+        ),
+    ]
+
+
+def _model_rows(read: _Read) -> list[list[str]]:
+    """One row per thread and model key, each session once: threads in their fixed order, then
+    model keys in code-point order, each key whole."""
+    summed: dict[tuple[str, str], Figures] = {}
+    for _, figures in read.with_figures.values():
+        for held in figures.models:
+            key = (held.thread, held.model)
+            summed[key] = _plus(summed.get(key, _ZERO), held.figures)
+    rows: list[list[str]] = []
+    for thread, model in sorted(
+        summed, key=lambda key: (THREADS.index(key[0]), key[1])
+    ):
+        figures = summed[(thread, model)]
+        rows.append(
+            [
+                thread,
+                model,
+                str(figures.responses),
+                str(_output(figures)),
+                str(figures.output_thinking),
+                str(_fresh_input(figures)),
+                str(figures.cache_write_1h),
+                str(figures.cache_read),
+            ]
+        )
+    return rows
+
+
+def _named(figures: TokenFigures, plugin: str) -> tuple[frozenset[str], bool]:
+    """The versions other than `_other` that a session's loads of `plugin` named with a load, and
+    whether they named `_other`."""
+    for held in figures.load_versions:
+        if held.plugin == plugin:
+            named = frozenset(
+                version
+                for version, loads in held.versions
+                if loads and version != _NO_VERSION
+            )
+            other = any(
+                version == _NO_VERSION and loads for version, loads in held.versions
+            )
+            return named, other
+    return frozenset(), False
+
+
+def _split_plugins(read: _Read) -> set[str]:
+    """The plugins the window holds two or more versions of: versions other than `_other` that the
+    newest rows of the sessions with token figures name, each with a load."""
+    versions: dict[str, set[str]] = {}
+    for _, figures in read.with_figures.values():
+        for held in figures.load_versions:
+            versions.setdefault(held.plugin, set()).update(
+                _named(figures, held.plugin)[0]
+            )
+    return {plugin for plugin, named in versions.items() if len(named) >= 2}
+
+
+# A version row's place and label: (0, a version), (1, `mixed`), (2, `version not recorded`).
+_Class = tuple[int, str]
+
+
+def _class_of(figures: TokenFigures, plugin: str) -> _Class:
+    """The version row a session's spans of `plugin`'s skills go to: the one version its loads
+    named; `mixed` for two or more, or one and `_other`; `version not recorded` for none (no
+    entry, `_other` alone, an entry left out, `loadVersions` absent or left out)."""
+    named, other = _named(figures, plugin)
+    if len(named) == 1 and not other:
+        return (0, next(iter(named)))
+    return (1, MIXED) if named else (2, VERSION_NOT_RECORDED)
+
+
+def _skill_keys(ids: Iterable[str], registry: Registry) -> list[str]:
+    """Skill ids in a fixed order: live skills in the registry's order, then retired ids in its
+    order, then ids it holds neither way in code-point order."""
+    places: dict[str, int] = {}
+    known = [skill.id for skill in registry.skills]
+    known.extend(retired.id for retired in registry.retired)
+    for place, skill in enumerate(known):
+        places.setdefault(skill, place)
+    held = set(ids)
+    return [
+        *sorted((skill for skill in held if skill in places), key=places.__getitem__),
+        *sorted(skill for skill in held if skill not in places),
+    ]
+
+
+def _median_cells(spans: Sequence[Figures]) -> list[str]:
+    """The medians of output, fresh input and cache read per span, the lower of the two middle
+    values for an even count; under 5 spans each reads how few there are."""
+    if len(spans) < MEDIAN_MIN_SPANS:
+        few = f"{len(spans)} of {MEDIAN_MIN_SPANS}, too few for a median"
+        return [few, few, few]
+    return [
+        str(statistics.median_low([_output(span) for span in spans])),
+        str(statistics.median_low([_fresh_input(span) for span in spans])),
+        str(statistics.median_low([span.cache_read for span in spans])),
+    ]
+
+
+def _span_rows(read: _Read, registry: Registry) -> tuple[list[list[str]], bool]:
+    """Each skill with a span: ids in their fixed order, then unmapped names in code-point order.
+    Its whole-window row first; beneath a skill whose plugin the window holds two versions of, one
+    row per version class that holds a span (versions in code-point order, then `mixed`, then
+    `version not recorded`). A retired id, an id in no registry row and an unmapped name have no
+    plugin and are never split. Also whether a version row prints."""
+    by_id: dict[str, list[tuple[TokenFigures, Figures]]] = {}
+    for _, figures in read.with_figures.values():
+        for held in figures.skills:
+            by_id.setdefault(held.skill, []).extend(
+                (figures, span) for span in held.spans
+            )
+    plugins = {skill.id: skill.plugin_name for skill in registry.skills}
+    split = _split_plugins(read)
+    shown: list[tuple[str, list[Figures], list[tuple[_Class, list[Figures]]]]] = []
+    for skill in _skill_keys(by_id, registry):
+        plugin = plugins.get(skill)
+        classes: dict[_Class, list[Figures]] = {}
+        if plugin is not None and plugin in split:
+            for figures, span in by_id[skill]:
+                classes.setdefault(_class_of(figures, plugin), []).append(span)
+        ordered = sorted(classes.items(), key=lambda item: item[0])
+        shown.append((skill, [span for _, span in by_id[skill]], ordered))
+    by_name: dict[str, list[Figures]] = {}
+    for _, figures in read.with_figures.values():
+        for held in figures.unmapped:
+            by_name.setdefault(held.skill, []).extend(held.spans)
+    shown.extend((name, by_name[name], []) for name in sorted(by_name))
+    versioned = any(beneath for _, _, beneath in shown)
+    rows: list[list[str]] = []
+    for skill, spans, beneath in shown:
+        whole = [WHOLE_WINDOW] if versioned else []
+        rows.append([skill, *whole, str(len(spans)), *_median_cells(spans)])
+        rows.extend(
+            ["", label, str(len(held)), *_median_cells(held)]
+            for (_, label), held in beneath
+        )
+    return rows, versioned
+
+
+def _kind_rows(read: _Read) -> list[list[str]]:
+    """Each kind with runs or a figure that is not 0, in code-point order: its runs (the use
+    counts' totals of the same newest rows) and its figures, each session once."""
+    runs: dict[str, int] = {}
+    summed: dict[str, Figures] = {}
+    for row, figures in read.with_figures.values():
+        for kind, number in row.runs.items():
+            runs[kind] = runs.get(kind, 0) + number
+        for held in figures.kinds:
+            summed[held.kind] = _plus(summed.get(held.kind, _ZERO), held.figures)
+    kinds = sorted(
+        kind
+        for kind in {*runs, *summed}
+        if runs.get(kind, 0) or summed.get(kind, _ZERO) != _ZERO
+    )
+    return [
+        [kind, str(runs.get(kind, 0)), *_sum_cells(summed.get(kind, _ZERO))]
+        for kind in kinds
+    ]
+
+
+def _task_rows(read: _Read, with_task: frozenset[str]) -> list[list[str]]:
+    """Each slug with token figures in code-point order, `unattributed` among them: its sessions
+    and their figures summed over every thread and model, each row under its own slug with its
+    own record's figures. `unattributed` holds only the sessions with no task slug in the window."""
+    sessions: dict[str, int] = {}
+    summed: dict[str, Figures] = {}
+    for row, figures in read.by_task:
+        if row.slug == UNATTRIBUTED and row.session in with_task:
+            continue
+        sessions[row.slug] = sessions.get(row.slug, 0) + 1
+        total = _summed(held.figures for held in figures.models)
+        summed[row.slug] = _plus(summed.get(row.slug, _ZERO), total)
+    return [
+        [slug, str(sessions[slug]), *_sum_cells(summed[slug])]
+        for slug in sorted(sessions)
+    ]
+
+
+def _unreadable(window: TokenWindow) -> str:
+    """The folders whose ledger could not be read, by the label Coverage names them with."""
+    folders = ", ".join(f"folder {label}" for label in window.unreadable)
+    return f"ledgers that could not be read: {folders}"
+
+
+def _denominators(window: TokenWindow, read: _Read) -> str:
+    not_read = sum(figures.not_read for _, figures in read.with_figures.values())
+    line = (
+        f"- sessions with token figures: {len(read.with_figures)}; measured without them: "
+        f"{read.without}; not measured: {window.not_measured}; token figures not read: "
+        f"{not_read}"
+    )
+    return f"{line}; {_unreadable(window)}" if window.unreadable else line
+
+
+def render_part(window: TokenWindow, registry: Registry) -> list[str]:
+    """The Tokens part: its denominators, the four blocks over the sessions with token figures,
+    then the fixed lines; not measured with its reason, never 0, when no session has figures or
+    no day of the window was measured."""
+    lines = [HEADING, ""]
+    if window.no_data:
+        unreadable = [f"- {_unreadable(window)}"] if window.unreadable else []
+        return [*lines, _NO_LEDGER_DATA, *unreadable]
+    read = _Read(window, registry)
+    if not read.with_figures:
+        return [*lines, _NO_TOKEN_FIGURES, _denominators(window, read)]
+    spans, versioned = _span_rows(read, registry)
+    span_header = ("skill", *(["version"] if versioned else []), *_SPAN_COLUMNS)
+    blocks = (
+        ("By thread and model", _table(_MODEL_HEADER, _model_rows(read))),
+        ("Skill spans", _table(span_header, spans)),
+        ("Workflow kinds", _table(_KIND_HEADER, _kind_rows(read))),
+        ("Tasks", _table(_TASK_HEADER, _task_rows(read, window.with_task))),
+    )
+    lines.append(_denominators(window, read))
+    for title, table in blocks:
+        lines.extend(["", f"**{title}**", "", *table])
+    fixed = (*FIXED_LINES, VERSION_LINE) if versioned else FIXED_LINES
+    return [*lines, "", *(f"- {line}" for line in fixed)]
