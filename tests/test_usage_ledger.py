@@ -2451,8 +2451,9 @@ def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
 # --- `usage append` and `usage lessons` (UC-02): the commands task-learnings runs ----------------
 #
 # Every case below drives the real `main([...])` against a real repository and the real `git`. An
-# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`; only kit-usage-analytics#TC-87 runs the
-# real extractor, on a synthetic store. Each expected number is counted from the case text.
+# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`;
+# kit-usage-analytics#TC-87 and the token cases at the end of this file run the real extractor, on a
+# synthetic store. Each expected number is counted from the case text.
 
 _SESSION_C = "cccccccc-3333-4ccc-8ccc-cccccccccccc"
 _TASK = "sample-task"
@@ -5951,6 +5952,15 @@ _TK_A_WORKFLOWS: dict[str, object] = {
 }
 
 
+def _left_out(folder: Path) -> tuple[tuple[int, ...], int, int]:
+    """What reading the ledger leaves out of its `records`: the numbers of its malformed lines,
+    then the counts of its records of another version and of an unknown shape (one the gate
+    refuses). The read keeps only the records that pass the gate, so looking at those records
+    cannot show that one failed it; this does, and is `((), 0, 0)` when every line was kept."""
+    read = read_ledger(folder)
+    return read.malformed_lines, read.unknown_version, read.unknown_shape
+
+
 def test_append_carries_every_token_figure_the_extractor_wrote_and_the_gate_accepts_each_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -5981,13 +5991,13 @@ def test_append_carries_every_token_figure_the_extractor_wrote_and_the_gate_acce
         "usage: sessions measured 2, not measured 0; records not counted 1; "
         "names unmapped 0",
     ]
+    assert _left_out(folder) == ((), 0, 0)  # every line written passed the gate
     records = _records(folder)
     assert [record["session"] for record in records] == [_SESSION_A, _SESSION_B]
     for record in records:
         usage = usages[_text_of(record, "session")]
         assert record["counts"] == _counts_of(usage)
         assert record["notCounted"] == usage["notCounted"]
-        assert (record["v"], record_problem(record)) == (RECORD_VERSION, None)
 
 
 def test_append_carries_span_tokens_kept_by_skill_name_when_the_registry_is_not_read(
@@ -6014,10 +6024,12 @@ def test_append_carries_span_tokens_kept_by_skill_name_when_the_registry_is_not_
         "usage: sessions measured 2, not measured 0; records not counted 1; "
         "names unmapped 0",
     ]
-    for record in _records(folder):
+    assert _left_out(folder) == ((), 0, 0)  # every line written passed the gate
+    records = _records(folder)
+    assert [record["session"] for record in records] == [_SESSION_A, _SESSION_B]
+    for record in records:
         usage = usages[_text_of(record, "session")]
         assert record["counts"] == _counts_of(usage)
-        assert record_problem(record) is None
 
 
 def test_unreadable_usage_adds_to_the_records_not_counted_that_append_prints(
