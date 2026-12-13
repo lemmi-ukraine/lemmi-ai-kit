@@ -12,9 +12,10 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 - `<project>/.ai/kit-usage.toml` for the mandated skills, and the kit's registry for names.
 
 The window is `--since` to `--until`, both included; no clock is read. Per (session, slug) only
-the newest measured record of the ledger, of any date, counts (a "row"), and only when its
-`date` is in the window. Every total counts a session once, by its newest row, however many
-slugs it has; a per-task cell counts it under each slug. Missing data reads not measured, never
+the newest measured record counts (a "row"). A session is counted in the one window that holds
+the date of its newest record, whichever task that record is for, and there all its rows count.
+Every total counts a session once, by its newest row, however many slugs it has; a per-task
+cell counts it under each slug. Missing data reads not measured, never
 0: per folder, the days before its first session record (UC-03 E1) and the days after its last
 one that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
 tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
@@ -495,20 +496,30 @@ def _rows(
     return rows
 
 
+def _newest_by_session(rows: Mapping[tuple[str, str], Row]) -> dict[str, Row]:
+    """Each session's newest row over all its slugs and ledgers, in the order of `_rows`: the
+    later `at`, then the later folder, then the later place in the ledger."""
+    newest: dict[str, Row] = {}
+    for row in rows.values():
+        held = newest.get(row.session)
+        if held is None or (row.at, row.order) >= (held.at, held.order):
+            newest[row.session] = row
+    return newest
+
+
 def _window_rows(
-    folders: Sequence[Folder],
-    since: datetime.date,
-    until: datetime.date,
-    registry: Registry,
+    every: Mapping[tuple[str, str], Row], since: datetime.date, until: datetime.date
 ) -> dict[tuple[str, str], Row]:
-    """The rows of the window: per (session, slug), the newest measured record of every ledger,
-    of any date (the rule of `_rows`), kept only when its `date` lies from `since` to `until`.
-    A session is counted in the one window that holds the date of its newest record, so a later
-    record that dates it on another day takes it out of an earlier window's table."""
+    """The rows of the window, from `every`, the rows of every ledger of any date (`_rows`). A
+    session is counted in the one window that holds the date of its newest record, whichever task
+    that record is for (`_newest_by_session`): there all its rows count, each (session, slug) by
+    its own newest record, and in every other window none does. So a later record that dates a
+    session on another day takes all of it out of an earlier window's table."""
+    newest = _newest_by_session(every)
     return {
         pair: row
-        for pair, row in _rows(folders, None, datetime.date.max, registry).items()
-        if since <= row.day <= until
+        for pair, row in every.items()
+        if since <= newest[row.session].day <= until
     }
 
 
@@ -581,14 +592,18 @@ def _count_once(model: Model) -> None:
             model.totals.setdefault(key, Use()).add(use)
 
 
-def _not_measured(model: Model, records: Sequence[tuple[int, LedgerRecord]]) -> None:
+def _not_measured(
+    model: Model, records: Sequence[tuple[int, LedgerRecord]], measured: set[str]
+) -> None:
+    """The sessions of the window with a `measured: false` record dated in it and no measured
+    row of any date (`measured`): one measured elsewhere is counted in its own window."""
     window = set(_days(model.since, model.until))
     for _, record in records:
         session = _text(record, "session")
         if (
             record.get("measured") is False
             and _day(record.get("date")) in window
-            and session not in model.sessions
+            and session not in measured
         ):
             model.not_measured.add(session)
 
@@ -697,10 +712,12 @@ def build_model(
 ) -> Model:
     model = Model(since=since, until=until, registry=registry, folders=folders)
     records = _session_records(folders)
-    model.rows = _window_rows(folders, since, until, registry)
+    every = _rows(folders, None, datetime.date.max, registry)
+    model.rows = _window_rows(every, since, until)
+    # The tasks whose sessions, whenever they ran up to --until, loaded a skill.
     model.rows_until = _rows(folders, None, until, registry)
     _count_once(model)
-    _not_measured(model, records)
+    _not_measured(model, records, {row.session for row in every.values()})
     _lessons(model)
     _no_data(model)
     return model
@@ -1354,7 +1371,8 @@ def _diagnostics(model: Model) -> list[str]:
     )
     texts = (
         f"sessions with a task {linked} of {sessions} ({_share(linked, sessions, 'sessions')}); closed "
-        f"tasks with a measured session {closed_measured} of {len(closed)}",
+        f"tasks with a measured session of any window up to --until {closed_measured} of "
+        f"{len(closed)}",
         NO_TIME_WINDOW,
         f"{several} of {sessions} sessions are named by more than one task; each counts once "
         "in every total and under each of its tasks in the per-task cells",

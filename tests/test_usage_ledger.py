@@ -5060,6 +5060,52 @@ def test_an_unmeasured_item_of_a_session_left_for_later_writes_nothing(
     )
 
 
+def test_a_ledger_line_nested_too_deep_to_parse_is_a_printed_reason_and_the_sweep_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W's ledger holds one line nested 100000 deep, which Python's JSON parser refuses with a
+    RecursionError, and W's store a session; R's store holds a session too. The sweep exits 0
+    with nothing on stderr: W reads not measured with the ledger writer's reason, and R is
+    swept. Guard: the line does raise RecursionError when parsed."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored(_store(space.home, space.w), _S1, "2027-01-08")
+    _stored(_store(space.home, space.r), _S2, "2027-01-08")
+    deep = "[" * 100000 + "]" * 100000
+    _ledger(space.w, deep + "\n")
+    with pytest.raises(RecursionError):
+        json.loads(deep)
+
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    # The ledger's parser counts the too-deep line as malformed, so nothing is written for W.
+    assert any(
+        line.startswith("usage sweep: .: usage not recorded: ")
+        and "line 1 is not one JSON record, so nothing was written" in line
+        for line in out
+    ), out
+    assert _rows_of(space.r) == {(_S2, UNATTRIBUTED, "sweep")}
+    assert out[-1].startswith(
+        "usage sweep: total: folders swept 1, skipped 0, not measured 1"
+    )
+
+
+def test_a_ledger_line_nested_too_deep_to_parse_is_a_malformed_line_not_a_traceback() -> (
+    None
+):
+    """The ledger's parser reads a line nested deeper than the JSON parser's recursion limit as
+    malformed, with its line number, and goes on with the lines after it (the table and `usage
+    lessons` read the ledger through it too). Guard: the line does raise RecursionError."""
+    deep = "[" * 100000 + "]" * 100000
+    with pytest.raises(RecursionError):
+        json.loads(deep)
+
+    read = usage_ledger.parse_ledger(f"{deep}\n{deep}\n".encode())
+
+    assert read.malformed_lines == (1, 2)
+    assert read.records == ()
+
+
 def test_a_session_whose_only_day_is_before_the_window_is_dated_since(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

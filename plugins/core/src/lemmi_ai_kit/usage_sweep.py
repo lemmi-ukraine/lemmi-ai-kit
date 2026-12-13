@@ -24,9 +24,10 @@ A sweep record's `date` is the day the session belongs to (`session_own_day`: it
 else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
 is earlier. A session whose own timestamps put that day after `--until` still ran after the
 window: the sweep records nothing for it and, unless the ledger already holds a measured record
-of it, counts it on a line of its own; the next window's sweep or the task's close records it.
-A session with no timestamp has the run's day, kept within the window. A record's `at` is one
-reading of the clock for the run.
+of it, counts it on a line of its own. A session with no record yet is recorded by the next
+window's sweep or by its task's close; one a hand-off recorded keeps that record until the close
+updates it, since a sweep skips a session that has one. A session with no timestamp has the
+run's day, kept within the window. A record's `at` is one reading of the clock for the run.
 """
 
 from __future__ import annotations
@@ -332,9 +333,9 @@ def session_day(
 
 def _left_for_later(entry: object, window: _Window, later: set[str]) -> bool:
     """Whether `entry`'s session still ran after `--until`: its own timestamps put its day after
-    it. Such a session is not recorded by this sweep but by the next window's, or by its task's
-    close, so that it counts in the one window that holds its last day; its id joins `later`.
-    An entry with no usable session id is never left for later: it is counted as unusable."""
+    it. This sweep does not record it: with no record yet, the next window's sweep or its task's
+    close does, dated by its last day; its id joins `later`. An entry with no usable session id
+    is never left for later: it is counted as unusable."""
     day = session_timestamp_day(entry)
     session = _session_of(entry)
     if day is None or day <= window.until or not isinstance(session, str):
@@ -571,7 +572,8 @@ def _record_folder(
     # for a later window that a hand-off or a close already measured is not waiting for anything.
     try:
         recorded = sessions_with_measured_record(read_ledger(folder).records)
-    except OSError:
+    # What the locked read below catches too: a line nested too deep raises RecursionError.
+    except (OSError, ValueError, RecursionError):
         recorded = set[str]()  # unreadable: none counts as recorded, as before the read
     offers, unusable, left = _offers(data, attribution, window)
     later = len(left - recorded)

@@ -931,13 +931,40 @@ def test_a_newer_record_of_the_same_day_keeps_the_session_once_in_its_window(
     assert _row(_part(lines, "Kit entities"), x)[2] == "5"
 
 
-def test_each_task_of_a_session_is_judged_by_its_own_newest_record(
+_NO_KIT_USE = "No kit skill or command was used in the window."
+
+
+def _three_tables(
+    capsys: pytest.CaptureFixture[str], folder: Path
+) -> dict[tuple[str, str], list[str]]:
+    """The tables of the early half, the late half and the whole of a split window."""
+    return {
+        window: _table(capsys, folder, *window) for window in (_EARLY, _LATE, _BOTH)
+    }
+
+
+def _counted(
+    tables: Mapping[tuple[str, str], Sequence[str]],
+) -> dict[tuple[str, str], str]:
+    return {window: _sessions_line(lines) for window, lines in tables.items()}
+
+
+_ONCE_LATE = {
+    _EARLY: "- sessions measured: 0; not measured: 0",
+    _LATE: "- sessions measured: 1; not measured: 0",
+    _BOTH: "- sessions measured: 1; not measured: 0",
+}
+
+
+def test_a_session_of_two_tasks_counts_in_the_one_window_of_its_newest_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Session S served two tasks: sample-task's hand-off dated it 2027-01-10 (2 uses of X) and its
-    close 2027-01-11 (5); other-task's close dated it 2027-01-10 (3). Each (session, task) pair
-    goes by its own newest record: the table of 2027-01-04 to 2027-01-10 counts S under
-    other-task only, and the table of 2027-01-11 to 2027-01-17 under sample-task only."""
+    """Session S served two tasks: sample-task's hand-off dated it 2027-01-10 (2 uses of X),
+    other-task's close dated it 2027-01-10 (3), and sample-task's close, the newest record, dated
+    it 2027-01-11 (5). S counts in the window of 2027-01-11 only, whichever task that record is
+    for: the halves count 0 and 1 session, summing to the whole window's 1, and no use counts
+    twice. There both tasks keep their own newest snapshot in their cells, and the total is the
+    newest row's 5."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
     _ledger(
@@ -953,11 +980,160 @@ def test_each_task_of_a_session_is_judged_by_its_own_newest_record(
         _rec(_sid(1), "sample-task", day="2027-01-11", counts=_skill(x, main=5)),
     )
 
-    early = _row(_part(_table(capsys, folder, *_EARLY), "Kit entities"), x)
-    late = _row(_part(_table(capsys, folder, *_LATE), "Kit entities"), x)
+    tables = _three_tables(capsys, folder)
 
-    assert (early[2], early[7]) == ("3", "1: other-task (3)")
-    assert (late[2], late[7]) == ("5", "1: sample-task (5)")
+    assert _counted(tables) == _ONCE_LATE
+    assert _NO_KIT_USE in tables[_EARLY]
+    for window in (_LATE, _BOTH):
+        row = _row(_part(tables[window], "Kit entities"), x)
+        assert (row[2], row[7]) == ("5", "2: other-task (3), sample-task (5)"), window
+
+
+def test_an_unattributed_sweep_row_moves_with_its_sessions_newest_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sweep recorded S under `unattributed`, dated 2027-01-10 (4 uses of X); then
+    sample-task's close dated it 2027-01-11 (5). The halves count 0 and 1 session, the whole
+    window 1, by the close's 5 uses: the sweep's row does not keep S in the early half."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            UNATTRIBUTED,
+            day="2027-01-10",
+            event="sweep",
+            counts=_skill(x, main=4),
+        ),
+        _rec(_sid(1), "sample-task", day="2027-01-11", counts=_skill(x, main=5)),
+    )
+
+    tables = _three_tables(capsys, folder)
+
+    assert _counted(tables) == _ONCE_LATE
+    assert _NO_KIT_USE in tables[_EARLY]
+    assert _row(_part(tables[_LATE], "Kit entities"), x)[2] == "5"
+    assert _row(_part(tables[_BOTH], "Kit entities"), x)[2] == "5"
+
+
+def test_the_newest_record_by_order_decides_the_window_even_when_its_date_is_earlier(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sweep recorded S dated 2027-01-11 (4 uses of X), and a later run, sample-task's close,
+    dated it 2027-01-10 (5): the newer record, by `at`, decides, not the later date. S counts in
+    the early half only (by the close's 5), never in the late one, and once in the whole."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            UNATTRIBUTED,
+            day="2027-01-11",
+            event="sweep",
+            at="2027-01-12T09:00:00Z",
+            counts=_skill(x, main=4),
+        ),
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            at="2027-01-15T12:00:00Z",
+            counts=_skill(x, main=5),
+        ),
+    )
+
+    tables = _three_tables(capsys, folder)
+
+    assert _counted(tables) == {
+        _EARLY: "- sessions measured: 1; not measured: 0",
+        _LATE: "- sessions measured: 0; not measured: 0",
+        _BOTH: "- sessions measured: 1; not measured: 0",
+    }
+    assert _row(_part(tables[_EARLY], "Kit entities"), x)[2] == "5"
+    assert _NO_KIT_USE in tables[_LATE]
+
+
+def test_a_sessions_total_takes_its_newest_row_of_two_tasks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S's close for sample-task (2 uses of X) and a later one for other-task (5), both dated
+    2027-01-10: the total counts S once, by its newest row, 5 (not 2, not 7); each task's cell
+    keeps its own."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-10", counts=_skill(x, main=2)),
+        _rec(
+            _sid(1),
+            "other-task",
+            day="2027-01-10",
+            at="2027-01-10T18:00:00Z",
+            counts=_skill(x, main=5),
+        ),
+    )
+
+    row = _row(_part(_table(capsys, folder, *_BOTH), "Kit entities"), x)
+
+    assert (row[2], row[7]) == ("5", "2: other-task (5), sample-task (2)")
+
+
+def test_a_session_measured_in_a_later_window_reads_not_measured_in_no_earlier_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """other-task's hand-off could not measure S (`measured: false`, 2027-01-10); sample-task's
+    hand-off measured it on 2027-01-10 (2 uses) and its close on 2027-01-11 (5). S is measured,
+    in the late half: the early half counts it neither measured nor not measured."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    _ledger(
+        folder,
+        _rec(_sid(1), "other-task", day="2027-01-10", event="handoff", measured=False),
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-10",
+            event="handoff",
+            counts=_skill(x, main=2),
+        ),
+        _rec(_sid(1), "sample-task", day="2027-01-11", counts=_skill(x, main=5)),
+    )
+
+    assert _counted(_three_tables(capsys, folder)) == _ONCE_LATE
+
+
+def test_a_later_close_does_not_change_an_earlier_windows_mandated_rate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """sample-task's close ran on 2027-01-10 and recorded S with no post-task-review load: the
+    early half reads `0 of 1 closed tasks`. A later close, run on 2027-01-12, records S again,
+    dated 2027-01-11, with a load. The early half still reads `0 of 1`: its rate reads the
+    tasks' records up to its own --until, and the later record is dated after it."""
+    folder = _project(tmp_path)
+    review = _id("post-task-review")
+    first = _rec(
+        _sid(1),
+        "sample-task",
+        day="2027-01-10",
+        counts={"tools": {"main": {"Bash": 1}}},
+    )
+    _ledger(folder, first)
+    before = _part(_table(capsys, folder, *_EARLY), "Mandated skills")
+    later = _rec(
+        _sid(1),
+        "sample-task",
+        day="2027-01-11",
+        at="2027-01-12T12:00:00Z",
+        counts=_skill(review, main=1),
+    )
+    _ledger(folder, first, later)
+
+    after = _part(_table(capsys, folder, *_EARLY), "Mandated skills")
+
+    assert _row(before, review)[2] == "0 of 1 closed tasks"
+    assert _row(after, review)[2] == "0 of 1 closed tasks"
 
 
 # --- AC-08: context tables ------------------------------------------------------------------------

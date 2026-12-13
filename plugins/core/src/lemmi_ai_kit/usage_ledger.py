@@ -681,10 +681,11 @@ _BLANK_LINE_BYTES = b" \t\r"
 
 
 def _parse_line(raw: bytes) -> LedgerRecord | None:
-    """The JSON object a line holds, or None when it holds anything else."""
+    """The JSON object a line holds, or None when it holds anything else (a value nested deeper
+    than the parser's recursion limit included: such a line is malformed, never a traceback)."""
     try:
         parsed: object = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     # A JSON object's keys are always strings.
     return cast(LedgerRecord, parsed) if isinstance(parsed, dict) else None
