@@ -79,7 +79,7 @@
     {
       "name": "lemmi-ai-kit-skill-authoring",
       "source": "./plugins/skill-authoring",
-      "description": "Create, research and review reusable agent skills (SKILL.md) for Claude Code and Codex. Requires the core pack.",
+      "description": "Create, research and review reusable agent skills (SKILL.md). Requires the core pack.",
       "category": "development",
       "tags": [
         "claude-code",

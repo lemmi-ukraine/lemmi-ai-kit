@@ -65,20 +65,21 @@ the measurement behind it.
   candidate against your written release standard. You decide every finding, a checker script
   computes the release outcome, and nothing is posted for you.
 - **One team map for several service repositories.** [`kit-setup workspace`](#map-a-team-of-service-repositories)
-  reads what each service declares and writes `.ai/team-map.md`; `spec-check` compares the map
-  with the repositories, and a spec's declared services, contracts and flows with each other.
+  reads what each service declares and writes `.ai/team-map.md`; the kit's `spec-check --workspace`
+  command compares the map with the repositories and, given a spec, the spec's declared services,
+  contracts and flows with each other.
 - **API request collections beside the code.** A repository can keep one
   [Bruno collection](#keep-an-api-request-collection-beside-the-code) that `spec-driven-dev`
   updates in the same pull request as the endpoint. QA opens it in the Bruno app, and an agent
-  never runs it on a branch no person has reviewed.
+  runs it only on its own work or on a branch a person has reviewed.
 - **The kit measures its own use, locally.** At each hand-off and close, `task-learnings` records
   which kit skills and commands the sessions used, and their tokens by model, in a
-  [ledger in `.ai/usage/`](#see-which-kit-skills-your-sessions-use) that git ignores;
-  `session-retrospective` turns it into a table.
+  [ledger in `.ai/usage/`](#see-which-kit-skills-your-sessions-use), once your `.gitignore` lists
+  that folder; `session-retrospective` turns it into a table.
 - **Review effort in proportion to risk.** A script decides whether a stop gets the full
   [post-task review](#review-your-own-finished-work) or a light close, and the "Safe to close"
   line is computed from git. A batch of patches gets one review per patch and one cold read, and a
-  research run sizes a broad question at four owners and asks before using more.
+  research run starts small and asks before it adds owners.
 
 ## Quick start
 
@@ -111,13 +112,14 @@ workflow, including the ones this picture leaves out.
 flowchart TB
     subgraph first[" "]
         direction LR
-        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>test-case-review<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"] --> review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"]
+        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>test-case-review<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"]
     end
     subgraph second[" "]
         direction LR
-        release["5 · Decide the release<br/><br/>release-readiness"] --> learn["6 · Capture learnings<br/><br/>task-learnings"] --> rules["7 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
+        review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
     end
     first --> second
+    review -. "when a release candidate is ready" .-> release["Decide the release<br/><br/>release-readiness"]
     style first fill:none,stroke:none
     style second fill:none,stroke:none
 ```
@@ -300,8 +302,8 @@ recorded choice, deleting it when none is recorded.
 <details><summary>How it runs</summary>
 
 QA opens the folder in the Bruno app, and agents run it with Bruno's CLI at the version the recipe
-was trialled with. An agent never runs a collection on a branch no person has reviewed, and a
-credential never goes into a startup file as plain text. In a workspace, `kit-setup workspace`
+was trialled with. An agent runs a collection only on its own work or on a branch a person has
+reviewed, and a credential never goes into a startup file as plain text. In a workspace, `kit-setup workspace`
 asks once whether the services use a collection and writes the line for all of them. The recipe
 ran on a synthetic service and is untried on a real one.
 
@@ -356,7 +358,10 @@ remain subject to your authorization.
 
 ```mermaid
 flowchart TB
-    a["blast radius"] --> b["code and convention review, with fixes"]
+    w["review weight, printed by a script from git"] -- "full: a task's close, or work outside .ai/, .specs/ and tasks/" --> a["blast radius"]
+    w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
+    l --> g
+    a --> b["code and convention review, with fixes"]
     b --> c["documentation impact, with doc updates"]
     c --> d["learnings into .ai/learnings.md"]
     d --> e["close self-challenge"]
@@ -762,7 +767,7 @@ flowchart LR
     subgraph parent["Parent folder"]
         claude["CLAUDE.md"]
         subgraph tracked["Tracked location · the parent folder or a specs repository in it"]
-            agents["AGENTS.md · a short pointer, loaded in every session"]
+            agents["AGENTS.md · kit rules and the team-map pointer, loaded in every session"]
             map[".ai/team-map.md · a row per service and an overview"]
         end
         a["service repository"]
@@ -782,8 +787,8 @@ flowchart LR
 | Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings file, the consolidator promotes durable rules into `AGENTS.md` |
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
-| Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a code patch of 300 or more changed lines gets two blind readers, and a research fan-out asks before it grows past four owners |
-| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger git ignores, with no message text, so a skill to fix or retire is chosen from evidence |
+| Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it adds owners |
+| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so a skill to fix or retire is chosen from evidence |
 | The claims are prose | The claims are tests. Pack boundaries, the path and portability contract, and the skill counts on this page are checked in CI |
 
 That last row is the one to check first, because it is the cheapest to verify and it
