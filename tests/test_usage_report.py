@@ -1,5 +1,5 @@
 """`usage table` (`lemmi_ai_kit.usage_report`): the per-entity usage table of a window (Story 1,
-AC-01 to AC-10; UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
+kit-usage-analytics#AC-01 to kit-usage-analytics#AC-10; kit-usage-analytics#UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
 
 WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders: the ledger is
 written as JSON lines built by the ledger's own `session_record`, the learnings buffer as Markdown,
@@ -215,7 +215,7 @@ def test_the_table_has_exactly_the_six_parts_in_order(
     ]
 
 
-# --- AC-01: an entity's row ---------------------------------------------------------------------
+# --- kit-usage-analytics#AC-01: an entity's row ---------------------------------------------------------------------
 
 _SEVEN = ("aa-task", "bb-task", "cc-task", "dd-task", "ee-task", "ff-task", "gg-task")
 
@@ -290,7 +290,7 @@ def test_tc_67_ten_tasks_are_all_named_and_the_eleventh_is_counted_as_one_more(
     assert eleven == f"11: {named}, and 1 more"
 
 
-# --- AC-02 and AC-10: mandated skills ------------------------------------------------------------
+# --- kit-usage-analytics#AC-02 and kit-usage-analytics#AC-10: mandated skills ------------------------------------------------------------
 
 
 def test_tc_68_a_mandated_skill_reads_as_closed_tasks_that_loaded_it_with_no_rank(
@@ -358,7 +358,7 @@ def test_tc_69_the_projects_list_replaces_the_default(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """kit-usage-analytics#TC-69: `mandated = ["spec-driven-dev"]`: spec-driven-dev is in the mandated table and
-    post-task-review, a default, is not (D-12)."""
+    post-task-review, a default, is not (kit-usage-analytics#D-12)."""
     folder = _project(tmp_path)
     _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["spec-driven-dev"]\n')
     _ledger(
@@ -377,7 +377,7 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """kit-usage-analytics#TC-70: `.ai/kit-usage.toml` that is not TOML: the mandated table reads not measured with
-    the reason, and no default skill appears in its place (CH-06). So does a file with no list
+    the reason, and no default skill appears in its place (kit-usage-analytics#CH-06). So does a file with no list
     of strings. The control, a valid file, shows its row."""
     folder = _project(tmp_path)
     _ledger(
@@ -479,7 +479,7 @@ def test_a_task_is_closed_in_the_window_of_the_run_that_wrote_its_close(
     }
 
 
-# --- AC-03: never used ----------------------------------------------------------------------------
+# --- kit-usage-analytics#AC-03: never used ----------------------------------------------------------------------------
 
 
 def test_tc_71_a_skill_never_used_is_listed_with_the_sessions_that_listed_it(
@@ -523,7 +523,7 @@ def test_tc_72_with_no_skill_listing_in_the_window_exposure_reads_not_measured(
     assert not any("listed in" in line for line in never)
 
 
-# --- AC-04: too few tasks for a lesson rate -------------------------------------------------------
+# --- kit-usage-analytics#AC-04: too few tasks for a lesson rate -------------------------------------------------------
 
 
 def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
@@ -551,7 +551,7 @@ def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
     assert _row(entities, b)[8] == "1 of 5 tasks (20%)"
 
 
-# --- AC-05: not measured, never 0 -----------------------------------------------------------------
+# --- kit-usage-analytics#AC-05: not measured, never 0 -----------------------------------------------------------------
 
 
 def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
@@ -591,7 +591,7 @@ def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
 def test_the_days_with_no_data_are_named_per_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-05 per folder: W's ledger starts on 2027-01-06 and R's on 2027-01-10, each reaching
+    """kit-usage-analytics#AC-05 per folder: W's ledger starts on 2027-01-06 and R's on 2027-01-10, each reaching
     --until. Each folder's days before its own first record are named under its label: W's
     earlier start does not hide R's missing days. Must not read `none` for R, nor one line."""
     folder = _project(tmp_path)
@@ -625,7 +625,7 @@ def _status_text(since: str, until: str, state: str, reason: str) -> str:
 def test_a_status_counts_only_when_it_is_the_sweeps_and_a_failure_only_in_its_window(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 E2 against planted status files (the sweep writes them; each shape is planted
+    """kit-usage-analytics#UC-03 E2 against planted status files (the sweep writes them; each shape is planted
     here). The records are dated 2027-01-06 and 2027-01-10, so 2027-01-11 to 2027-01-17 lie
     after the last. A failure whose window meets the table's names the folder with its reason; a
     failure of another window does not, and those days read as ones the sweep did not cover; a
@@ -675,7 +675,7 @@ def test_a_status_counts_only_when_it_is_the_sweeps_and_a_failure_only_in_its_wi
 def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-05 for a whole window: no ledger in any folder. Every figure of the window reads not
+    """kit-usage-analytics#AC-05 for a whole window: no ledger in any folder. Every figure of the window reads not
     measured; the positive, a ledger with one record, prints its numbers."""
     folder = _project(tmp_path)
 
@@ -695,7 +695,7 @@ def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
     )
 
 
-# --- AC-06: unregistered names --------------------------------------------------------------------
+# --- kit-usage-analytics#AC-06: unregistered names --------------------------------------------------------------------
 
 
 def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
@@ -723,7 +723,7 @@ def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
     assert _row(part, "skill") == ["skill", "zz-local-skill", "5"]
 
 
-# --- AC-07: uses with and without a task ----------------------------------------------------------
+# --- kit-usage-analytics#AC-07: uses with and without a task ----------------------------------------------------------
 
 
 def _tc_78_records(x: str) -> list[Mapping[str, object]]:
@@ -831,7 +831,7 @@ def test_a_hand_edited_record_of_any_shape_the_table_cannot_use_is_counted(
     )
 
 
-# --- UC-03 step 5: count once ---------------------------------------------------------------------
+# --- kit-usage-analytics#UC-03 step 5: count once ---------------------------------------------------------------------
 
 
 def test_tc_79_a_session_under_two_slugs_counts_once_in_totals_and_under_each_task(
@@ -1323,7 +1323,7 @@ def test_a_session_never_measured_with_one_at_in_two_folders_goes_by_the_later_f
     assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 0"
 
 
-# --- AC-08: context tables ------------------------------------------------------------------------
+# --- kit-usage-analytics#AC-08: context tables ------------------------------------------------------------------------
 
 
 def test_tc_80_context_tables_split_threads_carry_no_id_and_sum_past_fifteen(
@@ -1413,7 +1413,7 @@ def test_tc_99_each_context_row_names_the_tasks_it_served(
     assert _row(_part(lines, "Coverage"), "with a task")[programs_main] == "0"
 
 
-# --- AC-09 and the buffer: lesson-tasks -----------------------------------------------------------
+# --- kit-usage-analytics#AC-09 and the buffer: lesson-tasks -----------------------------------------------------------
 
 
 def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
@@ -1421,7 +1421,7 @@ def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
 ) -> None:
     """kit-usage-analytics#TC-81: a buffer with 2 entries naming X, Context sample-task, which closed in the window;
     X is used in sample-task and other-task. `usage lessons`; table: 1 lesson-task of 2 (the
-    positive); the buffer drained; table: still 1 (AC-09); an unrecorded entry naming X for
+    positive); the buffer drained; table: still 1 (kit-usage-analytics#AC-09); an unrecorded entry naming X for
     other-task; table: 2."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
@@ -1485,7 +1485,7 @@ def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
     )
 
 
-# --- UC-03 step 6: the join diagnostics -----------------------------------------------------------
+# --- kit-usage-analytics#UC-03 step 6: the join diagnostics -----------------------------------------------------------
 
 
 def test_tc_84_coverage_lists_the_seven_join_diagnostics_by_their_headings(
