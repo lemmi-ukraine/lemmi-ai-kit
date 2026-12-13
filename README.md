@@ -119,10 +119,12 @@ flowchart TB
         review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
         release["Decide the release<br/><br/>release-readiness"]
         review -. "when a release candidate is ready" .-> release
+        release ~~~ corner[" "]
     end
     first --> second
     style first fill:none,stroke:none
     style second fill:none,stroke:none
+    style corner fill:none,stroke:none
 ```
 
 All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
