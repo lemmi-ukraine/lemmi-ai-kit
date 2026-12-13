@@ -56,7 +56,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -88,6 +88,11 @@ SCHEMA_VERSION = 10
 # (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
 # task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
 # walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
+# v11 renames and removes no key and moves no count. Inside sessions[].kitUsage it adds the tokens
+# of each API response, counted once per response: kitUsage.tokens by thread and model key, each
+# skill's spanTokens beside its spans and each Workflow kind's tokens; kitUsage.loadVersions, the
+# plugin version each skill load names; and notCounted.unreadableUsage, the assistant records whose
+# usage could not be read. SCHEMA_KEYS gains no key (see the comment above KIT_API_QUANTITIES).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",

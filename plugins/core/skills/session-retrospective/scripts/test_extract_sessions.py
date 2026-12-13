@@ -6525,15 +6525,15 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 10, every v6 key kept, knowledgeUse v7's one new
+    """The schemaVersion is 11, every v6 key kept, knowledgeUse v7's one new
     session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
     homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
-    knowledgeUse block, its version and its v10 paragraph agree with the code."""
+    knowledgeUse block, its version and its v11 paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 10
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 11
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -6571,9 +6571,9 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
-    assert paragraph is not None and "kitUsage" in paragraph, paragraph
+    assert paragraph is not None and "tokens" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
-    # no v10 paragraph.
+    # no v11 paragraph.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]

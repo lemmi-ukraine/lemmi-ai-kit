@@ -6,7 +6,16 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **10**. v10 renames and removes no key and moves no count. It adds
+`schemaVersion`: **11**. v11 renames and removes no key and moves no count. Inside
+`sessions[].kitUsage` it adds the tokens of each API response, counted once per response: `tokens`
+by thread and model, `spanTokens` beside each skill's `spans` and `tokens` in each Workflow kind;
+`loadVersions`, the plugin version each skill load names; and `notCounted.unreadableUsage`, the
+assistant records whose usage could not be read (§ `sessions[].kitUsage`, below). `SCHEMA_KEYS`
+gains no key, since the new ones sit inside `kitUsage`. **A report that compares a window with one
+built by v10 must say so:** that window has no token figures and no load versions, so they read
+"not measured" there, never 0.
+
+v10 renames and removes no key and moves no count. It adds
 `sessions[].kitUsage`: per session, the use of the kit's skills and of Claude Code's tools, by
 registry id and by thread, with its support-CLI runs, skill-script runs, other programs and Workflow
 runs (§ `sessions[].kitUsage`, below). It also adds the top-level `unmeasured`: the sessions a
@@ -95,7 +104,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 10,
+  "schemaVersion": 11,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -292,7 +301,7 @@ taxonomies.
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
   "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
-  "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted (see § sessions[].kitUsage)
+  "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted; v11 adds the tokens of each response and the plugin version of each skill load (see § sessions[].kitUsage)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -507,17 +516,22 @@ The root, the one string `homeReads` holds, the rule file's path, each rule's id
 reason, and every sample pass `redact()`, and `--self-check` scans the aggregate and the digests
 they reach.
 
-### `sessions[].kitUsage` (v10)
+### `sessions[].kitUsage` (v10; token figures and `loadVersions` v11)
 
 How much of the kit and of Claude Code each session used, counted by registry id and by thread, in a
 pass of its own that reads the main transcript and every sub-agent and Workflow-agent transcript
 once, so no key above moves. A thread is `main` (the session's own transcript), `agent` (Agent-tool
 sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only non-zero counters
-are written; a reader takes a missing one as 0. The object holds no message text, command argument,
+are written; a reader takes a missing one as 0, except `tokens` and `loadVersions`, whose absence
+means not measured (**Not measured**, below). The object holds no message text, command argument,
 path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
 by the session's first 8 characters and the error's class; every other key stays, and the session
 is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
 extractor refuses to write an aggregate with any other.
+
+Since v11 the pass also counts the tokens of each API response, once per response, and the plugin
+version each skill load names: the last five rows of the table and the paragraphs from **Tokens**
+to **Size limit** below describe them.
 
 | Key | Holds |
 |---|---|
@@ -532,6 +546,11 @@ extractor refuses to write an aggregate with any other.
 | `workflows` | `{ kind: { "main", "agent", "workflow" } }`: Workflow runs by kind (below); no run name is kept |
 | `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too; `commands` is there only when one is; a name that is no key (below) counts under `_other` |
 | `notCounted` | `unknownShapes`, `unknownTypes` (by record type name, a record with no `type` as `_no_type`, a name that is no key (below) under `_other`), `unreadableLines` (a line that is not JSON, and a JSON value that is not an object, such as `[1]`), `unparsedCommands`, `unmappedNames` (the distinct bare names under `unregistered`, skills and commands together, counted before the key rule, so two names under `_other` are two): what the pass could not count, each with its number |
+| `tokens` | `{ thread: { modelKey: { quantity: n } } }`: the session's counted API responses by thread and model key (**Tokens** and **Model key**, below), each quantity being `responses` or one of the seven token buckets, non-zero ones only; a thread with no counted response is left out, so `tokens` is `{}` when the session made none; absent only in an aggregate older than v11 |
+| `skills[id].spanTokens`, `skillsByName[name].spanTokens` | `{ quantity: [n, …] }` beside the entry's `spans`: one list per quantity, each as long as `spans` and in its order, each item the figures of the responses counted while that span was open (**Spans and kinds**, below); a quantity that is 0 in every span is left out, and the key is absent when every quantity is 0 in every span |
+| `workflows[kind].tokens` | `{ quantity: n }` over the responses of every Workflow agent of every run of the kind, a run that only a resume names included (**Spans and kinds**, below); absent when it holds no non-zero figure, and no kind is added for an empty one; a kind can hold `tokens` and no thread count: a resume of a run the session did not count, or `unnamed` for the agents of a run no Workflow result names |
+| `loadVersions` | `{ plugin: { version: loads } }`: the plugin and the plugin version that each skill load's base-directory record names (**Load versions**, below); `{}` when no load named one; absent only in an aggregate older than v11 |
+| `notCounted.unreadableUsage` | the assistant records whose usage could not be read (**Unreadable usage**, below); such a record adds no token figure |
 
 A **use leaf** is `{ "main": n, "agent": n, "workflow": n, "errors": n }`, the uses by thread and the
 uses whose call's result was marked `is_error`.
@@ -566,16 +585,17 @@ counts as an unparsed command.
 skill's or a support-CLI subcommand's name (`skills`, `skillsByName`, `commandsByName`,
 `unregistered`) is 1 to 80 letters, digits and `:_.-`, the first a letter or a digit, so no name
 can be or merge with `_other`. A program, a `lint` target, a tool (`tools`), a record type
-(`notCounted.unknownTypes`) and a script fit the usage ledger's key pattern (1 to 80 characters,
+(`notCounted.unknownTypes`), a script and, since v11, a model key (`tokens`) and a plugin or a
+version (`loadVersions`) fit the usage ledger's key pattern (1 to 80 characters,
 the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
 `/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
 any kind and counts under `_other`. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
-item outside the ledger's version shape is left out and counted (above). The workflow kinds are
-the extractor's own fixed phrases. So every key and item of `kitUsage` fits the usage ledger's
-gate, nothing is lost, and the ledger never refuses the session's record for a name the
-transcript holds.
+item outside the ledger's version shape is left out and counted (above). The workflow kinds and the
+token quantities are the extractor's own fixed phrases. So every key and item of `kitUsage` fits the
+usage ledger's gate, nothing is lost, and the ledger never refuses the session's record for a name
+the transcript holds (for its size it can: **Size limit**, below).
 
 **Workflow runs.** Each Workflow call is a run, counted in the thread that made it. Its name is the
 result record's `toolUseResult.workflowName`, else the `name` of the `meta` object of the call's
@@ -584,10 +604,91 @@ pattern of `WORKFLOW_KINDS`, a fixed list in the extractor, found in the name in
 `unclassified`. **The kinds are a heuristic over run names**, not a label the run carries. A resume
 (`resumeFromRunId` set) and a `runId` already counted in the session are not counted again.
 
+**Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
+and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum
+over records counts a response several times. The pass counts each response once per session,
+under the thread of the first record of its `message.id` in the pass's reading order (the main
+transcript, then each sub-agent, then each Workflow agent); a later record of the same id adds
+nothing, so a sub-agent that replays its parent's responses adds nothing. An assistant record with
+neither a `message.id` nor a `message.usage` key (a `message` that is not an object has neither)
+is no response and adds nothing. A response counts 1 in `responses` and gives seven token buckets
+that never overlap and add up to its four API quantities, so a sum over the buckets counts each
+token once:
+
+- `input`: `input_tokens`;
+- `cacheWrite5m` and `cacheWrite1h`: `cache_creation.ephemeral_5m_input_tokens` and
+  `cache_creation.ephemeral_1h_input_tokens`;
+- `cacheWriteOther`: `cache_creation_input_tokens` less those two, so 0 when the split is complete
+  and the whole when `cache_creation` is absent;
+- `cacheRead`: `cache_read_input_tokens`;
+- `outputThinking`: `output_tokens_details.thinking_tokens`;
+- `outputOther`: `output_tokens` less the thinking tokens.
+
+A detail object (`cache_creation`, `output_tokens_details`) or a value in it that is absent or null
+reads as absent, so as 0. `iterations` is never read: it repeats the top level. A response whose
+four API quantities are all 0 (Claude Code's own `<synthetic>` messages) is not counted, not even
+in `responses`.
+
+**Model key.** A response's figures are filed under its model key: `message.model` with each
+pricing flag of its `usage` that differs from its default appended after a `:`, in this order:
+`speed` (default `standard`), `service_tier` (`standard`) and `inference_geo` (`global`), as in
+`claude-opus-5-5:fast`. A flag that is absent, null, empty or not a string reads as its default.
+The whole key then takes a program's rule (**Keys**, above), so a key that fits no rule, and a
+response with no model name, are counted under `_other` of the thread. A key is never split at its
+`:`.
+
+**Unreadable usage.** `notCounted.unreadableUsage` counts each assistant record whose usage cannot
+be read; such a record adds no figure anywhere. A record with a `message.id` or a `message.usage`
+key is unreadable when it has no non-empty string `message.id`; when its `usage` is not an object;
+when one of the four API quantities (`input_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`, `output_tokens`) is missing or is not a count, a count being an integer
+from 0 to 10^12 (a boolean is not one); when `cache_creation` or `output_tokens_details` is
+neither null nor an object; when a split or thinking value is neither null nor a count; or when a
+split part, the split's sum or the thinking count is larger than its whole. Only the first record
+of an id is read: a later record of the same id adds nothing, here or to the figures, even when
+the first was unreadable. Each record with no usable id is counted.
+
+**Spans and kinds.** A counted response's figures also go to the skill span open in its own
+transcript when it is counted, in the `spanTokens` of that load's entry. A response is counted
+before its record's tool calls are read, so the response that holds the Skill call opening a span
+belongs to the span open before it, if any; a response counted while no span is open goes to no
+span, and a sub-agent's span holds only that sub-agent's responses. With the registry read, a load
+it does not map has no entry (it is counted under `unregistered`), so neither its span nor its
+span's figures are written, though its responses still count in `tokens`. A Workflow agent's run id
+is its folder directly under `subagents/workflows/`, and its responses add to the `tokens` of that
+run's kind: the kind the run is counted under, or, for a run id that only a resume names, the kind
+of the run its `resumeFromRunId` names when the session counted that run, else the kind of the
+resume's own name. The agents of a run folder whose id no Workflow result names, and an agent in no
+run folder, add to `unnamed`.
+
+**Load versions.** `loadVersions` counts each user record, in any thread, whose text (its string
+content, or its first text block that begins so) begins, after leading blanks, with
+`Base directory for this skill:`, as the record that follows a skill load does. The rest of that
+line is read for a `plugins/cache/<marketplace>/<plugin>/<version>/skills` segment, with either
+separator, and the plugin and the version are each kept by a program's rule (**Keys**, above; a
+part that fits none is `_other`); nothing else of the path is kept. A skill from outside a plugin
+cache, such as a project's own, counts nothing here. The version is the one the plugin's cache
+folder names, not the skill's own.
+
+**Not measured.** From v11, `tokens` and `loadVersions` are written for every session the pass
+read, `{}` when empty, so `{}` is a measured nothing. An aggregate older than v11 has neither: read
+every token figure and load version of its sessions as not measured, never 0. Once `tokens` is
+present, a missing `spanTokens`, a missing kind `tokens` and a missing quantity read 0. The usage
+ledger copies these keys into each session record's `counts`, and `unreadableUsage` into its
+`notCounted`; a ledger record whose `counts` holds no `tokens` reads not measured for every token
+figure, never 0.
+
+**Size limit.** The usage ledger's gate refuses a record whose `counts` holds more than 20,000
+values in all, each key of an object and each item of a list being one value (a span is one).
+`spanTokens` adds up to 8 values a span, one per quantity, to the one the span takes in `spans`,
+so a session of about 2,200 or more skill spans would have its whole record refused, and no ledger
+record of it would be written.
+
 **Registry not read.** `commands`, like `skills`, `exposure` and `unregistered`, is absent; the
 support-CLI runs are kept by subcommand name in `commandsByName` (`{ name: use leaf }`), beside
-`skillsByName`. `scripts`, `programs`, `workflows`, `tools`, `ccVersions` and `notCounted` are
-written as with the registry read.
+`skillsByName`. `scripts`, `programs`, `workflows`, `tools`, `ccVersions`, `notCounted`, `tokens`
+and `loadVersions` are written as with the registry read, and each `skillsByName` entry holds its
+`spanTokens` as a `skills` entry does.
 
 ## Redaction & privacy
 

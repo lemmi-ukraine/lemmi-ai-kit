@@ -99,9 +99,14 @@ ignored by git. Two kinds of record go in.
 - **Session records**, one per session and task slug: the event that wrote it (a hand-off, a close or a sweep),
   its date, whether the session was measured, the kit version that counted, the Claude Code versions seen, the
   counts (kit skills and commands by registry id; tools, programs and Workflow kinds by name) and the figures
-  that could not be counted. A newer measured record of one session and slug supersedes the older one, and a
-  not-measured record never does; readers take the newest measured one. A session with no task is under
-  `unattributed`.
+  that could not be counted. Since the session extractor's schema 11 the counts also hold the session's tokens
+  by thread and model, by skill span and by Workflow kind, and the plugin version of each skill load
+  (`loadVersions`), and the figures that could not be counted include the records whose token usage could not be
+  read (`unreadableUsage`), which Coverage's records-not-counted line names beside the others. The table prints
+  no token figure and no load version. A record written before the extractor counted tokens has no `tokens` in
+  its counts: its token figures and load versions read "not measured", never 0. A newer measured record of one
+  session and slug supersedes the older one, and a not-measured record never does; readers take the newest
+  measured one. A session with no task is under `unattributed`.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
   written or derived. They outlive the entry, which the consolidator drains from the buffer.
 
