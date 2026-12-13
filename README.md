@@ -79,7 +79,7 @@ the measurement behind it.
 - **Review effort in proportion to risk.** A script decides whether a stop gets the full
   [post-task review](#review-your-own-finished-work) or a light close, and the "Safe to close"
   line is computed from git. A batch of patches gets one review per patch and one cold read, and a
-  research run starts small and asks before it adds owners.
+  research run caps its owners and agents and asks before going past the cap.
 
 ## Quick start
 
@@ -117,9 +117,10 @@ flowchart TB
     subgraph second[" "]
         direction LR
         review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
+        release["Decide the release<br/><br/>release-readiness"]
+        review -. "when a release candidate is ready" .-> release
     end
     first --> second
-    review -. "when a release candidate is ready" .-> release["Decide the release<br/><br/>release-readiness"]
     style first fill:none,stroke:none
     style second fill:none,stroke:none
 ```
@@ -358,7 +359,7 @@ remain subject to your authorization.
 
 ```mermaid
 flowchart TB
-    w["review weight, printed by a script from git"] -- "full: a task's close, or work outside .ai/, .specs/ and tasks/" --> a["blast radius"]
+    w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
     w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
     l --> g
     a --> b["code and convention review, with fixes"]
@@ -752,9 +753,9 @@ folder instead:
 It reads what each service repository declares — its build file, its `AGENTS.md` or
 `README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
 with a row per service and a short workspace overview, written into a file, `.ai/team-map.md`,
-beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` gets a short
-pointer to the file, so only the pointer loads in every session and a session reads the table
-when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
+beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` holds the
+kit's rules and a short pointer to the file, so of the team map only the pointer loads in every
+session, and a session reads the table when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
 guessed. It asks before it writes, and nothing goes into a service repository unless you approve
 setting that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's
 own `AGENTS.md` loading, for you to add. A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the
@@ -787,7 +788,7 @@ flowchart LR
 | Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings file, the consolidator promotes durable rules into `AGENTS.md` |
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
-| Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it adds owners |
+| Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
 | Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so a skill to fix or retire is chosen from evidence |
 | The claims are prose | The claims are tests. Pack boundaries, the path and portability contract, and the skill counts on this page are checked in CI |
 
