@@ -103,6 +103,14 @@
 
 ## 2026-12-10
 
+### [SKILL-MODIFIED] A recorded request collection stays one to one through real endpoint changes
+- **Category:** Coverage
+- **Hypothesis:** By planning each request as a Documentation Impact row after a method-and-path search, and by giving the opt-in line's reason to Small work, we expect a project that records a Bruno collection to keep one request per operation through its endpoint changes, with no duplicate added by an agent.
+- **Signal:** The pilot's hand-off for api-request-collections (its criteria 3 to 5), or 2027-02-28, whichever comes first. Confirm if the project's drift test reports 0 missing, 0 extra and 0 duplicate requests after each of at least three endpoint changes, one of them a Small task; refute if any change leaves a duplicate or a missing request that the review did not report.
+- **Risk:** One project opts in, so the sample is three changes, and the evidence reaches the kit only through a hand-off from another machine. The upkeep is a prose rule a session must follow, the mechanism every refuted verdict so far shares; the drift test in the project's CI is the seam.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-10 — SKILL-MODIFIED: A repository can keep one Bruno request collection, and removed endpoints get a row in API Changes
+
 ### [INFRA-MODIFIED] A changed hand-off digest names the newer notes of the same task
 - **Category:** Speed
 - **Hypothesis:** By naming, whenever `lint handoffs <note> --check-digests` finds a changed document, the notes of the note's task dated later and those of its own day, we expect a receiver whose check names such a note to open a named note next, without first listing `.ai/handoffs/` to look for one, because the failure it already stops on now says which notes exist.

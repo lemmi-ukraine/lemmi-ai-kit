@@ -50,7 +50,7 @@
 
 ## API Changes
 
-<!-- New or modified endpoints. Skip if no API changes. -->
+<!-- Each endpoint this work adds, modifies or removes, one row each; its Description says which. Skip if no API changes. -->
 
 | Method | Path | Description | Auth Required |
 |--------|------|-------------|---------------|
