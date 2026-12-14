@@ -275,7 +275,8 @@ you did.
    Put anything long in `references/` and link to it, rather than growing one
    file — the loader reads `SKILL.md` first and follows links only when needed.
 2. Register it in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with a
-   `name`, `profile`, `invocation` and `summary`. Each is validated. The
+   `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill),
+   `profile`, `invocation` and `summary`. Each is validated. The
    manifest lives in the core pack and registers the skills of **every** pack.
    - `profile` must be one of the values in `PROFILES` in
      [`plugins/core/src/lemmi_ai_kit/manifest.py`](plugins/core/src/lemmi_ai_kit/manifest.py)

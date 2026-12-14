@@ -118,7 +118,7 @@ tooling cannot see.
 | 1 | `.claude-plugin/marketplace.json` | an entry with `"source": "./plugins/<pack>"` — a bare string |
 | 2 | `.agents/plugins/marketplace.json` | the same pack with `"source": {"source": "local", "path": "./plugins/<pack>"}`, plus `policy` and `category` |
 | 3 | `plugins/core/src/lemmi_ai_kit/manifest.py` | the pack name in `Pack`, `PACKS` and `PACK_PLUGIN_NAMES`; and the pack's **profile**, which is its own name, in `PROFILES` (`pack_for_profile()` needs no edit) |
-| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, the profile from step 3, `invocation` and `summary` |
+| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill), the profile from step 3, `invocation` and `summary` |
 | 5 | `docs/upstream-sync.toml` | one row per skill, **sorted by name**, each with an explicit `upstream` (`""` when there is no counterpart) and a `direction` (`"kit-origin"` when `upstream` is empty) |
 | 6 | `README.md` | the skill counts |
 | 7 | `tests/test_upstream_sync.py` | each `kit-origin` skill: one line in the pinned set of `test_the_kit_origin_set_is_the_measured_one` |

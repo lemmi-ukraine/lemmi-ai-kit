@@ -51,11 +51,12 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -80,6 +81,13 @@ SCHEMA_VERSION = 9
 # beside homeReads, so SCHEMA_KEYS gains no key: the shell commands that the rules of the project
 # the run is started from forbid (its .ai/rule-actions.json), main thread and sub-agents apart,
 # counted beside the classes (see the rule-action comment below knowledge_use).
+# v10 renames and removes no key and moves no count. It adds sessions[].kitUsage: the session's
+# tool calls by thread, its skill loads by source with their spans, the kit skills listed to it,
+# each mapped to its registry id, and what could not be counted (see the kit-usage comment above
+# kit_usage_for_session), with its support-CLI runs, skill-script runs, programs and Workflow runs
+# (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
+# task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
+# walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -90,6 +98,7 @@ SCHEMA_KEYS = {
         "sessions",
         "deepDiveCandidates",  # v4 (C-1): deterministic Phase-3 selection
         "subAgentDeepDiveCandidates",  # v4 (C-1): deterministic Phase-3b selection
+        "unmeasured",  # v10: sessions asked for and not measured, with the reason
     ],
     "session": [
         "sessionId",
@@ -115,6 +124,7 @@ SCHEMA_KEYS = {
         "environmentShapes",  # v5: environment shape -> count, main thread
         "knowledgeUse",  # v7: home reads, main thread and sub-agents apart
         "transcriptOmittedBytes",  # v8: bytes the 120 KB cap left out of the digest
+        "kitUsage",  # v10: kit use by registry id, tools by thread, not-counted figures
     ],
 }
 
@@ -893,7 +903,7 @@ def tool_input_summary(name, inp):
 
 
 # --- per-session processing ------------------------------------------------------------------
-def iter_jsonl(path, left_out=None):
+def iter_jsonl(path, left_out=None, unreadable=None):
     """Yield parsed objects from a JSONL file; skip malformed lines without aborting.
 
     Each event is yielded once. A session that was resumed or compacted can write earlier events
@@ -907,19 +917,27 @@ def iter_jsonl(path, left_out=None):
     repeat while it folds the state lines that have no uuid. A line whose uuid is absent, empty or
     not a string is always yielded: state lines and the rows of an older transcript carry none.
     When `left_out` is a list, the uuid of each repeat that was left out is appended to it, so that
-    the caller can say that it happened."""
+    the caller can say that it happened. When `unreadable` is a list, the line number (from 1) of
+    each non-blank line that is not a JSON object is appended to it in the same way: a line that
+    is not JSON, one nested deeper than the parser's recursion limit, and a valid JSON value that
+    is not an object (sessions[].kitUsage.notCounted)."""
     seen = set()
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
+            for number, line in enumerate(fh, 1):
                 line = line.strip()
                 if not line:
                     continue
                 try:
                     obj = json.loads(line)
-                except (ValueError, json.JSONDecodeError):
+                except (ValueError, json.JSONDecodeError, RecursionError):
+                    # RecursionError: a value nested deeper than the parser's limit
+                    if unreadable is not None:
+                        unreadable.append(number)
                     continue
                 if not isinstance(obj, dict):
+                    if unreadable is not None:
+                        unreadable.append(number)
                     continue  # valid-but-non-object lines (bare strings/numbers)
                 uid = obj.get("uuid")
                 if isinstance(uid, str) and uid:
@@ -1226,6 +1244,13 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
     sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
+    try:  # v10: a pass of its own, which never costs the session the keys above
+        sess["kitUsage"] = kit_usage_for_session(jsonl_path)
+    except Exception as exc:  # the class only: the message may hold a path or a name
+        print(
+            f"  ! kitUsage not measured for {sid[:8]}: {type(exc).__name__}",
+            file=sys.stderr,
+        )
     if replays is not None and left_out:
         replays[sid] = len(left_out)
 
@@ -1828,15 +1853,17 @@ def _paren_pairs(text):
     return pairs
 
 
-def _single_quoted(text, start, doubled):
+def _single_quoted(text, start, doubled, left_open=None):
     """(the text inside, the index after the closing quote) of a single-quoted string whose text
     starts at `start`. With `doubled` (PowerShell) two quotes inside stand for one. A string that
-    never closes takes the rest of `text`."""
+    never closes takes the rest of `text`, and adds "quote" to `left_open` when one is given."""
     parts = []
     while True:
         end = text.find("'", start)
         if end < 0:
             parts.append(text[start:])
+            if left_open is not None:
+                left_open.append("quote")
             return "".join(parts), len(text)
         parts.append(text[start:end])
         if not (doubled and text.startswith("''", end)):
@@ -1845,22 +1872,26 @@ def _single_quoted(text, start, doubled):
         start = end + 2
 
 
-def _ansi_quoted(text, start):
+def _ansi_quoted(text, start, left_open=None):
     """(the text inside, the index after the closing quote) of a Bash $'...' string whose text
-    starts at `start`; one that never closes takes the rest of `text`."""
+    starts at `start`; one that never closes takes the rest of `text`, and adds "quote" to
+    `left_open` when one is given."""
     inside = _ANSI_QUOTED_RE.match(text, start)
     end = inside.end()
     if text.startswith("'", end):
         return inside.group(), end + 1
+    if left_open is not None:
+        left_open.append("quote")
     return text[start:], len(text)
 
 
-def _past_heredoc_bodies(text, start, marks):
+def _past_heredoc_bodies(text, start, marks, left_open=None):
     """The index after the bodies of the heredocs that `marks` name, in the order opened, each
     as (the mark, whether `<<-` opened it). The first body starts with the line at `start`, and
     each ends with the line that is its mark exactly, after `<<-` strips the line's leading tabs,
     or with `text`: a mark that is indented any other way, or that a blank follows, is one more
-    line of the body. A carriage return at a line's end is part of the line's end."""
+    line of the body. A carriage return at a line's end is part of the line's end. A body that
+    ends with `text` adds "heredoc" to `left_open` when one is given."""
     size = len(text)
     for mark, dashed in marks:
         while start < size:
@@ -1870,6 +1901,9 @@ def _past_heredoc_bodies(text, start, marks):
             start = min(end + 1, size)
             if (line.lstrip("\t") if dashed else line) == mark:
                 break
+        else:
+            if left_open is not None:
+                left_open.append("heredoc")
     return start
 
 
@@ -1890,7 +1924,7 @@ def _shell_list(closer=None):
     return {"closer": closer, "words": [], "word": None, "cut": False}
 
 
-def _shell_commands(tool, command):
+def _shell_commands(tool, command, unclosed=None):
     """The simple commands of one shell command, in the order written: a list whose items are the
     words of a simple command (strings, quotes removed, the verb first) and, for Bash, _SCOPE_IN
     and _SCOPE_OUT around the commands of a subshell or a substitution, whose moves end with it
@@ -1907,7 +1941,12 @@ def _shell_commands(tool, command):
     that command's word holds _SHELL_OPAQUE in their place, as it does for `${...}`, arithmetic
     and a here-string. The words after a redirect are not arguments and are left out. The scan is
     one pass that never fails: a quote, a group or a body that never closes takes the rest of the
-    text."""
+    text. `unclosed`, a list when given, gets one item for each quote, substitution or subshell,
+    or heredoc body the text leaves open ("quote", "substitution", which an open `(` is too, or
+    "heredoc"); what is returned is the same with it or without it. Braces are not
+    matched: an unbalanced `{` group is split and its commands are listed, and a `)` that closes
+    nothing ends a `case` pattern (_PATTERN_END), so a reader that drops a pattern's words drops
+    the commands before a stray one; neither is reported in `unclosed`."""
     powershell = tool == "PowerShell"
     leads = () if powershell else SHELL_LEAD_WORDS
     escape = "`" if powershell else "\\"
@@ -2000,7 +2039,7 @@ def _shell_commands(tool, command):
             return _past_braces(command, at + 2)
         if not (powershell or in_quotes):
             if command.startswith("'", at + 1):
-                inside, after = _ansi_quoted(command, at + 2)
+                inside, after = _ansi_quoted(command, at + 2, unclosed)
                 add(owner, inside)
                 return after
             if command.startswith('"', at + 1):
@@ -2040,7 +2079,7 @@ def _shell_commands(tool, command):
             out.append(_LIST_END)
             if not heredocs:
                 return at + 1
-            after = _past_heredoc_bodies(command, at + 1, heredocs)
+            after = _past_heredoc_bodies(command, at + 1, heredocs, unclosed)
             heredocs.clear()
             return after
         if c.isspace():
@@ -2049,7 +2088,7 @@ def _shell_commands(tool, command):
         if c == escape:
             return escaped(owner, at, False)
         if c == "'":
-            inside, after = _single_quoted(command, at + 1, powershell)
+            inside, after = _single_quoted(command, at + 1, powershell, unclosed)
             add(owner, inside)
             return after
         if c == '"':
@@ -2142,6 +2181,12 @@ def _shell_commands(tool, command):
         else:
             after = code_step(top, i)
         i = after if after > i else i + 1
+    if unclosed is not None:
+        unclosed.extend(
+            "quote" if top is _SHELL_QUOTED else "substitution" for top in stack[1:]
+        )
+        if heredocs:  # a heredoc opened on the last line: its body never starts
+            unclosed.append("heredoc")
     while stack:
         top = stack.pop()
         if top is not _SHELL_QUOTED:
@@ -3768,6 +3813,1194 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
     return path
 
 
+# --- kit usage (v10): sessions[].kitUsage --------------------------------------------------------
+# What a session used of the kit, keyed by the registry ids of the Core plugin this script ships in
+# (the manifest.toml beside the support CLI's package), counted beside the classes: no class, exit code, digest
+# or other key moves. kit_usage_for_session is a pass of its own, run once per session after the
+# walk: it reads the main transcript and every helper's again through iter_jsonl, so a repeated
+# uuid is left out as the walk leaves it out, and it shares no state with the walk. Every object
+# holds only non-zero counters, so a reader takes a missing one as 0.
+#   * tools: each tool_use id once, from assistant records only, by thread: `main` (the session's
+#     own transcript), `agent` (a helper the Agent tool started) and `workflow` (a helper under
+#     subagents/workflows/, told apart as walk_subagents tells them). `main` equals toolsUsed but
+#     when a tool_use id is written more than once (twice in one record, or in two records that
+#     iter_jsonl both keeps: two uuids, or none), a block has no non-empty string name or a name
+#     is no key (below): toolsUsed counts every block by its name, a nameless one under "?", where
+#     a nameless block is an unknown shape here and a name that is no key counts under `_other`.
+#   * skills: each load by source. `operator` and `harness` are slash commands, read and told apart
+#     as slashCommands[].by is but every one counted (slashCommands keeps 40); `model` is the Skill
+#     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper, its name
+#     taken without one leading "/". A slash command is a load when the registry maps its name or
+#     when the transcript's next user, assistant or system record does not begin with a built-in's
+#     local output (LOCAL_COMMAND_OUTPUT): a built-in such as /context opens, ends and counts
+#     nothing, and a skill or custom command, which expands into a prompt, is a load. Each load has
+#     a span [calls, seconds, errors]: the tool calls after it, the seconds from the load's own
+#     timestamp (the first stamped record after it when the load has none) to the latest record
+#     (0 when no record of the span is stamped) and the results marked is_error,
+#     up to the next operator
+#     turn (operator_turn_text: a typed prompt or an answer; a task notification or a peer's message
+#     is not one), the next load in the same transcript, or that transcript's end. The record that
+#     ends a span is not in it. A helper's transcript holds no operator turn: only its next load or
+#     its end ends a span there, and a helper's load never ends the main thread's span.
+#   * exposure: the ids that skill_listing attachments name, once per session.
+#   * mapping (map_kit_name): exact and case-sensitive, as Registry.lookup of lemmi_ai_kit.manifest
+#     maps, which this script cannot import: a live name, then a live alias, then a retired name,
+#     after one leading `lemmi-ai-kit-<pack>:` is stripped for every pack a skill row names. A
+#     name the registry does not hold is counted under `unregistered`, bare, and one that is no key
+#     (_kit_key, a skill name's rule) under `_other`; a Claude Code tool keeps its name. A registry
+#     that cannot be read maps nothing: `registry` reads "not read" with a fixed reason, the loads
+#     are kept by name in `skillsByName` (a name that is no key under `_other`), and no id-keyed key
+#     is written.
+#   * notCounted: records of a known type the pass cannot read (unknownShapes: a message content
+#     of the wrong type, a tool_use block with no name, a Skill call whose skill is not a string, a
+#     skill listing with no list of names; and each distinct `version` that does not fit
+#     KIT_VERSION_RE, which ccVersions leaves out), records of a type in neither list below
+#     (unknownTypes, by type name, a record with no type as NO_RECORD_TYPE), lines that are not a
+#     JSON object, a valid JSON value that is not an object such as [1] included
+#     (unreadableLines), and the number of distinct bare names under `unregistered`, counted
+#     before the key rule sends some to `_other` (unmappedNames).
+#   * A tool's name and an unknown type's name are keys by the program rule of _kit_key (part 2,
+#     below): one that does not fit is counted under `_other` of the same map, uses added.
+# A failure of the pass costs the session only its kitUsage key (process_session), and main lists
+# the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
+KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
+KIT_PLUGIN_PREFIX = "lemmi-ai-kit-{}:"
+REGISTRY_READ = "read"
+REGISTRY_NOT_READ = "not read"
+REGISTRY_ABSENT = "manifest absent"
+REGISTRY_UNREADABLE = "manifest unreadable"
+REGISTRY_NOT_TOML = "manifest not valid TOML"
+REGISTRY_NO_SKILL_ROWS = "manifest holds no skill rows"
+KIT_THREADS = ("main", "agent", "workflow")
+LOAD_SOURCES = ("operator", "harness", "model", "agent", "workflow")
+# What map_kit_name files a name under.
+KIT_SKILL_ID = "id"
+KIT_UNREGISTERED = "unregistered"
+KIT_TOOL = "tool"
+KIT_COMMAND = "command"
+# map_kit_name's default kind; with KIT_COMMAND, the kind that _kit_key keys by the name rule
+KIT_SKILL = "skill"
+SKILL_TOOL = "Skill"
+SKILL_LISTING = "skill_listing"
+NO_RECORD_TYPE = "_no_type"
+# A Claude Code version that ccVersions keeps: the ledger's version-string shape
+# (lemmi_ai_kit.usage_ledger, _NAME_RE).
+KIT_VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}")
+# A skill name the model or the operator wrote becomes a key by the name rule of _kit_key (part 2,
+# below); any other name is counted under KIT_OTHER_KEY.
+# How a built-in slash command's local output begins: the system record (subtype local_command)
+# of current builds and the user record of older ones (_local_command_output).
+LOCAL_COMMAND_OUTPUT = ("<local-command-stdout>", "<local-command-stderr>")
+# The record types the walk reads, and those it leaves alone on purpose: the ones its own comment
+# names, the request blob its replay test plants, those a scan of a real store found (Claude Code
+# 2.1.340 and 2.1.341, 2026-12-11) and those the kit-usage research's census of three stores
+# skipped (isolation-latch, permission-mode, agent-name, pr-link, custom-title). Any other type
+# is counted by name under notCounted.unknownTypes, so a type an upgrade renames shows up.
+RECORD_TYPES_READ = frozenset(("user", "assistant", "attachment", "system", "ai-title"))
+RECORD_TYPES_IGNORED = frozenset(
+    (
+        "last-prompt",
+        "queue-operation",
+        "file-history-snapshot",
+        "file-history-delta",
+        "mode",
+        "permission-mode",
+        "api-request",
+        "api-request-blob",
+        "api-request-route",
+        "api-request-shape",
+        "session-owner",
+        "atis-latch",
+        "isolation-latch",
+        "tools-used",
+        "cost-state",
+        "agent-name",
+        "custom-title",
+        "pr-link",
+        # Older builds' types, which process_session passes over as it passes over the rest.
+        "summary",
+        "progress",
+    )
+)
+KNOWN_RECORD_TYPES = RECORD_TYPES_READ | RECORD_TYPES_IGNORED
+
+
+def kit_registry_from_data(data):
+    """The skill rows of a parsed manifest.toml as the pass maps by: {"ids": {name: id},
+    "prefixes": (prefix, ...)}. Names are written as Registry._index writes them, weakest first,
+    so that a live name wins over a live alias, which wins over a retired skill's name. A row
+    whose name or id is not a string is left out; a manifest with no skill row raises
+    ValueError."""
+    rows = data.get("skills") if isinstance(data, dict) else None
+    skills = [
+        row
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and isinstance(row.get("id"), str)
+    ]
+    if not skills:
+        raise ValueError(REGISTRY_NO_SKILL_ROWS)
+    retired = data.get("retired")
+    ids = {}
+    for row in retired if isinstance(retired, list) else []:
+        if (
+            isinstance(row, dict)
+            and row.get("kind") == "skill"
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("id"), str)
+        ):
+            ids[row["name"]] = row["id"]
+    for row in skills:
+        aliases = row.get("aliases")
+        for alias in aliases if isinstance(aliases, list) else []:
+            if isinstance(alias, str) and alias:
+                ids[alias] = row["id"]
+    for row in skills:
+        ids[row["name"]] = row["id"]
+    packs = sorted(
+        {row["profile"] for row in skills if isinstance(row.get("profile"), str)}
+    )
+    return {
+        "ids": ids,
+        "prefixes": tuple(KIT_PLUGIN_PREFIX.format(p) for p in packs),
+        "commands": _kit_command_ids(data),
+    }
+
+
+def _kit_command_ids(data):
+    """{name: id} of the support CLI's subcommands in a parsed manifest.toml, written as the skills'
+    are, weakest first: a retired command's name, then a live alias, then a live name. A row
+    whose name or id is not a string is left out."""
+    ids = {}
+    retired = data.get("retired")
+    for row in retired if isinstance(retired, list) else []:
+        if (
+            isinstance(row, dict)
+            and row.get("kind") == KIT_COMMAND
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("id"), str)
+        ):
+            ids[row["name"]] = row["id"]
+    rows = data.get("commands")
+    commands = [
+        row
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and isinstance(row.get("id"), str)
+    ]
+    for row in commands:
+        aliases = row.get("aliases")
+        for alias in aliases if isinstance(aliases, list) else []:
+            if isinstance(alias, str) and alias:
+                ids[alias] = row["id"]
+    for row in commands:
+        ids[row["name"]] = row["id"]
+    return ids
+
+
+def load_kit_registry():
+    """(registry, None) from the manifest of the Core plugin this script ships in, three folders
+    up, or (None, reason) when it cannot be read. The reason is a fixed phrase, never a path or
+    the parser's own message. A copy fewer than four folders deep has no plugin three folders up
+    (IndexError), which reads as an absent manifest."""
+    try:
+        with open(Path(__file__).parents[3] / KIT_MANIFEST, "rb") as fh:
+            data = tomllib.load(fh)
+    except (FileNotFoundError, IndexError):
+        return None, REGISTRY_ABSENT
+    except OSError:
+        return None, REGISTRY_UNREADABLE
+    except ValueError:  # tomllib.TOMLDecodeError, or bytes that are not UTF-8
+        return None, REGISTRY_NOT_TOML
+    try:
+        return kit_registry_from_data(data), None
+    except ValueError:
+        return None, REGISTRY_NO_SKILL_ROWS
+
+
+def map_kit_name(registry, name, kind="skill"):
+    """Where a counted name is filed: (KIT_TOOL, name) for a Claude Code tool, which keeps its name
+    and never maps; (KIT_SKILL_ID, id) for a skill name the registry holds; (KIT_UNREGISTERED,
+    bare name) for one it does not, with its kit prefix stripped. A support-CLI
+    subcommand (KIT_COMMAND) has no prefix: (KIT_SKILL_ID, its LAK-C id) or (KIT_UNREGISTERED,
+    name)."""
+    if kind == KIT_TOOL:
+        return KIT_TOOL, name
+    if kind == KIT_COMMAND:
+        found = registry.get("commands", {}).get(name)
+        return (KIT_SKILL_ID, found) if found else (KIT_UNREGISTERED, name)
+    bare = name
+    for prefix in registry["prefixes"]:
+        if name.startswith(prefix):
+            bare = name[len(prefix) :]
+            break
+    found = registry["ids"].get(bare)
+    return (KIT_SKILL_ID, found) if found else (KIT_UNREGISTERED, bare)
+
+
+def _kit_time(stamp):
+    """A record's timestamp in seconds since the epoch, or None when it has none that parses."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=UTC)).timestamp()
+
+
+def _slash_command_name(block):
+    """The command a slash-command text block names, read as the walk reads slashCommands: a text
+    block that is not the operator's own text and holds <command-name>; else None."""
+    text = block.get("text")
+    if not isinstance(text, str) or is_real_user_text(text):
+        return None
+    found = COMMAND_NAME_RE.search(text)
+    return found.group(1) if found else None
+
+
+def _local_command_output(obj):
+    """True for a record whose text block begins with a built-in slash command's local output
+    marker (LOCAL_COMMAND_OUTPUT): a system record's own content, any other record's message."""
+    content = obj.get("content") if obj.get("type") == "system" else None
+    blocks = _record_blocks(content if content is not None else _message_content(obj))
+    return any(
+        isinstance(b, dict)
+        and isinstance(b.get("text"), str)
+        and b["text"].lstrip().startswith(LOCAL_COMMAND_OUTPUT)
+        for b in blocks
+    )
+
+
+def _kit_helpers(jsonl_path):
+    """(thread, path) for each helper transcript of a session, in walk_subagents' order."""
+    sub_root = jsonl_path.parent / jsonl_path.stem / "subagents"
+    if not sub_root.is_dir():
+        return []
+    return [
+        (
+            "workflow"
+            if jf.relative_to(sub_root).parts[0] == SUBAGENT_WORKFLOWS_DIR
+            else "agent",
+            jf,
+        )
+        for jf in sorted(sub_root.rglob(SUBAGENT_GLOB))
+    ]
+
+
+class _KitSpans:
+    """The open span of one transcript: a load opens one and closes the one before it. A slash
+    command the registry does not map is held until the transcript's next record shows whether it
+    printed local output (not a load) or not (a load)."""
+
+    def __init__(self, loads):
+        self.loads = loads  # the session's (source, name, span) list, in load order
+        # [calls, errors, load's time, latest, out] while a span is open
+        self.span = None
+        # (source, name, time) of a slash command not yet known to be a load
+        self.held = None
+
+    def open(self, source, name, when):
+        self.settle(local=False)
+        self.close()
+        out = []
+        self.loads.append((source, name, out))
+        self.span = [0, 0, when, when, out]
+
+    def hold(self, source, name, when):
+        # A command after a command: the first printed nothing local, so it is a load.
+        self.settle(local=False)
+        self.held = (source, name, when)
+
+    def settle(self, local):
+        """Decide the held command: a built-in that printed local output opens, ends and counts
+        nothing (its time is a record of the open span); any other command is a load."""
+        if self.held is not None:
+            source, name, when = self.held
+            self.held = None
+            if local:
+                self.stamp(when)
+            else:
+                self.open(source, name, when)
+
+    def stamp(self, when):
+        # A record stamped before its load does not stretch the span backwards. A load with no
+        # timestamp of its own starts its span at the first stamped record after it.
+        if self.span is not None and self.held is None and when is not None:
+            if self.span[2] is None:
+                self.span[2] = when
+            latest = self.span[3]
+            self.span[3] = when if latest is None else max(latest, when)
+
+    def call(self):
+        if self.span is not None:
+            self.span[0] += 1
+
+    def error(self):
+        if self.span is not None:
+            self.span[1] += 1
+
+    def close(self):
+        if self.span is not None:
+            calls, errors, start, latest, out = self.span
+            seconds = round(latest - start) if start is not None else 0
+            out.extend((calls, seconds, errors))
+            self.span = None
+
+
+def _kit_assistant(obj, thread, tally, spans, id_to_tool, when):
+    """Count one assistant record's tool calls and Skill loads."""
+    content = _message_content(obj)
+    if not isinstance(content, list):
+        tally["shapes"] += 1
+        return
+    odd = False
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use":
+            continue
+        name, tid = b.get("name"), b.get("id")
+        if not isinstance(name, str) or not name:
+            odd = True
+            continue
+        if isinstance(tid, str) and tid:
+            if tid in tally["seen"]:
+                continue
+            tally["seen"].add(tid)
+            id_to_tool[tid] = name
+        tally["tools"][thread][name] += 1
+        if name == SKILL_TOOL:
+            inp = b.get("input")
+            skill = inp.get("skill") if isinstance(inp, dict) else None
+            # Any string is a load; a name that is no key is counted as KIT_OTHER_KEY.
+            if isinstance(skill, str):
+                source = "model" if thread == "main" else thread
+                spans.open(source, skill.removeprefix("/"), when)
+                continue
+            odd = True
+        spans.call()
+    if odd:  # a record counts once, however many of its blocks could not be read
+        tally["shapes"] += 1
+
+
+def _kit_user(obj, main, tally, spans, when):
+    """Count one user record's error results and, on the main thread, its slash commands."""
+    content = _message_content(obj)
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    elif not isinstance(content, list):
+        tally["shapes"] += 1
+        return
+    for b in content:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "tool_result" and b.get("is_error") is True:
+            spans.error()
+        elif main and b.get("type") == "text":
+            name = _slash_command_name(b)
+            if name:
+                by = "operator" if _sent_by_operator(obj) else "harness"
+                if tally["maps"](name):
+                    spans.open(by, name, when)
+                else:
+                    spans.hold(by, name, when)
+
+
+def _kit_thread(path, thread, tally):
+    """Count one transcript of a session into `tally` (see the kit-usage comment)."""
+    main = thread == "main"
+    unreadable = []
+    id_to_tool = {}  # the main thread's tool_use ids, which pair an answer with its question
+    spans = _KitSpans(tally["loads"])
+    for obj in iter_jsonl(path, unreadable=unreadable):
+        version = obj.get("version")
+        if isinstance(version, str) and version:
+            tally["versions"].add(version)
+        otype = obj.get("type")
+        when = _kit_time(obj.get("timestamp"))
+        if not isinstance(otype, str) or otype not in KNOWN_RECORD_TYPES:
+            tally["types"][otype if isinstance(otype, str) else NO_RECORD_TYPE] += 1
+            spans.stamp(when)
+            continue
+        if spans.held is not None and otype in ("user", "assistant", "system"):
+            spans.settle(local=_local_command_output(obj))
+        # The record that ends a span is not in it: the span closes before the record is read,
+        # and a load in the record closes it as it opens its own (_KitSpans.open).
+        if (
+            main
+            and otype in ("user", "attachment")
+            and operator_turn_text(obj, id_to_tool)
+        ):
+            spans.close()
+        if otype == "assistant":
+            _kit_assistant(obj, thread, tally, spans, id_to_tool, when)
+            _kit_shell_calls(obj, thread, tally)
+        elif otype == "user":
+            _kit_user(obj, main, tally, spans, when)
+            _kit_shell_results(obj, tally)
+        elif otype == "attachment":
+            att = obj.get("attachment")
+            if isinstance(att, dict) and att.get("type") == SKILL_LISTING:
+                names = att.get("names")
+                if isinstance(names, list):
+                    tally["listed"].update(n for n in names if isinstance(n, str))
+                else:
+                    tally["shapes"] += 1
+        spans.stamp(when)
+    spans.settle(local=False)
+    spans.close()
+    tally["unreadable"] += len(unreadable)
+
+
+def _kit_keyed(pairs):
+    """{key: n} over (name, n) pairs, each name a key by the program rule of _kit_key, so names
+    that fit no rule add their counts under KIT_OTHER_KEY; the keys sorted."""
+    keyed = defaultdict(int)
+    for name, n in pairs:
+        keyed[_kit_key(name)] += n
+    return dict(sorted(keyed.items()))
+
+
+def _kit_loads(loads, key_of):
+    """{key: {"loads": {source: n}, "spans": [...]}} over `loads`, a key from key_of(name) (None
+    leaves the load out), the spans in load order, the keys sorted."""
+    out = {}
+    for source, name, span in loads:
+        key = key_of(name)
+        if key is None:
+            continue
+        entry = out.setdefault(key, {"loads": defaultdict(int), "spans": []})
+        entry["loads"][source] += 1
+        entry["spans"].append(span)
+    return {
+        key: {
+            "loads": {s: entry["loads"][s] for s in LOAD_SOURCES if entry["loads"][s]},
+            "spans": entry["spans"],
+        }
+        for key, entry in sorted(out.items())
+    }
+
+
+def kit_usage_for_session(jsonl_path):
+    """sessions[].kitUsage of the session whose main transcript is `jsonl_path` (see the kit-usage
+    comment above). It reads the transcripts itself and changes nothing the walk wrote."""
+    registry, reason = load_kit_registry()
+    tally = {
+        # Whether the registry maps a slash command's name: one it maps is a load at once.
+        "maps": lambda name: (
+            registry is not None and map_kit_name(registry, name)[0] == KIT_SKILL_ID
+        ),
+        "tools": {thread: defaultdict(int) for thread in KIT_THREADS},
+        "seen": set(),  # tool_use ids counted so far, over every thread of the session
+        "loads": [],  # (source, name, span) in load order: main first, then each helper
+        "listed": set(),  # the names skill_listing attachments carry
+        "versions": set(),
+        "shapes": 0,
+        "types": defaultdict(int),
+        "unreadable": 0,
+        "shell": _kit_shell_tally(),  # Bash and Workflow calls (see kit_shell_uses)
+    }
+    _kit_thread(jsonl_path, "main", tally)
+    for thread, path in _kit_helpers(jsonl_path):
+        _kit_thread(path, thread, tally)
+
+    usage = {"registry": REGISTRY_NOT_READ if registry is None else REGISTRY_READ}
+    if registry is None:
+        usage["registryReason"] = reason
+    versions = sorted(tally["versions"])
+    usage["ccVersions"] = [v for v in versions if KIT_VERSION_RE.fullmatch(v)]
+    usage["tools"] = {
+        thread: _kit_keyed(
+            (map_kit_name(registry, name, KIT_TOOL)[1], n)
+            for name, n in tally["tools"][thread].items()
+        )
+        for thread in KIT_THREADS
+    }
+    unregistered = defaultdict(int)
+    # the distinct bare names under unregistered.skills, before the key rule
+    unmapped = set()
+    if registry is None:
+        usage["skillsByName"] = _kit_loads(
+            tally["loads"], lambda name: _kit_key(name, KIT_SKILL)
+        )
+    else:
+
+        def skill_id(name):
+            verdict, key = map_kit_name(registry, name)
+            if verdict == KIT_SKILL_ID:
+                return key
+            unmapped.add(key)
+            unregistered[_kit_key(key, KIT_SKILL)] += 1
+            return None
+
+        usage["skills"] = _kit_loads(tally["loads"], skill_id)
+        listed = (map_kit_name(registry, name) for name in tally["listed"])
+        usage["exposure"] = sorted(
+            {key for verdict, key in listed if verdict == KIT_SKILL_ID}
+        )
+        usage["unregistered"] = {"skills": dict(sorted(unregistered.items()))}
+    unmapped_commands = _kit_shell_usage(tally["shell"], registry, usage)
+    figures = {
+        "unknownShapes": tally["shapes"] + len(versions) - len(usage["ccVersions"]),
+        "unknownTypes": _kit_keyed(tally["types"].items()),
+        "unreadableLines": tally["unreadable"],
+        "unparsedCommands": tally["shell"]["unparsed"],
+        "unmappedNames": len(unmapped) + unmapped_commands,
+    }
+    usage["notCounted"] = {key: value for key, value in figures.items() if value}
+    return usage
+
+
+# --- kit usage, part 2 (v10): commands, scripts, programs and Workflow runs ------------------------
+# The kit-usage pass also reads each Bash call and each Workflow call of a session, in every thread,
+# each tool_use id once. PowerShell calls are not read.
+#   * A Bash call's command is walked by _shell_commands, which yields its simple commands outside
+#     quotes and heredoc bodies; Bash's reserved words, the patterns of a `case` branch and a
+#     function definition `name()` are no command, and an empty program word runs nothing
+#     (_kit_simple_commands, kit_command_use). Before the walk, an unquoted Windows absolute path
+#     (a drive letter, or a UNC `\\host\share`) and an unquoted path of a skill script's shape
+#     have their backslashes made forward slashes (_kit_windows_paths), which Bash's escape would
+#     otherwise remove. Each simple command is stripped of what runs its program
+#     (_kit_unwrap): leading NAME=value assignments, `env` with its options and assignments, `time`,
+#     `nice`, and `uv [options] run [options]`, where UV_VALUE_OPTIONS names the options that take
+#     a value and any other option takes none. kit_command_use then reads what is left as:
+#       - a support-CLI run: a Python interpreter with `-m lemmi_ai_kit <sub>`, or the console
+#         script KIT_CLI_PROGRAM followed by `<sub>`. The subcommand maps to its LAK-C id, `lint`
+#         with its target, the first word left after lint's options and their values
+#         (KIT_LINT_OPTIONS, an option written as a unique prefix of one, as argparse reads
+#         `--proj`, included); one the registry does not hold is counted by name under
+#         unregistered.commands, with its uses over all threads;
+#       - a skill-script run: an interpreter, or the script itself, whose path is
+#         .../skills/<skill>/scripts/<file>.py with either separator, keyed
+#         "<skill>/<file>.py";
+#       - any other program, by its name with its path stripped and no argument kept. A shell,
+#         `eval`, `xargs` or `sudo` is itself the program: the quoted command it runs is text.
+#     A call whose result is marked is_error gives one error to each use the call made; a
+#     call with no result gives none. A call whose text leaves a quote, a substitution or
+#     subshell, or a heredoc body open is not read for uses: it is counted once under
+#     notCounted.unparsedCommands.
+#   * Every name that becomes a key is kept only when it fits the rule of its kind (_kit_key); any
+#     other is counted under KIT_OTHER_KEY, so no use or error is lost and the ledger never refuses
+#     the session's record.
+#   * A Workflow call is a run, counted by kind in the thread that made it: the kind of the first
+#     WORKFLOW_KINDS pattern found in its name, in lower case, where the name is the result
+#     record's toolUseResult.workflowName, else the `name` of the `meta` object of the inline
+#     script (WORKFLOW_META_NAME_RE; the script is never run); `unnamed` with no name and
+#     `unclassified` when no pattern matches. The kinds are a heuristic over run names. A resume
+#     (resumeFromRunId set) and a runId already counted in the session are not counted again. No
+#     run name is kept.
+BASH_TOOL = "Bash"
+WORKFLOW_TOOL = "Workflow"
+KIT_CLI_PROGRAM = "lemmi-ai-kit"
+KIT_CLI_MODULE = "lemmi_ai_kit"
+KIT_LINT = "lint"
+# What kit_command_use files a simple command under (KIT_COMMAND for a support-CLI run).
+KIT_SCRIPT = "script"
+KIT_PROGRAM = "program"
+# The key rules of _kit_key, one place for every kitUsage map. A skill's or a subcommand's name
+# fits KIT_NAME_RE, a subset of the ledger's pattern whose first character is a letter or a
+# digit, so that no name can be or merge with KIT_OTHER_KEY. A program's name, a script's key and
+# a lint target fit KIT_KEY_RE, the key pattern of the usage ledger's `counts`
+# (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash, a leading
+# drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), an `@` or a shape of
+# LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. A name that
+# fits no rule is counted under KIT_OTHER_KEY; a program named `_other` fits and is counted with
+# them.
+KIT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
+KIT_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
+KIT_DRIVE_RE = re.compile(r"[A-Za-z]:")
+KIT_OTHER_KEY = "_other"
+# The options of the support CLI's `lint` (lemmi_ai_kit.cli, _build_parser's lint_p, with
+# argparse's -h and --help), each with whether it takes a value; a test holds it equal to the
+# parser's own.
+KIT_LINT_OPTIONS = {
+    "-h": False,
+    "--help": False,
+    "--project": True,
+    "--since": True,
+    "--list-entries": False,
+    "--resolve-anchors": False,
+    "--list-commands": False,
+    "--stand-in": True,
+    "--check-digests": False,
+    "--print-digest": True,
+}
+KIT_PYTHON_RE = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.I)
+# Python's options that take a value: these letters take the rest of their word or the next word.
+PYTHON_VALUE_LETTERS = "cmWX"
+PYTHON_LONG_VALUE_OPTIONS = frozenset(("--check-hash-based-pycs",))
+# The options of `uv` and `uv run` that take a value, from `uv run --help` (uv 0.13.13), with the
+# four hidden ones that help does not print (the last four).
+UV_VALUE_OPTIONS = frozenset(
+    (
+        "--extra",
+        "--no-extra",
+        "--group",
+        "--no-group",
+        "--only-group",
+        "--no-editable-package",
+        "--env-file",
+        "-w",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "--package",
+        "--python-platform",
+        "--index",
+        "--default-index",
+        "-i",
+        "--index-url",
+        "--extra-index-url",
+        "-f",
+        "--find-links",
+        "--index-strategy",
+        "--keyring-provider",
+        "-P",
+        "--upgrade-package",
+        "--upgrade-group",
+        "--resolution",
+        "--prerelease",
+        "--prerelease-package",
+        "--fork-strategy",
+        "--exclude-newer",
+        "--exclude-newer-package",
+        "--no-sources-package",
+        "--reinstall-package",
+        "--link-mode",
+        "-C",
+        "--config-setting",
+        "--config-settings-package",
+        "--no-build-isolation-package",
+        "--no-build-package",
+        "--no-binary-package",
+        "--cache-dir",
+        "--refresh-package",
+        "-p",
+        "--python",
+        "--color",
+        "--allow-insecure-host",
+        "--directory",
+        "--project",
+        "--config-file",
+        "--python-preference",
+        "--max-recursion-depth",
+        "--python-fetch",
+        "--preview-features",
+    )
+)
+# `uv run` flags after which the first word is a module, or a script, that python runs.
+UV_MODULE_FLAGS = frozenset(("-m", "--module"))
+UV_SCRIPT_FLAGS = frozenset(("-s", "--script", "--gui-script"))
+# The wrappers other than `uv run`, each with its options that take a value.
+KIT_WRAPPERS = {
+    "env": frozenset(("-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-P")),
+    "time": frozenset(("-f", "--format", "-o", "--output")),
+    "nice": frozenset(("-n", "--adjustment")),
+}
+# A simple command whose first word is one of these runs no program.
+KIT_SHELL_RESERVED = (
+    SHELL_LEAD_WORDS
+    | frozenset(SHELL_COMPOUND_WORDS)
+    | frozenset(SHELL_COMPOUND_WORDS.values())
+    | frozenset(("function", "[["))
+)
+KIT_SKILL_SCRIPT_RE = re.compile(
+    r"(?:^|[/\\])skills[/\\]([^/\\]+)[/\\]scripts[/\\]([^/\\]+\.py)$"
+)
+_KIT_BACKSLASH_SCRIPT_RE = re.compile(r"\\?skills\\[\w.-]+\\scripts\\[\w.-]+\.py\b")
+# An unquoted Windows absolute path at the start of a word (a drive letter or a UNC `\\host`,
+# then one or more `\part`), a backslash escape outside quotes, or a quoted string. The scan reads
+# an escape before it can take the escaped character for a quote, so `don\'t` opens no quoted
+# string; the path comes first so that a UNC path's `\\` is not read as an escape.
+# _kit_windows_paths rewrites the path only, and leaves an escape and a string as they are.
+_KIT_PATH_PART = r"[^\s\\;&|()<>'\"`$]+"
+_KIT_WINDOWS_PATH_RE = re.compile(
+    rf"(?P<path>(?<![^\s;&|()<>])(?:[A-Za-z]:|\\\\{_KIT_PATH_PART})(?:\\{_KIT_PATH_PART})+)"
+    r"|\\."
+    r"|'[^']*'"
+    r'|"(?:\\.|[^"\\])*"'
+)
+# The first word of a function definition `name()`, as the scan writes it: the name, then the
+# opaque mark that stands for the `()`.
+_KIT_FUNCTION_DEF_RE = re.compile(r"[^\s$/\\=]+" + re.escape(_SHELL_OPAQUE))
+WORKFLOW_META_NAME_RE = re.compile(
+    r"""\bmeta\s*[=:]\s*\{[^{}]{0,2000}?\bname['"]?\s*:\s*(['"`])([^'"`\\\r\n]{1,200})\1"""
+)
+WORKFLOW_UNNAMED = "unnamed"
+WORKFLOW_UNCLASSIFIED = "unclassified"
+# The kind of a Workflow run by its name: the first pattern found in the name, in lower case,
+# wins. The generic patterns of the kit-usage trial's classifier, in its order; the alternatives that name one machine's runs (`run2`,
+# `task\d+-cold`, `merge-stack`, `stack`, `(^|-)rows?-`) are left out on purpose.
+WORKFLOW_KINDS = (
+    (r"build", "1 build code"),
+    (
+        r"^(?!.*(read|review|verify)).*((^|-)fix(es)?(-|$)|fix-round|skeptics-and-fix)",
+        "2 fix rounds (code)",
+    ),
+    (r"^apply|^draft|plan-and", "4 write/edit specs"),
+    (r"runbook|pr-text", "7 review PR texts/runbooks/stack"),
+    (r"readme|docs?-(review|read)", "6 review shipped docs"),
+    (
+        r"critic|verify-.*findings|decisions|test-case-review|close-verify|verify-learnings",
+        "5 review specs/plans",
+    ),
+    (r"review|cold-read|readers|lens|prober|mutation", "3 review code/branch"),
+    (r"apply|draft|wave|test-cases|landing-texts|plan-and", "4 write/edit specs"),
+    (
+        r"research|sweep|census|triage|facts|understand|vs-|challenge|analysis|compare|claims|test$",
+        "8 research/analysis",
+    ),
+)
+
+
+def _kit_key(name, kind=KIT_PROGRAM):
+    """`name` as a key of a kitUsage map, by the rule of its kind (the comment above KIT_NAME_RE):
+    a skill's (KIT_SKILL) or a subcommand's (KIT_COMMAND) name fits KIT_NAME_RE; a script's key
+    (KIT_SCRIPT) fits KIT_KEY_RE with no blank; a program's name or a lint target (any other
+    kind) fits KIT_KEY_RE with no blank and no `/`. No kind holds `..` or a backslash or starts
+    with a drive letter, and none holds a shape the leak gate looks for (LEAK_PATTERNS) or an
+    `@`: a credential or an address typed as the first word of a command is never a key, so it
+    never reaches the aggregate or the ledger. Any other name is KIT_OTHER_KEY."""
+    if (
+        not isinstance(name, str)
+        or ".." in name
+        or "\\" in name
+        or "@" in name
+        or KIT_DRIVE_RE.match(name)
+        or any(pattern.search(name) for pattern in LEAK_PATTERNS)
+    ):
+        return KIT_OTHER_KEY
+    if kind in (KIT_SKILL, KIT_COMMAND):
+        fits = KIT_NAME_RE.fullmatch(name)
+    else:
+        fits = (
+            KIT_KEY_RE.fullmatch(name)
+            and " " not in name
+            and (kind == KIT_SCRIPT or "/" not in name)
+        )
+    return name if fits else KIT_OTHER_KEY
+
+
+def _kit_basename(word):
+    """A program's name: `word` with its path stripped, either separator."""
+    return re.split(r"[/\\]", word)[-1]
+
+
+def _kit_past_options(words, at, value_options):
+    """The index of the first word at or after `at` that is no option: an option named in
+    `value_options` takes the next word as its value, any other option takes none, and `--`
+    ends the options."""
+    while at < len(words) and words[at].startswith("-"):
+        if words[at] == "--":
+            return at + 1
+        at += 2 if words[at] in value_options else 1
+    return at
+
+
+def _kit_uv_run(words, at):
+    """The words that `uv`, at `at`, runs: with `run`, the program after uv's and run's options,
+    with "python" put first for a module (-m), a script flag or a `.py` file; else, or when
+    `uv run` names no program, `uv` itself is the program."""
+    start = _kit_past_options(words, at + 1, UV_VALUE_OPTIONS)
+    if words[start : start + 1] != ["run"]:
+        return words[at:]
+    after, python = start + 1, []
+    while after < len(words) and words[after].startswith("-"):
+        word = words[after]
+        if word == "--":
+            after += 1
+            break
+        if word in UV_MODULE_FLAGS:
+            python = ["python", "-m"]
+        elif word in UV_SCRIPT_FLAGS:
+            python = ["python"]
+        after += 2 if word in UV_VALUE_OPTIONS else 1
+    rest = words[after:]
+    if not rest:
+        return words[at:]
+    if not python and rest[0].casefold().endswith(".py"):
+        python = ["python"]
+    return python + rest
+
+
+def _kit_unwrap(words):
+    """The words of a simple command from the program it runs on: past leading NAME=value
+    assignments and the wrappers (`uv run`, KIT_WRAPPERS) with their options and assignments. A
+    wrapper that runs nothing is itself the program; empty when only assignments are made."""
+    at, size, wrapper = 0, len(words), None
+    while at < size:
+        word = words[at]
+        if _SHELL_ASSIGNMENT_RE.match(word):
+            at += 1
+            continue
+        name = _kit_basename(word)
+        if name == "uv":
+            return _kit_uv_run(words, at)
+        options = KIT_WRAPPERS.get(name)
+        if options is None:
+            return words[at:]
+        wrapper, at = at, _kit_past_options(words, at + 1, options)
+    return [] if wrapper is None else words[wrapper:]
+
+
+def _kit_cli_use(words):
+    """A support-CLI run whose subcommand is words[0], with `lint`'s target: the first word left
+    after lint's options and the values of those that take one (KIT_LINT_OPTIONS), or None when
+    no word is left. None when no subcommand is named (nothing, or an option such as --help
+    first)."""
+    if not words or words[0].startswith("-"):
+        return None
+    target = None
+    if words[0] == KIT_LINT:
+        values = frozenset(o for o, takes in KIT_LINT_OPTIONS.items() if takes)
+        at = _kit_past_options([_kit_lint_option(w) for w in words], 1, values)
+        target = words[at] if at < len(words) else None
+    return KIT_COMMAND, words[0], target
+
+
+def _kit_lint_option(word):
+    """The KIT_LINT_OPTIONS entry `word` names: itself, or the one entry a `--` word is a prefix
+    of, as argparse's allow_abbrev reads it (`--proj` is `--project`). Any other word, an
+    ambiguous prefix such as `--p` included, is returned as it is: no option of the table."""
+    if word in KIT_LINT_OPTIONS or not word.startswith("--") or word == "--":
+        return word
+    found = [option for option in KIT_LINT_OPTIONS if option.startswith(word)]
+    return found[0] if len(found) == 1 else word
+
+
+def _kit_script_use(path):
+    """A skill-script run when `path` is .../skills/<skill>/scripts/<file>.py; else None."""
+    found = KIT_SKILL_SCRIPT_RE.search(path)
+    return (KIT_SCRIPT, f"{found.group(1)}/{found.group(2)}", None) if found else None
+
+
+def _kit_python_use(words):
+    """What a Python interpreter (words[0]) runs: a support-CLI run for `-m lemmi_ai_kit`, a
+    skill-script run for a script that is one, else None (the interpreter is the program). The
+    options are read as Python reads them: -c, -m, -W and -X take the rest of their word or the
+    next word."""
+    at, size = 1, len(words)
+    while at < size and words[at].startswith("-") and words[at] != "-":
+        word = words[at]
+        at += 1
+        if word == "--":
+            break
+        if word.startswith("--"):
+            if word in PYTHON_LONG_VALUE_OPTIONS:
+                at += 1
+            continue
+        for rest_at, letter in enumerate(word[1:], 2):
+            if letter not in PYTHON_VALUE_LETTERS:
+                continue
+            value = word[rest_at:]
+            if not value and at < size:
+                value, at = words[at], at + 1
+            if letter == "c":
+                return None
+            if letter == "m":
+                return _kit_cli_use(words[at:]) if value == KIT_CLI_MODULE else None
+            break
+    return _kit_script_use(words[at]) if at < size else None
+
+
+def kit_command_use(words):
+    """(kind, name, target) of one simple command's words (see the comment above): KIT_COMMAND
+    with the subcommand and, for `lint`, its target (else None); KIT_SCRIPT with
+    "<skill>/<file>.py"; or KIT_PROGRAM with the program's name. None when nothing is run, an
+    empty program word (a lone backslash, or "") included."""
+    runs = _kit_unwrap(words)
+    if not runs or not runs[0]:
+        return None
+    name = _kit_basename(runs[0])
+    if KIT_PYTHON_RE.fullmatch(name):
+        use = _kit_python_use(runs)
+    elif name.casefold().removesuffix(".exe") == KIT_CLI_PROGRAM:
+        use = _kit_cli_use(runs[1:])
+    else:
+        use = _kit_script_use(runs[0])
+    return use or (KIT_PROGRAM, name, None)
+
+
+def _kit_simple_commands(items):
+    """The simple commands of a _shell_commands list that run a program: a reserved word of Bash
+    (KIT_SHELL_RESERVED) starts none, a group or substitution standing alone (its one word the
+    _SHELL_OPAQUE mark; its own commands are listed apart) is none, a function definition
+    `name()` (_KIT_FUNCTION_DEF_RE) is none, a pipeline that ends a `case` branch's patterns
+    (_PATTERN_END) holds none, and the command after a lone `time` keeps it, so that the
+    wrapper's options are stripped with it. The scan joins the first command of a function's
+    body to its definition (`f() { a; b; }` lists `f() { a` and `b`), so that command is not
+    read, as with `function f { a; b; }`; a first word that is a name then a substitution, such
+    as `foo$(bar)`, reads as a definition too (the substitution's commands are still read)."""
+    out, pipeline, timed = [], [], False
+    for item in items:
+        if isinstance(item, str):
+            if item != _PIPE:
+                if item != _PATTERN_END:
+                    out.extend(pipeline)
+                pipeline = []
+            continue
+        if item == ["time"]:
+            timed = True
+            continue
+        if (
+            item[0] not in KIT_SHELL_RESERVED
+            and item != [_SHELL_OPAQUE]
+            and not _KIT_FUNCTION_DEF_RE.fullmatch(item[0])
+        ):
+            pipeline.append(["time", *item] if timed else item)
+        timed = False
+    out.extend(pipeline)
+    return out
+
+
+def _kit_windows_paths(command):
+    """`command` with forward slashes for the backslashes of each unquoted Windows absolute path
+    (_KIT_WINDOWS_PATH_RE) and of each path of a skill script's shape, quoted or not
+    (_KIT_BACKSLASH_SCRIPT_RE), which Bash's escape would otherwise remove: an unquoted
+    drive-letter path to python.exe is then a Python interpreter, and an unknown tool keeps only its file
+    name. A quoted string is left as it is: Bash keeps its backslashes. So is a backslash escape
+    outside quotes, which the scan reads first, so that an escaped quote opens no string."""
+
+    def forward(found):
+        return found.group().replace("\\", "/")
+
+    def forward_path(found):
+        return forward(found) if found.group("path") else found.group()
+
+    text = _KIT_BACKSLASH_SCRIPT_RE.sub(forward, command)
+    return _KIT_WINDOWS_PATH_RE.sub(forward_path, text)
+
+
+def kit_shell_uses(command):
+    """(uses, unclosed) of one Bash command (see the comment above): the (kind, name, target) of
+    each of its simple commands that runs something, in the order written, and what its text
+    leaves open (_shell_commands' `unclosed`). A command that leaves something open is not read
+    for uses: its list of uses is empty."""
+    unclosed = []
+    items = _shell_commands(BASH_TOOL, _kit_windows_paths(command), unclosed)
+    if unclosed:
+        return [], unclosed
+    uses = (kit_command_use(words) for words in _kit_simple_commands(items))
+    return [use for use in uses if use], unclosed
+
+
+def workflow_kind(name):
+    """The kind of a Workflow run named `name` (WORKFLOW_KINDS, first match), WORKFLOW_UNCLASSIFIED
+    when no pattern is found in it, WORKFLOW_UNNAMED when it has no name."""
+    if not name:
+        return WORKFLOW_UNNAMED
+    lowered = name.lower()
+    return next(
+        (kind for pattern, kind in WORKFLOW_KINDS if re.search(pattern, lowered)),
+        WORKFLOW_UNCLASSIFIED,
+    )
+
+
+def _kit_shell_tally():
+    """An empty tally of a session's Bash and Workflow calls."""
+    return {
+        "seen": set(),  # the Bash and Workflow tool_use ids read so far, over every thread
+        "calls": [],  # {"thread", "uses", "erred"} of each Bash call, in call order
+        "runs": [],  # {"thread", "meta", "name", "runId", "resume"} of each Workflow call
+        "byId": {},  # tool_use id -> its call's or run's entry, which its result fills in
+        "unparsed": 0,  # Bash calls whose text leaves something open
+    }
+
+
+def _kit_shell_calls(obj, thread, tally):
+    """Read one assistant record's Bash and Workflow calls into tally["shell"], each tool_use id
+    once. A Bash call with no command text is an unknown shape, counted once per record."""
+    content = _message_content(obj)
+    if not isinstance(content, list):
+        return  # _kit_assistant counted the record as an unknown shape
+    shell, odd = tally["shell"], False
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use":
+            continue
+        name, tid = b.get("name"), b.get("id")
+        if name not in (BASH_TOOL, WORKFLOW_TOOL):
+            continue
+        if isinstance(tid, str) and tid:
+            if tid in shell["seen"]:
+                continue
+            shell["seen"].add(tid)
+        inp = b.get("input")
+        inp = inp if isinstance(inp, dict) else {}
+        if name == BASH_TOOL:
+            command = inp.get("command")
+            if not isinstance(command, str):
+                odd = True
+                continue
+            uses, unclosed = kit_shell_uses(command)
+            shell["unparsed"] += 1 if unclosed else 0
+            entry = {"thread": thread, "uses": uses, "erred": False}
+            shell["calls"].append(entry)
+        else:
+            script, resume = inp.get("script"), inp.get("resumeFromRunId")
+            meta = (
+                WORKFLOW_META_NAME_RE.search(script)
+                if isinstance(script, str)
+                else None
+            )
+            entry = {
+                "thread": thread,
+                "meta": meta.group(2) if meta else None,
+                "name": None,
+                "runId": None,
+                "resume": isinstance(resume, str) and bool(resume),
+            }
+            shell["runs"].append(entry)
+        if isinstance(tid, str) and tid:
+            shell["byId"][tid] = entry
+    if odd:
+        tally["shapes"] += 1
+
+
+def _kit_shell_results(obj, tally):
+    """Read one user record's results of the session's Bash and Workflow calls: an is_error result
+    marks its Bash call, and a Workflow call's result gives its run the record's
+    toolUseResult.workflowName and runId."""
+    content = _message_content(obj)
+    if not isinstance(content, list):
+        return
+    by_id = tally["shell"]["byId"]
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_result":
+            continue
+        tid = b.get("tool_use_id")
+        entry = by_id.get(tid) if isinstance(tid, str) else None
+        if entry is None:
+            continue
+        if "uses" in entry:
+            entry["erred"] = entry["erred"] or b.get("is_error") is True
+            continue
+        result = obj.get("toolUseResult")
+        if isinstance(result, dict):
+            name, run_id = result.get("workflowName"), result.get("runId")
+            if isinstance(name, str) and name:
+                entry["name"] = name
+            if isinstance(run_id, str) and run_id:
+                entry["runId"] = run_id
+
+
+def _kit_use_leaf(leaf):
+    """A use leaf as written: its non-zero threads and errors, and a lint leaf's targets."""
+    out = {key: leaf[key] for key in (*KIT_THREADS, "errors") if leaf.get(key)}
+    targets = leaf.get("targets")
+    if targets:
+        out["targets"] = {t: _kit_use_leaf(v) for t, v in sorted(targets.items())}
+    return out
+
+
+def _kit_count(leaf, call):
+    """Count one use of a Bash call in `leaf`: its thread, and an error when the call erred."""
+    leaf[call["thread"]] += 1
+    if call["erred"]:
+        leaf["errors"] += 1
+
+
+def _kit_workflows(runs):
+    """{kind: {thread: n}} over the session's Workflow runs, a resume and a repeated runId left
+    out."""
+    counted, kinds = set(), {}
+    for run in runs:
+        if run["resume"] or run["runId"] in counted:
+            continue
+        if run["runId"] is not None:
+            counted.add(run["runId"])
+        by_thread = kinds.setdefault(
+            workflow_kind(run["name"] or run["meta"]), defaultdict(int)
+        )
+        by_thread[run["thread"]] += 1
+    return {
+        kind: {thread: by_thread[thread] for thread in KIT_THREADS if by_thread[thread]}
+        for kind, by_thread in sorted(kinds.items())
+    }
+
+
+def _kit_shell_usage(shell, registry, usage):
+    """Write the session's commands (commandsByName when the registry is not read), scripts,
+    programs and workflows into `usage`, and unregistered.commands when a subcommand is not in
+    the registry; the number of distinct names under unregistered.commands, counted before the
+    key rule."""
+    leaves = {KIT_COMMAND: {}, KIT_SCRIPT: {}, KIT_PROGRAM: {}}
+    unregistered, unmapped = defaultdict(int), set()
+    for call in shell["calls"]:
+        for kind, name, target in call["uses"]:
+            if kind == KIT_COMMAND and registry is not None:
+                verdict, key = map_kit_name(registry, name, KIT_COMMAND)
+                if verdict != KIT_SKILL_ID:
+                    unmapped.add(name)
+                    unregistered[_kit_key(name, KIT_COMMAND)] += 1
+                    continue
+            else:
+                key = _kit_key(name, kind)
+            leaf = leaves[kind].setdefault(key, defaultdict(int))
+            _kit_count(leaf, call)
+            if target is not None:
+                targets = leaf.setdefault("targets", {})
+                _kit_count(targets.setdefault(_kit_key(target), defaultdict(int)), call)
+    written = {
+        kind: {k: _kit_use_leaf(v) for k, v in sorted(leaves[kind].items())}
+        for kind in leaves
+    }
+    usage["commandsByName" if registry is None else "commands"] = written[KIT_COMMAND]
+    usage["scripts"] = written[KIT_SCRIPT]
+    usage["programs"] = written[KIT_PROGRAM]
+    usage["workflows"] = _kit_workflows(shell["runs"])
+    if unregistered:
+        usage["unregistered"]["commands"] = dict(sorted(unregistered.items()))
+    return len(unmapped)
+
+
+# The reasons of the aggregate's top-level `unmeasured` (v10): fixed words, never a path
+# or a message.
+UNMEASURED_REASON_NO_TRANSCRIPT = "no transcript"
+UNMEASURED_REASON_UNREADABLE = "unreadable"
+UNMEASURED_REASON_NO_USER_MESSAGE = "no user message"
+UNMEASURED_REASONS = (
+    UNMEASURED_REASON_NO_TRANSCRIPT,
+    UNMEASURED_REASON_UNREADABLE,
+    UNMEASURED_REASON_NO_USER_MESSAGE,
+)
+
+
+def unmeasured_sessions(task_unmeasured, dropped, kit_failed=(), times=None):
+    """The aggregate's top-level `unmeasured` (v10): [{"sessionId", "reason"}] for each
+    session a task-mode run was given and could not measure (`no transcript`, or `unreadable`
+    for a transcript that could not be opened or processed), each session of any run whose
+    processing raised (`unreadable`), each session whose kit-usage pass
+    failed (`unreadable`: it stays in `sessions` with no kitUsage), and each session a window
+    walk dropped for having no user message (`no user message`); grouped by reason in the order
+    of UNMEASURED_REASONS, each group in the order given. `times` maps the id of a session whose
+    processing raised to the (first, last) timestamp the prescan found: each one found is on its
+    item as `startTime` and `endTime`, the keys of a `sessions[]` entry."""
+    times = times or {}
+    out = []
+    for sid, reason in task_unmeasured:
+        item = {
+            "sessionId": sid,
+            "reason": UNMEASURED_REASON_NO_TRANSCRIPT
+            if reason == UNMEASURED_NO_TRANSCRIPT
+            else UNMEASURED_REASON_UNREADABLE,
+        }
+        first, last = times.get(sid, (None, None))
+        if first:
+            item["startTime"] = first
+        if last:
+            item["endTime"] = last
+        out.append(item)
+    out.extend(
+        {"sessionId": sid, "reason": UNMEASURED_REASON_UNREADABLE} for sid in kit_failed
+    )
+    out.extend(
+        {"sessionId": sid, "reason": UNMEASURED_REASON_NO_USER_MESSAGE}
+        for sid in dropped
+    )
+    return sorted(out, key=lambda item: UNMEASURED_REASONS.index(item["reason"]))
+
+
 def main():
     # v4 (C-7): single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
     # the SKILL's Phase-6 report-privacy check on the draft report. Handled before argparse so
@@ -3890,7 +5123,11 @@ def main():
         reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
         rule_actions = _rule_actions_failed(reason)
 
-    unmeasured = []  # task mode: (session id, reason) for each listed id that was not measured
+    # (session id, reason) for each listed id that was not measured (task mode) and for each
+    # session whose processing raised (any mode)
+    unmeasured = []
+    dropped = []  # v10: the ids of the sessions in the window dropped for having no user message
+    kit_failed = []  # v10: the ids of the kept sessions whose kit-usage pass failed
     if task is not None:
         files, unmeasured = resolve_task_sessions(session_dir, task["ids"])
         print(
@@ -3924,6 +5161,7 @@ def main():
     digest_inputs = {}
 
     prescan_skipped = 0
+    prescan_times = {}  # session id -> (first, last) prescan timestamp of a session that raised
     for f in files:
         # v4 (C-3): timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
         # parse (the sub-agent walk is the expensive part; cost otherwise grows with project
@@ -3946,22 +5184,32 @@ def main():
                 )
         except Exception as exc:  # never abort the whole run on one file
             print(f"  ! error processing {f.name}: {exc}", file=sys.stderr)
-            if task is not None:  # a listed session is never dropped: it is unmeasured
-                unmeasured.append(
-                    (f.stem, f"{UNMEASURED_PROCESSING_ERROR} ({type(exc).__name__})")
-                )
-                _drop_outputs(sessions_dir, f.stem)
-            continue
-        # A listed session is measured whatever it holds: one with no operator turn may still
-        # have started the helpers that did the task's work.
-        if sess["counts"]["userMsgs"] == 0 and task is None:
+            # A session is never dropped: a listed one, and in a window walk one the sweep would
+            # otherwise never see, so that the totals do not read complete without it.
+            unmeasured.append(
+                (f.stem, f"{UNMEASURED_PROCESSING_ERROR} ({type(exc).__name__})")
+            )
+            if since or until:
+                # In a window walk the prescan above dated it, and kept it out of the run when
+                # those dates miss the window (the filter `sessions` uses): its item carries the
+                # times, so that a reader dates its record by its own day, not by the run's.
+                prescan_times[f.stem] = (first_ts, last_ts)
+            _drop_outputs(sessions_dir, f.stem)
             continue
         # date overlap filter
         if since and sess["endTime"] and sess["endTime"][:10] < since:
             continue
         if until and sess["startTime"] and sess["startTime"][:10] > until:
             continue
+        # A listed session is measured whatever it holds: one with no operator turn may still
+        # have started the helpers that did the task's work. Outside task mode a session in the
+        # window with no user message is dropped, and named in `unmeasured` (v10).
+        if sess["counts"]["userMsgs"] == 0 and task is None:
+            dropped.append(sess["sessionId"])
+            continue
         sessions.append(sess)
+        if "kitUsage" not in sess:  # process_session said so on stderr
+            kit_failed.append(sess["sessionId"])
         for shape, n in sess["environmentShapes"].items():
             env_shapes[shape] += n
         for cat, samples in local_errors.items():
@@ -4096,6 +5344,9 @@ def main():
         "deepDiveCandidates": deep_dive,
         "subAgentDeepDiveCandidates": sub_deep_dive,
         "sessions": sessions,
+        "unmeasured": unmeasured_sessions(
+            unmeasured, dropped, kit_failed, prescan_times
+        ),  # v10
     }
 
     # validate schema contract before writing
@@ -4226,8 +5477,13 @@ def _validate_schema(out):
     missing = [k for k in SCHEMA_KEYS["top"] if k not in out]
     if missing:
         raise ValueError(f"aggregate missing top-level keys: {missing}")
+    # kitUsage is absent from a session whose kit-usage pass failed (process_session says so on
+    # stderr), so that one failure does not cost the run its aggregate; main lists each such
+    # session in `unmeasured`, and only a session listed there may lack it.
+    listed = {item.get("sessionId") for item in out["unmeasured"]}
     for s in out["sessions"]:
-        miss = [k for k in SCHEMA_KEYS["session"] if k not in s]
+        exempt = {"kitUsage"} if s.get("sessionId") in listed else set()
+        miss = [k for k in SCHEMA_KEYS["session"] if k not in s and k not in exempt]
         if miss:
             raise ValueError(f"session {s.get('sessionId')} missing keys: {miss}")
 
