@@ -66,9 +66,13 @@ schema — so here they are rather than a pointer to them.
   "name": "...", "displayName": "...", "version": "...", "description": "...",
   "author": { "name": "...", "url": "..." },
   "repository": "...", "license": "...",
+  "keywords": ["claude-code", "codex", "agent-skills", "<the pack's own terms>"],
   "skills": ["./skills/"]
 }
 ```
+
+`keywords` are Claude Code's discovery tags; give both manifests the same list and the same
+`description`, and state no count in either (`tests/test_readme_counts.py`).
 
 A workflow pack that requires Core also declares a versioned dependency in
 this manifest, for example
@@ -79,8 +83,8 @@ installed Core automatically in the 2026-09-14 local check. Tell existing Core
 users to update to 0.2.0 or newer first. Codex users must add or refresh Core
 before installing a dependent pack.
 
-`plugins/<pack>/.codex-plugin/plugin.json` — same identity keys, then three things
-Claude's has no equivalent for: `homepage`, `keywords`, and an `interface` block.
+`plugins/<pack>/.codex-plugin/plugin.json` — same identity keys and `keywords`, then two
+things this repository's Claude manifests do not carry: `homepage` and an `interface` block.
 `skills` here is a **bare string, not an array** — the one difference that will not
 announce itself:
 
@@ -89,7 +93,7 @@ announce itself:
   "name": "...", "version": "...", "description": "...",
   "author": { "name": "...", "url": "..." },
   "homepage": "...", "repository": "...", "license": "...",
-  "keywords": ["skills", "<pack>", "agents-md"],
+  "keywords": ["claude-code", "codex", "agent-skills", "<the pack's own terms>"],
   "skills": "./skills/",
   "interface": {
     "displayName": "...", "shortDescription": "...", "longDescription": "...",
