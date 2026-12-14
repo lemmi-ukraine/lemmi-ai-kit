@@ -289,7 +289,11 @@ next heading of the same or a higher level):
 - **Its `## Skills` section is the kit's own rendering**, which its first paragraph
   shows by opening with the printed block's first sentence, *This is a catalog, not an
   installation record.* Offer the block in its place, but first show each list item
-  there that names a skill the block does not: a project adds its own skills to this
+  there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
+  table in `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
+  Core ships that file whole but prints only the packs its payload holds, so a line
+  for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
+  is the kit's and is replaced, not carried), because a project adds its own skills to this
   section, and `audit-skills` reports a project-local skill missing from it as MAJOR
   registration drift. Compare names as `audit-skills` reads them (an item's first word,
   backticks and a leading `/` removed, the part after its last colon), not whole lines:
