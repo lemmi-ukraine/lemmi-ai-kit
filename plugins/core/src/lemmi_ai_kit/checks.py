@@ -3427,9 +3427,10 @@ def codex_budget(root: Path, default: int) -> InstructionsBudget:
 
 
 def instruction_headings(data: bytes) -> list[tuple[int, str]]:
-    """Every Markdown heading of an instruction file as `(line, text)`, a heading inside a fenced
-    block left out (a `#` comment in a shell example is none). Lines are numbered as git numbers
-    them, on the newline alone, so they match the byte offsets `instructions_cut` counts."""
+    """Every `#` heading of an instruction file as `(line, text)` (a setext heading is not read),
+    one inside a fenced block left out (a `#` comment in a shell example is none). Lines are
+    numbered as git numbers them, on the newline alone, so they match the byte offsets
+    `instructions_cut` counts."""
     lines = newline_lines(data.decode("utf-8-sig", errors="replace"))
     fenced = fence_mask(lines)
     return [
@@ -3456,8 +3457,8 @@ def instructions_report(
     """The report of instruction files read in full: its lines, then its NOTEs, each a finding
     that never fails the run. The root file alone is measured against the budget; the global
     file's bytes stand on a line of their own, outside it, since Codex loads that file whole and
-    spends `project_doc_max_bytes` on project files only. Every heading from the cut line on is
-    listed, the heading on the cut line among them (the spec's G-9): its section is lost."""
+    spends `project_doc_max_bytes` on project files only. Every `#` heading from the cut line
+    on is listed, the heading on the cut line among them (the spec's G-9): its section is lost."""
     root_file = files.root_file
     if root_file is None:
         raise ValueError("a report needs the root file read in full")
