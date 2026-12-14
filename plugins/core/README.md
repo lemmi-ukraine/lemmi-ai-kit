@@ -336,7 +336,7 @@ is empty and `exit` reports the last command's status) and in PowerShell (whose 
 reports 1 where the script exited 2). The README reminder's command alone ends with `exit 0` instead
 (see below). With the script missing the command exits 0 and prints nothing
 in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
-unchanged. The launcher runs under `python -P`, which keeps the working directory off the import
+unchanged, the reminder's exit code aside. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1

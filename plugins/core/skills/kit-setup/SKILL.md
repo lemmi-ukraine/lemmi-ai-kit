@@ -396,8 +396,8 @@ rule, since the choice is the user's. When the file fits, or the cut falls after
 name no remedy.
 
 **When the check exits anything but 0**, report NOT CHECKED with the file each
-`NOT CHECKED:` line names (the root's instruction file, the global one in `$CODEX_HOME`
-or `~/.codex`, or `.codex/config.toml`), else its `error:` line, else its exit code and
+`NOT CHECKED:` line names (the root's instruction file or `.codex/config.toml`; a global
+file in `$CODEX_HOME` or `~/.codex` it cannot read is only a note), else its `error:` line, else its exit code and
 the last line it printed (a traceback, or a shell that found no `uv`). Never say that the
 file or its rules fit: a file the check could not read is not an empty one.
 
