@@ -61,6 +61,7 @@ from test_usage_team import (  # the skip marks of FIFOs and links, and the guar
     _within,  # pyright: ignore[reportPrivateUsage]
 )
 
+from lemmi_ai_kit.usage_commands import APPEND_EVENTS
 from lemmi_ai_kit.usage_ledger import (
     LedgerRecord,
     entry_key,
@@ -70,6 +71,8 @@ from lemmi_ai_kit.usage_ledger import (
     session_record,
 )
 from lemmi_ai_kit.usage_share import (
+    LESSONS_EVENT,
+    SWEEP_EVENT,
     WriteOutcome,
     select_lines,
     share,
@@ -77,6 +80,7 @@ from lemmi_ai_kit.usage_share import (
 )
 from lemmi_ai_kit.usage_team import (
     NOT_A_BOOLEAN,
+    TEAM_EVENTS,
     kit_usage_path,
     parse_team_file_name,
     read_team_file,
@@ -2059,3 +2063,12 @@ def test_two_runs_at_once_lose_no_record_leave_no_partial_file_and_pass_the_chec
         _clean(checked, root, *given)
 
     _repeated_across(_day, case, tmp_path)
+
+
+def test_the_writing_runs_share_under_exactly_the_team_files_events() -> None:
+    """Every event a writing run hands the share names a team file, and every team file's event is one a run
+    writes. The team file's name refuses an event outside its own list, outside the share's handlers, so an
+    event added to the runs alone would end an opted-in run in a traceback."""
+    shared = {*APPEND_EVENTS, LESSONS_EVENT, SWEEP_EVENT}
+
+    assert shared == set(TEAM_EVENTS)
