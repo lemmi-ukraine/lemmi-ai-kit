@@ -1,0 +1,807 @@
+"""`lint instructions` measures the instruction file Codex loads at the root against its byte budget.
+
+The check measures `AGENTS.override.md` at the project root if present, else `AGENTS.md`, and
+reports the bytes of the global file (in `CODEX_HOME`, or in `~/.codex` when that variable is
+unset: `AGENTS.override.md`, else `AGENTS.md`, a blank one skipped) on a line of their own, never
+in the total: Codex loads the global file whole, and `project_doc_max_bytes` limits project files
+only. The budget is `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
+tracked or not, its tracking reported; else 32,768 bytes. It prints the bytes, the budget and its
+source, the line of the root file that holds the budget's last byte, and every heading from that
+line on (the heading on the cut line counts as cut), and a NOTE when the root file is over. It is
+report-only: exit 0, except that an instruction file or a config it cannot read is NOT CHECKED,
+exit 2, through the one exit order of `_cmd_lint`.
+
+WHAT KEEPS IT HONEST. Every planted file is built from lines of known byte length with headings
+on known lines, and the test computes the expected cut line, the line that holds the budget's last
+byte, from that construction, never from the check's output. Each silence sits beside a positive:
+the fitting file shares its test with an over one, and the config that cannot be used shares its
+run with the over NOTE it still gives. `CODEX_HOME` points at an empty folder for every test, so
+the machine's own global file is never read.
+"""
+
+import re
+import subprocess
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from lemmi_ai_kit.cli import main
+
+_DEFAULT = 32768
+_FILL = "x" * 99  # 100 bytes with its newline
+_WIDE = "—" * 33  # 33 characters of three bytes: 99 bytes, 100 with its newline
+_CONFIG = ".codex/config.toml"
+_HEADING_RE = re.compile(r"^instructions: cut heading: (\S+):(\d+): (.*)$")
+_BUDGET_RE = re.compile(r"^instructions: budget (\d+) bytes, (.*)$")
+_VERDICT_RE = re.compile(
+    r"^instructions: (\d+) of (\d+) bytes, (fits|over by (\d+))(.*)$"
+)
+_ENDS_RE = re.compile(r"the budget ends on (\S+) line (\d+)$")
+_TRACKING_RE = re.compile(r"\.codex/config\.toml \(([^)]*)\)")
+
+
+@pytest.fixture(autouse=True)
+def _no_machine_global_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """`CODEX_HOME` is an input the check reads: an empty folder keeps every test off the
+    machine's own global file."""
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    return home
+
+
+def _size(lines: list[str], newline: str = "\n") -> int:
+    return sum(len(line.encode("utf-8")) + len(newline) for line in lines)
+
+
+def _doc(
+    total: int, fixed: Mapping[int, str] | None = None, wide: int = 0
+) -> list[str]:
+    """The lines of a planted file of exactly `total` bytes when each line ends in a newline: line
+    n (from 1) is `fixed[n]` when given, else 33 three-byte characters for the first `wide` lines
+    and 99 ASCII characters after them; a last line of `y` makes up the total."""
+    given = fixed or {}
+    lines: list[str] = []
+    size = 0
+    while total - size > 200 or len(lines) + 1 <= max(given, default=0):
+        number = len(lines) + 1
+        line = given.get(number, _WIDE if number <= wide else _FILL)
+        lines.append(line)
+        size += len(line.encode("utf-8")) + 1
+    lines.append("y" * (total - size - 1))
+    assert _size(lines) == total
+    return lines
+
+
+def _write(path: Path, lines: list[str], newline: str = "\n") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("".join(line + newline for line in lines).encode("utf-8"))
+
+
+def _cut_line(lines: list[str], budget: int, newline: str = "\n") -> int | None:
+    """The line that holds the budget's last byte, or None when the whole file fits."""
+    if _size(lines, newline) <= budget:
+        return None
+    size = 0
+    for number, line in enumerate(lines, start=1):
+        size += len(line.encode("utf-8")) + len(newline)
+        if size >= budget:
+            return number
+    raise AssertionError("unreachable: the file is over the budget")
+
+
+def _char_cut_line(lines: list[str], budget: int) -> int:
+    """The line a count of characters instead of bytes would give: the wrong answer."""
+    size = 0
+    for number, line in enumerate(lines, start=1):
+        size += len(line) + 1
+        if size >= budget:
+            return number
+    return len(lines)
+
+
+def _headings_from(lines: list[str], first: int) -> list[tuple[int, str]]:
+    return [
+        (number, line)
+        for number, line in enumerate(lines, start=1)
+        if number >= first and line.startswith("#")
+    ]
+
+
+def _lint(
+    capsys: pytest.CaptureFixture[str], root: Path, *argv: str
+) -> tuple[int, list[str]]:
+    code = main(["lint", *(argv or ("instructions",)), "--project", str(root)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def _bytes_line(out: list[str], name: str) -> int | None:
+    pattern = re.compile(rf"^instructions: {re.escape(name)}: (\d+) bytes$")
+    found = [int(match[1]) for line in out if (match := pattern.match(line))]
+    assert len(found) <= 1, out
+    return found[0] if found else None
+
+
+def _global_line(out: list[str]) -> tuple[str, int] | None:
+    pattern = re.compile(r"^instructions: global file (\S+): (\d+) bytes\b")
+    found = [
+        (match[1], int(match[2])) for line in out if (match := pattern.match(line))
+    ]
+    assert len(found) <= 1, out
+    return found[0] if found else None
+
+
+def _budget(out: list[str]) -> tuple[int, str]:
+    found = [
+        (int(match[1]), match[2]) for line in out if (match := _BUDGET_RE.match(line))
+    ]
+    assert len(found) == 1, out
+    return found[0]
+
+
+def _verdict(out: list[str]) -> tuple[int, int, bool, int | None]:
+    """(total, budget, over, the cut line) from the one verdict line."""
+    found = [match for line in out if (match := _VERDICT_RE.match(line))]
+    assert len(found) == 1, out
+    match = found[0]
+    over = match[3] != "fits"
+    ends = _ENDS_RE.search(match[5])
+    if over:
+        assert int(match[4]) == int(match[1]) - int(match[2]), match[0]
+    return int(match[1]), int(match[2]), over, int(ends[2]) if ends else None
+
+
+def _listed(out: list[str], name: str = "AGENTS.md") -> list[tuple[int, str]]:
+    found = [match for line in out if (match := _HEADING_RE.match(line))]
+    assert all(match[1] == name for match in found), out
+    return [(int(match[2]), match[3]) for match in found]
+
+
+def _notes(out: list[str], where: str) -> list[str]:
+    return [line for line in out if line.startswith(f"{where}:") and ": NOTE: " in line]
+
+
+def _tracking(budget_text: str) -> str | None:
+    match = _TRACKING_RE.search(budget_text)
+    return match[1] if match else None
+
+
+def _project(root: Path, lines: list[str] | None = None) -> Path:
+    (root / ".ai").mkdir(parents=True, exist_ok=True)
+    if lines is not None:
+        _write(root / "AGENTS.md", lines)
+    return root
+
+
+def _git(root: Path, *args: str) -> None:
+    done = subprocess.run(
+        ["git", "-C", str(root), "-c", "commit.gpgsign=false", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, f"git {' '.join(args)} failed: {done.stderr}"
+
+
+def _repository(root: Path) -> None:
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+
+
+# --- C-24: the bytes, the budget, the cut line and every heading after it -----------------------
+
+
+def test_tc201_a_file_under_the_default_fits_and_one_over_it_gets_the_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-201: 20,000 bytes fit the default 32,768 with no heading listed and no NOTE; the same
+    headings in a 40,000-byte file are over, the positive that the silence can break."""
+    fixed = {3: "# Rules", 150: "## Middle"}
+    root = _project(tmp_path / "fits", _doc(20000, fixed))
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _bytes_line(out, "AGENTS.md") == 20000
+    budget, source = _budget(out)
+    assert budget == _DEFAULT
+    assert "default" in source and _CONFIG not in source, source
+    assert _verdict(out) == (20000, _DEFAULT, False, None)
+    assert _listed(out) == []
+    assert not [line for line in out if "NOTE" in line], out
+    assert _global_line(out) is None
+
+    over = _project(tmp_path / "over", _doc(40000, fixed))
+    code, out = _lint(capsys, over)
+    assert code == 0, out
+    assert _verdict(out)[2], out
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+def test_tc202_the_cut_line_counts_bytes_not_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-202: 40,000 bytes, 1,287 three-byte characters before byte 32,768, headings on both sides
+    of it: the cut line is the line that holds byte 32,768, never the one a character count gives,
+    and exactly the headings from that line on are listed, in order, with a NOTE."""
+    fixed = {
+        2: "# Rules",
+        100: "## Before the cut",
+        340: "## Past the cut",
+        380: "## Further past",
+        395: "### Last heading",
+    }
+    lines = _doc(40000, fixed, wide=40)
+    cut = _cut_line(lines, _DEFAULT)
+    assert cut is not None
+    assert sum(line.count(_WIDE[0]) for line in lines[:cut]) == 39 * 33 >= 1000
+    # The data discriminates: a count of characters would cut 26 lines later, past a heading.
+    assert _char_cut_line(lines, _DEFAULT) > 340 > cut
+    root = _project(tmp_path, lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _bytes_line(out, "AGENTS.md") == 40000
+    assert _verdict(out) == (40000, _DEFAULT, True, cut)
+    assert _listed(out) == _headings_from(lines, cut)
+    assert [title for _, title in _listed(out)] == [
+        "## Past the cut",
+        "## Further past",
+        "### Last heading",
+    ]
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+    assert out[-1] == "LINT PASSED (0 finding(s))", out
+
+
+@pytest.mark.parametrize("total", [_DEFAULT, _DEFAULT + 1])
+def test_tc203_a_file_of_exactly_the_budget_fits_and_one_byte_more_is_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], total: int
+) -> None:
+    """TC-203: ASCII files of 32,768 and 32,769 bytes, the last line no heading. At 32,768 no NOTE,
+    where the `>=` of `SIZE_LIMIT`'s comment would give one; at 32,769 a NOTE, the cut line is the
+    last line, and no heading is listed."""
+    lines = _doc(total, {3: "## Early"})
+    root = _project(tmp_path, lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    over = total > _DEFAULT
+    assert _verdict(out) == (total, _DEFAULT, over, len(lines) if over else None)
+    assert _cut_line(lines, _DEFAULT) == (len(lines) if over else None)
+    assert _listed(out) == []
+    assert len(_notes(out, "AGENTS.md")) == int(over), out
+
+
+def test_tc204_the_bytes_are_the_bytes_on_disk_carriage_returns_included(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-204: one text of 100 lines, 32,700 bytes with LF and 32,800 with CRLF. The LF file fits;
+    the CRLF file is 32,800 bytes and over, never the 32,700 a text-mode read gives."""
+    lines = [f"line {n:03d} " + "w" * 317 for n in range(1, 101)]
+    assert {len(line) for line in lines} == {326}
+    lf = _project(tmp_path / "lf")
+    _write(lf / "AGENTS.md", lines)
+    crlf = _project(tmp_path / "crlf")
+    _write(crlf / "AGENTS.md", lines, newline="\r\n")
+    assert (lf / "AGENTS.md").stat().st_size == 32700
+    assert (crlf / "AGENTS.md").stat().st_size == 32800
+
+    code, out = _lint(capsys, lf)
+    assert code == 0, out
+    assert _verdict(out) == (32700, _DEFAULT, False, None)
+    assert not _notes(out, "AGENTS.md"), out
+
+    code, out = _lint(capsys, crlf)
+    assert code == 0, out
+    cut = _cut_line(lines, _DEFAULT, newline="\r\n")
+    assert cut == 100  # byte 32,768 lies on the last line
+    assert _bytes_line(out, "AGENTS.md") == 32800
+    assert _verdict(out) == (32800, _DEFAULT, True, cut)
+    assert _listed(out) == []
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+def _after_line(k: int, newline_byte: int) -> list[str]:
+    """40,000 bytes: `## Before` on line 5, line k padded so that its newline is byte
+    `newline_byte`, `## After` on line k+1 and `## Later` on line 350."""
+    head = [_FILL] * (k - 1)
+    head[4] = "## Before"
+    head.append("z" * (newline_byte - _size(head) - 1))
+    fixed = dict(enumerate(head, start=1))
+    return _doc(40000, {**fixed, k + 1: "## After", 350: "## Later"})
+
+
+def test_tc205_a_budget_that_ends_on_a_newline_cuts_from_the_next_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-205: line k's newline is byte 32,768 and line k+1 is `## After`: the cut line is k and
+    `## After` is the first heading listed; `## Before` above it is not."""
+    k = 328
+    lines = _after_line(k, _DEFAULT)
+    assert _size(lines[:k]) == _DEFAULT
+    assert _cut_line(lines, _DEFAULT) == k
+    root = _project(tmp_path, lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _verdict(out) == (40000, _DEFAULT, True, k)
+    assert _listed(out) == [(k + 1, "## After"), (350, "## Later")]
+
+
+def test_tc206_a_budget_that_ends_inside_a_heading_lists_that_heading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-206: line k's newline is byte 32,767, so the budget ends on `## After`'s first byte: the
+    cut line is k+1 and `## After` is listed, since its section is lost (G-9)."""
+    k = 328
+    lines = _after_line(k, _DEFAULT - 1)
+    assert _size(lines[:k]) == _DEFAULT - 1
+    assert _cut_line(lines, _DEFAULT) == k + 1
+    root = _project(tmp_path, lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _verdict(out) == (40000, _DEFAULT, True, k + 1)
+    assert _listed(out) == [(k + 1, "## After"), (350, "## Later")]
+
+
+def test_a_heading_inside_a_fenced_block_is_not_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `#` comment in a fenced shell block past the cut is no heading; a real one beside it is."""
+    fixed = {340: "```bash", 341: "# a shell comment", 342: "```", 360: "## Real"}
+    lines = _doc(40000, fixed)
+    root = _project(tmp_path, lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _listed(out) == [(360, "## Real")]
+
+
+# --- C-25: the budget comes from the project config or the default -------------------------------
+
+
+def test_tc207_a_committed_config_sets_the_budget_and_is_reported_as_tracked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-207: 40,000 bytes under a committed config of 65,536 fit, the budget's source the config,
+    reported as tracked; exit 0."""
+    root = _project(tmp_path, _doc(40000, {3: "## Rules"}))
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text("project_doc_max_bytes = 65536\n", encoding="utf-8")
+    _repository(root)
+    _git(root, "add", "--", "AGENTS.md", _CONFIG)
+    _git(root, "commit", "-q", "-m", "the fixture")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    budget, source = _budget(out)
+    assert budget == 65536
+    assert _tracking(source) == "tracked", source
+    assert _verdict(out) == (40000, 65536, False, None)
+    assert not [line for line in out if "NOTE" in line], out
+
+
+def test_tc208_a_config_below_the_default_is_the_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-208: 20,000 bytes under a config of 16,384 are over, the cut line the line that holds
+    byte 16,384; never the fit that taking the larger of the two budgets gives."""
+    lines = _doc(
+        20000, {3: "## Rules", 120: "## Middle", 170: "## Past", 190: "## Last"}
+    )
+    cut = _cut_line(lines, 16384)
+    assert cut is not None and 120 < cut < 170
+    root = _project(tmp_path, lines)
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text("project_doc_max_bytes = 16384\n", encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _budget(out)[0] == 16384
+    assert _verdict(out) == (20000, 16384, True, cut)
+    assert _listed(out) == [(170, "## Past"), (190, "## Last")]
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+    assert not _notes(out, _CONFIG), out
+
+
+def test_tc209_a_valid_config_without_the_key_leaves_the_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-209: a valid config that sets no `project_doc_max_bytes` gives the default with no config
+    NOTE, and the 40,000 bytes get the over NOTE."""
+    root = _project(tmp_path, _doc(40000))
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text('model = "a-model"\n', encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _budget(out)[0] == _DEFAULT
+    assert not _notes(out, _CONFIG), out
+    assert _verdict(out)[:3] == (40000, _DEFAULT, True)
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "project_doc_max_bytes = = 65536\n",
+        'project_doc_max_bytes = "64k"\n',
+        "project_doc_max_bytes = 0\n",
+        "project_doc_max_bytes = -1\n",
+        "project_doc_max_bytes = true\n",
+    ],
+    ids=["not-toml", "a-string", "zero", "negative", "a-boolean"],
+)
+def test_tc210_a_config_that_cannot_be_used_gives_a_note_and_the_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str
+) -> None:
+    """TC-210: a config that is not TOML, or whose value is not a positive integer, gives a NOTE
+    that it could not be used and the budget 32,768, marked as measured against the default; the
+    over NOTE still comes, and the run exits 0."""
+    root = _project(tmp_path, _doc(40000))
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text(config, encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert len(_notes(out, _CONFIG)) == 1, out
+    budget, source = _budget(out)
+    assert budget == _DEFAULT
+    assert "measured against" in source and "default" in source, source
+    assert _verdict(out)[:3] == (40000, _DEFAULT, True)
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+def test_tc211_an_untracked_config_applies_on_this_machine_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-211: a config of 65,536 that git does not track sets the budget, reported as untracked,
+    this machine only, and 40,000 bytes get no over NOTE."""
+    root = _project(tmp_path, _doc(40000))
+    _repository(root)
+    _git(root, "add", "--", "AGENTS.md")
+    _git(root, "commit", "-q", "-m", "the fixture")
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text("project_doc_max_bytes = 65536\n", encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    budget, source = _budget(out)
+    assert budget == 65536
+    assert _tracking(source) == "untracked: this machine only", source
+    assert _verdict(out) == (40000, 65536, False, None)
+    assert not [line for line in out if "NOTE" in line], out
+
+
+def test_tc221_outside_a_git_work_tree_the_tracking_is_git_could_not_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-221: a config of 65,536 in a folder that is not a git work tree sets the budget, its
+    tracking "git could not answer", never tracked or untracked; no over NOTE; exit 0.
+    `GIT_CEILING_DIRECTORIES` is an input git reads: it stops git looking above the test folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    root = _project(tmp_path / "project", _doc(40000))
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text("project_doc_max_bytes = 65536\n", encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    budget, source = _budget(out)
+    assert budget == 65536
+    tracking = _tracking(source)
+    assert tracking is not None and "git could not answer" in tracking, source
+    assert "untracked" not in tracking and tracking != "tracked", source
+    assert _verdict(out) == (40000, 65536, False, None)
+    assert not [line for line in out if "NOTE" in line], out
+
+
+# --- C-26: the files Codex loads for a session at the root, the global file included -------------
+
+
+def test_tc212_the_root_override_is_read_instead_of_agents_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-212: `AGENTS.override.md` of 1,000 bytes beside an `AGENTS.md` of 40,000: 1,000 bytes are
+    measured, and they fit; never 40,000 or 41,000."""
+    root = _project(tmp_path, _doc(40000))
+    _write(root / "AGENTS.override.md", _doc(1000))
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _bytes_line(out, "AGENTS.override.md") == 1000
+    assert _bytes_line(out, "AGENTS.md") is None
+    assert _verdict(out) == (1000, _DEFAULT, False, None)
+
+
+@pytest.mark.parametrize(
+    ("files", "global_name", "global_bytes"),
+    [
+        ({"AGENTS.md": 1000}, "$CODEX_HOME/AGENTS.md", 1000),
+        (
+            {"AGENTS.override.md": 500, "AGENTS.md": 1000},
+            "$CODEX_HOME/AGENTS.override.md",
+            500,
+        ),
+        ({"AGENTS.md": 1000}, "~/.codex/AGENTS.md", 1000),
+        ({"AGENTS.md": 36000}, "$CODEX_HOME/AGENTS.md", 36000),
+    ],
+    ids=["codex-home", "codex-home-override", "home-codex", "global-over-the-budget"],
+)
+def test_tc213_the_global_file_is_reported_on_its_own_line_and_spends_none_of_the_budget(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, int],
+    global_name: str,
+    global_bytes: int,
+) -> None:
+    """TC-213's rows 2 to 4: an AGENTS.md of 32,000 bytes beside a global file fits, the global
+    file's bytes on their own line and never in the total. Codex's source decides it:
+    `codex-rs/core/src/agents_md.rs` spends `project_doc_max_bytes` on project files only, and
+    `codex-rs/codex-home/src/instructions/mod.rs` reads the global file whole, with no limit, so
+    a global file larger than the whole budget changes nothing. The positive: a 33,000-byte
+    AGENTS.md beside the same global file is over, cut on the line that holds its own byte
+    32,768, as with no global file, never on the earlier line a shared budget gives. Row 4 unsets
+    `CODEX_HOME` and points `HOME` and `USERPROFILE` at a test folder, inputs the check reads, so
+    the global file comes from `~/.codex` and never from the machine's own home. No absolute path
+    is printed."""
+    if global_name.startswith("~"):
+        home = tmp_path / "home"
+        monkeypatch.delenv("CODEX_HOME")
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        folder = home / ".codex"
+    else:
+        folder = tmp_path / "codex-home"
+    for name, size in files.items():
+        _write(folder / name, _doc(size))
+    root = _project(tmp_path / "project", _doc(32000, {3: "## Rules", 321: "## Last"}))
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _global_line(out) == (global_name, global_bytes)
+    assert _bytes_line(out, "AGENTS.md") == 32000
+    assert _verdict(out) == (32000, _DEFAULT, False, None)
+    assert not _listed(out), out
+    assert not [line for line in out if "NOTE" in line], out
+
+    lines = _doc(
+        33000,
+        {3: "## Rules", 300: "## Near the end", 328: "## Within", 333: "## Past"},
+    )
+    cut = _cut_line(lines, _DEFAULT)
+    shared = _cut_line(lines, max(_DEFAULT - global_bytes, 1))
+    assert cut is not None and shared is not None and shared < cut
+    assert _headings_from(lines, cut) == [(333, "## Past")]
+    _write(root / "AGENTS.md", lines)
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _global_line(out) == (global_name, global_bytes)
+    assert _verdict(out) == (33000, _DEFAULT, True, cut)
+    assert _listed(out) == [(333, "## Past")]
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+    assert not [line for line in out if global_name in line and "NOTE" in line], out
+    assert not [line for line in out if str(tmp_path) in line], out
+
+
+def test_tc214_a_nested_agents_md_is_not_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-214: a root AGENTS.md of 1,000 bytes and a `sub/AGENTS.md` of 40,000: a session started
+    at the root loads only the first, so 1,000 bytes fit."""
+    root = _project(tmp_path, _doc(1000))
+    _write(root / "sub" / "AGENTS.md", _doc(40000))
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _verdict(out) == (1000, _DEFAULT, False, None)
+
+
+@pytest.mark.parametrize(
+    ("override", "agents", "expected"),
+    [
+        ("", "fill", ("$CODEX_HOME/AGENTS.md", 1000)),
+        (" \t\r\n\u3000\xa0\n", "fill", ("$CODEX_HOME/AGENTS.md", 1000)),
+        ("  \n", "\n\n", None),
+        ("\x1c\n", "fill", ("$CODEX_HOME/AGENTS.override.md", 2)),
+    ],
+    ids=["empty", "whitespace", "both-blank", "a-separator-is-text"],
+)
+def test_the_global_folder_skips_a_blank_file_as_codex_does_and_the_root_does_not(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    override: str,
+    agents: str,
+    expected: tuple[str, int] | None,
+) -> None:
+    """Codex takes the first global file that holds more than whitespace, as Rust's `trim`
+    reads it (the Unicode White_Space characters, so U+001C is text), and loads none when both
+    are blank; at the project root it takes `AGENTS.override.md` whenever a file stands there,
+    an empty one included. So an empty root override is measured, 0 bytes, and the 40,000-byte
+    root AGENTS.md beside it never is."""
+    home = tmp_path / "codex-home"
+    (home / "AGENTS.override.md").write_bytes(override.encode("utf-8"))
+    if agents == "fill":
+        _write(home / "AGENTS.md", _doc(1000))
+    else:
+        (home / "AGENTS.md").write_bytes(agents.encode("utf-8"))
+    root = _project(tmp_path / "project", _doc(40000))
+    (root / "AGENTS.override.md").write_bytes(b"")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _global_line(out) == expected, out
+    assert _bytes_line(out, "AGENTS.override.md") == 0
+    assert _bytes_line(out, "AGENTS.md") is None
+    assert _verdict(out) == (0, _DEFAULT, False, None)
+
+
+# --- C-27: a file the check cannot read is NOT CHECKED, exit 2, never a fit -----------------------
+
+
+def test_tc215_a_file_in_the_chain_that_cannot_be_read_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-215: (a) a folder at the root `AGENTS.md`; (b) a folder at `CODEX_HOME/AGENTS.md` beside
+    a root file of 1,000 bytes. Each is NOT CHECKED naming the file, exit 2, and no verdict; with
+    the folder gone, (b)'s project fits, the positive that it was measurable."""
+    first = _project(tmp_path / "a")
+    (first / "AGENTS.md").mkdir()
+
+    code, out = _lint(capsys, first)
+
+    assert code == 2, out
+    assert [line for line in out if line.startswith("NOT CHECKED: AGENTS.md ")], out
+    assert "AGENTS.md" in out[-1] and out[-1].startswith("LINT NOT CHECKED"), out
+    assert not [line for line in out if _VERDICT_RE.match(line)], out
+
+    second = _project(tmp_path / "b", _doc(1000))
+    global_folder = tmp_path / "codex-home" / "AGENTS.md"
+    global_folder.mkdir()
+
+    code, out = _lint(capsys, second)
+
+    assert code == 2, out
+    assert [
+        line for line in out if line.startswith("NOT CHECKED: $CODEX_HOME/AGENTS.md ")
+    ], out
+    assert "$CODEX_HOME/AGENTS.md" in out[-1], out
+    assert not [line for line in out if _VERDICT_RE.match(line)], out
+
+    global_folder.rmdir()
+    code, out = _lint(capsys, second)
+    assert code == 0, out
+    assert _verdict(out) == (1000, _DEFAULT, False, None)
+
+
+def test_tc216_lint_all_includes_the_instructions_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-216: `lint all` (a) prints the instructions report's bytes line for a 20,000-byte
+    AGENTS.md; (b) exits 2 for a folder at the root `AGENTS.md`, its NOT CHECKED line naming
+    `AGENTS.md`, and no usage error."""
+    root = _project(tmp_path / "a", _doc(20000))
+
+    code, out = _lint(capsys, root, "all")
+
+    assert code == 0, out
+    assert _bytes_line(out, "AGENTS.md") == 20000
+    assert out[-1] == "LINT PASSED (0 finding(s))", out
+
+    blocked = _project(tmp_path / "b")
+    (blocked / "AGENTS.md").mkdir()
+
+    code, out = _lint(capsys, blocked, "all")
+
+    assert code == 2, out
+    assert [line for line in out if line.startswith("NOT CHECKED: AGENTS.md ")], out
+    assert out[-1].startswith("LINT NOT CHECKED") and "AGENTS.md" in out[-1], out
+    assert not [line for line in out if line.startswith("error:")], out
+
+
+@pytest.mark.parametrize("shape", ["a-folder", "a-link-to-nothing", "a-file-at-.codex"])
+def test_a_config_it_cannot_read_is_not_checked_and_gives_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str
+) -> None:
+    """Design 2a: a file the check cannot read is NOT CHECKED, exit 2, and the config is one: its
+    budget may be smaller than the default, so a fit against the default could be false (here 500
+    bytes, which a 1,000-byte AGENTS.md is over). A config that is read but does not parse keeps
+    its NOTE and the default (TC-210). The positive: with the shape gone and that config readable,
+    the run measures and is over."""
+    root = _project(tmp_path, _doc(1000))
+    config = root / _CONFIG
+    if shape == "a-folder":
+        config.mkdir(parents=True)
+    elif shape == "a-link-to-nothing":
+        config.parent.mkdir()
+        config.symlink_to(root / ".codex" / "missing.toml")
+    else:
+        (root / ".codex").write_text("project_doc_max_bytes = 500\n", encoding="utf-8")
+
+    for argv in (("instructions",), ("all",)):
+        code, out = _lint(capsys, root, *argv)
+
+        assert code == 2, (argv, out)
+        assert [
+            line
+            for line in out
+            if line.startswith(f"NOT CHECKED: {_CONFIG} cannot be read")
+        ], out
+        assert out[-1].startswith("LINT NOT CHECKED") and _CONFIG in out[-1], out
+        assert not [line for line in out if _VERDICT_RE.match(line)], out
+        assert not [line for line in out if _BUDGET_RE.match(line)], out
+
+    if shape == "a-folder":
+        config.rmdir()
+    elif shape == "a-link-to-nothing":
+        config.unlink()
+    else:
+        config.parent.unlink()
+        config.parent.mkdir()
+    config.write_text("project_doc_max_bytes = 500\n", encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _verdict(out)[:3] == (1000, 500, True)
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+def test_a_root_with_no_agents_md_is_not_found_as_the_other_single_file_targets_are(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """G-10: with no AGENTS.md at the root, `lint instructions` is the missing-file usage error and
+    `lint all` says not found and passes over it, as for the changelog; with one planted, both
+    measure it."""
+    root = _project(tmp_path)
+
+    code, out = _lint(capsys, root)
+    assert code == 2, out
+    assert out == ["error: no such file: AGENTS.md (run `scaffold` to create it)"]
+
+    code, out = _lint(capsys, root, "all")
+    assert code == 0, out
+    assert "AGENTS.md: not found, skipped" in out
+    assert _bytes_line(out, "AGENTS.md") is None
+
+    _write(root / "AGENTS.md", _doc(1000))
+    for argv in (("instructions",), ("all",)):
+        code, out = _lint(capsys, root, *argv)
+        assert code == 0, out
+        assert _bytes_line(out, "AGENTS.md") == 1000, argv
+
+
+def test_the_inventory_has_no_instructions_part(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--list-entries` lists the entries of the data files: named with `instructions` it is a
+    usage error, as with `handoffs`, and under `all` the instructions are not measured."""
+    root = _project(tmp_path, _doc(40000))
+
+    code, out = _lint(capsys, root, "instructions", "--list-entries")
+    assert code == 2, out
+    assert out == ["error: --list-entries needs a data file target, not 'instructions'"]
+
+    code, out = _lint(capsys, root, "all", "--list-entries")
+    assert code == 0, out
+    assert not [line for line in out if line.startswith("instructions:")], out

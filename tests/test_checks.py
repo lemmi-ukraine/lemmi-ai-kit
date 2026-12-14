@@ -3080,14 +3080,21 @@ def test_a_refused_file_position_names_where_file_goes(
         assert hint not in err, other
 
 
-def test_every_lint_target_is_reachable_from_the_cli(tmp_path: Path) -> None:
-    """Guard the surface itself: a target in LINT_TARGETS the parser rejects is dead API."""
+def test_every_lint_target_is_reachable_from_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guard the surface itself: a target in LINT_TARGETS the parser rejects is dead API.
+    `instructions` reads the root's AGENTS.md and the global file in `CODEX_HOME`, an input of
+    the run: an empty folder keeps the machine's own global file out of it."""
     root = _project(
-        tmp_path,
+        tmp_path / "project",
         learnings=_GOOD_LEARNINGS,
         changelog=_GOOD_CHANGELOG,
         hypotheses=_GOOD_HYPOTHESES,
     )
+    _write(root / "AGENTS.md", "# AGENTS.md\n")
+    (tmp_path / "codex-home").mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     for target in checks.LINT_TARGETS:
         assert main(["lint", target, "--project", str(root)]) == 0, target
 
