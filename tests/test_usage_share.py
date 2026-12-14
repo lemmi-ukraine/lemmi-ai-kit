@@ -1461,3 +1461,150 @@ def test_a_share_killed_at_any_moment_leaves_no_partial_team_file(
         assert set(whole.splitlines()) <= shared
 
     _repeated_across(_month, case, tmp_path)
+
+
+# --- two runs at once ---------------------------------------------------------------------------
+
+_RACE_DRIVER = """\
+import sys
+import time
+from pathlib import Path
+
+from lemmi_ai_kit.cli import main
+
+repository, aggregates, go, span = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+while not go.exists():
+    time.sleep(0.001)
+began = time.monotonic()
+for aggregate in sorted(aggregates.iterdir()):
+    main(
+        [
+            "usage", "append", "--aggregate", str(aggregate), "--project", repository,
+            "--slug", "zzsent-sample-task", "--event", "close",
+        ]
+    )
+Path(span).write_text(f"{began} {time.monotonic()}", encoding="utf-8")
+"""
+# The rounds each driver runs, one new session per round.
+_ROUNDS = 100
+_MEASURED = "- sessions measured: "
+
+
+def _race_git(repo: Path, *args: str) -> str:
+    """`git <args>` in `repo`, signing off; its output, stripped. Fails the case when git fails."""
+    done = subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *args],
+        cwd=repo,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, (args, done.stderr)
+    return done.stdout.strip()
+
+
+def _racer(
+    root: Path, name: str, first: int, driver: Path, repo: Path, go: Path
+) -> tuple[subprocess.Popen[bytes], list[str]]:
+    """A driver process waiting on `go`, with one one-session aggregate per round written for it
+    beforehand; the process and the session ids it is given, in its order. Its output goes to
+    `out-<name>` and `err-<name>` under `root`."""
+    folder = root / f"aggregates-{name}"
+    folder.mkdir()
+    sessions = [_sid(number) for number in range(first, first + _ROUNDS)]
+    for number, session in enumerate(sessions):
+        _one_session(folder / f"{number:03d}.json", session)
+    with (
+        (root / f"out-{name}").open("wb") as out,
+        (root / f"err-{name}").open("wb") as err,
+    ):
+        process = subprocess.Popen(
+            [sys.executable, "-B", str(driver), str(repo), str(folder), str(go)]
+            + [str(root / f"span-{name}")],
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+        )
+    return process, sessions
+
+
+def test_two_runs_at_once_lose_no_record_leave_no_partial_file_and_pass_the_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two driver processes started on one go-file, each running 100 rounds of `usage append`
+    with a new one-session aggregate per round, their running spans overlapping: each of the 200
+    sessions has its record in a team file, every team file is whole and no temporary file is
+    left. The team folder, committed and cloned into a checkout with no ledger, gives the table
+    for today 200 sessions measured, no more, and the check passes that commit."""
+
+    def case(root: Path) -> None:
+        repo = _team_repository(root / "team")
+        _race_git(repo, "add", "--", ".gitignore", ".ai/kit-usage.toml")
+        _race_git(repo, "commit", "-q", "-m", "the team repository")
+        start = _race_git(repo, "rev-parse", "HEAD")
+        driver = _write(root / "driver.py", _RACE_DRIVER)
+        go = root / "go"
+        racers = [
+            _racer(root, name, first, driver, repo, go)
+            for name, first in (("one", 1000), ("two", 2000))
+        ]
+        go.write_bytes(b"")
+        codes = [process.wait(timeout=600) for process, _ in racers]
+        errors = [(root / f"err-{name}").read_bytes() for name in ("one", "two")]
+
+        assert codes == [0, 0], errors
+        spans = [
+            [float(value) for value in (root / f"span-{name}").read_text().split()]
+            for name in ("one", "two")
+        ]
+        assert max(began for began, _ in spans) < min(ended for _, ended in spans)
+        printed = [
+            line
+            for name in ("one", "two")
+            for line in (root / f"out-{name}").read_text(encoding="utf-8").splitlines()
+        ]
+        _clean(printed, root, *(session for _, given in racers for session in given))
+        paths = _team_paths(repo)
+        assert [path for path in paths if parse_team_file_name(path) is None] == []
+        held: set[object] = set()
+        lines = 0
+        for path in paths:
+            data = (team_folder(repo) / path).read_bytes()
+            assert data.endswith(b"\n"), path
+            for line in data[:-1].split(b"\n"):
+                record: dict[str, object] = json.loads(line)
+                assert record_problem(record) is None, path
+                held.add(record["session"])
+                lines += 1
+        given = [session for _, sessions in racers for session in sessions]
+        assert len(set(given)) == 2 * _ROUNDS
+        assert set(given) <= held
+        _race_git(repo, "add", "--", ".ai/team-usage")
+        _race_git(repo, "commit", "-q", "-m", "the team files")
+        clone = root / "clone"
+        _race_git(root, "clone", "-q", str(repo), str(clone))
+        assert not ledger_path(clone).exists()
+        today = _day(_utc_now())
+        window = ["--project", str(clone), "--since", today, "--until", today]
+
+        code, table = _run(capsys, ["usage", "table", *window])
+
+        assert code == 0
+        assert [line for line in table if line.startswith(_MEASURED)] == [
+            f"{_MEASURED}{2 * _ROUNDS}; not measured: 0"
+        ], table
+        code, checked = _run(
+            capsys, ["usage", "check", "--project", str(clone), "--base", start]
+        )
+        assert (code, checked[-1]) == (
+            0,
+            f"usage check: {len(paths)} file(s) added, {lines} record(s) read, "
+            "0 finding(s)",
+        ), checked
+        _clean(checked, root, *given)
+
+    _repeated_across(_day, case, tmp_path)
