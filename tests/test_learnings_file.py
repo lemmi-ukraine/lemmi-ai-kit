@@ -471,7 +471,7 @@ def test_a_default_file_a_peer_creates_first_sends_the_pick_to_the_first_part_fi
     wrote it; a create that is not exclusive would print the default and share it."""
     root = _repo(tmp_path / "project", {f"{_FOLDER}/README.md": "# The store\n"})
     before = _files(root)
-    real_create = cli._create_exclusively
+    real_create = cli._create_exclusively  # pyright: ignore[reportPrivateUsage]
 
     def a_peer_creates_the_default_first(path: Path) -> bool:
         if path.name == f"{_SLUG}.md":
