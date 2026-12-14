@@ -233,11 +233,14 @@ later:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-In **AGENTS.md**, replace each `TODO(project)` stub with a marked block,
-keeping all other content verbatim: each `> TODO(project)` blockquote, and the
-inline `TODO(project): ...` sentence in checklist item 4, which the block replaces
-whole, its begin marker, content and end marker each on a line of its own, indented
-under the item (kit-setup's markers always stand alone on their lines). After Step 0's append
+In **AGENTS.md**, replace each `TODO(project)` stub with a marked block, keeping all
+other content verbatim but the example command block below the Commands stub, which
+the `commands` block replaces too, and the italic empty-state line under
+`### Project rules`, which a real rule replaces, as the table says. The stubs are each
+`> TODO(project)` blockquote, and the inline `TODO(project): ...` sentence in
+checklist item 4, which the block replaces whole, its begin marker, content and end
+marker each on a line of its own, indented under the item (kit-setup's markers always
+stand alone on their lines). After Step 0's append
 ([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
 the appended stubs are filled the same way, as in a seeded file:
 
@@ -309,10 +312,10 @@ endings: the printed block has LF line endings only.
 Existing file content is never discarded: show which marked blocks would be
 added or changed as a diff, apply only what the user approves, and fold in —
 never delete — their existing content. Outside the marked blocks, a write
-replaces only text the kit seeded (the stubs and the empty-state line Step 3
-fills, and the kit's own rendering of a kept `CLAUDE.md`'s `## Skills`
-section, with the project's items carried over) or a `## Skills` section the
-user picked to replace.
+replaces only text the kit seeded (the stubs, the Commands example block and
+the empty-state line Step 3 fills, and the kit's own rendering of a kept
+`CLAUDE.md`'s `## Skills` section, with the project's items carried over) or a
+`## Skills` section the user picked to replace.
 
 ## Step 5 — Refresh mode
 
