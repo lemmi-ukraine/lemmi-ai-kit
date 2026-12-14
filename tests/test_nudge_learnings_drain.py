@@ -881,15 +881,23 @@ _BUFFERS: list[tuple[str, str, int]] = [
         2,
     ),
     (
-        "a heading inside a fence counts, as list-entries counts it",
-        "### a\n```\n### b\n```\n### c\n",
-        3,
+        "a heading inside a fence does not count, as list-entries does not count it",
+        "### [2026-03-01] a\n```\n### [2026-03-01] b\n```\n### [2026-03-01] c\n",
+        2,
     ),
-    ("deeper, indented and glued headings do not", "### a\n#### b\n  ### c\n###d\n", 1),
-    ("windows line endings", "### a\r\nbody\r\n### b\r\n", 2),
-    ("no newline at the end", "### a\n### b", 2),
+    (
+        "deeper, indented and glued headings do not",
+        "### [2026-03-01] a\n#### [2026-03-01] b\n  ### [2026-03-01] c\n###[2026-03-01] d\n",
+        1,
+    ),
+    ("windows line endings", "### [2026-03-01] a\r\nbody\r\n### [2026-03-01] b\r\n", 2),
+    ("no newline at the end", "### [2026-03-01] a\n### [2026-03-01] b", 2),
     ("an empty file", "", 0),
-    ("a heading with nothing after the marker", "### \n### x\n", 2),
+    (
+        "a heading with nothing after the marker or no bracket does not count",
+        "### \n### x\n### [2026-03-01] y\n",
+        1,
+    ),
 ]
 
 

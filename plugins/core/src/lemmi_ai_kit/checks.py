@@ -1145,6 +1145,396 @@ def lint_learnings(
     )
 
 
+# --- the learnings store ------------------------------------------------------------------
+#
+# Lessons live in a store of one file per task, `.ai/learnings/<slug>.md`, beside the legacy
+# buffer, `.ai/learnings.md`, which only drains now. Every reader lists the same files in one
+# order: the legacy buffer when present, then every top-level `*.md` of the folder but
+# `README.md`, sorted by name (so `<slug>--2.md` comes before `<slug>.md`: `-` sorts before
+# `.`). An entry is a `### [` heading outside a fenced block. The hooks and the consolidator's
+# scripts run outside this package and keep their own copy of that listing, and a test holds
+# them all to one count. Each file is linted with the buffer's rules; the rules below the
+# reader are the store's own, and each is a NOTE, because a new check is report-only first.
+
+LEARNINGS_STORE_DIR = ".ai/learnings"
+LEARNINGS_STORE_README = "README.md"
+LEARNING_ENTRY_PREFIX = "### ["
+LEARNINGS_PATH_MAX = 100
+LEARNINGS_PARTS = range(2, 10)
+LEARNINGS_SUFFIX = ".md"
+LEARNINGS_PART_SEPARATOR = "--"
+REPEATS_FIELD = "Repeats"
+# A name that opens with a date is a session's with no task, `<YYYY-MM-DD>-<topic>`. A task's
+# slug holds no date (AGENTS.md), so a dated name is always read as this form.
+_DATED_NAME_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?:-|$)")
+# A date as three of a slug's words, anywhere in it: `learnings-file --task` refuses it.
+_SLUG_DATE_RE = re.compile(r"(?:^|-)[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-|$)")
+# An entry title's leading date and the whitespace after it: what learning-consolidator's table
+# script, `buffer_table.py`, cuts from a title to key the entry. Anchored at the title's start,
+# so a title of many `[` is read in linear time.
+_TITLE_KEY_DATE_RE = re.compile(r"^\[\d{4}-\d{2}-\d{2}\]\s*")
+# A line that tells a session to append to the legacy buffer: it names the file and holds a word
+# of the `append` family. One detector, for the lint's note on a project's AGENTS.md and for the
+# test that no shipped file still says it, so the two cannot disagree.
+_LEGACY_BUFFER_MENTION_RE = re.compile(r"(?<![\w.-])\.ai/learnings\.md(?![\w-])")
+_APPEND_WORD_RE = re.compile(r"\bappend(?:s|ed|ing)?\b", re.IGNORECASE)
+
+
+def newline_lines(text: str) -> list[str]:
+    """`text` split on the newline alone, a carriage return dropped from each line.
+
+    These are the lines git and an editor number. `str.splitlines` also breaks on a form feed,
+    a vertical tab and Unicode separators, which would shift every line number after one.
+    """
+    return [line.removesuffix("\r") for line in text.split("\n")]
+
+
+def learning_entries(text: str) -> list[tuple[int, str]]:
+    """Each entry of a learnings file as `(line, title)`: a `### [` heading outside a fence.
+
+    A fenced example of the format, a `### ` heading without `[`, and a deeper or an indented
+    heading are not entries (the spec's G-5). Only the listing and the counting read this; the
+    lint still parses every `### ` heading and reports one whose title is not
+    `[YYYY-MM-DD] title`. Read with `startswith`, which a heading of many spaces cannot slow.
+    """
+    lines = newline_lines(text)
+    fenced = fence_mask(lines)
+    return [
+        (index + 1, line[len("### ") :])
+        for index, line in enumerate(lines)
+        if not fenced[index] and line.startswith(LEARNING_ENTRY_PREFIX)
+    ]
+
+
+@dataclass(frozen=True)
+class LearningsStore:
+    """One reading of a project's learnings store, in the order every reader lists it.
+
+    `found` is False only when neither the legacy buffer nor anything at the folder's path
+    exists: the store is then not found, never empty. `texts` holds each file read, as
+    `(path, text)`. `unreadable` holds each part that could not be read, as `(path, why)`, in
+    the same order: a file whose opening raises an `OSError` (a folder where a file is expected
+    does), and the folder when it cannot be listed or is not a folder (the spec's G-3: a store
+    that cannot be read, never no store). `nested` names every `*.md` below the folder's top
+    level, which no reader lists (G-4). Every path is relative to the project root.
+    """
+
+    found: bool
+    texts: tuple[tuple[str, str], ...]
+    unreadable: tuple[tuple[str, str], ...]
+    nested: tuple[str, ...]
+
+
+def _store_names(folder: Path) -> tuple[list[str], tuple[str, str] | None]:
+    """The store files' names at the folder's top level, sorted, or why the folder cannot be
+    read. A folder named `*.md` is listed: reading it is what fails."""
+    if not folder.is_dir():
+        return [], (LEARNINGS_STORE_DIR, "not a folder")
+    try:
+        with os.scandir(folder) as found:
+            names = [entry.name for entry in found]
+    except OSError as error:
+        return [], (f"{LEARNINGS_STORE_DIR}/", type(error).__name__)
+    return sorted(
+        name
+        for name in names
+        if name.endswith(LEARNINGS_SUFFIX) and name != LEARNINGS_STORE_README
+    ), None
+
+
+def _nested_store_files(folder: Path) -> tuple[str, ...]:
+    """Every `*.md` below the folder's top level, a subfolder's README among them, sorted by
+    path, whatever order the file system lists a folder in. A subfolder that cannot be listed is
+    passed over: what this finds is only ever noted."""
+    found: list[str] = []
+    walk = os.walk(folder)
+    next(walk, None)  # the top level holds the store files themselves
+    for directory, _, files in walk:
+        for name in files:
+            if name.endswith(LEARNINGS_SUFFIX):
+                relative = Path(directory, name).relative_to(folder).as_posix()
+                found.append(f"{LEARNINGS_STORE_DIR}/{relative}")
+    return tuple(sorted(found))
+
+
+def read_learnings_store(root: Path) -> LearningsStore:
+    """Read the learnings store of the project at `root`: the one listing every reader shares."""
+    legacy = target_path("learnings", root)
+    folder = root.joinpath(*LEARNINGS_STORE_DIR.split("/"))
+    listed: list[tuple[str, Path]] = []
+    unreadable: list[tuple[str, str]] = []
+    texts: list[tuple[str, str]] = []
+    legacy_there = legacy.exists() or legacy.is_symlink()
+    folder_there = folder.exists() or folder.is_symlink()
+    nested: tuple[str, ...] = ()
+    if legacy_there:
+        listed.append((_FILE_TARGETS["learnings"], legacy))
+    for where, path in listed:
+        try:
+            texts.append((where, read_text(path)))
+        except OSError as error:
+            unreadable.append((where, type(error).__name__))
+    if folder_there:
+        names, problem = _store_names(folder)
+        if problem is not None:
+            unreadable.append(problem)
+        for name in names:
+            where = f"{LEARNINGS_STORE_DIR}/{name}"
+            try:
+                texts.append((where, read_text(folder / name)))
+            except OSError as error:
+                unreadable.append((where, type(error).__name__))
+        nested = _nested_store_files(folder) if problem is None else ()
+    return LearningsStore(
+        legacy_there or folder_there, tuple(texts), tuple(unreadable), nested
+    )
+
+
+def learnings_stem_problem(stem: str) -> str | None:
+    """What is wrong with a store file's name without its part suffix, or None: the rule
+    `learnings_file_name_problems` applies, and the one `learnings-file` holds its stem to."""
+    dated = _DATED_NAME_RE.match(stem)
+    if dated is not None:
+        if _parse_date(*dated.groups()) is None:
+            return f"the date {stem[:10]} in its name does not exist"
+        topic = stem[dated.end() :]
+        if _task_slug_is_valid(topic):
+            return None
+        return (
+            f"the topic '{topic[:60]}' after its date is not a slug: 2 to 5 lowercase words "
+            "or numbers joined by hyphens, at most 40 characters"
+        )
+    if _task_slug_is_valid(stem):
+        return None
+    return (
+        f"'{stem[:60]}' is not a task slug (2 to 5 lowercase words or numbers joined by "
+        "hyphens, at most 40 characters): name the file <slug>.md, <slug>--<2 to 9>.md, "
+        "or <YYYY-MM-DD>-<topic>.md for a session with no task"
+    )
+
+
+def learnings_task_slug_problem(slug: str) -> str | None:
+    """What is wrong with a task's slug as `learnings-file --task` takes it, or None.
+
+    The store's name rule reads a name that opens with a date as a session's
+    `<YYYY-MM-DD>-<topic>`, and a slug holds no date (AGENTS.md), so a slug that holds one as
+    three of its words, at its start or inside it, is refused: its file would be a dated
+    topic's, or a slug that goes stale.
+    """
+    if _SLUG_DATE_RE.search(slug) is not None:
+        return (
+            "a slug holds no date; a session with no task gives its topic with --topic, "
+            "and its file is named for the day"
+        )
+    return learnings_stem_problem(slug)
+
+
+def learnings_file_name_problems(relative: str) -> list[str]:
+    """What is wrong with the name of the store file at `relative`, its path from the project
+    root; empty when nothing is.
+
+    A store file is `<slug>.md` for a task, `<YYYY-MM-DD>-<topic>.md` for a session with none,
+    the date a real one, each with an optional part suffix `--2` to `--9`; the slug and the
+    topic are 2 to 5 lowercase words or numbers joined by hyphens, at most 40 characters, as
+    AGENTS.md defines a slug. The path is at most 100 characters. `learnings-file` makes only
+    names this accepts.
+    """
+    problems: list[str] = []
+    if len(relative) > LEARNINGS_PATH_MAX:
+        problems.append(
+            f"its path is {len(relative)} characters, more than the {LEARNINGS_PATH_MAX} "
+            "characters a store file's path may hold"
+        )
+    stem = relative.rsplit("/", 1)[-1].removesuffix(LEARNINGS_SUFFIX)
+    base, separator, part = stem.rpartition(LEARNINGS_PART_SEPARATOR)
+    if not separator:
+        base = stem
+    elif part not in {str(number) for number in LEARNINGS_PARTS}:
+        problems.append(f"its part suffix '--{part[:12]}' is not 2 to 9")
+    stem_problem = learnings_stem_problem(base)
+    if stem_problem is not None:
+        problems.append(stem_problem)
+    return problems
+
+
+def legacy_buffer_append_lines(text: str) -> list[int]:
+    """The 1-based lines of `text` that send a session's lessons to the legacy buffer.
+
+    Such a line names the legacy buffer's path and holds a word of the `append` family; a line
+    that names the path and asks for no append, as one that says the buffer is read, is not
+    one. The kit's own lines that name the path keep the two apart, so this finds none in them.
+    """
+    return [
+        number
+        for number, line in enumerate(newline_lines(text), start=1)
+        if _LEGACY_BUFFER_MENTION_RE.search(line) and _APPEND_WORD_RE.search(line)
+    ]
+
+
+def _collapsed(title: str) -> str:
+    return " ".join(title.split())
+
+
+def _undated_title(title: str) -> str:
+    """`title` as the drain's table keys it: its leading `[YYYY-MM-DD]` and the whitespace after
+    it cut, its whitespace collapsed. Only a date is cut: a bracket that holds none stays part
+    of the title, as it does in the table's key. Never cut by a pattern searched along the
+    title: `\\[[^\\]]*\\]` takes time in the square of a title of many `[` and no `]`.
+    """
+    return _collapsed(_TITLE_KEY_DATE_RE.sub("", title, count=1))
+
+
+def _duplicate_title_notes(text: str, where: str) -> list[LintFinding]:
+    """A note for a title two or more entries of one file share, their dates the same or not:
+    the drain's table keys an entry by `<path>: <title>`, the title without its date, and
+    refuses a duplicate key. The same title in two files is no finding."""
+    lines_by_title: dict[str, list[int]] = {}
+    for line, title in learning_entries(text):
+        lines_by_title.setdefault(_undated_title(title), []).append(line)
+    notes: list[LintFinding] = []
+    for title, lines in lines_by_title.items():
+        if len(lines) < 2:
+            continue
+        shown = ", ".join(str(line) for line in lines[:-1]) + f" and {lines[-1]}"
+        notes.append(
+            LintFinding(
+                where,
+                lines[1],
+                f"the same title is on {len(lines)} entries of this file, at lines {shown}: "
+                f"'{title[:80]}'; a title is an entry's key when the store is drained, so "
+                "give each entry its own",
+                note=True,
+            )
+        )
+    return notes
+
+
+def _repeats_fields(text: str) -> list[tuple[int, str]]:
+    """Each `Repeats` field of a file's entries as `(the entry's line, the field's value)`."""
+    lines = newline_lines(text)
+    fenced = fence_mask(lines)
+    entry: int | None = None
+    found: list[tuple[int, str]] = []
+    for index, line in enumerate(lines):
+        if fenced[index]:
+            continue
+        if line.startswith(LEARNING_ENTRY_PREFIX):
+            entry = index + 1
+        elif line.startswith(("## ", "### ")):
+            entry = None
+        elif entry is not None and f"**{REPEATS_FIELD}" in line:
+            match = FIELD_RE.match(line.strip())
+            if match is not None and match.group(1).rstrip(":") == REPEATS_FIELD:
+                found.append((entry, match.group(2)))
+    return found
+
+
+def _repeats_target(value: str) -> tuple[str, str] | None:
+    """The `<file>: <title>` a `Repeats` value names, the file as a path from the project root
+    and the title with its whitespace collapsed; None when the value has no `: `."""
+    text = value.strip()
+    if len(text) > 1 and text.startswith("`") and text.endswith("`"):
+        text = text[1:-1]
+    path, separator, title = text.partition(": ")
+    if not separator:
+        return None
+    path = path.strip().strip("`").replace("\\", "/").removeprefix("./")
+    return path, _collapsed(title)
+
+
+def _repeats_notes(store: LearningsStore) -> list[LintFinding]:
+    """A note for a `Repeats` field that names no entry of the store: a file the store does not
+    list, or a title that file does not hold. The title may be written with or without its date
+    bracket. A field that names a file the run could not read is not judged."""
+    titles: dict[str, set[str]] = {}
+    for where, text in store.texts:
+        held: set[str] = set()
+        for _, title in learning_entries(text):
+            full = _collapsed(title)
+            held.add(full)
+            held.add(_undated_title(full))
+        titles[where] = held
+    unread = {where for where, _ in store.unreadable}
+    notes: list[LintFinding] = []
+    for where, text in store.texts:
+        for line, value in _repeats_fields(text):
+            target = _repeats_target(value)
+            if target is not None and target[0] in unread:
+                continue
+            if target is not None and target[1] in titles.get(target[0], set()):
+                continue
+            notes.append(
+                LintFinding(
+                    where,
+                    line,
+                    f"its '{REPEATS_FIELD}' field names no entry of the store "
+                    f"('{value.strip()[:100]}'); write it as `<file>: <title>`, the file "
+                    "a store file or the legacy buffer and the title one of its entries",
+                    note=True,
+                )
+            )
+    return notes
+
+
+def _agents_md_notes(root: Path) -> list[LintFinding]:
+    """A note for each line of the project's AGENTS.md that tells sessions to append to the
+    legacy buffer, which no session writes to now. No AGENTS.md is no note."""
+    try:
+        text = read_text(root / "AGENTS.md")
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        return [
+            LintFinding(
+                "AGENTS.md",
+                1,
+                f"AGENTS.md cannot be read ({type(error).__name__}), so it is not checked "
+                "for a line that still sends lessons to .ai/learnings.md",
+                note=True,
+            )
+        ]
+    return [
+        LintFinding(
+            "AGENTS.md",
+            line,
+            "still sends lessons to .ai/learnings.md, which only drains now: a lesson goes "
+            "to the store, into the file under .ai/learnings/ that `learnings-file` picks",
+            note=True,
+        )
+        for line in legacy_buffer_append_lines(text)
+    ]
+
+
+def lint_learnings_store(
+    store: LearningsStore, root: Path, since: date | None = None
+) -> list[LintFinding]:
+    """Lint every file of the store that could be read, each named on its own findings, and add
+    the store's notes: a store file's name, a title twice in one file, a `Repeats` field that
+    names no entry, a `*.md` below the top level, and an AGENTS.md line that still sends lessons
+    to the legacy buffer. A part that could not be read is the caller's to report."""
+    findings: list[LintFinding] = []
+    for where, text in store.texts:
+        if where != _FILE_TARGETS["learnings"]:
+            findings += [
+                LintFinding(where, 1, f"store file name: {problem}", note=True)
+                for problem in learnings_file_name_problems(where)
+            ]
+        findings += lint_learnings(text, where, since)
+        findings += _duplicate_title_notes(text, where)
+    findings += _repeats_notes(store)
+    findings += [
+        LintFinding(
+            where,
+            1,
+            "a *.md below the store's top level is no store file: no reader lists it, so its "
+            f"lessons are never linted, counted or drained; move it to {LEARNINGS_STORE_DIR}/",
+            note=True,
+        )
+        for where in store.nested
+    ]
+    return findings + _agents_md_notes(root)
+
+
 # --- hand-offs ----------------------------------------------------------------------------
 #
 # Unlike the other three targets this is a DIRECTORY, and it is normally gitignored:
@@ -2249,12 +2639,14 @@ def _ledger_value_problem(key: str, value: str) -> str | None:
 
 @dataclass(frozen=True)
 class LessonsLedgers:
-    """What a v3 note's lesson titles are checked against: the buffer's titles and the last drain.
+    """What a v3 note's lesson titles are checked against: the store's titles and the last drain.
 
-    `titles` holds every `### ` heading of `.ai/learnings.md` outside a fence, whitespace
-    collapsed; it is None when the buffer cannot be read, and `unreadable` then says why.
-    `last_drain` is the date of the changelog's newest entry that counts as a drain, or None
-    when it records none. `read_lessons_ledgers` reads both from a project root.
+    `titles` holds every `### ` heading outside a fence of every file of the learnings store
+    (the legacy buffer and `.ai/learnings/`, as `read_learnings_store` lists them), whitespace
+    collapsed; it is None when a part of the store cannot be read or there is no store, and
+    `unreadable` then says what, in words that name the part. `last_drain` is the date of the
+    changelog's newest entry that counts as a drain, or None when it records none.
+    `read_lessons_ledgers` reads both from a project root.
     """
 
     titles: frozenset[str] | None
@@ -2307,35 +2699,39 @@ def _writer_findings(
 def _lesson_title_findings(
     sound: Mapping[str, tuple[int, str]], where: str, ledgers: LessonsLedgers | None
 ) -> list[LintFinding]:
-    """Each lesson title against the buffer, strictly only for a note written after the drain.
+    """Each lesson title against the learnings store, strictly only for a note written after the
+    drain.
 
-    A drain removes titles from the buffer and the consolidator then lints every note, so a
+    A drain removes titles from the store and the consolidator then lints every note, so a
     title missing from a note written on or before the day of the last drain, or not dated, is
     a note naming that drain. With no drain recorded nothing can have removed a title, so a
-    missing one is an error whatever the date.
+    missing one is an error whatever the date. A store that cannot be read in full is one error
+    naming what could not be read, never a title reported missing.
     """
     lessons = sound.get("Lessons")
     titles = None if lessons is None else _lessons(lessons[1])
     if ledgers is None or lessons is None or not titles:
         return []
-    buffer = _FILE_TARGETS["learnings"]
     if ledgers.titles is None:
         return [
             LintFinding(
                 where,
                 lessons[0],
-                f"'Lessons:' names {len(titles)} title(s), but {buffer} cannot be read "
-                f"({ledgers.unreadable}), so none of them is checked",
+                f"'Lessons:' names {len(titles)} title(s), but {ledgers.unreadable}, so "
+                "none of them is checked",
             )
         ]
     written = sound.get("Written")
     by = None if written is None else _written_by(written[1])
     drained = ledgers.last_drain
+    store = (
+        f"the learnings store ({_FILE_TARGETS['learnings']}, {LEARNINGS_STORE_DIR}/)"
+    )
     findings: list[LintFinding] = []
     for title in titles:
         if title in ledgers.titles:
             continue
-        missing = f"'Lessons:' title '{title[:80]}' is not in {buffer}"
+        missing = f"'Lessons:' title '{title[:80]}' is not in {store}"
         if drained is None:
             findings.append(
                 LintFinding(
@@ -2852,10 +3248,12 @@ def handoff_files(root: Path) -> list[Path]:
 
 
 def _buffer_titles(text: str) -> frozenset[str]:
-    """Every `### ` heading of the learnings buffer outside a fence, its whitespace collapsed.
+    """Every `### ` heading of a learnings file outside a fence, its whitespace collapsed.
 
     Read with `startswith`, not the entry pattern, which a heading of many spaces turns
-    quadratic. An entry above the first `## ` counts: its title is in the file all the same.
+    quadratic. An entry above the first `## ` counts: its title is in the file all the same. A
+    heading without `[` is no entry (the spec's G-5) but is kept here: a `Lessons:` title always
+    opens with its date bracket, so such a heading can never match one.
     """
     lines = text.splitlines()
     fenced = _fence_mask(lines)
@@ -2867,20 +3265,30 @@ def _buffer_titles(text: str) -> frozenset[str]:
 
 
 def read_lessons_ledgers(root: Path) -> LessonsLedgers:
-    """The learnings buffer's titles and the last drain, read from the project at `root`.
+    """The learnings store's titles and the last drain, read from the project at `root`.
 
-    Two file reads and no process started, so the default lint stays offline. A buffer that
-    cannot be read is a finding only for a note that names titles; a changelog that cannot be
-    read records no drain, which holds every title to the buffer.
+    File reads and no process started, so the default lint stays offline. The store is the one
+    listing `read_learnings_store` gives; a missing legacy buffer is no finding when the store's
+    folder is there. A store that cannot be read in full, or no store at all, is a finding only
+    for a note that names titles; a changelog that cannot be read records no drain, which holds
+    every title to the store.
     """
+    store = read_learnings_store(root)
     titles: frozenset[str] | None = None
     unreadable = ""
-    try:
-        titles = _buffer_titles(read_text(target_path("learnings", root)))
-    except FileNotFoundError:
-        unreadable = "no such file"
-    except OSError as error:
-        unreadable = type(error).__name__
+    if not store.found:
+        unreadable = (
+            f"the learnings store cannot be read (no {_FILE_TARGETS['learnings']} and no "
+            f"{LEARNINGS_STORE_DIR}/)"
+        )
+    elif store.unreadable:
+        unreadable = "; ".join(
+            f"{where} cannot be read ({why})" for where, why in store.unreadable
+        )
+    else:
+        titles = frozenset[str]().union(
+            *(_buffer_titles(text) for _, text in store.texts)
+        )
     try:
         changelog = read_text(target_path("changelog", root))
     except OSError:
@@ -2961,8 +3369,8 @@ def lint_handoff_file(
     `lint handoffs FILE` calls it once, so the shortcut cannot report a different truth
     than the full run does for that file. It does not skip a README -- that exclusion
     belongs to the directory walk, and naming a file is a deliberate act. It reads the
-    learnings buffer and the changelog under `root` here too, so both runs judge a lesson
-    title by the same two files. A note whose version asks for a `Task:` line is judged by
+    learnings store and the changelog under `root` here too, so both runs judge a lesson
+    title by the same ledgers. A note whose version asks for a `Task:` line is judged by
     its file name here as well, since only a file has one.
 
     `resolver` is the run's `AnchorResolver`, read only under `resolve_anchors`; see
@@ -3483,9 +3891,38 @@ def _numbered(pattern: re.Pattern[str], text: str) -> list[tuple[int, str]]:
 
 
 def inventory(text: str, where: str) -> list[str]:
-    """Per-section counts plus every `line<TAB>title`, for eyeballing a file's contents."""
-    entries = _numbered(_LIST_ENTRY_RE, text)
-    sections = _numbered(_LIST_SECTION_RE, text)
+    """A learnings file's per-section counts plus every `line<TAB>title`.
+
+    An entry is a `### [` heading outside a fenced block and a section a `## ` heading outside
+    one, as `learning_entries` reads them (the spec's G-5), so a fenced example and a heading
+    without `[` are neither counted nor listed. Lines are numbered on the newline alone, as git
+    numbers them. The changelog and the hypotheses ledger, whose entries open with no bracket,
+    are listed by `heading_inventory`.
+    """
+    lines = newline_lines(text)
+    fenced = fence_mask(lines)
+    sections = [
+        (index + 1, line[len("## ") :])
+        for index, line in enumerate(lines)
+        if not fenced[index] and line.startswith("## ") and line[len("## ") :]
+    ]
+    return _inventory_lines(text, where, learning_entries(text), sections)
+
+
+def heading_inventory(text: str, where: str) -> list[str]:
+    """The changelog's or the hypotheses ledger's per-section counts plus every
+    `line<TAB>title`: every `### ` and `## ` line, for eyeballing a file's contents."""
+    return _inventory_lines(
+        text, where, _numbered(_LIST_ENTRY_RE, text), _numbered(_LIST_SECTION_RE, text)
+    )
+
+
+def _inventory_lines(
+    text: str,
+    where: str,
+    entries: list[tuple[int, str]],
+    sections: list[tuple[int, str]],
+) -> list[str]:
     lines = [
         f"FILE: {where}  lines={text.count(chr(10)) + 1}  "
         f"entries={len(entries)}  sections={len(sections)}"

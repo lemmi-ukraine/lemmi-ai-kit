@@ -488,13 +488,15 @@ def test_one_row_per_entry_with_the_generated_columns(tmp_path: Path) -> None:
 
 
 def test_the_rows_equal_what_list_entries_prints(tmp_path: Path) -> None:
-    """Two instruments, one file: the table's (line, title) pairs are the inventory's."""
+    """Two instruments, one file: the table's (line, title) pairs are the inventory's. The
+    undated `### ` heading is no entry (an entry is a `### [` heading outside a fence, the spec's
+    G-5), so neither lists it."""
     project = _project(tmp_path, committed=_ALL + _UNDATED)
     done = _today(project)
     assert done.returncode == 0, _output(done)
     pairs = [(int(row["line"]), row["title"]) for row in _rows(done)]
     assert pairs == _inventory_pairs(project.buffer)
-    assert len(pairs) == 4
+    assert len(pairs) == 3
 
 
 @pytest.mark.parametrize(
@@ -740,7 +742,9 @@ def test_a_fenced_heading_is_listed_as_skipped_and_never_as_a_row(
 def test_the_table_follows_the_lints_structure_and_not_its_inventory(
     tmp_path: Path,
 ) -> None:
-    """Three readers of one file: the lint's parser and the table agree, the inventory counts more."""
+    """Three readers of one file agree: the lint's parser, the table and the inventory, which no
+    longer counts a fenced heading (an entry is a `### [` heading outside a fence, the spec's
+    G-5)."""
     project = _project(tmp_path, committed=_FENCED)
     done = _today(project)
     table = [int(row["line"]) for row in _rows(done)]
@@ -751,8 +755,7 @@ def test_the_table_follows_the_lints_structure_and_not_its_inventory(
     ]
     assert table == parsed
     inventory = [number for number, _ in _inventory_pairs(project.buffer)]
-    assert len(inventory) == len(table) + 1
-    assert set(table) < set(inventory)
+    assert inventory == table
 
 
 def test_a_code_fence_that_never_closes_exits_1_and_says_what_it_hid(

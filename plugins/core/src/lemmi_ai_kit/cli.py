@@ -7,7 +7,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
   project, with the CLAUDE.md skill index rendered from the shipped catalog.
 - `list` — print the skill catalog (name, profile, invocation, summary).
-- `lint` — validate the project's `.ai/` pipeline data files.
+- `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
+  the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`.
+- `learnings-file` — print the learnings store file a session writes its lessons to:
+  `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
+  when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
+  `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
+  it is new, with the folder `.ai/learnings/` when that is absent. Exit 0 printed, 1 the part
+  files 2 to 9 all taken, 2 a usage error or a folder it cannot read or create.
 - `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
   its bundled skills when that folder is absent) against the mechanical subset of
   the skill-review checklist; under `--fail-on`, a finding at the threshold exits 1,
@@ -50,9 +57,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `usage_report.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
-script portably; see `checks.py` for why that made them subcommands instead. All
-three are read-only and write nothing, so they are safe to run from parallel
-sessions.
+script portably; see `checks.py` for why that made them subcommands instead. Both
+are read-only and write nothing, so they are safe to run from parallel sessions.
+`learnings-file` is safe there for another reason: a file it prints that is not there yet it
+creates exclusively, so two sessions that run it at once never get the same new file.
 """
 
 from __future__ import annotations
@@ -60,6 +68,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import subprocess
 import sys
 import tomllib
 import traceback
@@ -146,6 +155,43 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("list", help="list the skills shipped by the plugin")
 
+    learnings_file_p = sub.add_parser(
+        "learnings-file",
+        help="print the learnings store file a session writes its lessons to",
+        description=(
+            "Picks the one file under .ai/learnings/ a session writes its lessons to, and "
+            "prints its path from the project root. Run it once, at the first lesson, and "
+            "write only to that path. It picks <slug>.md when that file is absent or holds no "
+            "change a commit does not hold (an untracked or ignored file holds one, and a file "
+            "git cannot answer for is taken as held); otherwise the first free part file "
+            "<slug>--2.md to <slug>--9.md. A file it picks that is not there yet it creates, "
+            "empty and exclusively, so two sessions never get the same new file; it writes "
+            "nothing else but the folder .ai/learnings/ when that is absent. Exit 0 printed, 1 "
+            "the part files 2 to 9 all taken (nothing written: report the lesson in the "
+            "hand-off), 2 a usage error or a folder it cannot read or create."
+        ),
+    )
+    learnings_file_p.add_argument(
+        "--task",
+        metavar="SLUG",
+        help="the task's slug: 2 to 5 lowercase words or numbers joined by hyphens, at most "
+        "40 characters, and no date (give exactly one of --task and --topic)",
+    )
+    learnings_file_p.add_argument(
+        "--topic",
+        metavar="TOPIC",
+        help="for a session with no task: a slug-shaped topic; the file is named "
+        "<YYYY-MM-DD>-<topic>.md for today's date (give exactly one of --task and --topic)",
+    )
+    learnings_file_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "project root (default: from the working directory up, the nearest folder "
+            "holding .ai/, else the nearest holding .git; exits 2 when there is none)"
+        ),
+    )
+
     lint_p = sub.add_parser(
         "lint",
         help="validate the project's .ai/ pipeline data files",
@@ -188,7 +234,11 @@ def _build_parser() -> argparse.ArgumentParser:
     lint_p.add_argument(
         "--list-entries",
         action="store_true",
-        help="print the entry inventory (line, title, per-section counts) instead of linting",
+        help=(
+            "print the entry inventory (line, title, per-section counts) instead of linting; "
+            "for 'learnings', of each file of the store under its path, then their total, and "
+            "exit 2 when a part of the store cannot be read"
+        ),
     )
     lint_p.add_argument(
         "--resolve-anchors",
@@ -825,12 +875,16 @@ def _handoff_file(named: str, root: Path) -> Path:
 
 @dataclass(frozen=True)
 class _LintRun:
-    """What one lint target hands the command: how many findings fail it, and whether a
-    check it was asked to make could not run. The two are never summed into one number, so a
-    run that checked nothing cannot be read as a count of findings."""
+    """What one lint target hands the command: how many findings fail it, and each check it
+    was asked to make that could not run, in words the final NOT CHECKED line prints. The two
+    are never summed into one number, so a run that checked nothing cannot be read as a count
+    of findings."""
 
     failing: int
-    not_checked: bool = False
+    not_checked: tuple[str, ...] = ()
+
+
+_ANCHORS_NOT_CHECKED = "anchor resolution did not run"
 
 
 def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _LintRun:
@@ -849,7 +903,51 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
         )
         scanned = 1
     failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
-    return _LintRun(failing, resolver is not None and _report_anchor_run(resolver))
+    if resolver is not None and _report_anchor_run(resolver):
+        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,))
+    return _LintRun(failing)
+
+
+def _lint_learnings(
+    root: Path, named: bool, since: date | None, inventory_only: bool
+) -> _LintRun:
+    """The `learnings` target: the learnings store, linted or, under `--list-entries`, listed.
+
+    The store is the legacy buffer and the files of `.ai/learnings/`, read once
+    (`checks.read_learnings_store`). With neither there it is not found: skipped under `all`,
+    a usage error when named. A part that cannot be read prints its NOT CHECKED line in both
+    modes and is handed back as a check that did not run, so the command's one exit order
+    decides the exit: 1 beside a failing finding, else 2, never the 0 a skipped file gives.
+    """
+    store = checks.read_learnings_store(root)
+    legacy = checks.display_path(checks.target_path("learnings", root), root)
+    folder = f"{checks.LEARNINGS_STORE_DIR}/"
+    if not store.found:
+        if named:
+            raise _UsageError(
+                f"no such file: {legacy}, and no {folder} folder (run `scaffold` to create "
+                "the store)"
+            )
+        print(checks.ascii_safe(f"{legacy} and {folder}: not found, skipped"))
+        return _LintRun(0)
+    failing = 0
+    if inventory_only:
+        for where, text in store.texts:
+            for line in checks.inventory(text, where):
+                print(checks.ascii_safe(line))
+    else:
+        failing = _report_lint(
+            "learnings", checks.lint_learnings_store(store, root, since)
+        )
+    for where, why in store.unreadable:
+        print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
+    if inventory_only:
+        listed = sum(len(checks.learning_entries(text)) for _, text in store.texts)
+        print(f"--- learnings: {listed} entries in {len(store.texts)} file(s) ---")
+    if not store.unreadable:
+        return _LintRun(failing)
+    parts = ", ".join(where for where, _ in store.unreadable)
+    return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
 
 def _report_anchor_run(resolver: checks.AnchorResolver) -> bool:
@@ -879,9 +977,10 @@ def _list_handoff_commands(
 ) -> int:
     """`lint handoffs --list-commands`: print what each hand-off asks its receiver to run.
 
-    An inventory, like `--list-entries`, so it exits 0 whatever it finds. It checks no
-    anchor and builds no subprocess: running another session's text needs a shell, and the
-    one `shell=True` this repository allows is not this one.
+    An inventory of commands, so it exits 0 whatever it finds; `--list-entries` does not,
+    since it exits 2 when a part of the learnings store cannot be read, a count others read.
+    It checks no anchor and builds no subprocess: running another session's text needs a
+    shell, and the one `shell=True` this repository allows is not this one.
     """
     if named is not None:
         paths = [_handoff_file(named, root)]
@@ -1035,7 +1134,7 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
         )
     )
     verdict, code = _digest_verdict(
-        run.failing + changed, unmeasured, len(results), run.not_checked
+        run.failing + changed, unmeasured, len(results), bool(run.not_checked)
     )
     print(checks.ascii_safe(f"LINT {verdict}"))
     return code
@@ -1084,53 +1183,173 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
     total = 0
-    not_checked = False
+    not_checked: tuple[str, ...] = ()
     for name in targets:
         if name == "handoffs":
             if inventory_only:
                 continue
             run = _lint_handoffs(root, named_file, args.resolve_anchors)
-            total += run.failing
-            not_checked = not_checked or run.not_checked
-            continue
+        elif name == "learnings":
+            run = _lint_learnings(root, target != "all", since, inventory_only)
+        else:
+            run = _lint_data_file(root, name, target != "all", since, inventory_only)
+        total += run.failing
+        not_checked += run.not_checked
+    return _lint_exit(total, not_checked, inventory_only)
 
-        path = checks.target_path(name, root)
-        where = checks.display_path(path, root)
-        if not path.is_file():
-            # An explicitly named missing file is a user error. Under `all` it is not:
-            # a project may not have scaffolded every log yet, and nothing to lint is
-            # not a lint failure.
-            if target != "all":
-                raise _UsageError(
-                    f"no such file: {where} (run `scaffold` to create it)"
-                )
-            print(checks.ascii_safe(f"{where}: not found, skipped"))
-            continue
 
-        text = checks.read_text(path)
-        if inventory_only:
-            for line in checks.inventory(text, where):
-                print(checks.ascii_safe(line))
-            continue
-        total += _report_lint(name, checks.lint_file(name, text, where, since))
+def _lint_data_file(
+    root: Path, name: str, named: bool, since: date | None, inventory_only: bool
+) -> _LintRun:
+    """The changelog or the hypotheses ledger, one file, linted or listed."""
+    path = checks.target_path(name, root)
+    where = checks.display_path(path, root)
+    if not path.is_file():
+        # An explicitly named missing file is a user error. Under `all` it is not: a project
+        # may not have scaffolded every log yet, and nothing to lint is not a lint failure.
+        if named:
+            raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
+        print(checks.ascii_safe(f"{where}: not found, skipped"))
+        return _LintRun(0)
+    text = checks.read_text(path)
+    if inventory_only:
+        for line in checks.heading_inventory(text, where):
+            print(checks.ascii_safe(line))
+        return _LintRun(0)
+    return _LintRun(_report_lint(name, checks.lint_file(name, text, where, since)))
 
+
+def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool) -> int:
+    """The one exit order of `lint`, its inventory included: failing 1, then not checked 2,
+    then clean 0. A finding that fails the run is a fact, a check that could not run is an
+    unknown, and neither is allowed to read as the other. The NOT CHECKED line names every
+    check that did not run; an inventory has no finding, so it exits 2 or 0 and prints no
+    lint verdict."""
+    if failing == 0 and not_checked:
+        verdict = "INVENTORY NOT CHECKED" if inventory_only else "LINT NOT CHECKED"
+        counted = "" if inventory_only else " (0 finding(s))"
+        print(checks.ascii_safe(f"{verdict}{counted}: {'; '.join(not_checked)}"))
+        return 2
     if inventory_only:
         return 0
-    # Failing 1, then not checked 2, then clean 0: a finding that fails the run is a fact, a
-    # check that could not run is an unknown, and neither is allowed to read as the other.
-    if total == 0 and not_checked:
-        print(
-            checks.ascii_safe(
-                "LINT NOT CHECKED (0 finding(s)): anchor resolution did not run"
-            )
-        )
-        return 2
     print(
         checks.ascii_safe(
-            f"LINT {'PASSED' if total == 0 else 'FAILED'} ({total} finding(s))"
+            f"LINT {'PASSED' if failing == 0 else 'FAILED'} ({failing} finding(s))"
         )
     )
-    return 0 if total == 0 else 1
+    return 0 if failing == 0 else 1
+
+
+# How long `learnings-file` waits for `git status` before it takes the file as held.
+_GIT_STATUS_TIMEOUT_SECONDS = 10
+
+
+def _learnings_stem(task: str | None, topic: str | None, today: date) -> str:
+    """The stem of the store file a session writes: its task's slug, or today's date and its
+    topic for a session with no task. A usage error for both flags or neither, and for a value
+    the store's name rule refuses or a task's slug that holds a date, before anything is
+    written."""
+    if (task is None) == (topic is None):
+        raise _UsageError("give exactly one of --task <slug> and --topic <topic>")
+    if task is not None:
+        flag, value, stem = "--task", task, task
+        problem = checks.learnings_task_slug_problem(task)
+    else:
+        flag, value, stem = "--topic", cast(str, topic), f"{today.isoformat()}-{topic}"
+        problem = checks.learnings_stem_problem(stem)
+    if problem is not None:
+        raise _UsageError(checks.ascii_safe(f"{flag} {value[:80]}: {problem}"))
+    return stem
+
+
+def _create_exclusively(path: Path) -> bool:
+    """Create `path` empty unless something is there: True when this call created it."""
+    try:
+        with path.open("x", encoding="utf-8"):
+            pass
+    except FileExistsError:
+        return False
+    return True
+
+
+def _held(root: Path, relative: str, path: Path) -> bool:
+    """Whether the default file holds a change no commit holds, so writing there could mix two
+    sessions' lines: modified, staged, untracked or ignored. A file git cannot answer for, and
+    anything there that is not a file, is held."""
+    if not path.is_file():
+        return True
+    try:
+        done = subprocess.run(
+            [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                str(root),
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignored",
+                "--",
+                relative,
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_GIT_STATUS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return done.returncode != 0 or bool(done.stdout.strip())
+
+
+def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
+    """The store file `learnings-file` picks for `stem`, as (path, why none, exit code).
+
+    The default file when it is absent, created here exclusively, or when it is not held; else
+    the first part file 2 to 9 this call creates, exclusively. A create that loses a race moves
+    on to the next file, so two callers never get one file.
+    """
+    folder_name = checks.LEARNINGS_STORE_DIR
+    folder = root.joinpath(*folder_name.split("/"))
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return None, f"{folder_name} cannot be created ({type(error).__name__})", 2
+    default = f"{folder_name}/{stem}{checks.LEARNINGS_SUFFIX}"
+    path = folder / f"{stem}{checks.LEARNINGS_SUFFIX}"
+    try:
+        if path.exists() or path.is_symlink():
+            if not _held(root, default, path):
+                return default, "", 0
+        elif _create_exclusively(path):
+            return default, "", 0
+        for part in checks.LEARNINGS_PARTS:
+            name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
+            if _create_exclusively(folder / name):
+                return f"{folder_name}/{name}", "", 0
+    except OSError as error:
+        return None, f"{folder_name}/ cannot be written ({type(error).__name__})", 2
+    return (
+        None,
+        f"part files 2 to 9 of '{stem}' are all taken, and {default} holds a change no "
+        "commit holds, so writing there could mix two sessions' lines; nothing was written. "
+        "Report the lesson in the hand-off",
+        1,
+    )
+
+
+def _cmd_learnings_file(args: argparse.Namespace) -> int:
+    """`learnings-file`: print the store file a session writes its lessons to."""
+    stem = _learnings_stem(args.task, args.topic, date.today())
+    root = _project_root(args.project)
+    picked, why, code = _pick_learnings_file(root, stem)
+    if picked is None:
+        prefix = "no file picked" if code == 1 else "error"
+        print(checks.ascii_safe(f"{prefix}: {why}"))
+        return code
+    print(picked)
+    return 0
 
 
 def _report_lint(
@@ -2229,6 +2448,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_list()
         if args.command == "lint":
             return _cmd_lint(args)
+        if args.command == "learnings-file":
+            return _cmd_learnings_file(args)
         if args.command == "audit-skills":
             return _cmd_audit_skills(args)
         if args.command == "publish-check":
