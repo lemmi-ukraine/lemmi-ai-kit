@@ -46,7 +46,8 @@ check.
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
-       missing, failing or slower than its limit (nothing is printed)
+       missing, failing or slower than its limit (nothing is printed); in a team usage folder's
+       repository, git failing or passing its limit is a reason on the line instead
 """
 
 from __future__ import annotations

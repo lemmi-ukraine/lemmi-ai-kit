@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import random
 import re
 import sys
@@ -39,6 +40,10 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _tk_dict,  # pyright: ignore[reportPrivateUsage]
     _token_aggregate,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
+)
+from test_usage_team import (  # a FIFO's skip mark, and the guard against a read that waits
+    _FIFOS,  # pyright: ignore[reportPrivateUsage]
+    _within,  # pyright: ignore[reportPrivateUsage]
 )
 from test_usage_tokens import _mixed_window  # pyright: ignore[reportPrivateUsage]
 
@@ -2430,6 +2435,52 @@ def test_the_team_line_counts_files_records_copies_and_lines_not_counted(
     assert not any(_TEAM in line for line in alone)
 
 
+def test_the_unshared_figure_counts_unmeasured_sessions_and_lessons_by_entry_date_and_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Window 2027-01-04 to 2027-01-17. This machine's ledger: n1, a session never measured,
+    dated in the window; lesson l1 (key k1, `entryDate` in the window, `at` after it), which no
+    team file holds; lesson l2 (key k2, `entryDate` in the window), whose key a team file holds
+    in a record of another entity, so in no equal record; and lesson l3 (key k3, `entryDate`
+    2027-01-02, before the window, `at` in it). Counted by hand: this machine's records the
+    table counts and no team folder holds: 2, n1 and l1, since l2 is held by its key and l3 is
+    of an earlier window by its `entryDate`. The window 2027-01-01 to 2027-01-03 counts l3
+    alone: 1. Guard: with the team file gone, l2 counts too: 3."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    k1, k2, k3 = (f"00000000000000c{n}" for n in range(1, 4))
+    _ledger(
+        project,
+        _rec(_sid(1), "sample-task", measured=False),
+        _lesson_at(k1, "zzent-a", "task-one", "2027-01-20T13:00:00Z"),
+        _lesson("task-two", ["zzent-b"], k2),
+        {
+            **_lesson("task-three", ["zzent-c"], k3, "2027-01-02"),
+            "at": "2027-01-08T13:00:00Z",
+        },
+    )
+    shared = _team_file(
+        project,
+        _team_name("20270109T130000", "lessons"),
+        _lesson_at(k2, "zzent-d", "task-four", "2027-01-09T13:00:00Z"),
+    )
+
+    lines = _table(capsys, project)
+    earlier = _table(capsys, project, "2027-01-01", "2027-01-03")
+    shared.unlink()
+    unheld = _table(capsys, project)
+
+    assert _sessions_line(lines) == "- sessions measured: 0; not measured: 1"
+    assert _team_line(lines).startswith(
+        f"- team files (folder {_TEAM}): read 1, could not be read 0, of another name 0; "
+        "records 1, of which equal copies counted once 0, lesson records of a key already "
+        "counted 1,"
+    )
+    assert _coverage(lines, _UNSHARED) == f"{_UNSHARED}2"
+    assert _coverage(earlier, _UNSHARED) == f"{_UNSHARED}1"
+    assert _coverage(unheld, _UNSHARED) == f"{_UNSHARED}3"
+
+
 def test_a_specs_repository_that_opts_in_names_its_source_never_a_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2535,8 +2586,9 @@ def test_a_team_folder_or_file_that_cannot_be_read_reads_not_measured_never_0(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """(1) A team folder nobody may list (mode 0): its line reads not measured with the reason
-    and no figure, and the table prints this machine's record; the source is on no other line,
-    no `ledger could not be read` line among them. (2) One of two team files nobody may read: 1
+    and no figure, and the table prints this machine's record; the source is named on the
+    folders line, after this machine's folder, and on no other line, no `ledger could not be
+    read` line among them. (2) One of two team files nobody may read: 1
     file could not be read, and the other file's record counts (Bash 2 + 3 = 5 over 2
     sessions). In both, the line of this machine's unshared records reads not measured with
     the reason. The modes are restored before pytest removes the folders."""
@@ -2575,7 +2627,9 @@ def test_a_team_folder_or_file_that_cannot_be_read_reads_not_measured_never_0(
         f"- team files (folder {_TEAM}): not measured (the folder could not be listed: "
     )
     assert not re.search(r"[0-9]", line), line
-    assert [text for text in lines if _TEAM in text] == [line]
+    window = _coverage(lines, "- window:")
+    assert window.endswith(f"; folders: ., {_TEAM}"), window
+    assert [text for text in lines if _TEAM in text] == [window, line]
     assert _sessions_line(lines) == "- sessions measured: 1; not measured: 0"
     assert _coverage(lines, _UNSHARED) == (
         f"{_UNSHARED}not measured (a team folder could not be listed)"
@@ -2747,3 +2801,57 @@ def test_a_kit_usage_file_with_no_mandated_key_lists_the_kit_default_in_the_tabl
     )
     assert _row(mandated, _id("post-task-review"))[2] == "1 of 1 closed tasks"
     assert not any(line.startswith("not measured") for line in mandated)
+
+
+@_FIFOS
+@_LINKS
+def test_a_kit_usage_file_that_is_no_regular_file_is_never_opened_and_reads_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In `.ai/kit-usage.toml`'s place: a FIFO, a link to one, a link to the null device and a
+    folder. None is opened, since opening a FIFO waits for a writer for ever and a device can be
+    read for ever: each table runs, and its mandated part reads not measured, the file not a
+    regular file, with no default list in its place. Twin: a link to a regular file is followed
+    and its list read, as the opt-in reader follows it. Guard: a table that waits fails after
+    20 s instead of hanging."""
+    cases = ("fifo", "link-to-fifo", "link-to-device", "folder", "link-to-file")
+    projects = {name: _project(tmp_path / name) for name in cases}
+    for project in projects.values():
+        _ledger(
+            project,
+            _rec(
+                _sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)
+            ),
+        )
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    listed = _write(tmp_path / "elsewhere.toml", 'mandated = ["post-task-review"]\n')
+    places = {
+        name: project / ".ai" / "kit-usage.toml" for name, project in projects.items()
+    }
+    os.mkfifo(places["fifo"])
+    places["link-to-fifo"].symlink_to(pipe)
+    places["link-to-device"].symlink_to(os.devnull)
+    places["folder"].mkdir()
+    places["link-to-file"].symlink_to(listed)
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+
+    parts: dict[str, list[str]] = {}
+    for name, project in projects.items():
+        with _within(20):
+            parts[name] = _part(_table(capsys, project), "Mandated skills")
+
+    refused = (
+        "not measured: .ai/kit-usage.toml could not be read: not a regular file; "
+        "no default list is used in its place."
+    )
+    assert [name for name in cases if refused in parts[name]] == list(cases[:4])
+    assert not [
+        name
+        for name in cases[:4]
+        if any(skill in line for line in parts[name] for skill in defaults)
+    ]
+    assert "List: .ai/kit-usage.toml." in parts["link-to-file"]
+    assert (
+        _row(parts["link-to-file"], _id("post-task-review"))[2] == "1 of 1 closed tasks"
+    )

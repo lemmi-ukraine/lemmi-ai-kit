@@ -897,6 +897,26 @@ def test_an_at_names_a_real_time_by_its_fields_on_every_python() -> None:
     )
 
 
+def test_a_fraction_of_a_second_in_an_at_counts_at_its_place_value() -> None:
+    """A fraction shorter than nine digits counts at its place value: `.5` is half a second,
+    not 5 nanoseconds. So `00:00:05.5`, written with one, two or nine digits, is after a limit
+    a microsecond short of half a second past 00:00:05, and not after the limit at that half
+    second, which it equals."""
+    short = datetime.datetime(2027, 1, 1, 0, 0, 5, 499_999, tzinfo=datetime.UTC)
+    equal = datetime.datetime(2027, 1, 1, 0, 0, 5, 500_000, tzinfo=datetime.UTC)
+    halves = [
+        "2027-01-01T00:00:05.5Z",
+        "2027-01-01T00:00:05.50Z",
+        "2027-01-01T00:00:05.500000000+00:00",
+    ]
+
+    after_short = [date_problems(_session(at, "2027-01-01"), short) for at in halves]
+    after_equal = [date_problems(_session(at, "2027-01-01"), equal) for at in halves]
+
+    assert after_short == [(DateProblem.AT_AFTER_LIMIT,)] * len(halves)
+    assert after_equal == [()] * len(halves)
+
+
 # --- this repository shares nothing -------------------------------------------------------------
 
 _TEAM_USAGE = (".ai", "team-usage")

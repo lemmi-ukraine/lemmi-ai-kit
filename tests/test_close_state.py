@@ -564,6 +564,26 @@ def test_an_untracked_team_file_in_a_repository_inside_the_root_is_named(
 
 
 @pytest.mark.usefixtures("isolated_git")
+def test_an_untracked_team_file_in_a_linked_worktree_beside_the_root_is_named(
+    tmp_path: Path,
+) -> None:
+    """A linked worktree, whose `.git` is a file and not a folder, is a repository beside the
+    root too: its untracked team file is named, with its label."""
+    workspace = tmp_path / "ws"
+    root = _repo(workspace)
+    worktree = workspace / "service-b"
+    origin = _team_repo(tmp_path / "service-b-main")
+    _git(origin, "worktree", "add", "-q", "--detach", str(worktree))
+    assert (worktree / ".git").is_file(), "the worktree's .git is no file"
+    _plant(worktree, _FIRST)
+    expected = (
+        "Safe to close: no - 1 uncommitted team usage file(s) in ../service-b: "
+        f"{_FIRST}; {_NOTES}\n"
+    )
+    _assert_line(_close(root), expected)
+
+
+@pytest.mark.usefixtures("isolated_git")
 def test_a_committed_team_file_changed_in_the_working_tree_is_named(
     tmp_path: Path,
 ) -> None:
@@ -660,3 +680,32 @@ def test_a_parent_the_user_may_enter_but_not_list_is_skipped_silently(
     finally:
         workspace.chmod(0o755)
     _assert_line(done, _UNCHANGED)
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+def test_a_team_folder_in_an_ai_folder_the_user_cannot_enter_is_skipped_silently(
+    tmp_path: Path,
+) -> None:
+    """A sibling repository's `.ai`, which holds an untracked team file, at mode 0: its team
+    folder cannot be stat'ed, so no team folder is found there, and the line, stderr and the
+    exit code are as they were. Twin: with the mode restored, the same file is named."""
+    workspace = tmp_path / "ws"
+    root = _repo(workspace)
+    sibling = _team_repo(workspace / "service-b")
+    _plant(sibling, _FIRST)
+    holder = sibling / ".ai"
+    holder.chmod(0)
+    try:
+        assert not os.path.lexists(holder / "team-usage"), (
+            "the folder's mode did not bite"
+        )
+        done = _close(root)
+    finally:
+        holder.chmod(0o755)
+    _assert_line(done, _UNCHANGED)
+    _assert_line(
+        _close(root),
+        "Safe to close: no - 1 uncommitted team usage file(s) in ../service-b: "
+        f"{_FIRST}; {_NOTES}\n",
+    )

@@ -31,6 +31,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import stat
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -79,7 +80,6 @@ from lemmi_ai_kit.usage_team import (
     read_opt_in,
     read_team_folder,
     record_identity,
-    team_folder_problem,
 )
 from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
 
@@ -88,6 +88,7 @@ NOT_MEASURED = "not measured"
 # The opt-in file's path is defined once, in `usage_team`, where the share reads it too.
 KIT_USAGE_FILE = tuple(KIT_USAGE_RELATIVE_PATH.split("/"))
 KIT_USAGE_SHOWN = KIT_USAGE_RELATIVE_PATH
+_NOT_A_REGULAR_FILE = "not a regular file"
 MANDATED_KEY = "mandated"
 # the mandated skills when a project lists none.
 DEFAULT_MANDATED: tuple[str, ...] = (
@@ -841,15 +842,16 @@ def read_team_sources(
     """The team source of each folder of `paths` (the table's folders, whose reads are `local`)
     that opts in: its team folder read whole, every month, and merged with every record read
     before it (`_merged`). A team folder that cannot be listed gives a source with its reason and
-    no folder (`usage_team.team_folder_problem`, which follows no link); the table then prints
-    from the others."""
+    no folder (the read's `problem`, which follows no link), from the one listing that read
+    made; the table then prints from the others."""
     reads: list[tuple[TeamSource, TeamFolderRead | None]] = []
     for path in paths:
         if not read_opt_in(path).opts_in:
             continue
         source = TeamSource(_team_label(folder_label(path, project)))
-        source.problem = team_folder_problem(path)
-        reads.append((source, None if source.problem else read_team_folder(path)))
+        read = read_team_folder(path)
+        source.problem = read.problem
+        reads.append((source, None if read.problem else read))
     return _merged(reads, local)
 
 
@@ -1152,9 +1154,18 @@ def read_mandated(project: Path) -> Mandated:
     """`mandated = [...]` of `<project>/.ai/kit-usage.toml`, or the default when the file is
     absent or names no `mandated` key (a team may write it only to share). A file that does not
     parse, or whose `mandated` is no list of strings, is a problem: the default is never used in
-    its place."""
+    its place.
+
+    Only a regular file is opened, a link to one followed, as `usage_team.read_opt_in` opens
+    the same file: anything else in its place (a folder, a FIFO, a device) is a file that cannot
+    be read, never opened, since opening a FIFO waits for a writer and a device can be read for
+    ever."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            return Mandated(
+                (), "", f"{KIT_USAGE_SHOWN} could not be read: {_NOT_A_REGULAR_FILE}"
+            )
         raw = path.read_bytes()
     except FileNotFoundError:
         return Mandated(
@@ -1857,9 +1868,19 @@ def _team_lines(model: Model) -> list[str]:
     return [*map(_team_line, team.sources), _unshared_line(model, team)]
 
 
+def _folder_labels(model: Model) -> str:
+    """The folders line: this machine's folders, then every team source, one whose team folder
+    could not be listed included, though it brings no folder (its own line reads not
+    measured)."""
+    if model.team is None:
+        return ", ".join(folder.label for folder in model.folders)
+    local = [folder.label for folder in model.folders if folder.store]
+    return ", ".join([*local, *(source.label for source in model.team.sources)])
+
+
 def part_coverage(model: Model) -> list[str]:
     """What the table could and could not see, with its denominators."""
-    labels = ", ".join(folder.label for folder in model.folders)
+    labels = _folder_labels(model)
     versions = sorted({row.kit for row in model.rows.values() if row.kit})
     none_derived = (
         f"{model.lessons_none_derived} of {model.lessons_in_window} lessons of the window"
