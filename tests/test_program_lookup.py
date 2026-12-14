@@ -49,7 +49,8 @@ THE SURFACE, in numbers the tests assert:
   lookups: 3 with folders it must pass ahead of, or without, the stand-in's, 1 with PATH removed,
   1 with PATH empty, and 2 on the Windows branch, which must pass a folder holding `git.cmd` and
   `git.bat` for a later one holding `git.exe`, and find nothing in that folder alone;
-- 14 holders of the helpers, each compared with the reference by syntax tree;
+- 15 holders of the helpers (14 of all three functions, the launcher of the predicate only), each
+  compared with the reference by syntax tree;
 - 25 bindings of the three resolver names on the payload (14 holders of `find_program`, the 2
   known lookups, 9 imports of `find_program` from a sibling that holds it), and 1 planted module
   of 7 bindings the check must fail and 1 import it must allow.
@@ -180,6 +181,10 @@ HOLDERS: dict[str, frozenset[str]] = {
         "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
     )
 }
+# The launcher finds its CLI with a lookup of its own (`find_cli`) and holds the predicate only.
+HOLDERS["plugins/orchestration/skills/orchestrate/scripts/launch_session.py"] = (
+    frozenset({"searchable_folder"})
+)
 
 
 class Start(NamedTuple):
@@ -1265,7 +1270,7 @@ def test_every_copy_of_the_helper_equals_the_reference() -> None:
         f"{sorted(set(holders) - set(HOLDERS))}; in the table but defining none: "
         f"{sorted(set(HOLDERS) - set(holders))}"
     )
-    assert len(HOLDERS) == 14
+    assert len(HOLDERS) == 15
 
     reference = _parse(_REFERENCE)
     reference_functions = _module_functions(reference)

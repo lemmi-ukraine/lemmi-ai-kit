@@ -14,14 +14,19 @@ script enforces cannot be forgotten the way a paragraph can.
 Nothing here writes to the repository, and no environment variable is set: the cap on how long a
 `-p` run waits for background work belongs in the settings `env`, never in front of a command.
 
-In the run and check modes the CLI is looked up in absolute PATH folders only (`find_cli`):
-this script runs from the repository's root, and `shutil.which` would search that folder too,
-so a `claude.cmd` that an untrusted repository holds would start with the launcher's arguments.
-A `--cli` whose first word has a folder part is used as given. On Windows, a `--cli` that names
-a JavaScript CLI's `.cmd` shim can still start a bare `node` that the shim's own lookup finds in
-the working folder, unless NoDefaultCurrentDirectoryInExePath is set, as Claude Code sets it;
+In the run and check modes the CLI is looked up in absolute PATH folders only, and on Windows
+only in those with a drive or a UNC share (`find_cli`): this script runs from the repository's
+root, and `shutil.which` would search that folder too, so a `claude.cmd` that an untrusted
+repository holds would start with the launcher's arguments. `--cli` is split by POSIX shell
+rules in every mode, and those rules drop the backslashes of an unquoted Windows path, so write
+such a path with forward slashes, or in double quotes inside the `--cli` value. A first word
+that is a drive letter and a colon with no slash or backslash after them, which is what an
+unquoted drive-letter path becomes, names a path relative to that drive's current folder and is
+refused in every mode. Any other first word with a folder part is used as given. On Windows, a
+`--cli` that names a JavaScript CLI's `.cmd` shim can still start a bare `node` that the shim's
+own lookup finds in the working folder, unless NoDefaultCurrentDirectoryInExePath is set;
 current Claude Code releases ship a native binary, so the default CLI does not take that path.
-The print mode looks nothing up: it writes the `--cli` words as given, `claude` by default, and
+The print mode looks nothing up: it writes the `--cli` words as split, `claude` by default, and
 whichever shell runs the printed line resolves that name by its own rules.
 
 Modes
@@ -59,7 +64,9 @@ does not know). CANNOT MEASURE is exit 2, never a pass.
 from __future__ import annotations
 
 import argparse
+import ntpath
 import os
+import posixpath
 import shlex
 import shutil
 import subprocess
@@ -113,6 +120,26 @@ def refusal(path: str) -> str | None:
     if len(path) >= 2 and path[1] == ":" and path[0].isascii() and path[0].isalpha():
         return f"{path!r} starts with a drive letter; pass a path relative to the working directory"
     return None
+
+
+def drive_relative(word: str) -> str | None:
+    """Why the first word of `--cli` is refused, or None when it is not drive-relative.
+
+    A drive letter and a colon with no slash or backslash after them name a path relative to
+    that drive's current folder, which would run against whatever folder that is. It is also
+    what POSIX splitting leaves of an unquoted drive-letter path, so the message says how to write
+    one. Refused in every mode and on every system: the printed line would carry it too.
+    """
+    drive = (
+        len(word) >= 2 and word[1] == ":" and word[0].isascii() and word[0].isalpha()
+    )
+    if not drive or word[2:3] in ("\\", "/"):
+        return None
+    return (
+        f"{word!r} is drive-relative. --cli is split by POSIX shell rules, which drop the "
+        "backslashes of an unquoted Windows path; write the path with forward slashes, or in "
+        "double quotes inside the --cli value"
+    )
 
 
 def build_flags(
@@ -223,17 +250,34 @@ def invalid_input(mode: str, brief: str | None, rules_file: str | None) -> str |
     return None
 
 
+# A copy of the support CLI's lemmi_ai_kit.programs predicate (its docstring says why), kept
+# equal to it by the kit's own tests: this script imports only the standard library.
+def searchable_folder(entry: str, windows: bool) -> bool:
+    """Whether a PATH entry is a folder the lookup may search: absolute, and on Windows with a
+    drive or a UNC share, since `\\tools` is rooted on whichever drive is current. Spaces and
+    one pair of double quotes around the entry are ignored."""
+    folder = entry.strip()
+    if len(folder) > 1 and folder[0] == folder[-1] == '"':
+        folder = folder[1:-1]
+    if windows:
+        return bool(ntpath.splitdrive(folder)[0]) and ntpath.isabs(folder)
+    return posixpath.isabs(folder)
+
+
 def find_cli(name: str) -> str | None:
     """The program `name` names; a bare name is never found through the working folder.
 
     A name with a folder part (`./bin/claude`, an absolute path) is the operator's explicit
-    choice and is used as given. A bare name is looked up in the absolute PATH folders only:
-    `shutil.which` searches the current folder first on Windows (always before Python 3.12, and
-    from 3.12 unless NoDefaultCurrentDirectoryInExePath is set) and an empty or relative PATH
-    entry everywhere, and this script runs from the repository's root, so a `claude.cmd` that
-    repository holds would start with the launcher's arguments. Each absolute folder is searched
-    alone, with the PATHEXT endings on Windows. It is the code index's `find_uv` written again,
-    not imported: this script imports only the standard library, and a pack is copied alone."""
+    choice and is used as given; a drive-relative one never gets here (`drive_relative`). A bare
+    name is looked up in the PATH folders `searchable_folder` accepts: absolute, and on Windows
+    with a drive or a UNC share. `shutil.which` searches the current folder first on Windows
+    (always before Python 3.12, and from 3.12 unless NoDefaultCurrentDirectoryInExePath is set)
+    and an empty or relative PATH entry everywhere, and this script runs from the repository's
+    root, so a `claude.cmd` that repository holds would start with the launcher's arguments. Each
+    accepted folder is searched alone, with the PATHEXT endings on Windows. It follows the code
+    index's `find_uv` in shape, but takes its folder rule from the programs module's
+    `searchable_folder`, copied here, not imported: this script imports only the standard
+    library, and a pack is copied alone."""
     if os.path.dirname(name):
         return shutil.which(name)
     endings = [""]
@@ -243,9 +287,9 @@ def find_cli(name: str) -> str | None:
         if any(name.lower().endswith(ending.lower()) for ending in endings):
             endings = ["", *endings]
     for entry in os.environ.get("PATH", "").split(os.pathsep):
-        folder = entry.strip().strip('"')
-        if not folder or not os.path.isabs(folder):
+        if not searchable_folder(entry, os.name == "nt"):
             continue
+        folder = entry.strip().strip('"')
         for ending in endings:
             candidate = os.path.join(folder, f"{name}{ending}")
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -340,7 +384,10 @@ def build_parser() -> argparse.ArgumentParser:
     options.add_argument(
         "--cli",
         default=DEFAULT_CLI,
-        help="the CLI to start: a name or path, or a quoted command (default: %(default)s)",
+        help=(
+            "the CLI to start: a name or path, or a quoted command, split by POSIX shell rules:"
+            " write a Windows path with forward slashes or in double quotes (default: %(default)s)"
+        ),
     )
     modes = parser.add_subparsers(dest="mode", required=True)
     for name, text in (
@@ -375,6 +422,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return refuse(f"--cli is not a command string: {error}")
     if not cli:
         return refuse("--cli is empty")
+    problem = drive_relative(cli[0])
+    if problem is not None:
+        return refuse(problem)
     problem = invalid_input(mode, brief, rules_file)
     if problem is not None:
         return refuse(problem)
