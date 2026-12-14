@@ -1,8 +1,10 @@
 # How much effort a close takes
 
 The review runs at every completion event, and its steps are in SKILL.md. This file holds what decides
-how many agents a batch of work spends on being checked, and the order of its close. Every completion
-event runs the full review.
+how many agents a batch of work spends on being checked, the order of its close, and the weight of a
+stop (section 3). The review runs at every completion event; a stop before the task's close that changed
+nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, and the task's
+own close always runs every step.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
@@ -58,7 +60,41 @@ patch costs a full run each time and finds what the first integrated run finds.
 - A reviewer that stops (a usage limit, an error), or returns nothing on its planted claim, has not
   reviewed the patch: resume or relaunch it, and never record the patch as clean.
 
-## 3. What these numbers rest on
+## 3. The weight of a stop
+
+The weight is computed by `scripts/review_weight.py`, never chosen by the session: a light mode the
+session picks for itself becomes the default.
+
+1. At the task's start, before its first edit, run
+   `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>`.
+   Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
+   `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
+   worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
+   finds it by the slug. The record holds absolute paths of this machine: never commit it. Add `.ai/tmp/`
+   to `.git/info/exclude` (or to `.gitignore`) before `start`, or the record itself shows as a change.
+   Files already modified or untracked at `start` make every stop full, so start on a clean tree.
+2. At each hand-off, gate report or precondition stop, run the command with `check` in place of `start`,
+   from the repository where `start` ran and with only `--slug` (the record holds the repositories and
+   workspace folders), and read its last line. Only `Close weight: light` (exit 0) is light. `full`
+   (exit 1) lists the paths that made it full. `could not measure` (exit 2), a missing record included,
+   is full too. A `start` run after the work began covers later stops only. The folders that count as
+   light are fixed (`.ai/`, `.specs/`, `tasks/`): a project that keeps code in one of them gets a light
+   weight for a code change, so it should not rely on this weight.
+3. A light close runs Step 9 (the close self-challenge), the checkpoint (a short note of what is done and
+   left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
+   line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
+4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
+   included.
+5. The script sees the repositories and workspace folders recorded at the start. Work built in a separate
+   clone, in an export or on another machine is outside it: run the full review. It also misses a commit
+   made on the detached HEAD of a worktree that was then removed, and a commit that no branch, tag,
+   stash entry or worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, and
+   a commit dated before the start is dated so in its reflog). Commits a fetch brings in do not count.
+
+The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
+level of `spec-driven-dev`'s phased execution.
+
+## 4. What these numbers rest on
 
 A replay of past reviews of the kit's own patches (2026-12): blind readers were given the code of two
 states of one large new command, without the old reviews, and scored against the seven Blocker and
