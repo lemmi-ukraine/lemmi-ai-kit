@@ -87,7 +87,7 @@ were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or add
 - [ ] Task reviewed for discoveries and surprises
 - [ ] Review findings (steps 1–7) also considered as learnings
 - [ ] Findings classified (project-level vs task-specific)
-- [ ] Project-level findings appended to `.ai/learnings.md`
+- [ ] Project-level findings written to the task's own file in `.ai/learnings/` (the path `learnings-file` prints)
 - [ ] Rules updated if convention gaps found
 - [ ] AI-infrastructure files modified: changelog entry appended to `.ai/ai-changelog.md`
 - [ ] Changelog entry written: hypothesis evaluated, and appended to `.ai/improvement-hypotheses.md` if warranted (appends only; a Status or marker edit stays with the validator's run)

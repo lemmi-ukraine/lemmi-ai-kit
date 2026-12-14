@@ -46,7 +46,7 @@ Mark the cheapest unblocked session START HERE and the highest-value one.}
 
 `Owns` is the **declared disjoint file set** — the parallel-safety contract. A session touching a
 path outside its set is a collision, not initiative. When the plan bars workers from the ledgers
-(`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, `.ai/learnings.md`), `Owns` also names the
+(`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, the files of `.ai/learnings/`), `Owns` also names the
 writer of each of the session's entries: the worker in its own branch, the session that receives the
 return, or the next consolidation. The plan names the keeper of each board kept by hand (a dispatch
 or status board that sessions edit): a session of this register, whose `Owns` then lists the board,

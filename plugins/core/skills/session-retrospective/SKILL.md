@@ -108,7 +108,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
 ### Phase 2 — Load Context
 
 1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior).
-2. **`.ai/learnings.md`** — to avoid re-discovering known findings AND to date-check "recurred
+2. **The learnings store** (`.ai/learnings/`, and a legacy `.ai/learnings.md`) — to avoid re-discovering known findings AND to date-check "recurred
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or
    rules the AI violated).
@@ -401,7 +401,7 @@ either: chat is not a reconciliation source.
   analyzed, per-window error counts by category (main + sub-agent), learnings intake added/drained
   since the last window, hypotheses opened/validated. Data sources: `aggregate.json`, git history of
   the `.ai/` data files, and
-  `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"` for intake counts. One markdown table — not a dashboard, and not a new JSON artifact.
+  `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"` for intake counts; its exit 2 (NOT CHECKED: a store file it cannot read) is a count not known, written "not measured", never 0. One markdown table — not a dashboard, and not a new JSON artifact.
   **Caveat the error counts** — inflated by gates whose known-GOOD state is a non-zero exit (`ruff`
   with findings, `grep` finding nothing); name it beside the number. And when crediting a rule for a
   behaviour change, count **"carried the rule and violated it anyway"** separately (a sub-agent whose
@@ -454,15 +454,15 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    until an explicit end-of-session audit caught all three.
    **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
-2. **Auto-append the P4 items to `.ai/learnings.md`** following the `task-learnings` placement
+2. **Auto-record the P4 items in this run's own store file**, the path `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --topic session-retrospective --project "<absolute project root>"` prints (`--task <slug>` for a run inside a task), following the `task-learnings` placement
    rules (non-destructive intake; feeds `/lemmi-ai-kit-core:learning-consolidator`). Behavioral P4s take
    `Category: interaction` under `## Interaction & Workflow Friction` so the consolidator can
-   cluster them instead of losing them among codebase pitfalls. **Dedup that section first** —
+   cluster them instead of losing them among codebase pitfalls. **Dedup against that section of every store file first** —
    `task-learnings` Step 0 measures one task's sessions and may already hold the in-task form;
-   yours is the CROSS-task claim (say how many sessions and tasks), so merge, don't near-duplicate.
+   yours is the CROSS-task claim (say how many sessions and tasks): cite it with `- **Repeats**: <file>: <title>`, never edit another task's file, don't near-duplicate.
    Every entry carries `- **Entity**:` (the learnings-format reference of `task-learnings`, Entity section); after the last append, run usage lessons once, as [references/kit-usage.md](references/kit-usage.md) prints it.
 3. **Surface the sibling cadence** (the inverse of this skill's Phase-0 guard): count intake
-   entries (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`)
+   entries (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`; its exit 2, NOT CHECKED, is a count not known: say intake was not counted, never 0)
    and date the last drain by the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose `**Drained:**`
    count is above 0 (one without the line counts as drained); if intake > 0 and it is ≥7 days old, state
    "intake has {N} entries, last drain {D} days ago → run `/lemmi-ai-kit-core:learning-consolidator`".
@@ -484,7 +484,7 @@ On autonomous (model-initiated) runs, steps 1–4 ARE the behavior — no ask-me
    per-session `sessions/<id>.md` AND the emitted sub-agent `sessions/sub/<id>/*.md`.
 6. **Over-extraction** — "user asked X, AI did X" is not a finding. Only report actionable patterns.
 7. **Single-occurrence "patterns"** — an event is not a pattern; require ≥2 occurrences.
-8. **Stale findings** — check `.ai/learnings.md` / `AGENTS.md` before reporting something as new.
+8. **Stale findings** — check the learnings store / `AGENTS.md` before reporting something as new.
 
 ## Troubleshooting
 

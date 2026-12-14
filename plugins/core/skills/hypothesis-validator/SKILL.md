@@ -97,7 +97,8 @@ against:
 - The latest `.ai/retrospectives/*.md` report(s): its "Hypothesis Evidence" (§4g) section and
   pipeline-health table when present, plus the recurring-mistake taxonomy for "fewer X
   occurrences" signals
-- `.ai/learnings.md` intake (did the predicted entries stop/continue appearing?)
+- The learnings store's intake, `.ai/learnings/` and a legacy `.ai/learnings.md` (did the
+  predicted entries stop/continue appearing?)
 - `.ai/ai-changelog.md` history (was the artifact since replaced? → SUPERSEDED candidate)
 - Where the signal is a fleet property: a fresh run of the `audit-skills` subcommand
   (if available)

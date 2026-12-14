@@ -87,7 +87,7 @@ SKILL CREATION                          PERIODIC (weekly/biweekly)
 /lemmi-ai-kit-skill-authoring:skill-creation-workflow                /lemmi-ai-kit-core:learning-consolidator
 (workflow)                              (workflow)
    │                                       │
-   ├─→ skill-researcher                    ├─→ Analyze .ai/learnings.md entries
+   ├─→ skill-researcher                    ├─→ Analyze .ai/learnings/ entries
    │   (task)                              ├─→ Promote to AGENTS.md / skills
    │                                       └─→ Clean up processed entries
    ├─→ /lemmi-ai-kit-skill-authoring:skill-creator
@@ -103,7 +103,7 @@ SKILL CREATION                          PERIODIC (weekly/biweekly)
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
 1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, started when the task began) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. The `post-task-review` skill is the authority on its own step list; do not restate a step COUNT here, it goes stale. The skill's `references/effort-weights.md` has the start command.
-2. **Learnings extraction** (all tasks) — Extract project-level findings and append to `.ai/learnings.md`. See the `task-learnings` skill.
+2. **Learnings extraction** (all tasks) — Extract project-level findings into `.ai/learnings/`. See the `task-learnings` skill.
 3. **Documentation updates** — If any modified files affect docs (per the project's own code-to-docs matrix, else the sample in `references/doc-impact-matrix.md` in the `post-task-review` skill), update the affected documentation.
 4. **Rebuild/restart** — TODO(project): if the project runs long-lived services, list the rebuild/restart command needed after code changes.
 
@@ -113,8 +113,8 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 - At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
 
 ### Learnings system
-- `.ai/learnings.md` is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim `.ai/learnings.md` itself only for not-yet-promoted intake entries.
-- After completing a task, extract and record new learnings using the `task-learnings` skill — it appends to the `.ai/learnings.md` intake buffer under the matching category.
+- `.ai/learnings/` (and a legacy `.ai/learnings.md`) is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim it only for not-yet-promoted intake entries.
+- After completing a task, extract and record new learnings using the `task-learnings` skill — it writes to the task's own file in `.ai/learnings/`, under the matching category.
 - If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a subsystem gotcha → the module/feature README; an invariant guard a future edit could break → a co-located code comment.
 - Periodically (~weekly) run `/lemmi-ai-kit-core:learning-consolidator` to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
 - See the `task-learnings` skill for the full extraction process.
@@ -249,7 +249,7 @@ A rule belongs here when it is a do-not, specific to THIS repository, that a
 newcomer would otherwise learn by breaking something. Three near-misses go
 elsewhere instead: a universal rule belongs in the sections above or in a skill; a
 single subsystem's gotcha belongs in that subsystem's README, next to the code it
-constrains; and one still being argued about stays in `.ai/learnings.md` until it
+constrains; and one still being argued about stays in `.ai/learnings/` until it
 settles.
 
 State the rule and its reason in the same breath. A rule with no reason attached
@@ -257,7 +257,7 @@ is dropped the first time it is inconvenient, and nobody can tell later whether
 dropping it was fine.
 
 Rules arrive two ways: by promotion, when `/lemmi-ai-kit-core:learning-consolidator` drains an entry
-`task-learnings` put in `.ai/learnings.md`, or by hand the moment one is known —
+`task-learnings` put in `.ai/learnings/`, or by hand the moment one is known —
 from an existing `CONTRIBUTING.md`, a house style, or a decision made in review.
 
 *None recorded yet. That is a legitimate state: it means none have been

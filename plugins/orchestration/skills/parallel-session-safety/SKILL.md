@@ -143,11 +143,11 @@ session's report) and let the convergence session produce the canonical artifact
 
 The disjoint-file partition exists to stop **destructive** write collisions. It is routinely
 misread as a scope boundary that also excuses the task-completion obligations, because
-`.ai/learnings.md` is never in a worker's declared file set. Measured 2026-08-19: a session closed
+the learnings store is never in a worker's declared file set. Measured 2026-08-19: a session closed
 with *"learnings extraction — still deferred because `.ai/learnings.md` sits outside my declared
 file set"*, and 12 sessions in that window never ran the completion review at all.
 
-`.ai/learnings.md`, `.ai/ai-changelog.md` and, for appends only, `.ai/improvement-hypotheses.md` are **append-only**:
+A session's own `.ai/learnings/` file, `.ai/ai-changelog.md` and, for appends only, `.ai/improvement-hypotheses.md` are **append-only**:
 concurrent appends do not destroy each other (a Status or marker edit stays with the validator's run), and the support
 CLI's `lint` subcommand detects the duplicate-header/spliced-entry artifacts a merge can produce. So they are always
 in scope, for every session, regardless of the partition — state this explicitly in each brief rather than relying

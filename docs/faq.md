@@ -28,9 +28,9 @@ Three differences that matter in practice.
 is a fork of someone else's text that you re-merge by hand every time it changes.
 
 **The skills hand off to each other.** A spec gates the code, the post-task review
-feeds `.ai/learnings.md`, and a consolidator promotes the durable observations into
-your `AGENTS.md`, where every later task reads them. A prompt starts from nothing
-and ends where it ends.
+feeds the learnings store in `.ai/learnings/`, and a consolidator promotes the
+durable observations into your `AGENTS.md`, where every later task reads them. A
+prompt starts from nothing and ends where it ends.
 
 **Your conventions are not in competition with the kit's.** They attach at a
 documented seam in a file you own, and they come last, so they win. That is the

@@ -14,7 +14,7 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-core:spec-driven-dev` — Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates
 - `/lemmi-ai-kit-core:test-planner` — Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR
 - `/lemmi-ai-kit-core:post-task-review` — Post-task review pipeline: blast radius, code review, documentation impact, learnings extraction, and a mandatory close self-challenge
-- `/lemmi-ai-kit-core:learning-consolidator` — Periodically drain .ai/learnings.md intake into rules, skills, READMEs, and comments
+- `/lemmi-ai-kit-core:learning-consolidator` — Periodically drain the learnings store's intake into rules, skills, READMEs, and comments
 - `/lemmi-ai-kit-core:session-retrospective` — Analyze Claude Code session history for behavioral patterns and workflow friction
 - `/lemmi-ai-kit-core:product-brief` — Shape a product idea into a team-readable task brief with assumption challenges and UX content
 - `/lemmi-ai-kit-core:requirements-review` — Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts

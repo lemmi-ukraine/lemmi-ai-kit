@@ -99,7 +99,7 @@ Every delegation gets a written brief. A good brief has exactly:
    **The completion checklist is ALWAYS in scope, whatever the declared file set says.** A worker
    closed with *"learnings extraction — still deferred because `.ai/learnings.md` sits outside my
    declared file set"*, and 12 sessions in the window never ran the review at all. The disjoint-file
-   partition exists to stop destructive write collisions; `.ai/learnings.md`, `.ai/ai-changelog.md`
+   partition exists to stop destructive write collisions; the worker's own `.ai/learnings/` file, `.ai/ai-changelog.md`
    and, for appends only, `.ai/improvement-hypotheses.md` are append-only, do not collide
    destructively, and the kit's data-file lint catches the merge artifacts that do occur. A worker
    appends a new hypothesis entry; a Status or marker edit stays with the validator's run, outside
@@ -190,8 +190,8 @@ Every delegation gets a written brief. A good brief has exactly:
    >    whatever the size of the task (a hand-written review does not replace it), if you have not
    >    already run it. Both run BEFORE the handoff. A worker without the Skill tool reads the
    >    skill's steps and says so in its closing message.
-   > 3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings
-   >    buffer, put the lesson drafts in your handoff and say so in your closing message.
+   > 3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings store (your file
+   >    in `.ai/learnings/`), put the lesson drafts in your handoff and say so in your closing message.
    > 4. Save everything into the handoff (the report file or return note your brief names).
    > 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
    >    language, no internal ids, with the review's step list and the lessons result in it, and say

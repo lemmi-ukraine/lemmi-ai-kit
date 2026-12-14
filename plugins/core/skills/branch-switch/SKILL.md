@@ -208,8 +208,9 @@ User wants to switch branches
 
 ## Append-Log Conflicts (`.ai/*.md`)
 
-When a stash-pop, FF-pull, or merge conflicts on append-only logs (`.ai/learnings.md`,
-`.ai/ai-changelog.md`) — both sides added entries at the same section top/end:
+When a stash-pop, FF-pull, or merge conflicts on append-only logs (a file of `.ai/learnings/`,
+the legacy `.ai/learnings.md`, `.ai/ai-changelog.md`) — both sides added entries at the same
+section top/end:
 
 1. **Back up** the affected files before resolving (a botched log merge is silent — entries vanish or
    malform with nothing failing).

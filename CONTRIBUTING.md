@@ -233,9 +233,9 @@ and it must have a `description:`.
 fenced code blocks are exempt, because skills that teach skill-authoring show
 illustrative examples there.
 
-**4. `.ai/` state files ship empty.** `learnings.md`, `ai-changelog.md` and
-`improvement-hypotheses.md` ship as headers with no dated entries — a new project
-starts at zero.
+**4. `.ai/` state files ship empty.** `ai-changelog.md`, `improvement-hypotheses.md`
+and `learnings.md`, the legacy buffer's old seed that the scaffold no longer writes,
+ship as headers with no dated entries — a new project starts at zero.
 
 **Scope, stated precisely.** The checks above cover
 `plugins/core/src/lemmi_ai_kit/assets/` — the tree that ships to your project. A

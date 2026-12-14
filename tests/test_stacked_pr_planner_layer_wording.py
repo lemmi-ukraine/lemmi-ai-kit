@@ -211,27 +211,40 @@ def _guard_problems(tmp: Path, command: str) -> list[str]:
     _git(repo, "checkout", "-q", "-b", "layer")
     _commit(
         repo,
-        "a compliant layer: its code and the two logs of the checklist",
+        "a compliant layer: its code, the legacy buffer, a store file and the changelog",
         {
             "src/code.py": "two\n",
             ".ai/learnings.md": "x\n",
+            ".ai/learnings/a-task.md": "x\n",
             ".ai/ai-changelog.md": "x\n",
         },
     )
+    logs = [".ai/ai-changelog.md", ".ai/learnings.md", ".ai/learnings/a-task.md"]
     problems: list[str] = []
     _, compliant = _run(repo, _fill(command, values))
     if compliant.split():
         problems.append(f"the guard fires on a compliant layer: {compliant.split()}")
     _, without = _run(repo, _fill(head, values))
-    if sorted(without.split()) != [".ai/ai-changelog.md", ".ai/learnings.md"]:
+    if sorted(without.split()) != logs:
         problems.append(
             f"the guard without its exemption stage prints {without.split()}, "
-            "expected the two logs"
+            f"expected the logs {logs}"
         )
-    _commit(repo, "a stray path", {"docs/other.md": "x\n"})
+    # A `*.md` in a subfolder of the store is not a store file, and the store's README.md is
+    # not a log the checklist appends to, so both are stray paths too.
+    _commit(
+        repo,
+        "three stray paths",
+        {
+            "docs/other.md": "x\n",
+            ".ai/learnings/old/a-task.md": "x\n",
+            ".ai/learnings/README.md": "x\n",
+        },
+    )
+    strays = [".ai/learnings/README.md", ".ai/learnings/old/a-task.md", "docs/other.md"]
     _, stray = _run(repo, _fill(command, values))
-    if stray.split() != ["docs/other.md"]:
-        problems.append(f"a stray path prints {stray.split()}, expected docs/other.md")
+    if sorted(stray.split()) != strays:
+        problems.append(f"the stray paths print {stray.split()}, expected {strays}")
     return problems
 
 

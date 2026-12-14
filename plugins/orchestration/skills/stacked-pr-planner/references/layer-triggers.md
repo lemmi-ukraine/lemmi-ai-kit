@@ -6,11 +6,12 @@ re-opens the topology that day.
 ## A declared-file guard exempts the checklist's logs
 
 A trigger that fires when a layer changes a path outside the files its row declares must exempt the
-tracked logs the project's completion checklist appends to (the learnings buffer, the AI changelog),
-as a pattern line of its own, or it fires on every compliant branch:
+tracked logs the project's completion checklist appends to (the learnings store, the AI changelog),
+as a stage of its own, or it fires on every compliant branch. The store's `README.md` is not a log,
+so the stage keeps it a stray path:
 
 ```bash
-git diff --name-only <base>...<layer> | grep -vE '<declared files regex>' | grep -vE '^\.ai/(learnings|ai-changelog)\.md$'
+git diff --name-only <base>...<layer> | grep -vE '<declared files regex>' | awk '!/^\.ai\/(learnings\.md|learnings\/[^\/]+\.md|ai-changelog\.md)$/ || /^\.ai\/learnings\/README\.md$/'
 ```
 
 Fires when the output is non-empty. A correction to one layer's guard is a topology revision: grep

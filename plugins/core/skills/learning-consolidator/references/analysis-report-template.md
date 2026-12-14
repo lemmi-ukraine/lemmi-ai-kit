@@ -64,7 +64,7 @@ Use this template for the Phase 7 summary report after all changes are executed.
 
 | File | Change |
 |------|--------|
-| `.ai/learnings.md` | Removed {N} entries, merged {N} entries |
+| `.ai/learnings/{file}.md`, or the legacy `.ai/learnings.md` (one row per store file the drain changed or deleted) | Removed {N} entries, merged {N} entries |
 | `AGENTS.md` | Added {N} rules to {sections} |
 | `{name}` skill | {description of change} |
 | ... | ... |

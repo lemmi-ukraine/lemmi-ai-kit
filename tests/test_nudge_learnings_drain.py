@@ -1392,11 +1392,13 @@ def test_the_line_the_hook_and_the_readme_quote_is_the_line_it_prints() -> None:
     for text, placeholder in ((readme, "D"), (docstring, "{D}")):
         for form in _retro_quoted_forms(placeholder):
             assert _quotes(text, form), form
-    # The line for a store it cannot read, read back from the hook's own function. The README
-    # holds no copy yet: the README's rewrite for the store adds one, and this assertion on it.
-    not_counted = cast(Callable[[str], str], _hook().not_counted_line)("{path}")
+    # The line for a store it cannot read, read back from the hook's own function, with the
+    # placeholder each copy uses.
+    not_counted_line = cast(Callable[[str], str], _hook().not_counted_line)
+    not_counted = not_counted_line("{path}")
     assert not_counted == _not_counted("{path}")
     assert _quotes(docstring, not_counted), not_counted
+    assert _quotes(readme, not_counted_line("<path>")), not_counted_line("<path>")
 
 
 def test_the_quoted_form_is_read_from_the_printed_line_and_flags_a_planted_copy() -> (

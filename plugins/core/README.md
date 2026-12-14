@@ -65,9 +65,9 @@ through `uv`, which must be available to the agent client, as for the rest of Co
 
 | Hook | What it blocks | Default |
 |---|---|---|
-| `gate_learnings_drain` | Removing entries from `.ai/learnings.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file) while no approved consolidation plan is recorded for the day. Appending is never blocked. | Registered whenever Core is enabled; there is no switch. |
+| `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings buffer is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 
 ### The shell-prefix hook
@@ -134,7 +134,7 @@ already has the hook registered on its next shell call.
 
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
 prints at most one line per arm into the session, two arms under one switch. The drain arm speaks
-when the learnings buffer is due for a drain:
+when the learnings store is due for a drain:
 `intake at N entries, last drain D days ago -> run /lemmi-ai-kit-core:learning-consolidator`.
 The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
 none:
@@ -153,14 +153,20 @@ session start and needs no change to the plugin. A file the hook cannot use (not
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
 warning message says what is wrong with the file, and nothing else is checked.
 
-Switched on, it counts the `### ` headings of `.ai/learnings.md` (the count
-`lint learnings --list-entries` prints) and dates the last drain by the newest `CONSOLIDATION` entry
-of `.ai/ai-changelog.md` whose `**Drained:**` count is above 0; an entry without the line, or with a
-count that cannot be read, counts as drained. It prints when the buffer holds more than 25 entries,
-or when it holds any and the last drain is 7 or more days old: the numbers those two skills state,
-and a test fails when the hook or this section disagrees with them. With no drain recorded the age
-rule stays quiet, and a buffer over the entry count prints `no drain recorded` in place of the age.
-It reads no stash, branch or backup copy of the buffer, and a project cannot change these numbers.
+Switched on, it counts the entries of the learnings store, in the order every reader lists it: the
+legacy buffer `.ai/learnings.md` when it is there, then every `*.md` file directly under
+`.ai/learnings/` but `README.md`, sorted by path. An entry is a `### [` heading outside a fenced
+block, the count `lint learnings --list-entries` prints. It dates the last drain by the newest
+`CONSOLIDATION` entry of `.ai/ai-changelog.md` whose `**Drained:**` count is above 0; an entry
+without the line, or with a count that cannot be read, counts as drained. It prints when the store
+holds more than 25 entries, or when it holds any and the last drain is 7 or more days old: the
+numbers those two skills state, and a test fails when the hook or this section disagrees with them.
+With no drain recorded the age rule stays quiet, and a store over the entry count prints
+`no drain recorded` in place of the age. A part of the store it cannot read (a file it cannot open,
+a file where the folder `.ai/learnings/` should be, a folder it cannot list) is never counted as
+empty or skipped: the drain arm prints `intake not counted: <path> cannot be read` for the first
+such part in that order, and no count. It reads no stash, branch or backup copy of the store, and a
+project cannot change these numbers.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
 writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a

@@ -51,7 +51,8 @@ ultrathink
 
 ### Step 0: Load Known Issues
 
-Before analyzing logs, read `.ai/learnings.md` to load accumulated project knowledge.
+Before analyzing logs, read the learnings store (the files of `.ai/learnings/`, and a legacy
+`.ai/learnings.md` where one is left) to load accumulated project knowledge.
 Known bug patterns, past root causes, and architectural pitfalls recorded there can
 shortcut investigation and avoid re-discovering known issues.
 
@@ -201,7 +202,7 @@ For EACH issue, follow this investigation sequence:
 #### 3c. Determine Root Cause
 - Trace the code path from the entry point (route handler → service → storage/external call).
 - Identify WHERE the error originates vs. where it surfaces (they're often different).
-- Cross-reference with `.ai/learnings.md` — if this pattern was seen before, note it.
+- Cross-reference with the learnings store — if this pattern was seen before, note it.
 - Check for known patterns:
   - Missing null/None checks
   - Race conditions in async code
@@ -326,7 +327,7 @@ For each reported issue, challenge:
 
 1. **Evidence grounding**: Is the root cause verified against current code, or assumed from stack traces alone?
    Files may have changed since the log was produced.
-2. **Fix correctness**: Does the proposed fix contradict any convention in AGENTS.md or `.ai/learnings.md`?
+2. **Fix correctness**: Does the proposed fix contradict any convention in AGENTS.md or the learnings store?
    Cross-check fix patterns against both sources — they can conflict.
    Does it act on the branch the incident took (Step 3f)?
 3. **Issue grouping**: Are any "separate" issues actually symptoms of the same root cause? Would fixing
@@ -343,7 +344,7 @@ For each reported issue, challenge:
 - Fix any issues found (update report text, correct proposed fixes, and add a missing issue to the
   report; Step 5 reconciles and files it).
 - Note significant changes made during the challenge pass in the report footer.
-- If the challenge reveals a contradiction in project conventions (e.g., AGENTS.md vs learnings.md),
+- If the challenge reveals a contradiction in project conventions (e.g., AGENTS.md vs the learnings store),
   flag it as a separate finding for the user.
 
 ### Step 5: Create Task Files
@@ -384,7 +385,7 @@ After presenting the report, if any issues were marked `[HYPOTHESIS]` or had ins
 - **No errors found:** Report this clearly, once Step 1a has confirmed the file comes from the service under investigation and Step 1 has found no unexplained hole in its window: a clean file from another emitter, or one with a hole in it, is not a clean result. Look for WARNING-level patterns that might indicate brewing problems. Check for unusual latency patterns in whichever field carries request duration (`httpRequest.latency` in a GCP export, access-log durations in container output).
 - **Logs from multiple services:** Group issues by the service-identity role from Step 1a (`resource.labels.service_name` in a GCP export, the container-name prefix in container output). Note cross-service issues when correlation ids span services.
 - **Truncated stack traces:** Search for the exception class in the codebase and trace likely code paths manually.
-- **Repeated known issues:** If an issue matches a known pattern from `.ai/learnings.md`, reference the existing learning and check if the previous fix was applied.
+- **Repeated known issues:** If an issue matches a known pattern from the learnings store, reference the existing learning and check if the previous fix was applied.
 - **Mixed log formats:** If a file contains both structured JSON and plain text (e.g., container startup messages before the app initializes structured logging), parse each section with the appropriate format.
 - **Multi-service log dumps:** When one file interleaves several emitters (for example `docker compose logs` across all containers), split by the service-identity field before analysis. Issues in different services are separate unless causally linked.
 

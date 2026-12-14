@@ -47,8 +47,8 @@ Ask for a change of medium size:
    spec, the tasks and a test plan. Then it stops until you approve.
 2. It builds the tasks, with the convention skills of your packs loaded by themselves.
 3. [`post-task-review`](#review-your-own-finished-work) checks the result, updates the docs
-   it affects, saves what it learned to `.ai/learnings.md`, and works out from git whether
-   the work is safe to close.
+   it affects, saves what it learned to the task's own file in `.ai/learnings/`, and works out
+   from git whether the work is safe to close.
 4. Later, [`learning-consolidator`](#turn-accumulated-lessons-into-durable-rules) turns those
    lessons into project rules, with your approval, so the next task starts with them.
 
@@ -366,7 +366,7 @@ flowchart TB
     l --> g
     a --> b["code and convention review, with fixes"]
     b --> c["documentation impact, with doc updates"]
-    c --> d["learnings into .ai/learnings.md"]
+    c --> d["learnings into .ai/learnings/"]
     d --> e["close self-challenge"]
     e --> f["report"]
     f --> g["Safe to close line from git"]
@@ -506,10 +506,10 @@ measured", never 0, and low use alone is never a reason to retire a skill.
 
 ```mermaid
 flowchart TB
-    a["inventory and near-duplicates in .ai/learnings.md"] --> b["entry-by-entry analysis"]
+    a["inventory and near-duplicates in the learnings store"] --> b["entry-by-entry analysis"]
     b --> c["consolidation plan"]
     c -- "you approve the plan" --> d["promotions into rules, skills, READMEs"]
-    d -- "you commit and copy the buffer" --> e["clean-up and landing audit"]
+    d -- "you commit and snapshot the store" --> e["clean-up and landing audit"]
     e --> f["cross-reference check"]
     f --> v["hypothesis validation: the approved verdicts written"]
     v --> g["changelog entry and summary draft"]
@@ -730,7 +730,7 @@ than plausible guesses.
 |---|---|---|
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
-| `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | empty intake and log files the workflow writes to | your project's state — never overwritten |
+| `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | the learnings store's README, beside which sessions write one lesson file per task, and the empty log files the workflow writes to | your project's state — never overwritten |
 | `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
@@ -788,7 +788,7 @@ flowchart LR
 | A folder of prompts | This kit |
 |---|---|
 | You copy the text into your repository, and copy it again every time it changes | The plugin owns the skills and updates them; installing copies nothing into your project |
-| Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings file, the consolidator promotes durable rules into `AGENTS.md` |
+| Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings store, the consolidator promotes durable rules into `AGENTS.md` |
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
 | Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
@@ -850,8 +850,8 @@ permissions. There is no sandbox between a skill and your working tree. That is 
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
 
-Core also registers four command hooks. One stops entries being removed from
-`.ai/learnings.md` unless a consolidation plan was approved that day; the other three do
+Core also registers four command hooks. One stops entries being removed from the
+learnings store unless a consolidation plan was approved that day; the other three do
 nothing until a project switches them on. [What each hook does](plugins/core/README.md#hooks).
 
 ## License

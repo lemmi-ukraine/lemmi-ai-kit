@@ -157,6 +157,12 @@ file holds. A new scanner joins the set by putting the line
 `pytestmark = pytest.mark.whole_surface` after its imports, so the command below picks it
 up and no list here needs a new line.
 
+One of them, `tests/test_legacy_buffer_instructions.py`, reads every file git tracks under
+`plugins/`, and AGENTS.md, and fails on any line that names the legacy learnings buffer's
+path beside a word of the `append` family (the detector `lint learnings` uses for its note
+on a project's AGENTS.md), because lessons now go to the store, one file per task under
+`.ai/learnings/`.
+
 After any Markdown change, and after writing skill, reference, doc or ledger text, run
 the marked tests together before the text is approved or committed. A run of just the six
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes

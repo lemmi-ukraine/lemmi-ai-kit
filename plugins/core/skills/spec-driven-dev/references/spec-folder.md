@@ -63,7 +63,8 @@ put the spec's research in a second folder.
 - **The task document** (`tasks/<PREFIX>-<slug>.md`, the file product-brief writes): it is the work
   item, and many have no spec. The shared slug ties the two, so one search finds both.
 - **Hand-off notes** (`.ai/handoffs/<date>-<slug>.md`): one per session, not one per spec.
-- **Learnings** (`.ai/learnings.md`): one buffer for the whole project.
+- **Learnings** (`.ai/learnings/<slug>.md`): the learnings store, one file per task across the
+  whole project, named by the same slug so one search finds it with the spec.
 - **Raw data the work pulled**: a production export, a log or transcript download, anything holding
   personal data or secrets. This folder is committed with the code, or to a separate specs
   repository, unless the project keeps `.specs/` untracked (SKILL.md, Spec Storage Convention, and

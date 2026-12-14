@@ -60,7 +60,7 @@ id = "LAK-S007"
 aliases = []
 profile = "core"
 invocation = "user"
-summary = "Periodically drain .ai/learnings.md intake into rules, skills, READMEs, and comments"
+summary = "Periodically drain the learnings store's intake into rules, skills, READMEs, and comments"
 
 [[skills]]
 name = "session-retrospective"

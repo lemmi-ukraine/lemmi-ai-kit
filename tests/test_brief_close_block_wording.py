@@ -89,10 +89,10 @@ _STEP_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "3: the lessons, and where the drafts go when the learnings buffer is barred",
+        "3: the lessons, and where the drafts go when the learnings store is barred",
         (
             "lessons: run `lemmi-ai-kit-core:task-learnings`",
-            "if your brief bars the learnings buffer",
+            "if your brief bars the learnings store (your file in `.ai/learnings/`)",
             "put the lesson drafts in your handoff",
             "say so in your closing message",
         ),
