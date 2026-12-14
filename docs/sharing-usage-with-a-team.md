@@ -87,11 +87,19 @@ looks for one team repository from the folder it runs in:
 | a workspace folder that is no git repository (the specs layout) | the specs repository, the team map's tracked location |
 | a service repository directly inside the workspace folder, in either layout | the team map's tracked location, when the map lists that service |
 
-Keep `share = true` in one of them. When two of a run's places hold it, the run shares nothing and
-prints a line that names them:
+Keep `share = true` in one of them. When two of them hold it for the folder a run works in, the run
+shares nothing and prints a line that names them:
 
 ```text
 usage share: nothing shared: the folders . and .. each opt in for this one; keep share = true in only one of them
+```
+
+A sweep also reads the repositories directly inside its folder. When two places hold it for one of
+those, the line names that folder, whose records are held back, and the sweep's other folders still
+share:
+
+```text
+usage share: nothing shared from orders: the folders orders and . each opt in for it; keep share = true in only one of them
 ```
 
 These share nothing, and print nothing:
@@ -295,11 +303,18 @@ switches the check off and passes its own job. Protect the file in one of two wa
 
 - **Code owners.** Give `.github/` to named owners in `.github/CODEOWNERS`, a file that then owns
   itself too, and require a code owner's review on the default branch (on GitHub, the branch
-  protection setting "Require review from Code Owners"). A change to the job then waits for a named
+  protection setting "Require review from Code Owners"). Give them the `.gitattributes` and
+  `.gitignore` files at the top of the team repository and in its `.ai` folder as well: the check
+  does not judge them, and they decide how git treats the team files ([What the check cannot
+  do](#what-the-check-cannot-do)). A change to the job or to those files then waits for a named
   person's approval. Code owners need write access to the repository.
 
   ```text
   /.github/ @<a code owner's user name>
+  /.gitattributes @<a code owner's user name>
+  /.gitignore @<a code owner's user name>
+  /.ai/.gitattributes @<a code owner's user name>
+  /.ai/.gitignore @<a code owner's user name>
   ```
 
 - **A required workflow** that no pull request of the team repository can edit, where your host
@@ -412,8 +427,19 @@ The check makes a change to past records, and a record no kit would write, visib
 prevent either. It cannot see numbers that a member's own machine counted wrongly, or that were
 edited before their first commit: only a trusted collector could, and the kit has none. Nor does it
 guard its own job: a change to the job's workflow file shows in the pull request that carries it, and
-with code-owner review a named person must approve it, but no check refuses it. What removes the
-motive is the data's shape: no record names a person, and the usage table ranks nothing.
+with code-owner review a named person must approve it, but no check refuses it.
+
+The check judges only the paths [What the check catches](#what-the-check-catches) names, so it does
+not judge `.gitattributes` or `.gitignore`, at the top of the team repository or in its `.ai`
+folder, though they decide how git treats the team files. A change to either passes the check and can stop or hide sharing. An
+attribute set on the team files, such as a filter or an encoding, changes how git checks them out
+and adds them: with `working-tree-encoding=UTF-16LE`, for example, a new clone's usage table reads
+every team line as malformed, and git can refuse to add the file a share writes. An ignore line for
+`.ai/team-usage/` makes every share write nothing and say that git ignores the new file. Give these
+files to the job's code owners, as [Protect the job](#protect-the-job) shows.
+
+What removes the motive is the data's shape: no record names a person, and the usage table ranks
+nothing.
 
 ## Stop sharing
 

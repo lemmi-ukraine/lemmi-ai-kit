@@ -2804,6 +2804,84 @@ def test_equal_team_copies_that_span_the_window_move_no_figure_before_coverage(
     assert lines[: lines.index("### Coverage")] == alone[: alone.index("### Coverage")]
 
 
+def test_a_team_source_holding_only_a_conflict_has_the_day_of_the_record_it_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Window 2027-01-04 to 2027-01-17. This machine's ledger holds s1, dated 2027-01-08 with
+    Bash 2; the project opts in, and its one team file holds s1's identity with Bash 5, a
+    conflict, which the table leaves out. The source's Coverage lines still describe the record
+    it holds. Counted by hand: the days with no data of both folders, 2027-01-04 to 2027-01-07
+    and 2027-01-09 to 2027-01-17; `none before 2027-01-08` for both, never the whole window and
+    never `no session record`. Guard: the team line reads 1 record and 1 conflict left out, and
+    the parts before Coverage are those of the same table with `share = false`, line for
+    line."""
+    project = _project(tmp_path)
+    s1 = _rec(_sid(1), "sample-task", counts=_bash(2))
+    _ledger(project, s1)
+    _team_file(project, _team_name("20270108T130000"), {**s1, "counts": _bash(5)})
+    unmeasured = "2027-01-04 to 2027-01-07, 2027-01-09 to 2027-01-17"
+
+    _opt_in(project)
+    lines = _table(capsys, project)
+    _opt_in(project, "share = false\n")
+    alone = _table(capsys, project)
+
+    assert _team_line(lines) == (
+        f"- team files (folder {_TEAM}): read 1, could not be read 0, of another name 0; "
+        "records 1, of which equal copies counted once 0, lesson records of a key already "
+        "counted 0, conflicts left out 1; lines not counted: malformed 0, of an unknown "
+        "version 0, of an unknown shape 0"
+    )
+    assert [line for line in lines if line.startswith("- days with no data")] == [
+        f"- days with no data (not measured), folder .: {unmeasured}",
+        f"- days with no data (not measured), folder {_TEAM}: {unmeasured}",
+    ]
+    assert [line for line in lines if line.startswith("- ledger: none before")] == [
+        "- ledger: none before 2027-01-08 (folder .)",
+        f"- ledger: none before 2027-01-08 (folder {_TEAM})",
+    ]
+    assert lines[: lines.index("### Coverage")] == alone[: alone.index("### Coverage")]
+
+
+def test_the_join_diagnostics_name_a_team_source_as_one_beside_the_store_folders(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This machine's ledger holds s1 of a task; the project opts in, and its team file holds
+    s2 of a task and s3 of none, another member's sessions. Counted by hand: items 5 and 7 of
+    the join diagnostics compare the store folder `.` (1 session with a task, 0 without: 100%)
+    and the team source `.ai/team-usage` (1 with, 1 without: 50%), name the second as a team
+    source and say what they compare; no kit skill or command is used. Guard: with `share =
+    false` the source is gone, and the two items name `.` alone, by store folder."""
+    project = _project(tmp_path)
+    _ledger(project, _rec(_sid(1), "sample-task", counts=_bash(1)))
+    _team_file(
+        project,
+        _team_name("20270109T130000"),
+        _rec(_sid(2), "sample-task", day="2027-01-09", counts=_bash(1)),
+        _rec(_sid(3), UNATTRIBUTED, day="2027-01-09", event="sweep", counts=_bash(1)),
+    )
+    no_kit = "kit uses with a task main 0, sub-agents 0, without main 0, sub-agents 0"
+
+    _opt_in(project)
+    lines = _part(_table(capsys, project), "Coverage")
+    _opt_in(project, "share = false\n")
+    alone = _part(_table(capsys, project), "Coverage")
+
+    assert [line for line in lines if line.startswith(("  5. ", "  7. "))] == [
+        "  5. Linked vs unlinked comparison: compared by store folder or team source and by "
+        "thread, the only covariates the ledger holds: . with a task 1, without 0; team source "
+        f"{_TEAM} with a task 1, without 1; {no_kit}",
+        "  7. Coverage per arm, never overall: share of sessions with a task per store folder "
+        f"or team source: . 100%, team source {_TEAM} 50%",
+    ]
+    assert [line for line in alone if line.startswith(("  5. ", "  7. "))] == [
+        "  5. Linked vs unlinked comparison: compared by store folder and by thread, the only "
+        f"covariates the ledger holds: . with a task 1, without 0; {no_kit}",
+        "  7. Coverage per arm, never overall: share of sessions with a task per store folder: "
+        ". 100%",
+    ]
+
+
 @_NOT_ROOT
 def test_a_team_folder_or_file_that_cannot_be_read_reads_not_measured_never_0(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

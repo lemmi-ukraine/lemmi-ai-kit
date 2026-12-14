@@ -46,8 +46,9 @@ The rules, each applied once per run:
 - **Contained.** Every failure a run can meet (a folder claimed twice, a ledger or team file that
   cannot be read, a link in the team folder's path, an ignored team folder, a folder or file that
   cannot be made, written or linked) is a printed line, never an exception: the run's own lines,
-  exit code and ledger are what they are without the share. A ledger is opened only when it is
-  a regular file (`usage_ledger.read_ledger_lines`), so a FIFO in its place cannot hold the run.
+  exit code and ledger are what they are without the share. The share opens a ledger only when
+  it is a regular file (`usage_ledger.read_ledger_lines`), so a FIFO in its place cannot hold
+  the share; the run's own reads of its ledger (`usage_ledger.read_ledger`) make no such check.
   The share never writes the ledger and takes no lock.
 - **The lines.** One `usage share: ` line per team repository, after the run's own lines,
   naming it by its path relative to the run's project (`.`, `..`, `../specs`, `other-team`).
@@ -452,8 +453,11 @@ def _shared(
     relative = team_file_name(now, event, first)
     blocked = folder_problem(target.repository, relative.split("/")[0])
     if blocked is not None:
-        # The folder it names is why: no count of team files that could not be read beside it.
-        return f"not shared: {blocked}{waiting}{_extras(chosen.left_out, 0)}"
+        # The folder it names is one of the entries the read counted as unread: the team folder,
+        # then the only one, or this month's folder, a link, while last month's is still read.
+        # The rest are counted; never below 0, should the folder change between the two looks.
+        unread = max(team.unread - 1, 0)
+        return f"not shared: {blocked}{waiting}{_extras(chosen.left_out, unread)}"
     waiting += extras
     problem = tracked_problem(target.repository, relative)
     if problem is not None:

@@ -740,7 +740,12 @@ def _no_data(model: Model) -> None:
     names it. A folder whose last sweep found no store and whose ledger holds no session record
     dated in the window is left out of that day, since it has nothing to measure; one whose
     ledger holds such a record takes part with its own days. A day no folder is left for has no
-    measured folder at all."""
+    measured folder at all.
+
+    A folder's days here are those of the records the table counts. A team source's own
+    Coverage line names other days (`_no_data_lines`): those of every session record it holds,
+    the equal copies and conflicts the table does not count included. So a day can read not
+    measured for the project though a team source's printed line does not name it."""
     window = _days(model.since, model.until)
     model.folder_days = [
         _folder_days(folder, window, _record_days(folder)) for folder in model.folders
@@ -1669,17 +1674,39 @@ def _sessions_line(model: Model) -> str:
     )
 
 
-def _arms(model: Model) -> dict[str, tuple[int, int]]:
-    """Per store folder: sessions with a task, sessions without one."""
-    arms: dict[str, tuple[int, int]] = {}
+_STORE_ARM = "store folder"
+_TEAM_ARM = "team source"
+
+
+@dataclass(frozen=True)
+class _Arms:
+    """The sessions by the folder they were counted from, each folder by the name the
+    diagnostics print it under: sessions with a task, sessions without one. `unit` says what
+    those folders are."""
+
+    figures: dict[str, tuple[int, int]]
+    unit: str
+
+
+def _arms(model: Model) -> _Arms:
+    """Per folder the sessions were counted from, by label: this machine's store folders, and
+    each team source (`Folder.store` False) named as one, since its sessions are the team's and
+    it is no session store of this machine."""
+    team = {folder.label for folder in model.folders if not folder.store}
+    counts: dict[str, tuple[int, int]] = {}
     for row in model.sessions.values():
-        linked, unlinked = arms.get(row.folder, (0, 0))
+        linked, unlinked = counts.get(row.folder, (0, 0))
         if row.session in model.with_task:
             linked += 1
         else:
             unlinked += 1
-        arms[row.folder] = (linked, unlinked)
-    return arms
+        counts[row.folder] = (linked, unlinked)
+    figures = {
+        f"{_TEAM_ARM} {label}" if label in team else label: counted
+        for label, counted in sorted(counts.items())
+    }
+    unit = f"{_STORE_ARM} or {_TEAM_ARM}" if team & counts.keys() else _STORE_ARM
+    return _Arms(figures, unit)
 
 
 def _diagnostics(model: Model) -> list[str]:
@@ -1698,12 +1725,12 @@ def _diagnostics(model: Model) -> list[str]:
     split = _split_uses(model)
     by_folder = "; ".join(
         f"{label} with a task {a}, without {b}"
-        for label, (a, b) in sorted(arms.items())
+        for label, (a, b) in arms.figures.items()
     )
     kit = (split[("kit", True)], split[("kit", False)])
     per_arm = ", ".join(
         f"{label} {_share(a, a + b, 'sessions')}"
-        for label, (a, b) in sorted(arms.items())
+        for label, (a, b) in arms.figures.items()
     )
     texts = (
         f"sessions with a task {linked} of {sessions} ({_share(linked, sessions, 'sessions')}); closed "
@@ -1715,11 +1742,11 @@ def _diagnostics(model: Model) -> list[str]:
         f"sessions without a task {sessions - linked}; closed tasks with no measured session "
         f"{len(closed) - closed_measured}; the spot-read of their causes is left to the "
         "person reading",
-        "compared by store folder and by thread, the only covariates the ledger holds: "
+        f"compared by {arms.unit} and by thread, the only covariates the ledger holds: "
         f"{by_folder or 'no session'}; kit uses with a task main {kit[0].main}, sub-agents "
         f"{kit[0].sub_agents}, without main {kit[1].main}, sub-agents {kit[1].sub_agents}",
         NO_TIME_WINDOW,
-        f"share of sessions with a task per store folder: {per_arm or 'no session'}",
+        f"share of sessions with a task per {arms.unit}: {per_arm or 'no session'}",
     )
     return [
         f"  {number}. {name}: {text}"

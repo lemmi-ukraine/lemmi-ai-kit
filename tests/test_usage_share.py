@@ -1319,6 +1319,32 @@ def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_ca
     _clean(_shared(on.out), tmp_path, _sid(1))
 
 
+@_LINKS
+def test_a_ledger_that_is_a_link_to_a_regular_file_is_followed_and_shared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lessons run with no learnings buffer at a repository whose ledger is a link to a
+    regular file outside it holding 2 records: the share reads the ledger through the link, as
+    the run's own reader does, and writes both records, byte for byte. The link and its file are
+    left as they were."""
+    repo = _team_repository(tmp_path / "team")
+    now = _utc_now()
+    records = [_line(_session(1, now - _SECOND)), _line(_session(2, now))]
+    elsewhere = _write_bytes(tmp_path / "elsewhere" / "ledger.jsonl", _joined(records))
+    ledger = ledger_path(repo)
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.symlink_to(elsewhere)
+
+    code, out = _run(capsys, _lessons_argv(repo))
+
+    assert code == 0
+    match = _wrote(out[-1])
+    assert match["count"] == "2"
+    assert (team_folder(repo) / match["relative"]).read_bytes() == _joined(records)
+    assert ledger.is_symlink() and elsewhere.read_bytes() == _joined(records)
+    _clean(_shared(out), tmp_path, _sid(1), _sid(2))
+
+
 def _outside_temporary(folder: Path, month: str) -> Path:
     """A temporary file of the share's pattern in `folder`, aged two hours: one the leftover
     sweep would remove from a month folder `month` of its own."""
@@ -1335,43 +1361,86 @@ def _entries_below(folder: Path) -> list[str]:
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
+def _unreadable_team_file(folder: Path, month: str, target: Path) -> Path:
+    """A link to `target` named as a team file of the month folder `folder` (`month`): an entry
+    a read of the team folder never follows and counts among the files it could not read."""
+    year, number = (int(part) for part in month.split("-"))
+    at = datetime.datetime(year, number, 2, tzinfo=datetime.UTC)
+    path = folder / team_file_name(at, "close", "0000000e").split("/")[1]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(target)
+    return path
+
+
+_WAITING_AND_REFUSED = (
+    "; 2 record(s) wait for the next run; "
+    "records left out that the team's check would refuse: 1"
+)
+
+
 @_LINKS
 @pytest.mark.parametrize(
-    ("link", "words"),
+    ("link", "words", "end"),
     [
-        (".ai", "the team folder .ai/team-usage/ cannot be used: the .ai folder"),
-        ("team-folder", "the team folder .ai/team-usage/ cannot be used: the folder"),
-        ("month-folder", "the month folder .ai/team-usage/"),
+        (
+            ".ai",
+            "the team folder .ai/team-usage/ cannot be used: the .ai folder",
+            _WAITING_AND_REFUSED,
+        ),
+        (
+            "team-folder",
+            "the team folder .ai/team-usage/ cannot be used: the folder",
+            _WAITING_AND_REFUSED,
+        ),
+        (
+            "month-folder",
+            "the month folder .ai/team-usage/",
+            f"{_WAITING_AND_REFUSED}; team files that could not be read: 1",
+        ),
     ],
 )
 def test_a_link_in_the_team_folders_path_is_named_and_nothing_is_written_through_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str, words: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str, words: str, end: str
 ) -> None:
-    """A repository with 2 records waiting whose `.ai` folder, team folder or this month's folder
-    is a link to a folder outside it, which holds a temporary file of the share's pattern aged
-    two hours: the line names the link and the records waiting, never git's exit code nor a
-    count of team files that could not be read; nothing appears in the folder linked to and
-    nothing there is removed."""
+    """A repository with 2 records waiting and 1 its team's check would refuse (a session
+    `date` after the day of its `at`), whose `.ai` folder, team folder or this month's folder is
+    a link to a folder outside it, which holds a temporary file of the share's pattern aged two
+    hours. Last month's folder holds a team file that cannot be read (a link): behind the link
+    in the first two cases, so never read, and in the repository's own team folder in the third.
+    The line names the link, the records waiting and the record left out, never git's exit
+    code. It counts the file that could not be read in the third case only: in the first two,
+    the folder the line names is the one entry the read could not read. Nothing appears in the
+    folder linked to and nothing there is removed."""
 
     def case(root: Path) -> None:
         repo = _team_repository(root / "team")
         now = _utc_now()
-        _ledger(repo, _line(_session(1, now - _SECOND)), _line(_session(2, now)))
-        month = _month(now)
+        refused = _session(3, now, day=_day(now + datetime.timedelta(days=1)))
+        _ledger(
+            repo,
+            _line(_session(1, now - _SECOND)),
+            _line(_session(2, now)),
+            _line(refused),
+        )
+        month, last = _month(now), _month(_month_start(now, 1))
         outside = root / "outside"
+        target = _write_bytes(root / "elsewhere.jsonl", _joined([_line(refused)]))
         if link == ".ai":
             shutil.move(repo / ".ai", outside)
             (repo / ".ai").symlink_to(outside, target_is_directory=True)
             planted = _outside_temporary(outside / "team-usage" / month, month)
+            _unreadable_team_file(outside / "team-usage" / last, last, target)
         elif link == "team-folder":
             outside.mkdir()
             team_folder(repo).symlink_to(outside, target_is_directory=True)
             planted = _outside_temporary(outside / month, month)
+            _unreadable_team_file(outside / last, last, target)
         else:
             outside.mkdir()
             team_folder(repo).mkdir()
             (team_folder(repo) / month).symlink_to(outside, target_is_directory=True)
             planted = _outside_temporary(outside, month)
+            _unreadable_team_file(team_folder(repo) / last, last, target)
         before = _entries_below(outside)
 
         code, out = _run(capsys, _lessons_argv(repo))
@@ -1380,10 +1449,10 @@ def test_a_link_in_the_team_folders_path_is_named_and_nothing_is_written_through
         (line,) = _shared(out)
         assert line.startswith(f"{_SHARE}.: not shared: {words}"), line
         assert "a link, which is never followed" in line, line
-        assert line.endswith("; 2 record(s) wait for the next run"), line
+        assert line.endswith(end), line
         assert _entries_below(outside) == before
         assert planted.exists()
-        _clean(out, root, _sid(1), _sid(2))
+        _clean(out, root, _sid(1), _sid(2), _sid(3))
 
     _repeated_across(_month, case, tmp_path)
 
