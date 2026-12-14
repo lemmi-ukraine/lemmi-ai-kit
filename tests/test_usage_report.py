@@ -1,5 +1,5 @@
 """`usage table` (`lemmi_ai_kit.usage_report`): the per-entity usage table of a window (Story 1,
-AC-01 to AC-10; UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
+kit-usage-analytics#AC-01 to kit-usage-analytics#AC-10; kit-usage-analytics#UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
 
 WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders. The ledger is
 written as JSON lines built by the ledger's own `session_record`, except in the token case at the
@@ -14,15 +14,20 @@ rule). Session ids and slugs are synthetic; kit skills are the shipped registry'
 from __future__ import annotations
 
 import datetime
+import errno
 import json
+import os
 import random
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_spec_check import imported_names, non_standard_imports
 from test_usage_ledger import (  # the usage cases' shared fixture and builders
+    _FIFOS,  # pyright: ignore[reportPrivateUsage]
     _append_argv,  # pyright: ignore[reportPrivateUsage]
     _buffer,  # pyright: ignore[reportPrivateUsage]
     _entry,  # pyright: ignore[reportPrivateUsage]
@@ -31,6 +36,7 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _run,  # pyright: ignore[reportPrivateUsage]
     _tk_dict,  # pyright: ignore[reportPrivateUsage]
     _token_aggregate,  # pyright: ignore[reportPrivateUsage]
+    _within,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -219,7 +225,7 @@ def test_the_table_has_exactly_the_six_parts_in_order(
     ]
 
 
-# --- AC-01: an entity's row ---------------------------------------------------------------------
+# --- kit-usage-analytics#AC-01: an entity's row ---------------------------------------------------------------------
 
 _SEVEN = ("aa-task", "bb-task", "cc-task", "dd-task", "ee-task", "ff-task", "gg-task")
 
@@ -294,7 +300,7 @@ def test_tc_67_ten_tasks_are_all_named_and_the_eleventh_is_counted_as_one_more(
     assert eleven == f"11: {named}, and 1 more"
 
 
-# --- AC-02 and AC-10: mandated skills ------------------------------------------------------------
+# --- kit-usage-analytics#AC-02 and kit-usage-analytics#AC-10: mandated skills ------------------------------------------------------------
 
 
 def test_tc_68_a_mandated_skill_reads_as_closed_tasks_that_loaded_it_with_no_rank(
@@ -362,7 +368,7 @@ def test_tc_69_the_projects_list_replaces_the_default(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """kit-usage-analytics#TC-69: `mandated = ["spec-driven-dev"]`: spec-driven-dev is in the mandated table and
-    post-task-review, a default, is not (D-12)."""
+    post-task-review, a default, is not (kit-usage-analytics#D-12)."""
     folder = _project(tmp_path)
     _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["spec-driven-dev"]\n')
     _ledger(
@@ -381,7 +387,7 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """kit-usage-analytics#TC-70: `.ai/kit-usage.toml` that is not TOML: the mandated table reads not measured with
-    the reason, and no default skill appears in its place (CH-06). So does a file with no list
+    the reason, and no default skill appears in its place (kit-usage-analytics#CH-06). So does a file with no list
     of strings. The control, a valid file, shows its row."""
     folder = _project(tmp_path)
     _ledger(
@@ -413,6 +419,102 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
     _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["post-task-review"]\n')
     control = _part(_table(capsys, folder), "Mandated skills")
     assert _row(control, _id("post-task-review"))[2] == "1 of 1 closed tasks"
+
+
+def test_a_kit_usage_file_nested_deeper_than_the_parser_follows_reads_not_valid_toml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`.ai/kit-usage.toml` whose `mandated` list is nested 3,000 levels deep, deeper than
+    `tomllib` follows on Python 3.11 to 3.15: the table runs, and the mandated part reads not
+    measured as for a file that does not parse, with no default in its place. Twin: the same
+    nesting 3 levels deep parses, and reads as no list of strings."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)),
+    )
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+    parts: dict[int, list[str]] = {}
+
+    for depth in (3_000, 3):
+        nested = "[" * depth + '"post-task-review"' + "]" * depth
+        _write(folder / ".ai" / "kit-usage.toml", f"mandated = {nested}\n")
+        parts[depth] = _part(_table(capsys, folder), "Mandated skills")
+
+    assert (
+        "not measured: .ai/kit-usage.toml could not be read: not valid TOML; "
+        "no default list is used in its place."
+    ) in parts[3_000]
+    assert not any(skill in line for line in parts[3_000] for skill in defaults)
+    assert (
+        "not measured: .ai/kit-usage.toml holds no `mandated` list of strings; "
+        "no default list is used in its place."
+    ) in parts[3]
+
+
+_LINKS = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="making a symbolic link needs a privilege on Windows",
+)
+
+
+@_FIFOS
+@_LINKS
+def test_a_kit_usage_file_that_is_no_regular_file_reads_not_measured_a_folder_in_the_os_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In `.ai/kit-usage.toml`'s place: a FIFO, a link to one, a link to the null device and a
+    folder. No FIFO or device is opened, since opening a FIFO waits for a writer for ever and a
+    device can be read for ever: each table runs, and its mandated part reads not measured, the
+    file not a regular file, with no default list in its place. The folder reads not measured
+    too, in the OS's own words for a folder (`strerror(EISDIR)`), as a file the system refuses
+    does. Twin: a link to a regular file is followed and its list read. Guard: a table that
+    waits fails after 20 s instead of hanging."""
+    cases = ("fifo", "link-to-fifo", "link-to-device", "folder", "link-to-file")
+    projects = {name: _project(tmp_path / name) for name in cases}
+    for project in projects.values():
+        _ledger(
+            project,
+            _rec(
+                _sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)
+            ),
+        )
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    listed = _write(tmp_path / "elsewhere.toml", 'mandated = ["post-task-review"]\n')
+    places = {
+        name: project / ".ai" / "kit-usage.toml" for name, project in projects.items()
+    }
+    os.mkfifo(places["fifo"])
+    places["link-to-fifo"].symlink_to(pipe)
+    places["link-to-device"].symlink_to(os.devnull)
+    places["folder"].mkdir()
+    places["link-to-file"].symlink_to(listed)
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+
+    parts: dict[str, list[str]] = {}
+    for name, project in projects.items():
+        with _within(20):
+            parts[name] = _part(_table(capsys, project), "Mandated skills")
+
+    def refused(reason: str) -> str:
+        return (
+            f"not measured: .ai/kit-usage.toml could not be read: {reason}; "
+            "no default list is used in its place."
+        )
+
+    not_regular = refused("not a regular file")
+    assert [name for name in cases if not_regular in parts[name]] == list(cases[:3])
+    assert refused(os.strerror(errno.EISDIR)) in parts["folder"]
+    assert not [
+        name
+        for name in cases[:4]
+        if any(skill in line for line in parts[name] for skill in defaults)
+    ]
+    assert "List: .ai/kit-usage.toml." in parts["link-to-file"]
+    assert (
+        _row(parts["link-to-file"], _id("post-task-review"))[2] == "1 of 1 closed tasks"
+    )
 
 
 def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_newest_record(
@@ -483,7 +585,7 @@ def test_a_task_is_closed_in_the_window_of_the_run_that_wrote_its_close(
     }
 
 
-# --- AC-03: never used ----------------------------------------------------------------------------
+# --- kit-usage-analytics#AC-03: never used ----------------------------------------------------------------------------
 
 
 def test_tc_71_a_skill_never_used_is_listed_with_the_sessions_that_listed_it(
@@ -527,7 +629,7 @@ def test_tc_72_with_no_skill_listing_in_the_window_exposure_reads_not_measured(
     assert not any("listed in" in line for line in never)
 
 
-# --- AC-04: too few tasks for a lesson rate -------------------------------------------------------
+# --- kit-usage-analytics#AC-04: too few tasks for a lesson rate -------------------------------------------------------
 
 
 def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
@@ -555,7 +657,7 @@ def test_tc_73_fewer_than_five_tasks_give_no_lesson_rate_and_five_do(
     assert _row(entities, b)[8] == "1 of 5 tasks (20%)"
 
 
-# --- AC-05: not measured, never 0 -----------------------------------------------------------------
+# --- kit-usage-analytics#AC-05: not measured, never 0 -----------------------------------------------------------------
 
 
 def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
@@ -595,7 +697,7 @@ def test_tc_74_the_days_before_the_first_record_are_named_not_measured(
 def test_the_days_with_no_data_are_named_per_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-05 per folder: W's ledger starts on 2027-01-06 and R's on 2027-01-10, each reaching
+    """kit-usage-analytics#AC-05 per folder: W's ledger starts on 2027-01-06 and R's on 2027-01-10, each reaching
     --until. Each folder's days before its own first record are named under its label: W's
     earlier start does not hide R's missing days. Must not read `none` for R, nor one line."""
     folder = _project(tmp_path)
@@ -629,7 +731,7 @@ def _status_text(since: str, until: str, state: str, reason: str) -> str:
 def test_a_status_counts_only_when_it_is_the_sweeps_and_a_failure_only_in_its_window(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 E2 against planted status files (the sweep writes them; each shape is planted
+    """kit-usage-analytics#UC-03 E2 against planted status files (the sweep writes them; each shape is planted
     here). The records are dated 2027-01-06 and 2027-01-10, so 2027-01-11 to 2027-01-17 lie
     after the last. A failure whose window meets the table's names the folder with its reason; a
     failure of another window does not, and those days read as ones the sweep did not cover; a
@@ -679,7 +781,7 @@ def test_a_status_counts_only_when_it_is_the_sweeps_and_a_failure_only_in_its_wi
 def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-05 for a whole window: no ledger in any folder. Every figure of the window reads not
+    """kit-usage-analytics#AC-05 for a whole window: no ledger in any folder. Every figure of the window reads not
     measured; the positive, a ledger with one record, prints its numbers."""
     folder = _project(tmp_path)
 
@@ -699,7 +801,7 @@ def test_a_window_with_no_ledger_at_all_reads_not_measured_and_never_0(
     )
 
 
-# --- AC-06: unregistered names --------------------------------------------------------------------
+# --- kit-usage-analytics#AC-06: unregistered names --------------------------------------------------------------------
 
 
 def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
@@ -727,7 +829,7 @@ def test_tc_77_a_name_outside_the_registry_is_kept_with_its_uses(
     assert _row(part, "skill") == ["skill", "zz-local-skill", "5"]
 
 
-# --- AC-07: uses with and without a task ----------------------------------------------------------
+# --- kit-usage-analytics#AC-07: uses with and without a task ----------------------------------------------------------
 
 
 def _tc_78_records(x: str) -> list[Mapping[str, object]]:
@@ -835,7 +937,7 @@ def test_a_hand_edited_record_of_any_shape_the_table_cannot_use_is_counted(
     )
 
 
-# --- UC-03 step 5: count once ---------------------------------------------------------------------
+# --- kit-usage-analytics#UC-03 step 5: count once ---------------------------------------------------------------------
 
 
 def test_tc_79_a_session_under_two_slugs_counts_once_in_totals_and_under_each_task(
@@ -1227,7 +1329,128 @@ def test_of_two_records_with_one_at_the_later_place_in_the_ledger_is_the_newest(
     assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 0"
 
 
-# --- AC-08: context tables ------------------------------------------------------------------------
+def test_a_session_never_measured_whose_newest_record_names_no_day_goes_by_its_dated_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S was never measured: a hand-off recorded it `measured: false` dated 2027-01-05, and the
+    close, a day later, `measured: false` with a date of the ledger's shape that names no day,
+    2027-13-45. That record is counted under "of an unknown shape" and dates S in no window, so
+    S reads not measured by the hand-off, in the window of 2027-01-05: the first week's table
+    and the table of the whole span 2027-01-01 to 2027-01-21 each count it once."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-01-05",
+            event="handoff",
+            at="2027-01-05T10:00:00Z",
+            measured=False,
+        ),
+        _rec(
+            _sid(1),
+            "sample-task",
+            day="2027-13-45",
+            at="2027-01-06T10:00:00Z",
+            measured=False,
+        ),
+    )
+
+    first_week = _table(capsys, folder, "2027-01-01", "2027-01-07")
+    whole = _table(capsys, folder, "2027-01-01", "2027-01-21")
+
+    assert _sessions_line(first_week) == "- sessions measured: 0; not measured: 1"
+    assert _sessions_line(whole) == "- sessions measured: 0; not measured: 1"
+    assert _coverage(whole, "- ledger lines not counted").endswith(
+        "of an unknown shape 1"
+    )
+
+
+def test_within_one_ledger_the_later_at_is_the_newest_record_even_on_an_earlier_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clock stepped back: S's first ledger line, unattributed, dated 2027-01-02, has the `at`
+    2027-01-04T04:00Z (Bash 15); its second line, unattributed too, dated 2027-01-01, the earlier
+    `at` 2027-01-04T03:00Z (Bash 16). The later `at` is the newest record, not the later line: S
+    counts in the window of 2027-01-02 with 15 Bash uses, and the window of 2027-01-01 does not
+    count it."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(
+            _sid(1),
+            UNATTRIBUTED,
+            day="2027-01-02",
+            event="sweep",
+            at="2027-01-04T04:00:00Z",
+            counts={"tools": {"main": {"Bash": 15}}},
+        ),
+        _rec(
+            _sid(1),
+            UNATTRIBUTED,
+            day="2027-01-01",
+            event="sweep",
+            at="2027-01-04T03:00:00Z",
+            counts={"tools": {"main": {"Bash": 16}}},
+        ),
+    )
+
+    first_day = _table(capsys, folder, "2027-01-01", "2027-01-01")
+    rest = _table(capsys, folder, "2027-01-02", "2027-01-07")
+
+    assert _sessions_line(first_day) == "- sessions measured: 0; not measured: 0"
+    assert _sessions_line(rest) == "- sessions measured: 1; not measured: 0"
+    assert _row(_part(rest, "Context tables"), "Bash")[1] == "15"
+
+
+def test_a_session_never_measured_with_one_at_in_two_folders_goes_by_the_later_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S was never measured, recorded with one `at` in two folders: the project's ledger dates it
+    2027-01-12, the ledger of its repository `repo-a`, the later folder, 2027-01-02. The later
+    folder's record is the newest: S reads not measured in the first week only."""
+    folder = _project(tmp_path)
+    (folder / "repo-a" / ".git").mkdir(parents=True)
+    tied = "2027-01-13T12:00:00Z"
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-12", at=tied, measured=False),
+    )
+    _ledger(
+        folder / "repo-a",
+        _rec(_sid(1), "sample-task", day="2027-01-02", at=tied, measured=False),
+    )
+
+    first_week = _table(capsys, folder, "2027-01-01", "2027-01-07")
+    second_week = _table(capsys, folder, "2027-01-08", "2027-01-14")
+
+    assert _sessions_line(first_week) == "- sessions measured: 0; not measured: 1"
+    assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 0"
+
+
+def test_a_session_never_measured_with_one_at_on_two_lines_goes_by_the_later_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S was never measured, recorded on two lines of one ledger with one `at`: the first line
+    dates it 2027-01-02, the second 2027-01-12. The later line is the newest record: S reads not
+    measured in the second week only."""
+    folder = _project(tmp_path)
+    tied = "2027-01-13T12:00:00Z"
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", day="2027-01-02", at=tied, measured=False),
+        _rec(_sid(1), "sample-task", day="2027-01-12", at=tied, measured=False),
+    )
+
+    first_week = _table(capsys, folder, "2027-01-01", "2027-01-07")
+    second_week = _table(capsys, folder, "2027-01-08", "2027-01-14")
+
+    assert _sessions_line(first_week) == "- sessions measured: 0; not measured: 0"
+    assert _sessions_line(second_week) == "- sessions measured: 0; not measured: 1"
+
+
+# --- kit-usage-analytics#AC-08: context tables ------------------------------------------------------------------------
 
 
 def test_tc_80_context_tables_split_threads_carry_no_id_and_sum_past_fifteen(
@@ -1317,7 +1540,7 @@ def test_tc_99_each_context_row_names_the_tasks_it_served(
     assert _row(_part(lines, "Coverage"), "with a task")[programs_main] == "0"
 
 
-# --- AC-09 and the buffer: lesson-tasks -----------------------------------------------------------
+# --- kit-usage-analytics#AC-09 and the buffer: lesson-tasks -----------------------------------------------------------
 
 
 def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
@@ -1325,7 +1548,7 @@ def test_tc_81_lesson_tasks_outlive_a_drain_and_count_unrecorded_entries(
 ) -> None:
     """kit-usage-analytics#TC-81: a buffer with 2 entries naming X, Context sample-task, which closed in the window;
     X is used in sample-task and other-task. `usage lessons`; table: 1 lesson-task of 2 (the
-    positive); the buffer drained; table: still 1 (AC-09); an unrecorded entry naming X for
+    positive); the buffer drained; table: still 1 (kit-usage-analytics#AC-09); an unrecorded entry naming X for
     other-task; table: 2."""
     folder = _project(tmp_path)
     x = _id("orchestrate")
@@ -1389,7 +1612,7 @@ def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
     )
 
 
-# --- UC-03 step 6: the join diagnostics -----------------------------------------------------------
+# --- kit-usage-analytics#UC-03 step 6: the join diagnostics -----------------------------------------------------------
 
 
 def test_tc_84_coverage_lists_the_seven_join_diagnostics_by_their_headings(
@@ -1494,14 +1717,23 @@ _FIRST = datetime.date(2027, 1, 1)
 _SPAN_DAYS = 21
 _SLUGS = (UNATTRIBUTED, "sample-task", "other-task", "third-task")
 _EVENTS = ("handoff", "close", "sweep")
+# Dates of the ledger's shape that name no day: the table counts such a record in no window.
+_NO_DAY = ("2027-13-45", "2027-02-30")
+# The generated uses: one tool per thread.
+_TOOLS = (("main", "Bash"), ("agent", "Read"))
 
 
-def _random_ledgers(rnd: random.Random, root: Path) -> list[tuple[int, LedgerRecord]]:
+def _random_ledgers(
+    rnd: random.Random, root: Path
+) -> tuple[list[Path], list[tuple[int, LedgerRecord]]]:
     """One to three folders (the project and up to two repositories), one to five sessions of
     one to three slugs each, `unattributed` among them, each kept in one or two folders; one to
-    fourteen records of any event, dated over 21 days in any order, measured or not, a third of
-    them sharing the `at` of the one before. Writes each folder's ledger and returns the records
-    with their folder's place in `usage_folders`, in the order written."""
+    fourteen records of any event, dated over 21 days in any order, measured or not. In half the
+    seeds `at` never goes back, a third of the records sharing the `at` of the one before; in the
+    other half each record draws its own `at` from 41 hours, so a ledger can hold an older `at`
+    below a newer one, and ties happen. In two seeds in five, three records in ten carry a date
+    that names no day. Writes each folder's ledger and returns the folders and the records with
+    their folder's place in that list, in the order written."""
     folders = [root, *(root / f"repo-{n}" for n in range(rnd.randint(0, 2)))]
     for folder in folders[1:]:
         (folder / ".git").mkdir(parents=True)
@@ -1512,136 +1744,212 @@ def _random_ledgers(rnd: random.Random, root: Path) -> list[tuple[int, LedgerRec
         )
         for n in range(rnd.randint(1, 5))
     }
+    skewed = rnd.random() < 0.5
+    no_day = 0.3 if rnd.random() < 0.4 else 0.0
     clock = datetime.datetime(2027, 1, 1)
     written: list[tuple[int, LedgerRecord]] = []
     for _ in range(rnd.randint(1, 14)):
         session = rnd.choice(sorted(homes))
         slugs, places = homes[session]
         measured = rnd.random() < 0.75
-        tools = {
-            "main": {"Bash": rnd.randint(0, 5)},
-            "agent": {"Read": rnd.randint(0, 4)},
-        }
+        tools = {thread: {name: rnd.randint(0, 5)} for thread, name in _TOOLS}
+        at = clock
+        if skewed:
+            at += datetime.timedelta(hours=rnd.randint(0, 40))
+        elif rnd.random() >= 1 / 3:
+            clock += datetime.timedelta(minutes=rnd.randint(1, 900))
+        day = _FIRST + datetime.timedelta(days=rnd.randrange(_SPAN_DAYS))
         record = _rec(
             session,
             rnd.choice(slugs),
-            day=(
-                _FIRST + datetime.timedelta(days=rnd.randrange(_SPAN_DAYS))
-            ).isoformat(),
+            day=rnd.choice(_NO_DAY) if rnd.random() < no_day else day.isoformat(),
             event=rnd.choice(_EVENTS),
             measured=measured,
             counts={"tools": tools} if measured else {},
-            at=clock.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            at=at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         written.append((rnd.choice(places), record))
-        if rnd.random() >= 1 / 3:
-            clock += datetime.timedelta(minutes=rnd.randint(1, 900))
     for place, folder in enumerate(folders):
         mine = [record for home, record in written if home == place]
         if mine:
             _ledger(folder, *mine)
-    return written
+    return folders, written
 
 
-def _newest_measured_days(
+def _names_a_day(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _oldest_first(
     written: Sequence[tuple[int, LedgerRecord]],
-) -> dict[str, str]:
-    """Each measured session's day by the rule, worked out apart from the table: its newest
-    measured record by `at`, then folder, then place in its folder's ledger."""
+) -> list[LedgerRecord]:
+    """The records from the oldest to the newest by the rule: by `at`, then folder, then place
+    in that folder's ledger."""
     lines: dict[int, int] = {}
-    newest: dict[str, tuple[tuple[str, int, int], str]] = {}
+    keyed: list[tuple[tuple[str, int, int], LedgerRecord]] = []
     for home, record in written:
         lines[home] = lines.get(home, 0) + 1
-        if record["measured"] is not True:
+        keyed.append(((str(record["at"]), home, lines[home]), record))
+    return [record for _, record in sorted(keyed, key=lambda item: item[0])]
+
+
+def _by_the_rule(
+    written: Sequence[tuple[int, LedgerRecord]],
+) -> tuple[dict[str, LedgerRecord], dict[tuple[str, str], LedgerRecord]]:
+    """The rule, worked out apart from the table, skipping each record whose date names no day:
+    each session's record that places it (its newest measured record, else its newest record),
+    and each (session, slug)'s newest measured record."""
+    places: dict[str, LedgerRecord] = {}
+    pairs: dict[tuple[str, str], LedgerRecord] = {}
+    for record in _oldest_first(written):
+        if not _names_a_day(str(record["date"])):
             continue
-        key = (str(record["at"]), home, lines[home])
         session = str(record["session"])
-        if session not in newest or key >= newest[session][0]:
-            newest[session] = (key, str(record["date"]))
-    return {session: day for session, (_, day) in newest.items()}
+        measured = record["measured"] is True
+        held = places.get(session)
+        if measured or held is None or held["measured"] is not True:
+            places[session] = record
+        if measured:
+            pairs[(session, str(record["slug"]))] = record
+    return places, pairs
+
+
+def _tool_uses(record: LedgerRecord) -> dict[str, int]:
+    """A generated record's uses per tool (`_TOOLS`), 0s left out."""
+    counts = cast(Mapping[str, Mapping[str, Mapping[str, int]]], record["counts"])
+    tools = counts.get("tools", {})
+    return {
+        name: tools[thread][name]
+        for thread, name in _TOOLS
+        if tools.get(thread, {}).get(name)
+    }
 
 
 def _window_rule_problems(
-    halves: Sequence[usage_report.Model],
-    whole: usage_report.Model,
-    days: Mapping[str, str],
+    model: usage_report.Model,
+    places: Mapping[str, LedgerRecord],
+    pairs: Mapping[tuple[str, str], LedgerRecord],
 ) -> list[str]:
-    """What breaks the rule: the halves' counts must sum to the whole's, a session's rows must
-    lie in one half only, and that half must hold its newest measured record's day."""
-    problems: list[str] = []
-    if sum(len(half.sessions) for half in halves) != len(whole.sessions):
-        problems.append("sessions measured")
-    if sum(len(half.not_measured) for half in halves) != len(whole.not_measured):
-        problems.append("sessions not measured")
-    for key in {key for model in (*halves, whole) for key in model.totals}:
-        uses = [model.totals.get(key, usage_report.Use()) for model in (*halves, whole)]
-        threads = [(use.main, use.agent, use.workflow) for use in uses]
-        if tuple(map(sum, zip(*threads[:-1], strict=True))) != threads[-1]:
-            problems.append(f"uses of {key[1]}")
-    for key in {key for model in (*halves, whole) for key in model.tasks}:
-        for slug in whole.tasks.get(key, {}):
-            if (
-                sum(half.tasks.get(key, {}).get(slug, 0) for half in halves)
-                != (whole.tasks[key][slug])
-            ):
-                problems.append(f"task cell of {key[1]} under {slug}")
-    for half in halves:
-        if {session for session, _ in half.rows} != set(half.sessions):
-            problems.append("rows of a session the half does not hold")
-    for session, day in days.items():
-        holder = [
-            half
-            for half in halves
-            if half.since.isoformat() <= day <= half.until.isoformat()
-        ]
-        if holder and session not in holder[0].sessions:
-            problems.append("a session outside the half of its newest measured record")
-    return problems
+    """What breaks the rule in one window's table: its sessions measured and not measured must be
+    the ones the rule places in the window, no session with a measured record may read not
+    measured, its rows must be of its measured sessions only, its uses must be each session's
+    placing record's, and its task cells each (session, slug)'s newest measured record's."""
+    window = f"{model.since}..{model.until}"
+    here = {
+        session
+        for session, record in places.items()
+        if model.since.isoformat() <= str(record["date"]) <= model.until.isoformat()
+    }
+    measured = {s for s, record in places.items() if record["measured"] is True}
+    uses: dict[str, int] = {}
+    for session in here & measured:
+        for name, count in _tool_uses(places[session]).items():
+            uses[name] = uses.get(name, 0) + count
+    cells: dict[tuple[str, str], int] = {}
+    for (session, slug), record in pairs.items():
+        if session in here and slug != UNATTRIBUTED:
+            for name, count in _tool_uses(record).items():
+                cells[(name, slug)] = cells.get((name, slug), 0) + count
+    checks = {
+        "sessions measured": set(model.sessions) == here & measured,
+        "sessions not measured": model.not_measured == here - measured,
+        "a session with a measured record read not measured": not (
+            model.not_measured & measured
+        ),
+        "rows of a session the window does not hold": (
+            {session for session, _ in model.rows} == set(model.sessions)
+        ),
+        "uses": uses
+        == {key[1]: use.total for key, use in model.totals.items() if use.total},
+        "task cells": cells
+        == {
+            (key[1], slug): count
+            for key, per_task in model.tasks.items()
+            for slug, count in per_task.items()
+        },
+    }
+    return [f"{name} in {window}" for name, held in checks.items() if not held]
+
+
+def _windows(cuts: Sequence[int]) -> list[tuple[datetime.date, datetime.date]]:
+    """The adjacent windows the 21-day span falls into when cut before each day of `cuts`."""
+    edges = [0, *cuts, _SPAN_DAYS]
+    return [
+        (
+            _FIRST + datetime.timedelta(days=start),
+            _FIRST + datetime.timedelta(days=end - 1),
+        )
+        for start, end in zip(edges[:-1], edges[1:], strict=True)
+    ]
 
 
 def test_the_window_rule_holds_over_seeded_random_ledgers(tmp_path: Path) -> None:
-    """For each seed: random ledgers in one to three folders, a span of 21 days cut at a random
-    day into two adjacent halves, and the tables (the real `build_model` over the real folder
-    reads) of both halves and of the whole. Sessions measured, sessions not measured, every
-    tool's uses and every task's cell of the halves sum to the whole's; a session's rows lie in
-    one half only, the half that holds its newest measured record's day. Guard: the seeds cover
-    sessions never measured, tied `at` values and one session in two folders."""
+    """For each seed: random ledgers in one to three folders, a span of 21 days cut at random
+    into two windows and into three, and the tables (the real `build_model` over the real folder
+    reads) of every window and of the whole span. Each table is held to the rule worked out
+    apart from it (`_by_the_rule`): a session with a record that names a day sits in exactly one
+    window of a cut, the window of its newest measured record, else of its newest record that
+    names a day, so the windows' figures sum to the whole's. Guard: the seeds cover sessions never measured, tied
+    `at` values, one session in two folders, an `at` that goes back within one ledger, and a
+    session never measured whose newest record names no day."""
     registry = load_manifest().registry
     failures: dict[int, list[str]] = {}
-    covered = {"never measured": 0, "tied at": 0, "two folders": 0}
+    covered = {
+        "never measured": 0,
+        "tied at": 0,
+        "two folders": 0,
+        "at goes back in a ledger": 0,
+        "newest record names no day": 0,
+    }
     for seed in _PROPERTY_SEEDS:
         rnd = random.Random(seed)
         root = tmp_path / f"seed-{seed}"
-        written = _random_ledgers(rnd, root)
-        cut = _FIRST + datetime.timedelta(days=rnd.randint(1, _SPAN_DAYS - 1))
-        last = _FIRST + datetime.timedelta(days=_SPAN_DAYS - 1)
+        made, written = _random_ledgers(rnd, root)
         paths = usage_sweep.usage_folders(root)
+        assert paths == made, seed  # the rule's folder order is the table's
         folders = [
             usage_report._folder(path, usage_sweep.folder_label(path, root))  # pyright: ignore[reportPrivateUsage]
             for path in paths
         ]
-        halves = [
-            usage_report.build_model(
-                folders, _FIRST, cut - datetime.timedelta(days=1), registry
-            ),
-            usage_report.build_model(folders, cut, last, registry),
+        places, pairs = _by_the_rule(written)
+        two = [rnd.randint(1, _SPAN_DAYS - 1)]
+        three = sorted(rnd.sample(range(1, _SPAN_DAYS), 2))
+        problems = [
+            problem
+            for since, until in [*_windows(two), *_windows(three), *_windows([])]
+            for problem in _window_rule_problems(
+                usage_report.build_model(folders, since, until, registry), places, pairs
+            )
         ]
-        whole = usage_report.build_model(folders, _FIRST, last, registry)
-        problems = _window_rule_problems(halves, whole, _newest_measured_days(written))
         if problems:
-            failures[seed] = problems
-        measured = {str(r["session"]) for _, r in written if r["measured"] is True}
-        covered["never measured"] += bool(
-            {str(r["session"]) for _, r in written} - measured
-        )
+            failures[seed] = sorted(problems)
+        never = {s for s, record in places.items() if record["measured"] is not True}
+        covered["never measured"] += bool(never)
         ats = [str(r["at"]) for _, r in written]
         covered["tied at"] += len(set(ats)) < len(ats)
         homes = {(str(r["session"]), home) for home, r in written}
         covered["two folders"] += len(homes) > len({session for session, _ in homes})
+        covered["at goes back in a ledger"] += any(
+            mine != sorted(mine)
+            for mine in (
+                [str(record["at"]) for home, record in written if home == place]
+                for place in range(len(made))
+            )
+        )
+        newest = {str(record["session"]): record for record in _oldest_first(written)}
+        covered["newest record names no day"] += any(
+            not _names_a_day(str(newest[session]["date"])) for session in never
+        )
 
     assert not failures, dict(list(failures.items())[:5])
     assert all(count >= 5 for count in covered.values()), covered
 
+
+# --- kit-usage-analytics#TC-88: the modules import the standard library only ----------------------------------------
 
 _NETWORK = ("socket", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc")
 _SOURCE = repository_root() / "plugins" / "core"
