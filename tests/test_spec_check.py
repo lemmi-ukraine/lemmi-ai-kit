@@ -5257,9 +5257,6 @@ EXEMPT_SKILL_SCRIPTS = {
     "plugins/core/skills/flow-mapping/scripts/validate_register.py": (
         "a finding of an earlier review cited by its id (`P<n>-R<n> F<n>`), a review no reader can open"
     ),
-    "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py": (
-        "docstrings that cite ids of a plan (`<slug>#<id>`) that is not in the repository"
-    ),
     "plugins/core/skills/requirements-review/scripts/test_check_report.py": (
         "test data holds the report format's own `D-<n>` discard ids, which "
         "`references/report-format.md` defines: not a plan's ids, but the scan cannot tell them apart"
