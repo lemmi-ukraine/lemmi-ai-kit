@@ -15,7 +15,8 @@ figures of each skill span beside the entry's `spans` (`spanTokens`), each Workf
   out whole, and counted once in `not_read`: the figures by thread and model, one skill entry's
   span figures, one kind's figures, one plugin's load versions, or a `loadVersions` that is not an
   object (then no plugin has a version). Every other figure of the record is used. An absent
-  `loadVersions` holds no version and leaves nothing out.
+  `loadVersions` holds no version and leaves nothing out. `models_left_out` says whether the
+  figures by thread and model were left out.
 - A skill kept by name (the registry could not be read when the record was written) goes under
   the id the registry gives its name, a retired one included, as the use counts do; a name the
   registry does not map stays under that name, apart from the ids. An id met both by id and by
@@ -31,7 +32,10 @@ once: the newest row of each session, and that session's other rows for the Task
 record outside the window costs no read. A session has token figures when its newest row has
 them, and every block is over those sessions, each counted once, but Tasks: there each of their
 rows counts under its own slug with its own record's figures, and `unattributed` holds only the
-sessions with no task slug in the window. The part prints its denominators, then four blocks in
+sessions with no task slug in the window. The figures not read that its denominators count are
+the ones the part would have read: each figure left out of a newest row, and of each other row
+the Tasks block counts, its figures by thread and model, since no block reads that row's spans,
+kinds or load versions. The part prints its denominators, then four blocks in
 orders no figure moves (by thread and model; skill spans, with a row per plugin version beneath a
 skill when the window's sessions loaded two versions of its plugin; Workflow kinds; tasks), then
 the fixed lines that say what the numbers mean. Every number is an integer: a count, a sum of one
@@ -139,6 +143,7 @@ class TokenFigures:
     `unmapped`: by a name the registry does not map, each only when it has a span. `kinds`: each
     kind whose figures were read. `load_versions`: each plugin whose entry was read; a plugin not
     here has no version recorded. `not_read`: how many figures were left out for their shape.
+    `models_left_out`: whether the figures by thread and model were among them.
     """
 
     models: tuple[ModelFigures, ...] = ()
@@ -147,6 +152,7 @@ class TokenFigures:
     kinds: tuple[KindFigures, ...] = ()
     load_versions: tuple[PluginVersions, ...] = ()
     not_read: int = 0
+    models_left_out: bool = False
 
 
 # --- small readers: each gives None for a shape capture does not write --------------------------
@@ -366,6 +372,7 @@ def read_token_figures(
         kinds=kinds,
         load_versions=versions,
         not_read=models_left_out + spans.left_out + kinds_left_out + versions_left_out,
+        models_left_out=models is None,
     )
 
 
@@ -466,8 +473,12 @@ class TokenWindow:
 class _Read:
     """The token figures of the rows the part prints, each row read once. `with_figures`: per
     session whose newest row has figures, that row and its figures; `without`: how many newest
-    rows have none. `by_task`: each row of those sessions whose own record has figures, the
-    newest ones included, for the Tasks block."""
+    rows have none. `by_task`: the rows the Tasks block counts, each with its own record's
+    figures: each row of those sessions whose own record has figures, the newest ones included,
+    but the `unattributed` row of a session with a task slug in the window. `not_read`: how many
+    figures the part would have read were left out for their shape: each one of a newest row,
+    and of each other row in `by_task` its figures by thread and model, the only figures the
+    Tasks block reads there."""
 
     def __init__(self, window: TokenWindow, registry: Registry) -> None:
         read: dict[tuple[str, str], TokenFigures | None] = {}
@@ -480,13 +491,24 @@ class _Read:
                 self.without += 1
             else:
                 self.with_figures[row.session] = (row, figures)
+        self.not_read = sum(
+            figures.not_read for _, figures in self.with_figures.values()
+        )
         self.by_task: list[tuple[TokenRow, TokenFigures]] = []
         for row in window.rows:
-            if row.session not in self.with_figures:
+            if row.session not in self.with_figures or (
+                row.slug == UNATTRIBUTED and row.session in window.with_task
+            ):
                 continue
             pair = (row.session, row.slug)
             if pair not in read:
-                read[pair] = read_token_figures(row.counts, registry)
+                older = read_token_figures(row.counts, registry)
+                read[pair] = older
+                # No block reads the spans, kinds or load versions of a row that is not its
+                # session's newest, so of its figures left out only those by thread and
+                # model count.
+                if older is not None and older.models_left_out:
+                    self.not_read += 1
             figures = read[pair]
             if figures is not None:
                 self.by_task.append((row, figures))
@@ -713,15 +735,14 @@ def _kind_rows(read: _Read) -> list[list[str]]:
     ]
 
 
-def _task_rows(read: _Read, with_task: frozenset[str]) -> list[list[str]]:
+def _task_rows(read: _Read) -> list[list[str]]:
     """Each slug with token figures in code-point order, `unattributed` among them: its sessions
     and their figures summed over every thread and model, each row under its own slug with its
-    own record's figures. `unattributed` holds only the sessions with no task slug in the window."""
+    own record's figures. `unattributed` holds only the sessions with no task slug in the window
+    (`by_task` holds no other session's `unattributed` row)."""
     sessions: dict[str, int] = {}
     summed: dict[str, Figures] = {}
     for row, figures in read.by_task:
-        if row.slug == UNATTRIBUTED and row.session in with_task:
-            continue
         sessions[row.slug] = sessions.get(row.slug, 0) + 1
         total = _summed(held.figures for held in figures.models)
         summed[row.slug] = _plus(summed.get(row.slug, _ZERO), total)
@@ -738,11 +759,10 @@ def _unreadable(window: TokenWindow) -> str:
 
 
 def _denominators(window: TokenWindow, read: _Read) -> str:
-    not_read = sum(figures.not_read for _, figures in read.with_figures.values())
     line = (
         f"- sessions with token figures: {len(read.with_figures)}; measured without them: "
         f"{read.without}; not measured: {window.not_measured}; token figures not read: "
-        f"{not_read}"
+        f"{read.not_read}"
     )
     return f"{line}; {_unreadable(window)}" if window.unreadable else line
 
@@ -764,7 +784,7 @@ def render_part(window: TokenWindow, registry: Registry) -> list[str]:
         ("By thread and model", _table(_MODEL_HEADER, _model_rows(read))),
         ("Skill spans", _table(span_header, spans)),
         ("Workflow kinds", _table(_KIND_HEADER, _kind_rows(read))),
-        ("Tasks", _table(_TASK_HEADER, _task_rows(read, window.with_task))),
+        ("Tasks", _table(_TASK_HEADER, _task_rows(read))),
     )
     lines.append(_denominators(window, read))
     for title, table in blocks:

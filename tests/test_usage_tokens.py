@@ -361,10 +361,10 @@ def test_a_figure_of_an_unexpected_shape_is_left_out_whole_and_counted() -> None
     """(a) A skill whose `spanTokens` list is one longer than its `spans`, and a kind whose
     `tokens` is a list of counts: both left out, 2 not read; the figures by thread and model, a
     second skill's spans and a second kind's figures kept. (b) A `counts.tokens` that is a count:
-    the figures by thread and model left out, 1 not read; the record still has figures and its
-    span figures are kept. (c) A Core entry of `loadVersions` that is a list of counts: left out,
-    1 not read, so Core has no version recorded; the other plugin's versions and the figures by
-    thread and model kept."""
+    the figures by thread and model left out, 1 not read, and the value says they were; the
+    record still has figures and its span figures are kept. (c) A Core entry of `loadVersions`
+    that is a list of counts: left out, 1 not read, so Core has no version recorded; the other
+    plugin's versions and the figures by thread and model kept."""
     records = _unexpected_shapes()
     plan_critic, task_learnings = _id("plan-critic"), _id("task-learnings")
 
@@ -381,6 +381,7 @@ def test_a_figure_of_an_unexpected_shape_is_left_out_whole_and_counted() -> None
     assert _read(records["tokens a count"]) == TokenFigures(
         skills=(SkillSpans(plan_critic, (Figures(responses=1, cache_read=40),)),),
         not_read=1,
+        models_left_out=True,
     )
     assert _read(records["a plugin's load versions a list"]) == TokenFigures(
         models=(ModelFigures("main", "m-a", Figures(responses=1, input=2)),),
@@ -403,9 +404,10 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
         return {"tokens": {}, "loadVersions": value}
 
     one = TokenFigures(not_read=1)
+    no_models = TokenFigures(not_read=1, models_left_out=True)
     return [
         # Left out whole and counted once.
-        ("tokens a list of counts", {"tokens": [1, 2]}, one),
+        ("tokens a list of counts", {"tokens": [1, 2]}, no_models),
         (
             "a thread capture never writes beside a valid one",
             {
@@ -414,14 +416,14 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
                     "subagent": {"m-a": {"input": 2}},
                 }
             },
-            one,
+            no_models,
         ),
-        ("a thread holding a count", {"tokens": {"main": 3}}, one),
-        ("a model holding a list", {"tokens": {"main": {"m-a": [1, 2]}}}, one),
+        ("a thread holding a count", {"tokens": {"main": 3}}, no_models),
+        ("a model holding a list", {"tokens": {"main": {"m-a": [1, 2]}}}, no_models),
         (
             "a quantity holding an object",
             {"tokens": {"main": {"m-a": {"input": {"part": 1}}}}},
-            one,
+            no_models,
         ),
         ("span figures that are a count", entry(spans=[[1, 2, 0]], spanTokens=4), one),
         (
@@ -553,12 +555,12 @@ def _each_entity_cases(skill: str) -> list[tuple[str, dict[str, object], TokenFi
 def test_each_entity_of_another_shape_is_left_out_and_counted_once() -> None:
     """Each entity of a record (the figures by thread and model, a skill's span figures, a kind's
     figures, a plugin's load versions and `loadVersions` itself) in a shape the gate lets through
-    but capture never writes reads as no figure of that entity and 1 not read, two plugins' as 2;
-    the shapes capture writes, or that carry no figure of another shape, count nothing. A 0 or an
-    empty list where capture writes an object is such a shape, never an absent figure, and so is
-    a span-figure list one shorter or one longer than the spans; an explicit 0 in figures reads 0;
-    a kind entry that is not an object is no kind. Every case's record passes the gate
-    (`session_record` raises otherwise)."""
+    but capture never writes reads as no figure of that entity and 1 not read, two plugins' as 2,
+    and figures by thread and model left out say so (5 cases); the shapes capture writes, or that
+    carry no figure of another shape, count nothing. A 0 or an empty list where capture writes an
+    object is such a shape, never an absent figure, and so is a span-figure list one shorter or
+    one longer than the spans; an explicit 0 in figures reads 0; a kind entry that is not an
+    object is no kind. Every case's record passes the gate (`session_record` raises otherwise)."""
     cases = _each_entity_cases(_id("plan-critic"))
     assert len(cases) == 37
     wrong = {
@@ -568,6 +570,7 @@ def test_each_entity_of_another_shape_is_left_out_and_counted_once() -> None:
     }
     assert wrong == {}
     assert sum(expected.not_read for _, _, expected in cases) == 23
+    assert sum(expected.models_left_out for _, _, expected in cases) == 5
 
 
 # --- figures kept by name -----------------------------------------------------------------------
@@ -1613,14 +1616,23 @@ def test_a_row_without_token_figures_adds_nothing_to_its_task(tmp_path: Path) ->
     assert _block(part, "Tasks")[1:] == [["a-task", "1", "10", "0", "0"]]
 
 
-def test_figures_not_read_are_counted_from_the_newest_rows_only(tmp_path: Path) -> None:
-    """One session: its older record (`a-task`) holds `tokens` of another shape (1 not read); its
-    newest (`b-task`) holds main-thread output 10, a run of `review` whose `tokens` is a list
-    and a `loadVersions` that is a count (2 not read). The denominators count the newest
-    record's 2 only, never 3; `a-task` still counts the session, with no figure, and `review`
-    prints its run with no figure."""
+def test_figures_not_read_count_the_newest_rows_and_the_model_figures_of_each_other_task_row(
+    tmp_path: Path,
+) -> None:
+    """The case, one session: its older record (`a-task`) holds `tokens` of another shape; its
+    newest (`b-task`) holds main-thread output 10, a run of `review` whose `tokens` is a list and
+    a `loadVersions` that is a count. The denominators count 3: the newest record's 2, and the
+    older record's figures by thread and model, which the Tasks block reads; `a-task` still
+    counts the session, with no figure, and `review` prints its run with no figure. The guard,
+    another window: s2's older record (`c-task`) holds figures by thread and model (output 20)
+    beside a kind whose `tokens` is a list and a skill whose span figures are one longer than its
+    spans; s3's older record, under `unattributed`, holds `tokens` of another shape and its newest
+    is `e-task`. No block reads an older record's kinds or spans, and the Tasks block does not
+    count the `unattributed` row of a session with a task, so the denominators count 0. Guard of
+    the guard: the reader leaves out 2 figures of the first older record and the figures by
+    thread and model of the second."""
     part = _tokens(
-        tmp_path,
+        tmp_path / "case",
         _record({"tokens": 5}, session=_sid(1801), slug="a-task", at=_EARLIER),
         _record(
             {
@@ -1635,12 +1647,56 @@ def test_figures_not_read_are_counted_from_the_newest_rows_only(tmp_path: Path) 
 
     assert part[2] == (
         "- sessions with token figures: 1; measured without them: 0; not measured: 0; "
-        "token figures not read: 2"
+        "token figures not read: 3"
     )
     assert _block(part, "Workflow kinds")[1:] == [["review", "1", "0", "0", "0"]]
     assert _block(part, "Tasks")[1:] == [
         ["a-task", "1", "0", "0", "0"],
         ["b-task", "1", "10", "0", "0"],
+    ]
+
+    kind_and_span = _record(
+        {
+            "tokens": {"main": {"m-a": {"outputOther": 20}}},
+            "workflows": {"review": {"main": 1, "tokens": [1, 2]}},
+            "skills": {_id("plan-critic"): _entry([(1, 2, 0)], {"input": [1, 2]})},
+        },
+        session=_sid(1802),
+        slug="c-task",
+        at=_EARLIER,
+    )
+    unattributed = _record(
+        {"tokens": 5}, session=_sid(1803), slug=UNATTRIBUTED, at=_EARLIER
+    )
+    guard = _tokens(
+        tmp_path / "guard",
+        kind_and_span,
+        _record(
+            {"tokens": {"main": {"m-a": {"outputOther": 30}}}},
+            session=_sid(1802),
+            slug="d-task",
+        ),
+        unattributed,
+        _record(
+            {"tokens": {"main": {"m-a": {"outputOther": 40}}}},
+            session=_sid(1803),
+            slug="e-task",
+        ),
+    )
+    left_out = [_read(record) for record in (kind_and_span, unattributed)]
+    assert [
+        None if figures is None else (figures.not_read, figures.models_left_out)
+        for figures in left_out
+    ] == [(2, False), (1, True)]
+
+    assert guard[2] == (
+        "- sessions with token figures: 2; measured without them: 0; not measured: 0; "
+        "token figures not read: 0"
+    )
+    assert _block(guard, "Tasks")[1:] == [
+        ["c-task", "1", "20", "0", "0"],
+        ["d-task", "1", "30", "0", "0"],
+        ["e-task", "1", "40", "0", "0"],
     ]
 
 

@@ -19,7 +19,8 @@ of its newest record. Every total counts a session once, by its newest row, howe
 it has; a per-task cell counts it under each slug. Missing data reads not measured, never 0: per
 folder, the days before its first session record and the days after its last one
 that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
-tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
+tool, program and Workflow-kind names, model keys, plugin versions, folder labels, counts and
+dates only: never a path.
 
 The seven parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
 Unregistered names, Context tables, Tokens and Coverage.
