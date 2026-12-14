@@ -12,9 +12,12 @@ Session ids and slugs are synthetic; kit skills are the shipped registry's, name
 from __future__ import annotations
 
 import datetime
+import errno
 import json
+import os
 import random
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -22,11 +25,13 @@ from typing import cast
 import pytest
 from test_spec_check import imported_names, non_standard_imports
 from test_usage_ledger import (  # the usage cases' shared fixture and builders
+    _FIFOS,  # pyright: ignore[reportPrivateUsage]
     _buffer,  # pyright: ignore[reportPrivateUsage]
     _entry,  # pyright: ignore[reportPrivateUsage]
     _git_home,  # noqa: F401  # pyright: ignore[reportPrivateUsage, reportUnusedImport]
     _repo,  # pyright: ignore[reportPrivateUsage]
     _run,  # pyright: ignore[reportPrivateUsage]
+    _within,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -409,6 +414,102 @@ def test_tc_70_a_kit_usage_file_that_is_not_toml_reads_not_measured_and_no_defau
     _write(folder / ".ai" / "kit-usage.toml", 'mandated = ["post-task-review"]\n')
     control = _part(_table(capsys, folder), "Mandated skills")
     assert _row(control, _id("post-task-review"))[2] == "1 of 1 closed tasks"
+
+
+def test_a_kit_usage_file_nested_deeper_than_the_parser_follows_reads_not_valid_toml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`.ai/kit-usage.toml` whose `mandated` list is nested 3,000 levels deep, deeper than
+    `tomllib` follows on Python 3.11 to 3.15: the table runs, and the mandated part reads not
+    measured as for a file that does not parse, with no default in its place. Twin: the same
+    nesting 3 levels deep parses, and reads as no list of strings."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder,
+        _rec(_sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)),
+    )
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+    parts: dict[int, list[str]] = {}
+
+    for depth in (3_000, 3):
+        nested = "[" * depth + '"post-task-review"' + "]" * depth
+        _write(folder / ".ai" / "kit-usage.toml", f"mandated = {nested}\n")
+        parts[depth] = _part(_table(capsys, folder), "Mandated skills")
+
+    assert (
+        "not measured: .ai/kit-usage.toml could not be read: not valid TOML; "
+        "no default list is used in its place."
+    ) in parts[3_000]
+    assert not any(skill in line for line in parts[3_000] for skill in defaults)
+    assert (
+        "not measured: .ai/kit-usage.toml holds no `mandated` list of strings; "
+        "no default list is used in its place."
+    ) in parts[3]
+
+
+_LINKS = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="making a symbolic link needs a privilege on Windows",
+)
+
+
+@_FIFOS
+@_LINKS
+def test_a_kit_usage_file_that_is_no_regular_file_reads_not_measured_a_folder_in_the_os_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In `.ai/kit-usage.toml`'s place: a FIFO, a link to one, a link to the null device and a
+    folder. No FIFO or device is opened, since opening a FIFO waits for a writer for ever and a
+    device can be read for ever: each table runs, and its mandated part reads not measured, the
+    file not a regular file, with no default list in its place. The folder reads not measured
+    too, in the OS's own words for a folder (`strerror(EISDIR)`), as a file the system refuses
+    does. Twin: a link to a regular file is followed and its list read. Guard: a table that
+    waits fails after 20 s instead of hanging."""
+    cases = ("fifo", "link-to-fifo", "link-to-device", "folder", "link-to-file")
+    projects = {name: _project(tmp_path / name) for name in cases}
+    for project in projects.values():
+        _ledger(
+            project,
+            _rec(
+                _sid(1), "sample-task", counts=_skill(_id("post-task-review"), main=1)
+            ),
+        )
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    listed = _write(tmp_path / "elsewhere.toml", 'mandated = ["post-task-review"]\n')
+    places = {
+        name: project / ".ai" / "kit-usage.toml" for name, project in projects.items()
+    }
+    os.mkfifo(places["fifo"])
+    places["link-to-fifo"].symlink_to(pipe)
+    places["link-to-device"].symlink_to(os.devnull)
+    places["folder"].mkdir()
+    places["link-to-file"].symlink_to(listed)
+    defaults = [_id(name) for name in usage_report.DEFAULT_MANDATED]
+
+    parts: dict[str, list[str]] = {}
+    for name, project in projects.items():
+        with _within(20):
+            parts[name] = _part(_table(capsys, project), "Mandated skills")
+
+    def refused(reason: str) -> str:
+        return (
+            f"not measured: .ai/kit-usage.toml could not be read: {reason}; "
+            "no default list is used in its place."
+        )
+
+    not_regular = refused("not a regular file")
+    assert [name for name in cases if not_regular in parts[name]] == list(cases[:3])
+    assert refused(os.strerror(errno.EISDIR)) in parts["folder"]
+    assert not [
+        name
+        for name in cases[:4]
+        if any(skill in line for line in parts[name] for skill in defaults)
+    ]
+    assert "List: .ai/kit-usage.toml." in parts["link-to-file"]
+    assert (
+        _row(parts["link-to-file"], _id("post-task-review"))[2] == "1 of 1 closed tasks"
+    )
 
 
 def test_tc_100_tasks_with_no_close_record_are_named_with_the_days_since_their_newest_record(

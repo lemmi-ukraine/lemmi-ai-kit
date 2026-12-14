@@ -30,6 +30,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import stat
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -75,6 +76,7 @@ PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
 KIT_USAGE_FILE = (".ai", "kit-usage.toml")
 KIT_USAGE_SHOWN = ".ai/kit-usage.toml"
+_NOT_A_REGULAR_FILE = "not a regular file"
 # the mandated skills when a project lists none.
 DEFAULT_MANDATED: tuple[str, ...] = (
     "post-task-review",
@@ -911,9 +913,19 @@ class Mandated:
 def read_mandated(project: Path) -> Mandated:
     """`mandated = [...]` of `<project>/.ai/kit-usage.toml`, or the default when the file is
     absent. A file that does not parse, or holds no list of strings, is a problem: the default
-    is never used in its place."""
+    is never used in its place.
+
+    Only a regular file is read, a link to one followed. A folder in its place is opened, which
+    never waits, so that the system refuses it in its own words ("Is a directory"). Anything
+    else (a FIFO, a device) is a file that cannot be read, never opened, since opening a FIFO
+    waits for a writer and a device can be read for ever."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
+        mode = path.stat().st_mode
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            return Mandated(
+                (), "", f"{KIT_USAGE_SHOWN} could not be read: {_NOT_A_REGULAR_FILE}"
+            )
         raw = path.read_bytes()
     except FileNotFoundError:
         return Mandated(
@@ -925,7 +937,9 @@ def read_mandated(project: Path) -> Mandated:
         )
     try:
         data = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+        # `tomllib` reads nested values by recursion: a file nested deeper than the recursion
+        # limit does not parse either, never a traceback.
         return Mandated((), "", f"{KIT_USAGE_SHOWN} could not be read: not valid TOML")
     value = data.get("mandated")
     if not isinstance(value, list) or not all(

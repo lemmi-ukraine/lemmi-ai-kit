@@ -13,6 +13,7 @@ registry rows are synthetic.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import functools
 import hashlib
@@ -20,14 +21,16 @@ import importlib.util
 import json
 import os
 import re
+import signal
+import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
@@ -97,6 +100,31 @@ else:
             return True
         finally:
             os.close(fd)
+
+
+_FIFOS = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX only")
+
+
+class _StillWaitingError(Exception):
+    """A call that went on past its time: not an `OSError` (as `TimeoutError` is), so no
+    `except OSError` in the code under test swallows it."""
+
+
+@contextlib.contextmanager
+def _within(seconds: int) -> Generator[None]:
+    """Fail the block that runs longer than `seconds`, never hang: opening a FIFO for reading
+    waits for a writer for ever. Process state only, a signal handler restored after; POSIX."""
+
+    def late(signum: int, frame: FrameType | None) -> None:
+        raise _StillWaitingError(f"still waiting after {seconds} s (signal {signum})")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 # --- fixtures ---------------------------------------------------------------------------------
@@ -3638,6 +3666,61 @@ def test_an_unreadable_child_ledger_is_skipped_counted_and_not_named(
     )
     _, control = _run(capsys, _lessons_argv(workspace))
     assert control == ["usage lessons: recorded 1, already recorded 1"]
+
+
+@_FIFOS
+def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A FIFO in a ledger's place, which opening for reading waits on for ever, takes the path a
+    folder there takes. A child folder's: a lessons run with a learnings buffer skips it and
+    counts one unreadable source, named nowhere, and the sibling still lends its slug. The
+    project's own: a lessons run and an append each refuse with their own line for a ledger they
+    cannot read, its reason "not a regular file", and the FIFO is left as it is. Twin: with a
+    regular file in the FIFO's place, the same lessons run records and the same append writes.
+    Guard: a run that waits fails after 20 s instead of hanging."""
+    workspace = _workspace_with_a_readable_hand_off(tmp_path / "child")
+    child = ledger_path(workspace / "service-b")
+    child.parent.mkdir(parents=True)
+    os.mkfifo(child)
+
+    with _within(20):
+        code, out = _run(capsys, _lessons_argv(workspace))
+
+    assert code == 0
+    assert out == [
+        "usage lessons: recorded 1, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ]
+    assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
+    assert "service-b" not in "\n".join(out) and str(tmp_path) not in "\n".join(out)
+
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    _buffer_file(
+        folder, _entry("[2026-11-02] zz a", {"Context": "zz-note", "Entity": "none"})
+    )
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    own = ledger_path(folder)
+    own.parent.mkdir(parents=True)
+    os.mkfifo(own)
+    refused = (
+        f"{_NOT_RECORDED}could not read {ledger_path(folder.resolve())}: "
+        f"[Errno {errno.EINVAL}] not a regular file; nothing written"
+    )
+
+    for argv in (_lessons_argv(folder), _append_argv(aggregate, folder)):
+        with _within(20):
+            code, out = _run(capsys, argv)
+        assert (code, out) == (0, [refused]), argv[1]
+    assert stat.S_ISFIFO(os.lstat(own).st_mode)
+
+    own.unlink()
+    _write(own, "")
+    assert _run(capsys, _lessons_argv(folder))[1] == [
+        "usage lessons: recorded 1, already recorded 0"
+    ]
+    appended = _run(capsys, _append_argv(aggregate, folder))[1]
+    assert appended[0] == "usage: appended 1, already present 0, not measured 0"
 
 
 @_POSIX_ONLY
