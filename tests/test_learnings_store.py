@@ -16,24 +16,36 @@ test cases, built by `test_lint_learnings_store`, and the shapes added here), ne
 output. Each fixture's count is positive but one, and each wrong enumeration gives a count no other
 gives: the legacy buffer alone 3, the folder alone 7, `notes.txt` as well 11, the README as well
 12, each of the three S10-shapes one more, `UPPER.MD` as well 11. The fixture that counts 0, a
-file standing at `.ai` itself, is judged by what each reader says beside its count: no part it
-could not read.
+file standing at `.ai` itself, is judged by what each reader says beside its count: the parts it
+names as unreadable.
 
 THE SHAPES THE COORDINATOR RULED ON (2026-12-14). A hidden top-level `.x.md` and a lower-case
 `readme.md` are store files for every reader, because only the exact name `README.md` is left out.
 The `readme.md` fixture holds no `README.md`: a file system that ignores letter case keeps one of
-the two names, so the fixture writes the one it tests. A file standing at `.ai` itself is no store
-(the ruling of the close-state task): a count of 0 for every counter and no part named as
-unreadable, since nothing can stand under it.
+the two names, so the fixture writes the one it tests.
 
-A SHAPE NOT YET RULED ON. A top-level `UPPER.MD` holding one entry: its expected count reads the
-spec's `*.md` as the exact suffix `.md`, as every reader here but the gate matches it. The gate
-matches the suffix in any letter case on purpose, since a case-insensitive file system resolves
-another case to a store file; its pair is marked below until the ruling.
+RULING A (2026-12-14). A file standing at `.ai` itself is a store that cannot be read, for every
+reader, as G-3 says as written: "cannot be read" means an `OSError`, and a file at `.ai` makes
+reading `.ai/learnings.md` and listing `.ai/learnings/` raise `NotADirectoryError` (on POSIX). It
+reverses the earlier ruling, taken from the close-state task's fix, that such a file held no store
+and counted 0. Each reader says so in its own form: the lint, the inventory and `buffer_table.py`
+name both parts and exit 2; the gate denies the Write over the legacy buffer as a file it cannot
+count; `usage lessons` counts 2 unreadable sources; the nudge's counter gives its could-not-count
+answer, naming the buffer; `close_state.py` says the lesson count is unknown, naming the buffer.
+Two readers cannot reach the store there, and neither gives a count that passes: the nudge stays
+off, since its switch, `.ai/drain-nudge-hook.json`, cannot stand under a file; `drain_audit.py`
+reads a snapshot exported from the commit, in which a file at `.ai` holds no path to export, and
+refuses the empty snapshot with exit 2. A project with no `.ai` at all is still no store.
 
-A READER THAT DISAGREES IS NOT FIXED HERE. Each reader belongs to its own task. A pair of fixture
-and reader that disagrees is marked `xfail(strict=True)` with the disagreement as its reason, so it
-fails the run the day the reader is fixed and the mark has to go.
+RULING B (2026-12-14). The drain gate matches a store file's `.md` suffix in any letter case, on
+purpose: a guard may cover more than the counters count, and a case-insensitive file system
+resolves another case to a store file. So a top-level `UPPER.MD` holding one entry is guarded by
+the gate, which denies an empty Write over it as a removal of that entry, and left out by every
+counter, each of which reads the spec's `*.md` as the exact suffix `.md`. That pair is an
+expectation of the construction, not a disagreement.
+
+No pair of fixture and reader is marked as an expected failure: a reader that disagrees with the
+construction fails the run, and its own task fixes it.
 
 The scripts run as copies, as subprocesses, from their own working directory: `drain_audit.py`
 finds its project from its own file, and an import from the plugin tree would write bytecode into
@@ -122,22 +134,44 @@ def _titled(*titles: str) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class _Reading:
+    """What one reader says of one store: the entries it counted, and the parts it names as
+    unreadable. A reader that says there is no store counts 0 and names none."""
+
+    count: int
+    unreadable: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class _Store:
     """One fixture: the files it writes, and what its construction gives every reader.
 
     `listing` holds each store file with its entries' bracketed titles, in the listing order
     every reader uses; `alpha` is the close-state count for `alpha-task`: the legacy entries
-    whose Context opens with the slug, and every entry of the task's own files.
+    whose Context opens with the slug, and every entry of the task's own files. `guarded` holds
+    each file the drain gate guards and no counter lists, with its entries' titles (ruling B).
+    `held` gives, by reader, the parts that reader names as unreadable, in its own form (ruling
+    A); a reader it does not name names none.
     """
 
     id: str
     texts: Callable[[], dict[str, str]]
     listing: tuple[tuple[str, tuple[str, ...]], ...]
     alpha: int
+    guarded: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    held: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @property
     def count(self) -> int:
         return sum(len(titles) for _, titles in self.listing)
+
+    def reading(self, reader: str) -> _Reading:
+        """What `reader` says of this store, from the construction alone: the gate counts what
+        it guards as well, and each reader names the parts `held` gives it."""
+        guarded = (
+            sum(len(titles) for _, titles in self.guarded) if reader == "gate" else 0
+        )
+        return _Reading(self.count + guarded, dict(self.held).get(reader, ()))
 
     def pairs(self) -> list[tuple[str, str]]:
         return [(path, title) for path, titles in self.listing for title in titles]
@@ -203,6 +237,20 @@ def _ai_is_a_file() -> dict[str, str]:
 
 _S10_ORDER = (_LEGACY, _BETA, _PART, _ALPHA)
 
+# Ruling B: the gate guards `UPPER.MD`, and no counter lists it.
+_UPPER_GUARDED = ((_UPPER_SUFFIX, _titled("Upper-case suffix lesson")),)
+# Ruling A: what each reader names as unreadable under a file at `.ai`, in its own form. The
+# nudge (off, its switch cannot stand there) and `drain_audit.py` (an empty snapshot, refused
+# with exit 2) cannot reach the store there and name nothing; see the module docstring.
+_AI_FILE_HELD = (
+    ("lint", (_LEGACY, f"{_STORE}/")),
+    ("buffer_table", (_LEGACY, f"{_STORE}/")),
+    ("gate", (_LEGACY,)),
+    ("usage_lessons", ("2 source(s)",)),
+    ("count_store", (_LEGACY,)),
+    ("close_state", (_LEGACY,)),
+)
+
 _S10 = _Store("S10", s10_texts, _s10_listing(*_S10_ORDER), alpha=6)
 _STORES: tuple[_Store, ...] = (
     _S10,
@@ -228,8 +276,14 @@ _STORES: tuple[_Store, ...] = (
         ),
         alpha=6,
     ),
-    _Store("upper-case-suffix", _s10_upper_suffix, _s10_listing(*_S10_ORDER), alpha=6),
-    _Store("ai-is-a-file", _ai_is_a_file, (), alpha=0),
+    _Store(
+        "upper-case-suffix",
+        _s10_upper_suffix,
+        _s10_listing(*_S10_ORDER),
+        alpha=6,
+        guarded=_UPPER_GUARDED,
+    ),
+    _Store("ai-is-a-file", _ai_is_a_file, (), alpha=0, held=_AI_FILE_HELD),
 )
 
 
@@ -309,15 +363,6 @@ class _Ctx:
 
     scratch: Path
     capsys: pytest.CaptureFixture[str]
-
-
-@dataclass(frozen=True)
-class _Reading:
-    """What one reader says of one store: the entries it counted, and the parts it names as
-    unreadable. A reader that says there is no store counts 0 and names none."""
-
-    count: int
-    unreadable: tuple[str, ...] = ()
 
 
 def _lint(ctx: _Ctx, root: Path, *argv: str) -> tuple[int, list[str]]:
@@ -712,66 +757,49 @@ def ctx(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> _Ctx:
     return _Ctx(scratch, capsys)
 
 
-# --- TC-101, TC-154 and the coordinator's three shapes: every reader, one count -----------------
-
-# A pair of fixture and reader whose reading differs from the construction's: the reader's own
-# task fixes it, and the mark goes when it does.
-_DISAGREES: dict[tuple[str, str], str] = {
-    ("ai-is-a-file", "buffer_table"): (
-        "buffer_table.py exits 2 naming .ai/learnings.md and .ai/learnings/ as parts it cannot "
-        "read (NotADirectoryError) under a file at .ai, where the ruling is no store: _kind "
-        "lets the NotADirectoryError of stat out and store_files reads it as unreadable, "
-        "instead of its no-store error (the reader's task: T3)"
-    ),
-    ("ai-is-a-file", "gate"): (
-        "the drain gate denies an empty Write of .ai/learnings.md under a file at .ai as a "
-        "file it cannot read: _write_removes takes only FileNotFoundError as a new file, so "
-        "the NotADirectoryError of a path nothing can stand at reads as cannot-be-counted "
-        "(the reader's task: T5)"
-    ),
-    ("ai-is-a-file", "usage_lessons"): (
-        "usage lessons prints 'skipped 2 unreadable source(s)' under a file at .ai, where the "
-        "ruling is no store: _store_listing reads the NotADirectoryError of iterdir as a "
-        "store that cannot be listed and read_learnings counts the buffer's as unreadable, "
-        "instead of 'no learnings buffer or store' (the reader's task: T17)"
-    ),
-    ("upper-case-suffix", "gate"): (
-        "the drain gate denies an empty Write of .ai/learnings/UPPER.MD as a removal of its 1 "
-        "entry, where every other reader lists no such file: store_target matches the suffix "
-        "in any letter case (name.lower().endswith), on purpose, as a case-insensitive file "
-        "system resolves another case to a store file, while the others take only the exact "
-        "suffix .md; a shape not yet ruled on (the reader's task: T5)"
-    ),
-}
+# --- TC-101, TC-154 and the coordinator's shapes: every reader, one count -----------------------
 
 
-def _agreement_params() -> list[object]:
-    params: list[object] = []
-    for store in _STORES:
-        for reader in _READERS:
-            reason = _DISAGREES.get((store.id, reader))
-            marks = (
-                ()
-                if reason is None
-                else (pytest.mark.xfail(strict=True, reason=reason),)
-            )
-            params.append(
-                pytest.param(store, reader, id=f"{store.id}-{reader}", marks=marks)
-            )
-    return params
-
-
-@pytest.mark.parametrize(("store", "reader"), _agreement_params())
+@pytest.mark.parametrize(
+    ("store", "reader"),
+    [
+        pytest.param(store, reader, id=f"{store.id}-{reader}")
+        for store in _STORES
+        for reader in _READERS
+    ],
+)
 def test_every_counting_reader_gives_the_constructions_count(
     tmp_path: Path, ctx: _Ctx, store: _Store, reader: str
 ) -> None:
     """TC-101 (S10, S10-legacy, S10-store: 10, 3, 7), TC-154 (S10-shapes: 10, never 11, 12 or 13)
     and the shapes the coordinator ruled on: a hidden `.x.md` and a lower-case `readme.md` are
-    store files (11 each), a file at `.ai` is no store (0, and no part named unreadable). A
-    top-level `UPPER.MD` is not a store file (10, never 11), as the spec's `*.md` reads."""
+    store files (11 each). A top-level `UPPER.MD` is no store file for any counter (10, never
+    11), as the spec's `*.md` reads, and the gate guards it (its 10 and that file's 1: ruling
+    B). A file at `.ai` is a store that cannot be read (0, each reader naming in its own form
+    the parts it could not read: ruling A)."""
     root = store.build(tmp_path / "project")
 
-    assert _READERS[reader](ctx, root) == _Reading(store.count)
+    assert _READERS[reader](ctx, root) == store.reading(reader)
+
+
+def test_the_gate_guards_an_upper_case_suffix_that_no_counter_lists(
+    tmp_path: Path, ctx: _Ctx
+) -> None:
+    """Ruling B, file by file, where the agreement case sees only the gate's sum: the gate denies
+    an empty Write over `UPPER.MD` as a removal of its 1 entry, and lets one over `notes.txt`
+    (1 entry, no `.md` suffix in any case) through, the positive that it guards by the suffix;
+    the inventory lists no `UPPER.MD`."""
+    store = _STORES[6]
+    assert store.id == "upper-case-suffix"
+    root = store.build(tmp_path / "project")
+
+    reason = _gate_write(root, _UPPER_SUFFIX)
+    removes = _GATE_REMOVES.search(reason)
+    assert removes is not None and removes.group(1) == "1", reason
+    assert _gate_write(root, f"{_STORE}/notes.txt") == ""
+    reading, listed = _inventory(ctx, root)
+    assert reading == _Reading(store.count)
+    assert _UPPER_SUFFIX not in {path for path, _ in listed}, listed
 
 
 def _nudge_count_store(root: Path) -> tuple[int, str | None]:
@@ -796,41 +824,19 @@ def _nudge_count_store(root: Path) -> tuple[int, str | None]:
     return int(count), None if unreadable is None else str(unreadable)
 
 
-@pytest.mark.parametrize(
-    "store",
-    [
-        pytest.param(
-            store,
-            id=store.id,
-            marks=(
-                (
-                    pytest.mark.xfail(
-                        strict=True,
-                        reason=(
-                            "the nudge's count_store returns (0, '.ai/learnings.md') under a file "
-                            "at .ai, where the ruling is no store: opening the legacy buffer "
-                            "raises NotADirectoryError, which it takes as a part it cannot read. "
-                            "Latent: the hook's switch, .ai/drain-nudge-hook.json, cannot exist "
-                            "there and load_switch reads NotADirectoryError as no switch, so the "
-                            "registered nudge stays silent (the reader's task: T6)"
-                        ),
-                    ),
-                )
-                if store.id == "ai-is-a-file"
-                else ()
-            ),
-        )
-        for store in _STORES
-    ],
-)
+@pytest.mark.parametrize("store", _STORES, ids=[store.id for store in _STORES])
 def test_the_nudges_counter_gives_the_constructions_count(
     tmp_path: Path, store: _Store
 ) -> None:
     """The nudge's counter on every fixture of the agreement case, beside the hook's drain line:
-    the agreement case cannot reach it under a file at `.ai`, where the switch cannot be on."""
+    the agreement case cannot reach it under a file at `.ai`, where the switch cannot be on, and
+    there the counter gives its could-not-count answer, naming the legacy buffer (ruling A)."""
     root = store.build(tmp_path / "project")
 
-    assert _nudge_count_store(root) == (store.count, None)
+    count, unreadable = _nudge_count_store(root)
+
+    held = () if unreadable is None else (unreadable,)
+    assert _Reading(count, held) == store.reading("count_store")
 
 
 # --- TC-102: one listing order --------------------------------------------------------------------
@@ -898,15 +904,22 @@ def test_the_close_state_count_is_the_tasks_entries_the_inventory_lists(
     """On every fixture of the agreement case, the close-state count for `alpha-task` is the
     inventory's entries under the task's own files plus the legacy entries whose Context opens
     with the slug, and both are the construction's. The inventory is shown to list the
-    construction's entries first."""
+    construction's entries first. Under a file at `.ai` the inventory names the parts it could
+    not read and the count is unknown, naming the legacy buffer, with no number (ruling A)."""
     root = store.build(tmp_path / "project")
     reading, listed = _inventory(ctx, root)
-    assert reading == _Reading(store.count)
+    assert reading == store.reading("lint")
     assert listed == store.pairs()
     legacy = _S10_LEGACY_ALPHA if _LEGACY in store.texts() else 0
 
     note = _close_state(ctx, root)
 
+    held = store.reading("close_state").unreadable
+    if held:
+        assert note.startswith(f"lesson count for {_SLUG} unknown: "), note
+        assert all(f"{part} " in note for part in held), note
+        assert _CLOSE_COUNT.search(note) is None, note
+        return
     counted = _CLOSE_COUNT.fullmatch(note)
     assert counted is not None, note
     task_entries = sum(1 for path, _ in listed if path in (_ALPHA, _PART))

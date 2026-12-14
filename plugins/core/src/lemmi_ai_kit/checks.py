@@ -1210,13 +1210,16 @@ def learning_entries(text: str) -> list[tuple[int, str]]:
 class LearningsStore:
     """One reading of a project's learnings store, in the order every reader lists it.
 
-    `found` is False only when neither the legacy buffer nor anything at the folder's path
-    exists: the store is then not found, never empty. `texts` holds each file read, as
-    `(path, text)`. `unreadable` holds each part that could not be read, as `(path, why)`, in
-    the same order: a file whose opening raises an `OSError` (a folder where a file is expected
-    does), and the folder when it cannot be listed or is not a folder (the spec's G-3: a store
-    that cannot be read, never no store). `nested` names every `*.md` below the folder's top
-    level, which no reader lists (G-4). Every path is relative to the project root.
+    `found` is False only when nothing stands at the legacy buffer's path nor at the folder's:
+    the store is then not found, never empty. `texts` holds each file read, as `(path, text)`.
+    `unreadable` holds each part that could not be read, as `(path, why)`, in the same order: a
+    file whose opening raises an `OSError` (a folder where a file is expected does), and the
+    folder when it cannot be listed or is not a folder (the spec's G-3: a store that cannot be
+    read, never no store). A path that cannot even be looked at is such a part, never a missing
+    one: under a file standing at `.ai` both paths raise `NotADirectoryError`, so both are named
+    (G-3 as written, the coordinator's ruling of 2026-12-14). `nested` names every `*.md` below
+    the folder's top level, which no reader lists (G-4). Every path is relative to the project
+    root.
     """
 
     found: bool
@@ -1225,9 +1228,14 @@ class LearningsStore:
     nested: tuple[str, ...]
 
 
-def _store_names(folder: Path) -> tuple[list[str], tuple[str, str] | None]:
+def _store_names(
+    folder: Path, blocked: str | None
+) -> tuple[list[str], tuple[str, str] | None]:
     """The store files' names at the folder's top level, sorted, or why the folder cannot be
-    read. A folder named `*.md` is listed: reading it is what fails."""
+    read: `blocked` when its path cannot be looked at (`_standing`), as a listing that failed.
+    A folder named `*.md` is listed: reading it is what fails."""
+    if blocked is not None:
+        return [], (f"{LEARNINGS_STORE_DIR}/", blocked)
     if not folder.is_dir():
         return [], (LEARNINGS_STORE_DIR, "not a folder")
     try:
@@ -1257,6 +1265,20 @@ def _nested_store_files(folder: Path) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def _standing(path: Path) -> tuple[bool, str | None]:
+    """Whether anything stands at `path`, a link that points nowhere included, and why it
+    cannot be looked at when it cannot. Only a missing path is nothing: any other `OSError`,
+    the `NotADirectoryError` of a path under a file among them, is something that cannot be
+    read, never nothing. `Path.exists` would answer False for both."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False, None
+    except OSError as error:
+        return True, type(error).__name__
+    return True, None
+
+
 def read_learnings_store(root: Path) -> LearningsStore:
     """Read the learnings store of the project at `root`: the one listing every reader shares."""
     legacy = target_path("learnings", root)
@@ -1264,8 +1286,9 @@ def read_learnings_store(root: Path) -> LearningsStore:
     listed: list[tuple[str, Path]] = []
     unreadable: list[tuple[str, str]] = []
     texts: list[tuple[str, str]] = []
-    legacy_there = legacy.exists() or legacy.is_symlink()
-    folder_there = folder.exists() or folder.is_symlink()
+    # A legacy buffer that cannot be looked at is listed, and reading it fails the same way.
+    legacy_there, _ = _standing(legacy)
+    folder_there, folder_blocked = _standing(folder)
     nested: tuple[str, ...] = ()
     if legacy_there:
         listed.append((_FILE_TARGETS["learnings"], legacy))
@@ -1275,7 +1298,7 @@ def read_learnings_store(root: Path) -> LearningsStore:
         except OSError as error:
             unreadable.append((where, type(error).__name__))
     if folder_there:
-        names, problem = _store_names(folder)
+        names, problem = _store_names(folder, folder_blocked)
         if problem is not None:
             unreadable.append(problem)
         for name in names:

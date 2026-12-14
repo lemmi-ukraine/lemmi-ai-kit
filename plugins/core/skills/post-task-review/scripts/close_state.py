@@ -39,8 +39,9 @@ with no task passes its file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`.
 When the legacy buffer or one of the task's files cannot be read (an `OSError`, or a folder where
 the file should be), or `.ai/learnings/` cannot be listed or is a file, the note says "lesson count
 for <slug> unknown: <what could not be read>" and gives no number: a store that could not be read
-is never reported as empty. A missing legacy buffer, folder or task file holds no lesson, and so
-does a file at `.ai` itself: nothing can stand under it, and the lint finds no store there either.
+is never reported as empty. A missing legacy buffer, folder or task file holds no lesson. A file
+standing at `.ai` itself is a store that cannot be read, as the lint reads it: reading the legacy
+buffer under it raises `NotADirectoryError`, which is never a missing file.
 
 A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
 stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
@@ -148,14 +149,14 @@ def entries(text: str) -> list[list[str]]:
 
 
 def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
-    """The file's text. Nothing at the path is "" when `missing_ok`: no file holds no lesson, and
-    neither does a path under a file at `.ai` (`NotADirectoryError`).
+    """The file's text. Nothing at the path is "" when `missing_ok`: no file holds no lesson.
 
-    Any other `OSError`, a folder where the file should be among them, raises Unreadable."""
+    Any other `OSError` raises Unreadable: a folder where the file should be, and a path under a
+    file at `.ai` (`NotADirectoryError`), a store that cannot be read, among them."""
     try:
         data = (root / relative).read_bytes()
     except OSError as exc:
-        if missing_ok and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+        if missing_ok and isinstance(exc, FileNotFoundError):
             return ""
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot read {relative} ({why})") from exc
@@ -166,12 +167,13 @@ def task_files(root: Path, slug: str) -> list[str]:
     """The task's own store files, sorted by path: `<slug>.md` and every `<slug>--<n>.md`.
 
     A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
-    file, nor does a file at `.ai`; a file at `.ai/learnings`, where the folder should be, or a
-    folder that cannot be listed, is a store that cannot be read, never "no store" (G-3, CH-35)."""
+    file; a file at `.ai/learnings`, where the folder should be, a folder that cannot be listed,
+    or a file at `.ai`, under which the folder's path raises `NotADirectoryError`, is a store that
+    cannot be read, never "no store" (G-3, CH-35)."""
     folder = root / STORE
     try:
         names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         return []
     except OSError as exc:
         why = exc.strerror or type(exc).__name__

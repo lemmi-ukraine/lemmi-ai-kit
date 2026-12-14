@@ -917,7 +917,8 @@ def _lint_learnings(
     (`checks.read_learnings_store`). With neither there it is not found: skipped under `all`,
     a usage error when named. A part that cannot be read prints its NOT CHECKED line in both
     modes and is handed back as a check that did not run, so the command's one exit order
-    decides the exit: 1 beside a failing finding, else 2, never the 0 a skipped file gives.
+    decides the exit: 1 beside a failing finding, else 2, never the 0 a skipped file gives. A
+    file standing at `.ai` is such a store, both parts NOT CHECKED, never one not found.
     """
     store = checks.read_learnings_store(root)
     legacy = checks.display_path(checks.target_path("learnings", root), root)

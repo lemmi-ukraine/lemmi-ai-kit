@@ -783,6 +783,55 @@ def test_no_store_at_all_is_not_found_under_all_and_a_usage_error_when_named(
     assert not [line for line in out if "not found" in line]
 
 
+def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """G-3 as written, by the coordinator's ruling of 2026-12-14: a file standing at `.ai` makes
+    reading the legacy buffer and listing `.ai/learnings/` raise an `OSError`
+    (`NotADirectoryError` on POSIX), so the lint, the inventory and `lint all` each name both
+    parts NOT CHECKED and exit 2, never "not found" nor the missing-file usage error. A project
+    with no `.ai` at all is the positive that tells the two apart: not found under `all`, the
+    usage error when named."""
+    none = tmp_path / "none"
+    none.mkdir()
+
+    code, out = _run(capsys, none)
+    assert code == 0, out
+    assert [line for line in out if "learnings" in line] == [
+        ".ai/learnings.md and .ai/learnings/: not found, skipped"
+    ]
+    for argv in (("learnings",), ("learnings", "--list-entries")):
+        code, out = _run(capsys, none, *argv)
+        assert code == 2 and len(out) == 1, (argv, out)
+        assert out[0].startswith("error: no such file: .ai/learnings.md"), (argv, out)
+
+    root = tmp_path / "file"
+    write_files(root, {".ai": "a file stands where the folder .ai would be\n"})
+    parts = [_LEGACY, ".ai/learnings/"]
+
+    for argv, verdict in (
+        (("learnings",), "LINT NOT CHECKED (0 finding(s)): "),
+        (("learnings", "--list-entries"), "INVENTORY NOT CHECKED: "),
+        (("all",), "LINT NOT CHECKED (0 finding(s)): "),
+    ):
+        code, out = _run(capsys, root, *argv)
+
+        assert code == 2, (argv, out)
+        held = [line for line in out if line.startswith("NOT CHECKED: ")]
+        assert [line.split(" ", 3)[2] for line in held] == parts, (argv, out)
+        assert all(
+            line.endswith(" cannot be read (NotADirectoryError)") for line in held
+        )
+        assert not [
+            line
+            for line in out
+            if "learnings" in line and ("not found" in line or "no such" in line)
+        ], (argv, out)
+        assert out[-1].startswith(verdict), (argv, out)
+        assert all(part in out[-1] for part in parts), (argv, out)
+        assert _listed(out) == []
+
+
 def test_lint_all_names_both_checks_that_did_not_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

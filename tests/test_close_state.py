@@ -556,14 +556,17 @@ def test_tc176_a_session_with_no_task_passes_its_files_stem(tmp_path: Path) -> N
     _assert_counts(done, "2026-12-01-beta-topic", 2)
 
 
-def test_a_file_at_ai_holds_no_store_and_counts_0_as_the_lint_reads_it(
+def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
     tmp_path: Path,
 ) -> None:
-    """A file at `.ai` holds no store: nothing can stand under it, and the lint's reader finds no
-    store there either, so the note says 0 and is never unknown (review r1 F-1, decided). CH-35
-    rules only on a file at `.ai/learnings`, where the folder should be.
+    """G-3 as written, by the coordinator's ruling of 2026-12-14, which reverses the earlier one
+    (a file at `.ai` held no store and counted 0): a file standing at `.ai` makes reading the
+    legacy buffer raise an `OSError` (`NotADirectoryError` on POSIX), so the count is unknown,
+    naming the buffer, never 0, as the lint names it NOT CHECKED.
 
-    The positive precondition: that file, one level down, says unknown, naming `.ai/learnings`."""
+    The positive precondition: with no `.ai` at all there is no store and the count is 0, the
+    answer a file at `.ai` must not give; a file at `.ai/learnings`, where the folder should be,
+    says unknown as CH-35 rules."""
     root = _s10_close(tmp_path)
     store = root / ".ai" / "learnings"
     shutil.rmtree(store)
@@ -574,8 +577,11 @@ def test_a_file_at_ai_holds_no_store_and_counts_0_as_the_lint_reads_it(
     _assert_unknown(done, _TASK, ".ai/learnings is a file")
 
     shutil.rmtree(root / ".ai")
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 0)
+
     (root / ".ai").write_text("not a folder\n", encoding="utf-8", newline="\n")
     assert (root / ".ai").is_file()
 
     done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
-    _assert_counts(done, _TASK, 0)
+    _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
