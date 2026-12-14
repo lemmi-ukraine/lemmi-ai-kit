@@ -7,9 +7,11 @@ in the total: Codex loads the global file whole, and `project_doc_max_bytes` lim
 only. The budget is `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
 tracked or not, its tracking reported; else 32,768 bytes. It prints the bytes, the budget and its
 source, the line of the root file that holds the budget's last byte, and every heading from that
-line on (the heading on the cut line counts as cut), and a NOTE when the root file is over. It is
-report-only: exit 0, except that an instruction file or a config it cannot read is NOT CHECKED,
-exit 2, through the one exit order of `_cmd_lint`.
+line on (the heading on the cut line counts as cut), and a NOTE when the root file is over. A
+budget of 0 is one, as Codex reads it: the whole file is past the cut. It is report-only: exit 0,
+except that the root's instruction file or a config it cannot read is NOT CHECKED, exit 2, through
+the one exit order of `_cmd_lint`; a global file it cannot read is a NOTE, since it spends none of
+the budget.
 
 WHAT KEEPS IT HONEST. Every planted file is built from lines of known byte length with headings
 on known lines, and the test computes the expected cut line, the line that holds the budget's last
@@ -37,7 +39,7 @@ _BUDGET_RE = re.compile(r"^instructions: budget (\d+) bytes, (.*)$")
 _VERDICT_RE = re.compile(
     r"^instructions: (\d+) of (\d+) bytes, (fits|over by (\d+))(.*)$"
 )
-_ENDS_RE = re.compile(r"the budget ends on (\S+) line (\d+)$")
+_ENDS_RE = re.compile(r"the budget ends (?:on|before) (\S+) line (\d+)$")
 _TRACKING_RE = re.compile(r"\.codex/config\.toml \(([^)]*)\)")
 
 
@@ -437,18 +439,17 @@ def test_tc209_a_valid_config_without_the_key_leaves_the_default(
     [
         "project_doc_max_bytes = = 65536\n",
         'project_doc_max_bytes = "64k"\n',
-        "project_doc_max_bytes = 0\n",
         "project_doc_max_bytes = -1\n",
         "project_doc_max_bytes = true\n",
     ],
-    ids=["not-toml", "a-string", "zero", "negative", "a-boolean"],
+    ids=["not-toml", "a-string", "negative", "a-boolean"],
 )
 def test_tc210_a_config_that_cannot_be_used_gives_a_note_and_the_default(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str
 ) -> None:
-    """TC-210: a config that is not TOML, or whose value is not a positive integer, gives a NOTE
-    that it could not be used and the budget 32,768, marked as measured against the default; the
-    over NOTE still comes, and the run exits 0."""
+    """TC-210 (a), (b), (d), (e): a config that is not TOML, or whose value is not an integer of 0
+    or more (a boolean is none), gives a NOTE that it could not be used and the budget 32,768,
+    marked as measured against the default; the over NOTE still comes, and the run exits 0."""
     root = _project(tmp_path, _doc(40000))
     (root / ".codex").mkdir()
     (root / _CONFIG).write_text(config, encoding="utf-8")
@@ -462,6 +463,42 @@ def test_tc210_a_config_that_cannot_be_used_gives_a_note_and_the_default(
     assert "measured against" in source and "default" in source, source
     assert _verdict(out)[:3] == (40000, _DEFAULT, True)
     assert len(_notes(out, "AGENTS.md")) == 1, out
+
+
+def test_tc210c_a_budget_of_zero_puts_the_whole_file_past_the_cut(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-210 (c), CH-54: `project_doc_max_bytes = 0` is a budget of 0, as Codex reads it: its
+    loader returns no project instructions at 0 (`codex-rs/core/src/agents_md.rs`). So the budget
+    is 0 from the config, the cut is before line 1, every `#` heading is listed, the first one on
+    line 1 among them, and the over NOTE stands on line 1; no config NOTE, exit 0. Never the fit
+    against the default that 40,000 bytes under 65,536 or a NOTE-and-default would give. An empty
+    file under the same budget fits: nothing of it is lost."""
+    lines = _doc(40000, {1: "# Rules", 3: "## Early", 300: "## Late"})
+    root = _project(tmp_path, lines)
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text("project_doc_max_bytes = 0\n", encoding="utf-8")
+
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    budget, source = _budget(out)
+    assert budget == 0
+    assert source.startswith(f"from {_CONFIG} ("), source
+    assert not _notes(out, _CONFIG), out
+    assert _verdict(out) == (40000, 0, True, 1)
+    assert [line for line in out if line.endswith("ends before AGENTS.md line 1")], out
+    assert _listed(out) == _headings_from(lines, 1)
+    assert [title for _, title in _listed(out)] == ["# Rules", "## Early", "## Late"]
+    notes = _notes(out, "AGENTS.md")
+    assert len(notes) == 1 and notes[0].startswith("AGENTS.md:1: NOTE: "), out
+    assert out[-1] == "LINT PASSED (0 finding(s))", out
+
+    (root / "AGENTS.md").write_bytes(b"")
+    code, out = _lint(capsys, root)
+    assert code == 0, out
+    assert _verdict(out) == (0, 0, False, None)
+    assert not _notes(out, "AGENTS.md"), out
 
 
 def test_tc211_an_untracked_config_applies_on_this_machine_only(
@@ -659,12 +696,11 @@ def test_the_global_folder_skips_a_blank_file_as_codex_does_and_the_root_does_no
 # --- C-27: a file the check cannot read is NOT CHECKED, exit 2, never a fit -----------------------
 
 
-def test_tc215_a_file_in_the_chain_that_cannot_be_read_is_not_checked(
+def test_tc215_a_root_file_that_cannot_be_read_is_not_checked(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-215: (a) a folder at the root `AGENTS.md`; (b) a folder at `CODEX_HOME/AGENTS.md` beside
-    a root file of 1,000 bytes. Each is NOT CHECKED naming the file, exit 2, and no verdict; with
-    the folder gone, (b)'s project fits, the positive that it was measurable."""
+    """TC-215 (a): a folder at the root `AGENTS.md` is NOT CHECKED naming the file, exit 2, and no
+    verdict."""
     first = _project(tmp_path / "a")
     (first / "AGENTS.md").mkdir()
 
@@ -675,23 +711,67 @@ def test_tc215_a_file_in_the_chain_that_cannot_be_read_is_not_checked(
     assert "AGENTS.md" in out[-1] and out[-1].startswith("LINT NOT CHECKED"), out
     assert not [line for line in out if _VERDICT_RE.match(line)], out
 
-    second = _project(tmp_path / "b", _doc(1000))
-    global_folder = tmp_path / "codex-home" / "AGENTS.md"
-    global_folder.mkdir()
 
-    code, out = _lint(capsys, second)
+@pytest.mark.parametrize(
+    ("shape", "named"),
+    [
+        ("a-folder", "$CODEX_HOME/AGENTS.md"),
+        ("a-link-to-nothing", "$CODEX_HOME/AGENTS.md"),
+        ("codex-home-is-a-file", "$CODEX_HOME/AGENTS.override.md"),
+    ],
+)
+def test_tc215b_a_global_file_that_cannot_be_read_is_a_note_and_the_verdict_stands(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str, named: str
+) -> None:
+    """TC-215 (b), CH-55: a global file that cannot be read (a folder, a link to nothing, or an
+    `OSError` such as `NotADirectoryError` when `CODEX_HOME` names a file) spends none of the
+    budget (CH-53), so it withholds nothing: a NOTE names it, the root file's verdict is given,
+    fits or over, and both `lint instructions` and `lint all` exit 0. No global bytes line is
+    printed for it. The positive: with the shape gone, the global file is read and gets its
+    bytes line, and the NOTE goes."""
+    home = tmp_path / "codex-home"
+    if shape == "a-folder":
+        (home / "AGENTS.md").mkdir()
+    elif shape == "a-link-to-nothing":
+        (home / "AGENTS.md").symlink_to(home / "missing.md")
+    else:
+        home.rmdir()
+        home.write_text("not a folder\n", encoding="utf-8")
+    root = _project(tmp_path / "project", _doc(1000))
 
-    assert code == 2, out
-    assert [
-        line for line in out if line.startswith("NOT CHECKED: $CODEX_HOME/AGENTS.md ")
-    ], out
-    assert "$CODEX_HOME/AGENTS.md" in out[-1], out
-    assert not [line for line in out if _VERDICT_RE.match(line)], out
+    for argv in (("instructions",), ("all",)):
+        code, out = _lint(capsys, root, *argv)
 
-    global_folder.rmdir()
-    code, out = _lint(capsys, second)
+        assert code == 0, (argv, out)
+        notes = _notes(out, named)
+        assert len(notes) == 1 and notes[0].startswith(f"{named}:1: NOTE: "), out
+        assert "cannot be read" in notes[0], notes
+        assert not [line for line in out if line.startswith("NOT CHECKED")], out
+        assert _global_line(out) is None, out
+        assert _verdict(out) == (1000, _DEFAULT, False, None)
+        assert out[-1] == "LINT PASSED (0 finding(s))", out
+
+    # The verdict stands when it is over, too: the over NOTE comes beside the global one.
+    lines = _doc(40000, {3: "## Rules", 350: "## Past"})
+    _write(root / "AGENTS.md", lines)
+    code, out = _lint(capsys, root)
     assert code == 0, out
-    assert _verdict(out) == (1000, _DEFAULT, False, None)
+    assert _verdict(out) == (40000, _DEFAULT, True, _cut_line(lines, _DEFAULT))
+    assert _listed(out) == [(350, "## Past")]
+    assert len(_notes(out, "AGENTS.md")) == 1 and len(_notes(out, named)) == 1, out
+
+    if shape == "a-folder":
+        (home / "AGENTS.md").rmdir()
+    elif shape == "a-link-to-nothing":
+        (home / "AGENTS.md").unlink()
+    else:
+        home.unlink()
+        home.mkdir()
+    _write(home / "AGENTS.md", _doc(500))
+    code, out = _lint(capsys, root)
+    assert code == 0, out
+    assert _global_line(out) == ("$CODEX_HOME/AGENTS.md", 500)
+    assert not _notes(out, named), out
 
 
 def test_tc216_lint_all_includes_the_instructions_target(

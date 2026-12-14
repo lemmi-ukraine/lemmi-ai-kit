@@ -43,7 +43,10 @@ replaces it, through every shell the harness may use that exists on this machine
 
 A shell that is not on this machine is a visible skip with its reason, never a pass. What the
 registration still cannot protect (a `uv` that is missing or cannot find an interpreter) is pinned
-as measured behaviour at the end, so the README's account of it stays true.
+as measured behaviour at the end, so the README's account of it stays true. The README reminder
+alone ends in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot block a prompt
+through it, switched on or off; that is pinned at the end too, beside a gate that still passes the
+2 on.
 
 Every launch is a `uv` start plus a shell start, which costs a second on some machines, so all the
 launches run once, concurrently, from one module fixture, and the tests read their results.
@@ -137,6 +140,12 @@ elif mode == "deny":
 else:
     sys.stdout.write(json.dumps({{"seen": data["text"], "argv": sys.argv[1:], "name": __name__}}))
 """
+
+
+# A stand-in for a `uv` that starts but cannot do its job: a message on stderr and exit 2, as uv
+# gives for a Python it cannot find or a configuration file it cannot read.
+_FAILING_UV = "#!/bin/sh\necho 'error: planted uv failure' >&2\nexit 2\n"
+_FAILING_UV_MESSAGE = b"planted uv failure"
 
 
 class _Registered(NamedTuple):
@@ -551,10 +560,29 @@ def _jobs(base: Path) -> dict[str, _Job]:
             _note_write(note, remind_off),
             {**remind_on_env, "CLAUDE_PROJECT_DIR": str(remind_off)},
         )
+    # A `uv` that starts and exits 2, as one does with no Python 3.11 or newer to be found, a
+    # cache it cannot use or a configuration file it cannot read: a folder first on PATH holds a
+    # script of that name, which the POSIX shells find before the real one.
+    failing_uv = base / "uv-exits-2"
+    failing_uv.mkdir()
+    (failing_uv / "uv").write_text(_FAILING_UV, encoding="utf-8", newline="\n")
+    (failing_uv / "uv").chmod(0o755)
+    failing_path = {"PATH": f"{failing_uv}{os.pathsep}{os.environ.get('PATH', '')}"}
+    if drain is not None:
+        jobs["uv exits 2, learnings guard"] = _Job(
+            drain, both, _mode("echo"), failing_path
+        )
     if reminder is not None:
         jobs["script missing, README reminder"] = _Job(
             reminder, empty, _mode("echo"), {}
         )
+        for state, folder in (("off", reminder_off), ("on", reminder_on)):
+            jobs[f"uv exits 2, README reminder switched {state}"] = _Job(
+                reminder,
+                real,
+                _prompt(folder),
+                {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
+            )
         jobs["real README reminder, switch file present"] = _Job(
             reminder, real, _prompt(reminder_on), reminder_on_env
         )
@@ -654,8 +682,20 @@ def test_each_command_names_its_script_through_the_plugin_root_variable_in_quote
         )
 
 
+_SHARED_TAIL = "; exit $LASTEXITCODE"
+_REMINDER_TAIL = "; exit 0"
+
+
 def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> None:
-    """The launcher is the same text in every entry, so a fix to it cannot reach only some hooks."""
+    """The launcher is the same text in every entry, so a fix to it cannot reach only some hooks.
+
+    The tails differ on purpose. The entries of `hooks.json` end with `exit $LASTEXITCODE`, which
+    passes a script's own exit code on, and with it the 2 of a `uv` that starts but cannot run
+    (in sh the variable is empty, so `exit` reports the last command's status). The README
+    reminder ends with `exit 0`: its script exits 0 on every path, and on the prompt event an
+    exit 2 blocks the prompt, so a `uv` in that state would refuse every prompt of every project,
+    switched on or off. Its tail is the shared one with that one word changed, so the rest of the
+    launcher is still the shared text."""
     # `type` is required, and the hooks reference gives it five values; only a "command" entry runs
     # the shell string the launcher is. Asserted per script, so every entry is named.
     assert sorted((item.script, item.kind) for item in _registered()) == sorted(
@@ -667,14 +707,23 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             (_README_REMINDER, "command"),
         ]
     ), "every registered entry must be a command hook"
-    shapes = {item.command.replace(item.script, "<script>") for item in _registered()}
+    shapes = {
+        item.command.replace(item.script, "<script>")
+        for item in _registered()
+        if item.script in _SHARED
+    }
     assert len(shapes) == 1, f"the entries do not share a launcher: {sorted(shapes)}"
     (shape,) = shapes
+    reminder = _entry(_README_REMINDER).command.replace(_README_REMINDER, "<script>")
+    assert shape.endswith(_SHARED_TAIL), (
+        "the tail that carries a script's own exit code through PowerShell is missing"
+    )
+    assert reminder == shape.removesuffix(_SHARED_TAIL) + _REMINDER_TAIL, (
+        "the README reminder must be the shared launcher ending in `exit 0`: "
+        f"{reminder!r}"
+    )
     assert "os.path.isfile" in shape and "runpy.run_path" in shape, (
         "no check-then-run launcher"
-    )
-    assert shape.rstrip().endswith("exit $LASTEXITCODE"), (
-        "the tail that carries a script's own exit code through PowerShell is missing"
     )
     assert "||" not in shape, "`||` is not valid in Windows PowerShell 5.1"
     assert "python -B -P -c" in shape, (
@@ -1201,3 +1250,22 @@ def test_a_uv_that_is_not_on_the_path_is_not_made_safe_by_the_launcher(
         assert done.returncode == 127
     else:
         assert done.returncode == 0
+
+
+@pytest.mark.parametrize("shell", ["bash", "sh"])
+def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
+    shell: str, results: _Results
+) -> None:
+    """On the prompt event an exit 2 blocks the prompt (the hooks reference), and a `uv` that
+    starts but cannot run exits 2 before the launcher can check anything. So the reminder's
+    command ends with `exit 0`: switched on or off, a failing `uv` costs the prompt its line and
+    nothing more. The stand-in is shown to run (its message is on stderr), and the control is a
+    gate in `hooks.json` launched with the same stand-in, which still passes uv's 2 on, as before.
+    The stand-in is a POSIX shell script, so the POSIX shells run it."""
+    control = results.get(shell, "uv exits 2, learnings guard")
+    assert (control.returncode, control.stdout) == (2, b""), control.stderr[-300:]
+    assert _FAILING_UV_MESSAGE in control.stderr
+    for state in ("off", "on"):
+        done = results.get(shell, f"uv exits 2, README reminder switched {state}")
+        assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
+        assert _FAILING_UV_MESSAGE in done.stderr, state

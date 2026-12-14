@@ -3,13 +3,14 @@ README below its root, and otherwise nothing.
 
 `plugins/core/hooks/remind_readme_reads.py` runs when the user submits a prompt, in Claude Code
 alone. It is off until a project holds `.ai/readme-reminder-hook.json` with `{"enabled": true}`.
-Switched on, it asks git once for a tracked `README.md` below the project root, at any depth, and
-when there is one it adds one fixed line to the session's context: before editing under a folder
-that has a README, read it.
+Switched on, it asks git once for a tracked `README.md` below the project root, at any depth and
+outside any `.ai/` folder, and when there is one it adds one fixed line to the session's context:
+before editing under a folder that has a README, read it.
 
 The hook starts on every prompt of every adopter of Core who uses Claude Code, so what these tests
 pin is mostly silence: no switch file, a switch that says false, no README below the root, only the
-root's own, a README git does not track, a switch file it cannot use, a listing that fails, a
+root's own, only those under a `.ai/` folder (the kit seeds one in every project), a README git
+does not track, a switch file it cannot use, a listing that fails, a
 folder that is no git work tree, a payload it cannot use. Each silent case sits beside the same
 project printing its line in the same test, so the probe is shown able to see what it reports as
 absent.
@@ -334,6 +335,39 @@ def test_tc404_a_tracked_readme_at_any_depth_below_the_root_counts(
     out = _main_out(_payload(project), _env(project), monkeypatch, capsys)
 
     assert _context(out) == _line()
+
+
+def test_a_readme_under_an_ai_folder_is_no_folder_readme(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The kit seeds `.ai/learnings/README.md` in every project, and git tracks it: were it a
+    folder README, the line would come in every kit project, and a project with no code-folder
+    README (UC-10 E2) could not exist. A README under a `.ai/` folder, the root's or a nested
+    one, does not count. The near miss: a folder whose name merely ends in `.ai` is a code folder,
+    and its README counts. The positive: the same project, once it tracks a folder README."""
+    project = _project(
+        tmp_path,
+        ".ai/learnings/README.md",
+        ".ai/README.md",
+        "packages/api/.ai/learnings/README.md",
+    )
+    raw, environ = _payload(project), _env(project)
+
+    assert _main_out(raw, environ, monkeypatch, capsys) == ""
+    done = _run_as_script(raw, environ, project)
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    _commit(project, "models.ai/README.md")
+    assert _context(_main_out(raw, environ, monkeypatch, capsys)) == _line()
+
+    other = _project(tmp_path, ".ai/learnings/README.md", name="other")
+    assert _main_out(_payload(other), _env(other), monkeypatch, capsys) == ""
+    _commit(other, _FOLDER_README)
+    assert (
+        _context(_main_out(_payload(other), _env(other), monkeypatch, capsys))
+        == _line()
+    )
 
 
 def test_a_readme_counts_once_git_tracks_it_and_not_before(

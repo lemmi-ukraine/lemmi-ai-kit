@@ -13,7 +13,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `AGENTS.override.md`, else `AGENTS.md`) against the byte budget, `project_doc_max_bytes` from
   `.codex/config.toml` or 32,768, and reports the bytes of the global one in `$CODEX_HOME` or
   `~/.codex`, which Codex loads whole outside that budget, on a line of their own: report-only,
-  exit 0, or 2 for an instruction file or a config it cannot read.
+  exit 0, or 2 for the root's instruction file or a config it cannot read (a global file it
+  cannot read is a NOTE, and a budget of 0 puts the whole file past the cut).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
@@ -203,13 +204,23 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    instruction_files = (
+        f"{checks.INSTRUCTIONS_FILE} or {checks.INSTRUCTIONS_OVERRIDE}, "
+        f"{checks.CODEX_CONFIG} and the global Codex file"
+    )
     lint_p = sub.add_parser(
         "lint",
-        help="validate the project's .ai/ pipeline data files",
+        help=(
+            "validate the project's .ai/ pipeline data files, and read the instruction "
+            f"files Codex loads ({instruction_files}) to measure the root's against "
+            "Codex's byte budget"
+        ),
         description=(
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
-            "the per-entry format checks."
+            "the per-entry format checks. The 'instructions' target, part of 'all', "
+            f"reads the instruction files Codex loads ({instruction_files}) and "
+            "measures the root's file against the byte budget."
         ),
     )
     lint_p.add_argument(
@@ -1278,12 +1289,13 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
     Report-only: a file over the budget is a NOTE.
 
     With nothing at the root's `AGENTS.override.md` or `AGENTS.md` it is not found, as a
-    missing data file is: skipped under `all`, a usage error when named. An instruction file or
-    a `.codex/config.toml` that cannot be read prints its NOT CHECKED line and is handed back as
-    a check that did not run, with no verdict, so the command's one exit order decides the exit
-    and a file that could not be measured, or a budget that could not be read, never reads as a
-    fit. The default budget is `service_index.SIZE_LIMIT`, passed in: `service_index` imports
-    `checks`.
+    missing data file is: skipped under `all`, a usage error when named. The root's instruction
+    file or a `.codex/config.toml` that cannot be read prints its NOT CHECKED line and is handed
+    back as a check that did not run, with no verdict, so the command's one exit order decides the
+    exit and a file that could not be measured, or a budget that could not be read, never reads as
+    a fit. A global file that cannot be read is a NOTE of the report: it spends none of the budget,
+    so the verdict does not depend on it. The default budget is `service_index.SIZE_LIMIT`, passed
+    in: `service_index` imports `checks`.
     """
     files = checks.read_instruction_files(root)
     if not files.found:

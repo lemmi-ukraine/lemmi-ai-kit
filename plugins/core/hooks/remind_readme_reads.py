@@ -2,15 +2,17 @@
 keeps READMEs below its root.
 
 It is OFF until a project turns it on. When it is on, and git tracks a README.md below the project
-root, at any depth, it adds one line to the session's context with each prompt:
+root, at any depth and outside any `.ai/` folder, it adds one line to the session's context with
+each prompt:
 
-  Before you edit files under a folder that has its own README.md, read that README first: it holds the rules and gotchas for that folder.
+  Before you edit files under a folder that has its own README.md, read that README first: it may hold that folder's gotchas.
 
-Why. A lesson that holds for one folder is kept in that folder's README, next to the code it is
-about, and a README is loaded only when a session reads it: nothing loads it by place. A session
-that edits under the folder without reading it repeats what the README already says. This hook
-names the moment at every prompt. It only says: it never blocks, never writes a file and reads no
-README.
+Why. A folder's README may hold that folder's gotchas, next to the code they are about (a rule for
+one folder that only Claude Code sessions need may live in a `.claude/rules/` file instead, which
+Claude Code loads by place), and a README is loaded only when a session reads it: nothing loads it
+by place. A session that edits under the folder without reading it can repeat what the README
+already says. This hook names the moment at every prompt. It only says: it never writes a file and
+reads no README, and its registered command exits 0 whatever `uv` does (REGISTRATION below).
 
 THE SWITCH. `.ai/readme-reminder-hook.json` in the project folder: `CLAUDE_PROJECT_DIR`, or the
 `cwd` of the payload when the variable is absent. It is read at every prompt, so nothing is cached
@@ -26,11 +28,14 @@ from the file in it. The switch is copied from the drain nudge's, not shared wit
 file that imports only the standard library.
 
 THE LISTING. Switched on, the hook asks git once, in the project folder:
-`git ls-files -z -- '*/README.md'`. Git's `*` matches across folders, so a README.md that git
-tracks at any depth below the project root counts, and the root's own does not. A README on disk
-that git does not track does not count, and the name is matched as written. Nothing is read from
-the files. When git is missing, fails, takes longer than GIT_TIMEOUT_SECONDS, or the folder is no
-git work tree, the hook adds nothing and exits 0. Switched off, it starts no git at all.
+`git ls-files -z -- '*/README.md' ':(exclude,glob)**/.ai/**'`. Git's `*` matches across folders,
+so a README.md that git tracks at any depth below the project root counts, and the root's own does
+not. One under a `.ai/` folder, the root's or a nested one, does not count either: the kit seeds
+`.ai/learnings/README.md` in every project, so counting it would add the line everywhere, where
+no code folder has a README. A README on disk that git does not track does not count, and the
+name is matched as written. Nothing is read from the files. When git is missing, fails, takes
+longer than GIT_TIMEOUT_SECONDS, or the folder is no git work tree, the hook adds nothing and exits
+0. Switched off, it starts no git at all.
 
 WHAT IT DELIBERATELY DOES NOT DO. It does not name a folder or a README: the line is fixed text, so
 nothing in it comes from the project, and the session decides which README its work needs. It
@@ -38,8 +43,13 @@ reads no prompt.
 
 REGISTRATION. For Claude Code only: in the hooks file the `hooks` key of
 `.claude-plugin/plugin.json` names, which Claude Code loads together with `hooks/hooks.json`, and
-never in `hooks/hooks.json`, which Codex reads. It sets no `onFailure`, so a failure of the hook
-does not block the prompt.
+never in `hooks/hooks.json`, which Codex reads. It sets no `onFailure`. Its command is the shared
+launcher with one change: it ends in `exit 0` where the others pass the last exit code on. On this
+event an exit 2 blocks the prompt, and a `uv` that starts but cannot run (no Python 3.11 or newer
+to be found, a cache or a configuration file it cannot use) exits 2 before the launcher checks
+anything, so the shared tail would refuse every prompt, switched on or off. This script exits 0 on
+every path, so the tail loses nothing. A broken `uv` still blocks edits and shell calls through the
+gates in `hooks/hooks.json`, as before.
 
 MEASUREMENT. The session extractor of `session-retrospective` counts README reads per session,
 main thread and sub-agents apart (`knowledgeUse.homeReads`), so README reads before and after a
@@ -63,6 +73,10 @@ CONFIG_KEYS = ("enabled",)
 # Git's pathspec: its `*` matches `/` as well, so this is a README.md at any depth below the folder
 # git runs in, and never that folder's own.
 README_PATHSPEC = "*/README.md"
+# Beside it in the same call, every `.ai/` folder at any depth left out: the kit seeds
+# `.ai/learnings/README.md` in every project, and it is no code folder's README. Under `glob`,
+# a leading `**/` matches in every folder, the top one included.
+AI_FOLDER_EXCLUDE = ":(exclude,glob)**/.ai/**"
 # Under the registration's 10-second timeout, so a git that hangs costs this prompt its line only.
 GIT_TIMEOUT_SECONDS = 5
 
@@ -70,7 +84,7 @@ GIT_TIMEOUT_SECONDS = 5
 # line to that. The wording is a reviewer's question.
 LINE = (
     "Before you edit files under a folder that has its own README.md, read that README first: "
-    "it holds the rules and gotchas for that folder."
+    "it may hold that folder's gotchas."
 )
 
 
@@ -117,8 +131,9 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
 
 
 def tracks_folder_readme(project_dir: str) -> bool:
-    """Whether git tracks a README.md below `project_dir`, at any depth: one `git ls-files` call.
-    False when git cannot answer: not installed, failing, too slow, or no work tree there."""
+    """Whether git tracks a README.md below `project_dir`, at any depth and outside any `.ai/`
+    folder: one `git ls-files` call. False when git cannot answer: not installed, failing, too
+    slow, or no work tree there."""
     try:
         done = subprocess.run(
             [
@@ -130,6 +145,7 @@ def tracks_folder_readme(project_dir: str) -> bool:
                 "-z",
                 "--",
                 README_PATHSPEC,
+                AI_FOLDER_EXCLUDE,
             ],
             stdin=subprocess.DEVNULL,
             capture_output=True,

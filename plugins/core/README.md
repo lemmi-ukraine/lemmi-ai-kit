@@ -253,24 +253,28 @@ established: whether a session acts on the line, which is one sentence in its co
 ### The README reminder hook
 
 `remind_readme_reads` runs when the user submits a prompt (the `UserPromptSubmit` event), in Claude
-Code only. When git tracks a `README.md` below the project root, it adds one line to the session's
-context with the prompt:
+Code only. When git tracks a `README.md` below the project root, outside any `.ai/` folder, it adds
+one line to the session's context with the prompt:
 
-`Before you edit files under a folder that has its own README.md, read that README first: it holds the rules and gotchas for that folder.`
+`Before you edit files under a folder that has its own README.md, read that README first: it may hold that folder's gotchas.`
 
-A lesson that holds for one folder is kept in that folder's README, next to its code, and nothing
-loads a README by place: a session reads it or never sees it. This hook names the moment to read one,
-at every prompt. The line is a constant: it names no folder and no README, so the session decides
-which README its work needs. The hook never blocks, writes no file, reads no README and no prompt,
-and exits 0 on every path. A test holds the line to one line of at most 200 ASCII characters and
-fails when this section quotes another line than the hook prints.
+A folder's README may hold that folder's gotchas, next to its code (a rule for one folder that only
+Claude Code sessions need may live in a `.claude/rules/` file instead, which Claude Code loads by
+place), and nothing loads a README by place: a session reads it or never sees it. This hook names
+the moment to read one, at every prompt. The line is a constant: it names no folder and no README,
+so the session decides which README its work needs. The hook writes no file and reads no README and
+no prompt. Its script exits 0 on every path, and so does its registered command, whatever `uv` does
+(see [Registration](#registration)). A test holds the line to one line of at most 200 ASCII
+characters and fails when this section quotes another line than the hook prints.
 
-It looks for a README with one call, `git ls-files -z -- '*/README.md'`, run in the project folder.
-Git's `*` matches across folders, so a `README.md` that git tracks at any depth below the root
-counts, and the root's own does not. A README on disk that git does not track does not count, and
-the name is matched as written. When git is not installed, fails, takes longer than 5 seconds, or
-the project is no git work tree, the hook adds nothing; so it does when no README is tracked below
-the root.
+It looks for a README with one call, `git ls-files -z -- '*/README.md' ':(exclude,glob)**/.ai/**'`,
+run in the project folder. Git's `*` matches across folders, so a `README.md` that git tracks at any
+depth below the root counts, and the root's own does not. One under a `.ai/` folder, the root's or a
+nested one, does not count either: the kit seeds `.ai/learnings/README.md` in every project, and
+counting it would add the line where no code folder has a README. A README on disk that git does not
+track does not count, and the name is matched as written. When git is not installed, fails, takes
+longer than 5 seconds, or the project is no git work tree, the hook adds nothing; so it does when no
+README is tracked below the root outside `.ai/`.
 
 It is off by default. It prints nothing until the project holds `.ai/readme-reminder-hook.json` with
 `{"enabled": true}`. The file is read at every prompt, so a change takes effect at the next prompt
@@ -329,7 +333,8 @@ action", so every call the matcher covers would be blocked. Each command is ther
 it checks that the script file exists, runs it with `runpy` when it does, and ends with
 `exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
 is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
-reports 1 where the script exited 2). With the script missing the command exits 0 and prints nothing
+reports 1 where the script exited 2). The README reminder's command alone ends with `exit 0` instead
+(see below). With the script missing the command exits 0 and prints nothing
 in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
 unchanged. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
@@ -344,9 +349,14 @@ passes on a `$LASTEXITCODE` that `uv` never set. A `uv` that starts but cannot d
 which blocks every call the matcher covers: no Python 3.11 or newer, a cache folder it cannot use
 and a configuration file it cannot read each gave exit 2 when tried. (On `SessionStart` the hooks
 reference says exit 2 only shows stderr to the user and the session proceeds, so for the nudge it is
-a message at session start and not a blocked call. On `UserPromptSubmit` it says exit 2 blocks the
-prompt, so in Claude Code a `uv` in that state refuses every prompt as well, whether or not the README
-reminder is switched on; not tried.) On Windows without Git Bash the
+a message at session start and not a blocked call.) On `UserPromptSubmit` it says exit 2 blocks the
+prompt, so the shared tail would let a `uv` in that state refuse every prompt in Claude Code, whether
+or not the README reminder is switched on. The reminder's command therefore ends with `exit 0`: its
+script exits 0 on every path, so nothing is lost, and a `uv` that fails costs the prompt its line
+and nothing more. A test runs that command in sh and bash with a stand-in `uv` that exits 2,
+switched on and off, and it exits 0 and prints nothing, while a hook in `hooks/hooks.json` run with
+the same stand-in still exits 2. So a broken `uv` still blocks every edit and shell call through the
+hooks that run before tool calls, as before, but no prompt. On Windows without Git Bash the
 hooks reference says "only exit code 0 or 2 counts as this hook's verdict", so there a crash, a
 script that does not compile or a timeout blocks the call as well. The `onFailure` field (`"continue"`
 or `"block"`, Claude Code v2.1.295 or later) says whether the action goes ahead when a hook fails;
