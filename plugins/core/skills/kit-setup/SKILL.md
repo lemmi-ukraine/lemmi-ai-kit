@@ -132,14 +132,12 @@ and nothing on a no, and keep the file's own line endings.
   `workspace-overview` block are not the kit's sections). Offer to
   append the kit's template below the existing content, read from the installed plugin,
   `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md`, never typed from memory,
-  without its first line, the `# AGENTS.md` heading. Show the result's size in bytes against
-  32,768: Codex reads instruction files only up to `project_doc_max_bytes`, 32 KiB by default
-  ([references/workspace-mode.md](references/workspace-mode.md) quotes the page), so past it
-  Codex loses the end of the file; say so. Say too that a later `kit-setup refresh` changes
-  only the blocks the kit marks when it fills the stubs, never the appended rules or the
-  other tool's section, and that the appended `### Project rules` text says everything above
-  its heading came from the kit, which the other tool's section did not. After a yes, Step 3
-  fills the appended stubs as in a seeded file.
+  without its first line, the `# AGENTS.md` heading. Say that Step 6 measures the result
+  against Codex's byte budget and reports where the rules fall. Say too that a later
+  `kit-setup refresh` changes only the blocks the kit marks when it fills the stubs, never
+  the appended rules or the other tool's section, and that the appended `### Project rules`
+  text says everything above its heading came from the kit, which the other tool's section
+  did not. After a yes, Step 3 fills the appended stubs as in a seeded file.
 - **`CLAUDE.md` does not import `AGENTS.md`** (no `@AGENTS.md` or `@./AGENTS.md` outside code
   and comments; a `CLAUDE.md` that is a link to `AGENTS.md` counts as reading it), so Claude
   Code, at its default setting, reads this `CLAUDE.md` and not `AGENTS.md`, the kit's rules
@@ -354,8 +352,54 @@ uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_k
 ## Step 6 — Report
 
 List each file as created / updated (which blocks) / skipped, each fact that
-could not be detected (left as TODO), and close with: these files are owned by
-the project — edit them directly anytime; markers only matter for `refresh`.
+could not be detected (left as TODO), then what the measurement below found, and
+close with: these files are owned by the project — edit them directly anytime;
+markers only matter for `refresh`.
+
+### Measure `AGENTS.md` against Codex's byte budget
+
+Codex reads a project's instruction file only up to `project_doc_max_bytes`, 32,768
+bytes by default, and drops the rest
+([references/workspace-mode.md](references/workspace-mode.md) quotes the page). When the
+project root holds an `AGENTS.md` at the end of the run, written by this run or not, run
+the kit's check on it. It writes nothing, and exits 0 whether the file fits or not:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint instructions --project "<absolute project root>"
+```
+
+Report from its output, and from the file it measured:
+
+- the file's bytes, from the first line, which names that file: when it is
+  `AGENTS.override.md`, say that Codex reads it in place of `AGENTS.md`;
+- the budget and its source, Codex's default or `.codex/config.toml` (which Codex applies
+  only to a project it trusts), with the NOTE when the config could not be used;
+- that the file fits, or the cut line, the line its `over by` line names, and every
+  `cut heading` line after it;
+- the line of the `### Project rules` heading in that file, or that it has none.
+
+**When the project's rules fall past the cut**, because the cut line is at or before the
+last line of the `### Project rules` section (to the next heading outside a code fence
+of the same or a higher level, else to the end of the file), name both remedies:
+
+1. For a project its Codex users trust: a `.codex/config.toml` at the root holding
+   `project_doc_max_bytes = 65536`, or at least the file's bytes when it is larger;
+   committed, it reaches every Codex user who trusts the project, untracked only this
+   machine.
+2. Move each rule that matters for one folder only into a file loaded by place: a
+   `.claude/rules/<area>.md` whose `paths` match that folder when only Claude Code
+   sessions need it, else the folder's README or a nested `AGENTS.md`, because Codex
+   never reads `.claude/rules/`.
+
+Apply neither: write no `.codex/config.toml`, create no `.claude/rules/` file and move no
+rule, since the choice is the user's. When the file fits, or the cut falls after the rules,
+name no remedy.
+
+**When the check exits anything but 0**, report NOT CHECKED with the file each
+`NOT CHECKED:` line names (the root's instruction file, the global one in `$CODEX_HOME`
+or `~/.codex`, or `.codex/config.toml`), else its `error:` line, else its exit code and
+the last line it printed (a traceback, or a shell that found no `uv`). Never say that the
+file or its rules fit: a file the check could not read is not an empty one.
 
 ## Workspace mode
 
