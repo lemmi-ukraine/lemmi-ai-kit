@@ -295,9 +295,12 @@ next heading of the same or a higher level):
   backticks and a leading `/` removed, the part after its last colon), not whole lines:
   an older kit catalog words a line differently for a skill the kit still ships, and
   that line is replaced, not carried. Carry the shown items over, unless the user drops
-  one, below the block's end marker and above the next level-2 heading: `audit-skills`
-  reads the section on to that heading, so it still counts them, and Step 5 regenerates
-  only the text between the markers, so it never removes them. Show the replacement and
+  one, directly below the block's end marker under a heading of their own,
+  `### Project skills`, written only when an item is carried: there they stay inside the
+  section, before any heading that ends it, and a skill the user invokes does not read
+  as one of the block's hidden internal skills. `audit-skills` reads the section on to
+  the next level-2 heading, so it still counts them, and Step 5 regenerates only the
+  text between the markers, so it never removes them. Show the replacement and
   the carried items as one diff.
 - **It has any other `## Skills` section:** show that section beside the block and let
   the user pick: keep it and write nothing, replace it with the block, or add the block

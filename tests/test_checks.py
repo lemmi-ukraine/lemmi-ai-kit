@@ -42,7 +42,7 @@ from upstream_sync import (
 )
 
 import lemmi_ai_kit.manifest as manifest_module
-from lemmi_ai_kit import checks
+from lemmi_ai_kit import checks, scaffold
 from lemmi_ai_kit.cli import (
     _build_parser,  # pyright: ignore[reportPrivateUsage]
     main,
@@ -3541,6 +3541,38 @@ def test_no_claude_md_is_a_note_not_a_major(tmp_path: Path) -> None:
 
     assert not [f for f in findings if f.severity == "MAJOR"]
     assert any("registration is unchecked" in f.message for f in findings)
+
+
+def _drift_below_the_skills_index(tmp_path: Path, heading: str) -> list[str]:
+    """The skills reported as registration drift when CLAUDE.md holds the kit's printed
+    `skills-index` block, then `heading`, then one item for the project skill
+    `release-notes`, which exists on disk."""
+    skills = tmp_path / ".claude" / "skills"
+    if not skills.is_dir():
+        _skill(skills, "release-notes")
+    block = scaffold.render_skills_index(manifest_module.load_manifest())
+    item = "- `/release-notes` - draft release notes from merged pull requests\n"
+    claude_md = _write(
+        tmp_path / "CLAUDE.md", f"# CLAUDE.md\n\n{block}\n{heading}\n{item}"
+    )
+    findings = checks.audit_skills(
+        skills, claude_md=claude_md, shipped=checks.shipped_skill_names()
+    )
+    return [f.skill for f in findings if "registration drift" in f.message]
+
+
+def test_a_project_item_carried_below_the_skills_index_block_is_still_listed(
+    tmp_path: Path,
+) -> None:
+    """kit-setup Step 3 carries a project's own items directly below the `skills-index` end
+    marker, under `### Project skills`. Neither that heading nor the marker line ends the
+    `## Skills` section for the audit, so the item is still listed. The planted control puts
+    the same item under a level-2 heading, outside the section, where it is reported, which
+    shows the check can fire."""
+    assert _drift_below_the_skills_index(tmp_path, "### Project skills") == []
+    assert _drift_below_the_skills_index(tmp_path, "## Project skills") == [
+        "release-notes"
+    ]
 
 
 # --- audit-skills CLI surface -------------------------------------------------------------
