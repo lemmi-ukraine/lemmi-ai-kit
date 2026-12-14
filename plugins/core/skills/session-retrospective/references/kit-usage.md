@@ -89,7 +89,9 @@ A hand-off, a close and a sweep date a session alike. A session is counted in th
 its newest measured record, whichever task that record is for, so a later measured record that dates it on a later
 day, such as the close of a session a hand-off recorded while it ran, moves it out of an earlier window's table; a
 not-measured record never moves a measured session. A session never measured reads "not measured" in the one window
-that holds the date of its newest record. A session still running past a sweep's `--until` waits: that sweep
+that holds the date of its newest record. A record whose `date` names no real day dates nothing: Coverage counts it
+under "of an unknown shape", and its session is placed by its other records. A session still running past a sweep's
+`--until` waits: that sweep
 records nothing for it and prints how many such sessions have no measured record yet. A session with no measured
 record yet is recorded by the next window's sweep or by the task's close; one a hand-off measured keeps that record
 until the close updates it. The record's `at` is the time of the run that wrote it, and a task counts as closed in

@@ -31,6 +31,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import stat
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -77,6 +78,7 @@ PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
 KIT_USAGE_FILE = (".ai", "kit-usage.toml")
 KIT_USAGE_SHOWN = ".ai/kit-usage.toml"
+_NOT_A_REGULAR_FILE = "not a regular file"
 # the mandated skills when a project lists none.
 DEFAULT_MANDATED: tuple[str, ...] = (
     "post-task-review",
@@ -483,9 +485,11 @@ def _rows(
     registry: Registry,
 ) -> dict[tuple[str, str], Row]:
     """Per (session, slug), the newest measured record dated from `first` (None: any day) to
-    `last`. Within a ledger file order decides (`newest_session_records`); between two folders'
-    ledgers the later `at`, then the later folder. A row's `order` is its folder's index, then
-    its record's place in that ledger, so that of two records with one `at` the later wins."""
+    `last`: the later `at`, then the later folder, then the later place in the ledger. Within a
+    ledger the records go to `newest_session_records` in that order, not in file order, so a line
+    with an earlier `at` below a later one (a clock stepped back, a hand edit) does not win. A
+    row's `order` is its folder's index, then its record's place in that ledger, so that of two
+    records with one `at` the later wins."""
     rows: dict[tuple[str, str], Row] = {}
     for index, folder in enumerate(folders):
         if folder.read is None:
@@ -497,6 +501,7 @@ def _rows(
             and _in(_day(record.get("date")), first, last)
         ]
         place = {id(record): line for line, record in enumerate(folder.read.records)}
+        chosen.sort(key=lambda record: (_text(record, "at"), place[id(record)]))
         for pair, record in newest_session_records(chosen).items():
             row = _row(folder, index, place[id(record)], record, registry)
             held = rows.get(pair)
@@ -602,36 +607,34 @@ def _count_once(model: Model) -> None:
             model.totals.setdefault(key, Use()).add(use)
 
 
-def _newest_days(folders: Sequence[Folder]) -> dict[str, datetime.date | None]:
-    """Each session's newest `session` record over every ledger, measured or not, in the order
-    of the rows (`_rows`: the later `at`, then the later folder, then the later place in the
-    ledger), as that record's day (None when its `date` names none)."""
-    newest: dict[str, tuple[tuple[str, int], datetime.date | None]] = {}
+def _newest_days(folders: Sequence[Folder]) -> dict[str, datetime.date]:
+    """Each session's newest dated `session` record over every ledger, measured or not, in the
+    order of the rows (`_rows`): the later `at`, then the later folder, then the later place in
+    the ledger, as that record's day. A record whose `date` names no day is left out, as the rows
+    leave it out: Coverage counts it under "of an unknown shape"."""
+    newest: dict[str, tuple[tuple[str, int], datetime.date]] = {}
     for index, folder in enumerate(folders):
         records = folder.read.records if folder.read is not None else ()
         for line, record in enumerate(records):
-            if record.get("type") != SESSION_TYPE:
+            day = _day(record.get("date"))
+            if record.get("type") != SESSION_TYPE or day is None:
                 continue
             session = _text(record, "session")
             key = (_text(record, "at"), index * 1_000_000_000 + line)
             held = newest.get(session)
             if held is None or key >= held[0]:
-                newest[session] = (key, _day(record.get("date")))
+                newest[session] = (key, day)
     return {session: day for session, (_, day) in newest.items()}
 
 
 def _not_measured(
-    model: Model, newest: Mapping[str, datetime.date | None], measured: set[str]
+    model: Model, newest: Mapping[str, datetime.date], measured: set[str]
 ) -> None:
     """The sessions with no measured row of any date (`measured`), each counted in the one window
-    that holds the day of its newest record (`newest`, `_newest_days`). A session measured
+    that holds the day of its newest dated record (`newest`, `_newest_days`). A session measured
     anywhere is never counted here: it is counted in its own window."""
     for session, day in newest.items():
-        if (
-            session not in measured
-            and day is not None
-            and model.since <= day <= model.until
-        ):
+        if session not in measured and model.since <= day <= model.until:
             model.not_measured.add(session)
 
 
@@ -916,9 +919,19 @@ class Mandated:
 def read_mandated(project: Path) -> Mandated:
     """`mandated = [...]` of `<project>/.ai/kit-usage.toml`, or the default when the file is
     absent. A file that does not parse, or holds no list of strings, is a problem: the default
-    is never used in its place."""
+    is never used in its place.
+
+    Only a regular file is read, a link to one followed. A folder in its place is opened, which
+    never waits, so that the system refuses it in its own words ("Is a directory"). Anything
+    else (a FIFO, a device) is a file that cannot be read, never opened, since opening a FIFO
+    waits for a writer and a device can be read for ever."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
+        mode = path.stat().st_mode
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            return Mandated(
+                (), "", f"{KIT_USAGE_SHOWN} could not be read: {_NOT_A_REGULAR_FILE}"
+            )
         raw = path.read_bytes()
     except FileNotFoundError:
         return Mandated(
@@ -930,7 +943,9 @@ def read_mandated(project: Path) -> Mandated:
         )
     try:
         data = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+        # `tomllib` reads nested values by recursion: a file nested deeper than the recursion
+        # limit does not parse either, never a traceback.
         return Mandated((), "", f"{KIT_USAGE_SHOWN} could not be read: not valid TOML")
     value = data.get("mandated")
     if not isinstance(value, list) or not all(
