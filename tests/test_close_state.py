@@ -10,6 +10,8 @@ Every repository is built under `tmp_path` with a local identity and signing off
 is a bare repository on disk, so no test reaches the network or the machine's configuration.
 """
 
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -55,9 +57,11 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
-def _run(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    root: Path, *flags: str, slug: str = _SLUG
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-B", str(_SCRIPT), "--slug", _SLUG, *flags],
+        [sys.executable, "-B", str(_SCRIPT), "--slug", slug, *flags],
         cwd=root,
         capture_output=True,
         text=True,
@@ -317,3 +321,261 @@ def test_a_staged_change_of_an_ignored_path_still_says_no(tmp_path: Path) -> Non
         "Safe to close: no - 1 uncommitted task path(s): local.env"
     ), line
     assert "1 task path(s) git-ignored" in line, line
+
+
+# --- The lessons store (learnings-storage-and-sharing, C-40) -----------------------------------
+#
+# A task's lessons live in the legacy buffer `.ai/learnings.md`, counted by Context as before, and
+# in its own store files `.ai/learnings/<slug>.md` and `<slug>--<n>.md`, every entry counted. The
+# fixture is S10-close: each wrong rule gives a count no other rule gives, so the expected values
+# come from its construction and never from the script's output. For slug `alpha-task`:
+#   right rule: 1 legacy entry by Context + 4 in alpha-task.md + 1 in alpha-task--2.md = 6;
+#   the legacy buffer alone 1, the task's store files alone 5, a prefix match that also takes
+#   alpha-task-extra.md 7, every legacy entry beside the task's files 8; counting by Context in
+#   every file 2, or 3 with a plain prefix match that also takes alpha-task-extra.
+
+_TASK = "alpha-task"
+_STORE_NOTE = "lesson(s) for {slug} in .ai/learnings.md and .ai/learnings/"
+
+
+def _entry(title: str, context: str, category: str, extra: str = "") -> str:
+    """One conforming `### [YYYY-MM-DD] title` block, every field synthetic."""
+    return (
+        f"### [2026-12-01] {title}\n"
+        f"- **Context**: {context}\n"
+        "- **Finding**: a synthetic finding\n"
+        "- **Impact**: a synthetic impact\n"
+        f"{extra}"
+        f"- **Category**: `{category}`\n\n"
+    )
+
+
+_S10_CLOSE: dict[str, str] = {
+    # 3 legacy entries in two sections; only the first one's Context opens with alpha-task.
+    ".ai/learnings.md": (
+        "# Project Learnings\n\nA synthetic legacy buffer.\n\n## Common Pitfalls\n\n"
+        + _entry("Legacy lesson one", "alpha-task: the legacy part", "pitfall")
+        + _entry(
+            "Legacy lesson two", "delta-task: a task with no store file", "pitfall"
+        )
+        + "## Pattern Discoveries\n\n"
+        + _entry("Legacy lesson three", "epsilon-task: another one", "pattern")
+    ),
+    # 4 entries, none whose Context opens with the slug, one title holding ": ".
+    ".ai/learnings/alpha-task.md": (
+        "## Pattern Discoveries\n\n"
+        + _entry(
+            "Gate: appends stay unmatched", "the gate's arms: `append_only`", "pattern"
+        )
+        + _entry("Store lesson two", "the writer's rule", "pattern")
+        + _entry("Store lesson three", "the nudge's count", "pattern")
+        + _entry("Store lesson four", "the table's key", "pattern")
+    ),
+    ".ai/learnings/alpha-task--2.md": (
+        "## Common Pitfalls\n\n"
+        + _entry("Part file lesson", "a held default file", "pitfall")
+    ),
+    # 2 entries: one repeats an alpha-task entry and its Context opens with alpha-task.
+    ".ai/learnings/2026-12-01-beta-topic.md": (
+        "## Pattern Discoveries\n\n"
+        + _entry(
+            "A repeated finding",
+            "alpha-task: the gate's arms again: `append_only`",
+            "pattern",
+            "- **Repeats**: .ai/learnings/alpha-task.md: Gate: appends stay unmatched\n",
+        )
+        + _entry("Beta topic lesson", "delta-task: a topic note", "pattern")
+    ),
+    # Not store entries: README.md is left out, and notes.txt is not a `*.md` file.
+    ".ai/learnings/README.md": (
+        "# The lessons store\n\nOne file per task. An entry looks like this:\n\n"
+        "### [YYYY-MM-DD] An example title\n\n"
+        "### [YYYY-MM-DD] A second example title\n"
+    ),
+    ".ai/learnings/notes.txt": _entry(
+        "A note, not an entry", "alpha-task: a note", "pattern"
+    ),
+    # A slug that shares alpha-task's prefix: another task's file.
+    ".ai/learnings/alpha-task-extra.md": (
+        "## Pattern Discoveries\n\n"
+        + _entry("Extra task lesson", "alpha-task-extra: a neighbour", "pattern")
+    ),
+    "task.py": "x = 1\n",
+}
+
+
+def _s10_close(tmp_path: Path) -> Path:
+    """S10-close, committed in a fresh repository: 11 entries, 6 of them alpha-task's."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    for relative, text in _S10_CLOSE.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    _git(root, "add", "--", ".")
+    _git(root, "commit", "-q", "-m", "S10-close")
+    return root
+
+
+def _lessons_note(done: subprocess.CompletedProcess[str]) -> str:
+    """The lessons note of a printed line, after asserting the line was printed and is one line."""
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert done.stdout.count("\n") == 1, done.stdout
+    line = done.stdout.strip()
+    assert line.startswith("Safe to close: yes - "), line
+    notes = [note for note in line.split("; ") if "lesson" in note]
+    assert len(notes) == 1, line
+    return notes[0]
+
+
+def _assert_counts(
+    done: subprocess.CompletedProcess[str], slug: str, count: int
+) -> None:
+    note = _lessons_note(done)
+    assert note == f"{count} " + _STORE_NOTE.format(slug=slug), note
+    assert "unknown" not in note, note
+
+
+def _assert_unknown(
+    done: subprocess.CompletedProcess[str], slug: str, unreadable: str
+) -> None:
+    note = _lessons_note(done)
+    assert note.startswith(f"lesson count for {slug} unknown"), note
+    assert unreadable in note, note
+    # No number for the count: not 0, and not the count of the files it could read.
+    assert re.search(r"\d+ lesson", note) is None, note
+
+
+def test_tc170_the_lessons_note_counts_the_legacy_buffer_and_the_tasks_store_files(
+    tmp_path: Path,
+) -> None:
+    """TC-170 (a). The base script read the legacy buffer alone: 1."""
+    root = _s10_close(tmp_path)
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 6)
+
+
+def test_tc170_a_slug_with_no_store_file_is_counted_and_never_unknown(
+    tmp_path: Path,
+) -> None:
+    """TC-170 (c), (d): the guard against reading a missing default file as one that cannot be
+    read, which says unknown in both."""
+    root = _s10_close(tmp_path)
+
+    # (c) A legacy entry's slug that no store file carries: 1, not 2 (Context in every file).
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug="delta-task")
+    _assert_counts(done, "delta-task", 1)
+
+    # (d) A slug no entry names: 0. No store file of the slug while the folder exists is not a
+    # file that cannot be read, so neither (c) nor (d) may say unknown.
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug="omega-task")
+    _assert_counts(done, "omega-task", 0)
+
+
+def test_tc170_without_the_legacy_buffer_the_store_files_still_count(
+    tmp_path: Path,
+) -> None:
+    """TC-170 (b): 5, never the 0 the base script gave with the legacy buffer absent."""
+    root = _s10_close(tmp_path)
+    _git(root, "rm", "-q", "--", ".ai/learnings.md")
+    _git(root, "commit", "-q", "-m", "drained", "--", ".ai/learnings.md")
+    assert not (root / ".ai" / "learnings.md").exists()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 5)
+
+
+def test_tc171_a_folder_at_one_of_the_tasks_part_paths_makes_the_count_unknown(
+    tmp_path: Path,
+) -> None:
+    """TC-171 (a): HELD's shape at `alpha-task--3.md`; skipping it would print 6."""
+    root = _s10_close(tmp_path)
+    (root / ".ai" / "learnings" / "alpha-task--3.md").mkdir()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, ".ai/learnings/alpha-task--3.md")
+
+
+def test_tc171_a_folder_in_place_of_the_legacy_buffer_makes_the_count_unknown(
+    tmp_path: Path,
+) -> None:
+    """TC-171 (b): the base script printed 0 here (`is_file()` is false for a folder); skipping
+    the folder would print 5."""
+    root = _s10_close(tmp_path)
+    (root / ".ai" / "learnings.md").unlink()
+    (root / ".ai" / "learnings.md").mkdir()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, ".ai/learnings.md")
+
+
+def test_tc176_another_tasks_unreadable_file_leaves_the_count_a_number(
+    tmp_path: Path,
+) -> None:
+    """TC-176 (a): HELD at `.ai/learnings/held.md` is not the task's, so the count is 6.
+
+    The positive precondition: the same folder at one of the task's paths says unknown."""
+    root = _s10_close(tmp_path)
+    held = root / ".ai" / "learnings" / "held.md"
+    held.mkdir()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 6)
+
+    shutil.move(held, root / ".ai" / "learnings" / "alpha-task--4.md")
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, ".ai/learnings/alpha-task--4.md")
+
+
+def test_tc176_a_part_file_past_9_counts(tmp_path: Path) -> None:
+    """TC-176 (b): 7. Part files `--2` to `--9` only give 6, a prefix match 8."""
+    root = _s10_close(tmp_path)
+    part = root / ".ai" / "learnings" / "alpha-task--10.md"
+    part.write_text(
+        "## Common Pitfalls\n\n" + _entry("Tenth part lesson", "a busy day", "pitfall"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _git(root, "add", "--", ".ai/learnings/alpha-task--10.md")
+    _git(root, "commit", "-q", "-m", "part 10", "--", ".ai/learnings/alpha-task--10.md")
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 7)
+
+
+def test_tc176_a_session_with_no_task_passes_its_files_stem(tmp_path: Path) -> None:
+    """TC-176 (c): 2, the entries of `2026-12-01-beta-topic.md`; counting by Context alone gives
+    0, since no entry's Context opens with that stem."""
+    root = _s10_close(tmp_path)
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug="2026-12-01-beta-topic")
+    _assert_counts(done, "2026-12-01-beta-topic", 2)
+
+
+def test_a_file_at_ai_holds_no_store_and_counts_0_as_the_lint_reads_it(
+    tmp_path: Path,
+) -> None:
+    """A file at `.ai` holds no store: nothing can stand under it, and the lint's reader finds no
+    store there either, so the note says 0 and is never unknown (review r1 F-1, decided). CH-35
+    rules only on a file at `.ai/learnings`, where the folder should be.
+
+    The positive precondition: that file, one level down, says unknown, naming `.ai/learnings`."""
+    root = _s10_close(tmp_path)
+    store = root / ".ai" / "learnings"
+    shutil.rmtree(store)
+    store.write_text("not a folder\n", encoding="utf-8", newline="\n")
+    assert store.is_file()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, ".ai/learnings is a file")
+
+    shutil.rmtree(root / ".ai")
+    (root / ".ai").write_text("not a folder\n", encoding="utf-8", newline="\n")
+    assert (root / ".ai").is_file()
+
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 0)
