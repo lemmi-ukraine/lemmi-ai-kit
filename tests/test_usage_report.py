@@ -1,12 +1,14 @@
 """`usage table` (`lemmi_ai_kit.usage_report`): the per-entity usage table of a window (Story 1,
 kit-usage-analytics#AC-01 to kit-usage-analytics#AC-10; kit-usage-analytics#UC-03 steps 5 and 6), and kit-usage-analytics#TC-51 and kit-usage-analytics#TC-88.
 
-WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders: the ledger is
-written as JSON lines built by the ledger's own `session_record`, the learnings buffer as Markdown,
-and the one case that records lessons runs the real `usage lessons` in a real git repository.
-Each expected figure is counted by hand from the case text, and each case carries the positive
-that shows its check can fire (a row it finds, a figure that would differ under the wrong rule).
-Session ids and slugs are synthetic; kit skills are the shipped registry's, named by name.
+WHAT KEEPS IT HONEST. Every case drives the real `main([...])` against real folders. The ledger is
+written as JSON lines built by the ledger's own `session_record`, except in the token case at the
+end: there the real extractor and the real `usage append` write it in a real git repository, and
+two copies of it have capture's keys removed or a not-counted figure added. The learnings buffer
+is Markdown, and the one case that records lessons runs the real `usage lessons` in a real git
+repository. Each expected figure is counted by hand from the case text, and each case carries the
+positive that shows its check can fire (a row it finds, a figure that would differ under the wrong
+rule). Session ids and slugs are synthetic; kit skills are the shipped registry's, named by name.
 """
 
 from __future__ import annotations
@@ -26,11 +28,14 @@ import pytest
 from test_spec_check import imported_names, non_standard_imports
 from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _FIFOS,  # pyright: ignore[reportPrivateUsage]
+    _append_argv,  # pyright: ignore[reportPrivateUsage]
     _buffer,  # pyright: ignore[reportPrivateUsage]
     _entry,  # pyright: ignore[reportPrivateUsage]
     _git_home,  # noqa: F401  # pyright: ignore[reportPrivateUsage, reportUnusedImport]
     _repo,  # pyright: ignore[reportPrivateUsage]
     _run,  # pyright: ignore[reportPrivateUsage]
+    _tk_dict,  # pyright: ignore[reportPrivateUsage]
+    _token_aggregate,  # pyright: ignore[reportPrivateUsage]
     _within,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
 )
@@ -1977,3 +1982,94 @@ def test_tc_88_the_ledger_report_sweep_and_extractor_import_the_standard_library
     assert _import_problems("import urllib.request\n")[0] == ["urllib"]
     assert _import_problems("import requests\n")[0] == ["requests"]
     assert _import_problems("from http import client\n")[0] == ["http"]
+
+
+# --- token capture's keys move today's table in one Coverage line only ---------------------------
+#
+# The ledger is the one tests/test_usage_ledger.py's token cases write: the real extractor over
+# their synthetic store, then the real `usage append`.
+
+_TOKEN_WINDOW = ("2026-12-01", "2026-12-31")
+_NOT_COUNTED = "- records not counted in the sessions' transcripts: "
+
+
+def _capture_keys_removed(counts: object) -> tuple[dict[str, object], set[str]]:
+    """`counts` without the keys token capture adds, and which of them it held with a figure in
+    it: `tokens` and `loadVersions` at its top, `skills.spanTokens` (any skill's entry, or one of
+    `skillsByName`, as `skillsByName.spanTokens`) and `workflows.tokens` (any kind's). An entry
+    left with nothing in it is dropped: a ledger written without capture holds no such entry."""
+    kept = dict(_tk_dict(counts))
+    held = {key for key in ("tokens", "loadVersions") if kept.pop(key, None)}
+    for group, inner in (
+        ("skills", "spanTokens"),
+        ("skillsByName", "spanTokens"),
+        ("workflows", "tokens"),
+    ):
+        if group not in kept:
+            continue
+        entries = {
+            name: _tk_dict(entry) for name, entry in _tk_dict(kept[group]).items()
+        }
+        if any(entry.get(inner) for entry in entries.values()):
+            held.add(f"{group}.{inner}")
+        rests = {
+            name: {key: value for key, value in entry.items() if key != inner}
+            for name, entry in entries.items()
+        }
+        # An entry that held only capture's figure (a kind no result names) is not written
+        # without it: the extractor adds a kind for a counted run, or for a non-zero figure.
+        kept[group] = {name: rest for name, rest in rests.items() if rest}
+    return kept, held
+
+
+def test_token_keys_leave_the_table_unchanged_and_unreadable_usage_moves_one_coverage_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ledger `usage append` writes of the token store's two sessions, and two copies of it:
+    one with token capture's keys removed (`tokens`, every `spanTokens`, every Workflow kind's
+    `tokens` and `loadVersions`), one with `unreadableUsage` 6 added to session B's record. The
+    first copy's table is the ledger's, line for line; the second's differs in one line only,
+    Coverage's records-not-counted line, which names `unreadableUsage 6` beside A's Bash call
+    left open. Guard: the ledger holds all four keys with figures in them, the kind that held
+    only tokens is in the ledger and not in the first copy, and the table prints plan-critic's
+    Kit entities row with its two loads on the main thread."""
+    ledger = _project(tmp_path / "ledger")
+    _run(capsys, _append_argv(_token_aggregate(tmp_path / "capture"), ledger))
+    text = ledger_path(ledger).read_text(encoding="utf-8")
+    records: list[LedgerRecord] = [json.loads(line) for line in text.splitlines()]
+    stripped: list[LedgerRecord] = []
+    held: set[str] = set()
+    for record in records:
+        counts, removed = _capture_keys_removed(record["counts"])
+        stripped.append({**record, "counts": counts})
+        held |= removed
+    assert held == {"tokens", "loadVersions", "skills.spanTokens", "workflows.tokens"}
+    # The kind that held only tokens (`unnamed`) is in the ledger and gone from the copy.
+    assert "unnamed" in _tk_dict(_tk_dict(records[0]["counts"])["workflows"])
+    assert "unnamed" not in _tk_dict(_tk_dict(stripped[0]["counts"])["workflows"])
+    assert [record["notCounted"] for record in records] == [
+        {"unparsedCommands": 1},
+        {},
+    ]
+    without = _project(tmp_path / "without")
+    _ledger(without, *stripped)
+    unreadable = _project(tmp_path / "unreadable")
+    _ledger(
+        unreadable, records[0], {**records[1], "notCounted": {"unreadableUsage": 6}}
+    )
+
+    table = _table(capsys, ledger, *_TOKEN_WINDOW)
+    without_table = _table(capsys, without, *_TOKEN_WINDOW)
+    unreadable_table = _table(capsys, unreadable, *_TOKEN_WINDOW)
+
+    assert _row(_part(table, "Kit entities"), _id("plan-critic"))[2] == "2"
+    assert without_table == table
+    assert len(unreadable_table) == len(table)
+    moved = [
+        (line, other)
+        for line, other in zip(table, unreadable_table, strict=True)
+        if line != other
+    ]
+    six = f"{_NOT_COUNTED}unparsedCommands 1, unreadableUsage 6"
+    assert moved == [(f"{_NOT_COUNTED}unparsedCommands 1", six)]
+    assert _coverage(unreadable_table, _NOT_COUNTED) == six

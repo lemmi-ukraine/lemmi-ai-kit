@@ -2479,8 +2479,9 @@ def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
 # --- `usage append` and `usage lessons` (kit-usage-analytics#UC-02): the commands task-learnings runs ----------------
 #
 # Every case below drives the real `main([...])` against a real repository and the real `git`. An
-# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`; only kit-usage-analytics#TC-87 runs the
-# real extractor, on a synthetic store. Each expected number is counted from the case text.
+# aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`;
+# kit-usage-analytics#TC-87 and the token cases at the end of this file run the real extractor, on a
+# synthetic store. Each expected number is counted from the case text.
 
 _SESSION_C = "cccccccc-3333-4ccc-8ccc-cccccccccccc"
 _TASK = "sample-task"
@@ -5764,3 +5765,494 @@ def test_the_sweeps_hand_off_reader_agrees_with_the_extractors_on_every_shape() 
         "below a section",
         "written twice",
     }
+
+
+# --- the token figures: `usage append` carries them unchanged, and a refused shape is counted ----
+#
+# These cases run the real extractor over a synthetic store, as the case above that checks what
+# reaches the ledger does, and record its aggregate with the real `usage append`. Response n of the
+# store carries the usage input n, cache write 10n, cache read 100n and output 1000n, so a figure
+# tells which responses it sums; every expected figure is counted by hand from the rows the
+# builders below write. tests/test_usage_report.py reads the same ledger through `usage table`.
+
+_TK_DAY = "2026-12-10"
+_TK_MODEL = "claude-a-1"
+_TK_OTHER_MODEL = "claude-b-2"
+_TK_VERSION: dict[str, object] = {"version": "9.9.1"}
+_TK_TEXT: dict[str, object] = {"type": "text", "text": "zz ok"}
+_TK_PLANTED = 424242  # the fourth number of a planted span: no output line or ledger byte holds it
+
+
+def _tk_at(clock: str) -> str:
+    return f"{_TK_DAY}T{clock}Z"
+
+
+def _tk_dict(value: object) -> dict[str, object]:
+    assert isinstance(value, dict), value
+    return cast(dict[str, object], value)
+
+
+def _tk_usage(n: int, **detail: object) -> dict[str, object]:
+    """The `message.usage` of response n (input n, cache write 10n, cache read 100n, output
+    1000n), then each detail key given: a split, thinking or a pricing flag."""
+    return {
+        "input_tokens": n,
+        "cache_creation_input_tokens": 10 * n,
+        "cache_read_input_tokens": 100 * n,
+        "output_tokens": 1000 * n,
+        **detail,
+    }
+
+
+def _tk_figures(responses: int, n: int) -> dict[str, int]:
+    """The figures of `responses` responses whose numbers add up to n, none of which splits its
+    cache write or its output: the whole cache write is `cacheWriteOther`, the whole output
+    `outputOther`."""
+    return {
+        "responses": responses,
+        "input": n,
+        "cacheWriteOther": 10 * n,
+        "cacheRead": 100 * n,
+        "outputOther": 1000 * n,
+    }
+
+
+def _tk_assistant(
+    clock: str,
+    blocks: Sequence[Mapping[str, object]],
+    message: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """An assistant record at `clock` holding `blocks`: a response when `message` gives its id,
+    model and usage, else a record with neither `message.id` nor `message.usage`, no response."""
+    return {
+        "type": "assistant",
+        "message": {"content": [dict(block) for block in blocks], **(message or {})},
+        "timestamp": _tk_at(clock),
+        **_TK_VERSION,
+    }
+
+
+def _tk_response(
+    message_id: str,
+    n: int,
+    clock: str,
+    *blocks: Mapping[str, object],
+    model: str | None = _TK_MODEL,
+    **detail: object,
+) -> dict[str, object]:
+    """Response `message_id` at `clock` of `model` (no model key when None), with the usage of
+    response n and `detail`, holding `blocks` or else one text block."""
+    message: dict[str, object] = {"id": message_id, "usage": _tk_usage(n, **detail)}
+    if model is not None:
+        message["model"] = model
+    return _tk_assistant(clock, blocks or (_TK_TEXT,), message)
+
+
+def _tk_call(
+    call_id: str, name: str, tool_input: Mapping[str, object]
+) -> dict[str, object]:
+    """A tool_use block."""
+    return {"type": "tool_use", "id": call_id, "name": name, "input": dict(tool_input)}
+
+
+def _tk_user(clock: str, content: object, **record: object) -> dict[str, object]:
+    """A user record at `clock` with `content` and the record-level keys given."""
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": content},
+        "timestamp": _tk_at(clock),
+        **_TK_VERSION,
+        **record,
+    }
+
+
+def _tk_result(call_id: str, clock: str, **record: object) -> dict[str, object]:
+    """The result of call `call_id`, with the record-level keys given (a Workflow run's
+    `toolUseResult`)."""
+    block = {"type": "tool_result", "tool_use_id": call_id, "content": "ok"}
+    return _tk_user(clock, [block], **record)
+
+
+def _tk_prompt(clock: str, text: str) -> dict[str, object]:
+    """An operator turn: a prompt the operator typed."""
+    return _tk_user(
+        clock, text, origin={"kind": "human"}, turnOrigin="human", promptSource="sdk"
+    )
+
+
+def _tk_base_dir(clock: str, version: str) -> dict[str, object]:
+    """The record that follows a skill load: it names the skill's base directory in the plugin
+    cache, plugin `pack-a` at `version`."""
+    path = f"/zz/.claude/plugins/cache/zz-market/pack-a/{version}/skills/plan-critic"
+    text = f"Base directory for this skill: {path}\n\n# A skill"
+    return _tk_user(clock, [{"type": "text", "text": text}], isMeta=True)
+
+
+def _tk_write(path: Path, rows: Sequence[Mapping[str, object]]) -> None:
+    _write(path, "".join(json.dumps(row) + "\n" for row in rows))
+
+
+def _token_session(store: Path, session: str) -> None:
+    """Session `session` in `store`, holding every token rule. The main thread: r1 (model a)
+    loads plan-critic, whose first span holds r2 (model a, fast), r3 (model b, its cache write
+    split 10 and 20 and 1000 of its output thinking) and a Bash call its quote leaves open; an
+    operator turn ends the span; r4 (no model) loads plan-critic again, and the second span holds
+    r5, which starts the Workflow run `zz-build`, and a run `zz-review`. Each load is followed by
+    its base directory: plugin `pack-a` at 1.0.0, then at 2.0.0. An Agent-tool helper: h1 loads
+    task-learnings, whose span holds h2 (model a) and h3 (model b). Workflow agents: f1 in the
+    build run's folder, f2 in the review run's, f3 in a folder no result names. Responses r1 to
+    r5 are numbers 1 to 5, h1 to h3 are 6 to 8, f1 to f3 are 9 to 11."""
+    plan_critic = {"skill": "plan-critic"}
+    split = {"ephemeral_5m_input_tokens": 10, "ephemeral_1h_input_tokens": 20}
+    thinking = {"thinking_tokens": 1000}
+    build = {"workflowName": "zz-build", "runId": "wf_r1"}
+    review = {"workflowName": "zz-review", "runId": "wf_r2"}
+    main_rows = [
+        _tk_prompt("10:00:00", "zz please do the task"),
+        _tk_response("r1", 1, "10:00:01", _tk_call("k1", "Skill", plan_critic)),
+        _tk_result("k1", "10:00:01"),
+        _tk_base_dir("10:00:01", "1.0.0"),
+        _tk_response("r2", 2, "10:00:02", speed="fast"),
+        _tk_response(
+            "r3",
+            3,
+            "10:00:03",
+            model=_TK_OTHER_MODEL,
+            cache_creation=split,
+            output_tokens_details=thinking,
+        ),
+        _tk_assistant("10:00:04", [_tk_call("c1", "Bash", {"command": "echo 'zz"})]),
+        _tk_result("c1", "10:00:05"),
+        _tk_prompt("10:00:10", "zz next step please"),
+        _tk_response(
+            "r4", 4, "10:00:11", _tk_call("k2", "Skill", plan_critic), model=None
+        ),
+        _tk_result("k2", "10:00:11"),
+        _tk_base_dir("10:00:11", "2.0.0"),
+        _tk_response(
+            "r5", 5, "10:00:12", _tk_call("w1", "Workflow", {"scriptPath": "wf/a.js"})
+        ),
+        _tk_result("w1", "10:00:13", toolUseResult=build),
+        _tk_assistant(
+            "10:00:14", [_tk_call("w2", "Workflow", {"scriptPath": "wf/b.js"})]
+        ),
+        _tk_result("w2", "10:00:15", toolUseResult=review),
+    ]
+    _tk_write(store / f"{session}.jsonl", main_rows)
+    helpers = store / session / "subagents"
+    brief = _tk_user("10:00:20", [{"type": "text", "text": "zz do the task"}])
+    learnings = _tk_call("s1", "Skill", {"skill": "task-learnings"})
+    helper_rows = [
+        brief,
+        _tk_response("h1", 6, "10:00:21", learnings),
+        _tk_result("s1", "10:00:21"),
+        _tk_response("h2", 7, "10:00:22"),
+        _tk_response("h3", 8, "10:00:23", model=_TK_OTHER_MODEL),
+    ]
+    _tk_write(helpers / "agent-h.jsonl", helper_rows)
+    for run, message_id, n in (
+        ("wf_r1", "f1", 9),
+        ("wf_r2", "f2", 10),
+        ("wf_r7", "f3", 11),
+    ):
+        agent_rows = [brief, _tk_response(message_id, n, "10:00:31")]
+        _tk_write(helpers / "workflows" / run / "agent-w.jsonl", agent_rows)
+
+
+def _one_response_session(store: Path, session: str, unreadable: int) -> None:
+    """Session `session` in `store`: an operator turn, response b1 (number 12) of model b, then
+    `unreadable` records whose usage cannot be read (it holds only its input), each with an id of
+    its own, so that each one counts."""
+    usage: dict[str, object] = {"input_tokens": 1}
+    unread = [
+        _tk_assistant(
+            "11:00:02", [_TK_TEXT], {"id": f"u{k}", "model": _TK_MODEL, "usage": usage}
+        )
+        for k in range(unreadable)
+    ]
+    rows = [
+        _tk_prompt("11:00:00", "zz a short question"),
+        _tk_response("b1", 12, "11:00:01", model=_TK_OTHER_MODEL),
+        *unread,
+    ]
+    _tk_write(store / f"{session}.jsonl", rows)
+
+
+def _token_aggregate(
+    folder: Path,
+    *,
+    unreadable: int = 0,
+    third: str | None = None,
+    registry: bool = True,
+) -> Path:
+    """The aggregate the real extractor writes of a store in `folder`: session A written by
+    `_token_session`, B by `_one_response_session` with `unreadable`, and `third`, when given,
+    as A is. The extractor runs in a folder of its own beside the store, so that its output,
+    which it takes only as a relative path, lands in no project. With `registry` False it is a
+    copy in a plugin folder that has no manifest, so it cannot read the registry and keeps the
+    loads by name."""
+    store = folder / "store"
+    _token_session(store, _SESSION_A)
+    _one_response_session(store, _SESSION_B, unreadable)
+    if third is not None:
+        _token_session(store, third)
+    extractor = _EXTRACTOR
+    if not registry:
+        scripts = folder / "bare" / "plugins" / "core" / "skills" / "x" / "scripts"
+        extractor = _write(scripts / _EXTRACTOR.name, _EXTRACTOR.read_text("utf-8"))
+    work = folder / "extract"
+    work.mkdir(parents=True)
+    ran = subprocess.run(
+        [sys.executable, "-B", str(extractor), str(store), "out"],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return work / "out" / "aggregate.json"
+
+
+def _kit_usages(aggregate: Path) -> dict[str, dict[str, object]]:
+    """Each session's `kitUsage` in `aggregate`, by session id."""
+    data = _tk_dict(json.loads(aggregate.read_text(encoding="utf-8")))
+    entries = cast(list[dict[str, object]], data["sessions"])
+    return {
+        _text_of(entry, "sessionId"): _tk_dict(entry["kitUsage"]) for entry in entries
+    }
+
+
+def _counts_of(usage: Mapping[str, object]) -> dict[str, object]:
+    """The `counts` of a session's record: its kitUsage but `ccVersions` and `notCounted`."""
+    return {
+        key: value
+        for key, value in usage.items()
+        if key not in ("ccVersions", "notCounted")
+    }
+
+
+# Session A's figures, counted by hand from `_token_session`'s rows.
+_TK_A_TOKENS: dict[str, object] = {
+    "main": {
+        _TK_MODEL: _tk_figures(2, 1 + 5),  # r1 and r5
+        f"{_TK_MODEL}:fast": _tk_figures(1, 2),  # r2
+        _TK_OTHER_MODEL: {  # r3: its cache write 30 split 10 and 20, 1000 of its 3000 thinking
+            "responses": 1,
+            "input": 3,
+            "cacheWrite5m": 10,
+            "cacheWrite1h": 20,
+            "cacheRead": 300,
+            "outputThinking": 1000,
+            "outputOther": 2000,
+        },
+        "_other": _tk_figures(1, 4),  # r4, which names no model
+    },
+    "agent": {
+        _TK_MODEL: _tk_figures(2, 6 + 7),  # h1 and h2
+        _TK_OTHER_MODEL: _tk_figures(1, 8),  # h3
+    },
+    "workflow": {_TK_MODEL: _tk_figures(3, 9 + 10 + 11)},  # f1, f2 and f3
+}
+# By skill name. plan-critic's first span holds r2 and r3 (r1 is counted before its own load
+# opens the span), its second r5 (r4 likewise); its spans are [calls, seconds, errors]: the Bash
+# call over 10:00:01 to 10:00:05, the two Workflow calls over 10:00:11 to 10:00:15. The helper's
+# task-learnings span holds h2 and h3, over 10:00:21 to 10:00:23.
+_TK_A_SKILLS: dict[str, dict[str, object]] = {
+    "plan-critic": {
+        "loads": {"model": 2},
+        "spans": [[1, 4, 0], [2, 4, 0]],
+        "spanTokens": {
+            "responses": [2, 1],
+            "input": [2 + 3, 5],
+            "cacheWrite5m": [10, 0],
+            "cacheWrite1h": [20, 0],
+            "cacheWriteOther": [20, 50],
+            "cacheRead": [200 + 300, 500],
+            "outputThinking": [1000, 0],
+            "outputOther": [2000 + 2000, 5000],
+        },
+    },
+    "task-learnings": {
+        "loads": {"agent": 1},
+        "spans": [[0, 2, 0]],
+        "spanTokens": {key: [n] for key, n in _tk_figures(2, 7 + 8).items()},
+    },
+}
+_TK_A_WORKFLOWS: dict[str, object] = {
+    "1 build code": {"main": 1, "tokens": _tk_figures(1, 9)},
+    "3 review code/branch": {"main": 1, "tokens": _tk_figures(1, 10)},
+    "unnamed": {
+        "tokens": _tk_figures(1, 11)
+    },  # f3's folder, which no Workflow result names
+}
+
+
+def _left_out(folder: Path) -> tuple[tuple[int, ...], int, int]:
+    """What reading the ledger leaves out of its `records`: the numbers of its malformed lines,
+    then the counts of its records of another version and of an unknown shape (one the gate
+    refuses). The read keeps only the records that pass the gate, so looking at those records
+    cannot show that one failed it; this does, and is `((), 0, 0)` when every line was kept."""
+    read = read_ledger(folder)
+    return read.malformed_lines, read.unknown_version, read.unknown_shape
+
+
+def test_append_carries_every_token_figure_the_extractor_wrote_and_the_gate_accepts_each_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The real extractor over a store whose session A holds every token rule (two models, a
+    response with no model, a fast one, a skill loaded twice, a helper's span, two Workflow kinds
+    and a run folder no result names, two versions of one plugin) and whose session B is one
+    response. `usage append --event close` writes one record per session whose `counts` is the
+    session's kitUsage but `ccVersions` and `notCounted`: `tokens`, every `spanTokens`, every
+    kind's `tokens` and `loadVersions` are the aggregate's, and each record passes the ledger's
+    gate. Counted by hand: appended 2; records not counted 1, A's Bash call left open."""
+    aggregate = _token_aggregate(tmp_path / "capture")
+    usages = _kit_usages(aggregate)
+    a, b = usages[_SESSION_A], usages[_SESSION_B]
+    # Guard: the aggregate holds every rule, with the figures counted by hand.
+    assert a["tokens"] == _TK_A_TOKENS
+    assert a["skills"] == {_skill_id(name): e for name, e in _TK_A_SKILLS.items()}
+    assert a["workflows"] == _TK_A_WORKFLOWS
+    assert a["loadVersions"] == {"pack-a": {"1.0.0": 1, "2.0.0": 1}}
+    assert b["tokens"] == {"main": {_TK_OTHER_MODEL: _tk_figures(1, 12)}}
+    assert b["loadVersions"] == {}
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+
+    code, out = _run(capsys, _append_argv(aggregate, folder))
+
+    assert code == 0
+    assert out == [
+        "usage: appended 2, already present 0, not measured 0",
+        "usage: sessions measured 2, not measured 0; records not counted 1; "
+        "names unmapped 0",
+    ]
+    assert _left_out(folder) == ((), 0, 0)  # every line written passed the gate
+    records = _records(folder)
+    assert [record["session"] for record in records] == [_SESSION_A, _SESSION_B]
+    for record in records:
+        usage = usages[_text_of(record, "session")]
+        assert record["counts"] == _counts_of(usage)
+        assert record["notCounted"] == usage["notCounted"]
+
+
+def test_append_carries_span_tokens_kept_by_skill_name_when_the_registry_is_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same store, run by a copy of the extractor whose plugin has no manifest: it cannot
+    read the registry, so it keeps the loads by name in `skillsByName`, whose entries hold the
+    spans and `spanTokens` the registry's ids hold when it is read. `usage append` writes them
+    into each record's `counts` unchanged, and each record passes the ledger's gate."""
+    aggregate = _token_aggregate(tmp_path / "capture", registry=False)
+    usages = _kit_usages(aggregate)
+    a = usages[_SESSION_A]
+    # Guard: the copy did not read the registry, and A's loads are kept by name.
+    assert (a["registry"], a["registryReason"]) == ("not read", "manifest absent")
+    assert "skills" not in a
+    assert a["skillsByName"] == _TK_A_SKILLS
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+
+    code, out = _run(capsys, _append_argv(aggregate, folder))
+
+    assert code == 0
+    assert out == [
+        "usage: appended 2, already present 0, not measured 0",
+        "usage: sessions measured 2, not measured 0; records not counted 1; "
+        "names unmapped 0",
+    ]
+    assert _left_out(folder) == ((), 0, 0)  # every line written passed the gate
+    records = _records(folder)
+    assert [record["session"] for record in records] == [_SESSION_A, _SESSION_B]
+    for record in records:
+        usage = usages[_text_of(record, "session")]
+        assert record["counts"] == _counts_of(usage)
+
+
+def test_unreadable_usage_adds_to_the_records_not_counted_that_append_prints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same store with six more records in session B whose usage cannot be read: the
+    extractor counts them as B's `unreadableUsage`, and `usage append` adds them to the records
+    not counted it prints. Counted by hand: A's Bash call left open 1 + B's 6 = 7, where the
+    store without the six prints 1."""
+    aggregate = _token_aggregate(tmp_path / "capture", unreadable=6)
+    usages = _kit_usages(aggregate)
+    # Guard: the six are B's only figure left uncounted, and the open Bash call is A's.
+    assert usages[_SESSION_B]["notCounted"] == {"unreadableUsage": 6}
+    assert usages[_SESSION_A]["notCounted"] == {"unparsedCommands": 1}
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+
+    code, out = _run(capsys, _append_argv(aggregate, folder))
+
+    assert code == 0
+    assert out == [
+        "usage: appended 2, already present 0, not measured 0",
+        "usage: sessions measured 2, not measured 0; records not counted 7; "
+        "names unmapped 0",
+    ]
+    assert [record["notCounted"] for record in _records(folder)] == [
+        {"unparsedCommands": 1},
+        {"unreadableUsage": 6},
+    ]
+
+
+def test_a_refused_span_or_model_key_costs_only_its_session_and_is_counted_never_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Sessions A, B and C that the real extractor wrote (C as A is), then two shapes no
+    extractor writes, planted into the aggregate: a fourth number in one of A's spans, and B's
+    model key renamed `<synthetic>`. Each makes the ledger's gate refuse that session's counts,
+    which fit unplanted. `usage append` writes C's record alone, counts the other two on its
+    skipped line, and no output line or ledger byte holds a planted key or number. The control,
+    the aggregate as the extractor wrote it, records all three with no skipped line. Counted by
+    hand: appended 1, records not counted 1 (C's open Bash call); the control 3 and 2."""
+    aggregate = _token_aggregate(tmp_path / "capture", third=_SESSION_C)
+    data = _tk_dict(json.loads(aggregate.read_text(encoding="utf-8")))
+    usages = {
+        _text_of(entry, "sessionId"): _tk_dict(entry["kitUsage"])
+        for entry in cast(list[dict[str, object]], data["sessions"])
+    }
+    skills = _tk_dict(usages[_SESSION_A]["skills"])
+    spans = cast(list[list[int]], _tk_dict(skills[_skill_id("plan-critic")])["spans"])
+    spans[0].append(_TK_PLANTED)
+    main_tokens = _tk_dict(_tk_dict(usages[_SESSION_B]["tokens"])["main"])
+    main_tokens["<synthetic>"] = main_tokens.pop(_TK_OTHER_MODEL)
+    planted = _write(tmp_path / "planted.json", json.dumps(data))
+    # Guard: each plant is a shape the gate refuses, where the counts as written fit.
+    written = _kit_usages(aggregate)
+    for session in (_SESSION_A, _SESSION_B):
+        assert usage_ledger.counts_problem(_counts_of(written[session])) is None
+        assert usage_ledger.counts_problem(_counts_of(usages[session])) is not None
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+
+    code, out = _run(capsys, _append_argv(planted, folder))
+
+    assert code == 0
+    assert out[:2] == [
+        "usage: appended 1, already present 0, not measured 0",
+        "usage: sessions measured 1, not measured 0; records not counted 1; "
+        "names unmapped 0",
+    ]
+    assert len(out) == 3, out
+    assert out[2].startswith(
+        "usage: skipped 2 aggregate entries that cannot be recorded ("
+    ), out
+    records = _records(folder)
+    assert [record["session"] for record in records] == [_SESSION_C]
+    assert records[0]["counts"] == _counts_of(written[_SESSION_C])
+    shown = "\n".join(out) + ledger_path(folder).read_text(encoding="utf-8")
+    read = planted.read_text(encoding="utf-8")
+    for plant in ("<synthetic>", "synthetic", str(_TK_PLANTED)):
+        assert plant in read, plant  # guard: the plant is in what the append read
+        assert plant not in shown, plant
+
+    control = _repo(tmp_path / "control", ignores_usage=True)
+    code, controlled = _run(capsys, _append_argv(aggregate, control))
+    assert code == 0
+    assert controlled == [
+        "usage: appended 3, already present 0, not measured 0",
+        "usage: sessions measured 3, not measured 0; records not counted 2; "
+        "names unmapped 0",
+    ]

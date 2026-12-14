@@ -56,7 +56,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -88,6 +88,11 @@ SCHEMA_VERSION = 10
 # (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
 # task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
 # walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
+# v11 renames and removes no key and moves no count. Inside sessions[].kitUsage it adds the tokens
+# of each API response, counted once per response: kitUsage.tokens by thread and model key, each
+# skill's spanTokens beside its spans and each Workflow kind's tokens; kitUsage.loadVersions, the
+# plugin version each skill load names; and notCounted.unreadableUsage, the assistant records whose
+# usage could not be read. SCHEMA_KEYS gains no key (see the comment above KIT_API_QUANTITIES).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -3841,7 +3846,8 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     turn (operator_turn_text: a typed prompt or an answer; a task notification or a peer's message
 #     is not one), the next load in the same transcript, or that transcript's end. The record that
 #     ends a span is not in it. A helper's transcript holds no operator turn: only its next load or
-#     its end ends a span there, and a helper's load never ends the main thread's span.
+#     its end ends a span there, and a helper's load never ends the main thread's span. The tokens
+#     of the responses in each span are under spanTokens (the comment above KIT_API_QUANTITIES).
 #   * exposure: the ids that skill_listing attachments name, once per session.
 #   * mapping (map_kit_name): exact and case-sensitive, as Registry.lookup of lemmi_ai_kit.manifest
 #     maps, which this script cannot import: a live name, then a live alias, then a retired name,
@@ -4075,29 +4081,33 @@ def _local_command_output(obj):
 
 
 def _kit_helpers(jsonl_path):
-    """(thread, path) for each helper transcript of a session, in walk_subagents' order."""
+    """(thread, path, run) for each helper transcript of a session, in walk_subagents' order. A
+    Workflow agent's run is the folder directly under subagents/workflows/ that holds it, its run
+    id (None for an agent with no such folder); any other helper's is None."""
     sub_root = jsonl_path.parent / jsonl_path.stem / "subagents"
     if not sub_root.is_dir():
         return []
-    return [
-        (
-            "workflow"
-            if jf.relative_to(sub_root).parts[0] == SUBAGENT_WORKFLOWS_DIR
-            else "agent",
-            jf,
-        )
-        for jf in sorted(sub_root.rglob(SUBAGENT_GLOB))
-    ]
+    helpers = []
+    for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
+        parts = jf.relative_to(sub_root).parts
+        if parts[0] == SUBAGENT_WORKFLOWS_DIR:
+            helpers.append(("workflow", jf, parts[1] if len(parts) > 2 else None))
+        else:
+            helpers.append(("agent", jf, None))
+    return helpers
 
 
 class _KitSpans:
     """The open span of one transcript: a load opens one and closes the one before it. A slash
     command the registry does not map is held until the transcript's next record shows whether it
-    printed local output (not a load) or not (a load)."""
+    printed local output (not a load) or not (a load). The open span also sums the figures of the
+    responses counted while it is open; closing it appends them to `figures`, a list parallel to
+    `loads`."""
 
-    def __init__(self, loads):
+    def __init__(self, loads, figures):
         self.loads = loads  # the session's (source, name, span) list, in load order
-        # [calls, errors, load's time, latest, out] while a span is open
+        self.figures = figures  # each closed span's {quantity: n}, parallel to loads
+        # [calls, errors, load's time, latest, out, sums] while a span is open
         self.span = None
         # (source, name, time) of a slash command not yet known to be a load
         self.held = None
@@ -4107,7 +4117,7 @@ class _KitSpans:
         self.close()
         out = []
         self.loads.append((source, name, out))
-        self.span = [0, 0, when, when, out]
+        self.span = [0, 0, when, when, out, dict.fromkeys(KIT_TOKEN_KEYS, 0)]
 
     def hold(self, source, name, when):
         # A command after a command: the first printed nothing local, so it is a load.
@@ -4142,11 +4152,17 @@ class _KitSpans:
         if self.span is not None:
             self.span[1] += 1
 
+    def add(self, figures):
+        # A response's figures, counted at a record of this transcript, go to the span open then.
+        if self.span is not None:
+            _kit_add(self.span[5], figures)
+
     def close(self):
         if self.span is not None:
-            calls, errors, start, latest, out = self.span
+            calls, errors, start, latest, out, sums = self.span
             seconds = round(latest - start) if start is not None else 0
             out.extend((calls, seconds, errors))
+            self.figures.append(sums)
             self.span = None
 
 
@@ -4207,12 +4223,18 @@ def _kit_user(obj, main, tally, spans, when):
                     spans.hold(by, name, when)
 
 
-def _kit_thread(path, thread, tally):
-    """Count one transcript of a session into `tally` (see the kit-usage comment)."""
+def _kit_thread(path, thread, tally, run=None):
+    """Count one transcript of a session into `tally` (see the kit-usage comment); a Workflow
+    agent's responses also into the figures of its run, `run` (_kit_helpers)."""
     main = thread == "main"
     unreadable = []
     id_to_tool = {}  # the main thread's tool_use ids, which pair an answer with its question
-    spans = _KitSpans(tally["loads"])
+    spans = _KitSpans(tally["loads"], tally["spanFigures"])
+    run_sums = (
+        tally["shell"]["runTokens"].setdefault(run, dict.fromkeys(KIT_TOKEN_KEYS, 0))
+        if thread == "workflow"
+        else None
+    )
     for obj in iter_jsonl(path, unreadable=unreadable):
         version = obj.get("version")
         if isinstance(version, str) and version:
@@ -4234,11 +4256,19 @@ def _kit_thread(path, thread, tally):
         ):
             spans.close()
         if otype == "assistant":
+            # The response is counted before its tool blocks are read: a Skill call in it opens
+            # its span after the response is counted, so the response belongs to the span open
+            # before it, if any.
+            figures = _kit_response(obj, thread, tally)
+            spans.add(figures)
+            if run_sums is not None:
+                _kit_add(run_sums, figures)
             _kit_assistant(obj, thread, tally, spans, id_to_tool, when)
             _kit_shell_calls(obj, thread, tally)
         elif otype == "user":
             _kit_user(obj, main, tally, spans, when)
             _kit_shell_results(obj, tally)
+            _kit_load_version(obj, tally)
         elif otype == "attachment":
             att = obj.get("attachment")
             if isinstance(att, dict) and att.get("type") == SKILL_LISTING:
@@ -4262,24 +4292,37 @@ def _kit_keyed(pairs):
     return dict(sorted(keyed.items()))
 
 
-def _kit_loads(loads, key_of):
-    """{key: {"loads": {source: n}, "spans": [...]}} over `loads`, a key from key_of(name) (None
-    leaves the load out), the spans in load order, the keys sorted."""
+def _kit_loads(loads, figures, key_of):
+    """{key: {"loads": {source: n}, "spans": [...], "spanTokens": {quantity: [n, ...]}}} over
+    `loads` and `figures`, each load's span figures in the same order; a key from key_of(name)
+    (None leaves the load out), the spans in load order, the keys sorted. spanTokens holds one
+    list per quantity that is non-zero in some span, each as long as spans and in its order, and
+    is left out when every quantity is 0 in every span."""
     out = {}
-    for source, name, span in loads:
+    for (source, name, span), sums in zip(loads, figures, strict=True):
         key = key_of(name)
         if key is None:
             continue
-        entry = out.setdefault(key, {"loads": defaultdict(int), "spans": []})
+        entry = out.setdefault(
+            key, {"loads": defaultdict(int), "spans": [], "sums": []}
+        )
         entry["loads"][source] += 1
         entry["spans"].append(span)
-    return {
-        key: {
+        entry["sums"].append(sums)
+    written = {}
+    for key, entry in sorted(out.items()):
+        written[key] = {
             "loads": {s: entry["loads"][s] for s in LOAD_SOURCES if entry["loads"][s]},
             "spans": entry["spans"],
         }
-        for key, entry in sorted(out.items())
-    }
+        lists = {
+            quantity: [sums[quantity] for sums in entry["sums"]]
+            for quantity in KIT_TOKEN_KEYS
+        }
+        span_tokens = {quantity: ns for quantity, ns in lists.items() if any(ns)}
+        if span_tokens:
+            written[key]["spanTokens"] = span_tokens
+    return written
 
 
 def kit_usage_for_session(jsonl_path):
@@ -4294,16 +4337,22 @@ def kit_usage_for_session(jsonl_path):
         "tools": {thread: defaultdict(int) for thread in KIT_THREADS},
         "seen": set(),  # tool_use ids counted so far, over every thread of the session
         "loads": [],  # (source, name, span) in load order: main first, then each helper
+        "spanFigures": [],  # each load's span figures, {quantity: n}, parallel to loads
         "listed": set(),  # the names skill_listing attachments carry
         "versions": set(),
         "shapes": 0,
         "types": defaultdict(int),
         "unreadable": 0,
         "shell": _kit_shell_tally(),  # Bash and Workflow calls (see kit_shell_uses)
+        # Tokens and load versions (the comment above KIT_API_QUANTITIES).
+        "responses": set(),  # message ids met so far, over every thread of the session
+        "tokens": {thread: {} for thread in KIT_THREADS},  # {thread: {model key: sums}}
+        "unreadableUsage": 0,
+        "loadVersions": defaultdict(lambda: defaultdict(int)),  # {plugin: {version: n}}
     }
     _kit_thread(jsonl_path, "main", tally)
-    for thread, path in _kit_helpers(jsonl_path):
-        _kit_thread(path, thread, tally)
+    for thread, path, run in _kit_helpers(jsonl_path):
+        _kit_thread(path, thread, tally, run)
 
     usage = {"registry": REGISTRY_NOT_READ if registry is None else REGISTRY_READ}
     if registry is None:
@@ -4322,7 +4371,7 @@ def kit_usage_for_session(jsonl_path):
     unmapped = set()
     if registry is None:
         usage["skillsByName"] = _kit_loads(
-            tally["loads"], lambda name: _kit_key(name, KIT_SKILL)
+            tally["loads"], tally["spanFigures"], lambda name: _kit_key(name, KIT_SKILL)
         )
     else:
 
@@ -4334,19 +4383,25 @@ def kit_usage_for_session(jsonl_path):
             unregistered[_kit_key(key, KIT_SKILL)] += 1
             return None
 
-        usage["skills"] = _kit_loads(tally["loads"], skill_id)
+        usage["skills"] = _kit_loads(tally["loads"], tally["spanFigures"], skill_id)
         listed = (map_kit_name(registry, name) for name in tally["listed"])
         usage["exposure"] = sorted(
             {key for verdict, key in listed if verdict == KIT_SKILL_ID}
         )
         usage["unregistered"] = {"skills": dict(sorted(unregistered.items()))}
     unmapped_commands = _kit_shell_usage(tally["shell"], registry, usage)
+    usage["tokens"] = _kit_tokens(tally["tokens"])
+    usage["loadVersions"] = {
+        plugin: dict(sorted(by_version.items()))
+        for plugin, by_version in sorted(tally["loadVersions"].items())
+    }
     figures = {
         "unknownShapes": tally["shapes"] + len(versions) - len(usage["ccVersions"]),
         "unknownTypes": _kit_keyed(tally["types"].items()),
         "unreadableLines": tally["unreadable"],
         "unparsedCommands": tally["shell"]["unparsed"],
         "unmappedNames": len(unmapped) + unmapped_commands,
+        "unreadableUsage": tally["unreadableUsage"],
     }
     usage["notCounted"] = {key: value for key, value in figures.items() if value}
     return usage
@@ -4389,7 +4444,8 @@ def kit_usage_for_session(jsonl_path):
 #     script (WORKFLOW_META_NAME_RE; the script is never run); `unnamed` with no name and
 #     `unclassified` when no pattern matches. The kinds are a heuristic over run names. A resume
 #     (resumeFromRunId set) and a runId already counted in the session are not counted again. No
-#     run name is kept.
+#     run name and no run id is kept. A kind's tokens, the figures of its runs' agents, are
+#     described in the comment above KIT_API_QUANTITIES.
 BASH_TOOL = "Bash"
 WORKFLOW_TOOL = "Workflow"
 KIT_CLI_PROGRAM = "lemmi-ai-kit"
@@ -4805,6 +4861,9 @@ def _kit_shell_tally():
         "runs": [],  # {"thread", "meta", "name", "runId", "resume"} of each Workflow call
         "byId": {},  # tool_use id -> its call's or run's entry, which its result fills in
         "unparsed": 0,  # Bash calls whose text leaves something open
+        # run id -> {quantity: n} of the responses its Workflow agents made (_kit_helpers gives
+        # the run id; None for an agent in no run folder)
+        "runTokens": {},
     }
 
 
@@ -4848,7 +4907,8 @@ def _kit_shell_calls(obj, thread, tally):
                 "meta": meta.group(2) if meta else None,
                 "name": None,
                 "runId": None,
-                "resume": isinstance(resume, str) and bool(resume),
+                # the run id a resume names (resumeFromRunId), else None
+                "resume": resume if isinstance(resume, str) and resume else None,
             }
             shell["runs"].append(entry)
         if isinstance(tid, str) and tid:
@@ -4900,23 +4960,51 @@ def _kit_count(leaf, call):
         leaf["errors"] += 1
 
 
-def _kit_workflows(runs):
-    """{kind: {thread: n}} over the session's Workflow runs, a resume and a repeated runId left
-    out."""
-    counted, kinds = set(), {}
+def _kit_run_kinds(runs, counted):
+    """{run id: kind} for each run id a Workflow result of the session names: `counted`, the id of
+    each run _kit_workflows counted with the kind it counted the run under, and each run id that
+    only a resume names, which takes the kind of the run the resume's resumeFromRunId names when
+    that run was counted, else the kind of the resume's own name."""
+    kinds = dict(counted)
+    for run in runs:
+        if run["resume"] and run["runId"] is not None and run["runId"] not in kinds:
+            kinds[run["runId"]] = (
+                counted[run["resume"]]
+                if run["resume"] in counted
+                else workflow_kind(run["name"] or run["meta"])
+            )
+    return kinds
+
+
+def _kit_workflows(runs, run_tokens):
+    """{kind: {thread: n, "tokens": {quantity: n}}} over the session's Workflow runs, a resume and
+    a repeated runId left out of the thread counts. The loop that counts the runs also maps each
+    counted run's id to the kind it counts the run under, so a repeated runId keeps its first
+    run's kind. The figures of each run in `run_tokens` add to the kind of its run id
+    (_kit_run_kinds); a run id no Workflow result names adds to WORKFLOW_UNNAMED. A kind holds
+    tokens only when some quantity is non-zero, so no kind is added for an empty figure."""
+    counted, kinds = {}, {}  # {run id: kind} of the counted runs; {kind: {thread: n}}
     for run in runs:
         if run["resume"] or run["runId"] in counted:
             continue
+        kind = workflow_kind(run["name"] or run["meta"])
         if run["runId"] is not None:
-            counted.add(run["runId"])
-        by_thread = kinds.setdefault(
-            workflow_kind(run["name"] or run["meta"]), defaultdict(int)
-        )
+            counted[run["runId"]] = kind
+        by_thread = kinds.setdefault(kind, defaultdict(int))
         by_thread[run["thread"]] += 1
-    return {
+    written = {
         kind: {thread: by_thread[thread] for thread in KIT_THREADS if by_thread[thread]}
-        for kind, by_thread in sorted(kinds.items())
+        for kind, by_thread in kinds.items()
     }
+    kind_of, figures = _kit_run_kinds(runs, counted), {}
+    for run_id, sums in run_tokens.items():
+        kind = kind_of.get(run_id, WORKFLOW_UNNAMED)
+        _kit_add(figures.setdefault(kind, dict.fromkeys(KIT_TOKEN_KEYS, 0)), sums)
+    for kind, sums in figures.items():
+        tokens = {quantity: n for quantity, n in sums.items() if n}
+        if tokens:
+            written.setdefault(kind, {})["tokens"] = tokens
+    return dict(sorted(written.items()))
 
 
 def _kit_shell_usage(shell, registry, usage):
@@ -4948,10 +5036,241 @@ def _kit_shell_usage(shell, registry, usage):
     usage["commandsByName" if registry is None else "commands"] = written[KIT_COMMAND]
     usage["scripts"] = written[KIT_SCRIPT]
     usage["programs"] = written[KIT_PROGRAM]
-    usage["workflows"] = _kit_workflows(shell["runs"])
+    usage["workflows"] = _kit_workflows(shell["runs"], shell["runTokens"])
     if unregistered:
         usage["unregistered"]["commands"] = dict(sorted(unregistered.items()))
     return len(unmapped)
+
+
+# --- kit usage, part 3: tokens per response and the plugin version of each load ----------------
+# The kit-usage pass also counts the tokens of each API response and the plugin version each skill
+# load names. `tokens` and `loadVersions` are written for every session the pass reads, {} when
+# empty, so their absence means a session that was not measured.
+#   * One response is written as several assistant records (a thinking, a text and a tool_use
+#     record, say) that share its message.id and repeat its usage, so a sum over records counts it
+#     several times. A response is counted once per session, at the first record of its message.id
+#     in the pass's reading order (the main transcript, then each helper, then each Workflow agent,
+#     so a helper that replays its parent's responses adds nothing), before that record's tool
+#     blocks are read; a later record of the same id adds nothing. An assistant record with
+#     neither a message.id key nor a message.usage key is no response and adds nothing.
+#   * tokens is {thread: {model key: {quantity: n}}}, non-zero quantities only: `responses`, a
+#     count, and seven buckets that never overlap and add up to the response's four API
+#     quantities, so a sum over them counts each token once: `input` (input_tokens),
+#     `cacheWrite5m` and `cacheWrite1h` (cache_creation's ephemeral_5m_input_tokens and
+#     ephemeral_1h_input_tokens), `cacheWriteOther` (cache_creation_input_tokens less those two,
+#     the whole when cache_creation is absent), `cacheRead` (cache_read_input_tokens),
+#     `outputThinking` (output_tokens_details.thinking_tokens) and `outputOther` (output_tokens
+#     less thinking). A detail object or value that is absent or null reads as absent, so as 0.
+#     `iterations` is never read: it repeats the top level. A response whose four API quantities
+#     are all 0 (Claude Code's own <synthetic> messages) is not counted.
+#   * The model key is message.model with each flag of KIT_MODEL_FLAGS that differs from its
+#     default appended after a `:`, in that order (`claude-opus-5-5:fast`); a flag that is absent,
+#     null, empty or not a string reads as its default. The whole key then takes the program rule
+#     of _kit_key, so a key that fits no rule, and a response with no model name, are counted
+#     under KIT_OTHER_KEY of the thread. A key is never split at its `:`.
+#   * notCounted.unreadableUsage counts each record whose usage cannot be read, which adds nothing
+#     else: no non-empty string message.id, a usage that is not an object, one of the four API
+#     quantities missing or not a count (an integer from 0 to KIT_TOKEN_COUNT_MAX; a boolean is
+#     not one), a cache_creation or output_tokens_details that is neither null nor an object, a
+#     split or thinking value that is neither null nor a count, or a split part, the split's sum
+#     or a thinking count larger than its whole. A record of an id met before adds nothing here
+#     either.
+#   * spanTokens, beside each entry's `spans` (in `skills`, or `skillsByName` when the registry is
+#     not read), is {quantity: [n, ...]}: a counted response's figures go to the span open in its
+#     own transcript when it is counted, so the response that holds the Skill call opening a span
+#     belongs to the span open before it, if any, and a helper's span holds only that helper's
+#     responses. Each list is as long as `spans` and in its order; a quantity that is 0 in every
+#     span is left out, and an entry whose spans held no counted response has no spanTokens.
+#   * workflows[kind].tokens is {quantity: n} over the responses of every Workflow agent of every
+#     run of the kind. The run id is the agent's folder directly under subagents/workflows/. A
+#     counted run's id takes the kind the run is counted under, so a run id that a later run
+#     names again keeps the first run's kind (_kit_workflows). A run id that only a resume names
+#     takes the kind of the run it resumes when that run was counted, else the kind of the
+#     resume's own name (_kit_run_kinds); a folder whose id no Workflow result names, and an
+#     agent in no run folder, add to WORKFLOW_UNNAMED. A kind holds tokens only when some
+#     quantity is non-zero, so it can hold tokens and no thread count (a resume of a run the
+#     session did not count), and no kind is added for an empty figure.
+#   * loadVersions is {plugin: {version: loads}}. A user record whose text (its string content, or
+#     its first text block that begins so) begins, after leading blanks, with KIT_BASE_DIR_PHRASE,
+#     as the record that follows a skill load does in any thread, is read on that line for a
+#     plugins/cache/<marketplace>/<plugin>/<version>/skills segment, either separator. The plugin
+#     and the version are keys by the program rule of _kit_key (a part that fits none is
+#     KIT_OTHER_KEY) and nothing else of the path is kept; a skill from outside a plugin cache, a
+#     project's own, counts nothing here.
+KIT_API_QUANTITIES = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+KIT_TOKEN_BUCKETS = (
+    "input",
+    "cacheWrite5m",
+    "cacheWrite1h",
+    "cacheWriteOther",
+    "cacheRead",
+    "outputThinking",
+    "outputOther",
+)
+KIT_TOKEN_KEYS = ("responses", *KIT_TOKEN_BUCKETS)  # the order tokens writes them in
+# The largest figure read as a count. No response comes near it; a larger one, which only a
+# hand-made transcript holds, is unreadable usage, so no sum of figures can grow past the digits
+# Python writes as text, which would leave the whole run's aggregate unwritten.
+KIT_TOKEN_COUNT_MAX = 10**12
+# The pricing flags of a usage, each with its default, in the order a model key appends them.
+KIT_MODEL_FLAGS = (
+    ("speed", "standard"),
+    ("service_tier", "standard"),
+    ("inference_geo", "global"),
+)
+# How the record that follows a skill load begins: one of HARNESS_USER_PREFIXES, with its colon.
+KIT_BASE_DIR_PHRASE = "Base directory for this skill:"
+KIT_PLUGIN_CACHE_RE = re.compile(
+    r"(?:^|[/\\])plugins[/\\]cache[/\\][^/\\]+[/\\]([^/\\]+)[/\\]([^/\\]+)[/\\]skills(?:[/\\]|$)"
+)
+
+
+def _kit_token_count(value):
+    """True for a token count: an integer from 0 to KIT_TOKEN_COUNT_MAX. A boolean is not one."""
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= KIT_TOKEN_COUNT_MAX
+    )
+
+
+def _kit_detail(usage, key, parts):
+    """The counts `parts` of the detail object usage[key], each 0 when the object or the value is
+    absent or null; None when the object is neither null nor an object, or a value is neither
+    null nor a count."""
+    detail = usage.get(key)
+    if detail is None:
+        return [0] * len(parts)
+    if not isinstance(detail, dict):
+        return None
+    values = [detail.get(part) for part in parts]
+    if any(value is not None and not _kit_token_count(value) for value in values):
+        return None
+    return [value or 0 for value in values]
+
+
+def _kit_token_figures(usage):
+    """{quantity: n} over KIT_TOKEN_KEYS of one response, from its message.usage, or None when the
+    usage cannot be read (the comment above KIT_API_QUANTITIES). The buckets add up to the four
+    API quantities."""
+    if not isinstance(usage, dict):
+        return None
+    whole = [usage.get(quantity) for quantity in KIT_API_QUANTITIES]
+    split = _kit_detail(
+        usage,
+        "cache_creation",
+        ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"),
+    )
+    thinking = _kit_detail(usage, "output_tokens_details", ("thinking_tokens",))
+    if not all(_kit_token_count(n) for n in whole) or split is None or thinking is None:
+        return None
+    fresh, write, read, output = whole
+    # Every part is a count, so a part larger than its whole makes the sum larger too.
+    if sum(split) > write or thinking[0] > output:
+        return None
+    five, hour = split
+    return {
+        "responses": 1,
+        "input": fresh,
+        "cacheWrite5m": five,
+        "cacheWrite1h": hour,
+        "cacheWriteOther": write - five - hour,
+        "cacheRead": read,
+        "outputThinking": thinking[0],
+        "outputOther": output - thinking[0],
+    }
+
+
+def _kit_model_key(model, usage):
+    """The key a response's tokens are counted under: its model name with each flag of
+    KIT_MODEL_FLAGS that differs from its default appended after a `:`, the whole by the program
+    rule of _kit_key; KIT_OTHER_KEY for a response with no model name."""
+    if not isinstance(model, str) or not model:
+        return KIT_OTHER_KEY
+    parts = [model]
+    for flag, default in KIT_MODEL_FLAGS:
+        value = usage.get(flag)
+        if isinstance(value, str) and value and value != default:
+            parts.append(value)
+    return _kit_key(":".join(parts))
+
+
+def _kit_response(obj, thread, tally):
+    """Count one assistant record's response into tally["tokens"][thread], once per session at the
+    first record of its message.id (the comment above KIT_API_QUANTITIES). The response's figures,
+    {quantity: n} over KIT_TOKEN_KEYS, when it was counted at this record; else None."""
+    message = obj.get("message")
+    if not isinstance(message, dict) or (
+        "id" not in message and "usage" not in message
+    ):
+        return None  # no response
+    message_id = message.get("id")
+    figures = None
+    if isinstance(message_id, str) and message_id:
+        if message_id in tally["responses"]:
+            return None  # a later record of a response counted, or found unreadable, before
+        tally["responses"].add(message_id)
+        figures = _kit_token_figures(message.get("usage"))
+    if figures is None:
+        tally["unreadableUsage"] += 1
+        return None
+    if not any(figures[bucket] for bucket in KIT_TOKEN_BUCKETS):
+        return None  # all four API quantities are 0
+    key = _kit_model_key(message.get("model"), message["usage"])
+    sums = tally["tokens"][thread].setdefault(key, dict.fromkeys(KIT_TOKEN_KEYS, 0))
+    for quantity, n in figures.items():
+        sums[quantity] += n
+    return figures
+
+
+def _kit_add(sums, figures):
+    """Add `figures`, {quantity: n} over KIT_TOKEN_KEYS, to `sums`; None adds nothing."""
+    if figures is not None:
+        for quantity, n in figures.items():
+            sums[quantity] += n
+
+
+def _kit_tokens(tokens):
+    """kitUsage.tokens from the tally's {thread: {model key: sums}}: the threads in KIT_THREADS'
+    order and the keys sorted, each with its non-zero quantities; a thread with no counted
+    response is left out, so a session with none has {}."""
+    return {
+        thread: {
+            key: {quantity: n for quantity, n in sums.items() if n}
+            for key, sums in sorted(by_key.items())
+        }
+        for thread, by_key in tokens.items()
+        if by_key
+    }
+
+
+def _kit_load_version(obj, tally):
+    """Count into tally["loadVersions"] the plugin and version that a user record naming a skill's
+    base directory names (the comment above KIT_API_QUANTITIES), at most once a record."""
+    content = _message_content(obj)
+    if isinstance(content, str):
+        texts = [content]
+    elif isinstance(content, list):
+        texts = [
+            b.get("text")
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        ]
+    else:
+        return  # _kit_user counted the record as an unknown shape
+    for text in texts:
+        if isinstance(text, str) and text.lstrip().startswith(KIT_BASE_DIR_PHRASE):
+            path = text.lstrip()[len(KIT_BASE_DIR_PHRASE) :].split("\n", 1)[0].strip()
+            found = KIT_PLUGIN_CACHE_RE.search(path)
+            if found:
+                plugin, version = (_kit_key(part) for part in found.groups())
+                tally["loadVersions"][plugin][version] += 1
+            return
 
 
 # The reasons of the aggregate's top-level `unmeasured` (v10): fixed words, never a path
