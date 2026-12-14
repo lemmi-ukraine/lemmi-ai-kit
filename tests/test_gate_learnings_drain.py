@@ -1927,23 +1927,52 @@ def test_an_edit_the_gate_cannot_place_in_the_store_file_is_judged_by_its_fragme
     )
 
 
-def test_a_fragment_s_new_text_keeps_a_leading_byte_order_mark(
+def test_a_fragment_reads_a_leading_byte_order_mark_as_a_file_start_only_in_its_old_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Judged by its fragment (the old text is not in the file), an Edit whose new text puts a
-    byte order mark before the heading it keeps is a removal: a fragment is not a file's start,
-    so the lint would not drop that mark, and the heading behind it is no `### ` line. Must not
-    allow it (the mark dropped from the new text, the heading counted as kept). The control: the
-    same heading with no mark is no removal."""
+    """Judged by its fragment (the old text is not in the file). Only a file's start carries a
+    byte order mark, and an old text may be that start, a new text alone may not:
+    (a) a new text that puts a mark before the heading it keeps is a removal (the heading behind
+    it is no line start), must not be allowed with the mark dropped from the new text;
+    (b) an old text that opens with a mark and a heading, replaced by nothing, removes that
+    heading, must not be allowed with the mark kept in the old text;
+    (c) an old and a new text that both open with the mark and the heading, the body reworded,
+    remove nothing, must not be denied; and the control, the heading with no mark, kept."""
     project = _make_s10(tmp_path)
+    mark = chr(0xFEFF)
     stale = "### [2026-11-30] Gone already\nbody\n"
     assert stale not in (project / _ALPHA).read_text(encoding="utf-8")
-    behind_a_mark = _store_edit(project, _ALPHA, stale, "﻿" + stale)
-    assert _decision(_judge(behind_a_mark, project, monkeypatch)) == "DENY"
+    behind_a_mark = _store_edit(project, _ALPHA, stale, mark + stale)
+    assert _decision(_judge(behind_a_mark, project, monkeypatch)) == "DENY", "(a)"
+    marked_removed = _store_edit(project, _ALPHA, mark + stale, "")
+    assert _decision(_judge(marked_removed, project, monkeypatch)) == "DENY", "(b)"
+    reworded = _store_edit(
+        project, _ALPHA, mark + stale, mark + stale.replace("body", "reworded")
+    )
+    assert _judge(reworded, project, monkeypatch) == "", "(c)"
     plain = _store_edit(project, _ALPHA, stale, stale)
     assert _judge(plain, project, monkeypatch) == "", (
         "the control: an unchanged heading"
     )
+
+
+def test_a_legacy_write_that_only_adds_a_byte_order_mark_removes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The legacy Write arm counts the written content as the lint reads the file it leaves: a
+    leading byte order mark dropped. A Write that only puts a mark before the buffer's unchanged
+    text removes nothing and is allowed. Must not be denied (the mark kept, so a first-line
+    heading behind it counted as removed). The positive precondition: dropping the buffer's last
+    entry from the same text is denied."""
+    project = _make_s10(tmp_path)
+    text = (project / _LEGACY).read_text(encoding="utf-8")
+    assert text.startswith("# "), text[:20]
+    first_line_entry = "### [2026-12-01] First line\nbody\n\n" + text
+    (project / _LEGACY).write_text(first_line_entry, encoding="utf-8")
+    marked = _write_to(project, _LEGACY, chr(0xFEFF) + first_line_entry)
+    assert _judge(marked, project, monkeypatch) == "", "a mark alone is no removal"
+    dropped = _write_to(project, _LEGACY, first_line_entry.split("\n\n", 1)[1])
+    assert _decision(_judge(dropped, project, monkeypatch)) == "DENY"
 
 
 # The cold read's Blocker: a line separator before a fence marker, inside a line, opens no fence

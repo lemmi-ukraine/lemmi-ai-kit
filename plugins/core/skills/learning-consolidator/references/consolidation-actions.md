@@ -637,14 +637,15 @@ removed elsewhere moves no row of the plan.
   drain remove the file's entries, with `<file>` the named file's path, filled in shell-quoted:
 
   ```bash
-  grep -q -F -- '### ' <file>; [ "$?" -eq 1 ] && rm -- <file>
+  grep -q -e '^### ' -e $'\r### ' -e $'^\xef\xbb\xbf### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
   ```
 
-  grep looks for `### ` anywhere in the file, as fixed text, because the lint reads more line starts
-  than grep does (after a lone carriage return, behind a leading byte-order mark); a `### ` inside a
-  line keeps a file that holds no entry, which only waits for the next drain. grep exits 1 only when
-  it read the whole file and found none; a match (0) or a file it could not read (2) leaves the
-  file in place. A named file that still
+  grep ends a line at a newline alone, and the lint reads two more line starts, so the command (bash,
+  for its `$'...'` quoting) looks for `### ` at a line's start,
+  after a lone carriage return, and behind the byte-order mark a file may open with. A `### ` inside
+  a line, such as the legacy buffer's header quoting the entry form, is no line start, so a drained
+  buffer still goes. grep exits 1 only when it read the whole file and found none; a match (0) or a
+  file it could not read (2) leaves the file in place. A named file that still
   stands afterwards holds a lesson added during the drain, which waits for the next one, and the
   changelog entry names only the files the command deleted.
 - **The legacy buffer** `.ai/learnings.md` is drained like any store file, and no session writes a
@@ -888,7 +889,7 @@ them, and **Edit appending under the entry's own category header** to add one.
 | Previous drain's count (Phase 1, step 0) | reads the store's `### ` heading count at the drain's commit, every store file together | compares it with the post-drain count the drain reported |
 | Copies of the store (Phase 1, step 1) | writes each copy of a store file to its own scratch file outside the store's folder, with the command in [§ Buffer Copies and Parked Lessons](#buffer-copies-and-parked-lessons) | reads each scratch file, then appends the entries only the copy holds under their own category sections |
 | Restore point and byte copies (Phase 5) | commits the store as it stands in its own commit, copies each store file the drain will write to its byte copy's path, confirms each copy is byte-identical, and exports the store at that commit into the snapshot directory for Step 6 with the block of `drain_audit.py`'s module docstring ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) | confirms with Grep in count mode that each byte copy holds as many entries as its store file, then cites the commit id |
-| Deleting an emptied file (Phase 5) | runs, for each file the session names after its last fresh Read, the command in [§ Draining the Store](#draining-the-store), which deletes the file only when no line in it starts with `### ` at that moment, on the day of the gate record | Reads each named file: one that still stands keeps its new lesson for the next drain. Then re-counts the store with Grep in count mode against the count the plan leaves (more is a peer's new entries, fewer is a loss in a file that stays); the re-count cannot see a lesson deleted with its file, which only the command's own check guards. Then names each file the command deleted in the changelog entry |
+| Deleting an emptied file (Phase 5) | runs, for each file the session names after its last fresh Read, the command in [§ Draining the Store](#draining-the-store), which deletes the file only when no line in it starts with `### ` at that moment (a line start as the lint reads one: after a lone carriage return, or behind an opening byte-order mark, too), on the day of the gate record | Reads each named file: one that still stands keeps its new lesson for the next drain. Then re-counts the store with Grep in count mode against the count the plan leaves (more is a peer's new entries, fewer is a loss in a file that stays); the re-count cannot see a lesson deleted with its file, which only the command's own check guards. Then names each file the command deleted in the changelog entry |
 | Recovery read (C1, no snapshot exists) | exports the store's last committed contents into a new scratch folder with that same block, the last commit as `<restore-commit>`, never over a byte copy's path | audits against it and states the coverage as partial: a reconstruction is not evidence |
 
 ## Gate Record

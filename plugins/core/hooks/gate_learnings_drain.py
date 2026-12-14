@@ -261,16 +261,17 @@ def _count(text, *, drop_mark=True):
 def _fragment_removes(edits):
     """The legacy count for an Edit: the `### ` headings each edit's old text has beyond its new.
 
-    A fragment is not a file's start, so its new text keeps a leading mark and a heading behind
-    one is not counted as added; its old text loses one, so a heading behind a mark the file
-    starts with is counted as removed. Both lean toward a denial."""
-    return sum(
-        max(
-            0,
-            _count(e.get("old_string")) - _count(e.get("new_string"), drop_mark=False),
-        )
-        for e in edits
-    )
+    Only a file's start may carry a byte order mark. An old text that opens with one may be
+    that start, so it loses the mark and a heading behind it counts as removed. A new text loses
+    its mark only when the old text opens with one too (the same start, kept); a new text alone
+    opening with one is no file's start, so a heading behind it is not counted as added. Both
+    lean toward a denial, and an edit that keeps a marked first heading removes nothing."""
+    total = 0
+    for edit in edits:
+        old, new = edit.get("old_string"), edit.get("new_string")
+        same_start = isinstance(old, str) and old.startswith(BOM)
+        total += max(0, _count(old) - _count(new, drop_mark=same_start))
+    return total
 
 
 def store_target(path):
