@@ -42,6 +42,40 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-13
 
+### INFRA-ADDED: The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+- **What:** `service-index` with `--write` writes a third block into the map file, `.ai/team-map.md`: the provenance block (`workspace-provenance`). It records, for each service, the values of its row that are the kit's, and the stamp:
+  - its source files at that write (a `tsconfig.json` only beside a `package.json`);
+  - a SHA-256 digest of each file read for a value, which for a `package.json` and the root `AGENTS.md` and `README.md` covers only the parts the kit reads;
+  - what the write could not read.
+
+  **Writes.** In the map-file layout a later write still keeps every value the team wrote, while a value the kit recorded as its own follows its source:
+  - a changed declaration is rewritten;
+  - one no source declares any more is removed;
+  - an interface a source newly declares is added to Produces;
+  - a cell the team clears is filled again.
+
+  The dry run lists each rewrite, removal and added interface under `kit values changed`, which the team lead's yes approves; a cell the team cleared shows its new value in the table. The old layout, the run that moves the table into the map file, and a service with a source the run could not read keep the fill-only rule.
+
+  **The lookup.** `team-map` prints, below the table and the file it read, one `freshness <service>:` line per printed service: `unchanged`, `changed since read` with the files, or `unknown` with its reason. Then it prints one sentence on what freshness cannot see. Its exit codes are unchanged.
+
+  `changed since read` means a file the kit read has changed, not that a value has. An edit inside a Routes section of a root `AGENTS.md` or `README.md`, or to the root `package.json`'s `scripts.test`, reads so until the next write. A prose-only edit of a root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one and its Routes sections, reads `unchanged`.
+
+  **The workspace scan.** `spec-check --workspace` without `--spec` judges each service the same way:
+  - a Major `changed-since-read` finding for a service whose files changed;
+  - exit 2 when no finding is left and a service's freshness could not be measured, with `--write-baseline` writing nothing then;
+  - a row whose folder is not in the workspace is left out and reported as `row-without-folder`.
+
+  **A broken block.** A provenance block the kit cannot parse stops a write, naming its line, and deleting the block lets the next write start over. The way back with `--in-agents-md` removes the block with the map file.
+
+  **Reading files.** The readers now find a root file by the text of its name. That ends a Windows-only reading of a differently cased root `readme.md` or `makefile` (not run on Windows; the readers now compare names, which ends it by construction). A file named like a source that is no regular file, a named pipe say, is never opened.
+- **Why:** A value the kit wrote looked like the team's, so a changed declaration, a version bump say, was reported and never written. Nothing told a session whether the files a row came from had changed since the map was written.
+
+  Update every member's kit before the first `--write` with this one: an older kit's way back stops at the provenance block.
+
+  Checked on real data before release: four repositories, two of which had direct commits on their main lines to replay, 38 commits (1 and 37), each replayed as a write at its parent and a lookup at the commit. With the first stamp (whole-file digests, and every `tsconfig.json` listed), 7 commits read `changed since read` and 6 of them changed no value: edits to a `package.json`'s dependencies or to scripts other than `test`, prose in a root `AGENTS.md`, a `tsconfig.json` moved by a folder rename. With the stamp narrowed to the parts the readers take, 1 commit reads `changed since read`, the one that changed a value. None was missed, and every service written read `unchanged` right after its write.
+- **Files:** `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `plugins/core/skills/kit-setup/SKILL.md`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `plugins/core/skills/spec-driven-dev/references/multi-service.md`, `plugins/core/src/lemmi_ai_kit/accepted_findings.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/provenance.py`, `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/src/lemmi_ai_kit/spec_check.py`, `plugins/core/src/lemmi_ai_kit/workspace.py`, `tests/fixtures/three-service/.ai/team-map.md`, `tests/test_accepted_findings.py`, `tests/test_brief_check.py`, `tests/test_provenance.py`, `tests/test_service_index.py`, `tests/test_spec_check.py`, `tests/test_team_map_lookup.py`
+- **Affected workflows:** kit-setup's workspace mode; the team-map lookup that spec-driven-dev's multi-service reference runs before it classifies a task; `spec-check --workspace` in a team's CI, which can now exit 1 for a changed service and 2 for freshness it could not measure
+
 ### INFRA-MODIFIED: The session extractor counts each response's tokens once, by thread, model, skill span and Workflow kind, and the plugin version of each skill load
 - **What:** the session extractor (schema 11) counts, inside `sessions[].kitUsage`, the tokens of each API response once per session, at the first record of its `message.id`: `tokens` by thread and model key (the model name with each pricing flag, `speed`, `service_tier` or `inference_geo`, that differs from its default appended after a `:`), as `responses` and seven buckets that never overlap and add up to the response's four API quantities (`input`, `cacheWrite5m`, `cacheWrite1h`, `cacheWriteOther`, `cacheRead`, `outputThinking`, `outputOther`); `spanTokens` beside each skill's `spans`, one list per quantity; `tokens` in each Workflow kind, over the agents of its runs, a run that only a resume names included and the agents of a run no Workflow result names under `unnamed`; `loadVersions`, the plugin and plugin version that each skill load's base-directory line names; and `notCounted.unreadableUsage`, the assistant records whose usage could not be read. `tokens` and `loadVersions` are written for every session the pass reads, `{}` when empty, so an older aggregate or ledger record without them reads not measured, never 0. The `usage` subcommand's `append` and `sweep` copy the new keys into each session record with no code change; the usage table prints none of the figures, and its Coverage line of records not counted names `unreadableUsage` when a record carries it. `references/extractor-output-schema.md` documents the keys, the rules and the ledger gate's size limit (about 2,200 skill spans a session), and `references/kit-usage.md` says what a session record now holds.
 - **Why:** the usage ledger counted no tokens, while token figures had already moved a kit decision, each measured once, by an untracked script, over transcripts Claude Code deletes after 30 days by default. Claude Code writes one response as several records that repeat its usage, so a sum over records overstated every quantity by 1.97 to 2.85 times in the measured window; counting each response once gives figures a reader can sum, and the ledger keeps them from the first session it records. Tokens also bind: the same window held 52 usage-limit stops in 3.3 days, 34 of them in Workflow agents.

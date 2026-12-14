@@ -20,14 +20,22 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `brief-check` — the multi-service brief lint: one brief's Service section against
   the workspace's team map. Read-only unless `--write-baseline`; see `brief_check.py`.
 - `spec-check` — the multi-service drift check: a workspace's team map against its
-  child repositories and, with a spec, the spec's declared ids against each other.
-  Read-only unless `--write-baseline`; see `spec_check.py`.
+  child repositories and, with a spec, the spec's declared ids against each other; without a
+  spec, also each service's freshness since the last `service-index --write`. Read-only unless
+  `--write-baseline`, which writes nothing and exits 2 when a service's freshness could not be
+  measured. Exit 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when a
+  service's freshness could not be measured and no finding is left; see `spec_check.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
-  repository declares; with `--write`, put them into the tracked location's `.ai/team-map.md`
+  repository declares, and the provenance block that records the kit's values and the source
+  files each service was read from (a dry run prints the would-be block, a write prints no
+  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
-  or return to the old layout, both in that AGENTS.md. See `service_index.py`.
+  or return to the old layout, the team map and the overview in that AGENTS.md and no block.
+  Exit 0 every declared source read, 2 could not measure or refused. See `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
-  from, found as the multi-service checks find it (`workspace.find_team_map`). Read-only.
+  from, found as the multi-service checks find it (`workspace.find_team_map`); then each
+  printed service's freshness, one line per service, and a sentence on what freshness cannot
+  see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -66,6 +74,7 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    provenance,
     publish,
     scaffold,
     service_index,
@@ -393,13 +402,19 @@ def _build_parser() -> argparse.ArgumentParser:
     spec_check_p = sub.add_parser(
         "spec-check",
         allow_abbrev=False,
-        help="the multi-service drift check: a spec's declared ids against each other and the workspace",
+        help=(
+            "the multi-service drift check: a spec's declared ids against each other and the "
+            "workspace, and without --spec each service's freshness"
+        ),
         description=(
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
-            "contract: hops. Only declared ids are compared. Read-only unless "
-            "--write-baseline. Exit 0 clean, 1 findings, 2 could not measure or no verdict. "
-            "Every path is absolute."
+            "contract: hops. Only declared ids are compared. Without --spec it also judges "
+            "each service's freshness since the last service-index --write. Read-only unless "
+            "--write-baseline, which writes nothing and exits 2 when a service's freshness "
+            "could not be measured. Exit 0 clean, 1 findings, 2 could not measure or no "
+            "verdict, and 2 too when a service's freshness could not be measured and no "
+            "finding is left. Every path is absolute."
         ),
     )
     spec_check_p.add_argument(
@@ -429,12 +444,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "Walks each child git repository of the workspace and reads only declared "
             "sources: build files, AGENTS.md and README.md, OpenAPI, .proto and GraphQL "
             "files and route tables. Without --write it prints the merged team map, the "
-            "overview, the pointer, the fields the team must fill and every source it could "
-            "not read; with --write it writes the team map and the overview into the tracked "
-            "location's .ai/team-map.md, and the pointer to it into its AGENTS.md, and "
-            "nothing else. With --in-agents-md it keeps or returns to the old layout: both "
-            "blocks in AGENTS.md, and with --write the map file removed. Exit 0 every "
-            "declared source read, 2 could not measure or refused. Every path is absolute."
+            "overview, the provenance block that records the kit's values and the source "
+            "files each service was read from, the pointer, the kit values it changed, the "
+            "fields the team must fill and every source it could not read; with --write it "
+            "writes the three blocks into the tracked location's .ai/team-map.md, and the "
+            "pointer to it into its AGENTS.md, and nothing else, and prints no digest. With "
+            "--in-agents-md it keeps or returns to the old layout: the team map and the "
+            "overview in AGENTS.md, no provenance block, and with --write the map file "
+            "removed. Exit 0 every declared source read, 2 could not measure or refused, a "
+            "provenance block it cannot read included. Every path is absolute."
         ),
     )
     service_index_p.add_argument(
@@ -455,8 +473,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help=(
-            "write the team map and the overview into the tracked location's "
-            ".ai/team-map.md, and the pointer into its AGENTS.md"
+            "write the team map, the overview and the provenance block into the tracked "
+            "location's .ai/team-map.md, and the pointer into its AGENTS.md; with "
+            "--in-agents-md, the old layout instead"
         ),
     )
     service_index_p.add_argument(
@@ -476,8 +495,13 @@ def _build_parser() -> argparse.ArgumentParser:
             "Finds the workspace's team map as the multi-service checks do: in the workspace "
             "folder, then in each child repository, its .ai/team-map.md and then its "
             "AGENTS.md. Prints the table's header, its delimiter row and every row, or with "
-            "--service that service's row, then the file it read. Read-only. Exit 0 printed, "
-            "1 no such service, 2 could not measure. Every path is absolute."
+            "--service that service's row, then the file it read; then, for each printed "
+            "service in the order of its first row, a line freshness <service>: unchanged, "
+            "changed since read with the files, or unknown with the reason, and last a "
+            "sentence on what freshness cannot see. Read-only: it opens the search's files "
+            "and the printed services' read files only. Exit 0 printed, whatever the "
+            "freshness, 1 no such service, 2 could not measure; exit 1 and 2 print one line "
+            "and no freshness. Every path is absolute."
         ),
     )
     team_map_p.add_argument(
@@ -489,7 +513,10 @@ def _build_parser() -> argparse.ArgumentParser:
     team_map_p.add_argument(
         "--service",
         metavar="NAME",
-        help="the service whose row to print, named as its folder is; without it, the whole table",
+        help=(
+            "the service whose row and freshness to print, named as its folder is; without "
+            "it, the whole table and the freshness of each of its services"
+        ),
     )
 
     cite_check_p = sub.add_parser(
@@ -1947,7 +1974,9 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "judge the run by the accepted-findings file in the tracked location: a finding it "
-            "accepts prints as pre-existing, and only one it does not accept sets exit 1"
+            "accepts prints as pre-existing, and only one it does not accept sets exit 1; "
+            "with none left, spec-check's workspace scan still exits 2 when it could not "
+            "measure a service's freshness"
         ),
     )
     group.add_argument(
@@ -1955,7 +1984,10 @@ def _baseline_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "write this run's findings into the accepted-findings file in the tracked location, "
-            "replacing the entries of the files this run reads; exit 0 when written. A "
+            "replacing the entries of the files this run reads; exit 0 when written. A run "
+            "that could not measure or gave no verdict writes nothing and exits 2, and so "
+            "does spec-check's workspace scan when it could not measure a service's "
+            "freshness. A "
             "person's command, never an agent's: the file is reviewed in the tracked "
             "location's pull request"
         ),
@@ -2017,10 +2049,15 @@ def _printable(line: str) -> str:
 
 def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
-    row `service` names) as the file holds them, then the file read; 1 when no row names
+    row `service` names) as the file holds them, then the file read, then a tail a reader can
+    drop: one `freshness` line per printed service, in the order of its first row and once
+    however many rows name it (`service_index.verdicts`), and the sentence on what freshness
+    cannot see (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
-    `service`. It writes nothing, and opens files only through the search, which passes each
-    through the workspace guard."""
+    `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
+    reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
+    the search's files, each through the workspace guard, and the read files of the printed
+    services that the provenance block holds a digest for, as `verdicts` opens them."""
     if not given.is_absolute():
         return [
             f"could not measure: --workspace {given.as_posix()} is a relative path; every "
@@ -2076,7 +2113,13 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
         lines.append(
             f"{where}: a character outside ASCII or a control character is printed as ?"
         )
-    return [*lines, f"read from {where}"], 0
+    # The tail a reader can drop: one verdict per printed service, in the order of its first
+    # row, a repeated Service once, then the sentence once. Only the failures that give a reason
+    # for `unknown` are caught inside `verdicts`; any other leaves the lookup for `main`.
+    printed = list(dict.fromkeys(row.service for row in chosen))
+    judged = service_index.verdicts(folder, block, printed)
+    tail = [judged[name].line for name in printed]
+    return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
 def _cmd_team_map(args: argparse.Namespace) -> int:

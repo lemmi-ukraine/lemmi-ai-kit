@@ -210,11 +210,15 @@ generated block against what detection would produce now. Where a block has been
 hand-edited it says so and asks you, per block, whether to keep, replace, or merge.
 Content outside every marked block is not touched.
 
-The blocks that belong to workspace mode (below) are the exception: the team map and the
-workspace overview in `.ai/team-map.md`, the pointer to that file in the parent's
-`AGENTS.md`, and the import block that workspace mode adds to a `CLAUDE.md` you wrote.
-Refresh leaves them unchanged and prints the command that regenerates the team map and the
-overview from what your services declare now, keeping every value your team wrote.
+The blocks that belong to workspace mode (below) are the exception: the team map, the
+workspace overview and the provenance block in `.ai/team-map.md`, the pointer to that file in
+the parent's `AGENTS.md`, and the import block that workspace mode adds to a `CLAUDE.md` you
+wrote. Refresh leaves them unchanged and prints the command that regenerates the team map, the
+overview and the provenance block from what your services declare now. In `.ai/team-map.md` that
+command keeps each value your team put in a cell, though one that equals what its source declares
+becomes the kit's, and a value of the kit's follows its source; with the table still in
+`AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
+not read, it keeps every value and only fills empty cells.
 
 Run it after you change package manager, add CI, or rename your test command.
 

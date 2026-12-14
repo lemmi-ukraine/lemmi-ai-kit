@@ -33,12 +33,64 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 Print every row, not only the rows of the services the task's files lie in: the services that
 consume a contract the change changes are named in other services' Produces and Consumes cells. With
 no pointer loaded (no `CLAUDE.md` imports the tracked `AGENTS.md`), run the same command on the
-parent folder of the repositories. Exit 0 prints the table and names the file it read. With
-`--service <service>` it prints that service's row only, and exit 1 means the map has no such
-service. Exit 2 means it found no map or could not read it: stop before the design and report its
-line, as for a missing map below, and draw no graph from guesses. A workspace set up before the map
-file existed still holds the table in its `AGENTS.md`, and the lookup reads it there until the next
-`--write` moves it. Decide from the table and from where the task's files to modify lie:
+parent folder of the repositories. Exit 0 prints the table, names the file it read and then gives
+each printed service's freshness (below), whatever that freshness is. With `--service <service>` it
+prints that service's row and freshness only, and exit 1 means the map has no such service. Exit 2
+means it found no map or could not read it: stop before the design and report its line, as for a
+missing map below, and draw no graph from guesses. Exit 1 and exit 2 print one line and no
+freshness. A workspace set up before the map file existed still holds the table in its `AGENTS.md`,
+and the lookup reads it there until the next `--write` moves it.
+
+**Freshness** says whether the source files the kit reads to fill a row have changed since the
+last `service-index` with `--write`: by content for each file whose content can change a value,
+and for a `package.json` and the service's root `AGENTS.md` and `README.md` only by the parts the
+kit reads from them; by presence for a file the kit counts by its name, a `tsconfig.json` only
+where a `package.json` sits beside it. Below the `read from` line comes one
+`freshness <service>:` line per printed service, in the order of its first row and once however many
+rows name it, then one sentence on what freshness cannot see. Each line gives one of three verdicts:
+
+- `unchanged`: the service's source files are the ones the last write listed, and each file whose
+  content can change a value (an OpenAPI document, a `.proto` file, a `package.json`, the root
+  `AGENTS.md`, `README.md` or `Makefile`) still has the digest that write recorded, which for a
+  `package.json` and the root `AGENTS.md` and `README.md` is a digest of the parts the kit reads; a
+  file counted by its name, such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or
+  a GraphQL schema, is compared by its presence only. As the sentence says, an edit of those three
+  files outside the parts the kit reads, and a change anywhere else in the service, its code
+  included, also read as unchanged.
+- `changed since read`, then each changed file with `(edited)`, `(appeared)` or `(gone)`, and after
+  `could not read:` each file or folder that the last write could not read or that cannot be listed
+  or read now. It means that a file the kit read to fill the row has changed, not that a value has.
+  Every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more
+  than its line endings (a CRLF reads as LF) reads `changed since read` until the next
+  `service-index` with `--write`, and so does an edit of the command on the first
+  `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the root
+  `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses as
+  a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
+  the root one, its `scripts.test`; so does a root `README.md` left with a code block that never
+  closes or with bytes that are not UTF-8 text, while a root `AGENTS.md` left so gives no verdict:
+  the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to
+  a Routes table or a changed `scripts.test` string reads so though no value changes. A Routes
+  section runs to the next heading of its level or above, so a line added at its end, even the
+  blank line above a new heading placed directly below it, reads so too. A prose-only edit of the
+  service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
+  and its Routes sections, reads `unchanged`, and so does a dependency's new version in a
+  `package.json`. Read the named files before you rely on that row;
+  the dry run of `service-index` lists under `kit values changed` each of the kit's own values that
+  a write would rewrite or remove, and each interface it would add to a Produces cell that holds
+  others; a value that only fills an empty cell shows in the table.
+- `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
+  layout, which records nothing to compare; the map file holds no provenance block yet, until the
+  next write the team lead approves; the block cannot be read, at the line it names: if
+  `service-index` stops on it too, deleting the block lets the next write start over, and if not,
+  the next write replaces it; no service repository directly inside the workspace has the row's
+  exact name (the line reads
+  `no service repository directly inside the workspace is named <service>`: no such folder, a folder
+  that is no git repository, the specs repository, a child link, or a name in another form such as
+  another case); the block has no entry for the service; the last write could not read one of the
+  service's files or folders; a folder of the service cannot be listed now; a file the kit read
+  cannot be read now; or the service has no source file to compare.
+
+Decide from the table and from where the task's files to modify lie:
 
 | Team map | The task's files lie in | Result |
 |---|---|---|
@@ -73,10 +125,18 @@ mode writes it), and draw no graph from guesses.
 ## The workspace, the team map and the hosts
 
 The team map is one marked block of the map file, `.ai/team-map.md` in the tracked location, shown
-below as it sits there. kit-setup's workspace mode writes it and keeps every value the team wrote.
-It also puts a pointer into the tracked location's `AGENTS.md`: a block with the same id and the
-same heading, the `Spec location` line, a `Services:` line and one sentence, and no table. The
-languages and commands below are only examples.
+below as it sits there. kit-setup's workspace mode writes it, and below it the workspace overview
+and the provenance block, which records which values in the table are the kit's and each service's
+source files (a `tsconfig.json` only beside a `package.json`), with a digest of each file whose
+content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the
+parts the kit reads). A later write keeps
+each value the team put in a cell, though one that equals what
+its source declares becomes the kit's; a value of the kit's follows its source, and a cell the team
+clears is filled again. In the old layout, on the write that moves the table into the map file, and
+for a service with a source the write could not read, the write keeps every value in the table and
+only fills an empty cell. Workspace mode also puts a pointer into the tracked location's `AGENTS.md`: a
+block with the same id and the same heading, the `Spec location` line, a `Services:` line and one
+sentence, and no table. The languages and commands below are only examples.
 
 ```markdown
 <!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
@@ -118,7 +178,7 @@ Spec location: the workspace folder, `.specs/`
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
   repositories directly inside the workspace, in both directions: a repository with no row is
-  `repo-unmapped`, and a row whose folder is no git repository directly inside the workspace is
+  `repo-unmapped`, and a row that names no service repository directly inside the workspace is
   `row-without-folder`. Each is a Blocker when the change touches that service (it is on the
   spec's service dependency graph) and a Major otherwise. A run that names no spec has no change
   to read, so there each is a Major.
@@ -417,14 +477,25 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **With `--flows`**, which needs `--spec`, it also reads the `contract:` ids of the named flow
   documents and reports one the contract table does not define (`unknown-contract`).
 - **Without `--spec`** it runs the workspace scan only: the team map against the repositories
-  directly inside the workspace.
+  directly inside the workspace, and each service's freshness, judged as the lookup judges it. A
+  service that reads `changed since read` is a Major `changed-since-read` finding at the service's
+  first row of the map file, naming the service and its files. The accepted-findings file keys it
+  by the service alone: an accepted one also accepts the service's later findings, whatever files
+  they name, until `--write-baseline` writes the file again, and prints as `stale:` while the
+  service reads `unchanged` or `unknown`. A row that names no service repository directly inside
+  the workspace is reported once, as `row-without-folder`, and left out of the freshness unless a
+  reason holds for the whole map. A run with `--spec` judges no freshness.
 - **Output:** one line per finding, `<file>:<line>: <SEVERITY> <kind>: <subject>`, where the
-  severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Then comes
-  the scan-surface line, which starts `--- spec-check:` and counts the findings and what the run
-  read. Under it, a run that read a spec names the participants that matched no service
+  severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Without
+  `--spec`, the line that says a service's freshness could not be measured stands above the
+  findings. Then comes the scan-surface line, which starts `--- spec-check:` and counts the findings
+  and what the run read; when the scan judged any service's freshness, the line also counts the
+  verdicts after the repositories, and the sentence on what freshness cannot see follows it. Under
+  them, a run that read a spec names the participants that matched no service
   (`non-service participants: customer`), and a run without `--spec` whose scan completed says
-  `spec: not given, workspace scan only`. A run that could not measure, or that gave no verdict,
-  prints neither line below the scan surface.
+  `spec: not given, workspace scan only`, also when it could not measure a service's freshness. A
+  run that could not measure for another reason, or that gave no verdict, prints neither of these
+  two lines.
 - **Exit codes:** 0 is clean and 1 means findings. Exit 2 means it could not measure: the first
   line says so and names what it could not read, or the path argument that is not absolute or
   lies outside `--workspace`. Among what it cannot read:
@@ -447,11 +518,25 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
   A run that finds nothing also exits 2 when it read nothing: no service repository in the workspace or, with
   `--spec`, no row in the design's Services table. Its first line names the empty input. A run with findings prints
-  them and exits 1, however little it read.
+  them and exits 1, however little it read and whatever freshness it could not measure.
 
   For a design with none of the three sections the first line is
   `no verdict: not a multi-service spec`, also exit 2. The scan-surface line still follows either
   line and counts no finding, so go by the exit code: exit 2 is never a pass.
+
+  Without `--spec`, a run with no finding also exits 2 when a service's freshness reads `unknown`.
+  Its first line (the second when the run could not measure for another reason),
+  `<file that holds the table>: could not measure: the freshness of <services>: <reason>`, names the
+  services and why. A finding the accepted-findings file accepts does not count, so the run exits 2
+  under `--baseline` too, and `--write-baseline` writes nothing and exits 2 while a service's
+  freshness reads `unknown`. A reason that lasts, the table kept in `AGENTS.md` or a service with no
+  source file, keeps the scan from exit 0 until it ends: in the old layout a run without `--spec`
+  never writes the accepted-findings file, while a run with `--spec`, which judges no freshness,
+  still writes it, and `service-index` with `--write` ends the reason by moving the table into the
+  map file. A row that names no service repository directly inside the workspace is no such
+  reason: unless a reason holds for the whole map (the table in `AGENTS.md`, no provenance block,
+  or one the kit cannot read), the scan leaves it out of the freshness, so a team that accepts its
+  `row-without-folder` finding reaches exit 0.
 - **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
   the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
   does not stop approval, and may be fixed. A run that could not measure is recorded as

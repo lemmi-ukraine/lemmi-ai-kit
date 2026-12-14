@@ -10,6 +10,18 @@
 
 ---
 
+## 2026-12-13
+
+### INFRA-ADDED: The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+- **What:** `service-index` with `--write` writes a provenance block into `.ai/team-map.md`.
+  - **The block** records the values of each row that are the kit's, and a stamp of the files the kit read: a digest of each file read for a value, which for a `package.json` and the root `AGENTS.md` and `README.md` covers only the parts the readers take.
+  - **Kit values** follow their source in the map-file layout, approved through the dry run's `kit values changed`.
+  - **The lookup**, `team-map`, prints one `freshness` line per service: `unchanged`, `changed since read` with the files, or `unknown` with its reason. Then it prints one sentence on what it cannot see.
+  - **The workspace scan**, `spec-check --workspace`, reports a changed service as a Major `changed-since-read` finding and, when no finding is left, exits 2 if a service's freshness could not be measured.
+- **Why:** A value the kit wrote looked like the team's, so a changed declaration was reported and never written, and no session could tell whether a row's sources had changed since the map was written. A real-data check on four repositories, 38 replayed commits from two of them, showed that the first stamp flagged 7 commits of which 6 changed no value. With the stamp narrowed to the parts the readers take, the one flagged commit was the one that changed a value, and none was missed.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `provenance.py`, `spec_check.py`, `cli.py`, `workspace.py`, `accepted_findings.py`; `plugins/core/skills/kit-setup/SKILL.md` and `references/workspace-mode.md`; `plugins/core/skills/spec-driven-dev/references/multi-service.md`; `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`; the tests and the three-service fixture; `CHANGELOG.md`, `.ai/ai-changelog.md` and `.ai/improvement-hypotheses.md`; both Core manifests
+- **Affected workflows:** kit-setup's workspace mode; spec-driven-dev's multi-service step, which runs the team-map lookup before it classifies a task; `spec-check --workspace` in a team's CI
+
 ## 2026-12-12
 
 ### INFRA-ADDED: Every skill and subcommand has a stable id, and the kit counts its own use, per task, in a local ledger
