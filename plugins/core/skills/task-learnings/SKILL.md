@@ -6,7 +6,7 @@ metadata:
 description: >
   Extract and record project learnings after task completion. Captures architecture
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
-  Automatically updates .ai/learnings.md and relevant project rules. Use at the close of
+  Automatically updates the learnings store and relevant project rules. Use at the close of
   every task, whatever its kind or size (code, documentation, a plan, an audit, a report),
   at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
   discovers something non-obvious about the project.
@@ -214,7 +214,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    it is not there, discard the claim rather than softening it.
 
 8. **Describe the signal; do not paste the transcript.** The digest lives in gitignored
-   `.ai/tmp/`, but `.ai/learnings.md` is **tracked and shared**, and the extractor's redaction is
+   `.ai/tmp/`, but the learnings store is **tracked and shared**, and the extractor's redaction is
    **secret-shapes only — it has no email or PII patterns**. So an entry must characterise what was
    measured rather than quote it at length: **no verbatim user quote longer than ~15 words**, no
    transcript path, and nothing whose safety depends on redaction that was never written to catch
@@ -230,7 +230,7 @@ otherwise it runs items 1 to 8 and appends no counts.
 |---|---|
 | ONE task: this session at a hand-off, its whole chain at the close | ~14-day window, ~weekly cadence |
 | ≥2 occurrences **within this task's sessions** | ≥2 occurrences **across sessions** of any task |
-| ≤2 entries into the tracked buffer | full report, gitignored |
+| ≤2 entries into the tracked store | full report, gitignored |
 
 Report only what this task's sessions prove. A pattern you suspect spans tasks belongs to the
 retrospective — leave it there rather than guessing at cross-task frequency.
@@ -292,7 +292,7 @@ classifier, at the moment of discovery:
 - `Home:` — where this should live when drained. **Work-lane rule:** if the finding is a defect
   to fix or a code/pipeline change (WORK, not knowledge), set `Home: tasks:<tasks/FILE.md>` and
   create/name that task doc in the same step — learnings hold knowledge, task files hold work.
-  **Memory rule:** a project lesson goes to this buffer, never to your private memory alone:
+  **Memory rule:** a project lesson goes to the learnings store, never to your private memory alone:
   memory stays on one operator's machine, where no drain reads it and no teammate's session sees
   it. `Home: memory` is only for a pointer or an operator's preference, never a project lesson.
 - `Enforce-via:` — name a mechanical seam (`lint`/`test`/`template`/`script`) whenever one exists;
@@ -343,19 +343,25 @@ A learning is for knowledge; a known fix is a task. One measured case: a gate de
 written up as a learning *and* recorded in the changelog as completed — and the fix never landed.
 Fifteen days later the identical defect blocked the pipeline again.
 
-### Step 5: Write Entries to `.ai/learnings.md`
+### Step 5: Write Entries to the Learnings Store
 
-1. **Dedup check first** — the intake buffer is small: scan its existing entries (titles +
-   findings) and skip any finding already recorded there or already promoted to its home
-   (grep the Step 6 targets for the key terms). If a near-duplicate exists in the buffer,
-   extend that entry instead of appending a second one.
-2. **Append under the matching `## Category` section header** (create the header if absent —
-   canonical headers are listed in learnings-format.md). NEVER append at the file end or under
-   whatever section happens to be last — a chronological catch-all misleads the consolidator's
-   clustering. Another session's uncommitted entries in the file do not bar your append: add yours
-   and leave the file uncommitted, and never park a lesson in a task folder, where it never reaches
-   the consolidator (82 of 91 lessons that task folders kept over one retrospective window had no
-   title match in the file, an upper bound, since a reworded copy would not match).
+1. **Dedup check first** — scan the whole store in its order (titles + findings): the legacy buffer
+   `.ai/learnings.md`, then each `*.md` at the top of `.ai/learnings/` but `README.md`, by path. Skip a
+   finding already promoted to its home (grep the Step 6 targets for the key terms). Extend only an
+   entry this session wrote: no session edits another task's file, so a finding another entry records
+   becomes your own entry with the field `- **Repeats**: <file>: <title>`.
+2. **Ask for your file once, at your first entry, and write only to the path it prints**, never to the legacy
+   buffer: `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --task <slug> --project "<absolute project root>"`
+   (`--topic <topic>` for a session with no task; § The Store in learnings-format.md). Keep the path: asked
+   again, it hands out a part file once your file holds anything uncommitted, and a file it has just created
+   is untracked, so that holds from the start. A new file is empty, so write the `## <Category>` header first
+   (canonical headers are listed in learnings-format.md), then the entry; a later entry goes under its
+   matching header, created if absent. NEVER append at the file end or under whatever section happens to be
+   last — a chronological catch-all misleads the consolidator's clustering. A commit of your lessons names
+   only your path. Exit 1 or 2 gives you no file: report each lesson in your hand-off (item 5) or close
+   report, never drop it. Never park a lesson in a task folder, where it never reaches the consolidator (82
+   of 91 lessons that task folders kept over one retrospective window had no title match in the buffer, an
+   upper bound, since a reworded copy would not match).
 3. **Verify placement structurally — not by eyeballing — and run the lint: it is REQUIRED,
    not optional.** The new `### [YYYY-MM-DD] title` block must sit between its section's `##`
    header and the next `## ` header. Then run, and read the verdict:
@@ -364,7 +370,7 @@ Fifteen days later the identical defect blocked the pipeline again.
    uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --project "<absolute project root>"
    ```
 
-   It validates section placement, entry format, and category slugs, and checks each Entity id against the registry: an unknown or malformed id is reported as a note and never blocks, so the entry stays as written (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a buffer that exists). **This call was labelled
+   It validates section placement, entry format, and category slugs, and checks each Entity id against the registry: an unknown or malformed id is reported as a note and never blocks, so the entry stays as written (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a store that exists). **This call was labelled
    "optional" once, and that is exactly how three malformed entries reached the buffer**: each was
    missing **all four** required fields, and nothing at append time looked wrong. If the lint reports findings on YOUR entries, fix them before finishing; findings on
    other sessions' entries are theirs — report, do not edit.
@@ -384,30 +390,30 @@ Fifteen days later the identical defect blocked the pipeline again.
    uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage lessons --project "<absolute project root>"
    ```
 
-   It writes a lesson record, with the entry's task slug and Entity ids, for each entry of the buffer the
-   ledger does not hold yet; the ledger keeps them after the consolidator drains the buffer. It exits 0
+   It writes a lesson record, with the entry's task slug and Entity ids, for each entry of the store the
+   ledger does not hold yet; the ledger keeps them after the consolidator drains the store. It exits 0
    when it wrote nothing and prints why. Its failure never stops the step.
 4. **Buffer-pressure check (REQUIRED, mechanical):** the same lint with `--list-entries`
    (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`)
-   prints the entry count; there is no `list` mode. If the buffer holds **> 25 entries** OR the last drain is
-   **≥ 7 days old** (the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose `- **Drained:** N entries` line
-   has N above 0; one without the line counts as drained), you MUST surface one line in your
-   user-facing output: `intake at {N} entries, last drain {D} days ago → run
-   /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
-   than a fat buffer) — the surfaced line is the enforcement. This is the capture-side twin of
-   the consolidator's cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries
-   because nothing at append time said so.
+   prints the store's entry count; there is no `list` mode. An exit 2 (a NOT CHECKED line names the part of the store
+   it could not read) leaves the count unknown, never 0 nor the number printed: surface the line below with `unknown`
+   for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
+   entry in `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
+   as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
+   run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
+   than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
+   cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
 5. **At a hand-off, the note's `Lessons:` line (hand-off contract v3) says what this session did
    with its lessons**, in one of three forms:
    - `[YYYY-MM-DD] title; [YYYY-MM-DD] title` — the entries this session appended, each copied
-     from its buffer heading without the `### `;
+     from its heading in your store file without the `### `;
    - `none` — the run found nothing new;
-   - `not run - <reason>` — nothing was appended: the step did not run, or your brief bars the
-     buffer and names another writer (`not run - drafted for <writer>`), and then each drafted
-     entry stays in the note's Status, marked Not done.
+   - `not run - <reason>` — nothing was appended: the step did not run, `learnings-file` refused (item 2),
+     or your brief bars the store and names another writer (`not run - drafted for <writer>`), and then
+     each drafted entry stays in the note's Status, marked Not done.
 
    **The receiver transcribes.** A session that receives a note whose drafts were left for it
-   appends them as this step does (dedup first) and lists their titles in its own `Lessons:`
+   writes them to its own file as this step does (dedup first) and lists their titles in its own `Lessons:`
    line, or in its report at the close: a draft no receiver appends is lost with the note.
 
 Entry format (field rules, canonical slugs, and good/bad examples:
@@ -437,7 +443,7 @@ If a finding reveals a gap in existing project rules:
 |-------------|-----------------|-----|
 | New anti-pattern discovered | `AGENTS.md` "Do not" section | Append a new bullet |
 | Convention ambiguity resolved | Relevant project rule files (`.claude/skills/`, AGENTS.md, or equivalent) | Add clarification |
-| Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an upstream proposal in `.ai/learnings.md`) | Extend instructions |
+| Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an upstream proposal as an entry in your Step 5 file) | Extend instructions |
 | New coding pattern to enforce | `AGENTS.md` conventions section | Append to relevant subsection |
 | Subsystem-specific gotcha (scoped to ONE module or feature) | That subsystem's own `README.md` — not the global rules | Add a concise bullet in its conventions/gotchas section; create the README if absent. A gotcha that only binds inside one module belongs where that module's next reader will meet it, not in a file everyone loads |
 | Invariant a future edit could silently break | Co-located code comment at the exact site | Add a short comment stating the constraint the code can't show |

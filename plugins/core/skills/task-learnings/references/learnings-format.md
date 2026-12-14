@@ -1,13 +1,56 @@
 # Learnings Entry Format Reference
 
-**Single source of truth** for the `.ai/learnings.md` entry format AND the canonical category
-set. Both the producer (`task-learnings`) and the consumer (`learning-consolidator`) defer to
-this file — do not restate the category list in a SKILL.md; link here instead.
+**Single source of truth** for the learnings store's entry format, its file rules AND the
+canonical category set. Both the producer (`task-learnings`) and the consumer
+(`learning-consolidator`) defer to this file — do not restate the category list in a SKILL.md;
+link here instead.
+
+## The Store
+
+Lessons live in a store of one file per task, `.ai/learnings/<slug>.md`, beside the legacy buffer
+`.ai/learnings.md`. The legacy buffer, where a project has one, is read with the store until
+drains empty it; no session writes to it any more.
+
+- **One order for every reader.** The legacy buffer if present, then every `*.md` at the top of
+  `.ai/learnings/` but `README.md`, sorted by path (so `<slug>--2.md` comes before `<slug>.md`).
+  A `*.md` in a subfolder is no store file: no reader lists it, and `lint learnings` notes it.
+  task-learnings' dedup scan reads the whole store in this order.
+- **The file a session writes.** The `learnings-file` command picks it, and the session runs it
+  once, at its first entry, then writes only to the path it prints:
+  - `--task <slug>` gives `.ai/learnings/<slug>.md` when that file is absent (it is then created
+    empty and exclusively) or holds no change a commit does not hold; otherwise the first free part
+    file `<slug>--2.md` to `<slug>--9.md`, created empty and exclusively, so two sessions never get
+    one new file. An untracked or ignored file holds such a change, and a file git cannot answer for
+    is taken as held. A committed file with no change goes to every session that asks until one of
+    them writes there, so a session asks at its first entry and writes straight after. Asked again,
+    the command hands out a part file once the session's file holds anything uncommitted, and a file
+    it has just created is untracked, so that holds from the start: the session keeps the path for
+    its run, since a second ask leaves its first file behind.
+  - `--topic <topic>`, for a session with no task, names the file `<YYYY-MM-DD>-<topic>.md` with
+    today's date, and its part files the same way.
+  - Exit 0 printed; 1 the part files 2 to 9 all taken, nothing written; 2 a usage error (both flags
+    or neither, a value the store's name rule refuses, a task slug that holds a date) or a folder it
+    cannot read or create. After a 1 or a 2 the session has no file: it reports each lesson in its
+    hand-off (the `Lessons:` line `not run - <reason>`, the drafted entry in the note's Status,
+    marked Not done) or in its report at a close, and never drops one silently.
+- **A new file is empty.** `lint learnings` reports an entry above a file's first `## ` heading as
+  an error, filed under no section, so a session's first write into a new file is the entry's
+  `## <section header>` (§ Canonical Categories), then the entry under it.
+- **Never another's file.** A session edits no other task's file. A finding that repeats a
+  recorded lesson, committed or not, becomes a new entry in its own file with the field
+  `- **Repeats**: <file>: <title>`: the file as a path from the project root (`.ai/learnings.md`
+  or `.ai/learnings/<name>.md`), the title one of that file's entries, with or without its date.
+  Write the value bare, with no backticks and no `./`: the drain's table (`buffer_table.py`, its
+  `repeats` column) counts the fields that name each lesson by matching the value as written. No
+  file stores a repeat count. The lint notes a `Repeats` field that names no entry of the store.
+- **Committing.** A session writes only to the path it was given, so a commit of its lessons names
+  only that path. A peer's lines are in that file only when the peer was given the same file while
+  it held no uncommitted change: before this session's first write there, or after its commit.
 
 ## Entry Structure
 
-Every entry in `.ai/learnings.md` must follow this exact format (the four routing fields are
-optional — see § Routing Fields):
+Every entry in a store file must follow this exact format (the four routing fields and `Repeats`
+are optional — see § Routing Fields and § The Store):
 
 ```markdown
 ### [YYYY-MM-DD] Short descriptive title
@@ -20,6 +63,7 @@ optional — see § Routing Fields):
 - **Enforce-via**: lint | test | template | script | prose
 - **Verify-at**: <live file path or symbol that anchors the claim>
 - **Scope**: durable | branch:<name> | until:<event>
+- **Repeats**: <file>: <title>
 ```
 
 ### Field Rules
@@ -37,6 +81,7 @@ optional — see § Routing Fields):
 | Enforce-via | No | How the promoted guidance should bind; `lint`/`test`/`template`/`script` outrank `prose` |
 | Verify-at | No | A live anchor (`<module path>` / `ClassName.method`) for cheap actuality re-checks |
 | Scope | No | Validity boundary; default `durable`. `branch:`/`until:` entries expire when the boundary passes |
+| Repeats | Only for a repeat | The lesson this entry repeats, as `<file>: <title>` (see § The Store) |
 
 > **Titles state the finding, and carry no length cap** (the "max 80 characters" rule was removed
 > 2026-08-20). A title that says *what is true* — "`grep -c $'\r$'` under Git Bash always answers
@@ -52,16 +97,19 @@ optional — see § Routing Fields):
 > rule — violated 577 times — earned a hook and went to 0 successes. Reading a high violation rate as
 > licence to delete would have deleted that one too. Apply the discriminator, not the percentage.
 
-> **The bracketed `### [YYYY-MM-DD]` heading is load-bearing, not cosmetic — a non-canonical heading
-> EXEMPTS the entry from every per-entry check.** Both instruments key on it and both fail silently:
-> `drain_audit.py` splits on `ENTRY_SPLIT_RE = r"^### (?=\[)"` and simply does not see the entry, and
-> the learnings lint *counts* every `### ` heading as an entry (so the total looks right) while gating
-> its required-field, category-vocabulary and slug-vs-section checks on
-> `LEARNING_TITLE_RE = r"^\[(\d{4})-(\d{2})-(\d{2})\]\s+\S"`. An un-bracketed title yields no date;
-> no date means out-of-policy; out-of-policy means the missing fields are never reported.
+> **The bracketed `### [YYYY-MM-DD]` heading is load-bearing, not cosmetic — a heading without the
+> bracket is no entry to the tools that count and audit.** `lint learnings --list-entries`
+> (`checks.learning_entries`), whose count the buffer-pressure check and the consolidator's cadence
+> guard read, the drain nudge, and `drain_audit.py` (`ENTRY_HEADING = "### ["`) each count an entry
+> as a line that starts with `### [` outside a fenced block. `drain_audit.py` reads an un-bracketed
+> heading's lines as the body of the entry above it, so a drain that removes them audits nothing for
+> them. The lint's per-entry checks still parse every `### ` heading: with no `--since` they report
+> an un-bracketed title as not `[YYYY-MM-DD] title`, with its missing required fields; with `--since`
+> they gate on the title's date (`LEARNING_TITLE_RE = r"^\[(\d{4})-(\d{2})-(\d{2})\]\s+\S"`), and no
+> date means out-of-policy, which means the missing fields are never reported.
 >
-> The result is two different denominators for one file — the buffer's count and its *checked* set —
-> with nothing announcing the gap. Measured: canonicalising three headings took `lint learnings` from
+> So one file can hold a lesson that the count leaves out and, under `--since`, nothing checks, with
+> nothing announcing the gap. Measured: canonicalising three headings took `lint learnings` from
 > **2 findings to 12**, the 10 new ones being required fields missing all along. Nothing was created;
 > three entries were merely **enrolled**.
 >
@@ -84,7 +132,7 @@ gate remains the authoritative routing decision, and the consolidator must verif
   task file in the same step. Learnings hold knowledge; task files hold work; an entry that is
   really work with no task file is homeless by construction. `memory` is the operator's private
   store, so it takes only a pointer or an operator's preference, never a project lesson: a lesson
-  about the project goes to this buffer even when a memory note also records it, because memory
+  about the project goes to the store even when a memory note also records it, because memory
   stays on one operator's machine, where no drain reads it and no teammate's session sees it.
 - **Enforce-via** — retrospectives show mechanical seams (spawn templates, lints, tests, script
   gates) reliably change behavior while always-loaded prose only raises probability (e.g.
@@ -108,7 +156,7 @@ gate remains the authoritative routing decision, and the consolidator must verif
 
 `Entity` links the entry to what it is about, so that the usage ledger (the `usage` command's `lessons`
 form, run by `task-learnings` Step 5 and by `session-retrospective` Phase 7) keeps the link after the
-consolidator drains the buffer. Its value is a comma-separated list, **the first item the cause**: the thing whose
+consolidator drains the store. Its value is a comma-separated list, **the first item the cause**: the thing whose
 use or fault produced the lesson, then what else was in use.
 
 | What the item names | How it is written |
@@ -130,8 +178,8 @@ its other fields and marks it `derived`, which is a guess, so write the line.
 
 ## Canonical Categories
 
-Exactly **seven** categories exist. Each entry lives under the matching `## <section header>` in
-`.ai/learnings.md` — find the section (create the header if absent), never append at the file
+Exactly **seven** categories exist. Each entry lives under the matching `## <section header>` of
+its store file — find the section (create the header if absent), never append at the file
 end (a chronological catch-all misleads the consolidator's clustering).
 
 > **This sentence is the only place the category COUNT is written down.** Consumers say "the
@@ -257,9 +305,10 @@ them when reading; never add NEW entries under a non-canonical section.
 
 ## Lifecycle: Intake Buffer → Homes
 
-`.ai/learnings.md` is a **lean intake buffer**, not a knowledge store. Entries accumulate
+The store (the files of `.ai/learnings/`, with the legacy buffer `.ai/learnings.md` until drains
+empty it) is a **lean intake buffer**, not a knowledge store. Entries accumulate
 between consolidations; then `/lemmi-ai-kit-core:learning-consolidator` (~weekly, whenever any entries have
-accumulated — do NOT wait for the file to grow large) drains each entry to its home:
+accumulated — do NOT wait for the store to grow large) drains each entry to its home:
 
 - **Universal convention or anti-pattern** → `AGENTS.md`
 - **Cross-cutting pattern** → the relevant `.claude/skills/*` skill
