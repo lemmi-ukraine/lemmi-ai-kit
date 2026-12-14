@@ -107,6 +107,11 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 3. **Documentation updates** — If any modified files affect docs (per the project's own code-to-docs matrix, else the sample in `references/doc-impact-matrix.md` in the `post-task-review` skill), update the affected documentation.
 4. **Rebuild/restart** — TODO(project): if the project runs long-lived services, list the rebuild/restart command needed after code changes.
 
+### Replying to the user
+- End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first and put these lines after it. When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
+- Keep the reply to 150 words, not counting a report or STOP that a skill prescribes, unless the user asked for detail; put the rest in a file the reply links.
+- At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
+
 ### Learnings system
 - `.ai/learnings.md` is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim `.ai/learnings.md` itself only for not-yet-promoted intake entries.
 - After completing a task, extract and record new learnings using the `task-learnings` skill — it appends to the `.ai/learnings.md` intake buffer under the matching category.

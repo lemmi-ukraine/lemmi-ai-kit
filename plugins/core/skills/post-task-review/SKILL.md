@@ -197,7 +197,7 @@ the three commands above are the minimum.
    pass's own correction** (2026-08-19). So: re-run the review over the diff the fixes produced, not
    over the original artifact, and **re-derive every figure a fix touched** rather than carrying the
    pre-fix number forward. A correction carries more authority than the claim it replaces, which is
-   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a).
+   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md).
 6. **Run Linting and Diagnostics** — the project's lint command (AGENTS.md § Commands) and `read_lints`, on all modified files.
    **Before quoting any gate result, check you are reading the question you actually asked** —
    [references/reading-gate-output.md](references/reading-gate-output.md) carries five measured cases
