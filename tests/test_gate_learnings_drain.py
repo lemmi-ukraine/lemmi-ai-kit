@@ -40,6 +40,8 @@ from unittest import mock
 
 import pytest
 
+from lemmi_ai_kit import checks
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _GUARD = _REPO_ROOT / "plugins" / "core" / "hooks" / "gate_learnings_drain.py"
 
@@ -1991,6 +1993,88 @@ def test_a_write_of_content_with_a_lone_cr_is_counted_as_the_lint_will_read_it(
     assert _judge(write(kept), project, monkeypatch) == ""
     dropped = "## Common Pitfalls\n\n" + _entry("One") + "lead\r\n"
     assert _decision(_judge(write(dropped), project, monkeypatch)) == "DENY"
+
+
+_MARK = chr(0xFEFF)
+_ONLY_HEADING = "### [2026-12-01] Only"
+
+
+def _marked_write(root: Path) -> dict[str, Any]:
+    return _write_to(root, _ALPHA, _MARK + _entry("Only"))
+
+
+def _marked_fence_write(root: Path) -> dict[str, Any]:
+    return _write_to(root, _ALPHA, _MARK + "```\n" + _entry("Only"))
+
+
+def _marked_edit(root: Path) -> dict[str, Any]:
+    return _store_edit(root, _ALPHA, _ONLY_HEADING, _MARK + _ONLY_HEADING)
+
+
+def _marked_fence_edit(root: Path) -> dict[str, Any]:
+    return _store_edit(root, _ALPHA, _ONLY_HEADING, _MARK + "```\n" + _ONLY_HEADING)
+
+
+def _empty_write(root: Path) -> dict[str, Any]:
+    return _write_to(root, _ALPHA, "")
+
+
+@pytest.mark.parametrize(
+    ("file_text", "call", "after", "removed"),
+    [
+        (_entry("Only"), _marked_write, _MARK + _entry("Only"), 0),
+        (_entry("Only"), _marked_fence_write, _MARK + "```\n" + _entry("Only"), 1),
+        (_entry("Only"), _marked_edit, _MARK + _entry("Only"), 0),
+        (_entry("Only"), _marked_fence_edit, _MARK + "```\n" + _entry("Only"), 1),
+        (_MARK * 2 + "```\n" + _entry("Only"), _empty_write, "", 1),
+    ],
+    ids=[
+        "write-adds-a-mark-before-the-only-entry",
+        "write-hides-the-only-entry-behind-a-mark",
+        "edit-adds-a-mark-before-the-only-entry",
+        "edit-hides-the-only-entry-behind-a-mark",
+        "a-file-of-two-marks-loses-one",
+    ],
+)
+def test_one_leading_byte_order_mark_is_dropped_from_every_text_the_gate_counts(
+    tmp_path: Path,
+    file_text: str,
+    call: Callable[[Path], dict[str, Any]],
+    after: str,
+    removed: int,
+) -> None:
+    """Ruling 1 on a payload: the lint drops one leading byte order mark from the file a Write or
+    an Edit leaves, so the gate drops one from the content and from the Edit's resulting text, as
+    from the file it reads, before counting. A store file holds one entry, its first line. A
+    mark added before that entry keeps it (allowed); a mark before a fence marker on the first
+    line opens a fence that never closes, which hides the entry from the lint (denied, a removal
+    of 1). Must not deny the first pair nor allow the second (the payload's mark kept, so the
+    entry's line, or the marker's, starts with it). A file that opens with two marks and a
+    fence marker holds its entry for the lint, which drops one mark only, so emptying it is a
+    removal of 1; it is already denied at the base and guards against dropping the mark twice
+    (once as the file is read, once as it is counted). Each case runs the real hook as the
+    harness does, and the lint's own count of the file before and after shows the construction:
+    the expected removal is the lint's fall."""
+    alpha = tmp_path / _ALPHA
+    alpha.parent.mkdir(parents=True)
+    alpha.write_bytes(file_text.encode("utf-8"))
+    after_file = tmp_path / "after.md"
+    after_file.write_bytes(after.encode("utf-8"))
+    lint_count = [
+        len(checks.learning_entries(checks.read_text(path)))
+        for path in (alpha, after_file)
+    ]
+    assert lint_count[0] - lint_count[1] == removed, lint_count
+
+    done = _run_as_script(json.dumps(call(tmp_path)), tmp_path)
+
+    assert done.returncode == 0 and done.stderr == "", (done.returncode, done.stderr)
+    out = done.stdout.strip()
+    if removed:
+        assert _decision(out) == "DENY", out
+        assert f"would remove {removed} entry from {_ALPHA}" in _reason(out)
+    else:
+        assert out == ""
 
 
 @pytest.mark.parametrize(

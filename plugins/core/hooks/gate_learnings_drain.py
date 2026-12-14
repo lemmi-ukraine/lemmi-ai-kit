@@ -19,9 +19,10 @@ deleting entries that a promotion is supposed to have re-homed.
 
 How entries are counted. An entry is a line that starts with `### [` outside a fenced block, as
 `lint learnings --list-entries` lists them, in the legacy buffer and in every store file. Lines
-are the store's one line model, the lint's: a byte order mark dropped, a CRLF and a lone CR each
-the end of a line, then a line ends at the newline alone, so a line separator or a form feed
-inside a line ends nothing; a Write's content and an Edit's new text are read the same way. The
+are the store's one line model, the lint's: one leading byte order mark dropped, a CRLF and a
+lone CR each the end of a line, then a line ends at the newline alone, so a line separator or a
+form feed inside a line ends nothing; a Write's content and the text an Edit leaves are read the
+same way, each losing one leading mark, as the lint drops one from the file the call leaves. The
 Edit and MultiEdit arms count the file the call writes, and only that file, before and after
 each edit. An edit whose old text is not in the file, or a file that cannot be read, cannot be
 counted after the call, so its removed text is counted instead, every `### ` heading in it
@@ -119,6 +120,8 @@ STORE_ENTRY_RE = re.compile(r"### \[")
 HEADING_RE = re.compile(r"### ")
 # A line that opens or closes a fenced block, as the lint's `fence_mask` reads it.
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+# The byte order mark the lint drops once from the start of a file it reads (`utf-8-sig`).
+BOM = chr(0xFEFF)
 
 # A line this long is not judged: the call is denied with that reason. A guard that cannot
 # measure must not report a pass. The longest line of a real command that named the file, over
@@ -235,14 +238,17 @@ def _targets_learnings(path):
     return normal.endswith(LEGACY_NAME)
 
 
-def _universal_newlines(text):
-    """`text` with each CRLF and each lone CR made a newline, as the lint's `read_text` reads a
-    file (universal newlines): the first half of the store's one line model."""
-    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+def _as_the_lint_reads(text):
+    """`text` as the lint's `read_text` reads a file: one leading byte order mark dropped (its
+    `utf-8-sig`), then each CRLF and each lone CR made a newline (universal newlines), the first
+    half of the store's one line model. Every text the gate counts passes here once, a file's,
+    a Write's content and an Edit's resulting text alike, so a file is read with its mark kept
+    (`_read_store_file`) and loses it here, never twice."""
+    return (text or "").removeprefix(BOM).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _count(text):
-    return len(ENTRY_RE.findall(_universal_newlines(text)))
+    return len(ENTRY_RE.findall(_as_the_lint_reads(text)))
 
 
 def _fragment_removes(edits):
@@ -280,14 +286,16 @@ def count_entries(text, heading=STORE_ENTRY_RE):
     block, as the lint's `fence_mask` reads it. With `heading=HEADING_RE`, every `### ` heading
     outside a fenced block (one of the legacy Write arm's counts).
 
-    Lines are the store's one line model, the lint's (`read_text`, then `newline_lines`): a
-    CRLF and a lone CR each end a line, and then a line ends at the newline alone, so a line
-    separator, a form feed, a vertical tab or any other character `str.splitlines` breaks at
-    ends nothing. The text is translated here, not only when a file is read, because a Write's
-    content and an Edit's new text reach this count as the payload gives them."""
+    Lines are the store's one line model, the lint's (`read_text`, then `newline_lines`): one
+    leading byte order mark dropped, a CRLF and a lone CR each end a line, and then a line ends
+    at the newline alone, so a line separator, a form feed, a vertical tab or any other
+    character `str.splitlines` breaks at ends nothing. The text is translated here, not when a
+    file is read, because a Write's content and an Edit's resulting text reach this count as
+    the payload gives them, and each text loses one mark, as the lint drops one from the file
+    the call leaves."""
     count = 0
     inside = False
-    for line in _universal_newlines(text).split("\n"):
+    for line in _as_the_lint_reads(text).split("\n"):
         if FENCE_RE.match(line) is not None:
             inside = not inside
         elif not inside and heading.match(line) is not None:
@@ -296,11 +304,12 @@ def count_entries(text, heading=STORE_ENTRY_RE):
 
 
 def _read_store_file(path):
-    """A file of the store (the legacy buffer or a store file) as the lint reads it: a byte
-    order mark dropped, bytes that are not UTF-8 replaced, and universal newlines, so a CRLF and
-    a lone CR each end a line. Raises `OSError` when it cannot be read, a folder at its path
-    among them."""
-    with open(path, encoding="utf-8-sig", errors="replace", newline=None) as fh:
+    """A file of the store (the legacy buffer or a store file): bytes that are not UTF-8
+    replaced, and universal newlines, so a CRLF and a lone CR each end a line. A leading byte
+    order mark is kept: the count drops one from every text it reads (`_as_the_lint_reads`), so
+    the file loses one mark there, as the lint's `utf-8-sig` drops one, and not a second here.
+    Raises `OSError` when it cannot be read, a folder at its path among them."""
+    with open(path, encoding="utf-8", errors="replace", newline=None) as fh:
         return fh.read()
 
 

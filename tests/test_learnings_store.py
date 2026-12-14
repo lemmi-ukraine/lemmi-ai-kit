@@ -14,11 +14,13 @@ spec's R-01).
 
 WHAT KEEPS IT HONEST. Every expected value comes from the fixture's construction (S10 of the spec's
 test cases, built by `test_lint_learnings_store`, and the shapes added here), never from a reader's
-output. Each fixture's count is positive but one, and each wrong enumeration gives a count no other
-gives: the legacy buffer alone 3, the folder alone 7, `notes.txt` as well 11, the README as well
-12, each of the three S10-shapes one more, `UPPER.MD` as well 11. The fixture that counts 0, a
-file standing at `.ai` itself, is judged by what each reader says beside its count: the parts it
-names as unreadable.
+output. Each fixture's count is positive but four, and each wrong enumeration gives a count no
+other gives: the legacy buffer alone 3, the folder alone 7, `notes.txt` as well 11, the README as
+well 12, each of the three S10-shapes one more, `UPPER.MD` as well 11. The four fixtures that
+count 0, a file standing at `.ai` itself and the three whose store is a symbolic link that names
+nothing (at the legacy buffer's path, at the folder's and at a store file's), are judged by what
+each reader says beside its count: the parts it names as unreadable (rulings A and 3 below say
+which readers name none).
 
 THE SHAPES THE COORDINATOR RULED ON (2026-12-14). A hidden top-level `.x.md` and a lower-case
 `readme.md` are store files for every reader, because only the exact name `README.md` is left out.
@@ -53,10 +55,11 @@ THE COLD READ'S RULINGS (2026-12-14, the coordinator on the owner's delegation).
    ends a line there counted 0, not 2) and a Finding line holding each of the eight characters
    before a `### [` (9, not 1); the line-endings fixture holds a mark before a first-line fence and
    before a first-line entry, CRLF, and a lone CR before a fence marker and before an entry heading.
-2. `usage lessons` and the usage report key a lesson by its date and heading, so they keep three
-   rules of their own: no entry whose title has no real date, none above its file's first `## `,
-   and one count for one date and heading two files hold. Their count is the lint's less exactly
-   those (`unrecorded`), on the usage-rules fixture that holds each shape.
+2. `usage lessons` and the usage report key a lesson by its date and heading, so they keep four
+   rules of their own: no entry whose title has no real date, or no words after the date (a word
+   glued to its `]` is none), none above its file's first `## `, and one count for one date and
+   heading two files hold. Their count is the lint's less exactly those (`unrecorded`), on the
+   usage-rules fixture that holds each shape.
 3. A symbolic link that names nothing, at the legacy buffer's path, at the folder's or at a store
    file's, is a part that cannot be read for every reader, never an absent one. The links are made
    after the commit, so `drain_audit.py`, which reads the commit, finds no store and refuses with
@@ -137,13 +140,19 @@ _PROJECT_FILES = {".gitignore": ".ai/usage/\n", "task.py": "TASK = 1\n"}
 _PITFALLS = "## Common Pitfalls\n\n"
 
 
-def _dated_entry(day: str, title: str, context: str, finding: str = "") -> str:
-    """One entry in the shape S10's entries have, under `day`, which need not be a real date."""
+def _headed_entry(heading: str, context: str, finding: str = "") -> str:
+    """One entry in the shape S10's entries have, under the heading text `heading`, written as
+    given after `### `."""
     return (
-        f"### [{day}] {title}\n- **Context**: {context}\n"
+        f"### {heading}\n- **Context**: {context}\n"
         f"- **Finding**: what was found{finding}\n"
         "- **Impact**: what to do next time\n- **Category**: pitfall\n\n"
     )
+
+
+def _dated_entry(day: str, title: str, context: str, finding: str = "") -> str:
+    """One entry in the shape S10's entries have, under `day`, which need not be a real date."""
+    return _headed_entry(f"[{day}] {title}", context, finding)
 
 
 def _entry(title: str, context: str, finding: str = "") -> str:
@@ -177,7 +186,7 @@ class _Store:
     each file the drain gate guards and no counter lists, with its entries' titles (ruling B).
     `held` gives, by reader, the parts that reader names as unreadable, in its own form (ruling
     A); a reader it does not name names none. `unrecorded` is how many of the listed entries
-    `usage lessons` and the usage report leave out by their three rules of their own (ruling
+    `usage lessons` and the usage report leave out by their four rules of their own (ruling
     2). `links` holds each symbolic link the fixture makes after its commit, as (path, target):
     a link that names nothing is a part that cannot be read (ruling 3).
     """
@@ -353,17 +362,23 @@ def _line_endings() -> dict[str, str]:
 
 _IMPOSSIBLE_DAY = "2026-12-32"
 _SAME_TITLE = "Same title in two files"
+# Two titles with a real date and no words after it: nothing, and a word glued to the `]`.
+_BARE_DATE = f"[{_DAY}]"
+_GLUED_WORD = f"[{_DAY}]Glued"
 
 
 def _usage_rules() -> dict[str, str]:
-    """Ruling 2: the three shapes `usage lessons` and the usage report keep rules of their own
+    """Ruling 2: the four shapes `usage lessons` and the usage report keep rules of their own
     for, beside one entry every reader counts: an entry above its file's first `## ` heading, a
-    title with an impossible date, and one date and heading in two files."""
+    title with an impossible date, a title with a real date and no words after it (the date
+    alone, and a word glued to its `]`), and one date and heading in two files."""
     return {
         _ALPHA: _entry("Above the first section", "alpha-task: before any section")
         + _PITFALLS
         + _entry("Kept lesson", "alpha-task: every reader counts it")
         + _dated_entry(_IMPOSSIBLE_DAY, "Impossible date", "alpha-task: no such day")
+        + _headed_entry(_BARE_DATE, "alpha-task: the date alone")
+        + _headed_entry(_GLUED_WORD, "alpha-task: a word glued to the date")
         + _entry(_SAME_TITLE, "alpha-task: the first copy"),
         _NEW_TASK: _PITFALLS + _entry(_SAME_TITLE, "beta-task: the second copy"),
     }
@@ -478,13 +493,15 @@ _STORES: tuple[_Store, ...] = (
                 (
                     *_titled("Above the first section", "Kept lesson"),
                     f"[{_IMPOSSIBLE_DAY}] Impossible date",
+                    _BARE_DATE,
+                    _GLUED_WORD,
                     *_titled(_SAME_TITLE),
                 ),
             ),
             (_NEW_TASK, _titled(_SAME_TITLE)),
         ),
-        alpha=4,
-        unrecorded=3,
+        alpha=6,
+        unrecorded=5,
     ),
     _Store(
         "dangling-legacy-link",
@@ -1036,8 +1053,8 @@ def test_every_counting_reader_gives_the_constructions_count(
     11), as the spec's `*.md` reads, and the gate guards it (its 10 and that file's 1: ruling
     B). A file at `.ai` is a store that cannot be read (0, each reader naming in its own form
     the parts it could not read: ruling A). The cold read's rulings: the line shapes count as
-    the lint reads them (3 and 5), the usage readers leave out their own three shapes (4 of 5
-    and 2 of 5), and each link that names nothing is a part every reader that names parts
+    the lint reads them (3 and 5), the usage readers leave out their own four shapes (4 of 5
+    and 2 of 7), and each link that names nothing is a part every reader that names parts
     names (0)."""
     root = store.build(tmp_path / "project")
 
@@ -1320,8 +1337,9 @@ def test_every_title_the_inventory_lists_passes_the_handoff_check(
     """The note names the construction's titles, after the inventory is shown to list exactly
     those; it draws no finding, while a note naming one title in no file draws one, the positive
     that shows the check runs. (A file at `.ai` lists no title and can hold no note.) A title
-    whose date is no calendar date is left out of the note: the `Lessons:` line's own grammar
-    takes only calendar dates, so no note can name it."""
+    whose date is no calendar date, or that holds nothing after its date, is left out of the
+    note: the `Lessons:` line's own grammar takes only calendar dates, each followed by a
+    title, so no note can name it."""
     root = store.build(tmp_path / "project")
     code, out = _lint(ctx, root, "learnings", "--list-entries")
     assert code == 0, out
@@ -1329,7 +1347,7 @@ def test_every_title_the_inventory_lists_passes_the_handoff_check(
     titles = [
         title
         for _, title in store.pairs()
-        if not title.startswith(f"[{_IMPOSSIBLE_DAY}]")
+        if not title.startswith(f"[{_IMPOSSIBLE_DAY}]") and title != _BARE_DATE
     ]
     assert _handoff_findings(root) == []
 
@@ -1395,19 +1413,20 @@ def test_a_heading_after_a_character_that_ends_no_line_is_no_title_for_the_hando
     assert len(errors) == 1 and hidden in errors[0], errors
 
 
-def test_usage_lessons_records_the_lints_entries_less_its_three_rules(
+def test_usage_lessons_records_the_lints_entries_less_its_four_rules(
     tmp_path: Path, ctx: _Ctx
 ) -> None:
-    """Ruling 2: `usage lessons` keys a record by date and heading, so it keeps three rules of
-    its own. On the usage-rules fixture the inventory lists 5 entries; `usage lessons` records 2,
+    """Ruling 2: `usage lessons` keys a record by date and heading, so it keeps four rules of
+    its own. On the usage-rules fixture the inventory lists 7 entries; `usage lessons` records 2,
     `Kept lesson` and the first copy of the title two files hold, and counts the second copy as
-    already recorded; it records neither the entry above the first section nor the impossible
-    date. The ledger's lesson keys are those two. Must not be 5 or 4 recorded (a rule
-    dropped), nor 1 already recorded with 3 recorded (the copy keyed by its file)."""
+    already recorded; it records neither the entry above the first section, nor the impossible
+    date, nor either title with no words after its real date. The ledger's lesson keys are
+    those two. Must not be 3 or more recorded (a rule dropped), nor 1 already recorded with 3
+    recorded (the copy keyed by its file)."""
     store = _USAGE_RULES_STORE
     root = store.build(tmp_path / "project")
     reading, listed = _inventory(ctx, root)
-    assert reading == _Reading(5) and listed == store.pairs()
+    assert reading == _Reading(7) and listed == store.pairs()
 
     code = main(["usage", "lessons", "--project", str(root)])
 

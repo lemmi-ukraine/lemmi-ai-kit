@@ -637,11 +637,14 @@ removed elsewhere moves no row of the plan.
   drain remove the file's entries, with `<file>` the named file's path, filled in shell-quoted:
 
   ```bash
-  grep -q '^### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
+  grep -q -e '^### ' -e $'\r### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
   ```
 
-  grep exits 1 only when it read the whole file and found no line that starts with `### `; a line
-  found (0) or a file it could not read (2) leaves the file in place. A named file that still
+  grep ends a line at a newline alone, so it takes two patterns: `'^### '` finds a line that starts
+  with `### `, a CRLF line among them, and `$'\r### '` (bash's quoting of a carriage return, so
+  the command runs in bash) finds a `### ` after a lone carriage return, which the lint reads as
+  the start of a line. grep exits 1 only when it read the whole file and found neither; a match
+  (0) or a file it could not read (2) leaves the file in place. A named file that still
   stands afterwards holds a lesson added during the drain, which waits for the next one, and the
   changelog entry names only the files the command deleted.
 - **The legacy buffer** `.ai/learnings.md` is drained like any store file, and no session writes a
