@@ -19,6 +19,14 @@
 
 ## 2026-12-14
 
+### [INFRA-ADDED] An opt-in reminder to read a folder's README before editing under it
+- **Category:** Knowledge Retention
+- **Hypothesis:** By adding to each prompt one line that names the moment to read a folder's README, before editing under that folder, we expect sessions in a project that switches the reminder on to read more folder READMEs, because a README's gotchas reach a session only when it pulls the file and nothing reminded it to.
+- **Signal:** The session extractor's README-read counts (`sessions[].knowledgeUse.homeReads`: Read calls and shell reads of a `README.md` below the project root, the main thread and sub-agents apart), per session, in the 4 weeks before a project switches the reminder on and the 4 weeks after, on an installed build that carries the hook. Confirmed when the mean per session is higher after, main thread and sub-agents each stated; refuted when it is not, and then the hook is removed (the design's R-08). A window whose sessions number under 10 is recorded as not measurable.
+- **Risk:** No project has switched it on yet, so the entry waits on a switch and an install. The task mix differs between the windows, so a rise can come from the work; the counts see Read calls and shell reads, not a README a session already knew.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-14 — An opt-in reminder to read a folder's README before editing under it
+
 ### [INFRA-MODIFIED] Lessons go to a store of one file per task, and every reader reads it beside the legacy buffer
 - **Category:** Knowledge Retention
 - **Hypothesis:** By giving each task its own lessons file, which `learnings-file` hands out and no other task's session writes, we expect fewer lessons to sit uncommitted for a week or more, because a session can commit its own file with no peer's lines in it, where the one shared `.ai/learnings.md` could not be committed while a peer held uncommitted lines there.

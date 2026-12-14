@@ -623,8 +623,9 @@ helper. It is instructed to:
 1. Read what you already have — `README.md`, `CONTRIBUTING.md`, your existing
    `AGENTS.md` / `CLAUDE.md` / `.cursorrules` — and treat it as source material.
 2. Where your `AGENTS.md` holds none of the kit's sections, offer to append the
-   kit's template below your content, showing the diff and the file's size
-   against Codex's 32 KiB limit first, and append only on your yes.
+   kit's template below your content, showing the diff first, and append only
+   on your yes; once it has written `AGENTS.md`, it reports the file's size against
+   Codex's byte budget with `lint instructions`.
 3. Mine your existing conventions into the `project-rules` block rather than
    discarding them.
 4. Show you which blocks it would add or change **as a diff**, and apply only
