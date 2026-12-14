@@ -436,7 +436,9 @@ attribute set on the team files, such as a filter or an encoding, changes how gi
 and adds them: with `working-tree-encoding=UTF-16LE`, for example, a new clone's usage table reads
 every team line as malformed, and git can refuse to add the file a share writes. An ignore line for
 `.ai/team-usage/` makes every share write nothing and say that git ignores the new file. Give these
-files to the job's code owners, as [Protect the job](#protect-the-job) shows.
+files to the job's code owners, as [Protect the job](#protect-the-job) shows. On a file system that ignores
+letter case, git also obeys these files under another case (`.GITIGNORE`, `.ai/.GitAttributes`), which those
+code owners lines do not name: read a pull request that adds one as you would a change to the files above.
 
 What removes the motive is the data's shape: no record names a person, and the usage table ranks
 nothing.
