@@ -181,6 +181,9 @@ session touches, not by a spawn prompt.
   - Every writer in this folder goes through one function, because ...
   ```
 
+- Claude Code asks before any write under `.claude/`, whatever the session's allow rules say, so the
+  operator approves the rule file's write when the session asks; a session that cannot ask (a
+  headless run) leaves that write to the operator, with the file's text in its report.
 - Before writing it, list the files each pattern matches with `git ls-files -- ':(glob)<pattern>'`.
   git does not expand `{a,b}`, which the host does: list each alternative as its own pattern
   (`src/area/**/*.ts` and `src/area/**/*.tsx` for `src/area/**/*.{ts,tsx}`). A pattern that lists
