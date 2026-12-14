@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-13
+
+### [INFRA-ADDED] The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+- **Category:** Quality
+- **Hypothesis:** By printing, below the team map, a `freshness` line per service that reads `changed since read` with the files when a source file changed since the last write, and by stamping only the parts the readers take from a `package.json` and the root `AGENTS.md` and `README.md`, we expect a session that relies on such a service's row to read the named files or run `service-index` before it plans, and at most half of the `changed-since-read` findings a team sees to be edits that changed no value read, because the verdict names the files and the narrower stamp no longer flags edits to a `package.json` or a root `AGENTS.md` or `README.md` that the readers never take.
+- **Signal:** Two reads a person supplies at `hypothesis-validator`'s Step 5 gate, from teams that opted into workspace mode and loaded a Core build carrying this change: (1) for each observed session in which the lookup printed `changed since read` for a service the task touches, whether the session read the named files or ran `service-index` before planning; (2) for each service's `changed-since-read` finding in such a team's `spec-check --workspace` runs, counted once for the span between two writes: whether that service's `values read` lines, which the write and the dry run both print, differ between the last write's output and a dry run taken before the next write; and the share with none. Window: the first 5 such sessions and the first 5 such findings, or 8 weeks (to 2027-02-07), whichever comes first. Confirmed when at least 4 of the 5 sessions read the named files or ran `service-index` before planning and at most half of at least 5 findings changed no value read; refuted when 2 or more of the 5 sessions planned without doing so, or more than half of at least 5 findings changed no value read. Base rate: none observed for the sessions; for the findings, 6 of 7 before the stamp was narrowed (`team-map-provenance#CH-39`) and 0 of 1 after, in the real-data check's replay, which counted single commits, each from a fresh write.
+- **Risk:** No team runs workspace mode yet, so the entry may go dormant; the first prediction relies on a session choosing to read the named files, the mechanism behind every REFUTED verdict; the replay drew its 38 pairs from two of the four repositories, 37 of them from one other than the kit, so other repositories may flag more edits that change no value (a `.proto` or OpenAPI edit that changes no declared value still counts); a team on an older kit cannot take the way back past the block.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-13 — The team map records which values are the kit's and the files they came from, and the lookup and the workspace scan say when those files change
+
 ## 2026-12-12
 
 ### [INFRA-ADDED] Kit changes are reordered by an id-keyed usage and lesson table
@@ -102,6 +112,14 @@
 - **Changelog ref:** 2026-12-11 — SKILL-MODIFIED: test-case-review's resume and re-check rules read one way, and its checker gains a removed state and --locate
 
 ## 2026-12-10
+
+### [SKILL-MODIFIED] A project's durable docs get a terms table and a data sources table
+- **Category:** Quality
+- **Hypothesis:** By having a terms table fill "not to be confused with" from a whole-word search and a code-name search of each repository the spec touches, we expect the terms tables specs write after the change to name the other senses their projects' files already carry, because the search lists those senses instead of leaving them to what the author happens to have read.
+- **Signal:** The first 3 terms tables (a table with a "Not to be confused with" column) written under `.specs/` in this checkout by sessions whose transcripts cite a Core build whose `human-docs.md` holds the heading "Two more tables: terms and data sources", or 2027-02-04, whichever comes first; a table written by the session that made this change does not count. For each term in them, the validating pass runs the paragraph's two `git grep` searches in each repository the spec names, at the spec's start commit, and counts the other senses the hits show. Confirmed when the tables name, each with a file or symbol, at least 3 of every 4 such senses in total; refuted when they name fewer than half. Baseline: the table as first written named 1 of 4 senses of "workspace" and 2 of 3 of "lane" in the kit's trial; with the search sentence, 4 of 4 and 3 of 3 (the trial's score sheet, `.specs/domain-artifact-gap-analysis/trials/t4/score.md`).
+- **Risk:** It relies on an author choosing to write a terms table at all, the mechanism the refuted verdicts so far share; and for a common word the hit list is long, so an author may read a sample and miss a sense. The trial ran one agent per arm.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-10 — SKILL-MODIFIED: A project's durable docs get a terms table and a data sources table
 
 ### [SKILL-MODIFIED] A recorded request collection stays one to one through real endpoint changes
 - **Category:** Coverage

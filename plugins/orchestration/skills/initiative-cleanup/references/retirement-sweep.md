@@ -2,7 +2,7 @@
 
 A retired file takes more than its text with it. This sweep keeps four things: the meaning of the
 ids the file defined and, for a shipped spec, the project's own say on whether it is deleted at
-all, its decisions and changes, and a diagram that exists nowhere else.
+all, its decisions and changes, and a diagram or domain table that exists nowhere else.
 
 ## The ids a retired file defined
 
@@ -74,8 +74,9 @@ says `delete` or there is no line.
   the description of the PR that ships the work, or of the cleanup's PR once that one has merged
   (the commit body when there is no PR), and say in the report where they went. A spec written
   before the overview existed has no such rows.
-- **A diagram that exists only in the spec**: a `mermaid` block in one of its documents, or a file
-  in its `diagrams/` folder, that no project doc holds. Move it, brought up to what was built, to
-  the project doc it explains (the spec's Documentation Impact table names that doc, when the spec
-  has one), or drop it on purpose. The report names each such diagram and which of the two
+- **A diagram or a domain table that exists only in the spec**: a `mermaid` block in one of its
+  documents, a file in its `diagrams/` folder, or a terms or data sources table (as spec-driven-dev's
+  `references/human-docs.md` defines them), that no project doc holds. Move it, brought up to what
+  was built, to the project doc it explains (the spec's Documentation Impact table names that doc,
+  when the spec has one), or drop it on purpose. The report names each one and which of the two
   happened: one is never deleted silently.
