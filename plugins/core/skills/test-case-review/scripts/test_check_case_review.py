@@ -3,7 +3,9 @@
 Every test writes real files under tmp_path and drives the script's main() or one of its
 functions, with the script loaded by path. Nothing is mocked and nothing in the code under
 test is monkeypatched; the tests that need a working directory set it, an input the
-checker reads, and standard input is passed to main() as bytes. The reference tests read
+checker reads, and standard input is passed to main() as bytes. One test runs the checker
+in a child process that simulates Windows' text layer, replacing one library function
+there and nothing in the checker. The reference tests read
 the complete example, its Recheck, the re-review's Earlier findings and the fill-in
 template from references/report-format.md, and the printed lines, the export and the leak
 lines from references/checker.md, so the contract's own examples stay in step with the
@@ -236,9 +238,7 @@ def test_the_example_prints_the_structure_lines_checker_md_shows(tmp_path, capsy
 
 # Where the example's report and export file sit, from the project root.
 _EXAMPLE_REPORT = ".specs/loan-renewal/reviews/test-case-review-2026-12-03.md"
-_EXAMPLE_EXPORT = (
-    ".specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json"
-)
+_EXAMPLE_EXPORT = ".specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json"
 
 
 def _example_gate_run(tmp_path, capsys, monkeypatch, report_argument=None):
@@ -288,6 +288,85 @@ def test_the_export_records_the_report_path_from_the_working_directory(
     assert produced["report"] == full, "the control: outside it, the path as given"
 
 
+# Windows' text layer, simulated in a child process. No Windows machine runs these tests, so
+# the child stands in for one: it sets os.linesep to Windows' "\r\n" and replaces one library
+# function, io.open, under its two names (io.open, which Path.write_text calls, and the
+# builtin open) with CPython's own reference implementation, _pyio.open, which ends a text
+# write's lines with os.linesep as CPython built for Windows does. It writes one control
+# file through each name, so a test can require both to hold CRLF: a simulation that stopped
+# simulating fails there instead of letting the test pass blind. Nothing in the checker is
+# replaced, and this process sets nothing.
+_WINDOWS_TEXT_LAYER = r"""
+import _pyio, builtins, io, os, runpy, sys
+from pathlib import Path
+
+os.linesep = "\r\n"
+io.open = builtins.open = _pyio.open
+controls = Path(sys.argv[1])
+(controls / "control-write-text.txt").write_text("a\nb\n", encoding="utf-8")
+with open(controls / "control-open.txt", "w", encoding="utf-8") as handle:
+    handle.write("a\nb\n")
+"""
+_RUN_THE_CHECKER = """
+script = sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def _assert_the_simulation_is_live(controls):
+    for name in ("control-write-text.txt", "control-open.txt"):
+        assert (controls / name).read_bytes() == b"a\r\nb\r\n", (
+            f"the control: {name} must end its lines with CRLF under the simulation"
+        )
+
+
+def test_the_export_keeps_lf_line_ends_where_windows_would_write_crlf(tmp_path):
+    """Gate mode writes the export's bytes alike under Windows' text layer and this
+    system's: no CR, and equal to the plain run's. The controls are read first."""
+    report = tmp_path / _EXAMPLE_REPORT
+    report.parent.mkdir(parents=True)
+    report.write_text(_gate_example(), encoding="utf-8")
+    export = tmp_path / _EXAMPLE_EXPORT
+    script = str(_SCRIPTS / "check_case_review.py")
+    argv = ["--mode", "gate", "--export", _EXAMPLE_EXPORT, _EXAMPLE_REPORT]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    plain = subprocess.run(
+        [sys.executable, "-B", script, *argv],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    plain_bytes = export.read_bytes()
+    export.unlink()
+    controls = tmp_path / "controls"
+    controls.mkdir()
+    windows = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _WINDOWS_TEXT_LAYER + _RUN_THE_CHECKER,
+            str(controls),
+            script,
+            *argv,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert windows.returncode == 0, windows.stdout + windows.stderr
+    _assert_the_simulation_is_live(controls)
+    windows_bytes = export.read_bytes()
+    assert b"\r" not in windows_bytes, windows_bytes[:60]
+    assert windows_bytes == plain_bytes
+
+
 def test_an_undecided_finding_fails_the_gate_and_is_named(tmp_path, capsys):
     decisions = dict(_EXAMPLE_DECISIONS)
     del decisions["F-4"]
@@ -304,7 +383,7 @@ def test_an_undecided_finding_fails_the_gate_and_is_named(tmp_path, capsys):
 def test_structure_mode_counts_an_answered_finding_apart_from_an_open_one(
     tmp_path, capsys
 ):
-    """test-case-review-follow-ups#AC-09: the closed Resume row reads structure mode's
+    """The closed Resume row reads structure mode's
     state line, so an approved finding with an Answer counts as answered, one without it
     as open, and a declined one as declined."""
     answered = {"F-1": "applied 2026-12-06", "F-2": "applied 2026-12-06"}
@@ -518,9 +597,7 @@ def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
             "- **Reason:** BC-2 is High band and lies on a directly touched critical step.",
             "- **Reason:** BC-2 is High band, and its gap was accepted before this change.",
         )
-    text = re.sub(
-        r"(?m)^- \*\*Misses:\*\* a renewal accepted after .*\n", "", text
-    )
+    text = re.sub(r"(?m)^- \*\*Misses:\*\* a renewal accepted after .*\n", "", text)
     kept = "- **Step:** Loan renewal, step 1\n" if step else ""
     text = _plant(
         text,
@@ -545,7 +622,7 @@ def _accepted_gap(text, annotation=_ACCEPTED, severity="minor", step=False):
 
 
 def test_an_accepted_gap_off_a_critical_step_takes_a_minor_question(tmp_path, capsys):
-    """H1, S4-D22: a not-covered High-band condition the artifact records as accepted
+    """A not-covered High-band condition the artifact records as accepted
     carries accepted: <its row>, <the accepting role>, or none named where the row names
     none. Off every critical step its finding is a minor question, which R7's blocker
     rule allows only on such a row, and the coverage line counts it."""
@@ -573,7 +650,7 @@ def test_an_accepted_gap_off_a_critical_step_takes_a_minor_question(tmp_path, ca
 
 
 def test_an_accepted_gap_on_a_touched_step_is_a_major_question(tmp_path, capsys):
-    """S4-D22: test-planner's Step 6 lets a Non-Coverage row naming who accepted the gap
+    """`test-planner`'s Step 6 lets a Non-Coverage row naming who accepted the gap
     stand for a touched step's case, so the gap's question carries the step in Step and
     is graded at the major floor R12 holds for every finding with a Step, the whole
     rule: graded major it passes, graded minor it is refused."""
@@ -952,8 +1029,9 @@ _RULE_PLANTS = [
     ("R15-stray-line", _RC, "- S-2: unchanged", "- S-2: unchanged\nA loose paragraph.", 1, "Recheck: not a field line or a list item: A loose paragraph."),
     ("R15-unknown-field-is-an-item", _RC, "- **Choice:** continue", "- **Choice:** continue\n- **Bogus:** planted", 1, "Recheck: the item is not '<S- or RC- id>: <state>': Bogus: planted"),
     ("R15-not-rechecked-on-a-read-page", _RC, "- S-2: unchanged", "- S-2: not-rechecked", 1, "Recheck: S-2 is a page read full, so it takes unchanged, changed or read-failed, not 'not-rechecked'"),
+    ("R15-removed-on-a-source", _RC, "- S-2: unchanged", "- S-2: removed", 1, "Recheck: S-2 is a page read full, so it takes unchanged, changed or read-failed, not 'removed'"),
     ("R15-compared-state-on-an-agreement", _RC, "- S-3: not-rechecked, an agreement cannot be read again", "- S-3: unchanged", 1, "Recheck: S-3 is a verbal read relayed, which has no later version to compare, so it takes not-rechecked, not 'unchanged'"),
-    ("R15-not-rechecked-on-a-read-case", _RC, re.compile(r"(?m)^- RC-2: changed, .*$"), "- RC-2: not-rechecked", 1, "Recheck: RC-2 is a case read full, so it takes unchanged, changed or read-failed, not 'not-rechecked'"),
+    ("R15-not-rechecked-on-a-read-case", _RC, re.compile(r"(?m)^- RC-2: changed, .*$"), "- RC-2: not-rechecked", 1, "Recheck: RC-2 is a case read full, so it takes unchanged, changed, read-failed or removed, not 'not-rechecked'"),
     ("R16-earlier-on-a-first-review", _EX, lambda t: _carry(t, "F-1", "F-1"), None, 1, "F-1: Earlier names F-1, and the report has no Earlier findings table"),
     ("R16-earlier-is-not-one-id", _CR, "- **Earlier:** F-1\n", "- **Earlier:** F-1, F-2\n", 1, "F-9: Earlier 'F-1, F-2' is not one F- or P- id"),
     ("R16-earlier-names-no-row", _CR, "- **Earlier:** F-1\n", "- **Earlier:** F-5\n", 1, "F-9: Earlier names F-5, which is not a row of Earlier findings"),
@@ -1060,7 +1138,8 @@ _GATE_PLANTS = [
     (
         "G3-no-choice",
         lambda: _gate_plant("- **Choice:** continue\n", ""),
-        "Recheck: Choice is required: F-1, F-6 cite a row checked changed or read-failed",
+        "Recheck: Choice is required: F-1, F-6 cite a row checked changed, read-failed "
+        "or removed",
     ),
     (
         "G3-review-again",
@@ -1204,6 +1283,61 @@ def test_a_read_failed_row_needs_a_choice_and_marks_its_findings(tmp_path, capsy
         capsys, tmp_path, _plant(text, "- **Choice:** continue\n", "")
     )
     assert code == 1 and "Choice is required: F-1, F-2, F-6 cite" in out, out
+
+
+def test_a_removed_case_needs_a_choice_and_marks_its_findings(tmp_path, capsys):
+    """A case its author deleted after the review read it is checked removed: its quotes
+    are not looked for again, each finding that cites it is marked changed in the
+    export, whose cases row keeps the state, and an approved one needs the Choice."""
+    text = _apply(
+        _gate_example(),
+        re.compile(r"(?m)^- RC-2: changed, .*$"),
+        "- RC-2: removed, the suite no longer holds QA-302",
+    )
+    text = _plant(
+        text,
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unique]',
+        '- **Quote:** RC-2: "the new due date equals the value in the loans table" [unchecked]',
+    )
+    code, out, export_path = _gate(capsys, tmp_path, text)
+    assert code == 0, out
+    assert "not checked: F-1: quote in RC-2 not looked for again" in out.split("\n")
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    rows = {row["id"]: row["recheck"] for row in export["cases"]}
+    assert rows["RC-2"] == "removed", rows
+    changed = {
+        f["id"]: f["changed"]
+        for group in export["destinations"]
+        for f in group["findings"]
+    }
+    assert changed == {"F-1": True, "F-2": False}, changed
+    assert export["agenda"][0]["changed"] is True, "F-6 cites RC-2"
+    code, out, _export = _gate(
+        capsys, tmp_path, _plant(text, "- **Choice:** continue\n", "")
+    )
+    assert code == 1 and "Choice is required: F-1, F-6 cite" in out, out
+
+
+def test_an_answer_leaves_the_export_bytes_alone(tmp_path, capsys):
+    """A resumed closed review compares the export it posted with a fresh gate run's,
+    written to another file: an Answer is never exported, so the bytes stay the same,
+    and a decision changed after the export changes them (the control)."""
+    report = tmp_path / "report.md"
+
+    def export_of(text, name):
+        report.write_text(text, encoding="utf-8")
+        export = tmp_path / name
+        code, out = _check(capsys, report, "gate", "--export", str(export))
+        assert code == 0, out
+        return export.read_bytes()
+
+    posted = export_of(_gate_example(), "posted.json")
+    assert export_of(_gate_example(), "again.json") == posted
+    answer = "case:QA-302, updated 2026-12-06: expected result 2 rewritten as proposed"
+    answered = _answer(_gate_example(), {"F-1": answer})
+    assert export_of(answered, "answered.json") == posted
+    declined = _decide(_with_recheck(), _EXAMPLE_DECISIONS | {"F-2": "decline"})
+    assert export_of(declined, "declined.json") != posted
 
 
 def test_a_page_quote_is_placed_inline_only_while_unique_and_unchanged(
@@ -1670,7 +1804,7 @@ def test_a_wrong_invocation_is_cannot_measure(capsys, argv):
     ],
 )
 def test_show_text_without_the_leak_check_is_cannot_measure(capsys, argv, named):
-    """test-case-review-follow-ups#AC-13: --show-text goes with --leak-check only, and its
+    """--show-text goes with --leak-check only, and its
     C1 line names both; given with --hash, which takes no other option, it is still C1 and
     the line names it. Without the flag, these rows would be C2 for a missing file."""
     code = checker.main(argv, stdin=io.BytesIO(b""))
@@ -1866,7 +2000,7 @@ def test_the_review_header_names_the_vocabulary(tmp_path, capsys, monkeypatch):
 def test_the_scan_line_names_the_shipped_vocabulary_by_its_file_name(
     tmp_path, capsys, monkeypatch
 ):
-    """test-case-review-follow-ups#AC-14: the vocabulary beside the script is named
+    """The vocabulary beside the script is named
     vocabulary.json, never by its full path, which names the machine's folders. The report
     is given relative to the working directory, an input the checker reads; chdir sets that
     process state and replaces no function."""
@@ -2213,7 +2347,7 @@ def _one_body_leak(body, baseline):
 
 
 def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
-    """RR-17: one copied phrase of nine words is four overlapping 6-word sequences, and
+    """One copied phrase of nine words is four overlapping 6-word sequences, and
     one hit for the person to rule: its length and its words. A phrase past twelve words
     shows its first and last six; two phrases apart stay two hits."""
     body = (
@@ -2249,7 +2383,7 @@ def test_overlapping_sequences_from_one_case_are_one_hit(capsys):
 
 
 # A body of 34 words shaped as the test above's, and the reply that copies its words 3 to
-# 11: the input of test-case-review-follow-ups#AC-11.
+# 11: the input of the tests below that report a leak's location.
 _RR17_BODY = (
     "After renewing, the member receives the confirmation message within five "
     "minutes of the request, and the loan page then shows the status Renewed "
@@ -2270,7 +2404,7 @@ def _copied(line, words):
 
 
 def test_a_leak_is_reported_by_its_location(capsys):
-    """test-case-review-follow-ups#AC-11: a reply that copies nine words of QA-305's body
+    """A reply that copies nine words of QA-305's body
     is one line naming the case, the part read and the words' numbers, counted from 1 with
     both ends included, and no word of the hit, so the check's own output carries no case
     text."""
@@ -2341,7 +2475,7 @@ def test_a_leak_is_reported_by_its_location(capsys):
 def test_a_sequence_is_located_by_its_part_and_word_numbers(
     capsys, case, reply, lines, words
 ):
-    """test-case-review-follow-ups#AC-11: the range runs from the first copied word to the
+    """The range runs from the first copied word to the
     last, counted in words from 1 and including both ends, within the title or the body
     that holds it: not in tokens ("Re-check 598.20" is four words and two tokens), not from
     0, and not only to the start of the last six-word sequence. A title copied in part is a
@@ -2378,7 +2512,7 @@ def test_a_sequence_is_located_by_its_part_and_word_numbers(
 def test_a_value_is_located_by_its_part_and_token_number(
     capsys, case, reply, line, value
 ):
-    """test-case-review-follow-ups#AC-11: a value's line gives its part and its number
+    """A value's line gives its part and its number
     among the part's tokens, counted from 1: 598.20 is token 7 of that body, where its
     number among the words would be 8 and a count from 0 would give 6. The line holds
     neither the value nor the whole number in front of its point."""
@@ -2386,6 +2520,104 @@ def test_a_value_is_located_by_its_part_and_token_number(
     code, out = _leak(capsys, payload)
     assert code == 1 and _hits(out) == [line], out
     assert value not in line, line
+
+
+# A body that opens with "Re-check:", two words and one token, and holds a capital, so
+# its word and token numbers differ; _NINE_WORDS copies its words 5 to 13.
+_LOCATE_BODY = (
+    "Re-check: After renewing, the Member receives the confirmation message within "
+    "five minutes of the request, and the loan page, once reloaded, shows Renewed."
+)
+_LOCATE_WORDS = ["renewing", "member", "receives", "confirmation", "message"]
+_LOCATE_WORDS += ["minutes", "request", "loan", "reloaded", "renewed"]
+
+
+def _locate(capsys, stdin, *argv):
+    code = checker.main(["--locate", *argv], stdin=io.BytesIO(stdin))
+    return code, capsys.readouterr().out
+
+
+def test_locate_prints_the_words_a_sequence_line_locates(capsys):
+    """The location a sequence line prints after its part, with that part piped, gives
+    the words --show-text shows for the hit, counted as the leak check counts them; a
+    leading byte-order mark and CRLF line ends in the pipe change nothing."""
+    payload = _one_body_leak(_LOCATE_BODY, _NINE_WORDS)
+    code, out = _leak(capsys, payload)
+    hit = "leak: 9-word sequence from QA-305: body, words 5 to 13"
+    assert code == 1 and _hits(out) == [hit], out
+    location = hit.rsplit(", ", 1)[1]
+    code, out = _leak(capsys, payload, "--show-text")
+    assert code == 1 and len(_hits(out)) == 1, out
+    shown = _hits(out)[0].split(": ", 2)[2]
+    code, out = _locate(capsys, _LOCATE_BODY.encode("utf-8"), location)
+    assert code == 0 and out == f"{shown}\n", (out, shown)
+    piped = "\ufeff" + _LOCATE_BODY.replace(", ", ",\r\n", 3)
+    assert piped.count("\r\n") == 3
+    code, out = _locate(capsys, piped.encode("utf-8"), location)
+    assert code == 0 and out == f"{shown}\n", (out, shown)
+
+
+def test_locate_prints_the_token_a_value_line_locates(capsys):
+    """The location a value line prints gives the token --show-text shows."""
+    body = "Re-check: the loan page shows shelf 598.20."
+    case = {"id": "QA-302", "title": "", "body": body}
+    reply = "A shelf mark of 598.20 is shown."
+    payload = {"format": 1, "baseline": reply, "reader_input": "", "cases": [case]}
+    code, out = _leak(capsys, payload)
+    hit = "leak: value from QA-302: body, token 7"
+    assert code == 1 and _hits(out) == [hit], out
+    code, out = _leak(capsys, payload, "--show-text")
+    assert code == 1 and _hits(out) == ["leak: value 598.20 from QA-302"], out
+    code, out = _locate(capsys, body.encode("utf-8"), hit.rsplit(", ", 1)[1])
+    assert code == 0 and out == "598.20\n", out
+
+
+@pytest.mark.parametrize(
+    ("location", "stdin", "condition"),
+    [
+        ("words 40 to 41", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("token 40", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("words 9 to 3", _LOCATE_BODY.encode("utf-8"), "C12"),
+        ("words 1 to 6", b" \r\n\t\n", "C2"),
+        ("words 1 to 6", b"\xff\xfe" + _LOCATE_BODY.encode("utf-8"), "C2"),
+        ("words 0 to 5", _LOCATE_BODY.encode("utf-8"), "C1"),
+        ("word 5", _LOCATE_BODY.encode("utf-8"), "C1"),
+        ("body, words 5 to 13", _LOCATE_BODY.encode("utf-8"), "C1"),
+    ],
+    ids=[
+        "past-the-last-word",
+        "past-the-last-token",
+        "first-after-last",
+        "nothing-piped",
+        "not-utf8",
+        "word-0",
+        "not-a-location",
+        "the-part-left-in",
+    ],
+)
+def test_locate_outside_its_text_is_cannot_measure(capsys, location, stdin, condition):
+    code, out = _locate(capsys, stdin, location)
+    assert code == 2, out
+    assert out.startswith(f"cannot measure: {condition}:") and out.count("\n") == 1, out
+    assert _copied(out, _LOCATE_WORDS) == [], "no word of the text is printed"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["report.md"],
+        ["--hash", "-"],
+        ["--leak-check"],
+        ["--mode", "structure"],
+        ["--locate", "token 3"],
+    ],
+    ids=["a-report", "hash", "leak-check", "mode", "twice"],
+)
+def test_locate_takes_no_other_option(capsys, extra):
+    code, out = _locate(capsys, _LOCATE_BODY.encode("utf-8"), "words 5 to 13", *extra)
+    assert code == 2, out
+    assert out.startswith("cannot measure: C1:") and out.count("\n") == 1, out
+    assert _copied(out, _LOCATE_WORDS) == [], "no word of the text is printed"
 
 
 @pytest.mark.parametrize(
@@ -2401,6 +2633,10 @@ def test_a_value_is_located_by_its_part_and_token_number(
         ),
         (
             {"format": True, "baseline": "x", "reader_input": "", "cases": _LEAK_CASES},
+            "C10",
+        ),
+        (
+            {"format": 1.0, "baseline": "x", "reader_input": "", "cases": _LEAK_CASES},
             "C10",
         ),
         ({"format": 1, "baseline": 7, "reader_input": "", "cases": _LEAK_CASES}, "C10"),
@@ -2459,6 +2695,7 @@ def test_a_value_is_located_by_its_part_and_token_number(
         "key-missing",
         "format-2",
         "format-true",
+        "format-float",
         "baseline-not-a-string",
         "case-id-empty",
         "case-body-a-number",

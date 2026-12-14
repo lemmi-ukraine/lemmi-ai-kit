@@ -441,7 +441,7 @@ while the header's Standard row is not read `full`.
 | Cell | Value |
 | --- | --- |
 | `Id` | An `EC-` id, unique |
-| `Kind` | A `criterion_kinds` key |
+| `Kind` | A `criterion_kinds` key. Only `criterion` and `trigger` are read: a Kind a team adds to its copy of the vocabulary counts as an unknown criterion, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
 | `Criterion` | The standard's own id for it and a short label in the report's words; not empty. The standard is recorded by reference, so this is a label, never a copy |
 | `Waiver rule` | A `waiver_rules` key; or `by` and every approving role the standard requires for it at this release's risk level ([intake.md](intake.md), The standard, read live), joined by ` + `, optionally followed by `; separate`. The checker judges a waiver's approvers against this cell alone, so a role left out of it is never required |
 | `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |

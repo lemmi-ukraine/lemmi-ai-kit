@@ -58,7 +58,7 @@ is shown (Step 6) and again before export (Step 8), and is tagged:
 | `unique` | Found exactly once | It can anchor an inline comment on a page |
 | `repeated` | Found more than once | Add the words immediately `before` or `after` it in the text it quotes, the case or the source, so a reader can tell the copies apart |
 | `missing` | Not found | Before the report is shown: fix the quote, unless the Recheck marks its row `changed`. Before export: gate check G4 ([checker.md](checker.md)). A declined finding's quote is left as found |
-| `unchecked` | It cannot be looked for again: a paste, an agreement, or a row whose fresh read failed | Listed under not checked when a counted finding holds it |
+| `unchecked` | It cannot be looked for again: a paste, an agreement, a row whose fresh read failed, or a case checked `removed` | Listed under not checked when a counted finding holds it |
 
 The checker cannot read cases or sources, so these tags are the reviewer's claim, and the person
 can spot-check any of them.
@@ -436,7 +436,7 @@ One field per line, in any order. Every field is required but `Vocabulary`.
 
 | Field | Value |
 |---|---|
-| `Scope` | The cases under review, by reference: the suites, labels, ids or file, and how they were read, the artifact's own gap rows (Non-Coverage, Open Gaps, verification methods) among them when it has any; and each thing the review narrowed or set aside, in a short phrase: cases designed from other sources, a group whose own trace names a source this review did not collect, cases that trace to the design, parts of an inventory left out of `Requirement ids`, a case taken out of scope because its body stayed unread, and `bands: impact-only` when no design scores the conditions, or `bands: design and impact` when a design scores some and the impact anchors band the rest. Free text |
+| `Scope` | The cases under review, by reference: the suites, labels, ids or file, and how they were read, for cases in a file how they were sliced (the case register's rule in [intake.md](intake.md), or the command used when the file has another shape), the artifact's own gap rows (Non-Coverage, Open Gaps, verification methods) among them when it has any; and each thing the review narrowed or set aside, in a short phrase: cases designed from other sources, a group whose own trace names a source this review did not collect, cases that trace to the design, parts of an inventory left out of `Requirement ids`, a case taken out of scope because its body stayed unread, and `bands: impact-only` when no design scores the conditions, or `bands: design and impact` when a design scores some and the impact anchors band the rest. Free text |
 | `Designed from` | The Reference of the Sources row whose tier is `main` |
 | `Slug` | The task slug, with no whitespace |
 | `Date` | The review date, `YYYY-MM-DD` |
@@ -791,11 +791,11 @@ Written at Step 8, before the gate runs. For the example, with F-1, F-2 and F-6 
   state a `recheck_states` key, no id twice. Every source row has an item, and so does every case
   row an approved finding cites in `Case`, `Quote` or `Location`; other case rows may have one.
 - The state fits the row. A `ticket`, `page` or `file` source read `full`, `partial` or
-  `title-only`, and a case read `full`, `partial` or `unchanged`, takes `unchanged`, `changed` or
-  `read-failed`. Every other row takes `not-rechecked`: a paste, an agreement, a source or case never
-  read.
+  `title-only` takes `unchanged`, `changed` or `read-failed`, and a case read `full`, `partial` or
+  `unchanged` takes those or `removed`. Every other row takes `not-rechecked`: a paste, an
+  agreement, a source or case never read.
 - `Choice` is a `recheck_choices` key: the person's answer when an approved finding cites a row
-  checked `changed` or `read-failed`.
+  checked `changed`, `read-failed` or `removed`.
 
 <!-- vocabulary: recheck_states -->
 | Key | Meaning |
@@ -803,12 +803,13 @@ Written at Step 8, before the gate runs. For the example, with F-1, F-2 and F-6 
 | `unchanged` | The marker is the one read (for a case, its stamp and its hash), and every quote from it was found again |
 | `changed` | The marker moved; the detail says to what |
 | `read-failed` | A row read during the review whose fresh read failed or could not be attempted; it may have changed |
+| `removed` | A case read during the review that its tool or file no longer holds, while the fresh read itself worked; the detail says what the read found. Never a source: one that cannot be found is `read-failed` |
 | `not-rechecked` | No later version to compare: a paste, an agreement, a row never read |
 
 <!-- vocabulary: recheck_choices -->
 | Key | Meaning |
 |---|---|
-| `continue` | Export, marking each finding that cites a changed or unreadable row |
+| `continue` | Export, marking each finding that cites a changed, removed or unreadable row |
 | `review-again` | Do not export; review those rows again first |
 
 ### Ids

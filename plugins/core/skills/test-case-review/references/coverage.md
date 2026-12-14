@@ -209,17 +209,25 @@ checker's starting values), an `RC-` or `BC-` id, or an earlier report's id, tha
 and not in what the reader was given: whatever also stands in its own input is no leak. It skips
 nothing else, because a rule that excuses a hit also hides a real leak, so the person rules each
 hit. A sequence or value line names the case, the part read and the place, never the words. Take
-a hit's words from the case as you read it at Step 4, in that part and at that place, counting
-words and tokens as [The leak check](checker.md#the-leak-check) in checker.md defines them. A
-body's count starts at the first word the slicing command appended to its case file, its heading,
-table row or field names included, and markup such as `###` or `|` there is a token, never a word.
-When you no longer hold the case (a resumed session), read its body again as at Step 4, hash it as
-the case register says, and take them from there only when that marker equals the register's
-`Hash`; when it does not, the case changed after the check, so tell the person the place no longer
-holds those words. Never run the check again for this: the reader's exact message is not kept, and
-the saved baseline holds no case text. Before you show a hit, confirm its words also stand in the
-reader's reply, since a count that lands one word off puts the wrong words before the person. Show each hit with its likely origin, the sentence of the
-reader's input or of the brief it most plausibly follows from (the boundary just past a stated
+a hit's words with the checker's `--locate`, never by counting them: pipe it the part the line
+names, a body by the same slicing command that appended it to the case file (its heading, table
+row or field names included) or a title as written there, and give it the location the line
+prints after the part. It counts words and tokens as the leak check does
+([The leak check](checker.md#the-leak-check) in checker.md) and prints the words or the token:
+
+```text
+<slicing command> | uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "words 3 to 11"
+```
+
+Exit 2 with C12 means the text piped is not the part the check read: pipe the right part. When you
+no longer hold the case (a resumed session), read its body again as at Step 4, hash it as the case
+register says, and pipe it to `--locate` only when that marker equals the register's `Hash`; when
+it does not, the case changed after the check, so tell the person the place no longer holds those
+words. Never run the check again for this: the reader's exact message is not kept, and the saved
+baseline holds no case text. Before you show a hit, confirm its words also stand in the reader's
+reply, since words taken from another text than the one the check read put the wrong words before
+the person. Show each hit with its likely origin, the sentence of the reader's input or of the
+brief it most plausibly follows from (the boundary just past a stated
 limit, a partition value, a short title in other words, a stock phrase), and wait for the ruling.
 Copy the first line's key into `Leak check`, or write `explained` when the person ruled every hit
 a derivation, and list each hit in its detail with the derivation, by signal, location and `RC-`

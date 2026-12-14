@@ -376,7 +376,7 @@ def test_a_pathspec_commit_is_judged_on_the_index_git_hands_the_hook(
 
 def test_a_path_that_pyproject_excludes_from_ruff_is_not_judged(tmp_path: Path) -> None:
     """(check-only-commit-hook#TC-09)"""
-    excluded = "plugins/demo/skills/x/scripts/y.py"
+    excluded = "tests/fixtures/demo/y.py"
     repo = _make_repo(tmp_path)
     _write(repo, excluded, _UNFORMATTED)
     _stage(repo, excluded)

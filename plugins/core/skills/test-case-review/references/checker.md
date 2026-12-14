@@ -3,8 +3,8 @@
 Read Invocation, Exit codes, What it prints, The verdict and The export file at Steps 6 and 8, The
 leak check at Step 5, and The hash at Steps 1 and 2 for a `file:` source, which `--hash <file>` of
 this script hashes whole even when only part of it was read, at Step 4 for a case body, piped to
-`--hash -`, and at Step 8 and on resume for both again; the other sections are the implementer's
-contract.
+`--hash -`, and at Step 8 and on resume again, over the one scope Resume in
+[gate.md](gate.md#resume) states; the other sections are the implementer's contract.
 
 Contents:
 
@@ -45,10 +45,11 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py"
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input "<input file>"
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<input folder>"
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "<location>"
 ```
 
-- `--mode` is required unless `--hash` or `--leak-check` is given. `--export` is required in gate
-  mode, refused in structure mode, and may not name the report itself.
+- `--mode` is required unless `--hash`, `--leak-check` or `--locate` is given. `--export` is
+  required in gate mode, refused in structure mode, and may not name the report itself.
 - `--hash` takes one path, or `-` for standard input, and no other option or report (The hash).
 - `--leak-check` reads one JSON object from standard input or from the file `--input` names, or
   the plain text files of the folder `--input-dir` names, and takes no other option but
@@ -61,6 +62,9 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py"
 - `--show-text` goes with `--leak-check` only. A sequence or value line then shows the words it
   found in place of where they stand in the case, so its output holds case text; the skill runs
   the check without it.
+- `--locate` takes one location as a sequence or value line prints it after the part,
+  `words <first> to <last>` or `token <n>`, and that part on standard input, and no other option
+  or report (The leak check).
 - `--vocabulary <path>` names a vocabulary file in place of the header's and the shipped one; the
   tests use it to plant broken vocabularies. It goes with `--mode` only.
 
@@ -212,8 +216,10 @@ which check owns which part.
 - **R14. Not checked and Corrections.** List items only, at least one, with `none` only alone.
 - **R15. The Recheck,** when present: `Checked` starts with a valid date no earlier than the review's
   `Date`; each item names an existing `S-` or `RC-` id, no id twice, with a `recheck_states` key that
-  fits its row (The Recheck in report-format.md); `Choice`, when present, is a `recheck_choices`
-  key; no stray. In an item, the state is the text after the colon up to the first comma, trimmed.
+  fits its row (The Recheck in report-format.md): a source read during the review takes
+  `unchanged`, `changed` or `read-failed`, a case read during the review those or `removed`, and
+  the problem names the states the row takes; `Choice`, when present, is a `recheck_choices` key;
+  no stray. In an item, the state is the text after the colon up to the first comma, trimmed.
   A row whose kind or Read is not a key is R3's or R5's problem, and its state is not judged. A
   `Checked` that is present but not valid still counts as set for G2.
 - **R16. Carried findings.** A finding's `Earlier`, when present, is exactly one `F-` or `P-` id,
@@ -255,7 +261,8 @@ Every structure check, plus:
   state: a state that is not a `recheck_states` key is R15's problem alone, so no row is reported
   twice.
 - **G3.** When an approved finding cites (in `Case`, `Source`, a `Quote` entry or `Location`) a row
-  checked `changed` or `read-failed`, `Choice` is set; the problem names each such finding.
+  checked `changed`, `read-failed` or `removed`, `Choice` is set; the problem names each such
+  finding.
   `review-again` is a problem whenever a finding is approved: the person chose to review those rows
   again before export.
 - **G4.** An approved finding with a quote tagged `missing` is a problem unless that quote's row is
@@ -267,23 +274,24 @@ Every structure check, plus:
 
 | Exit | Meaning |
 |---|---|
-| 0 | Clean. Structure mode: every structure check holds. Gate mode: every check holds and the export file is written; with no finding approved it prints "nothing to export". A report that declares 0 findings and holds 0 is complete. `--hash`: the marker is printed. `--leak-check`: no leak was found |
+| 0 | Clean. Structure mode: every structure check holds. Gate mode: every check holds and the export file is written; with no finding approved it prints "nothing to export". A report that declares 0 findings and holds 0 is complete. `--hash`: the marker is printed. `--leak-check`: no leak was found. `--locate`: the words or the token are printed |
 | 1 | Problems, each printed on its own line. `--leak-check`: at least one leak, each printed |
 | 2 | Cannot measure: the checker cannot tell whether the report is good, and that is never a pass |
 
 Exit 2 takes precedence over exit 1. Its conditions:
 
 - **C1.** The invocation is wrong: no report path, no mode or an unknown one, `--export` missing in
-  gate mode or given in structure mode, `--export` naming the report itself, `--hash` or
-  `--leak-check` given with another option or a report (`--leak-check` takes `--input` or
-  `--input-dir`, and `--show-text`), `--input`, `--input-dir` or `--show-text` without
-  `--leak-check`, `--input` and `--input-dir` together, `--vocabulary` without `--mode`, or an
-  option that takes a value given twice (a second `--input`, say), whose last value would
-  otherwise win silently.
+  gate mode or given in structure mode, `--export` naming the report itself, `--hash`,
+  `--leak-check` or `--locate` given with another option or a report (`--leak-check` takes
+  `--input` or `--input-dir`, and `--show-text`), a `--locate` location of neither form or with a
+  number 0, `--input`, `--input-dir` or `--show-text` without `--leak-check`, `--input` and
+  `--input-dir` together, `--vocabulary` without `--mode`, or an option that takes a value given
+  twice (a second `--input`, say), whose last value would otherwise win silently.
 - **C2.** The report cannot be read: it is missing, is not a file, or is not UTF-8. With `--hash`,
   the file it names cannot be read, or `-` finds nothing on standard input once the trailing
   newlines are removed. With `--leak-check --input`, the file it names cannot be read; with
   `--input-dir`, the folder it names is missing or is not a folder, or a file in it cannot be read.
+  With `--locate`, standard input holds nothing once whitespace is removed, or is not UTF-8.
 - **C3.** The vocabulary file is broken (The vocabulary file lists how). Stop, quote the line to the
   person, and edit nothing outside the spec folder: a broken vocabulary is never fixed by editing
   the installed plugin, and a team's copy is fixed by its owner. The exception is a file the Review
@@ -307,6 +315,9 @@ Exit 2 takes precedence over exit 1. Its conditions:
   holds more than one id.
 - **C11.** `--leak-check`: there is nothing to scan: `baseline` (`reply.txt`) is empty or only
   whitespace, or `cases` is an empty list.
+- **C12.** `--locate`: the location is not in the text on standard input: its last word or its
+  token lies past the text's last one, or its first word comes after its last. The text piped is
+  then not the part the leak check read, so no word is printed.
 
 ## What it prints
 
@@ -395,15 +406,17 @@ export: .specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json
   `criteria: none`; and `export: <path>` on exit 0, `export: nothing to export` on exit 0 with no
   finding approved (the file is still written), or `export: not written` on exit 1 or 2.
 - On exit 2, one `cannot measure: <condition>: <what was found>` line per condition comes first,
-  then whatever else could still be printed: nothing more after C1, C10 or C11, and only the `mode:`
-  line (in gate mode also `export: not written`) after C2 or C3. A C3 line names where the
-  vocabulary came from: `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
+  then whatever else could still be printed: nothing more after C1, C10, C11 or C12, or after a
+  C2 of `--hash`, `--leak-check` or `--locate`, and only the `mode:` line (in gate mode also
+  `export: not written`) after a report's C2 or a C3. A C3 line names where the vocabulary came
+  from: `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary are read, the scan surface:
   `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
   `the Review header`, with the file named by the path as given, or `the file beside the script`,
   with the file named `vocabulary.json` alone, because its full path names the machine's folders.
-  A C3 line names a file that failed by the path the checker opened, the shipped file's full path
-  included.
+  A C3 line about a file that cannot be read as JSON or has no `vocabularies` object names that
+  file by the path the checker opened, the shipped file's full path included; any other names the
+  list it is about.
 
 The skill quotes these lines as printed and never recounts them.
 
@@ -501,9 +514,9 @@ suite outside it adds no item either; only a suite inside Scope that the scan di
 
 ## The export file
 
-Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
-the example report with the Recheck shown in report-format.md, F-1, F-2 and F-6 approved, and the
-rest declined, run from the project root with the report at
+Written in gate mode on exit 0, as UTF-8 JSON with LF line ends on every system, to the `--export`
+path. The example is the export of the example report with the Recheck shown in report-format.md,
+F-1, F-2 and F-6 approved, and the rest declined, run from the project root with the report at
 `.specs/loan-renewal/reviews/test-case-review-2026-12-03.md`.
 
 ```json
@@ -746,7 +759,8 @@ The rules behind the example:
   `unchanged`; `inline_quote` is the index of the first such quote, counting from 0. Otherwise
   `whole-item`. Always `whole-item` in a `case:`, `suite:` or `ticket:` group, and `agenda` in the
   agenda.
-- **Flags.** `changed` is true when the finding cites a row checked `changed`; `not_rechecked` when
+- **Flags.** `changed` is true when the finding cites a row checked `changed` or `removed` (the
+  row's own `recheck` tells the two apart); `not_rechecked` when
   it cites a row checked `read-failed`, or a `ticket`, `page` or `file` source or a case row checked
   `not-rechecked`. A paste or an agreement never sets it.
 - **Never exported:** declined and undecided findings, `Decision`, `Private note` and `Answer`.
@@ -862,6 +876,16 @@ leak: 6-word sequence from QA-305: the member receives the confirmation message
 leak: value 598.20 from QA-302
 ```
 
+`--locate` prints what a sequence or value line locates, so a hit's words are never counted by
+hand. It takes the location the line prints after the part (`words 3 to 11`, `token 7`) and that
+part on standard input, the title or the body as the slicing command appends it to the case file;
+it reads the input as a case file is read (UTF-8, a leading byte-order mark dropped, a line end
+whitespace like any other), counts words and tokens as above, prints the words, lowercased and
+joined by one space, or the token, and exits 0. For a hit of up to 12 words that is the text
+`--show-text` shows. A location the text does not hold is C12, an input that is empty once
+whitespace is removed or is not UTF-8 is C2, and on exit 2 only the `cannot measure:` line is
+printed, with no word of the text. It writes no file.
+
 The checker skips no hit, because a rule for skipping would hide a real leak: it cannot tell a
 signal that leaked from one the reader derived from its own input, such as the boundary just past a
 limit the input states. The person rules each hit, shown with its likely origin, the hit's words
@@ -886,9 +910,17 @@ lines, spaces and leading newlines are part of the body. A body that is empty on
 removed is C2, because an empty pipe more often means a failed read than an empty case.
 Compute a `file:` source's marker with `--hash <file>`, and a case's `Hash` from the case body
 exactly as the tool returned it, piped to `--hash -`, never written to a file and never reckoned by
-hand.
+hand. A case in a file is the block the case register's rule cuts
+([intake.md](intake.md#the-case-register)): from its heading to the line before the next heading of
+the same or a higher level, or to the end of the file, and a case in a table is its row's one line.
 
-A recorded `file:` marker reads as unchanged when it equals either form of the file as it is now,
+The one `file:` source not hashed whole is case-side shared text inside the reviewed file: its
+marker is that of its named section, cut by the same rule and piped to `--hash -`, and its Notes
+name the section, so a case edit elsewhere in the file leaves it unchanged. Step 8, a resume and a
+re-review cut that section again and compare its piped marker; a section that can no longer be
+found is `read-failed` at Step 8, and counts as moved in a re-review.
+
+Every other recorded `file:` marker reads as unchanged when it equals either form of the file as it is now,
 `--hash <file>` or the file piped to `--hash -`, at Step 8, at every resume, and when a re-review
 compares the earlier report's markers, because a review may have recorded its sources piped; only
 a marker that equals neither has moved. A marker recorded over part of a file equals neither, so
@@ -942,8 +974,9 @@ extra key. A second test compares `change_types`, `touches`, `source_kinds`, `ti
 `read_statuses` and `version_markers` with requirements-review's vocabulary file, key by key and in
 order, because both registers follow that skill's grammar: two copies of one fact. Other lists
 carry the same keys in both skills today (`severities`, `forms`, `decisions`, `quote_checks`,
-`finding_states`, `recheck_states` and `recheck_choices`) and no test pins them: they are this
-skill's own, they may diverge, and a change to one here is not owed to the other.
+`finding_states` and `recheck_choices`) and no test pins them: they are this skill's own, they may
+diverge, and a change to one here is not owed to the other. `recheck_states` has diverged already:
+`removed` is this skill's own.
 
 ## Fired at planted reports first
 
@@ -990,7 +1023,15 @@ known, made from the examples in report-format.md:
   `major` question: exit 0; the same graded `minor`: exit 1, R12's `major` floor; `accepted:`
   with no role, an empty role or no row, or on a `partial` row: exit 1 each;
 - one change for each structure check R1 to R16, and `## Review` renamed (C4): each gives its exit
-  code and its problem text;
+  code and its problem text, among them S-2 checked `removed`: exit 1, R15 naming the three states
+  a source takes;
+- the example with its Recheck, RC-2 checked `removed` and F-1's quote from RC-2 tagged
+  `unchecked`, in gate mode: exit 0, the not-checked item for that quote, the export's RC-2 row
+  with the `recheck` `removed`, and F-1 and F-6 marked `changed` while F-2 is not; the same without
+  `Choice`: exit 1, naming F-1 and F-6;
+- the example with its Recheck in gate mode twice, the second run into another file, and again
+  after an `Answer` is added to F-1: the same export bytes three times; with F-2 declined instead:
+  other bytes;
 - every gate check and every other cannot-measure condition, at a planted report, invocation,
   vocabulary file or leak-check input, except C8: no input reaches it while the export code is
   right, so it guards the checker against its own mistakes;
@@ -1011,7 +1052,14 @@ known, made from the examples in report-format.md:
   starts a body, one that ends it, one in a title and two apart, and a value in a title and in a
   body: each at its part and its number, counted in words for a phrase and in tokens for a value;
   with `--show-text`, the same hits as their words, one past 12 words as its first 6 and last 6;
-  and `--show-text` without `--leak-check`: exit 2 (C1).
+  and `--show-text` without `--leak-check`: exit 2 (C1);
+- `--locate` with a sequence line's location and its body piped, plain and with a leading
+  byte-order mark and CRLF line ends: exit 0, the words `--show-text` shows for that hit; with a
+  value line's location: the token; a location past the last word or the last token, or its first
+  word after its last: exit 2 (C12); nothing but whitespace piped, or input that is not UTF-8:
+  exit 2 (C2); word 0, a location of neither form, the part left in, or `--locate` with a report,
+  `--hash`, `--leak-check`, `--mode` or a second `--locate`: exit 2 (C1); each on one line, with no
+  word of the text.
 
 A check never shown to fail has not been shown to work.
 

@@ -5245,12 +5245,6 @@ def spec_id_lines(source: str) -> list[tuple[int, str]]:
 # The two scripts exempt for a report format's own `D-<n>` ids hold test data, not a plan's
 # ids: they leave the mapping when a rule names that defined form, as the `[QR]<n>` rule does.
 EXEMPT_SKILL_SCRIPTS = {
-    "plugins/core/skills/release-readiness/scripts/check_release_readiness.py": (
-        "decision ids of a stream (`S<n>-D<n>`) of a plan no reader can open"
-    ),
-    "plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py": (
-        "decision ids of a stream (`S<n>-D<n>`) of a plan no reader can open"
-    ),
     "plugins/core/skills/flow-mapping/scripts/generate_flow_projections.py": (
         "decision ids (`D-<n>`) of a plan no reader can open"
     ),
@@ -5263,8 +5257,7 @@ EXEMPT_SKILL_SCRIPTS = {
     ),
     "plugins/core/skills/test-case-review/scripts/test_check_case_review.py": (
         "test data holds the report format's own `D-<n>` discard ids, which "
-        "`references/report-format.md` defines, and docstrings cite a decision of a stream "
-        "(`S<n>-D<n>`) of a plan no reader can open"
+        "`references/report-format.md` defines: not a plan's ids, but the scan cannot tell them apart"
     ),
 }
 # A skill's checkers number their own rules `R<n>`, and its `references/checker.md` defines

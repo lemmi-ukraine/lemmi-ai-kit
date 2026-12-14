@@ -38,11 +38,14 @@ packages = ["plugins/core/src/lemmi_ai_kit"]
 [tool.ruff]
 src = ["plugins/core/src"]
 target-version = "py311"
-# tests/fixtures holds sample projects in four languages for the checks to read: their
-# code is data, so ruff, basedpyright and pytest leave it alone.
+# Data only: files the kit copies or reads as sample input, never runs as its own code.
+# tests/fixtures holds sample projects in four languages for the checks to read, and the
+# flow-mapping assets hold the probe project its validator reads, so ruff, basedpyright and
+# pytest leave them alone. Every other skill script and hook is in both ruff gates, less the
+# files `[tool.ruff.lint] exclude` and `[tool.ruff.format] exclude` name as debt.
 extend-exclude = [
   "plugins/core/src/lemmi_ai_kit/assets",
-  "plugins/*/skills",
+  "plugins/core/skills/flow-mapping/assets",
   "tests/fixtures",
 ]
 
@@ -56,10 +59,34 @@ select = [
   "I",
 ]
 ignore = ["E501"]
+# Debt: a file that `ruff check` still faults, named by its own path until it passes;
+# tests/test_type_check_surface.py fails when a named file passes.
+exclude = [
+  "plugins/core/skills/session-retrospective/scripts/memory_routing_join.py",
+]
 
 [tool.ruff.format]
 indent-style = "space"
 docstring-code-format = false
+# The skills' Markdown: its Python blocks are prose examples, some wrong on purpose.
+# Then the debt: a file `ruff format` would still rewrite, named by its own path until it is
+# formatted; tests/test_type_check_surface.py fails when a named file passes. ruff 0.16.7 does
+# not apply this list to a file it reads from standard input, as the commit hook
+# (tests/check_staged.py) reads a staged file, so the hook still format-checks a file named
+# here; a change that moves the ruff pin checks that again and corrects CONTRIBUTING.md's
+# commit-hook section if it no longer holds.
+exclude = [
+  "plugins/*/skills/**/*.md",
+  "plugins/core/skills/flow-mapping/scripts/validate_flow_map.py",
+  "plugins/core/skills/learning-consolidator/scripts/drain_audit.py",
+  "plugins/core/skills/post-task-review/scripts/close_state.py",
+  "plugins/core/skills/post-task-review/scripts/review_core.py",
+  "plugins/core/skills/session-retrospective/scripts/check_report.py",
+  "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+  "plugins/core/skills/session-retrospective/scripts/sweep_user_corrections.py",
+  "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py",
+  "plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -83,11 +110,47 @@ markers = [
 ]
 
 [tool.basedpyright]
-include = ["plugins/core/src", "tests"]
+# `include` names the folders whose Python files are type-checked; basedpyright also skips every
+# folder whose name starts with a dot, whatever `include` says. The roots are plain folders, one
+# per pack that holds scripts, because the commit hook (tests/check_staged.py) reads them as
+# folders. `exclude` names data and debt, as the comments in it say. A tracked Python file that
+# neither list covers is named, with the reason it stays out, in `EXEMPT` in
+# tests/test_type_check_surface.py, and that test fails on a tracked Python file that is not
+# checked, excluded or exempt.
+include = [
+  "plugins/core/hooks",
+  "plugins/core/skills",
+  "plugins/core/src",
+  "plugins/orchestration/skills",
+  "tests",
+]
 exclude = [
+  # Data: files the kit copies or reads as sample input, never runs as its own code.
   "plugins/core/src/lemmi_ai_kit/assets",
-  "plugins/*/skills",
+  "plugins/core/skills/flow-mapping/assets",
   "tests/fixtures",
+  # Debt: a file that still fails the strict check, named by its own path until it passes;
+  # tests/test_type_check_surface.py fails when a named file passes.
+  "plugins/core/hooks/gate_learnings_drain.py",
+  "plugins/core/hooks/gate_shell_prefix.py",
+  "plugins/core/skills/flow-mapping/scripts/code_index.py",
+  "plugins/core/skills/flow-mapping/scripts/find_absent_cross_flow_seams.py",
+  "plugins/core/skills/flow-mapping/scripts/generate_flow_projections.py",
+  "plugins/core/skills/flow-mapping/scripts/ts_symbols.py",
+  "plugins/core/skills/flow-mapping/scripts/validate_flow_map.py",
+  "plugins/core/skills/flow-mapping/scripts/validate_register.py",
+  "plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py",
+  "plugins/core/skills/learning-consolidator/scripts/drain_audit.py",
+  "plugins/core/skills/session-retrospective/scripts/check_report.py",
+  "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+  "plugins/core/skills/session-retrospective/scripts/memory_routing_join.py",
+  # Debt: the skills' own test modules, mostly unannotated fixtures and helpers.
+  "plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py",
+  "plugins/core/skills/requirements-review/scripts/test_check_report.py",
+  "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py",
+  "plugins/core/skills/session-retrospective/scripts/test_memory_routing_join.py",
+  "plugins/core/skills/session-retrospective/scripts/test_sweep_user_corrections.py",
+  "plugins/core/skills/test-case-review/scripts/test_check_case_review.py",
 ]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
