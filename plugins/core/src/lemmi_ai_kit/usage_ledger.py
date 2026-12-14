@@ -44,10 +44,12 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -728,11 +730,22 @@ def parse_ledger(data: bytes) -> LedgerRead:
     )
 
 
+# Why `read_ledger` opens nothing in the ledger's place: the words of the `OSError` it raises.
+_NOT_A_REGULAR_FILE = "not a regular file"
+
+
 def read_ledger(folder: Path) -> LedgerRead:
     """Read `<folder>`'s ledger without the lock. A missing file reads as empty with
-    `exists` False; any other `OSError` reading it is raised to the caller."""
+    `exists` False; any other `OSError` reading it is raised to the caller.
+
+    Only a regular file is opened, a link to one followed. Anything else in its place (a folder,
+    a FIFO, a device) is never opened, since opening a FIFO waits for a writer for ever: it
+    raises an `OSError` whose words are "not a regular file", and names no path."""
+    path = ledger_path(folder)
     try:
-        data = ledger_path(folder).read_bytes()
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
+        data = path.read_bytes()
     except FileNotFoundError:
         return LedgerRead((), (), 0, 0, exists=False)
     return parse_ledger(data)
