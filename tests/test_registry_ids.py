@@ -375,7 +375,7 @@ def test_tc03_a_subcommand_without_a_row_and_a_row_without_a_subcommand_fail() -
 
 
 def test_ex_a_subcommand_with_two_live_rows_fails_naming_both_rows() -> None:
-    """EX-01 (function): `exactly one live row` per subcommand: two rows for alpha fail
+    """kit-usage-analytics#EX-01 (function): `exactly one live row` per subcommand: two rows for alpha fail
     naming both ids; one row passes."""
     first = CommandEntry("alpha", "LAK-C001", ())
     second = CommandEntry("alpha", "LAK-C002", ())
@@ -490,7 +490,7 @@ def test_tc07_a_name_that_is_another_entitys_alias_fails_naming_both_rows() -> N
 
 
 def test_ex_a_skill_alias_that_is_a_command_name_fails_naming_both_rows() -> None:
-    """EX-02 (function): UC-04 step 5 reads `another entity`, any kind: a skill alias equal
+    """kit-usage-analytics#EX-02 (function): kit-usage-analytics#UC-04 step 5 reads `another entity`, any kind: a skill alias equal
     to a live command's name fails naming both."""
     data = _base()
     _rows(data, "skills")[1]["aliases"] = ["old-beta", "alpha"]
@@ -519,7 +519,7 @@ def test_tc08_the_valid_base_passes_with_its_rows_intact() -> None:
 
 
 def test_ex_an_alias_claimed_by_two_entities_of_one_kind_fails_naming_both() -> None:
-    """EX-03 (function): two skills claiming alias old-name make the lookup ambiguous."""
+    """kit-usage-analytics#EX-03 (function): two skills claiming alias old-name make the lookup ambiguous."""
     control = _base()
     _rows(control, "skills")[0]["aliases"] = ["old-name"]
     registry_from_data(control)  # one claimant: passes
@@ -543,7 +543,7 @@ def test_ex_an_alias_claimed_by_two_entities_of_one_kind_fails_naming_both() -> 
 
 
 def test_ex_a_retired_row_whose_kind_and_id_letter_disagree_fails() -> None:
-    """EX-04 (function): a retired command whose id is LAK-S003 fails naming the row; an
+    """kit-usage-analytics#EX-04 (function): a retired command whose id is LAK-S003 fails naming the row; an
     unknown kind fails too."""
     registry_from_data(_base())  # the control: passes
     data = _base()
@@ -558,7 +558,7 @@ def test_ex_a_retired_row_whose_kind_and_id_letter_disagree_fails() -> None:
 
 
 def test_ex_a_replaced_by_that_is_not_a_live_id_fails_naming_the_row() -> None:
-    """EX-05 (function): replaced_by must be a live id: an unknown id and the retired row's
+    """kit-usage-analytics#EX-05 (function): replaced_by must be a live id: an unknown id and the retired row's
     own id both fail naming the row; kit-usage-analytics#TC-08's live replacement passes."""
     for bad in ("LAK-S099", "LAK-S003"):
         data = _base()
@@ -572,7 +572,7 @@ def test_ex_a_replaced_by_that_is_not_a_live_id_fails_naming_the_row() -> None:
 
 
 def test_ex_an_absent_retired_key_and_an_empty_one_are_zero_rows() -> None:
-    """EX-06 (function): no `retired` key and `retired = []` both load with zero retired
+    """kit-usage-analytics#EX-06 (function): no `retired` key and `retired = []` both load with zero retired
     rows (the shipped file leaves the key out: a `retired = []` line would have to go
     before the first `[[retired]]` row); the base has one."""
     assert len(registry_from_data(_base()).retired) == 1  # the control
@@ -592,7 +592,7 @@ def test_ex_an_absent_retired_key_and_an_empty_one_are_zero_rows() -> None:
 
 
 def test_ex_the_retired_date_must_be_an_iso_date() -> None:
-    """EX-07 (function): a text date, or TOML's own date, passes; a bad day, a short form
+    """kit-usage-analytics#EX-07 (function): a text date, or TOML's own date, passes; a bad day, a short form
     and a date-time fail naming the row."""
     text = _base()
     _rows(text, "retired")[0]["retired"] = "2026-12-31"
@@ -610,7 +610,7 @@ def test_ex_the_retired_date_must_be_an_iso_date() -> None:
 
 
 def test_ex_every_offence_is_collected_into_one_error_on_its_own_line() -> None:
-    """EX-08 (function): three offences in three rows give one ManifestError with three
+    """kit-usage-analytics#EX-08 (function): three offences in three rows give one ManifestError with three
     offence lines, each naming its row."""
     data = _base()
     _rows(data, "skills")[0]["id"] = "LAK-S07"
@@ -625,7 +625,7 @@ def test_ex_every_offence_is_collected_into_one_error_on_its_own_line() -> None:
 
 
 def test_ex_the_existing_row_errors_keep_their_words() -> None:
-    """EX-09 (function): the errors load_manifest() raised before the registry existed are
+    """kit-usage-analytics#EX-09 (function): the errors load_manifest() raised before the registry existed are
     unchanged, word for word."""
     cases: list[tuple[dict[str, object], str]] = []
 
@@ -705,7 +705,7 @@ def test_tc09_lookup_is_exact_and_scoped_to_one_kind() -> None:
 
 
 def test_ex_a_live_name_beats_a_live_alias_beats_a_retired_name() -> None:
-    """EX-10 (function): when one text is a retired name, an alias and a live name, the live
+    """kit-usage-analytics#EX-10 (function): when one text is a retired name, an alias and a live name, the live
     name's row answers; with no live name, the alias's row does."""
     data = _base()
     _rows(data, "skills")[0]["aliases"] = ["shared"]
@@ -724,7 +724,7 @@ def test_ex_a_live_name_beats_a_live_alias_beats_a_retired_name() -> None:
 
 
 def test_ex_a_registry_is_a_value_and_lookup_does_not_change_it() -> None:
-    """EX-11 (function): the registry is frozen data: a second lookup of one name gives an
+    """kit-usage-analytics#EX-11 (function): the registry is frozen data: a second lookup of one name gives an
     equal hit, and two loads of one dict give equal registries."""
     registry = registry_from_data(_base())
     assert registry.lookup("old-beta", "skill") == registry.lookup("old-beta", "skill")
@@ -735,7 +735,7 @@ def test_ex_a_registry_is_a_value_and_lookup_does_not_change_it() -> None:
 
 
 def test_ex_a_row_that_is_not_a_table_fails_with_the_array_of_tables_error() -> None:
-    """EX-12 (function): an item of `skills`, `commands` or `retired` that is not a table
+    """kit-usage-analytics#EX-12 (function): an item of `skills`, `commands` or `retired` that is not a table
     raises the ManifestError the CLI catches, not an AttributeError: alone, or after a
     valid row; the base, whose items are all tables, passes."""
     registry_from_data(_base())  # the control: passes
@@ -751,7 +751,7 @@ def test_ex_a_row_that_is_not_a_table_fails_with_the_array_of_tables_error() -> 
 
 
 def test_ex_a_repeated_skill_name_keeps_its_old_message_and_is_raised_first() -> None:
-    """EX-13 (function): two live skill rows with one name, whole row or with a new id, in
+    """kit-usage-analytics#EX-13 (function): two live skill rows with one name, whole row or with a new id, in
     one pack or in two, raise `duplicate skill names in manifest.toml` at once, before any
     collected offence; `manifest_from_data` raises it too, also when the second row's pack
     is not installed. The base passes."""
@@ -800,7 +800,7 @@ def test_ex_a_repeated_skill_name_keeps_its_old_message_and_is_raised_first() ->
 
 
 def test_ex_two_live_commands_with_one_name_fail_naming_both_rows() -> None:
-    """EX-14 (function): a second live command named alpha fails naming both ids and
+    """kit-usage-analytics#EX-14 (function): a second live command named alpha fails naming both ids and
     nothing else; a skill and a command with one name are two kinds and pass."""
     registry_from_data(_base())  # the control: passes
     data = _base()
@@ -820,7 +820,7 @@ def test_ex_two_live_commands_with_one_name_fail_naming_both_rows() -> None:
 
 
 def test_ex_two_retired_rows_of_one_kind_and_name_fail_naming_both_rows() -> None:
-    """EX-15 (function): a second retired skill named gamma-skill fails naming both ids and
+    """kit-usage-analytics#EX-15 (function): a second retired skill named gamma-skill fails naming both ids and
     nothing else; the same name on a retired command, or a second retired skill with
     another name, passes."""
     registry_from_data(_base())  # the control: passes
@@ -851,7 +851,7 @@ def test_ex_two_retired_rows_of_one_kind_and_name_fail_naming_both_rows() -> Non
 
 
 def test_ex_an_alias_that_lookup_could_never_match_fails_naming_row_and_alias() -> None:
-    """EX-16 (function): an alias with leading or trailing whitespace, or one that starts
+    """kit-usage-analytics#EX-16 (function): an alias with leading or trailing whitespace, or one that starts
     with the plugin prefix of any pack in PACKS, fails naming its row and the alias, on a
     skill and on a command; look-alikes that lookup can match pass and map."""
     registry_from_data(_base())  # the control: passes
@@ -1097,7 +1097,7 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
 def test_ex_a_retired_name_that_lookup_could_never_match_fails_naming_row_and_name() -> (
     None
 ):
-    """EX-17 (function): a retired row whose name has leading or trailing whitespace, or
+    """kit-usage-analytics#EX-17 (function): a retired row whose name has leading or trailing whitespace, or
     starts with the plugin prefix of any pack in PACKS, fails naming the row and the name,
     for a skill and for a command; a plain retired name, and one that only holds a prefix
     inside it, pass and map as retired."""
