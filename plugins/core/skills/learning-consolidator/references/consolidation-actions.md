@@ -545,7 +545,9 @@ It should be PROMOTE_TO_RULE or KEEP until 2+ related entries form a cluster.
 ## Pre-Drain Snapshot (Phase 5)
 
 **Commit the store as it stands BEFORE the first removal, in its own commit:** the legacy buffer
-`.ai/learnings.md` and the files of `.ai/learnings/`, whichever the project holds. That commit is the
+`.ai/learnings.md` and the files of `.ai/learnings/`, whichever the project holds. It is a new commit,
+made once `git status` shows what the store holds now: an earlier commit is never reused, because a
+lesson a peer wrote after it would be in no snapshot. That commit is the
 **restore point**: the recovery path if the drain goes wrong, the input of Step 6, and what the
 changelog entry cites, by commit id. The **pre-drain snapshot** (the term the consolidation critic and
 the audit script's help use) is the store as committed at the restore point, exported into a new
