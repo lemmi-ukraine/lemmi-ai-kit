@@ -1968,7 +1968,7 @@ def test_two_runs_at_once_lose_no_record_leave_no_partial_file_and_pass_the_chec
         _race_git(repo, "add", "--", ".ai/team-usage")
         _race_git(repo, "commit", "-q", "-m", "the team files")
         clone = root / "clone"
-        _race_git(root, "clone", "-q", str(repo), str(clone))
+        _race_git(root, "clone", "-q", "--no-local", str(repo), str(clone))
         assert not ledger_path(clone).exists()
         today = _day(_utc_now())
         window = ["--project", str(clone), "--since", today, "--until", today]

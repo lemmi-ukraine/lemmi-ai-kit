@@ -1580,7 +1580,7 @@ def test_only_the_branchs_own_file_is_judged_after_main_moved_on(
 
 def _member(remote: Path, folder: Path, first: int) -> Path:
     """A member's clone of the team repository, with a ledger of two synthetic sessions."""
-    _git(remote.parent, "clone", "-q", str(remote), str(folder))
+    _git(remote.parent, "clone", "-q", "--no-local", str(remote), str(folder))
     now = _utc_now()
     _add_to_ledger(folder, _session(first, now - 2 * _SECOND))
     _add_to_ledger(folder, _session(first + 1, now - _SECOND))
@@ -1606,7 +1606,7 @@ def test_two_members_through_one_remote_are_each_checked_and_counted_once(
         _put(seed, ".ai/kit-usage.toml", b"share = true\n")
         _commit(seed, "the team workspace", None)
         remote = root / "team.git"
-        _git(root, "clone", "-q", "--bare", str(seed), str(remote))
+        _git(root, "clone", "-q", "--bare", "--no-local", str(seed), str(remote))
         a = _member(remote, root / "a", 1)
         b = _member(remote, root / "b", 11)
         _git(b, "switch", "-q", "-c", "b-usage")
