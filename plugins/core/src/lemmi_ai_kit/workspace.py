@@ -21,13 +21,16 @@ unchanged, are a move or a way back that stopped halfway; readers take the fulle
 file's when they hold the same, and any other such pair is could not measure. Reading the
 block's table is `spec_tables.read_team_map`'s.
 
-It also writes the blocks, for `service-index`: `placed_blocks` returns the bytes a file would
-hold with each block in place, replacing a block where it stands, taking out the blocks it is
-told to remove, and keeping every other byte, line endings included; `write_file` writes them
-through the guard, `make_folder` makes the map file's folder through it, and `remove_file`
-removes the map file through it on the way back to the old layout, after which
-`remove_empty_folder` removes the folder when the map file was all it held. A broken or repeated marker
-is could not measure, so nothing is written over a block it cannot find.
+It also writes the blocks, for `service-index`, and finds them for every reader: the team map and
+the overview, and in the map file alone the provenance block below them (`PROVENANCE`), which
+records what service-index read of each service and which `provenance` composes and parses;
+`MarkedBlock.in_map_file` says whether a block stands in a map file. `placed_blocks` returns the
+bytes a file would hold with each block in place, replacing a block where it stands, taking out
+the blocks it is told to remove, and keeping every other byte, line endings included;
+`write_file` writes them through the guard, `make_folder` makes the map file's folder through
+it, and `remove_file` removes the map file through it on the way back to the old layout, after
+which `remove_empty_folder` removes the folder when the map file was all it held. A broken or
+repeated marker is could not measure, so nothing is written over a block it cannot find.
 
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
@@ -70,6 +73,7 @@ from lemmi_ai_kit.spec_tables import (
 
 TEAM_MAP = "team-map"
 OVERVIEW = "workspace-overview"
+PROVENANCE = "workspace-provenance"
 RULES_FILE = "AGENTS.md"
 # The team map's file, under its tracked location: the table and the overview, which no
 # instruction file loads. `AGENTS.md` beside it holds the pointer.
@@ -118,10 +122,16 @@ class MarkedBlock:
     body: tuple[SourceLine, ...]
 
     @property
+    def in_map_file(self) -> bool:
+        """Whether the block stands in a map file, `<folder>/.ai/team-map.md`, rather than in
+        an `AGENTS.md`."""
+        return self.path.name == MAP_NAME and self.path.parent.name == MAP_FOLDER
+
+    @property
     def tracked_location(self) -> Path:
         """The workspace or its specs repository: two levels up from a map file
         (`<folder>/.ai/team-map.md`), else the folder whose `AGENTS.md` holds the block."""
-        if self.path.name == MAP_NAME and self.path.parent.name == MAP_FOLDER:
+        if self.in_map_file:
             return self.path.parent.parent
         return self.path.parent
 

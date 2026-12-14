@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-research",
-  "version": "0.2.0+codex.20261211155513",
-  "description": "Source planning, ownership and parallel research workflows.",
+  "version": "0.2.0+codex.20261213232057",
+  "description": "Parallel deep research: plan the sources, give each source exactly one owner, and write a cited report. Works without the other packs.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -10,15 +10,20 @@
   "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
   "license": "MIT",
   "keywords": [
-    "skills",
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "deep-research",
     "research",
-    "agents-md"
+    "citations",
+    "source-planning"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Lemmi AI Kit Research",
-    "shortDescription": "Source planning, ownership and parallel research workflows.",
-    "longDescription": "Source planning, ownership and parallel research workflows.",
+    "shortDescription": "Parallel deep research with one owner per source and a cited report",
+    "longDescription": "Parallel deep research: plan the sources, give each source exactly one owner, and write a cited report. Works without the other packs.",
     "developerName": "lemmi-ukraine",
     "category": "Developer Tools",
     "capabilities": [

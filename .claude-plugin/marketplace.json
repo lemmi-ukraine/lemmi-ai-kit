@@ -1,6 +1,6 @@
 {
   "name": "lemmi",
-  "description": "Lemmi AI Kit: agent skills that give Claude Code and Codex a development process. Plan before code, review what came out, keep the lessons.",
+  "description": "Lemmi AI Kit: agent skills that give Claude Code and Codex a development process: spec-driven development, code review, QA review, multi-agent orchestration, deep research and a learning loop. Plan before code, review what came out, keep the lessons.",
   "owner": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -9,27 +9,88 @@
     {
       "name": "lemmi-ai-kit-core",
       "source": "./plugins/core",
-      "description": "Start here. Plan before code, review what came out, keep the lessons: project setup, product briefs, specs, verification, diagnosis and learnings. The other packs are optional."
+      "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and a learning loop that turns lessons into AGENTS.md rules. The other packs are optional.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "spec-driven-development",
+        "code-review",
+        "qa",
+        "requirements-review",
+        "test-case-review",
+        "release-readiness",
+        "agents-md",
+        "learnings"
+      ]
     },
     {
       "name": "lemmi-ai-kit-python",
       "source": "./plugins/python",
-      "description": "Python coding and testing conventions for projects using Lemmi AI Kit Core."
+      "description": "Python coding and testing conventions your agent loads in a Python project: typed models, one class per file, and integration tests against real dependencies.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "python",
+        "conventions",
+        "testing",
+        "testcontainers"
+      ]
     },
     {
       "name": "lemmi-ai-kit-research",
       "source": "./plugins/research",
-      "description": "Source planning, ownership and parallel research workflows."
+      "description": "Parallel deep research: plan the sources, give each source exactly one owner, and write a cited report. Works without the other packs.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "deep-research",
+        "research",
+        "citations",
+        "source-planning"
+      ]
     },
     {
       "name": "lemmi-ai-kit-orchestration",
       "source": "./plugins/orchestration",
-      "description": "Delegation, initiative coordination and stacked-work review workflows. Requires the core pack."
+      "description": "Multi-agent orchestration: delegate to sub-agents and CLI peers, plan multi-session initiatives, plan stacked pull requests, and review branches and pull requests in depth. Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "multi-agent",
+        "orchestration",
+        "delegation",
+        "stacked-pull-requests",
+        "pull-request-review",
+        "code-review"
+      ]
     },
     {
       "name": "lemmi-ai-kit-skill-authoring",
       "source": "./plugins/skill-authoring",
-      "description": "Create, research and review reusable agent skills. Requires the core pack."
+      "description": "Create, research and review reusable agent skills (SKILL.md). Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "skill-authoring",
+        "skill-md",
+        "skill-review",
+        "agents-md"
+      ]
     }
   ]
 }

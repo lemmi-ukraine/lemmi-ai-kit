@@ -1,7 +1,8 @@
 # lemmi-ai-kit
 
 **Plan before code. Review what came out. Keep the lessons.** A development process
-your AI coding agent follows — installed as a plugin, not copied into your repository.
+your AI coding agent follows — agent skills for Claude Code and Codex, installed as a
+plugin, not copied into your repository.
 
 [![CI](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml/badge.svg)](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -13,6 +14,12 @@ wrong last time. This kit offers that process as native plugins for **Claude Cod
 and **Codex**. Across five optional packs it carries 43 skills — a
 *skill* being a markdown document your agent loads when it becomes relevant, not code
 your project depends on — plus the files that hold your team's own conventions.
+
+**What it covers:** spec-driven development with approval gates · AI code review of your
+own work, a branch or a pull request · QA review of requirements and test cases written by
+others, and of release candidates · multi-agent orchestration and stacked pull requests · cited
+parallel research · a learning loop that turns session lessons into `AGENTS.md` rules · a
+team map for products split across several service repositories.
 
 Your project receives no copied kit skills. Your conventions stay yours, in files
 you own, and they take precedence over the kit's.
@@ -26,7 +33,7 @@ third-party Python package, and a bundled file-search binary checked by SHA-256.
 and Git; uv fetches Python 3.11 or newer if it is missing, and flow-mapping fetches its C#, Go
 and TypeScript parsers the first time it reads such code. [What to check before you install](SECURITY.md#if-you-install-this-kit).
 
-[See it work](#see-it-work) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
+[See it work](#see-it-work) · [What's new](#whats-new) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
 
 ## See it work
 
@@ -44,6 +51,35 @@ Ask for a change of medium size:
    the work is safe to close.
 4. Later, [`learning-consolidator`](#turn-accumulated-lessons-into-durable-rules) turns those
    lessons into project rules, with your approval, so the next task starts with them.
+
+## What's new
+
+Added in December 2026. [CHANGELOG.md](CHANGELOG.md) lists every change with its reason and
+the measurement behind it.
+
+- **QA review before you build and before you release.** [`requirements-review`](#check-requirements-others-wrote-before-building-on-them)
+  checks a ticket, an epic or a spec before design starts;
+  [`test-case-review`](#check-test-cases-others-wrote-against-their-requirements) matches a test
+  suite against its requirements from a blind baseline;
+  [`release-readiness`](#decide-whether-a-release-candidate-may-go-out) assesses one release
+  candidate against your written release standard. You decide every finding, a checker script
+  computes the release outcome, and nothing is posted for you.
+- **One team map for several service repositories.** [`kit-setup workspace`](#map-a-team-of-service-repositories)
+  reads what each service declares and writes `.ai/team-map.md`; the kit's `spec-check --workspace`
+  command compares the map with the repositories and, given a spec, the spec's declared services,
+  contracts and flows with each other.
+- **API request collections beside the code.** A repository can keep one
+  [Bruno collection](#keep-an-api-request-collection-beside-the-code) that `spec-driven-dev`
+  updates in the same pull request as the endpoint. QA opens it in the Bruno app, and an agent
+  runs it only on its own work or on a branch a person has reviewed.
+- **The kit measures its own use, locally.** At each hand-off and close, `task-learnings` records
+  which kit skills and commands the sessions used, and their tokens by model, in a
+  [ledger in `.ai/usage/`](#see-which-kit-skills-your-sessions-use), once your `.gitignore` lists
+  that folder; `session-retrospective` turns it into a table.
+- **Review effort in proportion to risk.** A script decides whether a stop gets the full
+  [post-task review](#review-your-own-finished-work) or a light close, and the "Safe to close"
+  line is computed from git. A batch of patches gets one review per patch and one cold read, and a
+  research run caps its owners and agents and asks before going past the cap.
 
 ## Quick start
 
@@ -76,15 +112,19 @@ workflow, including the ones this picture leaves out.
 flowchart TB
     subgraph first[" "]
         direction LR
-        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"]
+        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>test-case-review<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"]
     end
     subgraph second[" "]
         direction LR
         review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
+        release["Decide the release<br/><br/>release-readiness"]
+        review -. "when a release candidate is ready" .-> release
+        release ~~~ corner[" "]
     end
     first --> second
     style first fill:none,stroke:none
     style second fill:none,stroke:none
+    style corner fill:none,stroke:none
 ```
 
 All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
@@ -135,6 +175,8 @@ small changes do not need the full lifecycle.
 | [Check test cases others wrote against their requirements](#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | Core |
 | [Decide whether a release candidate may go out](#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | Core |
 | [Agree what to build before coding](#agree-what-to-build-before-coding) | `spec-driven-dev` | Core |
+| [Keep an API request collection beside the code](#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Core |
+| [Map a team of service repositories](#map-a-team-of-service-repositories) | `kit-setup` | Core |
 | [Coordinate work across several sessions](#coordinate-work-across-several-sessions) | `initiative-planner` | Orchestration |
 | [Split one session's work among agents](#split-one-sessions-work-among-agents) | `orchestrate` | Orchestration |
 | [Decide how to divide dependent PRs](#decide-how-to-divide-dependent-prs) | `stacked-pr-planner` | Orchestration |
@@ -150,6 +192,7 @@ small changes do not need the full lifecycle.
 | [Test whether a metric tracks what users see](#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Core |
 | [Check what an AI API supports today](#check-what-an-ai-api-supports-today) | `ai-docs-lookup` | Core |
 | [Understand recurring agent mistakes](#understand-recurring-agent-mistakes) | `session-retrospective` | Core |
+| [See which kit skills your sessions use](#see-which-kit-skills-your-sessions-use) | `session-retrospective` | Core |
 | [Turn accumulated lessons into durable rules](#turn-accumulated-lessons-into-durable-rules) | `learning-consolidator` | Core |
 | [Build a skill from domain research](#build-a-skill-from-domain-research) | `skill-creation-workflow` | Skill Authoring |
 | [Create a scoped skill or audit an existing one](#create-a-scoped-skill-or-audit-an-existing-one) | `skill-creator` | Skill Authoring |
@@ -160,7 +203,26 @@ small changes do not need the full lifecycle.
 
 - **Skill:** Core · [product-brief](plugins/core/skills/product-brief/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:product-brief <your idea>`
-- **You get:** A codebase-grounded brief with challenged assumptions and UX copy
+- **You get:** A codebase-grounded brief with challenged assumptions, and UX copy unless the feature is backend-only
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["codebase research"] --> b["two or three assumption challenges"]
+    b -- "you answer them all" --> c["the brief in tasks/FEATURE-*.md"]
+    c --> d["self-review"]
+    d --> e["asks what to adjust"]
+    e -- "you review, then run it" --> f["spec-driven-dev"]
+    e -- "several sessions, needs Orchestration pack" --> g["initiative-planner"]
+    g ~~~ f
+```
+
+If the self-review finds a gap only you can settle, it asks you when it shows the brief. Without
+the Orchestration pack the brief is still complete: plan one bounded slice of it with
+`spec-driven-dev`.
+
+</details>
 
 #### Check requirements others wrote before building on them
 
@@ -233,6 +295,30 @@ recorded choice, deleting it when none is recorded.
 
 </details>
 
+#### Keep an API request collection beside the code
+
+- **When:** A service exposes an HTTP API that QA or agents call
+- **Skill:** Core · [spec-driven-dev](plugins/core/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](plugins/core/skills/spec-driven-dev/references/bruno-collection.md)
+- **You type:** One line under `### Project rules` in your `AGENTS.md`, such as `API collection: bruno, docs/api-collection`, with its reason on the next line; then plan endpoint changes as usual
+- **You get:** One request file per endpoint, added, edited or deleted in the same pull request as the endpoint, and a removed endpoint listed in the design's API Changes
+
+<details><summary>How it runs</summary>
+
+QA opens the folder in the Bruno app, and agents run it with Bruno's CLI at the version the recipe
+was trialled with. An agent runs a collection only on its own work or on a branch a person has
+reviewed, and a credential never goes into a startup file as plain text. In a workspace, `kit-setup workspace`
+asks once whether the services use a collection and writes the line for all of them. The recipe
+ran on a synthetic service and is untried on a real one.
+
+</details>
+
+#### Map a team of service repositories
+
+- **When:** Your product is split across several service repositories under one parent folder
+- **Skill:** Core · [kit-setup](plugins/core/skills/kit-setup/SKILL.md), workspace mode
+- **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder
+- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories)
+
 #### Coordinate work across several sessions
 
 - **Skill:** Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md)
@@ -271,12 +357,52 @@ remain subject to your authorization.
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
 
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
+    w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
+    l --> g
+    a --> b["code and convention review, with fixes"]
+    b --> c["documentation impact, with doc updates"]
+    c --> d["learnings into .ai/learnings.md"]
+    d --> e["close self-challenge"]
+    e --> f["report"]
+    f --> g["Safe to close line from git"]
+```
+
+It runs through without stopping for your approval. You read the report's step inventory first,
+and its last line is printed by a script that reads git, pasted as printed.
+
+</details>
+
 #### Review a branch before its pull request
 
 - **When:** Committed work before a PR exists
 - **Skill:** Orchestration · [branch-diff-review](plugins/orchestration/skills/branch-diff-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-orchestration:branch-diff-review <branch> against <base>`
+- **You type:** `/lemmi-ai-kit-orchestration:branch-diff-review <base>`
 - **You get:** A durable findings document against a base ref; excludes uncommitted changes; its line citations are checked
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["branch against base, uncommitted work excluded"] --> b["ownership map"]
+    b --> c["findings from built-in code-review"]
+    c --> d["each finding verified"]
+    d --> e["anchors re-checked"]
+    e --> f["findings document, line citations checked"]
+    f -- "you fill Decision lines and commit" --> g["report tracked in git"]
+    f -- "only if orchestration context exists" --> h["routing hand-off"]
+    h ~~~ g
+```
+
+It reviews the branch you have checked out against the base you name. When sibling branches carry
+the same commits, nothing is routed until you settle which branch owns the code, and a finding you
+decline is never routed.
+
+</details>
 
 #### Review a pull request
 
@@ -353,11 +479,47 @@ stay in the plugin. [What each language gets](plugins/core/README.md#flow-mappin
 - **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
 - **You get:** A behavioral report grounded in Claude Code session history
 
+#### See which kit skills your sessions use
+
+- **Skill:** Core · [session-retrospective](plugins/core/skills/session-retrospective/SKILL.md), from the counts [task-learnings](plugins/core/skills/task-learnings/SKILL.md) records
+- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; and the skills nobody loaded
+
+<details><summary>What it records</summary>
+
+`task-learnings` appends each session's counts at every hand-off and close, and the retrospective
+sweeps in the sessions no hand-off covered, to `.ai/usage/ledger.jsonl`. The ledger holds counts,
+dates, kit ids, tool and program names, task slugs, session ids, version strings and each
+session's tokens by model and skill, never message text or a path. In a git project it records
+nothing until git ignores `.ai/usage/` (add it to your `.gitignore`). A day with no data reads "not
+measured", never 0, and low use alone is never a reason to retire a skill.
+
+</details>
+
 #### Turn accumulated lessons into durable rules
 
 - **Skill:** Core · [learning-consolidator](plugins/core/skills/learning-consolidator/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:learning-consolidator`
-- **You get:** Reviewed promotions into rules, skills and module docs, with approval before edits
+- **You get:** Reviewed promotions into rules, skills and module docs; nothing promoted or removed before you approve
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["inventory and near-duplicates in .ai/learnings.md"] --> b["entry-by-entry analysis"]
+    b --> c["consolidation plan"]
+    c -- "you approve the plan" --> d["promotions into rules, skills, READMEs"]
+    d -- "you commit and copy the buffer" --> e["clean-up and landing audit"]
+    e --> f["cross-reference check"]
+    f --> v["hypothesis validation: the approved verdicts written"]
+    v --> g["changelog entry and summary draft"]
+    g --> h["consolidation critic"]
+```
+
+With `--dry-run` the run ends at the plan. A blocker the critic finds is resolved before the run is
+reported complete, and one that only you can decide heads the summary.
+
+</details>
 
 #### Build a skill from domain research
 
@@ -594,15 +756,32 @@ folder instead:
 It reads what each service repository declares — its build file, its `AGENTS.md` or
 `README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
 with a row per service and a short workspace overview, written into a file, `.ai/team-map.md`,
-beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` gets a short
-pointer to the file, so only the pointer loads in every session and a session reads the table
-when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
+beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` holds the
+kit's rules and a short pointer to the file, so of the team map only the pointer loads in every
+session, and a session reads the table when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
 guessed. It asks before it writes, and nothing goes into a service repository unless you approve
 setting that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's
 own `AGENTS.md` loading, for you to add. A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the
 team map and the overview unchanged and prints the command that regenerates them. The
 [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
 through it.
+
+```mermaid
+flowchart LR
+    subgraph parent["Parent folder"]
+        claude["CLAUDE.md"]
+        subgraph tracked["Tracked location · the parent folder or a specs repository in it"]
+            agents["AGENTS.md · kit rules and the team-map pointer, loaded in every session"]
+            map[".ai/team-map.md · a row per service and an overview"]
+        end
+        a["service repository"]
+        b["service repository"]
+    end
+    claude -- "imports" --> agents
+    agents -- "points to; read when a session needs it" --> map
+    a -- "kit-setup workspace reads its build file, AGENTS.md or README.md and API files" --> map
+    b --> map
+```
 
 ## How this differs from a prompt library
 
@@ -612,6 +791,8 @@ through it.
 | Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings file, the consolidator promotes durable rules into `AGENTS.md` |
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
+| Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
+| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so which skills get used is read from evidence; low use alone is never a reason to retire one |
 | The claims are prose | The claims are tests. Pack boundaries, the path and portability contract, and the skill counts on this page are checked in CI |
 
 That last row is the one to check first, because it is the cheapest to verify and it

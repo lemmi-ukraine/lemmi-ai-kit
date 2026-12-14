@@ -1,8 +1,9 @@
 """The accepted-findings file in the tracked location, and `spec-check` and `brief-check` judged by it
 (`--baseline`) and writing it (`--write-baseline`).
 
-The module's own rules come first, at the function level: the judge's counts, a run's scope, the
-reader's refusals and the serializer's bytes. The CLI cases follow, each on B0, the three-service
+The module's own rules come first, at the function level: the judge's counts, a run's scope, a
+scope that exempts kinds and a note on a stale line, the reader's refusals and the serializer's
+bytes. The CLI cases follow, each on B0, the three-service
 copy `tests/test_spec_check.py` makes, run in process; each carries the guard that shows the file,
 and not the check, made the difference. Last, the scan that no printed command of a shipped skill
 writes the file.
@@ -15,7 +16,7 @@ import os
 import stat
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,7 @@ from test_spec_check import (
     TEAM_MAP_BEGIN,
     TEAM_MAP_END,
     TEAM_ROWS,
+    UV_COMMAND_LINE,
     Printed,
     Run,
     _header_only,  # pyright: ignore[reportPrivateUsage]
@@ -57,19 +59,25 @@ from test_spec_check import (
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
     _write_lines,  # pyright: ignore[reportPrivateUsage]
     add_ledger_row,
+    appended,
+    bumped,
     copy_three_service,
+    could_not_measure,
+    freshness_workspace,
     insert_lines,
     line_of,
     plant_line,
     plant_task_6,
+    reason_text,
     remove_team_row,
     repeat_line,
+    scan_line,
     spec_of,
     to_old_layout,
     to_specs_layout,
 )
 
-from lemmi_ai_kit import accepted_findings, spec_check
+from lemmi_ai_kit import accepted_findings, provenance, spec_check
 from lemmi_ai_kit.accepted_findings import Change, Key
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
@@ -174,6 +182,344 @@ def test_a_run_judges_only_its_own_checks_entries_for_the_files_it_reads() -> No
     }
     held = {name: scope.holds(key) for name, (scope, key, _) in cases.items()}
     assert held == {name: expected for name, (_, _, expected) in cases.items()}
+
+
+# --- a scope that exempts a kind ---------------------------------------------------------------
+
+# Two kinds of one check in the team map's file: EXEMPT is the kind a run that does not look for it
+# leaves alone, OTHER is any other kind. The registry judges a kind by its text, so no check need
+# declare either. In every table below `positive-` marks the planted input the rule must act on and
+# `control-` an input whose outcome is the one it had before the rule.
+EXEMPT = "changed-since-read"
+OTHER = "repo-unmapped"
+EXEMPT_ORDERS = Key("spec-check", MAP_SHOWN, EXEMPT, "orders")
+OTHER_GHOST = Key("spec-check", MAP_SHOWN, OTHER, "ghost")
+# The same two kinds in a file under the spec folder, the exempt kind in a file no scope below
+# reads, and an entry of another check, which no `spec-check` scope holds.
+EXEMPT_IN_SPEC = Key("spec-check", DESIGN, EXEMPT, "orders")
+OTHER_IN_SPEC = Key("spec-check", DESIGN, OTHER, "ghost")
+EXEMPT_ELSEWHERE = Key("spec-check", ".specs/other-spec/design.md", EXEMPT, "orders")
+BRIEFED = Key("brief-check", S3_SHOWN, "no-scratch", "Write scope")
+
+
+def team_map_scope(*exempt: str) -> accepted_findings.Scope:
+    """The team map's file as a `spec-check` scope that exempts `exempt`. With none given the
+    scope is built as every caller builds it today, from its three fields."""
+    files = frozenset({MAP_SHOWN})
+    if not exempt:
+        return accepted_findings.Scope("spec-check", files)
+    return accepted_findings.Scope("spec-check", files, exempt_kinds=frozenset(exempt))
+
+
+# id: the files and the folders the scope reads, the kinds it exempts (None: the scope is built
+# without the field), the key, and whether the scope holds it.
+HOLDS: dict[
+    str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...] | None, Key, bool]
+] = {
+    "positive-exempt-kind-in-a-file-the-scope-reads": (
+        (MAP_SHOWN,),
+        (),
+        (EXEMPT,),
+        EXEMPT_ORDERS,
+        False,
+    ),
+    "positive-exempt-kind-in-a-folder-the-scope-reads": (
+        (),
+        (SPEC,),
+        (EXEMPT,),
+        EXEMPT_IN_SPEC,
+        False,
+    ),
+    "control-other-kind-in-the-same-file": (
+        (MAP_SHOWN,),
+        (),
+        (EXEMPT,),
+        OTHER_GHOST,
+        True,
+    ),
+    "control-other-kind-in-the-same-folder": (
+        (),
+        (SPEC,),
+        (EXEMPT,),
+        OTHER_IN_SPEC,
+        True,
+    ),
+    "control-exempt-kind-when-nothing-is-exempted-in-a-file": (
+        (MAP_SHOWN,),
+        (),
+        None,
+        EXEMPT_ORDERS,
+        True,
+    ),
+    "control-exempt-kind-when-nothing-is-exempted-in-a-folder": (
+        (),
+        (SPEC,),
+        None,
+        EXEMPT_IN_SPEC,
+        True,
+    ),
+    "control-exempt-kind-in-a-file-the-scope-does-not-read": (
+        (MAP_SHOWN,),
+        (SPEC,),
+        (EXEMPT,),
+        EXEMPT_ELSEWHERE,
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(HOLDS))
+def test_a_scope_holds_no_key_of_a_kind_it_exempts(case: str) -> None:
+    """team-map-provenance#AC-24, the mechanism: a key of an exempt kind is not held, whichever
+    way its file is in the scope, by name or under a folder. The positives are the exempt kind's
+    keys; each control is the rule as it was: another kind of the same file or folder, the same
+    kind in a scope built without the field, and a file the scope does not read."""
+    files, folders, exempt, key, held = HOLDS[case]
+    if exempt is None:
+        scope = accepted_findings.Scope("spec-check", frozenset(files), folders)
+    else:
+        scope = accepted_findings.Scope(
+            "spec-check", frozenset(files), folders, exempt_kinds=frozenset(exempt)
+        )
+    assert scope.holds(key) is held
+
+
+# id: whether the run names a spec, the key, and whether the run's scope holds it. The run that
+# names a spec passes the exempt kind; the run that names none is built as it is today.
+SPEC_RUNS: dict[str, tuple[bool, Key, bool]] = {
+    "positive-a-run-that-names-a-spec-does-not-hold-the-exempt-kind": (
+        True,
+        EXEMPT_ORDERS,
+        False,
+    ),
+    "control-a-run-that-names-a-spec-holds-the-other-kind": (True, OTHER_GHOST, True),
+    "control-a-run-that-names-none-holds-the-exempt-kind": (False, EXEMPT_ORDERS, True),
+    "control-a-run-that-names-none-holds-the-other-kind": (False, OTHER_GHOST, True),
+}
+
+
+@pytest.mark.parametrize("case", list(SPEC_RUNS))
+def test_spec_check_scope_takes_the_kinds_to_exempt(case: str) -> None:
+    """team-map-provenance#TC-119: the scope of a run that names a spec, built with the exempt
+    kind, holds the other kind of the team map and not that one; the scope of a run that names
+    none holds both."""
+    names_a_spec, key, held = SPEC_RUNS[case]
+    if names_a_spec:
+        scope = accepted_findings.spec_check_scope(
+            MAP_SHOWN, SPEC, [ORDER_PLACED], exempt_kinds=[EXEMPT]
+        )
+    else:
+        scope = accepted_findings.spec_check_scope(MAP_SHOWN, None, ())
+    assert scope.holds(key) is held
+
+
+def test_a_scope_built_without_the_exempt_kinds_is_the_scope_it_was() -> None:
+    """team-map-provenance#AC-24: no caller of the registry passes the exempt kinds today, so each
+    keeps its scope: the scope each builds equals the one made from the three fields it had."""
+    assert accepted_findings.spec_check_scope(
+        MAP_SHOWN, SPEC, [ORDER_PLACED]
+    ) == accepted_findings.Scope(
+        "spec-check", frozenset({MAP_SHOWN, ORDER_PLACED}), (SPEC,)
+    )
+    assert accepted_findings.spec_check_scope(
+        MAP_SHOWN, None, ()
+    ) == accepted_findings.Scope("spec-check", frozenset({MAP_SHOWN}))
+    assert accepted_findings.brief_check_scope(S3_SHOWN) == accepted_findings.Scope(
+        "brief-check", frozenset({S3_SHOWN})
+    )
+
+
+# id: the kinds the scope exempts, the run's findings, the stale entries and the pre-existing flags
+# `judge` returns, over the file's entries EXEMPT_ORDERS and OTHER_GHOST, each accepted once.
+JUDGES: dict[
+    str, tuple[tuple[str, ...], list[Key], tuple[Change, ...], tuple[bool, ...]]
+] = {
+    "positive-an-entry-of-the-exempt-kind-is-not-stale": (
+        (EXEMPT,),
+        [],
+        (Change(OTHER_GHOST, 1, 0),),
+        (),
+    ),
+    "control-nothing-exempted-both-entries-are-stale": (
+        (),
+        [],
+        (Change(EXEMPT_ORDERS, 1, 0), Change(OTHER_GHOST, 1, 0)),
+        (),
+    ),
+    "positive-the-other-kind-is-still-matched-beside-the-exempt-entry": (
+        (EXEMPT,),
+        [OTHER_GHOST],
+        (),
+        (True,),
+    ),
+    "control-nothing-exempted-the-entry-is-stale-beside-the-match": (
+        (),
+        [OTHER_GHOST],
+        (Change(EXEMPT_ORDERS, 1, 0),),
+        (True,),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(JUDGES))
+def test_judge_reports_no_stale_entry_of_an_exempt_kind(case: str) -> None:
+    """team-map-provenance#AC-24, the mechanism: an entry of an exempt kind is no part of the
+    scope, so the run neither matches it nor reports it stale; the entries of the other kind are
+    judged as they were."""
+    exempt, found, stale, flags = JUDGES[case]
+    accepted = {EXEMPT_ORDERS: 1, OTHER_GHOST: 1}
+    judgement = accepted_findings.judge(found, team_map_scope(*exempt), accepted)
+    assert (judgement.stale, judgement.pre_existing) == (stale, flags)
+
+
+# id: the kinds the scope exempts, the run's findings, and the merge a write makes over the file's
+# entries EXEMPT_ORDERS, OTHER_GHOST and BRIEFED, each accepted once: the entries it leaves, how
+# many findings it wrote, the entries of its scope it dropped, and how many it kept.
+MERGES: dict[str, tuple[tuple[str, ...], list[Key], accepted_findings.Merge]] = {
+    "positive-an-entry-of-the-exempt-kind-is-kept-and-counted-among-the-kept": (
+        (EXEMPT,),
+        [],
+        accepted_findings.Merge(
+            {EXEMPT_ORDERS: 1, BRIEFED: 1}, 0, (Change(OTHER_GHOST, 1, 0),), 2
+        ),
+    ),
+    "control-nothing-exempted-the-entry-is-dropped": (
+        (),
+        [],
+        accepted_findings.Merge(
+            {BRIEFED: 1},
+            0,
+            (Change(EXEMPT_ORDERS, 1, 0), Change(OTHER_GHOST, 1, 0)),
+            1,
+        ),
+    ),
+    "positive-an-entry-of-the-exempt-kind-is-kept-beside-the-runs-findings": (
+        (EXEMPT,),
+        [OTHER_GHOST],
+        accepted_findings.Merge(
+            {EXEMPT_ORDERS: 1, OTHER_GHOST: 1, BRIEFED: 1}, 1, (), 2
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(MERGES))
+def test_merge_keeps_an_entry_of_an_exempt_kind_and_counts_it_among_the_kept(
+    case: str,
+) -> None:
+    """team-map-provenance#AC-24, the mechanism: a write leaves an entry of an exempt kind as it
+    was, and counts it with the entries outside its scope; with nothing exempted the same entry
+    is dropped, as it was."""
+    exempt, found, merged = MERGES[case]
+    accepted = {EXEMPT_ORDERS: 1, OTHER_GHOST: 1, BRIEFED: 1}
+    assert accepted_findings.merge(found, team_map_scope(*exempt), accepted) == merged
+
+
+@pytest.mark.parametrize("case", ["positive-judge", "positive-merge"])
+def test_a_finding_of_an_exempt_kind_lies_outside_the_scope_and_stops_the_run(
+    case: str,
+) -> None:
+    """A finding a scope does not hold stops the run, so a run that exempts a kind and finds it
+    anyway is not judged against entries it may not touch. Control: with nothing exempted the
+    same finding is judged, or written."""
+    exempting, plain = team_map_scope(EXEMPT), team_map_scope()
+    if case.endswith("judge"):
+        with pytest.raises(ValueError):
+            accepted_findings.judge([EXEMPT_ORDERS], exempting, {})
+        judgement = accepted_findings.judge([EXEMPT_ORDERS], plain, {})
+        assert judgement.pre_existing == (False,)
+    else:
+        with pytest.raises(ValueError):
+            accepted_findings.merge([EXEMPT_ORDERS], exempting, {})
+        assert accepted_findings.merge([EXEMPT_ORDERS], plain, {}).written == 1
+
+
+# --- a note on a stale line --------------------------------------------------------------------
+
+EXEMPT_BILLING = Key("spec-check", MAP_SHOWN, EXEMPT, "billing")
+TWO_STALE = {EXEMPT_ORDERS: 1, OTHER_GHOST: 1}
+EXEMPT_STALE = f"stale: {MAP_SHOWN}: {EXEMPT}: orders (accepted 1, found 0)"
+BILLING_STALE = f"stale: {MAP_SHOWN}: {EXEMPT}: billing (accepted 2, found 0)"
+OTHER_STALE = f"stale: {MAP_SHOWN}: {OTHER}: ghost (accepted 1, found 0)"
+# Notes as a caller gives them: the text that ends the line, its own separator included. They are
+# planted, not the sentence a check prints: what a note says is that check's to say.
+NOTE = "; planted note of the exempt kind"
+OTHER_NOTE = "; planted note of the other kind"
+NO_FILE = f"; baseline {FILE}: absent, every finding is new"
+
+
+def stale_segment(count: int) -> str:
+    return f"; baseline {FILE}: 0 pre-existing, {count} stale"
+
+
+# id: the file's entries (None: nothing sits in the tracked location), the notes given (None: the
+# call is made as every caller makes it today, without them), the lines `judged` prints for a run
+# that finds nothing, and the segment that closes the scan line.
+NOTES: dict[
+    str,
+    tuple[Mapping[Key, int] | None, Mapping[str, str] | None, tuple[str, ...], str],
+] = {
+    "positive-a-note-for-the-first-kind-ends-its-line": (
+        TWO_STALE,
+        {EXEMPT: NOTE},
+        (EXEMPT_STALE + NOTE, OTHER_STALE),
+        stale_segment(2),
+    ),
+    "positive-a-note-for-the-second-kind-ends-its-line": (
+        TWO_STALE,
+        {OTHER: NOTE},
+        (EXEMPT_STALE, OTHER_STALE + NOTE),
+        stale_segment(2),
+    ),
+    "positive-each-kind-ends-with-its-own-note": (
+        TWO_STALE,
+        {EXEMPT: NOTE, OTHER: OTHER_NOTE},
+        (EXEMPT_STALE + NOTE, OTHER_STALE + OTHER_NOTE),
+        stale_segment(2),
+    ),
+    "positive-a-note-ends-the-line-of-every-stale-entry-of-its-kind": (
+        {EXEMPT_BILLING: 2, **TWO_STALE},
+        {EXEMPT: NOTE},
+        (BILLING_STALE + NOTE, EXEMPT_STALE + NOTE, OTHER_STALE),
+        stale_segment(3),
+    ),
+    "control-no-note-given": (
+        TWO_STALE,
+        None,
+        (EXEMPT_STALE, OTHER_STALE),
+        stale_segment(2),
+    ),
+    "control-an-empty-mapping-of-notes": (
+        TWO_STALE,
+        {},
+        (EXEMPT_STALE, OTHER_STALE),
+        stale_segment(2),
+    ),
+    "control-a-note-for-a-kind-with-no-stale-entry": (
+        TWO_STALE,
+        {"no-such-kind": NOTE},
+        (EXEMPT_STALE, OTHER_STALE),
+        stale_segment(2),
+    ),
+    "control-a-note-where-no-file-sits": (None, {EXEMPT: NOTE}, (), NO_FILE),
+}
+
+
+@pytest.mark.parametrize("case", list(NOTES))
+def test_judged_ends_the_stale_line_of_a_kind_with_the_note_for_that_kind(
+    case: str,
+) -> None:
+    """team-map-provenance#TC-120, and #AC-23 as a mechanism: the first row is the case, two
+    stale entries in one file, one of the exempt kind and one of the other, a note given for the
+    first kind. A note ends the line of every stale entry of its kind and no other, adds no line,
+    and leaves the segment as it is; every line without one is today's."""
+    accepted, notes, lines, segment = NOTES[case]
+    judgement = accepted_findings.judge([], team_map_scope(), accepted or {})
+    if notes is None:
+        outcome = accepted_findings.judged(FILE, accepted, judgement)
+    else:
+        outcome = accepted_findings.judged(FILE, accepted, judgement, notes=notes)
+    assert (outcome.lines, outcome.segment, outcome.wrote) == (lines, segment, False)
 
 
 # --- the reader --------------------------------------------------------------------------------
@@ -974,7 +1320,8 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     """accepted-findings-baseline#TC-22 (a) the parent layout, (b) the specs layout; (c) and (d)
     the same with the table in `AGENTS.md`, the layout before the map file. The file is written
     in the tracked location, its keys name the file the table is in, and nothing is written
-    beside the map file."""
+    beside the map file. In (c) and (d) no service's freshness can be measured, so the write
+    writes nothing and exits 2 (team-map-provenance#AC-22)."""
     ws = copy_three_service(tmp_path)
     specs, old = WRITE_LAYOUTS[layout]
     if old:
@@ -989,9 +1336,29 @@ def test_a_write_holds_each_finding_of_the_run_and_a_judge_then_passes(
     remove_team_row(table, "payments")
     plain = spec_run(capsys, ws)
     wrote = spec_run(capsys, ws, "--write-baseline")
+    shown = FILE if tracked == ws else f"specs/{FILE}"
+    if old:
+        # The old layout keeps no digests, so the write says first that it could not measure
+        # the freshness of each service of the table's file, prints no finding and no baseline
+        # segment, writes nothing and exits 2; the judged run then finds no file, so both
+        # findings are new and it exits 1 (team-map-provenance#R-15, team-map-provenance#R2-16).
+        old_layout = reason_text(provenance.Reason.OLD_LAYOUT)
+        services = "orders, billing, shipping, ledger"
+        first = could_not_measure((services, old_layout), file=team_map)
+        assert (wrote.code, wrote.lines[0], wrote.findings) == (2, first, []), wrote.out
+        assert "; baseline" not in wrote.scan, wrote.out
+        assert not (tracked / FILE).exists()
+        assert not (tracked / MAP_FILE.parent / FILE).exists()
+        judged = spec_run(capsys, ws, "--baseline")
+        assert (judged.code, judged.lines[0]) == (1, first), judged.out
+        assert len(plain.findings) == 2, plain.out
+        assert (judged.findings, pre_existing(judged)) == (plain.findings, [])
+        assert judged.scan.endswith(
+            f"; baseline {shown}: absent, every finding is new ---"
+        )
+        return
     assert wrote.code == 0, wrote.out + wrote.err
     assert wrote.findings == plain.findings and len(plain.findings) == 2, plain.out
-    shown = FILE if tracked == ws else f"specs/{FILE}"
     assert wrote.scan.endswith(
         f"; baseline {shown} written: 2 for this run, 0 dropped, 0 kept ---"
     )
@@ -1171,6 +1538,123 @@ def test_a_subject_holding_a_control_character_is_keyed_by_its_raw_value(
         f"stale: {TASKS}: task-repo-not-node: unprintable value (accepted 1, found 0)"
     ]
     assert "\x1b" not in fixed.out + fixed.err
+
+
+# --- spec-check, the file and the workspace scan's freshness ------------------------------------
+# Each case builds W2 or B0 at test time, W2 with a real `service-index --write`, and makes the
+# file with a real `spec-check --write-baseline` (team-map-provenance#AC-23,
+# team-map-provenance#AC-24).
+
+# team-map-provenance's STALE-NOTE: the end of the stale line of a changed-since-read entry.
+STALE_NOTE = (
+    "; it still accepts the next changed-since-read finding of this service until "
+    "--write-baseline writes the accepted-findings file again"
+)
+
+
+def orders_accepted_then_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> Path:
+    """W2 with orders' OpenAPI document edited and its finding written into the file by the scan
+    (positive precondition: the one entry is orders' `changed-since-read`, keyed by the service),
+    one more entry written by hand that no run finds, then a real `service-index --write`, after
+    which orders reads unchanged."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    bumped(ws)
+    place = ws / FILE
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+    write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    capsys.readouterr()
+    return ws
+
+
+def test_an_accepted_changed_since_read_entry_after_the_next_write_is_stale_with_the_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-111 (team-map-provenance#AC-23): orders' entry, whose finding the
+    write cleared, prints as stale and its line ends with the note that it still accepts orders'
+    next finding; the other entry's stale line is today's, with nothing after it; exit 0."""
+    ws = orders_accepted_then_written(tmp_path, capsys)
+    run = spec_run(capsys, ws, "--baseline")
+    stale = [
+        f"stale: {MAP_SHOWN}: {EXEMPT}: orders (accepted 1, found 0){STALE_NOTE}",
+        f"stale: {MAP_SHOWN}: {OTHER}: ghost (accepted 1, found 0)",
+    ]
+    segment = f"; baseline {FILE}: 0 pre-existing, 2 stale ---"
+    scan = scan_line(0, 2, (2, 0, 0)).removesuffix(" ---") + segment
+    tail = [provenance.BLIND_SPOT, spec_check.WORKSPACE_ONLY]
+    assert (run.code, run.lines, run.err) == (0, [*stale, scan, *tail], ""), run.out
+
+
+def reversioned(ws: Path, old: str, new: str) -> None:
+    """team-map-provenance#P-edit once more: the one `version: <old>` of orders' OpenAPI
+    document made `version: <new>`, which keeps the document well formed."""
+    path = ws / "orders" / "openapi.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count(f"version: {old}") == 1, text
+    changed = text.replace(f"version: {old}", f"version: {new}")
+    path.write_text(changed, encoding="utf-8", newline="\n")
+
+
+def test_a_stale_changed_since_read_entry_accepts_the_next_finding_until_a_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-map-provenance#TC-112 (team-map-provenance#AC-23, team-map-provenance#R-11): from
+    team-map-provenance#TC-111's state, (1) orders' document edited again: its finding prints
+    after `pre-existing:`, no stale line names orders, exit 0. (2) The team map and the file
+    written again: the file's write drops orders' entry, and orders' next finding is new,
+    exit 1."""
+    ws = orders_accepted_then_written(tmp_path, capsys)
+    finding = (EXEMPT, "orders: orders/openapi.yaml (edited)")
+    reversioned(ws, "v2", "v3")
+    again = spec_run(capsys, ws, "--baseline")
+    assert again.code == 0, again.out
+    assert [(p.kind, p.subject) for p in pre_existing(again)] == [finding], again.out
+    assert again.findings == [], again.out
+    assert not [line for line in opened_with(again, "stale") if "orders" in line]
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    capsys.readouterr()
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    dropped = f"dropped: {MAP_SHOWN}: {EXEMPT}: orders"
+    assert [line for line in wrote.lines if line.startswith(dropped)], wrote.out
+    reversioned(ws, "v3", "v4")
+    last = spec_run(capsys, ws, "--baseline")
+    assert last.code == 1, last.out
+    assert [(p.kind, p.subject) for p in last.findings] == [finding], last.out
+    assert pre_existing(last) == [], last.out
+
+
+@pytest.mark.parametrize("option", ["--baseline", "--write-baseline"])
+def test_a_run_that_names_a_spec_leaves_an_accepted_changed_since_read_entry_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    """team-map-provenance#TC-113 and team-map-provenance#TC-114 (team-map-provenance#AC-24):
+    B0 with the line `Test command: uv run pytest` appended to orders' `AGENTS.md`, which holds
+    no such line, a part the readers take (team-map-provenance#CH-39), its finding written into
+    the file by the scan (positive precondition), and one more entry for the same file written
+    by hand, which no run finds. With `--spec`, `--baseline` prints one stale line, the other entry's, and no
+    line holds `changed-since-read`; `--write-baseline` keeps orders' entry and drops the other,
+    so the write did replace its scope. Both exit 0."""
+    ws = copy_three_service(tmp_path)
+    appended(ws / "orders" / "AGENTS.md", UV_COMMAND_LINE)
+    place = ws / FILE
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+    write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
+    run = spec_run(capsys, ws, option, spec=True)
+    assert run.code == 0, run.out
+    ghost = f"{MAP_SHOWN}: {OTHER}: ghost (accepted 1, found 0)"
+    if option == "--baseline":
+        assert opened_with(run, "stale") == [f"stale: {ghost}"], run.out
+        assert not [line for line in run.lines if EXEMPT in line], run.out
+    else:
+        assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
+        assert opened_with(run, "dropped") == [f"dropped: {ghost}"], run.out
 
 
 # --- brief-check judged by the file and writing it -----------------------------------------------
@@ -1403,6 +1887,33 @@ def test_both_flags_on_a_brief_are_refused_before_anything_is_read(
     assert "not allowed with" in both.err, both.err
     assert FILE not in both.out
     assert (ws / FILE).read_bytes() == NOT_JSON
+
+
+@pytest.mark.parametrize("check", ["brief-check", "spec-check"])
+def test_each_check_that_shares_the_two_options_prints_its_help(
+    capsys: pytest.CaptureFixture[str], check: str
+) -> None:
+    """The help texts `--baseline` and `--write-baseline` share between brief-check and
+    spec-check render in each check's `--help`, which exits 0 and names both options: a text
+    argparse cannot format (a lone `%`) would end `--help` with an error. No wording is
+    asserted."""
+    run = run_cli(capsys, check, "--help")
+    assert (run.code, run.err) == (0, ""), run.err
+    assert "--baseline" in run.out and "--write-baseline" in run.out, run.out
+
+
+def test_the_top_level_help_renders_every_subcommands_one_line_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The top-level `--help` expands each subcommand's own one-line help, which no command's
+    own `--help` renders: a text argparse cannot format (a lone `%`) in one of them ends it
+    with an error. It exits 0 with nothing on stderr and lists a line for each of the two
+    checks. No wording is asserted."""
+    run = run_cli(capsys, "--help")
+    assert (run.code, run.err) == (0, ""), run.err
+    lines = run.out.splitlines()
+    for name in ("brief-check", "spec-check"):
+        assert any(line.startswith(f"    {name} ") for line in lines), run.out
 
 
 def test_a_subject_that_prints_otherwise_is_kept_and_matched_by_its_raw_value(

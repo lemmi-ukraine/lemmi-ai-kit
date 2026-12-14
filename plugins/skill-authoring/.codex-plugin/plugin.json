@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-skill-authoring",
-  "version": "0.2.0+codex.20261209151346",
-  "description": "Create, research and review reusable agent skills. Requires the core pack.",
+  "version": "0.2.0+codex.20261213232057",
+  "description": "Create, research and review reusable agent skills (SKILL.md). Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -10,15 +10,20 @@
   "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
   "license": "MIT",
   "keywords": [
-    "skills",
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
     "skill-authoring",
+    "skill-md",
+    "skill-review",
     "agents-md"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Lemmi AI Kit Skill Authoring",
-    "shortDescription": "Create, research and review reusable agent skills. Requires the core pack.",
-    "longDescription": "Create, research and review reusable agent skills. Requires the core pack.",
+    "shortDescription": "Create, research and review agent skills",
+    "longDescription": "Create, research and review reusable agent skills (SKILL.md). Requires the core pack.",
     "developerName": "lemmi-ukraine",
     "category": "Developer Tools",
     "capabilities": [

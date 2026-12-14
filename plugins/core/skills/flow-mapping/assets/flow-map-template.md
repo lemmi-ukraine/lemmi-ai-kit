@@ -31,6 +31,11 @@ must immediately follow its diagram and resolve its symbols and scenario IDs.
   AVAILABLE for this flow, and which were not}. Name the unavailable ones explicitly: an absent source
   bounds every verdict below, and silence makes it unreadable whether a source was missing or merely
   unneeded.
+- **Staleness check:** from the repository root, `git log {commit SHA}..HEAD -- {owned files}` lists
+  the commits that changed an owned file after the map was pinned, and
+  `git status --porcelain -- {owned files}` lists the owned files changed and not yet committed.
+  Output from either means re-checking the rows that cite those files. The pin is a commit id, not a
+  merge base.
 
 ## Scenarios
 

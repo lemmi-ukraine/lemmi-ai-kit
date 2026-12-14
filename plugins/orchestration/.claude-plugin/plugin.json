@@ -1,14 +1,26 @@
 {
   "name": "lemmi-ai-kit-orchestration",
   "displayName": "Lemmi AI Kit Orchestration",
-  "version": "0.2.0+codex.20261211155650",
-  "description": "Delegation, initiative coordination and stacked-work review workflows. Requires the core pack.",
+  "version": "0.2.0+codex.20261214000451",
+  "description": "Multi-agent orchestration: delegate to sub-agents and CLI peers, plan multi-session initiatives, plan stacked pull requests, and review branches and pull requests in depth. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
   },
   "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
   "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "multi-agent",
+    "orchestration",
+    "delegation",
+    "stacked-pull-requests",
+    "pull-request-review",
+    "code-review"
+  ],
   "skills": [
     "./skills/"
   ],

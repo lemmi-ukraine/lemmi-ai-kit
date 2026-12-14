@@ -48,10 +48,10 @@ Feature: Feedback Generation
     When the user requests feedback for the session
     Then the system returns 202 Accepted with a job_id
 
-  Scenario: Unauthorized access
+  Scenario: Access to another user's session
     Given the user does not own the session
     When the user requests feedback for the session
-    Then the system returns 401 Unauthorized
+    Then the system returns 403 Forbidden
 ```
 
 The `Background` runs before every `Scenario` in the Feature. Additional `Given` steps in individual scenarios add to the background context — they do not replace it.
@@ -300,14 +300,14 @@ Answer each question. A non-trivial answer becomes a Scenario. "N/A — this fea
 
 | # | Question | Boundary type | Gherkin pattern |
 |---|----------|--------------|-----------------|
-| 1 | What if the actor is not authorized to perform this action? | Auth | `Given the user does not own {resource}` / `Then the system returns 401` |
+| 1 | What if the actor is not authorized to perform this action? | Auth | `Given the user does not own {resource}` / `Then the system returns 403` (404 where the resource's existence must stay hidden; 401 only for a caller who is not signed in) |
 | 2 | What if the input is malformed, missing, or empty? | Validation | `Given the request body is missing {field}` / `Then the system returns 400` |
 | 3 | What if the AI model is unavailable, returns an unexpected format, or exceeds latency? | AI failure | `Given the OpenAI API is unavailable` / `Then the system {returns the stated fallback / fails with reason "{reason}"}` |
 | 4 | What if a concurrent request hits the same resource before this one completes? | Race condition | `Given a concurrent {action} is in progress` / `Then the system {rejects / queues / handles idempotently}` |
 | 5 | What if the connection drops mid-operation? | Resilience | `Given the WebSocket connection drops during {operation}` / `Then the system {recovers / cleans up / surfaces error}` |
 
 **Example application** for a Feedback Generation feature:
-1. Auth → user requests feedback for another user's session → 401 scenario ✓
+1. Auth → user requests feedback for another user's session → 403 scenario ✓
 2. Validation → request body missing `session_id` → 400 scenario ✓
 3. AI failure → OpenAI rate limit (429) → retry + eventual failure scenario ✓
 4. Race condition → two feedback requests for the same session → 409 or idempotent handling scenario ✓
