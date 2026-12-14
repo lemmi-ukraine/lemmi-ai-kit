@@ -326,6 +326,10 @@ class Folder:
     # False for a team source (`read_team_sources`): its records are the team's, and it is no
     # session store and no ledger of this machine, so no line that describes one names it.
     store: bool = True
+    # A team source's days: the `date` of every session record its team files hold, the equal
+    # copies and conflicts `read` leaves out included. Coverage names the source's days with no
+    # data and its `none before` from them (`_session_days`). None for this machine's folders.
+    held_days: tuple[datetime.date, ...] | None = None
 
 
 def _day(value: object) -> datetime.date | None:
@@ -684,19 +688,34 @@ def _lessons(model: Model) -> None:
             model.lessons_none_derived += entities == (NONE_DERIVED,)
 
 
-def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
-    """The days before its first `session` record, and the days after its last
-    one that no finished sweep of this folder covered (a failed sweep covers none). A sweep that
-    found no session store covers every day of its window: there is nothing to count there. Its
-    days before the first record are left out too, unless the folder's ledger holds a session
-    record dated in the window (`_dated_in`): then it takes part, and those days are named as
-    any folder's are."""
-    dated = [
+def _record_days(folder: Folder) -> list[datetime.date]:
+    """The `date` of each `session` record of `folder`'s read that names a calendar day."""
+    return [
         day
         for record in (folder.read.records if folder.read is not None else ())
         if record.get("type") == SESSION_TYPE
         and (day := _day(record.get("date"))) is not None
     ]
+
+
+def _session_days(folder: Folder) -> list[datetime.date]:
+    """The session-record days Coverage describes `folder` by: a team source's from every record
+    its team files hold (`Folder.held_days`), since an equal copy left out of its read is still
+    one of its records; this machine's from its ledger."""
+    if folder.held_days is not None:
+        return list(folder.held_days)
+    return _record_days(folder)
+
+
+def _folder_days(
+    folder: Folder, window: Sequence[datetime.date], dated: Sequence[datetime.date]
+) -> FolderDays:
+    """The days before its first `session` record, and the days after its last one that no
+    finished sweep of this folder covered (a failed sweep covers none), its session records
+    dated `dated`. A sweep that found no session store covers every day of its window: there is
+    nothing to count there. Its days before the first record are left out too, unless the
+    folder's ledger holds a session record dated in the window (`_dated_in`): then it takes
+    part, and those days are named as any folder's are."""
     first, last = (min(dated), max(dated)) if dated else (None, None)
     status = folder.status
     recorded = _dated_in(folder, window[0], window[-1])
@@ -723,7 +742,9 @@ def _no_data(model: Model) -> None:
     ledger holds such a record takes part with its own days. A day no folder is left for has no
     measured folder at all."""
     window = _days(model.since, model.until)
-    model.folder_days = [_folder_days(folder, window) for folder in model.folders]
+    model.folder_days = [
+        _folder_days(folder, window, _record_days(folder)) for folder in model.folders
+    ]
     unmeasured = [
         (folder, set(days.no_data), _dated_in(folder, model.since, model.until))
         for folder, days in zip(model.folders, model.folder_days, strict=True)
@@ -901,15 +922,20 @@ def _merged(
     held: set[str] = set()
     held_lessons: set[str] = set()
     kept: list[tuple[TeamRecord, int]] = []
+    # Each source's session-record days, read before any copy is left out (`Folder.held_days`).
+    days: list[list[datetime.date]] = [[] for _ in reads]
     for team, index in entries:
         key = _equality_key(team.record)
         held.add(key)
+        day = _day(team.record.get("date"))
         if team.record.get("type") == LESSON_TYPE:
             held_lessons.add(_text(team.record, "key"))
-        elif _day(team.record.get("date")) is None:
+        elif day is None:
             # No window holds its record: a ledger's is counted the same way (`_not_counted_lines`).
             sources[index].unknown_shape += 1
             continue
+        elif team.record.get("type") == SESSION_TYPE:
+            days[index].append(day)
         sources[index].records += 1
         if key in seen:
             sources[index].copies += 1
@@ -926,6 +952,7 @@ def _merged(
                     for place, (team, home) in enumerate(kept)
                     if home == index and place not in left
                 ],
+                days[index],
             )
     return TeamSources(tuple(sources), frozenset(held), frozenset(held_lessons))
 
@@ -966,9 +993,14 @@ def _left_out(
     return left
 
 
-def _source_folder(source: TeamSource, records: Sequence[LedgerRecord]) -> Folder:
-    """A team source as one more folder of the model: its records, in the merge's order, and no
-    buffer, sweep output or skipped line of its own (its line counts those)."""
+def _source_folder(
+    source: TeamSource,
+    records: Sequence[LedgerRecord],
+    days: Sequence[datetime.date],
+) -> Folder:
+    """A team source as one more folder of the model: its records, in the merge's order, the
+    days of every session record it holds, and no buffer, sweep output or skipped line of its
+    own (its line counts those)."""
     return Folder(
         label=source.label,
         read=LedgerRead(
@@ -983,6 +1015,7 @@ def _source_folder(source: TeamSource, records: Sequence[LedgerRecord]) -> Folde
         known_slugs=frozenset(),
         transcripts=None,
         store=False,
+        held_days=tuple(days),
     )
 
 
@@ -1156,13 +1189,15 @@ def read_mandated(project: Path) -> Mandated:
     parse, or whose `mandated` is no list of strings, is a problem: the default is never used in
     its place.
 
-    Only a regular file is opened, a link to one followed, as `usage_team.read_opt_in` opens
-    the same file: anything else in its place (a folder, a FIFO, a device) is a file that cannot
+    Only a regular file is read, a link to one followed, as `usage_team.read_opt_in` reads the
+    same file. A folder in its place is opened, which never waits, so that the system refuses it
+    in its own words ("Is a directory"). Anything else (a FIFO, a device) is a file that cannot
     be read, never opened, since opening a FIFO waits for a writer and a device can be read for
     ever."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
-        if not stat.S_ISREG(path.stat().st_mode):
+        mode = path.stat().st_mode
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
             return Mandated(
                 (), "", f"{KIT_USAGE_SHOWN} could not be read: {_NOT_A_REGULAR_FILE}"
             )
@@ -1613,11 +1648,7 @@ def _ledger_lines(model: Model) -> list[str]:
                 f"- ledger blocked at line {folder.read.malformed_lines[0]}; appends stopped "
                 f"since {_last_good_day(folder.read)} {where}"
             )
-        days = [
-            day
-            for record in folder.read.records
-            if record.get("type") == SESSION_TYPE and (day := _day(record.get("date")))
-        ]
+        days = _session_days(folder)
         if not folder.read.exists:
             lines.append(f"- ledger: none before {after} {where[:-1]}: no ledger file)")
         elif not days:
@@ -1719,17 +1750,26 @@ def _measured_lines(model: Model) -> list[str]:
 
 
 def _no_data_lines(model: Model) -> list[str]:
-    """The days not measured, per folder; with one folder, for the project as a whole."""
+    """The days not measured, per folder; with one folder, for the project as a whole. A team
+    source's are those of every record it holds, its equal copies included (`_session_days`);
+    the project's, which the other parts read, stay those of the records the model counts."""
 
     def ranges(days: Sequence[datetime.date]) -> str:
         return _day_ranges(days) if days else "none"
 
     if len(model.folder_days) == 1:
         return [f"- days with no data ({NOT_MEASURED}): {ranges(model.no_data)}"]
+    window = _days(model.since, model.until)
+    shown = [
+        days
+        if folder.held_days is None
+        else _folder_days(folder, window, _session_days(folder))
+        for folder, days in zip(model.folders, model.folder_days, strict=True)
+    ]
     return [
         f"- days with no data ({NOT_MEASURED}), folder {days.label}: "
         f"{ranges(days.no_data)}"
-        for days in model.folder_days
+        for days in shown
     ]
 
 

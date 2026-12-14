@@ -14,6 +14,7 @@ rule). Session ids and slugs are synthetic; kit skills are the shipped registry'
 from __future__ import annotations
 
 import datetime
+import errno
 import json
 import os
 import random
@@ -35,6 +36,7 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _buffer,  # pyright: ignore[reportPrivateUsage]
     _entry,  # pyright: ignore[reportPrivateUsage]
     _git_home,  # noqa: F401  # pyright: ignore[reportPrivateUsage, reportUnusedImport]
+    _one_session,  # pyright: ignore[reportPrivateUsage]
     _repo,  # pyright: ignore[reportPrivateUsage]
     _run,  # pyright: ignore[reportPrivateUsage]
     _tk_dict,  # pyright: ignore[reportPrivateUsage]
@@ -2268,6 +2270,133 @@ def test_the_table_counts_another_members_uses_closes_and_lessons(
     assert _row(_part(control, "Mandated skills"), "task-two") == ["task-two", "9"]
 
 
+def _tokens(responses: int, fresh: int, output: int, cached: int) -> dict[str, object]:
+    """A record's `counts.tokens` as token capture writes it: one model key, `m-a`, on the main
+    thread, with its responses, input, other output and cache read."""
+    figures = {
+        "responses": responses,
+        "input": fresh,
+        "outputOther": output,
+        "cacheRead": cached,
+    }
+    return {"main": {"m-a": figures}}
+
+
+def test_the_tokens_part_counts_another_members_token_figures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sources of the case above, with token figures: this machine's a1 in task-one carries
+    them, a2's hand-off record in task-two does not; member B's b1 carries them in its hand-off
+    record of task-two and in its later close record of task-two, beside B's lesson. Counted by
+    hand: 2 sessions with figures, a2 measured without them; the model's row adds a1's figures to
+    those of b1's newest record, its close, and never its hand-off's too (responses 2 + 3, output
+    40 + 20, fresh input 10 + 7, cache read 300 + 100); the Tasks block holds task-two with b1's
+    figures. The control, the same folders with `share = true` removed: 1 session with figures,
+    a1's alone, and no task-two row."""
+    project = _project(tmp_path)
+    x = _id("orchestrate")
+    mine: dict[str, object] = {
+        **_skill(x, main=1),
+        "tools": {"main": {"Read": 3}},
+        "tokens": _tokens(2, 10, 40, 300),
+    }
+    _ledger(
+        project,
+        _rec(_sid(1), "task-one", counts=mine),
+        _rec(_sid(2), "task-two", event="handoff"),
+    )
+    theirs: dict[str, object] = {**_skill(x, main=1), "tools": {"main": {"Read": 4}}}
+    _team_file(
+        project,
+        _team_name("20270108T100500", "handoff"),
+        _rec(
+            _sid(11),
+            "task-two",
+            event="handoff",
+            counts={**theirs, "tokens": _tokens(1, 3, 5, 0)},
+            at="2027-01-08T10:00:00Z",
+        ),
+    )
+    _team_file(
+        project,
+        _team_name("20270108T150500", "close", "0000000b"),
+        _rec(
+            _sid(11),
+            "task-two",
+            counts={**theirs, "tokens": _tokens(3, 7, 20, 100)},
+            at="2027-01-08T15:00:00Z",
+        ),
+        {**_lesson("task-two", [x], "00000000000000b1"), "at": "2027-01-08T15:00:00Z"},
+    )
+
+    control = _part(_table(capsys, project), "Tokens")
+    _opt_in(project)
+    tokens = _part(_table(capsys, project), "Tokens")
+
+    assert tokens[1] == (
+        "- sessions with token figures: 2; measured without them: 1; not measured: 0; "
+        "token figures not read: 0"
+    )
+    assert _row(tokens, "main") == ["main", "m-a", "5", "60", "0", "17", "0", "400"]
+    assert _row(tokens, "task-one") == ["task-one", "1", "40", "10", "300"]
+    assert _row(tokens, "task-two") == ["task-two", "1", "20", "7", "100"]
+    assert control[1] == (
+        "- sessions with token figures: 1; measured without them: 1; not measured: 0; "
+        "token figures not read: 0"
+    )
+    assert _row(control, "main") == ["main", "m-a", "2", "40", "0", "10", "0", "300"]
+    assert not [line for line in control if line.startswith("| task-two |")]
+
+
+def test_the_tokens_part_names_no_team_source_among_the_ledgers_it_could_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project opts in: its ledger holds a1 and its team file b1, each with token figures.
+    Repository `repo-r` inside it opts in too, with a folder in its ledger's place, which the
+    table cannot read, and a file in its team folder's place, so that team folder cannot be
+    listed. Counted by hand: the Tokens part counts a1 and b1, and among the ledgers that could
+    not be read names `folder repo-r` alone, neither team source, the one read nor the one not
+    listed, since a team source is no ledger of this machine. Guard: Coverage names repo-r's
+    ledger as unreadable and its team source as not measured, so both failures took place."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    _ledger(
+        project, _rec(_sid(1), "task-one", counts={"tokens": _tokens(2, 10, 40, 300)})
+    )
+    _team_file(
+        project,
+        _team_name("20270108T150500"),
+        _rec(
+            _sid(11),
+            "task-two",
+            counts={"tokens": _tokens(3, 7, 20, 100)},
+            at="2027-01-08T15:00:00Z",
+        ),
+    )
+    repository = _repo(project / "repo-r", ignores_usage=True)
+    _opt_in(repository)
+    ledger_path(repository).mkdir(parents=True)
+    _write(repository / ".ai" / "team-usage", "zz\n")
+    unlisted = f"repo-r/{_TEAM}"
+
+    lines = _table(capsys, project)
+    tokens = _part(lines, "Tokens")
+
+    assert tokens[1] == (
+        "- sessions with token figures: 2; measured without them: 0; not measured: 0; "
+        "token figures not read: 0; ledgers that could not be read: folder repo-r"
+    )
+    assert not [line for line in tokens if _TEAM in line]
+    assert _coverage(lines, "- window:").endswith(
+        f"; folders: ., repo-r, {_TEAM}, {unlisted}"
+    )
+    assert _coverage(lines, "- ledger could not be read (folder repo-r): ")
+    assert _team_line(lines, unlisted) == (
+        f"- team files (folder {unlisted}): not measured (something other than a folder "
+        "is in its place)"
+    )
+
+
 def test_a_team_session_counts_in_the_window_of_its_newest_record_by_at_not_file_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2581,6 +2710,100 @@ def test_the_team_source_takes_part_in_the_days_with_no_data_and_in_no_store_lin
     )
 
 
+def test_a_team_source_of_equal_copies_only_has_the_days_of_the_records_it_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One repository that opts in, the team of one member: the real `usage append` of one
+    synthetic session records it, and its share writes the record's copy to the team folder.
+    The table runs over the record's date D, from 3 days before it to 2 days after. Every record
+    the source holds equals one of this machine's, so none joins the model, yet its Coverage
+    lines describe the records it holds, as this machine's folder's do. Counted by hand: the days
+    with no data of both folders, the 3 days before D and the 2 after it; `none before D` for
+    both, never the whole window and never `no session record`. Guard: the share wrote 1 record,
+    the team line reads 1 record and 1 equal copy, and the parts before Coverage are those of the
+    same table with `share = false`, line for line."""
+    project = _project(tmp_path)
+    _opt_in(project)
+    aggregate = _one_session(
+        tmp_path / "aggregate.json", "00000000-0000-0000-0000-000000000901"
+    )
+    code, out = _run(capsys, _append_argv(aggregate, project, "sample-task"))
+    (record,) = [
+        line.record
+        for line in parse_ledger_lines(ledger_path(project).read_bytes()).lines
+    ]
+    day = datetime.date.fromisoformat(str(record["date"]))
+
+    def shifted(days: int) -> str:
+        return (day + datetime.timedelta(days=days)).isoformat()
+
+    lines = _table(capsys, project, shifted(-3), shifted(2))
+    _opt_in(project, "share = false\n")
+    alone = _table(capsys, project, shifted(-3), shifted(2))
+    unmeasured = f"{shifted(-3)} to {shifted(-1)}, {shifted(1)} to {shifted(2)}"
+
+    assert code == 0
+    assert [line for line in out if line.startswith("usage share: ")][0].startswith(
+        f"usage share: .: wrote 1 record(s) to {_TEAM}/"
+    )
+    assert _team_line(lines) == (
+        f"- team files (folder {_TEAM}): read 1, could not be read 0, of another name 0; "
+        "records 1, of which equal copies counted once 1, lesson records of a key already "
+        "counted 0, conflicts left out 0; lines not counted: malformed 0, of an unknown "
+        "version 0, of an unknown shape 0"
+    )
+    assert [line for line in lines if line.startswith("- days with no data")] == [
+        f"- days with no data (not measured), folder .: {unmeasured}",
+        f"- days with no data (not measured), folder {_TEAM}: {unmeasured}",
+    ]
+    assert [line for line in lines if line.startswith("- ledger: none before")] == [
+        f"- ledger: none before {day.isoformat()} (folder .)",
+        f"- ledger: none before {day.isoformat()} (folder {_TEAM})",
+    ]
+    assert lines[: lines.index("### Coverage")] == alone[: alone.index("### Coverage")]
+    assert not [line for line in alone if _TEAM in line]
+
+
+def test_equal_team_copies_that_span_the_window_move_no_figure_before_coverage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Window 2027-01-04 to 2027-01-17. The project's ledger holds one record dated 2027-01-01,
+    before the window; repository `repo-r`'s holds one dated 2027-01-20, after it; no sweep
+    covered a day. The project opts in, and its team file holds an equal copy of each. Counted by
+    hand: no folder of this machine has data for a day of the window, so every part before
+    Coverage reads not measured, as with `share = false`, line for line, since a copy brings no
+    record the model does not hold already. The source's own line names no day with no data, as
+    its two records lie on either side of the window. Guard: the team line reads 2 records, both
+    equal copies."""
+    project = _project(tmp_path)
+    repository = _repo(project / "repo-r", ignores_usage=True)
+    before = _rec(_sid(1), "sample-task", day="2027-01-01", counts=_bash(1))
+    after = _rec(_sid(2), "sample-task", day="2027-01-20", counts=_bash(1))
+    _ledger(project, before)
+    _ledger(repository, after)
+    _team_file(project, _team_name("20270120T130000"), before, after)
+    whole = f"{_SINCE} to {_UNTIL}"
+
+    _opt_in(project)
+    lines = _table(capsys, project)
+    _opt_in(project, "share = false\n")
+    alone = _table(capsys, project)
+
+    assert _team_line(lines).startswith(
+        f"- team files (folder {_TEAM}): read 1, could not be read 0, of another name 0; "
+        "records 2, of which equal copies counted once 2,"
+    )
+    assert [line for line in lines if line.startswith("- days with no data")] == [
+        f"- days with no data (not measured), folder .: {whole}",
+        f"- days with no data (not measured), folder repo-r: {whole}",
+        f"- days with no data (not measured), folder {_TEAM}: none",
+    ]
+    assert _part(lines, "Kit entities")[1] == (
+        "not measured: no ledger data for any day of the window"
+    )
+    assert lines[: lines.index("### Coverage")] == alone[: alone.index("### Coverage")]
+
+
 @_NOT_ROOT
 def test_a_team_folder_or_file_that_cannot_be_read_reads_not_measured_never_0(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -2805,15 +3028,16 @@ def test_a_kit_usage_file_with_no_mandated_key_lists_the_kit_default_in_the_tabl
 
 @_FIFOS
 @_LINKS
-def test_a_kit_usage_file_that_is_no_regular_file_is_never_opened_and_reads_not_measured(
+def test_a_kit_usage_file_that_is_no_regular_file_reads_not_measured_a_folder_in_the_os_words(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """In `.ai/kit-usage.toml`'s place: a FIFO, a link to one, a link to the null device and a
-    folder. None is opened, since opening a FIFO waits for a writer for ever and a device can be
-    read for ever: each table runs, and its mandated part reads not measured, the file not a
-    regular file, with no default list in its place. Twin: a link to a regular file is followed
-    and its list read, as the opt-in reader follows it. Guard: a table that waits fails after
-    20 s instead of hanging."""
+    folder. No FIFO or device is opened, since opening a FIFO waits for a writer for ever and a
+    device can be read for ever: each table runs, and its mandated part reads not measured, the
+    file not a regular file, with no default list in its place. The folder reads not measured
+    too, in the OS's own words for a folder (`strerror(EISDIR)`), as a file the system refuses
+    does. Twin: a link to a regular file is followed and its list read, as the opt-in reader
+    follows it. Guard: a table that waits fails after 20 s instead of hanging."""
     cases = ("fifo", "link-to-fifo", "link-to-device", "folder", "link-to-file")
     projects = {name: _project(tmp_path / name) for name in cases}
     for project in projects.values():
@@ -2841,11 +3065,15 @@ def test_a_kit_usage_file_that_is_no_regular_file_is_never_opened_and_reads_not_
         with _within(20):
             parts[name] = _part(_table(capsys, project), "Mandated skills")
 
-    refused = (
-        "not measured: .ai/kit-usage.toml could not be read: not a regular file; "
-        "no default list is used in its place."
-    )
-    assert [name for name in cases if refused in parts[name]] == list(cases[:4])
+    def refused(reason: str) -> str:
+        return (
+            f"not measured: .ai/kit-usage.toml could not be read: {reason}; "
+            "no default list is used in its place."
+        )
+
+    not_regular = refused("not a regular file")
+    assert [name for name in cases if not_regular in parts[name]] == list(cases[:3])
+    assert refused(os.strerror(errno.EISDIR)) in parts["folder"]
     assert not [
         name
         for name in cases[:4]
