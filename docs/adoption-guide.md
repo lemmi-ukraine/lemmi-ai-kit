@@ -195,14 +195,23 @@ Be aware of what has and has not been proven:
   lemmi-ai-kit-core@lemmi`, then `claude plugin details lemmi-ai-kit-core`,
   which listed the installed core skills by name. The `.` form of
   `marketplace add` was rejected by this client; see above.
-- **The `owner/repo` shorthand — not yet exercised** against this repository on
-  either host. Use the clone-and-add-local path above.
+- **The `owner/repo` shorthand — verified against the public repository.** The
+  README's section [How far these have been proven](../README.md#how-far-these-have-been-proven)
+  records that its public-repository marketplace commands, which use this
+  shorthand (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary
+  client configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21.
+  The clone-and-add-local path above is the fallback if the shorthand does not
+  resolve.
 - **Five-pack 0.2.0 local install — verified on 2026-09-14.** Claude Code 2.1.266
   and Codex 0.154.0 installed all five payloads; installed bytes matched source.
   Fresh Claude configurations installed Research and Python independently, and
   Orchestration and Skill Authoring with their declared Core dependency. A native
   Codex configuration override selected Research alone without changing the saved
-  enabled set. The Git-based release still requires publishing the source changes.
+  enabled set. That run installed from a local checkout. The README's "How far
+  these have been proven" section says the repository is public and publishes its
+  releases. On 2026-12-09, `git ls-remote --tags origin` listed the tags `1.0.0`,
+  `1.1.0`, `1.2.0` and `v0.1.0-preview.1`, and `git log` dated their tagged
+  commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03.
 - **Measured trials — agent-led installation.** Four agent sessions completed installation and
   setup in 2m 50s–7m 12s on an authenticated warm host. File and plugin checks passed in all
   four; manual review found one minor error in generated project notes. See the
@@ -837,8 +846,6 @@ wastes your afternoon.
 
 | Gap | What it means for you |
 |---|---|
-| **The 0.2.0 Git-based release has not been published** | All five packs were installed from a local checkout on both hosts; teammates need the source changes published before installing the new packs from Git |
-| **The `owner/repo` marketplace shorthand has not been exercised** | Use the [local clone path](#if-the-ownerrepo-shorthand-does-not-resolve), which is the documented route here |
 | **Nested `AGENTS.md` pickup in a monorepo** | Scaffolding per-package works. Whether your host reads the nested file is untested — see [D](#one-monorepo--works-with-a-caveat-you-should-know-about) for how to check it in two minutes |
 
 If you hit one of these, an issue naming your language or framework is the most

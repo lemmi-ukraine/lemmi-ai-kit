@@ -144,38 +144,23 @@ environment also exposes the package to `uv run python -m lemmi_ai_kit`.
 A targeted test run that picks the files naming the paths an edit touched leaves out the
 tests that read every shipped file by surface, not by name. New skill, reference, doc or
 ledger text can fail one of them whatever the edit is about, and a sentence that no test
-pins can still be read by one:
-
-- `tests/test_content_safety.py`: every pack's text and scripts, for instruction-injection
-  shapes and for ids and paths an adopter cannot follow (it read a template's example
-  findings, numbered in the shape of an internal request id, as one).
-- `tests/test_publication_hygiene.py`: every file git would publish, for machine paths
-  and source-project names.
-- `tests/test_repo_path_references.py`: a bare reference to the support package (a
-  changelog Files line that named it without its `plugins/core/` prefix failed).
-- `tests/test_doc_references.py`: the names and paths in the README, the FAQ and the
-  contributor documents (a host manifest named as if it sat at the repository root
-  failed, and so did a README note that put the subcommand `audit-skills` alone in a code
-  span, which it reads as a skill name).
-- `tests/test_markdown_structure.py`: every tracked Markdown file under `plugins/` and
-  `docs/`, plus the README and CONTRIBUTING.md (it counts a `-->` directly under a table
-  row as a one-cell row, which is how a table row written inside an HTML comment failed).
-- `tests/test_printed_commands.py`: each inline span in a shipped Markdown file that
-  starts with a kit subcommand and has an argument, parsed with the kit's own parser (a
-  sentence that quoted `service-index` with only `--write` failed it, because the
-  subcommand requires `--workspace`; split such a span, as `service-index` with `--write`).
+pins can still be read by one. Those test modules carry the pytest marker `whole_surface`
+on every test they hold: each holds a scan of a whole surface of the repository (every
+published or shipped text file, or every contributor document) that fails on what any one
+file holds. A new scanner joins the set by putting the line
+`pytestmark = pytest.mark.whole_surface` after its imports, so the command below picks it
+up and no list here needs a new line.
 
 After any Markdown change, and after writing skill, reference, doc or ledger text, run
-them together before the text is approved or committed. A run of just these took 22
-seconds on 2026-12-04, where the full suite took more than 11 minutes on the same machine,
-so the full run confirms rather than discovers:
+the marked tests together before the text is approved or committed. A run of just the six
+files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
+on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
+suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
+took 10 seconds. The full run confirms rather than discovers:
 
 ```sh
 T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" \
-  tests/test_content_safety.py tests/test_publication_hygiene.py \
-  tests/test_repo_path_references.py tests/test_doc_references.py \
-  tests/test_markdown_structure.py tests/test_printed_commands.py
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
 rm -rf "$T"
 ```
 

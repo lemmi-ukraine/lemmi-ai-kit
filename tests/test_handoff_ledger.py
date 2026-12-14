@@ -620,6 +620,78 @@ def test_the_consolidation_sequence_keeps_an_older_note_green_and_fails_a_later_
     assert all(line.startswith(second + ":") for line in errors), errors
 
 
+def _hostile_buffer(width: int) -> str:
+    """The buffer of `_HELD` plus three headings that are `width` spaces and a word, one inside
+    a fence, where the reader of the buffer's titles must skip it."""
+    spaces = " " * width
+    return (
+        _buffer(_HELD)
+        + f"\n### {spaces}wide-one\n- **Context**: c\n"
+        + f"\n### {spaces}wide-two\n- **Context**: c\n"
+        + f"\n```\n### {spaces}wide-fenced\n```\n"
+    )
+
+
+def _titles_by_entry_pattern(text: str) -> frozenset[str]:
+    """The plant: `checks._buffer_titles` with `checks.ENTRY_RE` for `startswith`, the fences
+    skipped by `checks.fence_mask` (the one definition `_buffer_titles` calls as `_fence_mask`).
+    The two differ only on a bare `### `, which the pattern does not match."""
+    lines = text.splitlines()
+    fenced = checks.fence_mask(lines)
+    matches = (
+        checks.ENTRY_RE.match(line)
+        for index, line in enumerate(lines)
+        if not fenced[index]
+    )
+    return frozenset(" ".join(m.group(1).split()) for m in matches if m is not None)
+
+
+def test_the_buffer_reader_reads_headings_of_many_spaces_in_linear_time(
+    tmp_path: Path,
+) -> None:
+    """`_buffer_titles` reads the headings of the learnings buffer with `startswith` because
+    `ENTRY_RE`, `^### (.+?)\\s*$`, takes time in the square of a heading's spaces. Only a test
+    can hold that: an edit that swaps the two keeps every other test green and hangs
+    `lint handoffs` on a buffer another session wrote. The plant is that edit, a copy of the
+    reader that uses `ENTRY_RE`: it must be told apart from the reader by this buffer, or the
+    bound proves nothing, and it must be the same reader on a buffer small enough for both. It
+    reads the same buffer, and its time on it is several times the bound (measured once, on one
+    machine: 5 s for two headings of 40,000 spaces, against 0.0005 s for the reader), so the
+    margin is wide enough for a slower or a faster machine and the test costs about 5 s."""
+    bound = 1.0
+    width = 40_000
+    wanted = frozenset({_HELD, "wide-one", "wide-two"})
+    small = _hostile_buffer(5)
+    root = _project(tmp_path, buffer=small)
+
+    # The plant is the reader's copy: same titles on a small buffer, the fenced one in neither.
+    assert checks.read_lessons_ledgers(root).titles == wanted
+    assert _titles_by_entry_pattern(small) == wanted
+
+    # The reader, through the one call `lint handoffs` makes, on the wide buffer.
+    _write(root / ".ai" / "learnings.md", _hostile_buffer(width))
+    started = time.perf_counter()
+    found = checks.lint_handoff_file(_hand_off(root, "2026-11-10", _HELD), root)
+    took = time.perf_counter() - started
+
+    assert found == [], "the title the buffer holds was not found"
+    assert took < bound, f"{took:.1f} s for two headings of {width:,} spaces"
+    # Control: the same buffer is read, so a title it lacks is still told.
+    missing = checks.lint_handoff_file(_hand_off(root, "2026-11-10", _GONE), root)
+    assert len(missing) == 1 and _GONE in missing[0].message, missing
+
+    # The plant on the same buffer is over the bound: the buffer can fail a slow reader.
+    started = time.perf_counter()
+    copied = _titles_by_entry_pattern(_hostile_buffer(width))
+    copy_took = time.perf_counter() - started
+
+    assert copied == wanted
+    assert copy_took > bound, (
+        f"{copy_took:.1f} s: two headings of {width:,} spaces no longer tell a quadratic "
+        f"reader from `_buffer_titles` ({took:.3f} s)"
+    )
+
+
 # --- the file name -----------------------------------------------------------------------------
 
 _DAY = "2026-11-10"
