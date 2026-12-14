@@ -2116,6 +2116,45 @@ def test_a_write_over_a_file_the_gate_cannot_read_is_denied(
         assert _judge(payload, root, monkeypatch) == "", f"{rel}: denied"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="file modes decide the case: POSIX only, and root ignores them",
+)
+def test_a_write_over_a_file_the_gate_may_not_read_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store file or the legacy buffer that exists at mode 000 raises `PermissionError`, not
+    `FileNotFoundError`: the file is there, so a Write over it is not a new file. Its entries
+    cannot be counted, so the Write is denied with a reason that says so, the same text or one
+    more entry alike, and allowed with the record. The same Write over the readable file is
+    allowed, the control that the denial comes from the mode alone."""
+    project = _make_s10(tmp_path)
+    files = _s10_files()
+    rels = (_ALPHA, _LEGACY)
+    for rel in rels:
+        same = _write_to(project, rel, files[rel])
+        assert _judge(same, project, monkeypatch) == "", f"{rel}: readable, denied"
+    for rel in rels:
+        (project / rel).chmod(0)
+    try:
+        for rel in rels:
+            with pytest.raises(PermissionError):  # the precondition: the read does fail
+                (project / rel).read_text(encoding="utf-8")
+            for content in (files[rel], files[rel] + _entry("One more")):
+                out = _judge(_write_to(project, rel, content), project, monkeypatch)
+                assert _decision(out) == "DENY", f"{rel}: allowed as a new file"
+                reason = _reason(out)
+                wanted = f"would rewrite {rel}, which cannot be read"
+                assert wanted in reason, reason[:200]
+        _approve(project, "x" * 250)
+        for rel in rels:
+            same = _write_to(project, rel, files[rel])
+            assert _judge(same, project, monkeypatch) == "", f"{rel}: denied"
+    finally:
+        for rel in rels:
+            (project / rel).chmod(0o644)
+
+
 @pytest.mark.parametrize(
     "tool_input",
     [
@@ -2357,4 +2396,31 @@ def test_a_shell_denial_names_the_file_of_the_part_its_shape_was_found_in(
         assert f"may rewrite or delete {named} ({shape}), and no" in reason, (
             f"{command!r}: {reason[:160]}"
         )
+        assert f"Appending to {appending} is never blocked when" in reason, command
+
+
+def test_a_segment_shape_inside_a_pipeline_names_the_file_of_its_segment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shape one segment holds is named by that segment, also when another segment of the same
+    pipeline (joined by `|`) names the other file: reading one file into `tee` without `-a` on
+    the other names only the file `tee` rewrites. A reason taken from the whole pipeline would
+    name both. (`&&` ends a pipeline as `;` does, so only `|` keeps two segments in one.)"""
+    project = _make_s10(tmp_path)
+    store = "a file of the learnings store under .ai/learnings/"
+    cases = [
+        (f"cat {_ALPHA} | tee {_LEGACY}", _LEGACY, "learnings.md"),
+        (f"cat {_LEGACY} | tee {_ALPHA}", store, "a store file"),
+    ]
+    split = _guard_module()._pipelines  # pyright: ignore[reportPrivateUsage]
+    for command, named, appending in cases:
+        segments = [len(pipeline) for pipeline in split(command, "Bash")]
+        assert segments == [2], f"{command!r}: not two segments of one pipeline"
+        out = _judge(_shell("Bash", command), project, monkeypatch)
+        assert _decision(out) == "DENY", command
+        reason = _reason(out)
+        assert (
+            f"may rewrite or delete {named} (tee without -a on the file), and no"
+            in reason
+        ), f"{command!r}: {reason[:160]}"
         assert f"Appending to {appending} is never blocked when" in reason, command
