@@ -113,6 +113,14 @@
 
 ## 2026-12-10
 
+### [SKILL-MODIFIED] A project's durable docs get a terms table and a data sources table
+- **Category:** Quality
+- **Hypothesis:** By having a terms table fill "not to be confused with" from a whole-word search and a code-name search of each repository the spec touches, we expect the terms tables specs write after the change to name the other senses their projects' files already carry, because the search lists those senses instead of leaving them to what the author happens to have read.
+- **Signal:** The first 3 terms tables (a table with a "Not to be confused with" column) written under `.specs/` in this checkout by sessions whose transcripts cite a Core build whose `human-docs.md` holds the heading "Two more tables: terms and data sources", or 2027-02-04, whichever comes first; a table written by the session that made this change does not count. For each term in them, the validating pass runs the paragraph's two `git grep` searches in each repository the spec names, at the spec's start commit, and counts the other senses the hits show. Confirmed when the tables name, each with a file or symbol, at least 3 of every 4 such senses in total; refuted when they name fewer than half. Baseline: the table as first written named 1 of 4 senses of "workspace" and 2 of 3 of "lane" in the kit's trial; with the search sentence, 4 of 4 and 3 of 3 (the trial's score sheet, `.specs/domain-artifact-gap-analysis/trials/t4/score.md`).
+- **Risk:** It relies on an author choosing to write a terms table at all, the mechanism the refuted verdicts so far share; and for a common word the hit list is long, so an author may read a sample and miss a sense. The trial ran one agent per arm.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-10 — SKILL-MODIFIED: A project's durable docs get a terms table and a data sources table
+
 ### [SKILL-MODIFIED] A recorded request collection stays one to one through real endpoint changes
 - **Category:** Coverage
 - **Hypothesis:** By planning each request as a Documentation Impact row after a method-and-path search, and by giving the opt-in line's reason to Small work, we expect a project that records a Bruno collection to keep one request per operation through its endpoint changes, with no duplicate added by an agent.
