@@ -142,6 +142,10 @@ subprocess's output with `text=True` and no encoding. Decode such output with th
 the program writes (`encoding="utf-8"`), never the locale's, wherever the text is compared or
 saved, capture goldens that way, and
 run a new golden test on Linux before pushing, since no Windows run can see this class.
+Start a program through `find_program` (`plugins/core/src/lemmi_ai_kit/programs.py`, or the
+copy a skill script or a hook holds, since either imports only the standard library), never
+by a bare name: Windows looks a bare name up in the current folder before PATH, and
+`tests/test_program_lookup.py` fails on a start it cannot prove resolved.
 
 ### The commit hook
 

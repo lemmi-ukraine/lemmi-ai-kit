@@ -199,6 +199,7 @@ from typing import cast
 from xml.parsers import expat
 
 from lemmi_ai_kit import checks, provenance, workspace
+from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
@@ -3211,7 +3212,7 @@ def _git_environment() -> dict[str, str]:
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            ["git", "-C", str(folder), *args],
+            [find_program("git"), "-C", str(folder), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

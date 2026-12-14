@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Literal, TypeAlias, cast
 
 from lemmi_ai_kit import checks, workspace
+from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     DELIMITER_ROW_RE,
@@ -506,7 +507,7 @@ def _git(folder: Path, *args: str) -> _GitAnswer:
     reaches git only as a validated commit id, as `<full id>:<path>`, or after `--`."""
     try:
         done = subprocess.run(
-            ["git", *args],
+            [find_program("git"), *args],
             cwd=folder,
             capture_output=True,
             stdin=subprocess.DEVNULL,

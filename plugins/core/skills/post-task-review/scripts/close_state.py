@@ -72,7 +72,10 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import errno
+import ntpath
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -97,11 +100,53 @@ class Unreadable(Exception):
     """A lessons file or the store folder that cannot be read: the count is unknown, never 0."""
 
 
+# A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
+# by the kit's own tests: a skill script imports only the standard library.
+def program_file(name: str, windows: bool) -> str:
+    """The file a bare start of `name` runs: on Windows `name` with `.exe` appended when it has
+    no extension, as CreateProcess does, else `name` as given; never a PATHEXT ending."""
+    if windows and ntpath.splitext(name)[1] == "":
+        return f"{name}.exe"
+    return name
+
+
+def searchable_folder(entry: str, windows: bool) -> bool:
+    """Whether a PATH entry is a folder the lookup may search: absolute, and on Windows with a
+    drive or a UNC share, since `\\tools` is rooted on whichever drive is current. Spaces and
+    one pair of double quotes around the entry are ignored."""
+    folder = entry.strip()
+    if len(folder) > 1 and folder[0] == folder[-1] == '"':
+        folder = folder[1:-1]
+    if windows:
+        return bool(ntpath.splitdrive(folder)[0]) and ntpath.isabs(folder)
+    return posixpath.isabs(folder)
+
+
+def find_program(name: str) -> str:
+    """The path of the file `program_file` names for `name` in the first PATH folder
+    `searchable_folder` accepts. With no PATH in the environment, the folders of `os.defpath`
+    are read instead, as a bare start on POSIX reads them; an empty PATH is not replaced.
+    Raises FileNotFoundError, as a failed start of a bare name does on POSIX, when no such
+    folder holds it."""
+    windows = os.name == "nt"
+    file_name = program_file(name, windows)
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not searchable_folder(entry, windows):
+            continue
+        folder = entry.strip()
+        if len(folder) > 1 and folder[0] == folder[-1] == '"':
+            folder = folder[1:-1]
+        candidate = os.path.join(folder, file_name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
 def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting."""
     try:
         return subprocess.run(
-            ["git", *args],
+            [find_program("git"), *args],
             cwd=root,
             capture_output=True,
             text=True,
