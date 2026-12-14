@@ -1098,8 +1098,7 @@ def parse_learning_entries(text: str) -> list[LearningEntry]:
     A `### ` block whose title does not start with a real `[YYYY-MM-DD]` date, then whitespace and
     a character that is not whitespace, is not an entry and is skipped (`[2026-12-01]` alone and
     `[2026-12-01]Glued` among them), and so is a block above the first `## ` heading or inside a
-    fence. Lines are
-    the learnings store's one line model, `lint learnings`' own: one leading BOM is dropped, a
+    fence. Lines are the learnings store's one line model, `lint learnings`' own: one leading BOM is dropped, a
     CRLF and a lone CR each end a line (as `read_text` reads a file), and the text is then split
     on the newline alone (`newline_lines`), so a line separator, a form feed or any other
     character `str.splitlines` breaks at ends no line here.

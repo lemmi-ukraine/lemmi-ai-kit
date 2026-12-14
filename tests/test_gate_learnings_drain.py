@@ -1962,8 +1962,8 @@ def test_a_legacy_write_that_only_adds_a_byte_order_mark_removes_nothing(
     """The legacy Write arm counts the written content as the lint reads the file it leaves: a
     leading byte order mark dropped. A Write that only puts a mark before the buffer's unchanged
     text removes nothing and is allowed. Must not be denied (the mark kept, so a first-line
-    heading behind it counted as removed). The positive precondition: dropping the buffer's last
-    entry from the same text is denied."""
+    heading behind it counted as removed). The positive precondition: dropping that first-line entry
+    from the same text is denied."""
     project = _make_s10(tmp_path)
     text = (project / _LEGACY).read_text(encoding="utf-8")
     assert text.startswith("# "), text[:20]

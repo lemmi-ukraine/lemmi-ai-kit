@@ -7,7 +7,7 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 - each of those folders' learnings buffer and store, for the entries the ledger holds no lesson
   record of, counted as `usage lessons` records them (`read_learnings`): the lint's entries less
   four rules of its own, since a lesson is keyed by its date and heading. No entry whose title
-  has no real `[YYYY-MM-DD]` date, or no words after the date (a word glued to its `]` is none),
+  has no real `[YYYY-MM-DD]` date, or no text after the date and a space (text glued to its `]` is none),
   is counted, none above its file's first `## ` heading, and one date and heading two files hold
   counts once;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its

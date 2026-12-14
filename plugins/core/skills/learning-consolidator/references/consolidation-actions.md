@@ -637,15 +637,18 @@ removed elsewhere moves no row of the plan.
   drain remove the file's entries, with `<file>` the named file's path, filled in shell-quoted:
 
   ```bash
-  grep -q -e '^### ' -e $'\r### ' -e $'^\xef\xbb\xbf### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
+  command grep -q -e '^### ' -e $'\r### ' -e $'^\xef\xbb\xbf### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
   ```
 
   grep ends a line at a newline alone, and the lint reads two more line starts, so the command (bash,
-  for its `$'...'` quoting) looks for `### ` at a line's start,
-  after a lone carriage return, and behind the byte-order mark a file may open with. A `### ` inside
-  a line, such as the legacy buffer's header quoting the entry form, is no line start, so a drained
-  buffer still goes. grep exits 1 only when it read the whole file and found none; a match (0) or a
-  file it could not read (2) leaves the file in place. A named file that still
+  for its `$'...'` quoting; `command` runs the grep program itself, never a shell function standing
+  in for it) looks for `### ` at a line's start, after a lone carriage return, and behind the
+  byte-order mark a file may open with. A `### ` inside a line, such as the legacy buffer's header
+  quoting the entry form, is no line start, so a drained buffer still goes. grep exits 1 only when
+  it read the whole file and found none; a match (0) or a file it could not read (2) leaves the
+  file in place. One limit: in a UTF-8 locale grep may miss a `### ` after a lone carriage return
+  when a byte that is not UTF-8 comes earlier on the same line; no session writes such a byte, and
+  the restore point keeps every committed lesson. A named file that still
   stands afterwards holds a lesson added during the drain, which waits for the next one, and the
   changelog entry names only the files the command deleted.
 - **The legacy buffer** `.ai/learnings.md` is drained like any store file, and no session writes a

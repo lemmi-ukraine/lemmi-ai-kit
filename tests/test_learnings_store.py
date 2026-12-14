@@ -56,7 +56,7 @@ THE COLD READ'S RULINGS (2026-12-14, the coordinator on the owner's delegation).
    before a `### [` (9, not 1); the line-endings fixture holds a mark before a first-line fence and
    before a first-line entry, CRLF, and a lone CR before a fence marker and before an entry heading.
 2. `usage lessons` and the usage report key a lesson by its date and heading, so they keep four
-   rules of their own: no entry whose title has no real date, or no words after the date (a word
+   rules of their own: no entry whose title has no real date, or no text after the date and a space (text
    glued to its `]` is none), none above its file's first `## `, and one count for one date and
    heading two files hold. Their count is the lint's less exactly those (`unrecorded`), on the
    usage-rules fixture that holds each shape.
