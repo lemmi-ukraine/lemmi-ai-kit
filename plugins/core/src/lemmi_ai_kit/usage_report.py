@@ -19,10 +19,11 @@ of its newest record. Every total counts a session once, by its newest row, howe
 it has; a per-task cell counts it under each slug. Missing data reads not measured, never 0: per
 folder, the days before its first session record and the days after its last one
 that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
-tool, program and Workflow-kind names, folder labels, counts and dates only: never a path.
+tool, program and Workflow-kind names, model keys, plugin versions, folder labels, counts and
+dates only: never a path.
 
-The six parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
-Unregistered names, Context tables and Coverage.
+The seven parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
+Unregistered names, Context tables, Tokens and Coverage.
 """
 
 from __future__ import annotations
@@ -71,6 +72,7 @@ from lemmi_ai_kit.usage_sweep import (
     os_reason,
     usage_folders,
 )
+from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
 
 PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
@@ -421,6 +423,9 @@ class Row:
     order: int
     kit: str
     uses: dict[Key, Use]
+    # The record's `counts` as read. The Tokens part reads the token figures of the rows it
+    # prints from it, each row once, so a record outside the window costs no token read.
+    counts: dict[str, object]
     not_counted: dict[str, object]
     exposure: tuple[str, ...]
 
@@ -467,6 +472,7 @@ def _row(
         order=index * 1_000_000_000 + order,
         kit=_text(record, "kit"),
         uses=counts_uses(counts, registry),
+        counts=counts,
         not_counted=_mapping(record.get("notCounted")),
         exposure=_exposure_of(counts),
     )
@@ -556,7 +562,7 @@ class FolderDays:
 
 @dataclass
 class Model:
-    """Everything the six parts print, computed once."""
+    """Everything the seven parts print, computed once."""
 
     since: datetime.date
     until: datetime.date
@@ -1185,7 +1191,30 @@ def part_context(model: Model) -> list[str]:
     return lines
 
 
-# --- 6. coverage --------------------------------------------------------------------------------
+# --- 6. tokens ----------------------------------------------------------------------------------
+
+
+def _token_row(row: Row) -> TokenRow:
+    runs = {key[1]: use.total for key, use in row.uses.items() if key[0] == WORKFLOW}
+    return TokenRow(session=row.session, slug=row.slug, counts=row.counts, runs=runs)
+
+
+def part_tokens(model: Model) -> list[str]:
+    """The Tokens part, read and printed by `usage_tokens` from the rows of the window."""
+    return render_part(
+        TokenWindow(
+            newest=tuple(_token_row(row) for row in model.sessions.values()),
+            rows=tuple(_token_row(row) for row in model.rows.values()),
+            with_task=frozenset(model.with_task),
+            not_measured=len(model.not_measured),
+            no_data=_whole_window_unmeasured(model),
+            unreadable=tuple(f.label for f in model.folders if f.read is None),
+        ),
+        model.registry,
+    )
+
+
+# --- 7. coverage --------------------------------------------------------------------------------
 
 # The uses the coverage splits by task: (title, kinds counted).
 _USE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -1546,6 +1575,8 @@ def _table_lines(project: str, since: datetime.date, until: datetime.date) -> li
         *part_unregistered(model),
         "",
         *part_context(model),
+        "",
+        *part_tokens(model),
         "",
         *part_coverage(model),
     ]

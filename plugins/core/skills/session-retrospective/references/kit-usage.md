@@ -65,6 +65,7 @@ Each part has its own heading. Say in the report what a number means, and never 
 | Never used | Each kit skill with no load in the window, with the number of the window's sessions whose skill listing offered it | A reason to retire it. Low use alone is no reason to retire. The cause is yours to find (Phase 4f) |
 | Unregistered names | A skill or command name the registry does not list (a project's own skill, another plugin's), with its uses | That it is wrong to use: the name is kept so that nothing is dropped |
 | Context tables | Claude Code tools by name, Workflow runs by kind and shell programs by name, each by thread and by the tasks it served, the top rows and then one row summing the rest. None has an id | That a kind is what the run did. A Workflow kind is a heuristic over run names, and a run with no name reads `unnamed`. A shell command with several kit commands in it counts for each |
+| Tokens | The denominators: sessions with token figures, measured without them, not measured, token figures not read and, when a ledger could not be read, ledgers that could not be read, each by its folder's label. Over those with figures: by thread and model, responses, output (of which thinking), fresh input (input and the cache writes, of which the 1-hour cache write) and cache read; each skill's spans and medians per span (no median under 5 spans), with rows beneath it per version, `mixed` and `version not recorded` when the sessions loaded two versions of its plugin; each Workflow kind's runs and each task's sessions, with their figures | A rank of value or of cost; no figure is money. Cache read is context sent again each turn, not work. A span holds the work its skill started, not the skill's own cost. Kinds, tasks and spans can mix models, which are priced apart. A version row names a build of the whole plugin, not the skill, and a difference between two versions' medians is not shown to come from the skill's own text |
 | Coverage | The denominators: the window and folders, sessions measured and not measured, uses with and without a task (the main thread and sub-agents apart, and the share with a task), records the extraction did not count, ledger lines skipped, the days with no data and with no transcript left, `ledger: none before <date>`, the lessons counted under `none (derived)`, the kit versions that counted, and the diagnostics of the session-to-task join | That the other parts are complete. Read every number against this one first |
 
 A skill with the most loads is the one most often used, not the best. No count in the table is a ranking.
@@ -79,6 +80,9 @@ not be read, a session whose transcript was gone or unreadable, a skill listing 
 window with no ledger yet (`ledger: none before <date>`: the earlier days read "not measured"). It is not 0.
 A 0 means a thing was measured and not used. Copy "not measured" as printed and never write it as 0, as "unused"
 or as a reason to remove anything.
+
+A session recorded before the extractor counted tokens has no token figures: the Tokens part counts it among the
+sessions measured without them, never as 0, and a window where no session has them reads "not measured" there.
 
 A session record carries the day of its session: the session's last day, else its first, else the day of the run.
 A hand-off, a close and a sweep date a session alike. A session is counted in the one window that holds the date of
@@ -104,9 +108,11 @@ ignored by git. Two kinds of record go in.
   that could not be counted. Since the session extractor's schema 11 the counts also hold the session's tokens
   by thread and model, by skill span and by Workflow kind, and the plugin version of each skill load
   (`loadVersions`), and the figures that could not be counted include the records whose token usage could not be
-  read (`unreadableUsage`), which Coverage's records-not-counted line names beside the others. The table prints
-  no token figure and no load version. A record written before the extractor counted tokens has no `tokens` in
-  its counts: its token figures, load versions and count of unreadable usage read "not measured", never 0. A newer measured record of one
+  read (`unreadableUsage`), which Coverage's records-not-counted line names beside the others. The table's Tokens
+  part prints sums and per-span medians of the token figures, not every figure (no total per skill, no 5-minute
+  cache write alone), and the load versions only as the version rows beneath a skill. A record written
+  before the extractor counted tokens has no `tokens` in its counts: its token figures, load versions and count of
+  unreadable usage read "not measured", never 0. A newer measured record of one
   session and slug supersedes the older one, and a not-measured record never does; readers take the newest
   measured one. A session with no task is under `unattributed`.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were

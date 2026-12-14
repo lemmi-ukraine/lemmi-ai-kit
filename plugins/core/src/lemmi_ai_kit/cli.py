@@ -46,8 +46,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   writes nothing else; exits 0 when nothing was recorded, printing why.
   `usage sweep` records a window's sessions no hand-off or close recorded (the extractor writes
   its output under `.ai/tmp/usage-sweep/`), and `usage table` prints the window's usage table,
-  writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py` and
-  `usage_report.py`.
+  writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py`,
+  `usage_report.py` and `usage_tokens.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. All
@@ -704,7 +704,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads the ledgers and learnings buffers of the project and of each repository "
             "directly inside it, and prints the window's usage table: kit entities, mandated "
-            "skills, never used, unregistered names, context tables and coverage. Writes "
+            "skills, never used, unregistered names, context tables, tokens and coverage. Writes "
             "nothing."
         ),
     )
