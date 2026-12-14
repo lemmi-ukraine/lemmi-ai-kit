@@ -723,7 +723,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "its date and heading, whichever file holds it) the ledger does not hold: the "
             "entry's task slug and entity ids, the ids it names or, with none, the ones found "
             "in its text. Because a record is keyed by date and heading, it records no entry "
-            "whose title has no real [YYYY-MM-DD] date, or no text after the date and a space "
+            "whose title has no real [YYYY-MM-DD] date, or no text after the date and whitespace "
             "(text glued to its ']' is none), none above its file's first '## ' heading, and one "
             "record for one date and heading "
             "held in two files (the other counts as already recorded), so it can record fewer "

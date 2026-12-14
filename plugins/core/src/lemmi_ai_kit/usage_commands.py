@@ -32,7 +32,7 @@ or a ledger it cannot read is skipped and counted, never named. Its entries are 
 `### [` heading outside a fence, read in the store's one line model), less four that its records
 cannot hold, because a record is keyed by the entry's date and heading (`entry_key`, which ledgers
 already hold): it records no entry whose title has no real `[YYYY-MM-DD]` date, or no text after
-the date and a space (text glued to its `]` is none), none above its file's first `## ` heading, and one
+the date and whitespace (text glued to its `]` is none), none above its file's first `## ` heading, and one
 record for one date and heading that two files hold, the first in the listing's order, counting
 the other as already recorded. So its count can be below `lint learnings --list-entries`' by
 exactly those entries.
@@ -598,7 +598,7 @@ def read_learnings(folder: Path) -> LearningsRead:
     `parse_learning_entries` keeps three rules of its own beside the lint's entry (a `### [`
     heading outside a fence), because a lesson record is keyed by its date and heading
     (`entry_key`): it reads no entry whose title has no real `[YYYY-MM-DD]` date, or no text
-    after the date and a space (text glued to its `]` is none), and none above its file's first `## `
+    after the date and whitespace (text glued to its `]` is none), and none above its file's first `## `
     heading. `usage lessons` then records one date and heading once, whichever files hold it:
     the fourth rule."""
     files, found, unreadable = _store_listing(folder)
