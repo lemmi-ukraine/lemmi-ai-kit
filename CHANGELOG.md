@@ -32,6 +32,14 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-14
+
+### INFRA-MODIFIED: The usage commands read the mandated-skills file and the ledger only when each is a regular file, and a deeply nested mandated-skills file no longer stops `usage table`
+- **What:** `usage table` reads `.ai/kit-usage.toml` only when it is a regular file, a link to one followed: a FIFO or a device in its place is never opened and the Mandated skills part reads not measured, "not a regular file", with no default list in its place; a folder there still reads not measured in the system's own words. A file nested deeper than `tomllib` follows now reads not measured as a file that does not parse. The ledger reader opens `.ai/usage/ledger.jsonl` only when it is a regular file: anything else in its place (a FIFO, a device, a folder) is a ledger that cannot be read, "not a regular file", on each command's existing path for one: `usage table` lists that folder's ledger as one that could not be read, `usage lessons` skips and counts a child folder's, and `usage append` and `usage lessons` refuse to write to their own with their own line. A folder in the ledger's place now reads "not a regular file" where it read the system's "Is a directory".
+- **Why:** Opening a FIFO for reading waits for a writer for ever, so a FIFO at either path made `usage table`, `usage lessons` with a learnings buffer, and `usage append` hang. A `.ai/kit-usage.toml` of about 1 KB of nested arrays (500 levels, measured on Python 3.11.18) raised `RecursionError` out of `usage table`, which ended with a traceback instead of the table.
+- **Files:** `plugins/core/src/lemmi_ai_kit/usage_report.py`, `plugins/core/src/lemmi_ai_kit/usage_ledger.py`, `tests/test_usage_report.py`, `tests/test_usage_ledger.py`
+- **Affected workflows:** `session-retrospective` (its `usage table` step), `task-learnings` (its `usage append` and `usage lessons` steps); `usage sweep` reads the ledger through the same reader
+
 ## 2026-12-13
 
 ### INFRA-MODIFIED: The session extractor counts each response's tokens once, by thread, model, skill span and Workflow kind, and the plugin version of each skill load
