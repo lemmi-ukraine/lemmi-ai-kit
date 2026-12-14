@@ -7,7 +7,8 @@ references/report-format.md. Every closed vocabulary comes from the file --vocab
 names, else from the file the report's Review header names in its Vocabulary field (a
 one-line path relative to the working directory, the project root; any other value is a
 problem in the report, and the shipped file is read), else from vocabulary.json beside
-this script. The checker reads the report and never writes to it.
+this script. The checker reads the report and never writes to it. It needs Python 3.11
+or newer.
 
 USAGE
 -----
@@ -19,6 +20,7 @@ USAGE
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input <file>
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir <folder>
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir <folder> --show-text
 
 Structure mode checks the grammar and prints the derived counts and a provisional
 verdict; empty decisions are allowed. Gate mode adds the gate checks (every finding
@@ -33,7 +35,8 @@ object from standard input or from the file --input names, or the plain text fil
 the folder --input-dir names (reader-input.txt, reply.txt, cases/RC-<n>.txt and an
 optional earlier-ids.txt; a file or folder made new and empty, and deleted at once: it
 holds case text), and reports the signals of the cases that show in the baseline reader's
-reply and not in its input.
+reply and not in its input. By default a hit line locates a leaking sequence or value by
+its case, the part read and its word or token numbers; --show-text prints the words.
 
 Standard output carries the lines checker.md fixes. Standard error carries the scan
 surface: which report and vocabulary were read, from where, and how many lines.
@@ -4633,18 +4636,27 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="with --leak-check: read the input from this folder's plain text files "
         "(reader-input.txt, reply.txt, cases/RC-<n>.txt, optional earlier-ids.txt)",
     )
+    parser.add_argument(
+        "--show-text",
+        action="store_true",
+        help="with --leak-check: show each leaking sequence's words and each leaking "
+        "value in place of where they stand in the case",
+    )
     parser.add_argument("report", nargs="?", help="the report file")
     args = parser.parse_args(argv)
     given = [o for o in (args.input, args.input_dir) if o is not None]
     if given and not args.leak_check:
         raise InvocationError("--input and --input-dir go with --leak-check only")
+    if args.show_text and not args.leak_check:
+        raise InvocationError("--show-text goes with --leak-check only")
     if len(given) > 1:
         raise InvocationError("--leak-check takes --input or --input-dir, not both")
     others = (args.mode, args.export, args.vocabulary, args.report)
     if args.leak_check:
         if args.hash_file is not None or any(o is not None for o in others):
             raise InvocationError(
-                "--leak-check takes no option but --input or --input-dir, and no report"
+                "--leak-check takes no option but --input or --input-dir and "
+                "--show-text, and no report"
             )
         return args
     if args.hash_file is not None:
@@ -4795,6 +4807,9 @@ LEAK_REPLY_FILE = "reply.txt"  # baseline
 LEAK_EARLIER_FILE = "earlier-ids.txt"  # earlier_ids, one per line; optional
 LEAK_CASES_FOLDER = "cases"  # one file per case, named by its RC- id
 CASE_FILE_RE = re.compile(r"RC-([1-9]\d*)\.txt")
+# The part of a case a sequence or value line names, so the line need not show its words.
+PART_TITLE = "title"
+PART_BODY = "body"
 
 
 def words_of(text: str) -> list[str]:
@@ -4856,9 +4871,11 @@ class LeakCase:
     title: str
     body: str | None  # None when the body was not read
 
-    def texts(self) -> list[str]:
-        """The title and the body, read separately; a body not read is skipped."""
-        return [self.title] if self.body is None else [self.title, self.body]
+    def parts(self) -> list[tuple[str, str]]:
+        """The title and the body, each with its part's name, read separately; a body
+        not read is skipped."""
+        title = (PART_TITLE, self.title)
+        return [title] if self.body is None else [title, (PART_BODY, self.body)]
 
 
 @dataclass(frozen=True)
@@ -5033,9 +5050,10 @@ def leak_folder_input(folder: Path) -> tuple[LeakInput | None, list[str]]:
 
 
 def sequence_line(case_id: str, words: list[str], run: list[int]) -> str:
-    """One hit for leaking sequences that start at consecutive word positions: the words
-    from the first one's first word to the last one's last word, counted, and shown in
-    full up to twice the sequence length, else as its first and last sequence's words."""
+    """One hit for leaking sequences that start at consecutive word positions, as
+    --show-text prints it: the words from the first one's first word to the last one's
+    last word, counted, and shown in full up to twice the sequence length, else as its
+    first and last sequence's words."""
     span = words[run[0] : run[-1] + SEQUENCE_WORDS]
     shown = span
     if len(span) > 2 * SEQUENCE_WORDS:
@@ -5043,12 +5061,35 @@ def sequence_line(case_id: str, words: list[str], run: list[int]) -> str:
     return f"leak: {len(span)}-word sequence from {case_id}: {' '.join(shown)}"
 
 
+def sequence_location(case_id: str, part: str, run: list[int]) -> str:
+    """The same hit by default: counted, and located by its part and the numbers of its
+    first and last word, counted from 1, so no word of the case reaches the output."""
+    first, last = run[0] + 1, run[-1] + SEQUENCE_WORDS
+    count = last - first + 1
+    return (
+        f"leak: {count}-word sequence from {case_id}: {part}, words {first} to {last}"
+    )
+
+
+def value_line(
+    case_id: str, part: str, token: str, number: int, show_text: bool
+) -> str:
+    """One leaking value: the token itself with --show-text, else its part and its
+    number among the part's tokens, counted from 1."""
+    if show_text:
+        return f"leak: value {token} from {case_id}"
+    return f"leak: value from {case_id}: {part}, token {number}"
+
+
 class LeakScan:
     """The leaking signals of one input, each distinct text reported once."""
 
-    def __init__(self, baseline: ScannedText, reader: ScannedText) -> None:
+    def __init__(
+        self, baseline: ScannedText, reader: ScannedText, show_text: bool = False
+    ) -> None:
         self.baseline = baseline
         self.reader = reader
+        self.show_text = show_text
         self.reported: set[str] = set()
         self.lines: list[str] = []
 
@@ -5084,27 +5125,35 @@ class LeakScan:
         self.reported.add(text)
         return True
 
+    def _sequence_hit(
+        self, case_id: str, part: str, words: list[str], run: list[int]
+    ) -> None:
+        if self.show_text:
+            self.lines.append(sequence_line(case_id, words, run))
+        else:
+            self.lines.append(sequence_location(case_id, part, run))
+
     def sequences(self, cases: list[LeakCase]) -> None:
         """Leaking sequences at consecutive word positions of one title or body are one
         hit, so one copied phrase is one line for the person to rule."""
         for case in cases:
-            for part in case.texts():
-                words = words_of(part)
+            for part, text in case.parts():
+                words = words_of(text)
                 run: list[int] = []
                 for start in range(len(words) - SEQUENCE_WORDS + 1):
                     if not self._new_leaking_sequence(words, start):
                         continue
                     if run and start != run[-1] + 1:
-                        self.lines.append(sequence_line(case.id, words, run))
+                        self._sequence_hit(case.id, part, words, run)
                         run = []
                     run.append(start)
                 if run:
-                    self.lines.append(sequence_line(case.id, words, run))
+                    self._sequence_hit(case.id, part, words, run)
 
     def values(self, cases: list[LeakCase]) -> None:
         for case in cases:
-            for part in case.texts():
-                for token in tokens_of(part):
+            for part, text in case.parts():
+                for number, token in enumerate(tokens_of(text), start=1):
                     if len(token) < VALUE_MIN_CHARACTERS or not DIGIT_RE.search(token):
                         continue
                     if token in self.reported:
@@ -5113,7 +5162,8 @@ class LeakScan:
                         token in self.baseline.tokens
                         and token not in self.reader.tokens
                     ):
-                        self.report(token, f"leak: value {token} from {case.id}")
+                        line = value_line(case.id, part, token, number, self.show_text)
+                        self.report(token, line)
 
     def review_ids(self) -> None:
         # Contract reading: no case orders this group, so it follows the baseline.
@@ -5152,18 +5202,24 @@ def leak_given(
 
 
 def run_leak_check(
-    stdin: BinaryIO, input_path: str | None = None, input_dir: str | None = None
+    stdin: BinaryIO,
+    input_path: str | None = None,
+    input_dir: str | None = None,
+    show_text: bool = False,
 ) -> int:
     """Scan the reply for signals of the cases; the input comes from standard input, or
     from the --input file or the --input-dir folder when one is named, and then standard
-    input is not read."""
+    input is not read. A sequence or value is located in its case, or with show_text
+    shown in words."""
     given, conditions = leak_given(stdin, input_path, input_dir)
     if given is None:
         for condition in conditions:
             print(f"cannot measure: {condition}")
         return EXIT_CANNOT_MEASURE
     cases = given.cases
-    scan = LeakScan(ScannedText(given.baseline), ScannedText(given.reader_input))
+    scan = LeakScan(
+        ScannedText(given.baseline), ScannedText(given.reader_input), show_text
+    )
     scan.case_ids(cases)
     scan.titles(cases)
     scan.sequences(cases)
@@ -5214,8 +5270,10 @@ def choose_vocabulary(
     named = header_vocabulary(raw_lines) if raw_lines is not None else None
     if named is not None and is_relative_path(named):
         return Path(named), named, ORIGIN_HEADER
+    # Shown by its name alone: its full path names the machine's folders, a home folder
+    # among them. A C3 line still names the full path of a file that failed.
     default = Path(__file__).resolve().parent / VOCABULARY_FILE
-    return default, str(default), ORIGIN_SHIPPED
+    return default, VOCABULARY_FILE, ORIGIN_SHIPPED
 
 
 def main(argv: list[str] | None = None, stdin: BinaryIO | None = None) -> int:
@@ -5227,7 +5285,7 @@ def main(argv: list[str] | None = None, stdin: BinaryIO | None = None) -> int:
         return EXIT_CANNOT_MEASURE
     source = stdin if stdin is not None else sys.stdin.buffer
     if args.leak_check:
-        return run_leak_check(source, args.input, args.input_dir)
+        return run_leak_check(source, args.input, args.input_dir, args.show_text)
     if args.hash_file is not None:
         return print_hash(args.hash_file, source)
     raw_lines, read_error = read_report(Path(args.report))

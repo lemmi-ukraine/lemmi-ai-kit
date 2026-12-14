@@ -1,8 +1,10 @@
 # Checker — the contract of scripts/check_case_review.py
 
 Read Invocation, Exit codes, What it prints, The verdict and The export file at Steps 6 and 8, The
-leak check at Step 5, and The hash at Steps 1 and 2 for a file source, 4 for a case body and 8 for
-both again; the other sections are the implementer's contract.
+leak check at Step 5, and The hash at Steps 1 and 2 for a `file:` source, which `--hash <file>` of
+this script hashes whole even when only part of it was read, at Step 4 for a case body, piped to
+`--hash -`, and at Step 8 and on resume for both again; the other sections are the implementer's
+contract.
 
 Contents:
 
@@ -31,8 +33,9 @@ say otherwise.
 
 ## Invocation
 
-Run it from the project root, with every path relative to it, so that no folder of the machine,
-such as a home folder that names a person, reaches the export:
+The script needs Python 3.11 or newer. Run it from the project root, with every path relative to
+it, so that no folder of the machine, such as a home folder that names a person, reaches the
+export:
 
 ```text
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
@@ -48,12 +51,16 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py"
   mode, refused in structure mode, and may not name the report itself.
 - `--hash` takes one path, or `-` for standard input, and no other option or report (The hash).
 - `--leak-check` reads one JSON object from standard input or from the file `--input` names, or
-  the plain text files of the folder `--input-dir` names, and takes no other option or report (The
-  leak check). `--input` and `--input-dir` go with `--leak-check` only, and never together. The
-  input holds case text and the skill keeps no copies: through standard input it reaches no file;
-  the folder, the route the skill uses, is made new and empty outside the project and the spec
-  folder, read by one run, and deleted at once ([coverage.md](coverage.md#the-leak-check) tells
-  how it is written without typing a case body again).
+  the plain text files of the folder `--input-dir` names, and takes no other option but
+  `--show-text`, and no report (The leak check). `--input` and `--input-dir` go with `--leak-check`
+  only, and never together. The input holds case text and the skill keeps no copies: through
+  standard input it reaches no file; the folder, the route the skill uses, is made new and empty
+  outside the project and the spec folder, read by one run, and deleted at once
+  ([coverage.md](coverage.md#the-leak-check) tells how it is written without typing a case body
+  again).
+- `--show-text` goes with `--leak-check` only. A sequence or value line then shows the words it
+  found in place of where they stand in the case, so its output holds case text; the skill runs
+  the check without it.
 - `--vocabulary <path>` names a vocabulary file in place of the header's and the shipped one; the
   tests use it to plant broken vocabularies. It goes with `--mode` only.
 
@@ -269,9 +276,10 @@ Exit 2 takes precedence over exit 1. Its conditions:
 - **C1.** The invocation is wrong: no report path, no mode or an unknown one, `--export` missing in
   gate mode or given in structure mode, `--export` naming the report itself, `--hash` or
   `--leak-check` given with another option or a report (`--leak-check` takes `--input` or
-  `--input-dir`), `--input` or `--input-dir` without `--leak-check`, the two together,
-  `--vocabulary` without `--mode`, or an option that takes a value given twice (a second
-  `--input`, say), whose last value would otherwise win silently.
+  `--input-dir`, and `--show-text`), `--input`, `--input-dir` or `--show-text` without
+  `--leak-check`, `--input` and `--input-dir` together, `--vocabulary` without `--mode`, or an
+  option that takes a value given twice (a second `--input`, say), whose last value would
+  otherwise win silently.
 - **C2.** The report cannot be read: it is missing, is not a file, or is not UTF-8. With `--hash`,
   the file it names cannot be read, or `-` finds nothing on standard input once the trailing
   newlines are removed. With `--leak-check --input`, the file it names cannot be read; with
@@ -337,7 +345,7 @@ baseline: built (some independence); leak check clean
 coverage: 3 of 7 detailed conditions covered under 5 requirement ids (5 stated, 2 derived); partial 2; not covered 2 (parked 0, blocked 1, accepted 0); not checked 0; rejected 2
 control: not required (a condition is partial, not covered or not checked)
 earlier: none
-duplicates: Orders/Cancellation and the related suite Orders/Refunds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
+duplicates: Loans/Renewal and the related suite Loans/Holds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
 verdict (provisional): needs-rework (blockers: F-1, F-2)
 not checked: none
 problems: 0
@@ -358,12 +366,12 @@ baseline: built (some independence); leak check clean
 coverage: 3 of 7 detailed conditions covered under 5 requirement ids (5 stated, 2 derived); partial 2; not covered 2 (parked 0, blocked 1, accepted 0); not checked 0; rejected 2
 control: not required (a condition is partial, not covered or not checked)
 earlier: none
-duplicates: Orders/Cancellation and the related suite Orders/Refunds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
+duplicates: Loans/Renewal and the related suite Loans/Holds that S-4 names: 21 titles listed, 2 pairs compared body to body; a pair whose titles differ can be missed
 verdict: needs-rework (blockers: F-1, F-2)
 not checked: none
 problems: 0
 criteria: coverage approved 1 declined 1; traceability approved 0 declined 1; requirements approved 0 declined 1; oracle approved 1 declined 0; duplicate approved 0 declined 1; exposure approved 1 declined 0
-export: .specs/order-cancellation/reviews/test-case-review-2026-12-03-export.json
+export: .specs/loan-renewal/reviews/test-case-review-2026-12-03-export.json
 ```
 
 - Every count is derived from the parsed report. `parsed` counts `F-` findings and `person` counts
@@ -391,8 +399,11 @@ export: .specs/order-cancellation/reviews/test-case-review-2026-12-03-export.jso
   line (in gate mode also `export: not written`) after C2 or C3. A C3 line names where the
   vocabulary came from: `cannot measure: C3: the vocabulary from <origin>: <what was found>`.
 - Standard error carries one line once the report and the vocabulary are read, the scan surface:
-  `read: <report>, <n> lines; vocabulary: <path>, from <origin>`, the origin being `--vocabulary`,
-  `the Review header` or `the file beside the script`.
+  `read: <report>, <n> lines; vocabulary: <file>, from <origin>`. The origin is `--vocabulary` or
+  `the Review header`, with the file named by the path as given, or `the file beside the script`,
+  with the file named `vocabulary.json` alone, because its full path names the machine's folders.
+  A C3 line names a file that failed by the path the checker opened, the shipped file's full path
+  included.
 
 The skill quotes these lines as printed and never recounts them.
 
@@ -493,15 +504,15 @@ suite outside it adds no item either; only a suite inside Scope that the scan di
 Written in gate mode on exit 0, as UTF-8 JSON, to the `--export` path. The example is the export of
 the example report with the Recheck shown in report-format.md, F-1, F-2 and F-6 approved, and the
 rest declined, run from the project root with the report at
-`.specs/order-cancellation/reviews/test-case-review-2026-12-03.md`.
+`.specs/loan-renewal/reviews/test-case-review-2026-12-03.md`.
 
 ```json
 {
   "format": 1,
-  "report": ".specs/order-cancellation/reviews/test-case-review-2026-12-03.md",
-  "scope": "the suite Orders/Cancellation, read through the test management system's read-only connector; bands: impact-only",
-  "designed_from": "ticket:SHOP-210",
-  "slug": "order-cancellation",
+  "report": ".specs/loan-renewal/reviews/test-case-review-2026-12-03.md",
+  "scope": "the suite Loans/Renewal, read through the test management system's read-only connector; bands: impact-only",
+  "designed_from": "ticket:LIB-210",
+  "slug": "loan-renewal",
   "date": "2026-12-03",
   "iteration": 1,
   "earlier_review": null,
@@ -531,20 +542,20 @@ rest declined, run from the project root with the report at
     }
   },
   "sources": [
-    {"id": "S-1", "reference": "ticket:SHOP-210", "tier": "main", "version": "updated:2026-11-25T08:30Z", "read": "full", "recheck": "unchanged"},
-    {"id": "S-2", "reference": "page:https://portal.example/pages/cancellation-rules", "tier": "page", "version": "rev:7", "read": "full", "recheck": "unchanged"},
+    {"id": "S-1", "reference": "ticket:LIB-210", "tier": "main", "version": "updated:2026-11-25T08:30Z", "read": "full", "recheck": "unchanged"},
+    {"id": "S-2", "reference": "page:https://portal.example/pages/renewal-rules", "tier": "page", "version": "rev:7", "read": "full", "recheck": "unchanged"},
     {"id": "S-3", "reference": "verbal:product-owner, 2026-11-26, relayed by tester", "tier": "verbal", "version": "none", "read": "relayed", "recheck": "not-rechecked"},
     {"id": "S-4", "reference": "file:.ai/critical-journeys.md", "tier": "given", "version": "hash:3f9c2a71b0de", "read": "full", "recheck": "unchanged"}
   ],
   "cases": [
-    {"id": "RC-1", "case": "QA-301", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-20T09:12Z", "hash": "hash:a41c0e9b27d3", "read": "full", "recheck": null},
-    {"id": "RC-2", "case": "QA-302", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:05Z", "hash": "hash:5be8d1f04a62", "read": "full", "recheck": "changed"},
-    {"id": "RC-3", "case": "QA-303", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:40Z", "hash": "hash:c07f3a9e1d58", "read": "full", "recheck": null},
-    {"id": "RC-4", "case": "QA-304", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:01Z", "hash": "hash:19d6b2e8f0a4", "read": "full", "recheck": null},
-    {"id": "RC-5", "case": "QA-305", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:30Z", "hash": "hash:e2a95c7d4b10", "read": "full", "recheck": null},
-    {"id": "RC-6", "case": "QA-306", "suite": "Orders/Cancellation", "kind": "concrete", "status": "active", "version": "updated:2026-10-02T16:20Z", "hash": "hash:7c3e0f2a9b81", "read": "full", "recheck": null},
-    {"id": "RC-7", "case": "QA-307", "suite": "Orders/Cancellation", "kind": "concrete", "status": "not-built", "version": "updated:2026-11-26T11:00Z", "hash": "hash:0b8d4e6f2c97", "read": "full", "recheck": null},
-    {"id": "RC-8", "case": "test_cancel_by_another_customer_is_refused", "suite": "tests/orders", "kind": "automated", "status": "active", "version": "rev:4f2a9c1", "hash": "hash:d5f1a3c8e602", "read": "full", "recheck": null}
+    {"id": "RC-1", "case": "QA-301", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-20T09:12Z", "hash": "hash:a41c0e9b27d3", "read": "full", "recheck": null},
+    {"id": "RC-2", "case": "QA-302", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:05Z", "hash": "hash:5be8d1f04a62", "read": "full", "recheck": "changed"},
+    {"id": "RC-3", "case": "QA-303", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-21T14:40Z", "hash": "hash:c07f3a9e1d58", "read": "full", "recheck": null},
+    {"id": "RC-4", "case": "QA-304", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:01Z", "hash": "hash:19d6b2e8f0a4", "read": "full", "recheck": null},
+    {"id": "RC-5", "case": "QA-305", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-11-22T10:30Z", "hash": "hash:e2a95c7d4b10", "read": "full", "recheck": null},
+    {"id": "RC-6", "case": "QA-306", "suite": "Loans/Renewal", "kind": "concrete", "status": "active", "version": "updated:2026-10-02T16:20Z", "hash": "hash:7c3e0f2a9b81", "read": "full", "recheck": null},
+    {"id": "RC-7", "case": "QA-307", "suite": "Loans/Renewal", "kind": "concrete", "status": "not-built", "version": "updated:2026-11-26T11:00Z", "hash": "hash:0b8d4e6f2c97", "read": "full", "recheck": null},
+    {"id": "RC-8", "case": "test_renewal_by_another_member_is_refused", "suite": "tests/lending", "kind": "automated", "status": "active", "version": "rev:4f2a9c1", "hash": "hash:d5f1a3c8e602", "read": "full", "recheck": null}
   ],
   "earlier": [],
   "destinations": [
@@ -560,7 +571,7 @@ rest declined, run from the project root with the report at
           "id": "F-1",
           "criterion": "oracle",
           "severity": "blocker",
-          "title": "The refund is checked against the table the cancellation writes",
+          "title": "The due date is checked against the table the renewal writes",
           "form": "proposal",
           "addressee": "case-author",
           "provenance": "review",
@@ -570,13 +581,13 @@ rest declined, run from the project root with the report at
             {
               "id": "BC-3",
               "requirement": "S-1 criterion 2",
-              "condition": "The refund equals the order total and goes to the original payment method",
+              "condition": "The renewal extends the current due date by the renewal period",
               "class": "stated",
               "technique": null,
-              "quote": {"source": "S-1", "exact": "refunded in full to the original payment method", "before": null, "after": null, "check": "unique"},
+              "quote": {"source": "S-1", "exact": "extends the current due date by the period", "before": null, "after": null, "check": "unique"},
               "band": "high",
               "state": "partial",
-              "covering": [{"source": "RC-2", "exact": "the refund amount equals the value in the refunds table", "before": null, "after": null, "check": "unique"}],
+              "covering": [{"source": "RC-2", "exact": "the new due date equals the value in the loans table", "before": null, "after": null, "check": "unique"}],
               "missing": ["value"],
               "annotation": null
             }
@@ -585,21 +596,21 @@ rest declined, run from the project root with the report at
           "anchor": {
             "type": "case",
             "quotes": [
-              {"source": "RC-2", "exact": "the refund amount equals the value in the refunds table", "before": null, "after": null, "check": "unique"},
-              {"source": "S-1", "exact": "refunded in full to the original payment method", "before": null, "after": null, "check": "unique"}
+              {"source": "RC-2", "exact": "the new due date equals the value in the loans table", "before": null, "after": null, "check": "unique"},
+              {"source": "S-1", "exact": "extends the current due date by the period", "before": null, "after": null, "check": "unique"}
             ],
             "searched": null,
             "belongs": null,
             "location": null
           },
-          "problem": "The expected refund is read from the table the case verifies, so the case passes whatever amount the cancellation writes there.",
+          "problem": "The expected due date is read from the table the case verifies, so the case passes whatever date the renewal writes there.",
           "table": null,
           "reason": "the expected value has no source of its own.",
-          "misses": "a refund of the wrong amount, because expected and actual come from the same table.",
+          "misses": "a renewal to the wrong due date, because expected and actual come from the same table.",
           "step": null,
           "rule": null,
-          "ask": "Replace expected result 2 with values taken from the order and from criterion 2?",
-          "proposal": "Expected result 2 reads: \"The order page shows Refund: EUR 25.00 (criterion 3), and the refund stored for the order is EUR 25.00, the total of its two lines at EUR 10.00 and EUR 15.00 in precondition 3, paid back to the card used for the order (criterion 2).\"",
+          "ask": "Replace expected result 2 with values taken from the loan and from criterion 2?",
+          "proposal": "Expected result 2 reads: \"The loan page shows Renewals: 1 of 2 (criterion 3), and the due date stored for the loan is 15 December 2026, its due date of 1 December 2026 in precondition 3 plus the renewal period of 14 days in precondition 4 (criterion 2).\"",
           "rewrite": null,
           "note": null,
           "placement": "whole-item",
@@ -610,9 +621,9 @@ rest declined, run from the project root with the report at
       ]
     },
     {
-      "destination": "suite:Orders/Cancellation",
+      "destination": "suite:Loans/Renewal",
       "kind": "suite",
-      "value": "Orders/Cancellation",
+      "value": "Loans/Renewal",
       "total": 1,
       "blocking": 1,
       "reviewed_against": ["S-1"],
@@ -621,7 +632,7 @@ rest declined, run from the project root with the report at
           "id": "F-2",
           "criterion": "coverage",
           "severity": "blocker",
-          "title": "No case tries to cancel after the label is printed",
+          "title": "No case tries to renew after the hold notice is printed",
           "form": "proposal",
           "addressee": "qa-owner",
           "provenance": "baseline",
@@ -631,10 +642,10 @@ rest declined, run from the project root with the report at
             {
               "id": "BC-2",
               "requirement": "S-1 criterion 1",
-              "condition": "A cancellation after the label is printed is refused",
+              "condition": "A renewal after the hold notice is printed is refused",
               "class": "derived",
               "technique": "boundary: the first moment past the stated limit",
-              "quote": {"source": "S-1", "exact": "until its shipping label is printed", "before": null, "after": null, "check": "unique"},
+              "quote": {"source": "S-1", "exact": "until a hold notice is printed for it", "before": null, "after": null, "check": "unique"},
               "band": "high",
               "state": "not-covered",
               "covering": [],
@@ -644,14 +655,14 @@ rest declined, run from the project root with the report at
           ],
           "sources": [{"id": "S-1", "location": "criterion 1"}],
           "anchor": {"type": "condition", "quotes": [], "searched": null, "belongs": null, "location": null},
-          "problem": "No case in scope cancels an order whose shipping label is printed, so the refusal is never checked.",
+          "problem": "No case in scope renews a loan whose hold notice is printed, so the refusal is never checked.",
           "table": null,
           "reason": "BC-2 is High band and lies on a directly touched critical step.",
-          "misses": "a cancellation accepted after the label is printed, which refunds an order that still ships.",
-          "step": "Order cancellation, step 1",
+          "misses": "a renewal accepted after the hold notice is printed, which keeps the copy from the member waiting to pick it up at the desk.",
+          "step": "Loan renewal, step 1",
           "rule": null,
-          "ask": "Add a case for BC-2 to Orders/Cancellation?",
-          "proposal": "A new case in Orders/Cancellation for BC-2, observed where the customer sees the refusal and in the order's status; test-planner designs it from criterion 1.",
+          "ask": "Add a case for BC-2 to Loans/Renewal?",
+          "proposal": "A new case in Loans/Renewal for BC-2, observed where the member sees the refusal and in the loan's status; test-planner designs it from criterion 1.",
           "rewrite": null,
           "note": null,
           "placement": "whole-item",
@@ -676,7 +687,7 @@ rest declined, run from the project root with the report at
       "conditions": [],
       "sources": [],
       "anchor": {"type": "field", "quotes": [], "searched": null, "belongs": null, "location": "RC-2 preconditions, item 2"},
-      "problem": "The item holds what looks like a working password for the payment sandbox.",
+      "problem": "The item holds what looks like a working password for the staging librarian account.",
       "table": null,
       "reason": "anyone who can open the case can use it.",
       "misses": null,
@@ -757,8 +768,8 @@ file. Standard input, or the file `--input` names, holds one JSON object:
   "baseline": "the reader's reply, exactly as it returned",
   "reader_input": "everything passed to the reader: the brief's additions and the requirement text",
   "cases": [
-    {"id": "QA-301", "title": "Customer cancels a paid order before the label is printed", "body": "the case's preconditions, steps and expected results as read"},
-    {"id": "QA-307", "title": "Customer cancels one line of an order", "body": null}
+    {"id": "QA-301", "title": "Member renews a borrowed copy before the notice is printed", "body": "the case's preconditions, steps and expected results as read"},
+    {"id": "QA-307", "title": "Member renews some copies of a loan of several", "body": null}
   ],
   "earlier_ids": ["F-3", "BC-2"]
 }
@@ -789,7 +800,10 @@ beside these is ignored, while every entry of `cases/` must be a case file. A fo
 layout is C10, as a malformed object is.
 
 Words are the runs of letters and digits in a text, lowercased; tokens are the runs of characters
-other than whitespace, with the punctuation `. , ; : ! ? ( ) [ ] { } " '` stripped from both ends.
+other than whitespace, with the punctuation `. , ; : ! ? ( ) [ ] { } " '` stripped from both ends,
+and a run made only of that punctuation is no token. Both are numbered from 1 within the title or
+the body that holds them: in the body "Re-check: shelf 598.20." the value is token 3, `598.20`,
+while `598` is word 4, because `re` and `check` are words 1 and 2 and `shelf` word 3.
 A signal leaks when it shows in `baseline` and does not show in `reader_input`: whatever also stands
 in the reader's own input is no leak. The signals, with their starting values, not calibrated:
 
@@ -800,10 +814,12 @@ in the reader's own input is no leak. The signals, with their starting values, n
    word sequence. Title and body are read separately, so a sequence never spans the two. Sequences
    that leak from one title or body at consecutive word positions are one hit, one copied phrase
    for the person to rule: its line counts the words from the first sequence's first word to the
-   last one's last word and shows them, or past 12 words shows the first 6 and the last 6 with
-   `...` between.
+   last one's last word, and locates them by the part that holds them, `title` or `body`, and
+   their numbers, `words <first> to <last>`, both ends included. With `--show-text` it shows the
+   words instead, or past 12 words the first 6 and the last 6 with `...` between.
 4. **A value:** a token of a case's title or body that holds a digit and is at least 4 characters
-   long, found as a token.
+   long, found as a token. Its line locates it by its part and its number, `token <n>`, or with
+   `--show-text` shows the token.
 5. **A review id:** a token of the form `RC-<n>` or `BC-<n>`.
 6. **An earlier id:** a token equal to one of `earlier_ids`.
 
@@ -811,13 +827,13 @@ Standard output: first `leak check (partial by design): clean` or
 `leak check (partial by design): leak`; then one line per leaking signal, grouped in the order of the
 list above and, within a group, in the order of `cases`, each distinct signal once, from the first
 case that holds it; a text already reported in an earlier group (a case id that is also a value or
-an earlier id) is not reported again:
+an earlier id) is not reported again. No line copies a sequence or a value from a case:
 
 ```text
 leak: case id QA-302
 leak: title of QA-302
-leak: 6-word sequence from QA-305: the customer receives the confirmation email
-leak: value 25.00 from QA-302
+leak: 6-word sequence from QA-305: body, words 3 to 8
+leak: value from QA-302: body, token 7
 leak: review id RC-3
 leak: earlier report id F-3
 ```
@@ -835,16 +851,25 @@ Baseline's `Leak check` field, with the scan surface as its detail where it help
 A phrase of nine words that QA-305's body holds and the reply copies is one hit, not four:
 
 ```text
-leak: 9-word sequence from QA-305: the customer receives the confirmation email within five minutes
+leak: 9-word sequence from QA-305: body, words 3 to 11
+```
+
+With `--show-text`, a sequence or value line shows what it locates, and every other line stays as
+it is. For the six signals above, those two lines then read:
+
+```text
+leak: 6-word sequence from QA-305: the member receives the confirmation message
+leak: value 598.20 from QA-302
 ```
 
 The checker skips no hit, because a rule for skipping would hide a real leak: it cannot tell a
 signal that leaked from one the reader derived from its own input, such as the boundary just past a
-limit the input states. The person rules each hit, shown with its likely origin. When every hit is
-a derivation from the reader's input and the person confirms each, the field is `explained`, with
-each hit and its derivation as the detail, and the state stays `built`. A check that could not run
-(the input could not be built, or one rerun after fixing what the line named still exited 2) is
-`not-run`, and the state is
+limit the input states. The person rules each hit, shown with its likely origin, the hit's words
+read in the case at the place its line names ([coverage.md](coverage.md#the-leak-check)). When
+every hit is a derivation from the reader's input and the person confirms each, the field is
+`explained`, with each hit and its derivation as the detail, and the state stays `built`. A check
+that could not run (the input could not be built, or one rerun after fixing what the line named
+still exited 2) is `not-run`, and the state is
 `not-blinded`, as for `leak`. So is a reader the person knowingly let see the cases: the check has
 nothing to show there, and the `not-run` detail says so.
 
@@ -862,6 +887,15 @@ removed is C2, because an empty pipe more often means a failed read than an empt
 Compute a `file:` source's marker with `--hash <file>`, and a case's `Hash` from the case body
 exactly as the tool returned it, piped to `--hash -`, never written to a file and never reckoned by
 hand.
+
+A recorded `file:` marker reads as unchanged when it equals either form of the file as it is now,
+`--hash <file>` or the file piped to `--hash -`, at Step 8, at every resume, and when a re-review
+compares the earlier report's markers, because a review may have recorded its sources piped; only
+a marker that equals neither has moved. A marker recorded over part of a file equals neither, so
+that source reads as changed once, and the whole-file marker takes its place: in its Recheck item
+at Step 8, and in the re-review's own Sources row. When its Notes say only part of the file was
+read, tell the person the old marker may have covered only that part, so the change it shows may
+lie outside what the review read.
 
 ## The vocabulary file
 
@@ -968,12 +1002,16 @@ known, made from the examples in report-format.md:
   but line ends: exit 2 (C2);
 - `--leak-check` on a clean input: exit 0; with each signal of the list above planted in `baseline`:
   exit 1, naming it; with the same signal also in `reader_input`: exit 0; the same object given
-  through `--input`, and as the files of an `--input-dir` folder: the same lines; an `--input` file
-  that is missing or is a folder: exit 2 (C2); a folder without `reader-input.txt` or `reply.txt`,
-  with `cases/` missing or empty, or with each other departure C10 lists: exit 2 (C10); a blank
-  `reply.txt`: exit 2 (C11); a folder that is missing: exit 2 (C2); case files read in the order of
-  their `RC-` numbers; a phrase of nine words copied from one body: one hit, not four; one past 12
-  words: its first 6 and last 6; two phrases apart: two hits.
+  through `--input`, and as the files of an `--input-dir` folder: the same lines, with and without
+  `--show-text`; an `--input` file that is missing or is a folder: exit 2 (C2); a folder without
+  `reader-input.txt` or `reply.txt`, with `cases/` missing or empty, or with each other departure
+  C10 lists: exit 2 (C10); a blank `reply.txt`: exit 2 (C11); a folder that is missing: exit 2
+  (C2); case files read in the order of their `RC-` numbers; a phrase of nine words copied from one
+  body: one hit, not four, at words 3 to 11 and with none of its words in the line; a phrase that
+  starts a body, one that ends it, one in a title and two apart, and a value in a title and in a
+  body: each at its part and its number, counted in words for a phrase and in tokens for a value;
+  with `--show-text`, the same hits as their words, one past 12 words as its first 6 and last 6;
+  and `--show-text` without `--leak-check`: exit 2 (C1).
 
 A check never shown to fail has not been shown to work.
 

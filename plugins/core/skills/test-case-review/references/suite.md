@@ -26,7 +26,7 @@ case quality); here they apply at their normal strength, to cases others wrote.
   a clean-up run the person asked for.
 - **A duplicate shares role, preconditions and checks.** Cases that differ in role, preconditions or
   the place they observe overlap and are not duplicates: propose a shared setup, or nothing. The
-  same steps under an administrator and under a customer are two cases.
+  same steps under a librarian and under a member are two cases.
 - **Two shapes are no duplicate:** a case marked `smoke`, whose assertions are shallow on purpose,
   and a contract pinned on both sides, where each case names its counterpart
   ([Cases that legitimately appear twice](../../test-planner/references/level-assignment.md#cases-that-legitimately-appear-twice)).
@@ -42,7 +42,7 @@ case quality); here they apply at their normal strength, to cases others wrote.
   `question` to compare the bodies, with no `Table`.
 
 Example: RC-5 and RC-4 share role, preconditions and steps; RC-5's one check of its own, the
-confirmation email, is proposed as an addition to RC-4, and RC-5's deletion waits for its own
+confirmation message, is proposed as an addition to RC-4, and RC-5's deletion waits for its own
 decision (F-7 in the example report).
 
 ## Contradictions (contradiction)
@@ -71,8 +71,8 @@ decision (F-7 in the example report).
   reported were only "fixed" by a comment that documents the dependence, which leaves it in place;
   rebuilding the starting state is the usual advice over a declared order.
 
-Example: RC-12's precondition is "order in state Shipped", but RC-11, the case it names as the
-producer, ends in "Packed": a `chain` finding quoting both.
+Example: RC-12's precondition is "hold in state Ready", but RC-11, the case it names as the
+producer, ends in "Requested": a `chain` finding quoting both.
 
 ## Placement (placement)
 
@@ -96,7 +96,7 @@ Three parked buckets sit outside the run sets and outside the coverage numerator
 moves nothing: putting a case into a bucket, or bringing one back, is a proposal the person applies.
 
 - **Each parked case says why, what it waits on, and a revival trigger written as an observable
-  event:** "ticket SHOP-230 is done", "the contract suite exists", never "later". The Parked table
+  event:** "ticket LIB-230 is done", "the contract suite exists", never "later". The Parked table
   records them.
 
 <!-- vocabulary: trigger_states -->
@@ -171,11 +171,12 @@ a fixed point is not raised again, an unfixed one is carried once, and the loop 
   when the owner answered its question as deliberate, the route above.
 - **Scope by markers.** Read every case in scope again, because its hash needs its body. Review again
   only the cases whose stamp or hash changed, their chain and duplicate neighbours, and the cases
-  covering a condition whose source changed; a case whose stamp stands while its hash moved is
-  reviewed again, because a shared step expanded into the body can change a case without touching
-  its stamp, and so is a case whose Notes name shared text that is a source row whose marker moved
-  ([intake.md](intake.md), The case register). The rest are `unchanged`: read and hashed, not
-  reviewed again.
+  covering a condition whose source changed (a `file:` source's recorded marker is compared with
+  both forms of the current file, as [The hash](checker.md#the-hash) says); a case whose stamp
+  stands while its hash moved is reviewed again, because a shared step expanded into the body can
+  change a case without touching its stamp, and so is a case whose Notes name shared text that is a
+  source row whose marker moved ([intake.md](intake.md), The case register). The rest are
+  `unchanged`: read and hashed, not reviewed again.
 - **A fresh blind baseline, every iteration.** The earlier report and the comments posted from it
   are forbidden input to the reader, who is told nothing about a report on disk: say in `Reader`
   that one was reachable, and prefer a fresh session started outside the project to a sub-agent
@@ -189,7 +190,7 @@ a fixed point is not raised again, an unfixed one is carried once, and the loop 
   code review, earlier comments primed reviewers only for an uncommon kind of bug.
 
 Example: iteration 2 opens with F-1 and F-2 fixed (the new text quoted), F-3 partly fixed (the
-reservation flag is checked now, the product page still is not) and F-4 no longer applicable
-(partial cancellation moved to the next release, and RC-7 is parked). New findings are numbered
+copy record is checked now, the item page still is not) and F-4 no longer applicable
+(partial renewal moved to the next release, and RC-7 is parked). New findings are numbered
 above every earlier id (the example report raises every id by 8, so they start at F-9), and the
 partly fixed F-3 comes back as F-11, with `Earlier: F-3`.

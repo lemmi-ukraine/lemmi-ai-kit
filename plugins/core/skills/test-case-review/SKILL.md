@@ -226,23 +226,23 @@ still closed. The table of which file sends you to which step is under Resume in
 ```text
 An oracle
 BAD   F-1 expected-result major: "The expected result is unclear."
-GOOD  F-1 oracle blocker, proposal for the case author. RC-2 expected result 2: "the refund amount
-      equals the value in the refunds table" [unique]. The expected refund is read from the table
-      the case verifies. Misses: a refund of the wrong amount. Proposed: EUR 25.00, the total of the
-      order's two lines in precondition 3 (criterion 2).
+GOOD  F-1 oracle blocker, proposal for the case author. RC-2 expected result 2: "the new due date
+      equals the value in the loans table" [unique]. The expected due date is read from the table
+      the case verifies. Misses: a renewal to the wrong due date. Proposed: 15 December, the
+      due date of precondition 3 plus 14 days of precondition 4 (criterion 2).
 
 A smell hit
-BAD   F-4 hygiene minor: "Hard-coded value: 'Your order has been cancelled'."
+BAD   F-4 hygiene minor: "Hard-coded value: 'Your loan has been renewed'."
 GOOD  No finding: the text is quoted verbatim from criterion 3, and it is what makes the case
       decidable. "Log in as user 4711" is a finding: instance-bound data, and a person where a role
       belongs.
 
 A coverage gap
-BAD   "Add more tests for cancellation."
-GOOD  F-2 coverage blocker, proposal for the QA owner. BC-2: a cancellation after the label is
+BAD   "Add more tests for renewal."
+GOOD  F-2 coverage blocker, proposal for the QA owner. BC-2: a renewal after the hold notice is
       printed is refused (derived, the boundary of S-1 criterion 1), High band, no covering case.
-      Misses: a cancellation accepted after the label is printed. A new case in
-      Orders/Cancellation, observed where the customer sees the refusal; test-planner designs it.
+      Misses: a renewal accepted after the hold notice is printed. A new case in
+      Loans/Renewal, observed where the member sees the refusal; test-planner designs it.
 ```
 
 ## Anti-patterns

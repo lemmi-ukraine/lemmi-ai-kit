@@ -22,7 +22,22 @@ The requirement side of the intake is requirements-review's. Link it, never rest
 - **The source register**
   ([The source register](../../requirements-review/references/collection.md#the-source-register)):
   a row per source, by reference, with the strongest version marker it exposes and what was read.
-  The grammar is The Sources table in [report-format.md](report-format.md).
+  The grammar is The Sources table in [report-format.md](report-format.md). The command that
+  requirements-review's source-register section shows names a script this skill does not have: a `file:` source's `hash:` marker comes
+  from this skill's own script, `--hash <file>` over the whole file, even when only part of it was
+  read (the row's Notes say which part), run when the file is read and again at Step 8 and on
+  resume ([The hash](checker.md#the-hash)):
+
+  ```text
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
+  ```
+
+  A re-check computes the piped form too, with the file's bytes passed unchanged: a redirect from the
+  file, never a pipe from a command that re-encodes text, such as PowerShell's `Get-Content`:
+
+  ```text
+  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<file>"
+  ```
 - **No copies** ([No copies](../../requirements-review/references/collection.md#no-copies)), for
   cases as for sources: a case body is read, hashed and quoted in short anchors, and never written
   to a file, scratch files included. The two exceptions each live in a new temporary folder
@@ -107,7 +122,7 @@ Tiers, linked above.
 |---|---|
 | `rev` | `rev:<id>`, preferred, because a date moves on unrelated edits and can even go back |
 | `updated` | `updated:<timestamp>`, when no revision id is exposed |
-| `hash` | `hash:<12 hex>`, from the checker's `--hash`, for a file |
+| `hash` | `hash:<12 hex>`, for a file: the checker's `--hash <file>` over the whole file, even when only part of it was read |
 | `none` | `none`, for a paste, an agreement, or a source not opened or not read |
 
 ## Listing the cases, with their bodies closed
@@ -131,8 +146,9 @@ the cases.
 - **From an export file**, by its path. It sits where a sub-agent can reach it, so the baseline's
   `Reader` records that the cases were reachable.
 - **From a spec's `test-cases.md` or `test-plan.md`**, by path. Write the file's own `hash:` marker
-  in `Scope`, so a re-review can tell at once whether anything moved. The cases sit in the same
-  folder as the requirements, so the reader is never given that folder.
+  in `Scope`, from this skill's script, `--hash <file>` over the whole file
+  ([The hash](checker.md#the-hash)), so a re-review can tell at once whether anything moved. The
+  cases sit in the same folder as the requirements, so the reader is never given that folder.
 - **From a paste**, as given.
 
 For a file or an export, the count to compare with is the artifact's own declared count (a header

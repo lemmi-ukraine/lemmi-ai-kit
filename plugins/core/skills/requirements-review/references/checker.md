@@ -251,10 +251,10 @@ findings: declared 5, parsed 5, person 0
 severity: blocker 1, major 3, minor 1
 state: undecided 5, declined 0, open 0, answered 0
 provenance: review 3, probe 1, both 1, person 0
-probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit
+probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full renewal granted; partial renewal of one copy; renewal over the limit
 verdict (provisional): not-ready (F-2 blocks)
-not checked: the operation sweep for refund reasons: the person said reasons are configured elsewhere
-not checked: S-5 (page:https://portal.example/pages/refund-faq): could not read
+not checked: the operation sweep for loan periods: the person said periods are configured elsewhere
+not checked: S-5 (page:https://portal.example/pages/renewal-faq): could not read
 problems: 0
 ```
 
@@ -268,13 +268,13 @@ findings: declared 5, parsed 5, person 0
 severity (approved): blocker 1, major 1, minor 0
 state: undecided 0, declined 3, open 2, answered 0
 provenance: review 3, probe 1, both 1, person 0
-probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit
+probe: probe merged: findings it found 2, gaps discarded 1; paths probed: full renewal granted; partial renewal of one copy; renewal over the limit
 verdict: not-ready (F-2 blocks)
-not checked: the operation sweep for refund reasons: the person said reasons are configured elsewhere
-not checked: S-5 (page:https://portal.example/pages/refund-faq): could not read
+not checked: the operation sweep for loan periods: the person said periods are configured elsewhere
+not checked: S-5 (page:https://portal.example/pages/renewal-faq): could not read
 problems: 0
 criteria: completeness approved 1 declined 0; consistency approved 0 declined 1; unambiguity approved 0 declined 1; currency approved 0 declined 1; exposure approved 1 declined 0
-export: .specs/partial-refunds/reviews/requirements-review-2026-12-02-export.json
+export: .specs/partial-renewals/reviews/requirements-review-2026-12-02-export.json
 ```
 
 - Every count is derived from the parsed report. `parsed` counts `F-` findings and `person` counts
@@ -365,9 +365,9 @@ the rest declined.
 ```json
 {
   "format": 1,
-  "report": ".specs/partial-refunds/reviews/requirements-review-2026-12-02.md",
+  "report": ".specs/partial-renewals/reviews/requirements-review-2026-12-02.md",
   "item": "ticket:ABC-123",
-  "slug": "partial-refunds",
+  "slug": "partial-renewals",
   "date": "2026-12-02",
   "checked": "2026-12-03 10:15",
   "choice": "continue",
@@ -375,10 +375,10 @@ the rest declined.
     "key": "not-ready",
     "blocking": ["F-2"],
     "counted": 2,
-    "probe": "probe merged: findings it found 2, gaps discarded 1; paths probed: full refund approved; partial refund of one item; refund over the limit",
+    "probe": "probe merged: findings it found 2, gaps discarded 1; paths probed: full renewal granted; partial renewal of one copy; renewal over the limit",
     "not_checked": [
-      "the operation sweep for refund reasons: the person said reasons are configured elsewhere",
-      "S-5 (page:https://portal.example/pages/refund-faq): could not read"
+      "the operation sweep for loan periods: the person said periods are configured elsewhere",
+      "S-5 (page:https://portal.example/pages/renewal-faq): could not read"
     ]
   },
   "counts": {
@@ -397,9 +397,9 @@ the rest declined.
   "sources": [
     {"id": "S-1", "reference": "ticket:ABC-123", "tier": "main", "version": "updated:2026-12-01T09:40Z", "read": "full", "recheck": "changed"},
     {"id": "S-2", "reference": "ticket:ABC-100", "tier": "parent", "version": "updated:2026-11-20T14:02Z", "read": "partial", "recheck": "unchanged"},
-    {"id": "S-3", "reference": "page:https://portal.example/pages/refund-rules", "tier": "page", "version": "rev:12", "read": "full", "recheck": "unchanged"},
+    {"id": "S-3", "reference": "page:https://portal.example/pages/renewal-rules", "tier": "page", "version": "rev:12", "read": "full", "recheck": "unchanged"},
     {"id": "S-4", "reference": "verbal:product-owner, 2026-11-28, relayed by tester", "tier": "verbal", "version": "none", "read": "relayed", "recheck": "not-rechecked"},
-    {"id": "S-5", "reference": "page:https://portal.example/pages/refund-faq", "tier": "page", "version": "none", "read": "could-not-read", "recheck": "not-rechecked"}
+    {"id": "S-5", "reference": "page:https://portal.example/pages/renewal-faq", "tier": "page", "version": "none", "read": "could-not-read", "recheck": "not-rechecked"}
   ],
   "destinations": [
     {
@@ -414,22 +414,22 @@ the rest declined.
           "id": "F-2",
           "criterion": "completeness",
           "severity": "blocker",
-          "title": "The outcome of a partial refund is stated nowhere",
+          "title": "The outcome of a partial renewal is stated nowhere",
           "form": "question",
           "addressee": "analyst",
           "provenance": "probe",
           "sources": [
             {"id": "S-1", "location": "acceptance criteria"},
-            {"id": "S-3", "location": "section \"Amounts\""}
+            {"id": "S-3", "location": "section \"Renewal periods\""}
           ],
           "anchor": {"type": "absent", "quotes": [], "belongs": "S-1, after criterion 3", "image": null},
-          "problem": "No source read says which amount a partial refund returns, or what the customer sees.",
+          "problem": "No source read says which copies a partial renewal covers, or what the member sees.",
           "readings": [],
           "table": null,
-          "reason": "the partial refund is the case this story adds.",
-          "blocks": "test design: no expected result can be written for a partial refund.",
-          "step": "Refund request, step 2",
-          "ask": "For a refund of some items of an order, which amount is returned (the item price, a\nshare of shipping, a fee), and what does the customer see?",
+          "reason": "the partial renewal is the case this story adds.",
+          "blocks": "test design: no expected result can be written for a partial renewal.",
+          "step": "Renewal request, step 2",
+          "ask": "For a renewal of some copies on a loan, which copies are renewed (those without a hold,\nthose the member picks, none), and what does the member see?",
           "proposal": null,
           "rewrite": null,
           "note": null,
@@ -452,7 +452,7 @@ the rest declined.
       "provenance": "review",
       "sources": [{"id": "S-3", "location": "section \"Sandbox access\""}],
       "anchor": {"type": "section", "quotes": [], "belongs": null, "image": null},
-      "problem": "The section holds a working credential for the payment sandbox.",
+      "problem": "The section holds a working credential for the lending sandbox.",
       "readings": [],
       "table": null,
       "reason": "anyone who can open the page can use it.",
@@ -473,7 +473,7 @@ the rest declined.
 ```
 
 Had F-1 been approved, it would also stand in a group for
-`page:https://portal.example/pages/refund-rules` with `"placement": "inline"` and
+`page:https://portal.example/pages/renewal-rules` with `"placement": "inline"` and
 `"inline_quote": 1`, because its second quote comes from that page, is `unique`, and the page is
 `unchanged`.
 
