@@ -47,14 +47,19 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
   see `cite_check.py`.
-- `usage` — record a task's kit usage in the usage ledger: `usage append` takes the counts of an
-  extractor aggregate, `usage lessons` the entries of the learnings store. Appends to
-  `.ai/usage/ledger.jsonl`, creates its lock file `.ai/usage/ledger.jsonl.lock` beside it, and
-  writes nothing else; exits 0 when nothing was recorded, printing why.
-  `usage sweep` records a window's sessions no hand-off or close recorded (the extractor writes
-  its output under `.ai/tmp/usage-sweep/`), and `usage table` prints the window's usage table,
-  writing nothing. See `usage_commands.py`, `usage_ledger.py`, `usage_sweep.py` and
-  `usage_report.py`.
+- `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
+  `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
+  learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
+  `.ai/usage/ledger.jsonl.lock` beside it; a run that shares then writes one new team file, the
+  records its team repository lacks, under that repository's `.ai/team-usage/`, and nothing
+  else. Exits 0 when nothing was recorded, printing why. `usage sweep` records a window's
+  sessions no hand-off or close recorded (the extractor writes its output under
+  `.ai/tmp/usage-sweep/`) and shares as they do, and `usage table` prints the window's usage
+  table, writing nothing. `usage check`, the team's gate, judges a change to its
+  `.ai/team-usage/` from git alone and writes nothing: it exits 0 with no finding, 1 with a
+  finding and 2 when it could not measure. See `usage_commands.py`, `usage_ledger.py`,
+  `usage_sweep.py`, `usage_share.py`, `usage_report.py`, `usage_tokens.py` and
+  `usage_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -89,6 +94,7 @@ from lemmi_ai_kit import (
     service_index,
     spec_check,
     spec_tables,
+    usage_check,
     usage_commands,
     usage_report,
     usage_sweep,
@@ -653,15 +659,22 @@ def _build_parser() -> argparse.ArgumentParser:
 
     usage_p = sub.add_parser(
         "usage",
-        help="record a task's kit usage counts and its lessons in the usage ledger",
+        help=(
+            "record a task's kit usage counts and its lessons in the usage ledger, share them "
+            "when a team opts in, and check a change to the team's shared records"
+        ),
         description=(
             "Appends to the usage ledger, .ai/usage/ledger.jsonl in the project: counts and "
             "lesson links that outlive the 30-day transcript sweep and the learnings buffer's "
-            "drains. Run inside another step (task-learnings), so it exits 0 whenever it ran, "
-            "printing 'usage not recorded: <reason>' when it wrote nothing; only a usage error "
-            "exits 2. It writes nothing else (but the extractor output of 'usage sweep', "
-            "under .ai/tmp/usage-sweep/), and nothing at all when git would track the "
-            "ledger (it prints the line to add to .gitignore). 'usage table' only reads. "
+            "drains. 'usage append', 'usage lessons' and 'usage sweep' run inside another step "
+            "(task-learnings), so they exit 0 whenever they ran, printing 'usage not recorded: "
+            "<reason>' when they wrote nothing; only a usage error exits 2. They write nothing "
+            "else (but the extractor output of 'usage sweep', under .ai/tmp/usage-sweep/, and, "
+            "when a team opts in, the share: one new team file under .ai/team-usage/ in each "
+            "team repository a run shares with), and nothing to the ledger when git would "
+            "track it (they print the line to add to .gitignore). 'usage table' only reads and "
+            "exits 0 too. 'usage check', the team's gate, only reads git: it exits 0 with no "
+            "finding, 1 with a finding, and 2 when it could not measure or on a usage error. "
             "Every path is absolute."
         ),
     )
@@ -762,11 +775,53 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads the ledgers and learnings buffers of the project and of each repository "
             "directly inside it, and prints the window's usage table: kit entities, mandated "
-            "skills, never used, unregistered names, context tables and coverage. Writes "
+            "skills, never used, unregistered names, context tables, tokens and coverage. Writes "
             "nothing."
         ),
     )
     _add_usage_window(usage_table_p, "whose folders are read")
+    usage_check_p = usage_sub.add_parser(
+        "check",
+        help="the team's gate on a change to .ai/team-usage/ (exit 0, 1 or 2)",
+        description=(
+            "Reads git alone and writes nothing. Judges every path under .ai/team-usage/, and "
+            "the path .ai/team-usage itself, that differs between the merge base of --base and "
+            "HEAD, and HEAD, with renames off and each file's content read from git's objects "
+            "at HEAD: each must be an added team file (no change, deletion, rename, link, "
+            "submodule or executable file) in the month folder its name's time names, not "
+            "empty, every line a record the ledger's gate accepts; each record's 'at' no later "
+            "than its file's time, and each session record's 'date' no later than the UTC day "
+            "of its 'at'; the file's time no later than the committer time of the commit that "
+            "added it, and that commit no later than this run's clock (one hour's tolerance on "
+            "those two); and no session record sharing its identity with a different record of "
+            "the team folder. A changed path at or under a spelling of .ai/team-usage that "
+            "differs only in letter case (.ai/Team-Usage/) is a finding too, and is not read. "
+            "Prints one line per finding and a note per conflict the merge base already held, "
+            "then a summary line: the regular files added under .ai/team-usage/, the records "
+            "read in them, the findings. Exits 0 with no finding, 1 with a finding, and 2 when "
+            "it could not "
+            "measure (git missing, failing or past its time limit, --base unknown, no merge "
+            "base, an object unreadable) or on a usage error."
+        ),
+    )
+    usage_check_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help=(
+            "the team repository's top folder, as an absolute path; a relative path, or a "
+            "folder that is not a repository's top folder, could not be measured"
+        ),
+    )
+    usage_check_p.add_argument(
+        "--base",
+        required=True,
+        metavar="REF",
+        help=(
+            "the commit the change is measured from, through its merge base with HEAD: a pull "
+            "request's base branch, or the commit before a push"
+        ),
+    )
 
     return parser
 
@@ -2448,6 +2503,17 @@ def _cmd_usage_table(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_usage_check(args: argparse.Namespace) -> int:
+    """Print what `usage check` reports and exit with its verdict, as it is: unlike the other
+    `usage` commands it runs as a gate, so 1 means findings and 2 could not measure."""
+    outcome = usage_check.check_team_change(
+        project=cast(str, args.project), base=cast(str, args.base)
+    )
+    for line in outcome.lines:
+        print(checks.ascii_safe(line))
+    return outcome.exit_code
+
+
 def _cmd_usage(args: argparse.Namespace) -> int:
     if args.usage_command == "append":
         return _cmd_usage_append(args)
@@ -2455,6 +2521,8 @@ def _cmd_usage(args: argparse.Namespace) -> int:
         return _cmd_usage_sweep(args)
     if args.usage_command == "table":
         return _cmd_usage_table(args)
+    if args.usage_command == "check":
+        return _cmd_usage_check(args)
     return _cmd_usage_lessons(args)
 
 
