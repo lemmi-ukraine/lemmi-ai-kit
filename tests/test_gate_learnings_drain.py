@@ -1927,6 +1927,25 @@ def test_an_edit_the_gate_cannot_place_in_the_store_file_is_judged_by_its_fragme
     )
 
 
+def test_a_fragment_s_new_text_keeps_a_leading_byte_order_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Judged by its fragment (the old text is not in the file), an Edit whose new text puts a
+    byte order mark before the heading it keeps is a removal: a fragment is not a file's start,
+    so the lint would not drop that mark, and the heading behind it is no `### ` line. Must not
+    allow it (the mark dropped from the new text, the heading counted as kept). The control: the
+    same heading with no mark is no removal."""
+    project = _make_s10(tmp_path)
+    stale = "### [2026-11-30] Gone already\nbody\n"
+    assert stale not in (project / _ALPHA).read_text(encoding="utf-8")
+    behind_a_mark = _store_edit(project, _ALPHA, stale, "﻿" + stale)
+    assert _decision(_judge(behind_a_mark, project, monkeypatch)) == "DENY"
+    plain = _store_edit(project, _ALPHA, stale, stale)
+    assert _judge(plain, project, monkeypatch) == "", (
+        "the control: an unchanged heading"
+    )
+
+
 # The cold read's Blocker: a line separator before a fence marker, inside a line, opens no fence
 # for the lint, so the two entries after it are counted and their removal needs the record.
 _SEPARATED_FENCE = "see the example below" + chr(0x2028) + "```\n\n"

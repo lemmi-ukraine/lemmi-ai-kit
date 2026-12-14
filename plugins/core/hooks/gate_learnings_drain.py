@@ -247,14 +247,29 @@ def _as_the_lint_reads(text):
     return (text or "").removeprefix(BOM).replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _count(text):
-    return len(ENTRY_RE.findall(_as_the_lint_reads(text)))
+def _count(text, *, drop_mark=True):
+    """The `### ` headings of `text` read as the lint reads a file; with `drop_mark=False` a
+    leading byte order mark stays, since only a file's start may carry one."""
+    read = (
+        _as_the_lint_reads(text)
+        if drop_mark
+        else _as_the_lint_reads("x" + (text or ""))[1:]
+    )
+    return len(ENTRY_RE.findall(read))
 
 
 def _fragment_removes(edits):
-    """The legacy count for an Edit: the `### ` headings each edit's old text has beyond its new."""
+    """The legacy count for an Edit: the `### ` headings each edit's old text has beyond its new.
+
+    A fragment is not a file's start, so its new text keeps a leading mark and a heading behind
+    one is not counted as added; its old text loses one, so a heading behind a mark the file
+    starts with is counted as removed. Both lean toward a denial."""
     return sum(
-        max(0, _count(e.get("old_string")) - _count(e.get("new_string"))) for e in edits
+        max(
+            0,
+            _count(e.get("old_string")) - _count(e.get("new_string"), drop_mark=False),
+        )
+        for e in edits
     )
 
 
