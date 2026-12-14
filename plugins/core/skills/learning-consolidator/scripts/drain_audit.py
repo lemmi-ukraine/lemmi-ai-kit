@@ -45,27 +45,30 @@ id alone. From the project root:
     )
 
 The directory is read as every reader reads the store: `.ai/learnings.md` if present, then each
-`*.md` at the top of `.ai/learnings/` but `README.md`, sorted by name. An entry is a `### [`
-heading outside a code fence, as the lint reads one. A `### [` heading the fence reading hides is
-no entry of that count, but it is audited for a landing as an entry is, in every snapshot file,
-from its line to the next `### [` line, fenced or not: two entries that each leave a fence open
-pair their markers up and hide every heading between them. Each hidden heading with no landing is
-a `[FENCE?]` row with its own line and title, and the run exits 1; one that landed gets no row, so
-a fenced example whose text has a home costs nothing. In a snapshot file whose fence markers do not
-pair up a fence never closes, and since the lint toggles at each marker, every later code block
-flips which lines read as fenced: no one marker can be named as the one left open. So the report
-also lists, on a `[FENCE?]` row for that file, every `### [` heading the fence reading hides in it,
-landed or not, with its line and title, and the run exits 1. In a project with only the legacy
-buffer the snapshot may stay one file: the buffer as committed at the restore point, read through
-a scratch file. In a project
-with a store a snapshot of one file exits 2, since it would leave the store's entries unaudited:
-the sound scan asks the base ref whether `.ai/learnings/` held a store file, --current-contents
-asks the live folder. The live folder cannot show a store that the drain emptied, so a one-file
-run under --current-contents prints a note that says so. This script takes a directory or a file,
-not a commit,
-so either can be rebuilt from the commit id whenever the audit has to be re-run. The operator's
-byte copy is a different copy, kept locally and never committed, and it stays until the audit is
-clean.
+`*.md` at the top of `.ai/learnings/` but `README.md`, sorted by name. Each file is read as the
+lint reads it: a byte-order mark is dropped and lines are split on the newline alone, so the count
+and every line a row names are the lint's. An entry is a `### [` heading outside a code fence, as
+the lint reads one. A `### [` heading the fence reading hides is no entry of that count, but it is
+audited for a landing as an entry is, in every snapshot file: two entries that each leave a fence
+open pair their markers up and hide every heading between them. Each heading, an entry or a hidden
+one, is probed on its own text, from its line to the next `### [` line, fenced or not, so an entry
+that opens a fence never lands on the text of the headings it hides. Each hidden heading with no
+landing is a `[FENCE?]` row with its own line and title, and the run exits 1; one that landed gets
+no row, so a fenced example whose text has a home costs nothing. In a snapshot file whose fence
+markers do not pair up a fence never closes, and since the lint toggles at each marker, every
+later code block flips which lines read as fenced: no one marker can be named as the one left
+open. So the report also lists, on a `[FENCE?]` row for that file, every `### [` heading the fence
+reading hides in it, landed or not, with its line and title, and the run exits 1. A snapshot whose
+every `### [` heading a fence hides holds no entry: it exits 2, after a `[FENCE?]` row for each.
+
+In a project with only the legacy buffer the snapshot may stay one file: the buffer as committed
+at the restore point, read through a scratch file. In a project with a store a snapshot of one
+file exits 2, since it would leave the store's entries unaudited: the sound scan asks the base ref
+whether `.ai/learnings/` held a store file, --current-contents asks the live folder. The live
+folder cannot show a store that the drain emptied, so a one-file run under --current-contents
+prints a note that says so. This script takes a directory or a file, not a commit, so either can
+be rebuilt from the commit id whenever the audit has to be re-run. The operator's byte copy is a
+different copy, kept locally and never committed, and it stays until the audit is clean.
 
 The base ref is mandatory: the commit that was HEAD before the promotions. Pass HEAD itself while
 the promotions are still uncommitted; once they are committed pass the commit BEFORE the promotion
@@ -321,8 +324,9 @@ def is_landing_site(path: Path, snapshot: Path, root: Path) -> bool:
 @dataclass(frozen=True)
 class Entry:
     """One entry of the snapshot: its heading's text, the chunk its probes are drawn from (the
-    heading's text after `### ` through the line before the next entry), and the file it was read
-    from, relative to a directory snapshot ("" for a one-file snapshot)."""
+    heading's text after `### ` through the line before the next `### [` line, fenced or not, so
+    it never lands on the text of a heading a fence hides), and the file it was read from,
+    relative to a directory snapshot ("" for a one-file snapshot)."""
 
     title: str
     chunk: str
@@ -373,39 +377,54 @@ def fence_mask(lines: Sequence[str]) -> list[bool]:
     return mask
 
 
-def entries_of(text: str, source: str) -> list[Entry]:
-    """The entries of one file's text: each `### [` heading outside a code fence, with the text
-    up to the next. The lines are the lint's (`str.splitlines`), and a fenced heading stays in
-    the body of the entry it sits in."""
-    lines = text.splitlines(keepends=True)
-    offsets = list(itertools.accumulate((len(line) for line in lines), initial=0))
-    mask = fence_mask(lines)
+def newline_lines(text: str) -> list[str]:
+    """`text` split on the newline alone, a carriage return dropped from each line: the lint's
+    lines (`checks.newline_lines`, copied), which git and an editor number. `str.splitlines` also
+    breaks on a form feed, a vertical tab and Unicode separators, which would change the count and
+    shift every line number after one."""
+    return [line.removesuffix("\r") for line in text.split("\n")]
+
+
+def _line_starts(text: str) -> list[int]:
+    """The offset in `text` at which each of its `newline_lines` starts, then one past its end."""
+    lengths = (len(line) + 1 for line in text.split("\n"))
+    return list(itertools.accumulate(lengths, initial=0))
+
+
+def _heading_ends(lines: Sequence[str]) -> dict[int, int]:
+    """Each `### [` line's index, fenced or not, in order, mapped to the next one's index or to the
+    line count. A heading's text, an entry's or a hidden one's, runs to the next `### [` line, so
+    an entry that opens a fence never takes in the text of a heading the fence hides."""
     starts = [
-        index
-        for index, line in enumerate(lines)
-        if not mask[index] and line.startswith(ENTRY_HEADING)
+        index for index, line in enumerate(lines) if line.startswith(ENTRY_HEADING)
     ]
-    bounds = [*starts, len(lines)]
+    return dict(itertools.pairwise([*starts, len(lines)]))
+
+
+def entries_of(text: str, source: str) -> list[Entry]:
+    """The entries of one file's text, G-5's count: each `### [` heading outside a code fence, with
+    its text up to the next `### [` line, fenced or not. The lines are the lint's
+    (`newline_lines`)."""
+    lines = newline_lines(text)
+    offsets = _line_starts(text)
+    mask = fence_mask(lines)
     return [
         Entry(
             title=lines[start][len("### ") :].strip(),
             chunk=text[offsets[start] + len("### ") : offsets[end]],
             source=source,
         )
-        for start, end in itertools.pairwise(bounds)
+        for start, end in _heading_ends(lines).items()
+        if not mask[start]
     ]
 
 
 def fenced_headings(text: str, source: str) -> list[FencedHeading]:
     """Each `### [` heading of one file's text that the fence reading hides, with its line and the
     text up to the next `### [` line, fenced or not. The lines are those of `entries_of`."""
-    lines = text.splitlines(keepends=True)
-    offsets = list(itertools.accumulate((len(line) for line in lines), initial=0))
+    lines = newline_lines(text)
+    offsets = _line_starts(text)
     mask = fence_mask(lines)
-    starts = [
-        index for index, line in enumerate(lines) if line.startswith(ENTRY_HEADING)
-    ]
-    bounds = [*starts, len(lines)]
     return [
         FencedHeading(
             title=lines[start][len("### ") :].strip(),
@@ -413,7 +432,7 @@ def fenced_headings(text: str, source: str) -> list[FencedHeading]:
             source=source,
             line=start + 1,
         )
-        for start, end in itertools.pairwise(bounds)
+        for start, end in _heading_ends(lines).items()
         if mask[start]
     ]
 
@@ -432,7 +451,7 @@ def unclosed_fence(
     fence reading is in doubt never reads as a clean audit and the operator knows which to read.
     A file whose markers pair up can hide headings too; `main` audits every hidden heading.
     """
-    markers = sum(FENCE_RE.match(line) is not None for line in text.splitlines())
+    markers = sum(FENCE_RE.match(line) is not None for line in newline_lines(text))
     if markers % 2 == 0:
         return None
     return UnclosedFence(
@@ -511,8 +530,10 @@ def read_snapshot(
     unclosed: list[UnclosedFence] = []
     fenced: list[FencedHeading] = []
     for path, source in sources:
+        # Read as the lint reads a learnings file (`checks.read_text`): `utf-8-sig` drops a
+        # byte-order mark, which would otherwise hide a first line's `### [` heading.
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             raise SnapshotUnreadable(
                 f"could not read the snapshot {path}: {exc}"
@@ -557,6 +578,23 @@ def fenced_heading_rows(
             f"          line  : {heading.line}, a '### [' heading read as fenced text, so no "
             "entry of the count, and it landed nowhere",
             f"          probes: {toks if toks else 'none (no distinctive token)'}",
+        )
+    ]
+
+
+def unaudited_heading_rows(fenced: Sequence[FencedHeading]) -> list[str]:
+    """The report's `[FENCE?]` rows for a snapshot that holds no entry, one per heading the fence
+    reading hides: its title, its file and its own line. With no entry nothing is scanned, so no
+    heading is audited, but each is named, so a snapshot whose every lesson a fence hides is never
+    reported as one that holds nothing."""
+    return [
+        line
+        for heading in fenced
+        for line in (
+            f"  [FENCE?] {heading.title}",
+            f"          file  : {heading.source}",
+            f"          line  : {heading.line}, a '### [' heading read as fenced text, so no "
+            "entry of the count; not audited, since the snapshot holds no entry",
         )
     ]
 
@@ -902,7 +940,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: {exc}")
         return 2
     if not entries:
-        for line in fence_rows(unclosed):
+        for line in [*fence_rows(unclosed), *unaudited_heading_rows(fenced)]:
             print(line)
         print(
             f"ERROR: no entries found in {snapshot} (an entry heading starts with "

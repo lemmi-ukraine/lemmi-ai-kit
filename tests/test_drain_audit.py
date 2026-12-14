@@ -59,7 +59,11 @@ heading a fence hides is now audited for a landing as an entry is, one with no l
 hides. The export commands went on past a failed `mkdir` and past a path `git archive` left out
 for `export-ignore`, exiting 0; they now stop and check the folder against the commit, reading the
 names unquoted. And a one-file snapshot in a project with a store audited the buffer alone; it now
-exits 2 and names the directory form.
+exits 2 and names the directory form. Each entry is probed on its own text, to the next `### [`
+line fenced or not, so an entry that opens a fence never lands on the lessons it hides; and every
+file is read as the lint reads it, a byte-order mark dropped and lines split on the newline alone,
+so the count and every row's line are the lint's (the tests below hold them to the lint's own
+functions).
 
 The script finds its project from its OWN file (`repo_root` walks up looking for `.ai/`
 beside `.git`), so every test copies it into a throwaway repository: run in place it would
@@ -88,6 +92,8 @@ from types import ModuleType
 from typing import cast
 
 import pytest
+
+from lemmi_ai_kit import checks
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -2218,11 +2224,12 @@ def test_two_fences_left_open_in_one_file_never_hide_a_lesson_behind_a_clean_aud
 
 
 _EXAMPLE_TITLE = "[2026-12-01] An example of the entry format"
+_EXAMPLE_PARENT = "[2026-12-01] Shows an example entry"
 # An entry that shows an example entry in a fence its author closed, then an entry that landed: the
 # lint reads the example's heading as fenced text, no entry, and the example's own text, up to the
 # next `### [` line, holds one token, `example_inner_token`, never the next entry's.
 _EXAMPLE_TEXT = (
-    "### [2026-12-01] Shows an example entry\n"
+    f"### {_EXAMPLE_PARENT}\n"
     "- **Finding**: about `example_parent_token`, with an example:\n\n"
     "```markdown\n"
     f"### {_EXAMPLE_TITLE}\n- **Finding**: names `example_inner_token`.\n"
@@ -2273,6 +2280,295 @@ def test_a_fenced_example_heading_is_a_row_only_when_its_text_landed_nowhere(
         assert _hidden_rows(done.stdout) == [
             _HiddenRow(_EXAMPLE_TITLE, named, _line_of(fenced_text, _EXAMPLE_TITLE))
         ], done.stdout
+
+
+# --- each entry is probed on its own text, and every file is read as the lint reads it ---------
+
+
+def _lint_listing(snapshot: Path) -> list[tuple[str, int, str]]:
+    """Each entry the lint lists in a snapshot, as `(file, line, title)`: a directory through the
+    lint's own store reader (the snapshot is laid out as the project is), one file through the
+    lint's own reading of a file. The audit's count and lines are held to this."""
+    if snapshot.is_dir():
+        store = checks.read_learnings_store(snapshot)
+        assert not store.unreadable, store.unreadable
+        texts = list(store.texts)
+    else:
+        texts = [(str(snapshot), checks.read_text(snapshot))]
+    return [
+        (where, line, title.strip())
+        for where, text in texts
+        for line, title in checks.learning_entries(text)
+    ]
+
+
+def _lint_line(path: Path, title: str) -> int:
+    """The line of a title's heading in a file, numbered as the lint numbers lines: the file read
+    as the lint reads it, split on the newline alone, counted from 1."""
+    return checks.newline_lines(checks.read_text(path)).index(f"### {title}") + 1
+
+
+def _loss_probes(output: str) -> dict[str, list[str]]:
+    """Each `[LOSS?]` row's title and the probes the row prints under it."""
+    lines = output.splitlines()
+    rows: dict[str, list[str]] = {}
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"\s*\[LOSS\?\]\s+(.*)", line)
+        if match is None:
+            continue
+        for later in lines[index + 1 : index + 3]:
+            probes = re.fullmatch(r"\s+probes\s*:\s*(\[.*\])", later)
+            if probes is not None:
+                rows[match.group(1).strip()] = cast(
+                    list[str], ast.literal_eval(probes.group(1))
+                )
+                break
+    return rows
+
+
+@dataclass(frozen=True)
+class _BorrowCase:
+    text: str  # the fenced file's text, which follows a landed legacy entry
+    counted: int  # the entries of the text that G-5 counts
+    tokens: tuple[str, ...]  # every backticked token of the text
+    unpromoted: str  # the one token the drain promoted nowhere
+    lost: tuple[str, ...]  # each `[LOSS?]` row's title, probed on `unpromoted` alone
+    hidden: tuple[str, ...]  # the title of each hidden heading that landed nowhere
+
+
+_PAIRED_TOKENS = ("paired_opener_token", "paired_hidden_token", "paired_second_token")
+_EXAMPLE_TOKENS = ("example_parent_token", "example_inner_token", "example_after_token")
+_BORROW_CASES: dict[str, _BorrowCase] = {
+    # The opener's own lesson landed nowhere, and both lessons its fence hides landed.
+    "opener-lost": _BorrowCase(
+        _PAIRED_TEXT, 1, _PAIRED_TOKENS, "paired_opener_token", (_PAIRED_OPENER,), ()
+    ),
+    # The opener landed, and one of the lessons its fence hides landed nowhere.
+    "hidden-lost": _BorrowCase(
+        _PAIRED_TEXT, 1, _PAIRED_TOKENS, "paired_second_token", (), (_PAIRED_SECOND,)
+    ),
+    # The entry that shows a closed example landed nowhere, and the example's text landed.
+    "example-parent-lost": _BorrowCase(
+        _EXAMPLE_TEXT,
+        2,
+        _EXAMPLE_TOKENS,
+        "example_parent_token",
+        (_EXAMPLE_PARENT,),
+        (),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_BORROW_CASES))
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_an_entry_is_probed_on_its_own_text_never_on_a_heading_a_fence_hides(
+    repo: _Repo, tmp_path: Path, form: str, case: str
+) -> None:
+    """Each entry is probed on its own text, from its heading to the next `### [` line, fenced or
+    not, as each hidden heading is; G-5's count stays the lint's. An entry that opens a fence (or
+    shows a closed example) and landed nowhere is a `[LOSS?]` row probed on its own token alone,
+    though the lessons its fence hides landed: exit 1. Red before the fix (`opener-lost`,
+    `example-parent-lost`): the entry's probe ran to the next counted heading, took in the hidden
+    lessons' tokens and landed on them, so the run exited 0, a clean audit with a lesson lost. The
+    `hidden-lost` control, green before the fix too, keeps a lost hidden lesson reported while its
+    opener landed."""
+    borrow = _BORROW_CASES[case]
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, borrow.text
+    )
+    promoted = [
+        _FENCE_LANDED.token,
+        _FENCE_BETA.token,
+        *(token for token in borrow.tokens if token != borrow.unpromoted),
+    ]
+    for token in promoted:
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    scanned = others + borrow.counted
+    assert len(_lint_listing(snapshot)) == scanned
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned - len(borrow.lost),
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": len(borrow.lost),
+    }, done.stdout
+    source = None if form == "one-file" else named
+    assert _loss_rows(done.stdout) == [(title, source) for title in borrow.lost], (
+        done.stdout
+    )
+    assert _loss_probes(done.stdout) == {
+        title: [borrow.unpromoted] for title in borrow.lost
+    }, done.stdout
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, _line_of(fenced_text, title))
+        for title in borrow.hidden
+    ], done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+
+
+_BOM_FIRST = _Lesson(
+    f"{_STORE}/alpha-task.md", "[2026-12-01] First after the mark", "bom_first_token"
+)
+_BOM_SECOND = _Lesson(
+    f"{_STORE}/alpha-task.md", "[2026-12-01] Second after the mark", "bom_second_token"
+)
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_byte_order_mark_never_hides_the_first_entry_of_a_file(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """A file a Windows editor saved can start with a byte-order mark, and a store file starts
+    with its first entry. The lint reads every learnings file with `utf-8-sig`, so the heading
+    after the mark is an entry; the audit counts it as the lint does and audits it, and one that
+    landed nowhere is a `[LOSS?]` row, exit 1. Red before the fix: the mark stayed on the first
+    line, so that entry was neither counted nor audited, and the run exited 0, a clean audit with
+    a lesson lost."""
+    text = "\ufeff" + _lesson_text(_BOM_FIRST) + _lesson_text(_BOM_SECOND)
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        snapshot.write_bytes(text.encode("utf-8"))
+        named, others = None, 0
+    else:
+        snapshot = tmp_path / "snapshot"
+        _write_tree(
+            snapshot, {_LEGACY: "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)}
+        )
+        (snapshot / _STORE).mkdir()
+        (snapshot / _BOM_FIRST.path).write_bytes(text.encode("utf-8"))
+        named, others = _BOM_FIRST.path, 1
+    for token in (_FENCE_LANDED.token, _BOM_SECOND.token):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    scanned = others + 2
+    assert len(_lint_listing(snapshot)) == scanned
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned - 1,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 1,
+    }, done.stdout
+    assert _loss_rows(done.stdout) == [(_BOM_FIRST.title, named)], done.stdout
+
+
+# Each character ends a line for `str.splitlines` and for no reader of the lint, which splits on the
+# newline alone (`checks.newline_lines`).
+_NOT_NEWLINES = {"form-feed": "\x0c", "line-separator": "\u2028"}
+_BREAK_EXAMPLE = "[2026-12-01] An example after the break"
+
+
+def _not_newline_text(shape: str, character: str) -> tuple[str, tuple[str, ...]]:
+    """A fenced file's text that holds `character` inside a line, and the tokens promoted. In
+    `shifts-a-line` it sits in an entry's body before a closed example whose text landed nowhere,
+    so a reader that breaks there puts the example's heading a line below the lint's. In
+    `splits-a-fence-marker` it stands before three backticks inside a line, so a reader that
+    breaks there reads a fence marker the lint does not, and the fence it opens hides the next
+    entry."""
+    if shape == "shifts-a-line":
+        return (
+            "### [2026-12-01] Says it twice\n"
+            f"- **Finding**: about `sep_shift_token`,{character}said twice.\n\n"
+            "```markdown\n"
+            f"### {_BREAK_EXAMPLE}\n- **Finding**: names `sep_example_token`.\n"
+            "```\n\n"
+            "### [2026-12-01] After the break\n- **Finding**: about `sep_after_token`.\n"
+        ), ("sep_shift_token", "sep_after_token")
+    return (
+        "### [2026-12-01] Names a fence inline\n"
+        f"- **Finding**: about `sep_inline_token`, see{character}```text for the shape.\n\n"
+        "### [2026-12-01] After the inline marker\n- **Finding**: about `sep_later_token`.\n"
+    ), ("sep_inline_token", "sep_later_token")
+
+
+@pytest.mark.parametrize("shape", ["shifts-a-line", "splits-a-fence-marker"])
+@pytest.mark.parametrize(
+    "character", list(_NOT_NEWLINES.values()), ids=list(_NOT_NEWLINES)
+)
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_lines_are_split_on_the_newline_alone_as_the_lint_splits_them(
+    repo: _Repo, tmp_path: Path, form: str, character: str, shape: str
+) -> None:
+    """The audit's count and every row's line are the lint's, which splits on the newline alone.
+    A form feed or a Unicode line separator inside a line ends no line: the example after it is a
+    `[FENCE?]` row at the lint's line, exit 1, and three backticks after it inside a line are no
+    fence marker, so both entries are counted and land, exit 0. Red before the fix: the audit split
+    with `str.splitlines`, so the row named the line below the lint's, and the inline backticks
+    opened a fence that hid the second entry, one entry counted and a fence that never closes."""
+    text, promoted = _not_newline_text(shape, character)
+    snapshot, _, named, others = _fenced_snapshot(repo, tmp_path, form, text)
+    fenced_file = (
+        snapshot if form == "one-file" else snapshot / _STORE / "alpha-task.md"
+    )
+    for token in (_FENCE_LANDED.token, _FENCE_BETA.token, *promoted):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    scanned = len(_lint_listing(snapshot))
+    assert scanned == others + 2
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+    if shape == "shifts-a-line":
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert _hidden_rows(done.stdout) == [
+            _HiddenRow(_BREAK_EXAMPLE, named, _lint_line(fenced_file, _BREAK_EXAMPLE))
+        ], done.stdout
+    else:
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "[FENCE?]" not in done.stdout, done.stdout
+
+
+_ALL_HIDDEN = (
+    "[2026-12-01] Example one inside a closed block",
+    "[2026-12-01] Example two inside the same block",
+)
+# Every `### [` heading of the file sits between fence markers that pair up: one example block its
+# author closed, holding two example entries.
+_ALL_HIDDEN_TEXT = (
+    "Two example entries, shown in one closed block:\n\n```markdown\n"
+    f"### {_ALL_HIDDEN[0]}\n- **Finding**: names `all_hidden_one_token`.\n\n"
+    f"### {_ALL_HIDDEN[1]}\n- **Finding**: names `all_hidden_two_token`.\n"
+    "```\n"
+)
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_snapshot_whose_every_heading_a_fence_hides_names_each_before_it_exits_two(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """When fence markers that pair up hide every `### [` heading of the snapshot, it holds no
+    entry, so nothing is measured and the run exits 2, as #TC-139 (a) asks; before the error it
+    names each hidden heading on a `[FENCE?]` row with its file and its own line, so the operator
+    is not told the snapshot holds nothing. Red before the fix: only the error line, no heading
+    named."""
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        text = "# Learnings\n\n" + _ALL_HIDDEN_TEXT
+        snapshot.write_text(text, encoding="utf-8")
+        named = str(snapshot)
+    else:
+        snapshot = tmp_path / "snapshot"
+        text = _ALL_HIDDEN_TEXT
+        _write_tree(
+            snapshot,
+            {_LEGACY: "# Learnings\n\nNothing yet.\n", f"{_STORE}/alpha-task.md": text},
+        )
+        named = f"{_STORE}/alpha-task.md"
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert _lint_listing(snapshot) == []
+    assert "ERROR: no entries found" in done.stdout, done.stdout
+    before = done.stdout.split("ERROR: no entries found", 1)[0]
+    assert _hidden_rows(before) == [
+        _HiddenRow(title, named, _line_of(text, title)) for title in _ALL_HIDDEN
+    ], done.stdout
+    assert "entries scanned" not in done.stdout, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
 
 
 def _one_file_of(repo: _Repo, restore: str, tmp_path: Path) -> Path:
