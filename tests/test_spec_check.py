@@ -123,6 +123,13 @@ def _remove_tree(path: Path) -> None:
 # written out here so the cases owe the place to the design, not to the search they check.
 MAP_FILE = Path(".ai", "team-map.md")
 MAP_SHOWN = MAP_FILE.as_posix()  # the map file as every check prints it, root-relative
+# How the pointer's sentence names the map file in each layout, from the folder each path starts
+# from (team-map-lookup-follow-ups#D-01, AC-01's Examples), written out for the same reason.
+MAP_NAMED_PARENT = "`.ai/team-map.md` in the workspace folder"
+MAP_NAMED_SPECS = (
+    "`.ai/team-map.md` in the specs repository `specs`, "
+    "`specs/.ai/team-map.md` from the workspace folder"
+)
 
 
 def to_specs_layout(ws: Path) -> Path:
@@ -130,8 +137,11 @@ def to_specs_layout(ws: Path) -> Path:
 
     `<ws>` stops being a repository and loses its `AGENTS.md`; a new child repository
     `specs/` takes it, the pointer in it, and the map file `.ai/team-map.md` beside it, each
-    with the Spec location line naming `specs`. Given `to_old_layout` first, there is no map
-    file, and `specs/AGENTS.md` holds both blocks. The spec moves to `specs/.specs/<slug>/`.
+    with the Spec location line naming `specs`, and the pointer's sentence naming the map file
+    as the specs layout names it, so the pointer is the one service-index writes there
+    (team-map-lookup-follow-ups#TC-05). Given `to_old_layout` first, there is no map file and
+    no pointer, and `specs/AGENTS.md` holds both blocks. The spec moves to
+    `specs/.specs/<slug>/`.
     """
     _remove_tree(ws / ".git")
     specs = ws / "specs"
@@ -143,9 +153,15 @@ def to_specs_layout(ws: Path) -> Path:
     for part in moved:
         text = (ws / part).read_text(encoding="utf-8")
         assert parent_line in text, f"the Spec location line of {part.as_posix()} moved"
+        if service_index.POINTER_BEGIN in text:
+            assert MAP_NAMED_PARENT in text, f"the pointer of {part.as_posix()} moved"
         (specs / part).parent.mkdir(exist_ok=True)
         (specs / part).write_text(
-            text.replace(parent_line, specs_line), encoding="utf-8", newline="\n"
+            text.replace(parent_line, specs_line).replace(
+                MAP_NAMED_PARENT, MAP_NAMED_SPECS
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
         (ws / part).unlink()
     if (ws / MAP_FILE.parent).is_dir() and not any((ws / MAP_FILE.parent).iterdir()):

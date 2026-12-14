@@ -182,7 +182,9 @@ the pointer takes its block's place, and step 2's dry run said so first. A map f
 table in one folder, one holding every row of the other with every non-empty cell unchanged, is a
 move that stopped halfway: the run reads the fuller copy and finishes it. Any other pair, and any
 two team maps in two places, is could not measure naming both: nothing is written, and the team
-keeps one by deleting the other.
+keeps one by deleting the other. When the run names line 3 of `AGENTS.md` as an older kit's line
+saying the file holds the team map and overview, tell the team lead to edit that line by hand once
+the run has written the pointer, because the run never rewrites a line outside its blocks.
 
 **The old layout, and the way back.** `--in-agents-md` keeps the table and the overview in
 `AGENTS.md`, or returns them there. With a map file it is the way back: both blocks go into
