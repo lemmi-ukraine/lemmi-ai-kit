@@ -49,7 +49,7 @@ from lemmi_ai_kit.manifest import load_manifest
 
 AGENTS = "AGENTS.md"
 CLAUDE = "CLAUDE.md"
-LEARNINGS = ".ai/learnings.md"
+CHANGELOG = ".ai/ai-changelog.md"
 DRY_RUN = "--dry-run"
 DRY_PREFIX = "[dry-run] "
 BOM = b"\xef\xbb\xbf"
@@ -514,21 +514,21 @@ def test_the_seed_after_step_3_is_kept_without_a_diagnosis(
 ) -> None:
     """instruction-file-coexistence#TC-04, and the after-Step-3 row of instruction-file-coexistence#TC-08.
 
-    A project that has run the kit also keeps notes in `.ai/learnings.md`, so the base's
+    A project that has run the kit also keeps notes in `.ai/ai-changelog.md`, so the base's
     kept-seeds block lists two files here, in plan order, and prints as the base prints it.
     """
     _first_run(tmp_path, capsys)
     kit = (tmp_path / AGENTS).read_bytes()
     (tmp_path / AGENTS).write_bytes(_after_step_3(kit))
-    learnings = tmp_path / LEARNINGS
-    learnings.write_bytes(learnings.read_bytes() + b"\nA note the project added.\n")
+    changelog = tmp_path / CHANGELOG
+    changelog.write_bytes(changelog.read_bytes() + b"\nA note the project added.\n")
     files, _ = _plan_counts()
 
     code, out = _run(tmp_path, capsys, *flags)
 
     assert code == 0
     assert out == _base_report(
-        tmp_path, prefix=_prefix(flags), unchanged=files - 2, kept=(LEARNINGS, AGENTS)
+        tmp_path, prefix=_prefix(flags), unchanged=files - 2, kept=(CHANGELOG, AGENTS)
     )
 
 
@@ -627,15 +627,15 @@ def test_each_form_of_the_import_keeps_claude_md_undiagnosed(
 def test_a_diagnosed_file_is_listed_apart_from_the_reseed_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """instruction-file-coexistence#TC-07. The seeded `.ai/learnings.md` stays under the kept-seeds line, which prints first."""
+    """instruction-file-coexistence#TC-07. The seeded `.ai/ai-changelog.md` stays under the kept-seeds line, which prints first."""
     _plant(tmp_path, AGENTS, _stand_in())
-    _plant(tmp_path, LEARNINGS, b"# Notes the project wrote\n")
+    _plant(tmp_path, CHANGELOG, b"# Notes the project wrote\n")
 
     code, out = _run(tmp_path, capsys)
 
     assert code == 0
     assert _lists(out) == [
-        (_kept_heading(1), [LEARNINGS]),
+        (_kept_heading(1), [CHANGELOG]),
         (_diagnosed_heading(1), [_diagnosed_item(AGENTS, NO_SECTIONS)]),
     ]
 
@@ -646,13 +646,13 @@ def test_both_instruction_files_diagnosed_share_one_block_in_plan_order(
     """The mixed partition: the heading counts both files, AGENTS.md first."""
     _plant(tmp_path, CLAUDE, _stand_in())
     _plant(tmp_path, AGENTS, _stand_in())
-    _plant(tmp_path, LEARNINGS, b"# Notes the project wrote\n")
+    _plant(tmp_path, CHANGELOG, b"# Notes the project wrote\n")
 
     code, out = _run(tmp_path, capsys)
 
     assert code == 0
     assert _lists(out) == [
-        (_kept_heading(1), [LEARNINGS]),
+        (_kept_heading(1), [CHANGELOG]),
         (
             _diagnosed_heading(2),
             [

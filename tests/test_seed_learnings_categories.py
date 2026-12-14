@@ -1,7 +1,7 @@
-"""The seed buffer names every canonical learnings category.
+"""The seeded learnings store README names every canonical learnings category.
 
 `checks.LEARNINGS_SECTIONS` is the set of `## Category` headers the learnings lint accepts. A
-new project's buffer starts from `assets/ai/learnings.md`, whose "How entries are added"
+new project's store starts with `assets/ai/learnings/README.md`, whose "How entries are added"
 paragraph tells a session which categories to file an entry under. A category the lint accepts
 and the seed does not name is one a new project's first sessions are never pointed at, so an
 entry about it lands under a category it does not belong to, or under none.
@@ -23,7 +23,7 @@ import pytest
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.manifest import assets_root
 
-_SEED = assets_root() / "ai" / "learnings.md"
+_SEED = assets_root() / "ai" / "learnings" / "README.md"
 # The bold lead of the paragraph that lists the categories a session may file an entry under.
 _LEAD = "How entries are added"
 

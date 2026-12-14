@@ -22,7 +22,7 @@ def test_scaffold_places_project_owned_files_only(
 ) -> None:
     report = scaffold.scaffold(tmp_path, manifest)
 
-    assert (tmp_path / ".ai/learnings.md").is_file()
+    assert (tmp_path / ".ai/ai-changelog.md").is_file()
     assert (tmp_path / ".ai/templates/requirements.md").is_file()
     overview = tmp_path / ".ai/templates/overview.md"
     assert overview.is_file(), "the scaffold wrote no overview template"
@@ -79,16 +79,16 @@ def test_seeds_survive_force_but_not_reseed(tmp_path: Path, manifest: Manifest) 
     scaffold.scaffold(tmp_path, manifest)
     agents = tmp_path / "AGENTS.md"
     agents.write_text("# project-customized", encoding="utf-8")
-    learnings = tmp_path / ".ai/learnings.md"
-    learnings.write_text("# accumulated project history", encoding="utf-8")
+    changelog = tmp_path / ".ai/ai-changelog.md"
+    changelog.write_text("# accumulated project history", encoding="utf-8")
 
     report = scaffold.scaffold(tmp_path, manifest, force=True)
-    assert set(report.by_action("skipped-seed")) == {"AGENTS.md", ".ai/learnings.md"}
+    assert set(report.by_action("skipped-seed")) == {"AGENTS.md", ".ai/ai-changelog.md"}
     assert agents.read_text(encoding="utf-8") == "# project-customized"
-    assert learnings.read_text(encoding="utf-8") == "# accumulated project history"
+    assert changelog.read_text(encoding="utf-8") == "# accumulated project history"
 
     report = scaffold.scaffold(tmp_path, manifest, reseed=True)
-    assert set(report.by_action("seeded")) == {"AGENTS.md", ".ai/learnings.md"}
+    assert set(report.by_action("seeded")) == {"AGENTS.md", ".ai/ai-changelog.md"}
     assert agents.read_text(encoding="utf-8") != "# project-customized"
 
 
@@ -417,6 +417,129 @@ def test_a_second_run_writes_a_missing_overview_template_and_keeps_an_edited_tas
     assert (tmp_path / _TASKS).read_bytes() == edited
     # Nothing else moved: the tree is the fresh one with the project's edit in it.
     assert _snapshot(tmp_path) == {**fresh, _TASKS: edited}
+
+
+# --- learnings-storage-and-sharing#C-16: the store's README is a seed, the old buffer is none ----
+#
+# Lessons live in one file per task under `.ai/learnings/`. The scaffold seeds that folder's
+# README and never writes a lesson file. `.ai/learnings.md`, the legacy buffer, is no seed any
+# more (G-8): a new project does not get it, and no mode touches a project's copy, `reseed`
+# included, because rewriting it would lose every legacy entry.
+
+# Written out by hand: the expectation must not be read back from the code under test.
+_STORE_README = ".ai/learnings/README.md"
+_LEGACY_BUFFER = ".ai/learnings.md"
+_LESSON_FILES = (".ai/learnings/alpha-task.md", ".ai/learnings/alpha-task--2.md")
+
+
+def _kit_store_readme() -> bytes:
+    """The kit's store README, read from the payload and not from `scaffold.plan`."""
+    return (assets_root() / "ai" / "learnings" / "README.md").read_bytes()
+
+
+def _entries(count: int, first: int = 1) -> bytes:
+    """`count` synthetic entries in the legacy buffer's grammar, under one category, with a CRLF
+    title line so that a rewrite which only changes line endings is still seen."""
+    blocks = "".join(
+        f"### [2026-01-{number:02d}] synthetic lesson {number}\r\n\n"
+        f"- **Context**: alpha-task, a planted fixture\n"
+        f"- **Finding**: lesson {number}\n"
+        f"- **Impact**: none\n"
+        f"- **Category**: pitfall\n\n"
+        for number in range(first, first + count)
+    )
+    text = f"# Project Learnings\n\n## Common Pitfalls\n\n{blocks}".encode()
+    assert text.count(b"\n### [") == count, (
+        "the fixture does not hold the entries it says"
+    )
+    return text
+
+
+def _plant(root: Path, files: dict[str, bytes]) -> None:
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def _on_disk(root: Path, relatives: tuple[str, ...]) -> dict[str, bytes]:
+    return {relative: (root / relative).read_bytes() for relative in relatives}
+
+
+def test_a_new_project_gets_the_store_readme_and_no_legacy_buffer(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """learnings-storage-and-sharing#TC-143."""
+    report = scaffold.scaffold(tmp_path, manifest)
+
+    assert not (tmp_path / _LEGACY_BUFFER).exists(), (
+        "the scaffold seeded the old buffer"
+    )
+    assert _LEGACY_BUFFER not in {r.relative for r in report.results}
+    assert _STORE_README in report.by_action("seeded", "seed")
+    assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
+    # The README is the only file the scaffold puts in the store: it never writes a lesson.
+    store = [name for name in _snapshot(tmp_path) if name.startswith(".ai/learnings")]
+    assert store == [_STORE_README]
+
+
+def test_a_legacy_buffer_stays_byte_identical_while_the_store_readme_is_seeded(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """learnings-storage-and-sharing#TC-144: a project from before the store, whose buffer
+    holds three entries and which has no `.ai/learnings/` folder."""
+    buffer = _entries(3)
+    _plant(tmp_path, {_LEGACY_BUFFER: buffer})
+    assert not (tmp_path / ".ai/learnings").exists()
+
+    plain = scaffold.scaffold(tmp_path, manifest)
+
+    assert (tmp_path / _LEGACY_BUFFER).read_bytes() == buffer
+    assert _LEGACY_BUFFER not in {r.relative for r in plain.results}
+    assert _STORE_README in plain.by_action("seeded", "seed")
+    assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
+
+    forced = scaffold.scaffold(tmp_path, manifest, force=True)
+
+    assert (tmp_path / _LEGACY_BUFFER).read_bytes() == buffer
+    assert _LEGACY_BUFFER not in {r.relative for r in forced.results}
+
+
+def test_an_edited_store_readme_is_kept_until_reseed_and_no_lesson_file_is_touched(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """learnings-storage-and-sharing#TC-145."""
+    scaffold.scaffold(tmp_path, manifest)
+    edited = _kit_store_readme() + b"\nA rule this project added.\n"
+    lessons = dict(zip(_LESSON_FILES, (_entries(2), _entries(1, first=3)), strict=True))
+    _plant(tmp_path, {_STORE_README: edited, **lessons})
+    store = (_STORE_README, *_LESSON_FILES)
+    before = _on_disk(tmp_path, store)
+
+    for force in (False, True):
+        report = scaffold.scaffold(tmp_path, manifest, force=force)
+        assert report.by_action("skipped-seed") == [_STORE_README], f"force={force}"
+        assert _on_disk(tmp_path, store) == before, f"force={force}"
+
+    reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
+
+    assert reseeded.by_action("seeded") == [_STORE_README]
+    assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
+    assert _on_disk(tmp_path, _LESSON_FILES) == lessons
+
+
+def test_reseed_leaves_a_legacy_buffer_byte_identical(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """learnings-storage-and-sharing#TC-146 (G-8): the buffer is no seed, so `reseed`, which
+    rewrites every seed, does not reach it and no legacy entry is lost."""
+    buffer = _entries(3)
+    _plant(tmp_path, {_LEGACY_BUFFER: buffer})
+
+    report = scaffold.scaffold(tmp_path, manifest, reseed=True)
+
+    assert (tmp_path / _LEGACY_BUFFER).read_bytes() == buffer
+    assert _LEGACY_BUFFER not in {r.relative for r in report.results}
 
 
 # --- kit-setup-walkthrough-gaps: the skill index for a CLAUDE.md the scaffold kept ---------

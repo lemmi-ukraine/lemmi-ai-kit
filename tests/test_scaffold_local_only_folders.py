@@ -119,8 +119,13 @@ def test_git_ignores_a_note_in_each_local_only_folder_but_not_its_ignore_file(
             f"git ignores {folder}/.gitignore itself, so the rule could not be committed"
         )
     # The near miss: the star stays inside its folder. The files a project commits are
-    # still visible to git.
-    for committed in ("AGENTS.md", ".ai/ai-changelog.md", ".ai/templates/tasks.md"):
+    # still visible to git, the learnings store's README among them.
+    for committed in (
+        "AGENTS.md",
+        ".ai/ai-changelog.md",
+        ".ai/templates/tasks.md",
+        ".ai/learnings/README.md",
+    ):
         assert not _ignored(git_repo, committed), (
             f"the scaffold made git ignore {committed}"
         )
