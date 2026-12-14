@@ -3723,6 +3723,61 @@ def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_ca
     assert appended[0] == "usage: appended 1, already present 0, not measured 0"
 
 
+def test_a_folder_in_a_ledgers_place_reads_not_a_regular_file_not_the_words_for_a_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder in the project's own ledger's place is a ledger that cannot be read, its reason
+    "not a regular file" as for a FIFO, never the system's words for a folder: a lessons run and
+    an append each refuse with their own line and the folder is left as it is."""
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    _buffer_file(
+        folder, _entry("[2026-11-02] zz a", {"Context": "zz-note", "Entity": "none"})
+    )
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    own = ledger_path(folder)
+    own.mkdir(parents=True)
+    refused = (
+        f"{_NOT_RECORDED}could not read {ledger_path(folder.resolve())}: "
+        f"[Errno {errno.EINVAL}] not a regular file; nothing written"
+    )
+
+    for argv in (_lessons_argv(folder), _append_argv(aggregate, folder)):
+        assert _run(capsys, argv) == (0, [refused]), argv[1]
+    assert own.is_dir() and not list(own.iterdir())
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a symbolic link needs a privilege on Windows"
+)
+def test_a_link_in_a_ledgers_place_to_a_regular_ledger_is_followed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link in the project's own ledger's place to a regular file elsewhere is followed: an
+    append writes its record through the link into that file, the link left a link, and a second
+    append reads it there as already present and writes the record that supersedes it, as for a
+    regular ledger."""
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    elsewhere = _write(tmp_path / "elsewhere.jsonl", "")
+    own = ledger_path(folder)
+    own.parent.mkdir(parents=True)
+    own.symlink_to(elsewhere)
+
+    first_code, first = _run(capsys, _append_argv(aggregate, folder))
+    second_code, second = _run(capsys, _append_argv(aggregate, folder))
+
+    assert (first_code, first[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    )
+    assert (second_code, second[0]) == (
+        0,
+        "usage: appended 0, already present 1, not measured 0",
+    )
+    assert own.is_symlink()
+    assert len(elsewhere.read_text(encoding="utf-8").splitlines()) == 2
+
+
 @_POSIX_ONLY
 def test_an_unreadable_hand_off_is_skipped_counted_and_not_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
