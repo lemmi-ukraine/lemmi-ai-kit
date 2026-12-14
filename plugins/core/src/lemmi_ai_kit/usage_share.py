@@ -10,8 +10,9 @@ The rules, each applied once per run:
   (`usage_team.team_candidates`): `usage append` and `usage lessons` read their `--project`,
   `usage sweep` every folder it reads. Folders of one team repository share into one file there.
   A folder with no single candidate shares nothing and reads nothing. Two or more candidates,
-  and a `share` that is not a boolean, each print the line `usage_team` words; a folder with
-  neither prints nothing.
+  and a `share` that is not a boolean, each print the line `usage_team` words, once however
+  many folders find it; two candidates of a folder other than the project (a sweep's) name the
+  folder held back. A folder with neither prints nothing.
 - **One clock reading.** The share reads the UTC clock once, in whole seconds as a ledger's `at`
   is written. That reading bounds the horizon, decides what the team's check would refuse, and
   is the time in the new file's name, so no line of the file has an `at` after its file's time.
@@ -26,6 +27,10 @@ The rules, each applied once per run:
 - **Left out.** A record the team's check would refuse is not written and is counted on the
   line: an `at` after the reading or naming no real time, or a session `date` after the day of
   its `at` or naming no calendar day (`usage_team.date_problems`).
+- **No link.** Before git is asked, the team folder must be one the reader can list
+  (`usage_team.team_folder_problem`: neither it nor its `.ai` a link, a folder, listable), and
+  this month's folder no link: else nothing is written, and the line names why, so nothing is
+  ever written through a link, inside the repository or out of it.
 - **Tracked.** Before anything is written, `git check-ignore -q` on the new file's path (its
   first drawn name; a name drawn again differs only in its random suffix), run in the team
   repository with the ledger's own time limit, must exit 1. Exit 0, any other answer, a time-out
@@ -39,9 +44,11 @@ The rules, each applied once per run:
   is ever replaced, changed or deleted. A temporary file of the share's pattern older than
   `LEFTOVER_SECONDS`, which only a crash leaves, is removed from the horizon's two month folders.
 - **Contained.** Every failure a run can meet (a folder claimed twice, a ledger or team file that
-  cannot be read, an ignored team folder, a folder or file that cannot be made, written or
-  linked) is a printed line, never an exception: the run's own lines, exit code and ledger are
-  what they are without the share. The share never writes the ledger and takes no lock.
+  cannot be read, a link in the team folder's path, an ignored team folder, a folder or file that
+  cannot be made, written or linked) is a printed line, never an exception: the run's own lines,
+  exit code and ledger are what they are without the share. A ledger is opened only when it is
+  a regular file (`usage_ledger.read_ledger_lines`), so a FIFO in its place cannot hold the run.
+  The share never writes the ledger and takes no lock.
 - **The lines.** One `usage share: ` line per team repository, after the run's own lines,
   naming it by its path relative to the run's project (`.`, `..`, `../specs`, `other-team`).
   No line holds an absolute path or a record's text.
@@ -80,6 +87,7 @@ from lemmi_ai_kit.usage_team import (
     team_candidates,
     team_file_name,
     team_folder,
+    team_folder_problem,
     temporary_name,
 )
 from lemmi_ai_kit.workspace import same_path
@@ -225,6 +233,27 @@ def tracked_problem(repository: Path, relative: str) -> str | None:
     if done.returncode == 0:
         return f"git ignores the new file; let it track {_TRACK} there"
     return f"git could not say whether it tracks {_TRACK} there (it exited {done.returncode})"
+
+
+def folder_problem(repository: Path, month: str) -> str | None:
+    """None when the share may write into `repository`'s month folder `month` (`YYYY-MM`) as far
+    as its path goes. Otherwise why not, in plain words and no path: the team folder cannot be
+    read (`usage_team.team_folder_problem`: it or the `.ai` folder that holds it is a link,
+    something other than a folder is in its place, or it cannot be listed), or the month folder
+    is a link. A link is never written through, whatever git would answer for the path."""
+    problem = team_folder_problem(repository)
+    if problem:
+        return f"the team folder {_TRACK} cannot be used: {problem}"
+    try:
+        mode = os.lstat(team_folder(repository) / month).st_mode
+    except OSError:
+        return None  # not there yet, or not to be stat'ed: making it gives the reason
+    if stat.S_ISLNK(mode):
+        return (
+            f"the month folder {TEAM_FOLDER_RELATIVE_PATH}/{month} cannot be used: "
+            "it is a link, which is never followed"
+        )
+    return None
 
 
 @dataclass(frozen=True)
@@ -418,9 +447,15 @@ def _shared(
     extras = _extras(chosen.left_out, team.unread)
     if not chosen.kept:
         return f"nothing new{extras}"
-    waiting = f"; {len(chosen.kept)} record(s) wait for the next run{extras}"
+    waiting = f"; {len(chosen.kept)} record(s) wait for the next run"
     first = next(draws)
-    problem = tracked_problem(target.repository, team_file_name(now, event, first))
+    relative = team_file_name(now, event, first)
+    blocked = folder_problem(target.repository, relative.split("/")[0])
+    if blocked is not None:
+        # The folder it names is why: no count of team files that could not be read beside it.
+        return f"not shared: {blocked}{waiting}{_extras(chosen.left_out, 0)}"
+    waiting += extras
+    problem = tracked_problem(target.repository, relative)
     if problem is not None:
         return f"not shared: {problem}{waiting}"
     outcome = write_team_file(
@@ -448,14 +483,15 @@ def share(
     """The share of a run whose `--project` is `project`, an absolute folder, and whose ledgers
     are those of `folders`, written by a run of kind `event` at `now` with suffixes from `draws`:
     the lines to print after the run's own. The lines `usage_team` words for a mistyped or a
-    doubled opt-in come first, each once, then one line per team repository, in the order the
-    folders find them. No folder that opts in or mistypes its opt-in: no line, and no ledger or
-    team file read."""
+    doubled opt-in come first, each once (a doubled opt-in of a folder other than `project`
+    names that folder), then one line per team repository, in the order the folders find them.
+    No folder that opts in or mistypes its opt-in: no line, and no ledger or team file read."""
     notes: list[str] = []
     targets: list[_Target] = []
     for folder in folders:
         found = _relabelled(team_candidates(folder), folder, project)
-        notes += found.lines()
+        label = _label(folder, project)
+        notes += found.lines("" if label == "." else label)
         repository = found.team_repository
         if repository is None:
             continue

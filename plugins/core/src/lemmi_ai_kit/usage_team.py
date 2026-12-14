@@ -197,20 +197,26 @@ class TeamCandidates:
     def team_repository(self) -> Candidate | None:
         return self.candidates[0] if len(self.candidates) == 1 else None
 
-    def lines(self) -> tuple[str, ...]:
+    def lines(self, held_back: str = "") -> tuple[str, ...]:
         """What a run prints about its candidates, without a prefix of its own: one line per
         mistyped folder, then one line when two or more candidates stop the share. Nothing for
-        one candidate or none."""
+        one candidate or none.
+
+        `held_back` is the label of the folder whose records two candidates hold back, when that
+        folder is not the run's project (one folder of a sweep): the line then names it, since
+        the run's other folders may still share. Empty: the run's project, "this one"."""
         lines = [
             f"the folder {folder.label} does not opt in: {folder.reason}"
             for folder in self.mistyped
         ]
         if len(self.candidates) > 1:
             listed = _listed([candidate.label for candidate in self.candidates])
-            lines.append(
-                f"nothing shared: the folders {listed} each opt in for this one; "
-                f"keep {SHARE_KEY} = true in only one of them"
+            claimed = (
+                f"nothing shared from {held_back}: the folders {listed} each opt in for it"
+                if held_back
+                else f"nothing shared: the folders {listed} each opt in for this one"
             )
+            lines.append(f"{claimed}; keep {SHARE_KEY} = true in only one of them")
         return tuple(lines)
 
 

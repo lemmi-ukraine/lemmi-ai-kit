@@ -30,11 +30,11 @@ from pathlib import Path, PurePosixPath
 from types import FrameType
 
 import pytest
-from test_service_index import parent_layout
 from test_spec_check import (
     MAP_FILE,
     copy_three_service,
     git_init,
+    parent_layout,
     to_old_layout,
     to_specs_layout,
 )
@@ -493,6 +493,11 @@ def test_two_folders_that_opt_in_for_one_run_share_nothing_and_name_both(
     words = result.lines()[0].replace(";", " ").split()
     assert {".", ".."} <= set(words), result.lines()
     assert "share = true" in result.lines()[0]
+    # A sweep's folder other than its project: the line names the folder held back as well.
+    (held,) = result.lines("orders")
+    assert held.startswith("nothing shared from orders: "), held
+    assert {".", ".."} <= set(held.replace(";", " ").split()), held
+    assert "share = true" in held
 
 
 def test_an_old_layout_or_a_refused_map_shares_only_from_the_folder_itself(

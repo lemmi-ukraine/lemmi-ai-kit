@@ -34,12 +34,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from test_service_index import parent_layout
 from test_spec_check import (
     CHILDREN,
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
     copy_three_service,
     git_init,
+    parent_layout,
 )
 from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _NOT_ROOT,  # pyright: ignore[reportPrivateUsage]
@@ -54,6 +54,11 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _store,  # pyright: ignore[reportPrivateUsage]
     _stored,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
+)
+from test_usage_team import (  # the skip marks of FIFOs and links, and the guard against a wait
+    _FIFOS,  # pyright: ignore[reportPrivateUsage]
+    _LINKS,  # pyright: ignore[reportPrivateUsage]
+    _within,  # pyright: ignore[reportPrivateUsage]
 )
 
 from lemmi_ai_kit.usage_ledger import (
@@ -71,6 +76,7 @@ from lemmi_ai_kit.usage_share import (
     write_team_file,
 )
 from lemmi_ai_kit.usage_team import (
+    NOT_A_BOOLEAN,
     kit_usage_path,
     parse_team_file_name,
     read_team_file,
@@ -546,7 +552,9 @@ def _run_at(
         before = _team_entries(place)
         code, out = _run(capsys, argv)
         added = _team_entries(place) - before
-    return _Ran(code, out, ledger_path(ledger_folder).read_bytes(), added)
+    ledger = ledger_path(ledger_folder)
+    # A cause that put something else in the ledger's place has taken it away again.
+    return _Ran(code, out, ledger.read_bytes() if ledger.exists() else b"", added)
 
 
 def _contained(
@@ -802,6 +810,28 @@ def test_a_run_shares_whatever_its_own_outcome_but_never_from_a_relative_project
     assert set(_team_paths(repo)) == before
 
 
+def test_a_lessons_run_whose_own_work_fails_with_an_os_error_still_shares(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder in the learnings buffer's place, so reading the buffer raises an OS error: the
+    run's own line says nothing was recorded, then the share writes the 2 records waiting."""
+    repo = _team_repository(tmp_path / "team")
+    now = _utc_now()
+    lines = [_line(_session(1, now - _SECOND)), _line(_session(2, now))]
+    _ledger(repo, *lines)
+    (repo / ".ai" / "learnings.md").mkdir()
+
+    code, out = _run(capsys, _lessons_argv(repo))
+
+    assert code == 0
+    assert len(out) == 2 and out[0].startswith("usage not recorded: "), out
+    match = _wrote(out[1])
+    assert match["count"] == "2"
+    assert _team_paths(repo) == [match["relative"]]
+    assert (team_folder(repo) / match["relative"]).read_bytes() == _joined(lines)
+    _clean(_shared(out), tmp_path, _sid(1), _sid(2))
+
+
 # --- a sweep over several folders ---------------------------------------------------------------
 
 
@@ -941,6 +971,103 @@ def test_a_child_that_opts_in_itself_gets_its_own_file_and_line_from_the_sweep(
     _repeated_across(_day, case, tmp_path)
 
 
+def _sweep_of(
+    ws: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> list[str]:
+    """`usage sweep` of `ws` for today with no session store anywhere: every folder skipped, so
+    what the run writes is the share's alone. Its exit code 0, and its lines."""
+    home = ws.parent / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are (none here).
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    today = _day(_utc_now())
+    window = ["--project", str(ws), "--since", today, "--until", today]
+    code, out = _run(capsys, ["usage", "sweep", *window])
+    assert code == 0
+    return out
+
+
+def _each_folder(ws: Path) -> dict[str, Path]:
+    """The folders a sweep of the workspace `ws` reads, by their label."""
+    return {".": ws, **{name: ws / name for name in CHILDREN}}
+
+
+def test_a_sweep_names_a_workspace_whose_share_is_no_boolean_once_relative_to_its_project(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sweep of a workspace whose `share` is the text "true", each folder holding one record:
+    the workspace and each listed service find the workspace, and one line names it, as `.`,
+    the sweep's project. No folder has a candidate, so nothing is written."""
+    ws = _workspace(tmp_path / "build")
+    _opt_in(ws, 'share = "true"\n')
+    for number, folder in enumerate(_each_folder(ws).values()):
+        _add_to_ledger(folder, _line(_session(number, _utc_now())))
+
+    out = _sweep_of(ws, monkeypatch, capsys)
+
+    assert _shared(out) == [f"{_SHARE}the folder . does not opt in: {NOT_A_BOOLEAN}"]
+    assert _team_entries(ws) == set()
+
+
+def test_a_sweep_holds_back_only_the_folder_two_candidates_claim_and_names_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sweep of a workspace that opts in, whose listed `orders` opts in too, each folder
+    holding one record: one line about the two candidates, naming `orders` as the folder held
+    back and both candidates relative to the project, then the workspace's file, holding every
+    folder's record but orders'."""
+    ws = _workspace(tmp_path / "build")
+    _opt_in(ws / "orders")
+    planted = {
+        label: _add_to_ledger(folder, _line(_session(number, _utc_now())))
+        for number, (label, folder) in enumerate(_each_folder(ws).items())
+    }
+
+    out = _sweep_of(ws, monkeypatch, capsys)
+
+    claimed, wrote = _shared(out)
+    assert claimed.startswith(f"{_SHARE}nothing shared from orders: "), claimed
+    assert {"orders", "."} <= set(claimed.replace(";", " ").split()), claimed
+    match = _wrote(wrote)
+    assert match["label"] == "."
+    written = (team_folder(ws) / match["relative"]).read_bytes().splitlines()
+    assert sorted(written) == sorted(
+        line for label, line in planted.items() if label != "orders"
+    )
+    assert sorted(_team_entries(ws)) == [f".ai/team-usage/{match['relative']}"]
+    _clean(_shared(out), tmp_path, *(_sid(number) for number in range(len(planted))))
+
+
+def test_a_sweep_writes_once_a_record_and_a_lesson_key_two_of_its_folders_hold(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The workspace and `billing`, both shared into the workspace's team repository, each hold
+    one equal session record and a lesson record of one key with other entities: the file holds
+    the session record once and the workspace's lesson record, the first read, alone."""
+    ws = _workspace(tmp_path / "build")
+    now = _utc_now()
+    session = _line(_session(1, now - 2 * _SECOND))
+    first = _line(_lesson(1, _stamp(now - _SECOND), ["LAK-S001"]))
+    _ledger(ws, session, first)
+    _ledger(ws / "billing", session, _line(_lesson(1, _stamp(now), ["LAK-S002"])))
+
+    out = _sweep_of(ws, monkeypatch, capsys)
+
+    (line,) = _shared(out)
+    match = _wrote(line)
+    assert (match["label"], match["count"]) == (".", "2")
+    written = (team_folder(ws) / match["relative"]).read_bytes()
+    assert written == _joined([session, first])
+    _clean(_shared(out), tmp_path, _sid(1))
+
+
 # --- a failed share stays contained -------------------------------------------------------------
 
 
@@ -966,13 +1093,13 @@ def _env(
 
 
 def _ignored_team_folder(
-    place: Path,
+    place: Path, line: bytes = b"/.ai/team-usage/\n"
 ) -> Callable[[], contextlib.AbstractContextManager[None]]:
     @contextlib.contextmanager
     def cause() -> Generator[None]:
         path = place / ".gitignore"
         kept = path.read_bytes()
-        path.write_bytes(kept + b"/.ai/team-usage/\n")
+        path.write_bytes(kept + line)
         try:
             yield
         finally:
@@ -1008,6 +1135,7 @@ def _then_all_written(
     ("variant", "waiting", "words"),
     [
         ("ignored", 3, "ignores"),
+        ("ignored-files", 3, "ignores"),
         ("refused", 2, "exited 128"),
         ("no-git", 2, "not found"),
     ],
@@ -1019,13 +1147,16 @@ def test_a_team_folder_git_ignores_or_git_that_cannot_answer_writes_nothing(
     waiting: int,
     words: str,
 ) -> None:
-    """(1) `.ai/team-usage/` ignored: the run's own lesson goes through, 3 records wait. (2) Git
-    refusing the repository's owner and (3) no `git` on `PATH`: the run's own append is refused
-    too, 2 records wait. No file, the run's own lines as with sharing off, then all written."""
+    """(1) `.ai/team-usage/` ignored, and (2) every `*.jsonl` file ignored, which ignores the new
+    file and not its folder, so git must be asked about the file: the run's own lesson goes
+    through, 3 records wait. (3) Git refusing the repository's owner and (4) no `git` on `PATH`:
+    the run's own append is refused too, 2 records wait. No file, the run's own lines as with
+    sharing off, then all written."""
     pristine = _waiting_records(tmp_path / "pristine")
     place = tmp_path / "run"
     causes = {
         "ignored": _ignored_team_folder(place),
+        "ignored-files": _ignored_team_folder(place, b"*.jsonl\n"),
         "refused": _env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1"),
         "no-git": _no_git(tmp_path),
     }
@@ -1128,6 +1259,225 @@ def test_a_folder_or_file_that_cannot_be_made_or_a_ledger_that_cannot_be_read_wr
         _then_all_written(capsys, place, 2, root)
 
     _repeated_across(_month, case, tmp_path)
+
+
+def _fifo_ledger(folder: Path) -> Callable[[], contextlib.AbstractContextManager[None]]:
+    """A FIFO in `folder`'s ledger's place while the run lasts: opening it for reading would
+    wait for a writer for ever."""
+
+    @contextlib.contextmanager
+    def cause() -> Generator[None]:
+        path = ledger_path(folder)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(path)
+        try:
+            yield
+        finally:
+            path.unlink()
+
+    return cause
+
+
+@_FIFOS
+@pytest.mark.parametrize("run", ["sweep", "lessons"])
+def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_cannot_be_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    run: str,
+) -> None:
+    """(1) A sweep of a workspace that opts in, whose listed `billing` has no session store, so
+    the sweep itself never reads its ledger, and a FIFO in that ledger's place. (2) A lessons run
+    with no learnings buffer, so the run itself never reads its ledger, at a repository whose
+    ledger is a FIFO. Each run ends, within 20 s or it fails: the line names the ledger and says
+    it could not be read, nothing is written, and the run's own lines are as with sharing off."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the sweep's extractor reads: where its session stores are (none here).
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    place = tmp_path / "run"
+    if run == "sweep":
+        pristine = _workspace(tmp_path / "pristine")
+        _ledger(pristine, _line(_session(1, _utc_now())))
+        today = _day(_utc_now())
+        argv = ["usage", "sweep", "--project", str(place), "--since", today]
+        argv += ["--until", today]
+        fifo, name = place / "billing", "billing/.ai/usage/ledger.jsonl"
+    else:
+        pristine = _team_repository(tmp_path / "pristine")
+        argv = _lessons_argv(place)
+        fifo, name = place, ".ai/usage/ledger.jsonl"
+
+    with _within(20):
+        on = _contained(capsys, pristine, place, argv, place, _fifo_ledger(fifo))
+
+    assert on.added == set()
+    (line,) = _shared(on.out)
+    assert line.startswith(f"{_SHARE}.: not shared: the ledger {name} "), line
+    assert "(not a regular file)" in line and "wait" not in line, line
+    _clean(_shared(on.out), tmp_path, _sid(1))
+
+
+def _outside_temporary(folder: Path, month: str) -> Path:
+    """A temporary file of the share's pattern in `folder`, aged two hours: one the leftover
+    sweep would remove from a month folder `month` of its own."""
+    year, number = (int(part) for part in month.split("-"))
+    at = datetime.datetime(year, number, 1, tzinfo=datetime.UTC)
+    name = temporary_name(team_file_name(at, "close", "0000000f")).split("/")[1]
+    path = _write_bytes(folder / name, b"zz\n")
+    moment = time.time() - 2 * 3600
+    os.utime(path, (moment, moment))
+    return path
+
+
+def _entries_below(folder: Path) -> list[str]:
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
+
+
+@_LINKS
+@pytest.mark.parametrize(
+    ("link", "words"),
+    [
+        (".ai", "the team folder .ai/team-usage/ cannot be used: the .ai folder"),
+        ("team-folder", "the team folder .ai/team-usage/ cannot be used: the folder"),
+        ("month-folder", "the month folder .ai/team-usage/"),
+    ],
+)
+def test_a_link_in_the_team_folders_path_is_named_and_nothing_is_written_through_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str, words: str
+) -> None:
+    """A repository with 2 records waiting whose `.ai` folder, team folder or this month's folder
+    is a link to a folder outside it, which holds a temporary file of the share's pattern aged
+    two hours: the line names the link and the records waiting, never git's exit code nor a
+    count of team files that could not be read; nothing appears in the folder linked to and
+    nothing there is removed."""
+
+    def case(root: Path) -> None:
+        repo = _team_repository(root / "team")
+        now = _utc_now()
+        _ledger(repo, _line(_session(1, now - _SECOND)), _line(_session(2, now)))
+        month = _month(now)
+        outside = root / "outside"
+        if link == ".ai":
+            shutil.move(repo / ".ai", outside)
+            (repo / ".ai").symlink_to(outside, target_is_directory=True)
+            planted = _outside_temporary(outside / "team-usage" / month, month)
+        elif link == "team-folder":
+            outside.mkdir()
+            team_folder(repo).symlink_to(outside, target_is_directory=True)
+            planted = _outside_temporary(outside / month, month)
+        else:
+            outside.mkdir()
+            team_folder(repo).mkdir()
+            (team_folder(repo) / month).symlink_to(outside, target_is_directory=True)
+            planted = _outside_temporary(outside, month)
+        before = _entries_below(outside)
+
+        code, out = _run(capsys, _lessons_argv(repo))
+
+        assert code == 0
+        (line,) = _shared(out)
+        assert line.startswith(f"{_SHARE}.: not shared: {words}"), line
+        assert "a link, which is never followed" in line, line
+        assert line.endswith("; 2 record(s) wait for the next run"), line
+        assert _entries_below(outside) == before
+        assert planted.exists()
+        _clean(out, root, _sid(1), _sid(2))
+
+    _repeated_across(_month, case, tmp_path)
+
+
+_LIMITED_DRIVER = """\
+import resource
+import signal
+import sys
+
+from lemmi_ai_kit.cli import main
+
+# Process state: no file of this process may grow past the size given, and growing past it is an
+# error of the write, not a signal that ends the process.
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[2]), hard))
+sys.exit(main(["usage", "lessons", "--project", sys.argv[1]]))
+"""
+
+
+@_POSIX_ONLY
+def test_a_team_file_that_cannot_be_written_whole_leaves_no_temporary_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lessons run with no learnings buffer, so the run itself writes nothing, in a driver
+    process whose files may not grow past half the bytes of the 2 records waiting: the share's
+    temporary file is made and cannot be written whole, so it is removed, no team file appears,
+    and the line says the file could not be written, with the 2 records waiting. The cause gone,
+    one more run writes both."""
+    repo = _team_repository(tmp_path / "team")
+    now = _utc_now()
+    lines = [_line(_session(1, now - _SECOND)), _line(_session(2, now))]
+    _ledger(repo, *lines)
+    driver = _write(tmp_path / "driver.py", _LIMITED_DRIVER)
+    limit = len(_joined(lines)) // 2
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(driver), str(repo), str(limit)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    (line,) = _shared(done.stdout.splitlines())
+    words = f"{_SHARE}.: not shared: the file could not be written ("
+    assert line.startswith(words), line
+    assert line.endswith("; 2 record(s) wait for the next run"), line
+    assert _team_paths(repo) == []
+    _clean([line], tmp_path, _sid(1), _sid(2))
+    code, out = _run(capsys, _lessons_argv(repo))
+    assert code == 0
+    match = _wrote(out[-1])
+    assert _team_paths(repo) == [match["relative"]]
+    assert (team_folder(repo) / match["relative"]).read_bytes() == _joined(lines)
+
+
+_FAKE_GIT = """\
+#!/bin/sh
+echo "fatal: refused in $PWD" >&2
+exit 128
+"""
+
+
+@_POSIX_ONLY
+def test_gits_own_words_never_reach_the_terminal_of_a_run(tmp_path: Path) -> None:
+    """A `git` first on `PATH` that writes the repository's absolute path to its stderr and exits
+    128, standing in for a git that refuses: a lessons run, a child process whose stdout and
+    stderr are both captured, prints the share's own words with git's exit code, writes nothing,
+    and leaves its stderr empty."""
+    repo = _team_repository(tmp_path / "team")
+    now = _utc_now()
+    _ledger(repo, _line(_session(1, now - _SECOND)), _line(_session(2, now)))
+    fake = _write(tmp_path / "fake-git" / "git", _FAKE_GIT)
+    fake.chmod(0o755)
+    driver = _write(tmp_path / "driver.py", _DRIVER)
+    path = f"{fake.parent}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(driver), str(repo)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": path},  # process state: which git the run finds
+        timeout=120,
+        check=False,
+    )
+
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    (line,) = _shared(done.stdout.splitlines())
+    assert line.startswith(f"{_SHARE}.: not shared: git could not say "), line
+    assert "exited 128" in line and "; 2 record(s) wait for the next run" in line, line
+    assert _team_paths(repo) == []
+    _clean([line], tmp_path, _sid(1), _sid(2))
 
 
 def _two_candidates(root: Path) -> Path:
@@ -1237,6 +1587,38 @@ def test_a_temporary_file_older_than_an_hour_is_removed_from_the_horizons_month_
             "the month before last, 61 minutes",
         }
         assert _wrote(out[-1])["count"] == "1"
+        _clean(_shared(out), root, _sid(1))
+
+    _repeated_across(_month, case, tmp_path)
+
+
+@_LINKS
+def test_a_link_named_as_a_temporary_file_is_neither_followed_nor_removed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This month's folder holds a link named as the share's temporary file, the link and the
+    file outside the repository it points at both aged two hours: after a share, both are
+    there. (A team folder, an `.ai` folder or a month folder that is a link: the case of a link
+    in the team folder's path.)"""
+
+    def case(root: Path) -> None:
+        repo = _team_repository(root / "team")
+        now = _utc_now()
+        _ledger(repo, _line(_session(1, now)))
+        target = _write_bytes(root / "outside" / "kept.tmp", b"zz\n")
+        relative = temporary_name(team_file_name(now, "close", "0000000a"))
+        link = team_folder(repo).joinpath(*relative.split("/"))
+        link.parent.mkdir(parents=True)
+        link.symlink_to(target)
+        moment = time.time() - 2 * 3600
+        os.utime(target, (moment, moment))
+        os.utime(link, (moment, moment), follow_symlinks=False)
+
+        code, out = _run(capsys, _lessons_argv(repo))
+
+        assert code == 0
+        assert _wrote(out[-1])["count"] == "1"
+        assert link.is_symlink() and target.read_bytes() == b"zz\n"
         _clean(_shared(out), root, _sid(1))
 
     _repeated_across(_month, case, tmp_path)
