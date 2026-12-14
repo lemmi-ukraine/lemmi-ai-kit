@@ -19,6 +19,14 @@
 
 ## 2026-12-07
 
+### [INFRA-MODIFIED] A service's Language no longer comes from one tool folder's build file
+- **Category:** Quality
+- **Hypothesis:** By deciding a service's Language from a project file in the repository's root folder, then from a language holding more than three times the build files of the next, and writing nothing when the files disagree, we expect the Language rows `service-index` proposes for real service repositories to stop contradicting the service's main source language, because the first-hit rule's wrong rows (7 of 41 measured repositories) each came from another language's build file outranking the main language's.
+- **Signal:** In the next real-data run of `service-index` over a consumer's workspace on a build carrying this change (a run on an earlier installed build does not count, nor does the session that built the change), or by 2027-02-01, whichever comes first: the person who knows the services reads, at `hypothesis-validator`'s Step 5 gate, each Language the run proposed and each `Language not written` line. Confirm when no proposed Language is wrong; refute at any proposed Language that is wrong. A row the run leaves for the team is counted beside them and is neither.
+- **Risk:** More rows leave the Language for the team (24 of the 65 hard shapes tried ask), which is fill-in work; a root `pyproject.toml`, `go.mod`, `.csproj` or `.sln` that exists for tooling still decides wrongly; and one run may hold too few services to refute anything.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-07 — `service-index` no longer names a service's language from one tool folder's build file
+
 ### [SKILL-MODIFIED] Eval data waits for a run that can use it
 - **Category:** Quality
 - **Hypothesis:** By starting every skill's evals with routing cases and making a behavioural case, an assertion or a fixture wait for a run that can use it, we expect the next three skills created or changed through skill-creation-workflow to add no `files` entry, fixture or assertion that no recorded run has used.
