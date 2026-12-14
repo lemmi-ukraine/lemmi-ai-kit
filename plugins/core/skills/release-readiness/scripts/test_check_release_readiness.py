@@ -2109,6 +2109,124 @@ def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, 
         ), out
 
 
+def test_a_cut_off_laid_out_as_a_full_date_is_refused_whatever_its_numbers(
+    tmp_path, capsys
+):
+    """A Cut-off laid out as a full date, with - or / and two digits in each of its month
+    and day fields, is refused even when its numbers are no month and day; one-digit
+    fields, dots and eight digits keep the month-and-day test, since a tag, a version and
+    a short commit id take those shapes."""
+    code, out = _check(capsys, _write(tmp_path, _minimal()))
+    assert code == 0 and not _problems(out), f"the control: the base passes: {out}"
+    for cut_off in (
+        "2026-13-45",
+        "2026/13/45",
+        "2026-25-12",
+        "13/45/2026",
+        "45-13-2026",
+        "13/45/26",
+        "2026-12-00",
+    ):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        problems = _problems(out)
+        assert code == 1 and len(problems) == 1, (cut_off, out)
+        assert f"Ranges: Cut-off '{cut_off}' starts with a date" in problems[0], (
+            cut_off,
+            out,
+        )
+    for cut_off in (
+        "2026.13.45",
+        "45.13.2026",
+        "2026.12.0",
+        "20261345",
+        "v2026-13-45",
+        "2026-49-1",
+    ):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        assert code == 0 and not _problems(out), (cut_off, out)
+
+
+_STATE_NOT_READ_ACTION = (
+    "write the row met or not-met, fired or not-fired for a trigger, or unknown with its "
+    "reason"
+)
+_ACCEPTED_ENTRY = """### FU-1 | before-release | blocker | Write EC-1 in a State the checker reads
+- **Subject:** EC-1
+- **Gap:** EC-1 holds the State accepted, which the team added.
+- **Action:** Write EC-1 met, not-met, or unknown with its reason.
+- **Closes when:** EC-1 holds met, not-met or unknown.
+- **Owner:** QA engineer
+- **Destination:** new-item
+- **Decision:** approve
+
+"""
+_TIER_NOT_RUN_ENTRY = """### FU-2 | before-release | blocker | Run the nightly tier on B-1
+- **Subject:** EC-2
+- **Gap:** The nightly tier has no run on B-1.
+- **Action:** Run the nightly tier on B-1.
+- **Closes when:** A nightly run on B-1 is read.
+- **Owner:** QA engineer
+- **Destination:** new-item
+- **Decision:** approve
+
+"""
+
+
+def test_a_state_a_team_adds_is_listed_among_the_unknowns(tmp_path, capsys):
+    """A Criteria row that counts as unknown for a State a team added has no Reason, so
+    it is printed on a line of its own after the reason lines and exported with the
+    reason null; unknown: none is printed only when neither kind of unknown line has a row."""
+    states = _team_keys(tmp_path, "states.json", criterion_states=["accepted"])
+    code, out = _check(
+        capsys, _write(tmp_path, _minimal()), "structure", "--vocabulary", states
+    )
+    assert code == 0 and "unknown: none" in out.split("\n"), (
+        f"the control: no row is unknown: {out}"
+    )
+    gate = _plant(_minimal(), "| not-waivable | met |", "| not-waivable | accepted |")
+    gate = _plant(gate, "## Follow-up\n\n", "## Follow-up\n\n" + _ACCEPTED_ENTRY)
+    gate = _plant(gate, "- **Follow-ups declared:** 0", "- **Follow-ups declared:** 1")
+    gate = _plant(gate, "## Decision\n", _GO_RECHECK)
+    gate = _plant(gate, "- **Outcome:**", "- **Outcome:** not-assessed (EC-1 unknown)")
+    code, out, export_path = _gate(capsys, tmp_path, gate, "--vocabulary", states)
+    lines = out.split("\n")
+    not_read = f"unknown: state not read 1 (EC-1): {_STATE_NOT_READ_ACTION}"
+    assert code == 0 and _outcome(out) == "outcome: not-assessed (EC-1 unknown)", out
+    assert not_read in lines and "unknown: none" not in lines, out
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    assert export["unknowns"] == [
+        {"reason": None, "action": _STATE_NOT_READ_ACTION, "rows": ["EC-1"]}
+    ], export["unknowns"]
+    # A second criterion, unknown for tier-not-run, with what the gate's own messages then
+    # ask for: its Notes ("EC-2: Notes is empty: it names the tier that has not run"), a
+    # before-release entry ("EC-2 decides the outcome and is in the Subject of no
+    # before-release entry"), the count ("Follow-ups declared is 1 and 2 entries were
+    # parsed") and an Outcome naming both ("not-assessed (EC-1, EC-2 unknown)").
+    tier = (
+        "| EC-2 | criterion | Gate 2: the nightly tier ran on the candidate | "
+        "not-waivable | unknown | tier-not-run | | | the nightly tier has no run on B-1 |"
+    )
+    accepted_row = "| accepted | | | RUN-1 | |"
+    both = _plant(gate, accepted_row, accepted_row + "\n" + tier)
+    both = _plant(both, _ACCEPTED_ENTRY, _ACCEPTED_ENTRY + _TIER_NOT_RUN_ENTRY)
+    both = _plant(both, "- **Follow-ups declared:** 1", "- **Follow-ups declared:** 2")
+    both = _plant(both, "(EC-1 unknown)", "(EC-1, EC-2 unknown)")
+    code, out, export_path = _gate(capsys, tmp_path, both, "--vocabulary", states)
+    lines = out.split("\n")
+    reason = "unknown: tier-not-run 1 (EC-2): run the tier on the candidate"
+    assert code == 0, out
+    assert reason in lines and not_read in lines, out
+    assert lines.index(reason) < lines.index(not_read), out
+    assert "unknown: none" not in lines, out
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    assert [entry["reason"] for entry in export["unknowns"]] == [
+        "tier-not-run",
+        None,
+    ], export["unknowns"]
+
+
 def test_a_table_row_that_opens_a_comment_is_a_problem(tmp_path, capsys):
     """S5-D43, AT-10: a comment opened in a row hides from the checker cells a reader still
     sees, here inside code spans, so the row is refused; a comment line is not."""
