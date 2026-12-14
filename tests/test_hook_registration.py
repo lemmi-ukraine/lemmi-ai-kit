@@ -1,6 +1,9 @@
 """The hooks the Core pack registers fail open, and pass a script's own verdict through.
 
-`plugins/core/hooks/hooks.json` registers each hook as a shell command. Running a hook's script
+`plugins/core/hooks/hooks.json` registers each hook as a shell command, and so does the hooks file the
+`hooks` key of the Claude manifest names, which Claude Code loads beside `hooks.json` and Codex never
+reads (it reads its own manifest, which names no hooks, and then `hooks.json` alone). The README
+reminder is registered there, for Claude Code only. Running a hook's script
 directly (as `test_gate_learnings_drain.py` and `test_gate_shell_prefix.py` do) proves the script
 works and says nothing about what the harness sees when the script is not there: a plugin folder
 that was moved, an update that renamed a file, a copy of the plugin with a file missing. The
@@ -28,6 +31,13 @@ replaces it, through every shell the harness may use that exists on this machine
 - the memory-lesson hook, registered on the event that follows a file write, prints nothing for
   a memory-note write until its project holds the switch file, and once the file is there the
   registered string hands on the very bytes the script prints, in every shell;
+- the README reminder, registered on the prompt event, prints nothing until its project holds the
+  switch file, and once the file is there, in a project that tracks a README below its root, the
+  registered string hands on the very bytes the script prints, in every shell;
+- the layout that keeps the reminder to Claude Code: the Claude manifest names the Claude-only file,
+  the Codex manifest names no hooks, no root manifest stands in front of it, `hooks.json` registers
+  the hooks it registered before and the reminder is in the Claude-only file alone, each rule fired
+  at a planted layout that breaks it first;
 - the old, unwrapped command exits non-zero on a missing script, which is the control that shows
   this probe can see the failure at all.
 
@@ -47,7 +57,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
 
 import pytest
@@ -55,6 +65,13 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOKS_DIR = _REPO_ROOT / "plugins" / "core" / "hooks"
 _HOOKS_JSON = _HOOKS_DIR / "hooks.json"
+_PLUGIN_ROOT = _REPO_ROOT / "plugins" / "core"
+_CLAUDE_MANIFEST = _PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
+_CODEX_MANIFEST = _PLUGIN_ROOT / ".codex-plugin" / "plugin.json"
+# A root manifest in the Agent Plugins format is the one Codex reads before `.codex-plugin/`.
+_ROOT_MANIFEST = _PLUGIN_ROOT / "plugin.json"
+# The value of the Claude manifest's `hooks` key: the file Claude Code merges with `hooks.json`.
+_CLAUDE_ONLY_REF = "./hooks/claude-code-hooks.json"
 _README = _REPO_ROOT / "plugins" / "core" / "README.md"
 _PLACEHOLDER = "${CLAUDE_PLUGIN_ROOT}"
 _SCRIPT_REFERENCE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([A-Za-z0-9_.-]+\.py)")
@@ -63,6 +80,9 @@ _DRAIN = "gate_learnings_drain.py"
 _PREFIX = "gate_shell_prefix.py"
 _NUDGE = "nudge_learnings_drain.py"
 _REMIND = "remind_memory_lessons.py"
+_README_REMINDER = "remind_readme_reads.py"
+# The hooks `hooks.json` registers, which Codex may offer as well; the reminder is not one of them.
+_SHARED = (_DRAIN, _PREFIX, _NUDGE, _REMIND)
 
 # The memory-lesson hook is registered once for each file tool, because the host's `if` field
 # narrows a handler to matching paths and names one tool. The filter is the form tried in a
@@ -120,38 +140,65 @@ else:
 
 
 class _Registered(NamedTuple):
-    matcher: str
+    matcher: str  # "" when the group has none: the prompt event takes no matcher
     command: str
     script: str
     timeout: int | None
     kind: str
     event: str
     condition: str | None  # the handler's `if` field
+    source: str  # the name of the hooks file it is registered in
+    on_failure: bool  # whether the handler has an `onFailure` key
+
+
+def _load(path: Path) -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+
+
+def _claude_only_file() -> Path:
+    """The hooks file the Claude manifest's `hooks` key names. Claude Code loads it together with
+    `hooks.json`; Codex reads `.codex-plugin/plugin.json` and never this manifest."""
+    named = _load(_CLAUDE_MANIFEST).get("hooks")
+    assert isinstance(named, str) and named.startswith("./"), (
+        f"the Claude manifest names no hooks file: {named!r}"
+    )
+    return _PLUGIN_ROOT / named
+
+
+def _hook_files() -> tuple[Path, ...]:
+    """Every file Core registers hooks in: `hooks.json`, then the Claude-only file."""
+    return (_HOOKS_JSON, _claude_only_file())
 
 
 def _registered() -> list[_Registered]:
-    """Every registration under every event of hooks.json, with the event it is under."""
-    data = cast(dict[str, Any], json.loads(_HOOKS_JSON.read_text(encoding="utf-8")))
+    """Every registration under every event of every hooks file, with the event it is under and
+    the file it is in."""
     found: list[_Registered] = []
-    for event, groups in cast(dict[str, list[dict[str, Any]]], data["hooks"]).items():
-        for group in groups:
-            for hook in cast(list[dict[str, Any]], group["hooks"]):
-                command = str(hook["command"])
-                match = _SCRIPT_REFERENCE.search(command)
-                assert match is not None, (
-                    f"a registered command names no plugin script: {command}"
-                )
-                found.append(
-                    _Registered(
-                        str(group["matcher"]),
-                        command,
-                        match.group(1),
-                        cast("int | None", hook.get("timeout")),
-                        str(hook.get("type")),
-                        event,
-                        cast("str | None", hook.get("if")),
+    for path in _hook_files():
+        data = _load(path)
+        for event, groups in cast(
+            dict[str, list[dict[str, Any]]], data["hooks"]
+        ).items():
+            for group in groups:
+                for hook in cast(list[dict[str, Any]], group["hooks"]):
+                    command = str(hook["command"])
+                    match = _SCRIPT_REFERENCE.search(command)
+                    assert match is not None, (
+                        f"a registered command names no plugin script: {command}"
                     )
-                )
+                    found.append(
+                        _Registered(
+                            str(group.get("matcher", "")),
+                            command,
+                            match.group(1),
+                            cast("int | None", hook.get("timeout")),
+                            str(hook.get("type")),
+                            event,
+                            cast("str | None", hook.get("if")),
+                            path.name,
+                            "onFailure" in hook,
+                        )
+                    )
     return found
 
 
@@ -307,6 +354,41 @@ def _note_write(note: Path, project: Path) -> bytes:
     ).encode("utf-8")
 
 
+def _readme_project(path: Path, *, switched_on: bool) -> Path:
+    """A git repository that tracks `docs/README.md`, with or without the README reminder's switch
+    file."""
+    (path / "docs").mkdir(parents=True)
+    (path / "docs" / "README.md").write_text("# Docs\n", encoding="utf-8")
+    (path / ".ai").mkdir()
+    if switched_on:
+        (path / ".ai" / "readme-reminder-hook.json").write_text(
+            '{"enabled": true}', encoding="utf-8"
+        )
+    for args in (
+        ("init", "-q"),
+        ("config", "user.name", "fixture"),
+        ("config", "user.email", "fixture@example.invalid"),
+        ("config", "commit.gpgsign", "false"),
+        ("add", "--", "docs/README.md"),
+        ("commit", "-q", "-m", "a folder README"),
+    ):
+        subprocess.run(
+            ["git", *args], cwd=path, capture_output=True, check=True, timeout=60
+        )
+    return path
+
+
+def _prompt(project: Path) -> bytes:
+    """What the harness hands a UserPromptSubmit hook on stdin; the prompt is synthetic."""
+    return json.dumps(
+        {
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "Rename the parser's option.",
+            "cwd": str(project),
+        }
+    ).encode("utf-8")
+
+
 def _fixture_root(base: Path, name: str, *scripts: str) -> Path:
     """A plugin folder holding the fixture under each script name given; with none, an empty folder."""
     root = base / name
@@ -332,7 +414,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
     """Every launch to make. An entry that is not registered gets no launch, so the tests for it
     fail by name instead of the whole fixture failing before any test can say why."""
     drain, prefix, nudge = _find(_DRAIN), _find(_PREFIX), _find(_NUDGE)
-    remind = _find(_REMIND)
+    remind, reminder = _find(_REMIND), _find(_README_REMINDER)
     old = f'uv run --no-project --python ">=3.11" python -B "{_PLACEHOLDER}/hooks/{_DRAIN}"'
     empty = _fixture_root(base, "empty")
     both = _fixture_root(base, "both", _DRAIN, _PREFIX)
@@ -386,6 +468,9 @@ def _jobs(base: Path) -> dict[str, _Job]:
         "CLAUDE_PROJECT_DIR": str(remind_on),
         "CLAUDE_CONFIG_DIR": str(memory_config),
     }
+    reminder_on = _readme_project(base / "reminder_on", switched_on=True)
+    reminder_off = _readme_project(base / "reminder_off", switched_on=False)
+    reminder_on_env = {"CLAUDE_PROJECT_DIR": str(reminder_on)}
     text = "привіт ☃ plain"
     jobs: dict[str, _Job] = {
         "old command, script missing": _Job(old, empty, _mode("echo"), {})
@@ -407,6 +492,10 @@ def _jobs(base: Path) -> dict[str, _Job]:
         if remind is not None:
             jobs[f"malformed stdin ({label}), memory-lesson hook"] = _Job(
                 remind, real, payload, remind_on_env
+            )
+        if reminder is not None:
+            jobs[f"malformed stdin ({label}), README reminder"] = _Job(
+                reminder, real, payload, reminder_on_env
             )
     # Each scenario runs on one entry; the entries share one launcher (asserted separately), and
     # the scripts are each exercised by the scenarios that matter to them.
@@ -461,6 +550,19 @@ def _jobs(base: Path) -> dict[str, _Job]:
             real,
             _note_write(note, remind_off),
             {**remind_on_env, "CLAUDE_PROJECT_DIR": str(remind_off)},
+        )
+    if reminder is not None:
+        jobs["script missing, README reminder"] = _Job(
+            reminder, empty, _mode("echo"), {}
+        )
+        jobs["real README reminder, switch file present"] = _Job(
+            reminder, real, _prompt(reminder_on), reminder_on_env
+        )
+        jobs["real README reminder, no switch file"] = _Job(
+            reminder,
+            real,
+            _prompt(reminder_off),
+            {"CLAUDE_PROJECT_DIR": str(reminder_off)},
         )
     return jobs
 
@@ -517,7 +619,7 @@ class _Results:
         _need(shell)
         found = self.done.get((shell, name))
         assert found is not None, (
-            f"no launch was made for {name!r}: is its hook registered in hooks.json?"
+            f"no launch was made for {name!r}: is its hook registered in a hooks file?"
         )
         return found
 
@@ -533,7 +635,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> _Results:
 def test_every_registered_script_exists_and_every_hook_script_is_registered() -> None:
     registered = {item.script for item in _registered()}
     on_disk = {path.name for path in _HOOKS_DIR.glob("*.py")}
-    assert registered == {_DRAIN, _PREFIX, _NUDGE, _REMIND}, registered
+    assert registered == {*_SHARED, _README_REMINDER}, registered
     assert registered == on_disk, (
         f"registered but absent: {sorted(registered - on_disk)}; present but not registered: {sorted(on_disk - registered)}"
     )
@@ -562,6 +664,7 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             (_PREFIX, "command"),
             (_NUDGE, "command"),
             *[(_REMIND, "command")] * len(_FILE_TOOLS),
+            (_README_REMINDER, "command"),
         ]
     ), "every registered entry must be a command hook"
     shapes = {item.command.replace(item.script, "<script>") for item in _registered()}
@@ -628,7 +731,7 @@ def test_the_import_scan_sees_a_module_that_is_not_in_the_standard_library() -> 
     ]
 
 
-@pytest.mark.parametrize("script", [_DRAIN, _PREFIX, _NUDGE, _REMIND])
+@pytest.mark.parametrize("script", [*_SHARED, _README_REMINDER])
 def test_a_registered_hook_script_imports_only_the_standard_library(
     script: str,
 ) -> None:
@@ -669,7 +772,7 @@ def test_the_memory_lesson_hook_has_one_handler_per_file_tool_behind_its_path_fi
     # No other hook is filtered: each judges every call its matcher names.
     assert {
         item.script: item.condition for item in _registered() if item.script != _REMIND
-    } == {_DRAIN: None, _PREFIX: None, _NUDGE: None}
+    } == {_DRAIN: None, _PREFIX: None, _NUDGE: None, _README_REMINDER: None}
 
 
 def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
@@ -679,6 +782,7 @@ def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
             (_PREFIX, "PreToolUse"),
             (_NUDGE, "SessionStart"),
             *[(_REMIND, "PostToolUse")] * len(_FILE_TOOLS),
+            (_README_REMINDER, "UserPromptSubmit"),
         ]
     )
 
@@ -693,6 +797,78 @@ def test_the_nudge_runs_when_a_session_opens_and_not_when_one_is_compacted() -> 
 def test_each_hook_has_a_short_timeout() -> None:
     for item in _registered():
         assert item.timeout is not None and 0 < item.timeout <= _TIMEOUT_CEILING, item
+
+
+def test_no_hook_sets_on_failure_so_a_failing_hook_never_blocks() -> None:
+    """`onFailure: "block"` turns a failing hook into a blocked call, or for the README reminder a
+    blocked prompt; Core sets no `onFailure` on any handler. The prompt event takes no matcher, so
+    the reminder's group has none."""
+    assert [item.script for item in _registered() if item.on_failure] == []
+    assert _entry(_README_REMINDER).matcher == ""
+
+
+def _layout_problems(
+    claude: dict[str, Any],
+    codex: dict[str, Any],
+    registered: list[_Registered],
+    root_manifest: bool,
+) -> list[str]:
+    """What breaks the layout that keeps the README reminder to Claude Code, each by name.
+
+    Claude Code merges the file the Claude manifest's `hooks` key names with `hooks.json`. Codex
+    reads a root `plugin.json` in the Agent Plugins format first, else `.codex-plugin/plugin.json`,
+    and a `hooks` key there replaces `hooks.json` instead of adding to it; with neither key it
+    loads `hooks.json` alone (the hosts' pages, 2026-12-14)."""
+    problems: list[str] = []
+    if claude.get("hooks") != _CLAUDE_ONLY_REF:
+        problems.append("the Claude manifest does not name the Claude-only hooks file")
+    if "hooks" in codex:
+        problems.append("the Codex manifest has a hooks key")
+    if root_manifest:
+        problems.append("a root plugin.json, which Codex reads before its own manifest")
+    claude_only = PurePosixPath(_CLAUDE_ONLY_REF).name
+    shared = {item.script for item in registered if item.source == _HOOKS_JSON.name}
+    if shared != set(_SHARED):
+        problems.append(f"hooks.json registers {sorted(shared)}")
+    only = {item.script for item in registered if item.source == claude_only}
+    if only != {_README_REMINDER}:
+        problems.append(f"the Claude-only file registers {sorted(only)}")
+    return problems
+
+
+def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
+    """The reminder is in the Claude-only file, under the prompt event, and no other host's hook
+    configuration in the plugin registers it. Each rule is fired at a planted layout first."""
+    claude, codex, registered = (
+        _load(_CLAUDE_MANIFEST),
+        _load(_CODEX_MANIFEST),
+        _registered(),
+    )
+    moved = [
+        item._replace(source=_HOOKS_JSON.name)
+        if item.script == _README_REMINDER
+        else item
+        for item in registered
+    ]
+    assert _layout_problems(
+        {**claude, "hooks": "./hooks/hooks.json"}, codex, registered, False
+    ) == ["the Claude manifest does not name the Claude-only hooks file"]
+    assert _layout_problems(
+        claude, {**codex, "hooks": _CLAUDE_ONLY_REF}, registered, False
+    ) == ["the Codex manifest has a hooks key"]
+    assert _layout_problems(claude, codex, registered, True) == [
+        "a root plugin.json, which Codex reads before its own manifest"
+    ]
+    assert _layout_problems(claude, codex, moved, False) == [
+        f"hooks.json registers {sorted([*_SHARED, _README_REMINDER])}",
+        "the Claude-only file registers []",
+    ]
+
+    assert _layout_problems(claude, codex, registered, _ROOT_MANIFEST.exists()) == []
+    assert _claude_only_file() != _HOOKS_JSON and _claude_only_file().is_file()
+    # A hooks file wraps its event map in a top-level "hooks" key; one without it fails to load.
+    assert set(_load(_claude_only_file())) == {"hooks"}
+    assert _entry(_README_REMINDER).event == "UserPromptSubmit"
 
 
 # --------------------------------------------------------------------- the control and the fix
@@ -724,6 +900,7 @@ def test_the_old_unwrapped_command_fails_on_a_missing_script(
         "script missing, shell-prefix hook",
         "script missing, drain nudge",
         "script missing, memory-lesson hook",
+        "script missing, README reminder",
     ],
 )
 def test_a_missing_script_exits_zero_and_prints_nothing(
@@ -781,7 +958,8 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
     cut short, for every hook. The nudge is handed this in a project that holds its switch file
     and is due, so a hook that failed to fail open would print its line; the memory-lesson hook
     is handed it with its switch on, and its own test below is the control that the same
-    command prints for a payload it can use."""
+    command prints for a payload it can use. The README reminder is handed it switched on in a
+    project that tracks a folder README, so a reminder that failed to fail open would print."""
     failures: list[str] = []
     for label in _MALFORMED_STDIN:
         for hook in (
@@ -789,6 +967,7 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
             "learnings guard",
             "drain nudge",
             "memory-lesson hook",
+            "README reminder",
         ):
             name = f"malformed stdin ({label}), {hook}"
             done = results.get(shell, name)
@@ -916,6 +1095,44 @@ def test_the_real_memory_lesson_hook_prints_nothing_without_its_switch_file(
     """The default every adopter gets: a memory-note write and no switch file, so exit 0 and no
     output."""
     done = results.get(shell, "real memory-lesson hook, no switch file")
+    assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_readme_reminder_prints_its_line_through_the_registered_string(
+    shell: str, results: _Results
+) -> None:
+    """The control for the silence below: a prompt in a project that holds the switch file and
+    tracks a folder README gets the hook's one JSON reply, and the registered string hands the
+    harness the very bytes the script prints when it is run directly on the same input."""
+    name = "real README reminder, switch file present"
+    done = results.get(shell, name)
+    job = results.jobs[name]
+    direct = subprocess.run(
+        [sys.executable, "-B", str(_HOOKS_DIR / _README_REMINDER)],
+        input=job.stdin,
+        capture_output=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **job.env},
+        timeout=60,
+        check=False,
+    )
+    assert direct.returncode == 0 and direct.stdout, direct.stderr[-300:]
+    assert (done.returncode, done.stdout) == (0, direct.stdout), done.stderr[-300:]
+    reply = cast(dict[str, Any], json.loads(done.stdout.decode("ascii")))
+    assert set(reply) == {"hookSpecificOutput"}
+    inner = cast(dict[str, Any], reply["hookSpecificOutput"])
+    assert set(inner) == {"hookEventName", "additionalContext"}
+    assert inner["hookEventName"] == "UserPromptSubmit"
+    assert isinstance(inner["additionalContext"], str) and inner["additionalContext"]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_readme_reminder_prints_nothing_without_its_switch_file(
+    shell: str, results: _Results
+) -> None:
+    """The default every adopter gets: a project that tracks a folder README and holds no switch
+    file, so exit 0 and no output."""
+    done = results.get(shell, "real README reminder, no switch file")
     assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
 
 

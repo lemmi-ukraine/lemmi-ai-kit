@@ -29,7 +29,8 @@ because a script reads the working directory as the project root, and no `-P` or
 a script's own folder from a script that imports a sibling module. A call from one core skill to
 another's script goes through `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/scripts/`. A python call that
 runs no script (`python -c`, `python -m`, a bare `python`) is not read by this rule, and the hooks
-keep their own launcher form in `hooks.json`, which this scan does not read.
+keep their own launcher form in the hooks files under `plugins/core/hooks/`, which this scan does
+not read.
 
 THE SCAN. The surface is two lists that must not overlap: every shipped markdown file outside
 the assets tree, and every text file of the assets tree. A printed command is a fenced line or an

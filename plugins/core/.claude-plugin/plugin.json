@@ -26,5 +26,6 @@
   "mcpServers": "./.mcp.json",
   "skills": [
     "./skills/"
-  ]
+  ],
+  "hooks": "./hooks/claude-code-hooks.json"
 }

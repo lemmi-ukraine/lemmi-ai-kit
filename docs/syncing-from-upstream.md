@@ -236,10 +236,9 @@ They are **correct** diffs:
 - **Upstream's `.cursor/` and `.kiro/` thin references** are out of scope for a Claude
   Code plus Codex plugin.
 - **Only the kit's own hooks.** Upstream enforces some rules with a `PreToolUse` hook; the
-  kit ships just the hooks registered in `plugins/core/hooks/hooks.json` (a gate on
-  learnings drains, and a shell-prefix gate that does nothing until a project switches it
-  on), so a rule whose enforcement is any other hook arrives as a suggestion. Port the
-  rule knowing that, or leave it.
+  kit ships just the hooks registered in the hooks files under `plugins/core/hooks/`
+  (Core's README lists each and what it does), so a rule whose enforcement is any other
+  hook arrives as a suggestion. Port the rule knowing that, or leave it.
 
 ## 6. Known outstanding debt
 
