@@ -21,7 +21,7 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   - `Delegation:` `none, because <reason>`, or the pieces you handed to sub-agents, `<piece>; <piece>`.
   - `Safe to close:` `yes`, `yes - <note>`, or `no - <what is still running or not committed>`, as post-task-review's `close_state.py` prints it.
 - This folder is gitignored and never committed: a hand-off is a POINTER. A fact that must outlive it goes to git (a task file,
-  a doc, a code comment), the learnings buffer or a memory note, and is only NAMED here. Never paste a credential or token.
+  a doc, a code comment) and a lesson to the learnings intake, each only NAMED here; a memory note may hold status, never a lesson. Never paste a credential or token.
 - Write a figure with the time you measured it; the receiver re-derives it. Preconditions and Verification are commands with
   `-> expected result`, never prose.
 - Under Durable anchors, give each document the receiver must read and must not change (the spec, the plan, a brief, the note

@@ -29,6 +29,9 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from test_content_safety import (
+    _INTERNAL_IDS,  # pyright: ignore[reportPrivateUsage]
+)
 from upstream_sync import (
     ENV_VAR,
     SyncRecordError,
@@ -1144,6 +1147,194 @@ def test_a_non_canonical_section_is_a_note_not_a_failure() -> None:
     assert len(notes) == 1
     assert "tolerated until drained" in notes[0].message
     assert not [f for f in findings if not f.note]
+
+
+# A synthetic session id, built from pieces so that no line of this file holds a token of that
+# shape: a UUID whose third group opens with a version digit and whose fourth opens with a
+# variant digit. Never a fragment of a real id.
+_SESSION_ID_PARTS = ("12345678", "1234", "4abc", "8abc", "123456789abc")
+_PLANTED_SESSION_ID = "-".join(_SESSION_ID_PARTS)
+_NO_ID = "an earlier session"
+
+
+def test_the_lint_reads_the_session_id_shape_the_payload_scan_reads() -> None:
+    """Two copies of one fact: the shape the payload scan forbids in shipped files and the shape
+    the lint notes in an entry. The package cannot import the tests, so it holds its own copy."""
+    scanned = {why: pattern for pattern, why in _INTERNAL_IDS}["a host session id"]
+
+    assert checks.SESSION_ID_SHAPE_RE.pattern == scanned.pattern
+    assert checks.SESSION_ID_SHAPE_RE.flags == scanned.flags
+    assert scanned.search(f"recorded by {_PLANTED_SESSION_ID}")
+
+
+def _learnings_with(*contexts: str, title: str = "A second thing") -> str:
+    """An intake of well-formed entries in one canonical section, one entry per Context given.
+    The last entry carries `title`; the others are numbered."""
+    entries = [
+        f"### [2026-08-22] {title if number == len(contexts) else f'Entry {number}'}\n"
+        f"- **Context**: {context}\n"
+        "- **Finding**: it bites\n"
+        "- **Impact**: do not do that\n"
+        "- **Category**: pitfall\n"
+        for number, context in enumerate(contexts, start=1)
+    ]
+    return "# Project Learnings\n\n---\n\n## Common Pitfalls\n\n" + "\n".join(entries)
+
+
+def _planted_entry_without_its_impact(text: str) -> str:
+    """The intake with the Impact field taken out of the entry that holds the planted id, and
+    out of no other entry."""
+    kept = f"seen in {_PLANTED_SESSION_ID}\n- **Finding**: it bites\n"
+    assert text.count(kept + "- **Impact**: do not do that\n") == 1
+    broken = text.replace(kept + "- **Impact**: do not do that\n", kept)
+    assert broken.count("- **Impact**") == text.count("- **Impact**") - 1
+    return broken
+
+
+def _entry_line(text: str, number: int) -> int:
+    """The line of the `number`th entry heading of an intake."""
+    headings = [
+        index
+        for index, line in enumerate(text.splitlines(), start=1)
+        if line.startswith("### ")
+    ]
+    return headings[number - 1]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "the body",
+        "the body in upper case",
+        "the title",
+        "the body twice and the title",
+        "a fenced line",
+    ],
+)
+def test_an_entry_that_holds_a_session_id_shape_draws_one_note_with_its_line(
+    place: str,
+) -> None:
+    """Two well-formed entries: the second holds the planted id and draws one note with its own
+    line, the first draws none, and the same text without the id draws nothing at all."""
+    planted = {
+        "the body": _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID} once"),
+        "the body in upper case": _learnings_with(
+            "plain", f"seen in {_PLANTED_SESSION_ID.upper()} once"
+        ),
+        "the title": _learnings_with(
+            "plain", "plain too", title=f"Found in {_PLANTED_SESSION_ID}"
+        ),
+        "the body twice and the title": _learnings_with(
+            "plain",
+            f"{_PLANTED_SESSION_ID} and {_PLANTED_SESSION_ID.upper()}",
+            title=f"Found in {_PLANTED_SESSION_ID}",
+        ),
+        "a fenced line": _learnings_with("plain", "plain too")
+        + f"\n```text\nresume {_PLANTED_SESSION_ID}\n```\n",
+    }[place]
+    assert _PLANTED_SESSION_ID in planted.lower()
+    assert checks.lint_learnings(_learnings_with("plain", "plain too"), "x.md") == []
+
+    findings = checks.lint_learnings(planted, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(planted, 2), True)]
+    assert _PLANTED_SESSION_ID.lower() not in findings[0].message.lower(), (
+        "the note repeats the token it reports"
+    )
+    without = planted.replace(_PLANTED_SESSION_ID.upper(), _NO_ID).replace(
+        _PLANTED_SESSION_ID, _NO_ID
+    )
+    assert checks.lint_learnings(without, "x.md") == []
+
+
+@pytest.mark.parametrize(
+    "near_miss",
+    [
+        "0123456789abcdef" * 2 + "01234567",
+        "2026-08-22",
+        "2026-08-22T10:15:30",
+        "-".join(("12345678", "1234", "0abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "9abc", "8abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "7abc", "123456789abc")),
+        "-".join(("12345678", "1234", "4abc", "cabc", "123456789abc")),
+        _PLANTED_SESSION_ID + "0",
+        "0" + _PLANTED_SESSION_ID,
+    ],
+    ids=[
+        "a 40-character commit id",
+        "a date",
+        "a date and time",
+        "a UUID-like token with version digit 0",
+        "a UUID-like token with version digit 9",
+        "a UUID-like token with variant digit 7",
+        "a UUID-like token with variant digit c",
+        "the id with one more digit after it",
+        "the id with one more digit before it",
+    ],
+)
+def test_a_token_near_the_session_id_shape_draws_no_note(near_miss: str) -> None:
+    """The planted id fires in the same text, in the second entry, so the third entry's silence
+    is the token's and not the check's."""
+    text = _learnings_with(
+        "plain", f"seen in {_PLANTED_SESSION_ID}", f"seen in {near_miss} once"
+    )
+
+    findings = checks.lint_learnings(text, "x.md")
+
+    assert [(f.line, f.note) for f in findings] == [(_entry_line(text, 2), True)]
+
+
+def test_the_session_id_note_neither_hides_nor_replaces_a_finding_the_lint_already_reports() -> (
+    None
+):
+    """The planted entry also lacks a required field. What fails the run is exactly what fails it
+    for the same text without the id, and the note is there as well."""
+    broken = _planted_entry_without_its_impact(
+        _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    )
+
+    with_id = checks.lint_learnings(broken, "x.md")
+    without_id = checks.lint_learnings(
+        broken.replace(_PLANTED_SESSION_ID, _NO_ID), "x.md"
+    )
+
+    assert without_id and not [f for f in without_id if f.note]
+    assert [f for f in with_id if not f.note] == without_id
+    assert [(f.line, f.note) for f in with_id if f.note] == [
+        (_entry_line(broken, 2), True)
+    ]
+
+
+def test_lint_learnings_prints_the_session_id_note_and_keeps_its_exit_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the command: the note alone leaves the exit code at 0; beside a missing field the
+    exit code is 1 as it is today, the missing-field line is printed and the note is too."""
+    sound = _learnings_with("plain", f"seen in {_PLANTED_SESSION_ID}")
+    broken = _planted_entry_without_its_impact(sound)
+    line = _entry_line(sound, 2)
+
+    def lines_of(root: Path) -> list[str]:
+        """The printed lines that name the planted entry's line, without their location."""
+        where = checks.display_path(checks.target_path("learnings", root), root)
+        prefix = f"{where}:{line}: "
+        printed = capsys.readouterr().out.splitlines()
+        assert _PLANTED_SESSION_ID not in "\n".join(printed)
+        return [
+            text.removeprefix(prefix) for text in printed if text.startswith(prefix)
+        ]
+
+    first = _project(tmp_path / "sound", learnings=sound)
+    assert main(["lint", "learnings", "--project", str(first)]) == 0
+    notes = lines_of(first)
+    assert len(notes) == 1 and not notes[0].startswith("ERROR ")
+
+    second = _project(tmp_path / "broken", learnings=broken)
+    assert main(["lint", "learnings", "--project", str(second)]) == 1
+    printed = lines_of(second)
+    assert sorted(printed) == sorted(
+        ["ERROR entry missing required field 'Impact'", notes[0]]
+    )
 
 
 # --- hand-offs ----------------------------------------------------------------------------

@@ -914,6 +914,36 @@ def lint_hypotheses(
     return findings + _meta_synthesis_notes(text, where, terminal)
 
 
+# The host's session-id shape: a UUID whose third group opens with a version digit and whose
+# fourth opens with a variant digit. A commit id, a date and a UUID-like token with other digits
+# in those two places are not that shape and draw nothing. The payload scan of the test suite
+# holds the same pattern for shipped files, and a test fails when the two differ.
+SESSION_ID_SHAPE_RE = re.compile(
+    r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b"
+)
+
+
+def check_session_id_notes(blocks: Sequence[Block], where: str) -> list[LintFinding]:
+    """One note per entry whose title or body holds a token shaped like a host session id.
+
+    An intake entry is written for readers who never saw the session, and a session id names one
+    machine's session and means nothing to them. Report-only: a note is printed and never fails
+    the run, it changes no other finding, and it does not repeat the token it found.
+    """
+    return [
+        LintFinding(
+            where,
+            entry.line,
+            "NOTE: entry holds a token shaped like a host session id; generalise the entry "
+            "before it is shared (reported, never a failure)",
+            note=True,
+        )
+        for block in blocks
+        for entry in block.entries
+        if any(SESSION_ID_SHAPE_RE.search(line) for line in (entry.title, *entry.body))
+    ]
+
+
 def lint_learnings(
     text: str, where: str, since: date | None = None
 ) -> list[LintFinding]:
@@ -981,7 +1011,7 @@ def lint_learnings(
                         f"{len(LEARNINGS_SECTIONS)}",
                     )
                 )
-    return findings
+    return findings + check_session_id_notes(blocks, where)
 
 
 # --- hand-offs ----------------------------------------------------------------------------

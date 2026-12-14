@@ -669,8 +669,8 @@ permissions. There is no sandbox between a skill and your working tree. That is 
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
 
-Core also registers three command hooks. One stops entries being removed from
-`.ai/learnings.md` unless a consolidation plan was approved that day; the other two do
+Core also registers four command hooks. One stops entries being removed from
+`.ai/learnings.md` unless a consolidation plan was approved that day; the other three do
 nothing until a project switches them on. [What each hook does](plugins/core/README.md#hooks).
 
 ## License
