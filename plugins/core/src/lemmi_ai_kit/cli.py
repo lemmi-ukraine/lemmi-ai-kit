@@ -666,12 +666,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     usage_lessons_p = usage_sub.add_parser(
         "lessons",
-        help="record each learnings-buffer entry the ledger does not hold yet",
+        help="record each lesson of the learnings buffer and store the ledger does not hold yet",
         description=(
-            "Reads the project's .ai/learnings.md and appends a lesson record per entry whose "
-            "key (a short hash of its date and heading) the ledger does not hold: the entry's "
-            "task slug and entity ids, the ids it names or, with none, the ones found in its "
-            "text. Prints how many entries were recorded and how many were already recorded."
+            "Reads the project's .ai/learnings.md, then each .ai/learnings/*.md but README.md, "
+            "sorted by name, and appends a lesson record per entry whose key (a short hash of "
+            "its date and heading, whichever file holds it) the ledger does not hold: the "
+            "entry's task slug and entity ids, the ids it names or, with none, the ones found "
+            "in its text. Prints how many entries were recorded and how many were already "
+            "recorded, then how many sources it could not read, when any."
         ),
     )
     usage_lessons_p.add_argument(
@@ -679,9 +681,9 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="DIR",
         help=(
-            "the project whose .ai/learnings.md is read and whose ledger the records go "
-            "into, as an absolute path (a relative path is refused and nothing is written); "
-            "a repository directly inside it that holds .ai/ lends its slugs"
+            "the project whose .ai/learnings.md and .ai/learnings/ are read and whose ledger "
+            "the records go into, as an absolute path (a relative path is refused and nothing "
+            "is written); a repository directly inside it that holds .ai/ lends its slugs"
         ),
     )
 
