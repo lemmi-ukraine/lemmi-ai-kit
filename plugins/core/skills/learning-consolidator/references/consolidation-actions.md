@@ -87,7 +87,7 @@ Create a new skill or major skill component based on a cluster of related entrie
 This is the most complex action. Follow this process:
 
 It requires enabled `lemmi-ai-kit-skill-authoring`. If unavailable, keep these entries
-in the buffer and report the native plugin prerequisite; do not bypass creation or
+in the store and report the native plugin prerequisite; do not bypass creation or
 review. Resolve each named skill through the host's installed catalog and read its
 resources relative to that skill, not the current core plugin.
 
@@ -203,7 +203,7 @@ Combine multiple entries that describe the same underlying insight.
 
 ### KEEP
 
-Leave the entry in learnings.md for future reference.
+Leave the entry in its store file for future reference.
 
 **Criteria (ANY is sufficient):**
 - Entry is less than 2 weeks old (needs more validation time)
@@ -212,12 +212,12 @@ Leave the entry in learnings.md for future reference.
 - Unclear whether the entry is still relevant — needs investigation
 - Entry is about an external service quirk that may change
 
-**Dwell limit (lean-buffer invariant):** an entry may be KEPT for at most **2 consolidation
+**Dwell limit (lean-store invariant):** an entry may be KEPT for at most **2 consolidation
 runs**. To check: compare the entry's date against the two most recent `CONSOLIDATION` entries
 in `.ai/ai-changelog.md` whose `**Drained:**` count is above 0 (one without the line counts as
 drained) — if the entry predates both, KEEP is no longer available; this run must promote it to
 a home (`RULE`/`SKILL`/`README`/`COMMENT`) or `ARCHIVE` it. An entry that keeps dwelling is
-silent re-accumulation — the failure mode the intake-buffer model exists to prevent. Note
+silent re-accumulation — the failure mode the lean-intake model exists to prevent. Note
 "highly specific and valuable" entries usually have a home: README or comment.
 
 **Default action:** When in doubt (and within the dwell limit), KEEP. False negatives (keeping
@@ -226,7 +226,7 @@ prematurely) create rule bloat.
 
 ### ARCHIVE
 
-Remove the entry from learnings.md entirely.
+Remove the entry from its store file entirely.
 
 **Criteria (ANY is sufficient):**
 - The code/module/API the entry references no longer exists
@@ -283,7 +283,7 @@ Each learnings category requires different verification approaches during the Ac
 > **Legacy sections (tolerated until drained).** The two strategies below cover
 > pre-redistribution section names that are NOT part of the canonical set (see
 > `../../task-learnings/references/learnings-format.md` § Canonical Categories).
-> Use them only if such a section still exists in `.ai/learnings.md`; drain those entries to
+> Use them only if such a section still exists in a file of the store; drain those entries to
 > canonical homes and never create new entries under these names.
 
 ### Specification Engineering (legacy)
@@ -392,7 +392,7 @@ Entry Analysis Start
 ## Drain Landing Audit
 
 Phase 5's removal check and this landing check are **different failures**. Removal verification
-proves entries left the buffer. It is structurally blind to the opposite failure: an entry removed
+proves entries left the store. It is structurally blind to the opposite failure: an entry removed
 whose knowledge reached no home — deleted, not promoted.
 
 Hand-counting does not catch this at drain scale. The 2026-07-31 drain's manual accounting reported
@@ -400,21 +400,22 @@ Hand-counting does not catch this at drain scale. The 2026-07-31 drain's manual 
 including a rule the same consolidation then cross-referenced from a skill as if it existed —
 a dangling pointer to knowledge it had just deleted.
 
-Run it against the pre-drain snapshot: the buffer at the restore-point commit (Phase 5 requires
-that commit before any removal), written to a scratch file by the operator. **The second argument,
+Run it against the pre-drain snapshot: the store at the restore-point commit (Phase 5 requires
+that commit before any removal), exported by the operator into a snapshot directory with the
+docstring block that [§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5) points to. **The second argument,
 the base ref, is mandatory, and which ref is correct depends on whether the promotions are
 committed yet — this is the step's sharpest edge:**
 
 ```bash
 # Promotions still UNCOMMITTED (drain and promote in one session): HEAD is the pre-promotion state.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <pre-drain-snapshot>.md HEAD
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD
 
 # Promotions ALREADY COMMITTED (the mandated promote -> commit -> delete order, or a later
 # session finishing the drain): pass the commit BEFORE the promotion commit, never HEAD.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <pre-drain-snapshot>.md <promo-commit>~1
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <promo-commit>~1
 
 # Either case, with a home outside the ten default globs: one quoted --surface per glob.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <pre-drain-snapshot>.md HEAD --surface 'notes/**/*.md'
+uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD --surface 'notes/**/*.md'
 ```
 
 Passing `HEAD` after the promotions are committed makes the haystack ("lines ADDED since ref")
@@ -426,34 +427,39 @@ the current-contents scan versus `landed 78 / LOSS 25` in sound mode, hiding **1
 behind pre-existing tokens. Only the sound-mode figure may be quoted.
 
 **Exit codes.** 0 is clean: every entry landed (under `--current-contents` an exit 0 is an upper
-bound, never a clean audit). 1 is rows to adjudicate — a `[LOSS?]` row or a no-probe row remains —
+bound, never a clean audit). 1 is rows to adjudicate — a `[LOSS?]` row, a no-probe row or a `[FENCE?]` row (a snapshot
+file whose code fence never closes, with the headings it hides) remains —
 and **exit 1 means rows to adjudicate**: it is neither a crash nor a pass, and a caller that gates
 on the code must read it as "a human has work to do". 2 is a usage error or a run that could not
-measure (no ref, an unreadable snapshot or one with no entry, a diff that could not be taken):
-never read it as clean.
+measure (no ref, an unreadable snapshot or one with no entry, a snapshot of one file in a project
+with a store, a diff that could not be taken; a part of a snapshot directory that cannot be read
+makes the snapshot unreadable): never read it as clean.
 
 **Reconcile the report's coverage before trusting it.** The entry splitter matches only
 `### [`-prefixed headings, so entries headed `### YYYY-MM-DD — Title` are invisible and nothing
-reports the gap — the script prints its own parsed count as though it were the file's, and the
+reports the gap — the script prints its own parsed count as though it were the snapshot's, and the
 `lint` subcommand does not check the heading form either. On one drain that was **6 of 115** entries,
-three of them dispositioned KEEP. Always check `entries scanned` against
-`grep -c '^### ' <snapshot>` and hand-adjudicate the difference.
+three of them dispositioned KEEP. Always check `entries scanned` against the snapshot directory's
+`### ` heading count: Grep in count mode, pattern `^### `, over its legacy buffer and the top-level
+`*.md` files of its `.ai/learnings/`, its `README.md` left out as every reader leaves it out, the
+counts summed. Hand-adjudicate the difference.
 
 For each entry the script extracts its most distinctive backticked identifiers and greps every
 promotion surface: its ten default globs (AGENTS.md, CLAUDE.md, `docs/`, skills, cursor rules, kiro
 steering, task docs, and the READMEs and Python files under `src/`), plus each `--surface <glob>`
 the run adds. Neither scan counts a file that holds or quotes the entries themselves, whatever the
-globs match: the buffer (any `learnings.md`), the snapshot under audit (the path the run is given,
-whatever its name), every byte copy (`learnings-pre-drain-*.md`; an older one still holds the KEEP
-entries of earlier drains) and the two ledgers that quote what a drain removed (any
+globs match: the legacy buffer (any `learnings.md`), the snapshot under audit (the path the run is
+given, whatever its name, and every file under it when it is a directory), every file under the live
+store folder (`.ai/learnings/`), every byte copy (`learnings-pre-drain-*.md`; an older one still
+holds the KEEP entries of earlier drains) and the two ledgers that quote what a drain removed (any
 `ai-changelog.md`, any `improvement-hypotheses.md`), so a surface that reaches `.ai/` cannot land
-an entry in its own copy or in the record of its removal. Zero hits ⇒ `[LOSS?]`.
+an entry in its own copy, in another lesson or in the record of its removal. Zero hits ⇒ `[LOSS?]`.
 
 The sound scan reads `git diff`, which lists tracked and staged files only, so an untracked or
 ignored home adds no line and its entries read `[LOSS?]`. The report names each such file the globs
 match on its `untracked` and `ignored` lines and counts none of them as a landing; stage a home to
 count it, and [§ Homes outside the commit](#homes-outside-the-commit) is what stops its entries
-leaving the buffer.
+leaving the store.
 
 **Adjudicate every flagged row by hand and record the verdict.** Two row classes are expected-clean:
 
@@ -462,8 +468,8 @@ leaving the buffer.
 | ARCHIVED entries | Already covered elsewhere, stale, or superseded — by design they have no new home |
 | Entries whose only probe tokens are incidental | e.g. a file path mentioned once in the anecdote; the lesson landed under different wording |
 
-Anything else is knowledge deleted without a home: **recover it from the snapshot and promote it
-before proceeding.** Do not delete the byte copy until the audit is clean.
+Anything else is knowledge deleted without a home: **recover it from its file in the snapshot
+directory and promote it before proceeding.** Do not delete the byte copies until the audit is clean.
 
 The `no probe tokens` list needs the same treatment — those entries carry no backticked identifiers
 at all, so the script cannot speak to them and a human must confirm each one landed.
@@ -484,7 +490,8 @@ at all, so the script cannot speak to them and a human must confirm each one lan
 ### Homes outside the commit
 
 A home that is untracked, ignored or holds a change the commit leaves out is not in the repository
-after the commit, so an entry whose only home it is leaves with its buffer entry. Before the commit,
+after the commit, so the lesson of an entry whose only home it is leaves the repository when the
+drain removes that entry from the store. Before the commit,
 list the distinct home files the removed entries name (the plan's Target column and the decisions
 file's `target`, the file an ARCHIVE row says already covers the entry, and the home of every row
 adjudicated as landed by hand), and judge each against the paths the commit will take:
@@ -498,7 +505,8 @@ A home passes when it is one of the paths the commit takes, or is tracked and th
 prints nothing for it. A staged home the commit's paths leave out fails like an unstaged one, and an
 ignored home prints nothing to the second command, which is why the first is the pair's other half.
 A home that fails is not a landing: the operator stages it, the lesson moves to a tracked home, or
-the entry is recovered from the pre-drain snapshot and kept. Only where the project keeps that
+the entry is recovered from its file in the snapshot directory and kept, back in the store file it
+came from (written again when the drain deleted it). Only where the project keeps that
 folder untracked by its own rule may the plan name the home local-only, and the changelog entry then
 says the lesson lives only in that checkout. Print each home with its verdict beside the entry
 count.
@@ -536,26 +544,43 @@ It should be PROMOTE_TO_RULE or KEEP until 2+ related entries form a cluster.
 
 ## Pre-Drain Snapshot (Phase 5)
 
-**Commit the buffer as it stands BEFORE the first removal, in its own commit.** That commit is the
+**Commit the store as it stands BEFORE the first removal, in its own commit:** the legacy buffer
+`.ai/learnings.md` and the files of `.ai/learnings/`, whichever the project holds. That commit is the
 **restore point**: the recovery path if the drain goes wrong, the input of Step 6, and what the
 changelog entry cites, by commit id. The **pre-drain snapshot** (the term the consolidation critic and
-the audit script's help use) is the buffer as committed at the restore point, read through a scratch
-file.
+the audit script's help use) is the store as committed at the restore point, exported into a new
+folder, the **snapshot directory**, which lays the files out under it as the project does.
 
 **The commit and the copies are operator steps** ([§ Operator Steps](#operator-steps)): in their own
-terminal the operator commits the buffer, makes a byte copy and confirms it is byte-identical, and
-writes the buffer as it stands at the restore point to a scratch file outside the buffer's folder
-(`git show <commit>:<path>` redirected to that file). The session never names the buffer on a shell
-line. The audit script takes a file, not a commit, so the scratch file is what Step 6 is given, and it
-can be rebuilt from the commit id whenever the audit has to be re-run. You then confirm with Grep in
-count mode that the byte copy and the buffer hold the same number of entries, and cite the commit id
-in the changelog entry.
+terminal the operator commits the store, makes a byte copy of each store file the drain will write
+and confirms each is byte-identical, and exports the store at the restore point into the snapshot
+directory: a new folder outside the store's folder, kept out of every commit by lying in an ignored
+folder or outside the project. The export is the block that the module docstring of
+`scripts/drain_audit.py` prints after the words "From the project root:", the one place in these
+skills' files that prints a shell line naming a store file. This reference points to that block and
+does not copy it: the operator runs it as the docstring prints it, from the project root, with its
+two placeholders, `<restore-commit>` and `<snapshot-dir>`, filled in shell-quoted (the script's
+`--help` names the docstring as where the commands are, and the session may Read the docstring to
+show the operator the block). As the docstring says, each of the two paths is exported only when the
+commit holds it, and the block's last command checks that every file the commit holds under them
+reached the folder, since `git archive` leaves out a path a committed `.gitattributes` marks
+`export-ignore` with no error; the block stops with a non-zero exit at the first command that fails.
+The session never names a store file on a shell line. The audit
+script takes a directory, not a commit, so the snapshot directory is what Step 6 is given, and it can
+be rebuilt from the commit id whenever the audit has to be re-run. In a project with only the legacy
+buffer the snapshot may stay one file, the buffer as committed at the restore point written to a
+scratch file (`git show <commit>:<path>` redirected to that file); in a project with a store the
+audit refuses a snapshot of one file with exit 2, since it would leave the store's entries
+unaudited. You then confirm with Grep in count mode that each byte copy holds as many entries as its
+store file, and cite the commit id in the changelog entry.
 
-**The byte copy is a local safety net and is never committed.** Keep it, for example at
-`.ai/learnings-pre-drain-<date>.md`, until Step 6's audit is clean. It may live in an ignored folder
-such as `.ai/tmp/`, because the restore point is the evidence and the copy is not.
+**The byte copies are a local safety net and are never committed.** Keep them until Step 6's audit
+is clean, each under a name that starts `learnings-pre-drain-`, which the landing audit never counts
+as a home: for example `.ai/learnings-pre-drain-<date>.md` for the legacy buffer and
+`.ai/learnings-pre-drain-<date>--<file name>` for a store file. They may live in an ignored folder
+such as `.ai/tmp/`, because the restore point is the evidence and the copies are not.
 
-**Why the snapshot is a commit and not a file in the drain.** A snapshot file committed with the drain
+**Why the snapshot is a commit and not files in the drain.** A snapshot committed with the drain
 has to be removed before the merge, and removing a file breaks every citation that named its path
 (observed once: one change had to rewrite eight). A commit is not removed before the merge, so citing
 its id does not break the way citing a path does. Evidence that sits in a swept folder fails the
@@ -566,8 +591,9 @@ artifacts, the hypotheses ledger says 4 / 2 / 3) with nothing left to re-run and
 audit whose input cannot be rebuilt cannot support a "zero entries deleted without a home" claim: it is
 an assertion, not evidence, and an input rebuilt from the restore point is evidence.
 
-**Confirm with a command that the byte copy IS ignored, and that the project's ignore file lists it and
-the gate-record folder (`.ai/consolidation-gates/`), so neither can be staged by mistake:**
+**Confirm with a command, once per byte copy, that each IS ignored, and that the project's ignore
+file lists the copies and the gate-record folder (`.ai/consolidation-gates/`), so neither can be
+staged by mistake:**
 
 ```bash
 git check-ignore -v <byte-copy-path>;  echo "rc=$? (0 = ignored, good; 1 = NOT ignored, list it first)"
@@ -575,6 +601,54 @@ git check-ignore -v <byte-copy-path>;  echo "rc=$? (0 = ignored, good; 1 = NOT i
 
 A copy or a record that is not ignored can be staged by a broad `git add`, and a committed copy is the
 file this section rejects.
+
+## Draining the Store
+
+The plan, the decisions file and every removal name an entry by its key, `<relative path>: <title>`,
+as [§ Generated Triage Table](#generated-triage-table-phase-3) prints it, so a lesson added or
+removed elsewhere moves no row of the plan.
+
+- **Repeats.** The plan states each lesson's repeat count beside it, copied from the table's
+  `repeats` column: every `Repeats` record that names the lesson counts once, so two records in one
+  file count two, never one for the file. A lesson that no record names reads 0 there, and the plan
+  states no count for it. A
+  `Repeats` record is a field of the entry that holds it and leaves with that entry; the lesson it
+  names is decided on its own row.
+- **Only planned entries are removed.** A drain removes the entries its approved plan lists, and no
+  other. A lesson that arrives after the approval, appended by a peer to a planned file or written to
+  a new one, is in no row of the plan: it stays where it is and shows up in the next drain. The
+  fresh Read just before each write ([§ Section-Placement Audit](#section-placement-audit)) is what
+  finds it.
+- **A lesson the table could not parse stays.** A code fence that never closes, which the table
+  names with its file and the line it opens at, hides every heading after it in that file, and a
+  `### ` heading without `[` is listed as skipped with its path and line; neither kind has a row the
+  decisions file can join. Such a lesson, like the entry the open fence starts in, is removed only
+  when the plan decides on it by its path and line, and a file that still holds one is not deleted.
+- **A store file is deleted only when every entry in it at the moment of deletion was planned.**
+  After the file's planned entries are removed, Read it afresh, and again just before naming it to
+  the operator: name only a file that then holds no `### ` heading at all, nothing but blank lines
+  and `## ` category headers. No Read can stand for the deletion, because the file can still grow
+  after it: a session asks `learnings-file` for its path once, at its first entry, and keeps writing
+  that file, as `.ai/learnings/README.md` says, and a lesson appended in between is in no commit. So the
+  deletion checks again, in the same command. The operator ([§ Operator Steps](#operator-steps))
+  runs it in their own terminal, from the project root, on the day of the gate record that let the
+  drain remove the file's entries, with `<file>` the named file's path, filled in shell-quoted:
+
+  ```bash
+  grep -q '^### ' -- <file>; [ "$?" -eq 1 ] && rm -- <file>
+  ```
+
+  grep exits 1 only when it read the whole file and found no line that starts with `### `; a line
+  found (0) or a file it could not read (2) leaves the file in place. A named file that still
+  stands afterwards holds a lesson added during the drain, which waits for the next one, and the
+  changelog entry names only the files the command deleted.
+- **The legacy buffer** `.ai/learnings.md` is drained like any store file, and no session writes a
+  new lesson to it. A drain that removes its last entry leaves it holding only its header (the title
+  and instructions above its first `## ` category header), or the operator deletes it with the
+  command above, under the same gate record, when a fresh Read finds no line in it that starts with
+  `### `, its header and empty category headers being all it holds; nothing else deletes it.
+- **A merged entry** goes into the file of its newest source entry, under that file's own category
+  section, and each source entry is removed from its own file.
 
 ### Removing an entry stops at the next SECTION HEADER, not the next entry
 
@@ -626,31 +700,34 @@ chronological catch-all that misleads cluster detection (and your per-section co
 section boundaries by parsing the structure (count `### [` entries per `## ` section), not by
 eyeballing — and re-file mis-placed entries.
 
-**Check `Interaction & Workflow Friction` first — it is the file's LAST `## ` header AND its name
-reads broad, so it is doubly exposed to catch-all drift.** Audit its entries against the
+**Check `Interaction & Workflow Friction` first — it is the legacy buffer's LAST `## ` header, and
+in any file its name reads broad, so it is exposed to catch-all drift, doubly so in the buffer.** Audit its entries against the
 `interaction` vs `pitfall` test in `learnings-format.md` (does the finding turn on the CODE, or on
 how the work was conducted?), not on the assumption that placement was deliberate. For any mass archive/re-file in later phases, use a
 **dry-run script** that asserts each kill/move pattern matches **exactly once** and reports
-the before/after entry-count delta. Run the dry run on the pre-drain snapshot's scratch file, never
-on the live buffer (an append is never blocked, so a run against the live file cannot be checked
-exactly), and check its before/after table against the plan. Just before the live write, Read the
-buffer afresh, and when entries arrived since the snapshot, re-run the dry run on a copy of the
-buffer as it now stands, made by the operator as the snapshot is. Botched edits to an append-log are silent
+the before/after entry-count delta. Run the dry run on each file's copy in the snapshot directory,
+never on the live store file (an append is never blocked, so a run against a live file cannot be
+checked exactly), and check its before/after table against the plan. Just before the drain's live
+write to each store file it writes, by this script or by Edit, Read that file afresh; when entries
+arrived since the snapshot, they are in no row of the plan and stay
+([§ Draining the Store](#draining-the-store)), and a scripted write re-runs the dry run on a copy of
+the file as it now stands, made by the operator as the byte copies are. Botched edits to an append-log are silent
 (entries vanish or malform with nothing failing).
 
 ## Buffer Copies and Parked Lessons
 
-The cadence guard and Phase 1 read the checked-out buffer, and a drain that starts from that file
+The cadence guard and Phase 1 read the checked-out store, and a drain that starts from those files
 alone misses an entry only another copy holds: the entry stays out of every plan until that copy is
-merged or popped. Before reading the buffer, list its other copies and fold each entry only a copy
+merged or popped. Before reading the store, list its other copies and fold each entry only a copy
 holds into the one intake, so the plan covers it. A dry run lists the copies and appends nothing.
 
-- **Stashes.** `git stash list` names them. Each stash holds its own copy of the buffer: read it
-  and count its entries.
+- **Stashes.** `git stash list` names them. Each stash can hold its own copy of any store file:
+  read each and count its entries.
 - **Branches ahead of the trunk.** `git branch --no-merged <trunk>` names the branches that carry
-  commits the trunk lacks, and any of them can carry another buffer: read it and count its entries.
-- **Backups and snapshots.** Any other copy the project keeps, an earlier drain's byte copy among
-  them. The byte copy stays the operator's ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)):
+  commits the trunk lacks, and any of them can carry another copy of a store file, or a store file
+  the checkout lacks: read each and count its entries.
+- **Backups and snapshots.** Any other copy the project keeps, an earlier drain's byte copies among
+  them. The byte copies stay the operator's ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)):
   this section reads copies and never makes or moves one.
 
 ```
@@ -660,19 +737,20 @@ git show '<ref>:<path>' > <scratch file>
 ```
 
 Reading a copy's bytes is an operator step, by the route of [§ Operator Steps](#operator-steps): in
-their own terminal the operator writes the copy to a scratch file outside the buffer's folder, one
-file per copy (`<ref>` is `stash@{N}` or a branch, `<path>` the buffer's path), and the session
-never names the buffer on a shell line. The session reads each scratch file, compares its `### `
-heading lines with the buffer's own, and appends each entry only the copy holds with Edit under its
-own `## ` category section (the placement rule of `task-learnings`), never at the file end; an
-entry both hold is never added twice. A copy made before the last drain also holds entries that
+their own terminal the operator writes each copy to a scratch file outside the store's folder, one
+file per store file a ref holds (`<ref>` is `stash@{N}` or a branch, `<path>` the path of the legacy
+buffer or of a store file), and the session never names a store file on a shell line. The session
+reads each scratch file, compares its `### ` heading lines with those of the same file in the
+checkout, and appends each entry only the copy holds with Edit under its own `## ` category section
+of that file (the placement rule of `task-learnings`), never at the file end; an entry both hold is
+never added twice, and a store file only the copy holds is written whole, under its own path. A copy made before the last drain also holds entries that
 drain removed: Phase 2's Steps 1 and 2 archive them again (stale or superseded in Step 1, already
 covered in Step 2), so they cost a plan row and no promotion.
 
 **Record the drain on the branch that merges.** Write the run's `CONSOLIDATION` entry in
 `.ai/ai-changelog.md` on the branch that will merge. The cadence guard (Phase 1, step 0) reads the
 checked-out changelog, so a drain recorded on a branch that never merges reads as no drain, and the
-next session finds the buffer overdue again.
+next session finds the store overdue again.
 
 **Parked lessons.** If the project's hand-off format has a section for lessons not yet recorded as
 intake, read that section of the project's hand-off notes in Phase 1 and list each lesson in the
@@ -682,7 +760,7 @@ what its first write left in that section, so leave it out while the project's l
 sessions names it or its own ledger says so (in the kit's hand-off template, a `Safe to close:` line
 whose `no - ...` names running work); name each such note in the inventory as skipped, and read it
 after that session closes. A `blocked` status marks a finished stop, never a running one. A
-candidate is analysed like an entry, and none is copied into the buffer before the operator
+candidate is analysed like an entry, and none is copied into the store before the operator
 approves the plan.
 
 ## Verifying Parked Patterns
@@ -764,7 +842,7 @@ stays out), plus one planted wrong verdict it must reverse: a row whose home hol
 not the entry's specific. When more rows qualify, the plan says how the four were picked, and the
 rest are listed as unchecked, never as passed.
 
-Its brief holds each row's whole entry, copied unedited from a Read of the buffer, and the evidence
+Its brief holds each row's whole entry, copied unedited from a Read of its store file, and the evidence
 its reason names (the home's passage, the newer entry that supersedes it, or the commit or search
 that shows what it describes is gone), never the author's notes. The reader contract is the
 critic's C6 (`post-task-review`, fix-rounds reference, section 2): the planted row's key stays out
@@ -776,41 +854,46 @@ file and listed for the operator in the plan; a read that could not run is `not 
 
 ## Operator Steps
 
-Four steps need bytes of the buffer that no Grep, Read or Edit call delivers: the previous drain's
-heading count at its commit (Phase 1), every other copy of the buffer (Phase 1), the restore-point
-commit and the local byte copy (Phase 5)
-and the critic's recovery read of the buffer's last committed contents (check C1 of
-`consolidation-critic`). No kit script makes these commits, copies or reads (the `lint learnings`
-subcommand reads the buffer to check it, and copies nothing). **In every project the operator makes
-each commit, copy or read in their own terminal** and the session never names the buffer on a shell
-line: Phase 1, Phase 5 and C1 describe this one route. A project whose own rules (AGENTS.md or its
-override document) keep the buffer path
+Four steps need bytes of the store that no Grep, Read or Edit call delivers: the previous drain's
+heading count at its commit (Phase 1), every other copy of the store (Phase 1), the restore-point
+commit with its snapshot directory and the local byte copies (Phase 5)
+and the critic's recovery read of the store's last committed contents (check C1 of
+`consolidation-critic`). A fifth makes a change no Edit makes: deleting a file the drain emptied
+(Phase 5). No kit script makes these commits, copies, reads or deletions (the `lint learnings`
+subcommand reads the store to check it, and copies nothing). **In every project the operator makes
+each commit, copy, read or deletion in their own terminal** and the session never names a store file
+on a shell line: Phase 1, Phase 5 and C1 describe this one route. A project whose own rules
+(AGENTS.md or its override document) keep the store's paths
 off session shell lines requires exactly this; a project without such a rule takes the same route,
-because these skills print no shell line that names the buffer and a session's routes on it are
-the three below. Either way the route is stricter than the kit's guard, which judges a shell line
-by the shape of its text, best-effort, and matches only shapes that can rewrite or delete the
-buffer: a plain read or copy passes it, while an inline script that reads the buffer and writes
+because the instructions of these skills print no shell line that names a store file (the one place
+in their files that prints one is the snapshot block of `drain_audit.py`'s module docstring, which
+the operator runs: [§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) and a session's routes on
+one are the three below. Either way the route is stricter than the kit's guard, which judges a shell line
+by the shape of its text, best-effort, and matches only shapes that can rewrite or delete a store
+file: a plain read or copy passes it, while an inline script that reads a store file and writes
 another file is a known false positive.
 
-The routes a session may use on the buffer are the three the guard names when it denies a line:
+The routes a session may use on the buffer and on every other store file are the three the guard
+names when it denies a line:
 **Grep in count mode** (pattern `^### \[`) to count entries, **Read with offset and limit** to read
 them, and **Edit appending under the entry's own category header** to add one.
 
 | Step | The operator, in their own terminal | The session, afterwards |
 |---|---|---|
-| Previous drain's count (Phase 1, step 0) | reads the buffer's `### ` heading count at the drain's commit | compares it with the post-drain count the drain reported |
-| Copies of the buffer (Phase 1, step 1) | writes each copy to its own scratch file outside the buffer's folder, with the command in [§ Buffer Copies and Parked Lessons](#buffer-copies-and-parked-lessons) | reads each scratch file, then appends the entries only the copy holds under their own category sections |
-| Restore point and byte copy (Phase 5) | commits the buffer as it stands in its own commit, copies it to the byte copy's path, confirms the copy is byte-identical, and writes the buffer at that commit to a scratch file for Step 6 | confirms with Grep in count mode that the byte copy and the buffer hold the same number of entries, then cites the commit id |
-| Recovery read (C1, no snapshot exists) | writes the buffer's last committed contents to a scratch path that is NOT the byte copy's path | audits against it and states the coverage as partial: a reconstruction is not evidence |
+| Previous drain's count (Phase 1, step 0) | reads the store's `### ` heading count at the drain's commit, every store file together | compares it with the post-drain count the drain reported |
+| Copies of the store (Phase 1, step 1) | writes each copy of a store file to its own scratch file outside the store's folder, with the command in [§ Buffer Copies and Parked Lessons](#buffer-copies-and-parked-lessons) | reads each scratch file, then appends the entries only the copy holds under their own category sections |
+| Restore point and byte copies (Phase 5) | commits the store as it stands in its own commit, copies each store file the drain will write to its byte copy's path, confirms each copy is byte-identical, and exports the store at that commit into the snapshot directory for Step 6 with the block of `drain_audit.py`'s module docstring ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) | confirms with Grep in count mode that each byte copy holds as many entries as its store file, then cites the commit id |
+| Deleting an emptied file (Phase 5) | runs, for each file the session names after its last fresh Read, the command in [§ Draining the Store](#draining-the-store), which deletes the file only when no line in it starts with `### ` at that moment, on the day of the gate record | Reads each named file: one that still stands keeps its new lesson for the next drain. Then re-counts the store with Grep in count mode against the count the plan leaves (more is a peer's new entries, fewer is a loss in a file that stays); the re-count cannot see a lesson deleted with its file, which only the command's own check guards. Then names each file the command deleted in the changelog entry |
+| Recovery read (C1, no snapshot exists) | exports the store's last committed contents into a new scratch folder with that same block, the last commit as `<restore-commit>`, never over a byte copy's path | audits against it and states the coverage as partial: a reconstruction is not evidence |
 
 ## Gate Record
 
 Phase 3 ends in a STOP, and a prose stop was skipped once: a drain removed 263 entries without ever
 presenting its plan. The learnings guard, a PreToolUse hook the core pack ships, now denies a call
-it sees removing entries from the buffer unless a **gate record** exists:
-`.ai/consolidation-gates/<YYYY-MM-DD>-plan-approved.md` under the project root. It sees an Edit or
-Write exactly, by counting entries; a shell call it judges by the shape of the command text,
-best-effort and with known gaps.
+it sees removing entries from the legacy buffer or a store file, or deleting one, unless a **gate
+record** exists: `.ai/consolidation-gates/<YYYY-MM-DD>-plan-approved.md` under the project root. It
+sees an Edit or Write exactly, by counting the entries of the one file it writes; a shell call it
+judges by the shape of the command text, best-effort and with known gaps.
 
 - **Day rule.** `<YYYY-MM-DD>` is today's LOCAL calendar day, as the machine running the hook reads
   it. A record dated an earlier day does not count: approval and drain must happen on the same
@@ -819,8 +902,8 @@ best-effort and with known gaps.
   stripped (characters, not bytes). Write the approved Phase 3 plan itself, not a stub: an absent,
   empty or short record denies the removal, and the denial names the path it needs.
 - **When.** Write the record only AFTER the operator's approval of the plan, never before it.
-- **What it gates.** Removals only. Appends to the buffer are never blocked, so intake stays
-  frictionless.
+- **What it gates.** Removals only. Appends to a store file, and a new store file, are never
+  blocked, so intake stays frictionless.
 - **What it is.** A written claim, not enforcement. The record is forgeable: nothing proves a human
   approved the plan, and a session can write the file itself. It turns skipping the gate from an
   invisible omission into a dated written claim that `consolidation-critic` and the changelog entry
@@ -865,7 +948,7 @@ The editor's brief carries two rules:
   so that a diff of the copy against the file shows what changed, which `git diff` cannot show for
   an untracked file; or name the document in the return and stop.
 - **Before returning a lesson as not landed, search the whole tree** for its key terms
-  (`git grep -n --untracked "<term>"`) and quote every file outside the buffer and its copies that
+  (`git grep -n --untracked "<term>"`) and quote every file outside the store and its copies that
   carries it.
 
 No editor's file set holds CLAUDE.md or a harness settings file: such a change is the operator's,
