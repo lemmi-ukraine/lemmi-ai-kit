@@ -1579,9 +1579,14 @@ def test_each_task_holds_its_own_rows_figures_and_unattributed_only_sessions_wit
 
 def test_a_row_without_token_figures_adds_nothing_to_its_task(tmp_path: Path) -> None:
     """s1's newest record (`a-task`) holds figures and its older one (`b-task`) none: `a-task`
-    counts it and `b-task` has no row. s2's newest record (`c-task`) holds none and its older one
-    (`d-task`) holds figures: s2 is measured without them, so no block holds anything of it.
-    Guard: the model holds all four rows."""
+    counts it and `b-task` has no row. s2's newest record (`c-task`) holds none, an older one
+    (`d-task`) holds figures and another (`e-task`) `tokens` of another shape: s2 is measured
+    without them, so no block holds anything of it, and the figures by thread and model that
+    `e-task` leaves out count nothing in the denominators. Guard: the model holds all five rows,
+    and the reader leaves out `e-task`'s figures by thread and model."""
+    another_shape = _record(
+        {"tokens": 5}, session=_sid(1402), slug="e-task", at=_EARLIER
+    )
     model = _model_of(
         tmp_path,
         _record({}, session=_sid(1401), slug="b-task", at=_EARLIER),
@@ -1596,6 +1601,7 @@ def test_a_row_without_token_figures_adds_nothing_to_its_task(tmp_path: Path) ->
             slug="d-task",
             at=_EARLIER,
         ),
+        another_shape,
         _record({}, session=_sid(1402), slug="c-task"),
     )
     assert sorted(model.rows) == [
@@ -1603,7 +1609,9 @@ def test_a_row_without_token_figures_adds_nothing_to_its_task(tmp_path: Path) ->
         (_sid(1401), "b-task"),
         (_sid(1402), "c-task"),
         (_sid(1402), "d-task"),
+        (_sid(1402), "e-task"),
     ]
+    assert _read(another_shape) == TokenFigures(not_read=1, models_left_out=True)
     part = part_tokens(model)
 
     assert part[2] == (
@@ -1619,11 +1627,13 @@ def test_a_row_without_token_figures_adds_nothing_to_its_task(tmp_path: Path) ->
 def test_figures_not_read_count_the_newest_rows_and_the_model_figures_of_each_other_task_row(
     tmp_path: Path,
 ) -> None:
-    """The case, one session: its older record (`a-task`) holds `tokens` of another shape; its
+    """The case, two sessions: s1's older record (`a-task`) holds `tokens` of another shape; its
     newest (`b-task`) holds main-thread output 10, a run of `review` whose `tokens` is a list and
-    a `loadVersions` that is a count. The denominators count 3: the newest record's 2, and the
-    older record's figures by thread and model, which the Tasks block reads; `a-task` still
-    counts the session, with no figure, and `review` prints its run with no figure. The guard,
+    a `loadVersions` that is a count; s4's one record (`f-task`), its newest, holds `tokens` of
+    another shape. The denominators count 4: s1's newest record's 2, s4's figures by thread and
+    model once, though the Tasks block reads that row as well, and the figures by thread and
+    model of s1's older record, which the Tasks block reads; `a-task` and `f-task` still count
+    their session, with no figure, and `review` prints its run with no figure. The guard,
     another window: s2's older record (`c-task`) holds figures by thread and model (output 20)
     beside a kind whose `tokens` is a list and a skill whose span figures are one longer than its
     spans; s3's older record, under `unattributed`, holds `tokens` of another shape and its newest
@@ -1643,16 +1653,18 @@ def test_figures_not_read_count_the_newest_rows_and_the_model_figures_of_each_ot
             session=_sid(1801),
             slug="b-task",
         ),
+        _record({"tokens": 6}, session=_sid(1804), slug="f-task"),
     )
 
     assert part[2] == (
-        "- sessions with token figures: 1; measured without them: 0; not measured: 0; "
-        "token figures not read: 3"
+        "- sessions with token figures: 2; measured without them: 0; not measured: 0; "
+        "token figures not read: 4"
     )
     assert _block(part, "Workflow kinds")[1:] == [["review", "1", "0", "0", "0"]]
     assert _block(part, "Tasks")[1:] == [
         ["a-task", "1", "0", "0", "0"],
         ["b-task", "1", "10", "0", "0"],
+        ["f-task", "1", "0", "0", "0"],
     ]
 
     kind_and_span = _record(
