@@ -27,6 +27,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -1027,7 +1028,7 @@ _ARM_BASE: list[tuple[str, Callable[[Path], dict[str, Any]], str]] = [
     ("Write shrinks 3 entries to 1", _write("# Learnings\n\n### A\nbody\n"), "DENY"),
     (
         "Write grows 3 entries to 4",
-        _write("# L\n\n### A\n\n### B\n\n### C\n\n### D\n"),
+        _write("# L\n\n### [one] A\n\n### [two] B\n\n### [three] C\n\n### [four] D\n"),
         "ALLOW",
     ),
 ]
@@ -1400,3 +1401,960 @@ def test_a_line_of_exactly_the_limit_is_judged_and_one_more_is_denied(
     )
     assert _decision(at) == "ALLOW"
     assert _decision(over) == "DENY"
+
+
+# ============================================================ the store: one file per task
+#
+# W4 phase 1 (learnings-storage-and-sharing, T5) moves lessons from the legacy buffer into a
+# store of one file per task under `.ai/learnings/`. The gate guards every file the readers list,
+# the legacy buffer and each top-level `*.md` of the folder but its README, and only those. S10 is
+# the spec's mixed store (test-cases.md, "Fixtures the Cases Share"); the gate reads no git, so it
+# is built as plain files. These tests set stdin and the project folder with `monkeypatch`: both
+# are process state the hook reads, as the harness supplies them.
+
+_LEGACY = ".ai/learnings.md"
+_ALPHA = ".ai/learnings/alpha-task.md"
+_ALPHA_2 = ".ai/learnings/alpha-task--2.md"
+_BETA = ".ai/learnings/2026-12-01-beta-topic.md"
+_STORE_README = ".ai/learnings/README.md"
+_NOTES = ".ai/learnings/notes.txt"
+_REPEATED_TITLE = "Gate: appends stay unmatched"
+
+# S10's listing, as its construction gives it: the legacy buffer, then the store's top-level
+# `*.md` files but its README, sorted by path (`-` sorts before `.`, so a part file comes first).
+_S10_LISTING = [_LEGACY, _BETA, _ALPHA_2, _ALPHA]
+_S10_ENTRIES = 10
+
+
+def _entry(
+    title: str, context: str = "alpha-task: a gate case", extra: str = ""
+) -> str:
+    return (
+        f"### [2026-12-01] {title}\n"
+        f"- **Context**: {context}\n"
+        "- **Finding**: what the session found\n"
+        "- **Impact**: what to do next time\n"
+        f"{extra}\n"
+    )
+
+
+def _s10_files() -> dict[str, str]:
+    """S10: 10 entries in the listed files; the README's 2 example headings and the 1 entry of
+    `notes.txt` are none, so a reader that counts either gives 12 or 11."""
+    repeats = f"- **Repeats**: {_ALPHA}: {_REPEATED_TITLE}\n"
+    return {
+        _LEGACY: (
+            "# Project Learnings\n\nThe legacy intake buffer.\n\n---\n\n"
+            "## Common Pitfalls\n\n"
+            + _entry("Legacy one")
+            + _entry("Legacy two", "delta-task: a pitfall")
+            + "## Pattern Discoveries\n\n"
+            + _entry("Legacy three", "epsilon-task: a pattern")
+        ),
+        _ALPHA: (
+            _entry("Alpha one")
+            + _entry(_REPEATED_TITLE)
+            + _entry("Alpha three")
+            + _entry("Alpha four")
+        ),
+        _ALPHA_2: _entry("Alpha part one"),
+        _BETA: (
+            _entry("Beta one", "alpha-task: the repeat")
+            + _entry("Beta two", "delta-task: a repeat", extra=repeats)
+        ),
+        _STORE_README: (
+            "# The learnings store\n\nOne file per task. An entry looks like this:\n\n"
+            "### [YYYY-MM-DD] A short title\n\nand a second one like this:\n\n"
+            "### [YYYY-MM-DD] Another short title\n"
+        ),
+        _NOTES: _entry("Notes are not a store file"),
+    }
+
+
+def _make_s10(root: Path) -> Path:
+    for rel, text in _s10_files().items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    return root
+
+
+def _judge(
+    payload: dict[str, Any], project_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """What the guard prints for `payload`, run in this process as `_guard_out` runs it."""
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project_dir))
+    with contextlib.redirect_stdout(out):
+        _guard_main()()
+    return out.getvalue().strip()
+
+
+def _store_edit(
+    project_dir: Path, rel: str, old: str, new: str, tool: str = "Edit"
+) -> dict[str, Any]:
+    path = str(project_dir / rel)
+    if tool == "MultiEdit":
+        edits = [{"old_string": old, "new_string": new}]
+        return {"tool_name": tool, "tool_input": {"file_path": path, "edits": edits}}
+    return {
+        "tool_name": tool,
+        "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+    }
+
+
+def _first_entry(text: str) -> str:
+    """The first entry block of a file: its `### [` heading to the line before the next one."""
+    start = text.index("### [")
+    following = text.find("\n### [", start + 1)
+    return text[start : following + 1 if following != -1 else len(text)]
+
+
+def _removes_first_entry(project_dir: Path, rel: str) -> dict[str, Any]:
+    block = _first_entry((project_dir / rel).read_text(encoding="utf-8"))
+    return _store_edit(project_dir, rel, block, "")
+
+
+# ------------------------------------------------------------ the Edit and Write arms (C-12)
+
+
+def test_tc_126_removing_a_store_entry_needs_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-126: Edit and MultiEdit removing one entry from a default file and a part file, and a
+    Write replacing a file with one entry fewer, are denied without the record and allowed with
+    it."""
+    project = _make_s10(tmp_path)
+    beta_kept = _entry("Beta one", "alpha-task: the repeat")
+    calls = [
+        ("Edit", _ALPHA, _removes_first_entry(project, _ALPHA)),
+        ("Edit", _ALPHA_2, _removes_first_entry(project, _ALPHA_2)),
+        (
+            "MultiEdit",
+            _ALPHA,
+            _store_edit(project, _ALPHA, _entry("Alpha three"), "", "MultiEdit"),
+        ),
+        (
+            "MultiEdit",
+            _ALPHA_2,
+            _store_edit(project, _ALPHA_2, _entry("Alpha part one"), "", "MultiEdit"),
+        ),
+        (
+            "Write",
+            _BETA,
+            {
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(project / _BETA), "content": beta_kept},
+            },
+        ),
+    ]
+    for tool, rel, payload in calls:
+        out = _judge(payload, project, monkeypatch)
+        assert _decision(out) == "DENY", (
+            f"{tool} on {rel}: not denied without the record"
+        )
+        reason = _reason(out)
+        assert f"would remove 1 entry from {rel}, " in reason, reason[:200]
+        assert "plan-approved.md" in reason
+    _approve(project, "x" * 250)
+    for tool, rel, payload in calls:
+        assert _judge(payload, project, monkeypatch) == "", f"{tool} on {rel}: denied"
+
+
+def test_tc_127_creating_appending_and_reading_store_files_pass_silently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-127: a new store file, an appended entry and every read shape pass with no output;
+    in the same project a removal is denied, so the hook does judge store paths."""
+    project = _make_s10(tmp_path)
+    last = _entry("Alpha four")
+    allowed = [
+        (
+            "Write creating gamma-task.md",
+            {
+                "tool_name": "Write",
+                "tool_input": {
+                    "file_path": str(project / ".ai/learnings/gamma-task.md"),
+                    "content": _entry("Gamma one", "gamma-task: a new task"),
+                },
+            },
+        ),
+        (
+            "Edit appending an entry to alpha-task.md",
+            _store_edit(project, _ALPHA, last, last + _entry("Alpha five")),
+        ),
+        (
+            "MultiEdit appending an entry to alpha-task--2.md",
+            _store_edit(
+                project,
+                _ALPHA_2,
+                _entry("Alpha part one"),
+                _entry("Alpha part one") + _entry("Alpha part two"),
+                "MultiEdit",
+            ),
+        ),
+        (
+            "echo >> a store file",
+            _shell(
+                "Bash", "echo '### [2026-12-02] New' >> .ai/learnings/alpha-task.md"
+            ),
+        ),
+        ("cat a store file", _shell("Bash", "cat .ai/learnings/alpha-task.md")),
+        (
+            "grep -n a store file",
+            _shell("Bash", "grep -n '^### \\[' .ai/learnings/alpha-task--2.md"),
+        ),
+        ("git diff -- the store", _shell("Bash", "git diff -- .ai/learnings/")),
+        (
+            "Get-Content a store file",
+            _shell("PowerShell", "Get-Content .ai/learnings/alpha-task.md"),
+        ),
+        (
+            "Get-Content a store file, backslashes",
+            _shell("PowerShell", "Get-Content .ai\\learnings\\alpha-task.md"),
+        ),
+    ]
+    assert not _record_path(project).exists()
+    removal = _judge(_removes_first_entry(project, _ALPHA), project, monkeypatch)
+    assert _decision(removal) == "DENY", (
+        "the positive precondition: a removal is denied"
+    )
+    for name, payload in allowed:
+        assert _judge(payload, project, monkeypatch) == "", (
+            f"{name}: not allowed silently"
+        )
+
+
+# ------------------------------------------------------------------ the shell arm (C-12)
+
+_STORE_FORMS = (
+    ".ai/learnings/alpha-task.md",
+    "./.ai/learnings/alpha-task--2.md",
+    ".ai/learnings",
+    ".ai/learnings/",
+)
+_STORE_FORM_POWERSHELL = ".ai\\learnings\\alpha-task.md"
+
+
+def _forms(tool: str) -> tuple[str, ...]:
+    return _STORE_FORMS + ((_STORE_FORM_POWERSHELL,) if tool == "PowerShell" else ())
+
+
+# The `_SHELL_ROWS` rows whose command names `.ai/learnings.md`: the only rows a store path can
+# be put into. The others name another file or none, so a copy of them would judge the legacy
+# command again and only inflate the count; the store's own analogues of their shapes are in
+# `_STORE_SHAPES` below.
+_SUBSTITUTABLE_ROWS: list[Row] = [
+    row for row in _SHELL_ROWS if ".ai/learnings.md" in row[2]
+]
+
+# (the name of the `_SHELL_ROWS` row it comes from, the path form put in place of
+# `.ai/learnings.md`, tool, command, required decision)
+_STORE_SHELL_ROWS: list[tuple[str, str, str, str, str]] = [
+    (name, form, tool, command.replace(".ai/learnings.md", form), required)
+    for name, tool, command, required in _SUBSTITUTABLE_ROWS
+    for form in _forms(tool)
+]
+
+
+def test_tc_128_every_shell_shape_keeps_its_decision_on_store_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-128: each row of today's shell table, with the legacy path replaced in turn by a store
+    file, a part file, the folder and the folder with a slash (and a backslashed store file in
+    PowerShell rows), keeps its decision: DENY without the record and ALLOW with it, ALLOW and
+    GAP rows ALLOW. Only rows whose command names the legacy path are counted, each once per
+    form, and each copy's command is a changed one. The judge is also called directly, because
+    main() fails open and a crash there would read as an ALLOW."""
+    bash = sum(1 for row in _SUBSTITUTABLE_ROWS if row[1] == "Bash")
+    powershell = sum(1 for row in _SUBSTITUTABLE_ROWS if row[1] == "PowerShell")
+    assert bash + powershell == len(_SUBSTITUTABLE_ROWS)
+    left_out = [row for row in _SHELL_ROWS if row not in _SUBSTITUTABLE_ROWS]
+    spelled_otherwise = [
+        row[0] for row in left_out if re.search(r"\.ai[\\/]+learnings", row[2], re.I)
+    ]
+    assert not spelled_otherwise, (
+        f"the legacy path in another spelling: {spelled_otherwise}"
+    )
+    assert len(_STORE_SHELL_ROWS) == bash * len(_STORE_FORMS) + powershell * (
+        len(_STORE_FORMS) + 1
+    )
+    original = {row[0]: row[2] for row in _SHELL_ROWS}
+    unchanged = [
+        f"{row[0]} [{row[1]}]"
+        for row in _STORE_SHELL_ROWS
+        if row[3] == original[row[0]] or row[1] not in row[3]
+    ]
+    assert not unchanged, "copies whose command was not substituted:\n" + "\n".join(
+        unchanged
+    )
+    for name, tool, _command, _required in _SUBSTITUTABLE_ROWS:
+        forms = [row[1] for row in _STORE_SHELL_ROWS if row[0] == name]
+        assert forms == list(_forms(tool)), name
+    for form in (*_STORE_FORMS, _STORE_FORM_POWERSHELL):
+        substituted = {
+            row[4] for row in _STORE_SHELL_ROWS if row[1] == form and form in row[3]
+        }
+        assert {"ALLOW", "DENY"} <= substituted, f"{form}: rows of one decision only"
+
+    judge = _guard_module()._shell_shape  # pyright: ignore[reportPrivateUsage]
+    project = _make_s10(tmp_path)
+    wrong: list[str] = []
+    for name, form, tool, command, required in _STORE_SHELL_ROWS:
+        want = {"GAP": "ALLOW", "FPOS": "DENY"}.get(required, required)
+        got = _decision(_judge(_shell(tool, command), project, monkeypatch))
+        if got != want:
+            wrong.append(
+                f"{name} [{form}]: required {want}, got {got}: {command[:120]!r}"
+            )
+        if "learnings" not in command.lower():
+            continue  # main() returns before the judge for these
+        if (judge(command, tool) is not None) != (want == "DENY"):
+            wrong.append(f"{name} [{form}]: the judge disagrees with {want}")
+    assert not wrong, "\n".join(wrong)
+
+    _approve(project, "x" * 250)
+    denied = [row for row in _STORE_SHELL_ROWS if row[4] in ("DENY", "FPOS")]
+    assert len(denied) >= len(_STORE_FORMS) * 10, (
+        f"only {len(denied)} denied rows to flip"
+    )
+    still = [
+        f"{row[0]} [{row[1]}]"
+        for row in denied
+        if _judge(_shell(row[2], row[3]), project, monkeypatch) != ""
+    ]
+    assert not still, "denied with the record:\n" + "\n".join(still)
+
+
+def test_tc_129_paths_that_resemble_the_store_are_not_judged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-129: `rm`, `Remove-Item` and an Edit removing an entry, on a pre-drain copy beside the
+    legacy buffer or on a `learnings/` folder outside `.ai/`, are allowed: a prefix match on
+    `.ai/learnings` would deny them. The same three shapes on a store file are denied."""
+    project = _make_s10(tmp_path)
+    lookalikes = [
+        ".ai/learnings-pre-drain-2026-12-02.md",
+        "docs/learnings/alpha-task.md",
+    ]
+    for rel in lookalikes:
+        target = project / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_entry("Look-alike one") + _entry("Look-alike two"), "utf-8")
+
+    def shapes(rel: str) -> list[tuple[str, dict[str, Any]]]:
+        return [
+            (f"rm {rel}", _shell("Bash", f"rm {rel}")),
+            (f"Remove-Item {rel}", _shell("PowerShell", f"Remove-Item {rel}")),
+            (f"Edit removing an entry of {rel}", _removes_first_entry(project, rel)),
+        ]
+
+    for name, payload in shapes(_ALPHA):
+        assert _decision(_judge(payload, project, monkeypatch)) == "DENY", name
+    for rel in lookalikes:
+        for name, payload in shapes(rel):
+            assert _judge(payload, project, monkeypatch) == "", name
+
+
+def test_tc_130_an_absolute_store_path_is_judged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-130 on every platform: the platform's absolute path to a store file is judged; and the
+    folder names in another letter case, which a case-insensitive file system resolves to the
+    same file, are judged too (where no such file exists, by the removed fragment)."""
+    project = _make_s10(tmp_path)
+    absolute = (project / _ALPHA).resolve()
+    assert absolute.is_absolute()
+    block = _first_entry(absolute.read_text(encoding="utf-8"))
+    payload = _store_edit(project, _ALPHA, block, "")
+    payload["tool_input"]["file_path"] = str(absolute)
+    assert _decision(_judge(payload, project, monkeypatch)) == "DENY"
+    other_case = str(project.resolve() / ".AI" / "Learnings" / "alpha-task.md")
+    payload["tool_input"]["file_path"] = other_case
+    assert _decision(_judge(payload, project, monkeypatch)) == "DENY"
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="TC-130's backslash and letter-case rows run only on Windows (not run elsewhere)",
+)
+def test_tc_130_a_backslashed_store_path_in_any_case_is_judged_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_s10(tmp_path)
+    block = _first_entry((project / _ALPHA).read_text(encoding="utf-8"))
+    payload = _store_edit(project, _ALPHA, block, "")
+    root = str(project.resolve())
+    for path in (
+        root + "\\.ai\\learnings\\alpha-task.md",
+        root + "\\.AI\\Learnings\\alpha-task.md",
+    ):
+        payload["tool_input"]["file_path"] = path
+        assert _decision(_judge(payload, project, monkeypatch)) == "DENY", path
+
+
+def test_tc_131_an_unreadable_store_file_does_not_open_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-131: a folder where a store file is expected (HELD) cannot be read; an Edit removing
+    an entry from another store file is still denied, because the gate reads only the file the
+    call writes. A gate that read every store file and failed open on HELD would allow it."""
+    project = _make_s10(tmp_path)
+    held = project / ".ai" / "learnings" / "held.md"
+    held.mkdir()
+    with pytest.raises(OSError):
+        held.read_text(encoding="utf-8")
+    out = _judge(_removes_first_entry(project, _ALPHA), project, monkeypatch)
+    assert _decision(out) == "DENY"
+
+
+def test_tc_132_the_files_the_gate_judges_are_the_readers_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-132: for every file of the fixture that holds an entry heading, an Edit removing its
+    first one. The files denied are exactly the listing, 4 on S10: the gate's target and the
+    readers' listing are two copies of one fact. The README and `notes.txt`, which hold such
+    headings and are not listed, are the controls on the other side."""
+    project = _make_s10(tmp_path)
+    candidates = sorted(
+        path.relative_to(project).as_posix()
+        for path in (project / ".ai").rglob("*")
+        if path.is_file() and "### [" in path.read_text(encoding="utf-8")
+    )
+    assert len(candidates) == len(_S10_LISTING) + 2, candidates
+    denied = [
+        rel
+        for rel in candidates
+        if _decision(_judge(_removes_first_entry(project, rel), project, monkeypatch))
+        == "DENY"
+    ]
+    assert sorted(denied) == sorted(_S10_LISTING)
+    assert len(denied) == 4
+
+
+# ------------------------------------------------------ an entry, as the lint reads it (G-5)
+
+
+def _fenced_and_unbracketed() -> tuple[str, str]:
+    fenced = "```markdown\n### [2026-12-01] Inside a fence\n- **Context**: alpha-task: c\n```\n\n"
+    not_an_entry = "### Not an entry\n- **Context**: alpha-task: c\n\n"
+    return fenced, not_an_entry
+
+
+def test_the_gate_counts_a_store_file_as_the_lint_lists_its_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G-5: an entry is a `### [` heading outside a fenced block. Removing a fenced heading or a
+    `### ` heading without `[` from a store file removes no entry and is allowed; removing a real
+    entry from the same file is denied, the positive precondition. A `*.md` in a subfolder of
+    the store is not a store file (G-4)."""
+    project = _make_s10(tmp_path)
+    fenced, not_an_entry = _fenced_and_unbracketed()
+    alpha = project / _ALPHA
+    alpha.write_text(
+        alpha.read_text(encoding="utf-8") + fenced + not_an_entry, "utf-8", newline="\n"
+    )
+    sub = project / ".ai" / "learnings" / "sub" / "x.md"
+    sub.parent.mkdir()
+    sub.write_text(_entry("Sub one") + _entry("Sub two"), "utf-8")
+
+    count = cast(Callable[[str], int], _guard_module().count_entries)
+    listed = sum(
+        count((project / rel).read_text(encoding="utf-8")) for rel in _S10_LISTING
+    )
+    assert listed == _S10_ENTRIES, f"the gate counts {listed} entries in S10-shapes"
+
+    allowed = [
+        ("Edit removing the fenced heading", _store_edit(project, _ALPHA, fenced, "")),
+        (
+            "Edit removing the unbracketed heading",
+            _store_edit(project, _ALPHA, not_an_entry, ""),
+        ),
+        (
+            "Write dropping both shapes",
+            {
+                "tool_name": "Write",
+                "tool_input": {
+                    "file_path": str(alpha),
+                    "content": alpha.read_text(encoding="utf-8")
+                    .replace(fenced, "")
+                    .replace(not_an_entry, ""),
+                },
+            },
+        ),
+        (
+            "Edit removing an entry of a subfolder file",
+            _store_edit(project, ".ai/learnings/sub/x.md", _entry("Sub one"), ""),
+        ),
+    ]
+    removal = _judge(_removes_first_entry(project, _ALPHA), project, monkeypatch)
+    assert _decision(removal) == "DENY", (
+        "the positive precondition: a removal is denied"
+    )
+    for name, payload in allowed:
+        assert _judge(payload, project, monkeypatch) == "", name
+
+
+def test_an_edit_the_gate_cannot_place_in_the_store_file_is_judged_by_its_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the old text is not in the file, or the file cannot be read, the gate cannot count
+    the file after the edit: it counts the `### ` headings the edit removes, as the legacy arm
+    does, rather than passing a call it could not measure."""
+    project = _make_s10(tmp_path)
+    stale = "### [2026-11-30] Gone already\nbody\n"
+    assert stale not in (project / _ALPHA).read_text(encoding="utf-8")
+    calls = [
+        ("old text not in the file", _store_edit(project, _ALPHA, stale, "")),
+        (
+            "a folder where the file is expected",
+            _store_edit(project, ".ai/learnings/held.md", stale, ""),
+        ),
+        (
+            "a file that does not exist",
+            _store_edit(project, ".ai/learnings/none.md", stale, ""),
+        ),
+    ]
+    (project / ".ai" / "learnings" / "held.md").mkdir()
+    for name, payload in calls:
+        assert _decision(_judge(payload, project, monkeypatch)) == "DENY", name
+    reworded = _store_edit(project, _ALPHA, stale, stale.replace("body", "reworded"))
+    assert _judge(reworded, project, monkeypatch) == "", (
+        "a reworded fragment is no removal"
+    )
+
+
+def test_a_multiedit_that_removes_one_store_entry_and_adds_another_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each edit is counted on its own: one that removes a lesson is a removal even when a later
+    edit of the same call adds another, so the file's count is unchanged."""
+    project = _make_s10(tmp_path)
+    path = str(project / _ALPHA)
+    payload = {
+        "tool_name": "MultiEdit",
+        "tool_input": {
+            "file_path": path,
+            "edits": [
+                {"old_string": _entry("Alpha one"), "new_string": ""},
+                {
+                    "old_string": _entry("Alpha four"),
+                    "new_string": _entry("Alpha four") + _entry("Alpha five"),
+                },
+            ],
+        },
+    }
+    assert _decision(_judge(payload, project, monkeypatch)) == "DENY"
+
+
+def _write_to(root: Path, rel: str, content: str) -> dict[str, Any]:
+    return {
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(root / rel), "content": content},
+    }
+
+
+def test_the_legacy_buffer_is_counted_as_the_lint_lists_its_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G-5 reaches the legacy buffer, the first file of the readers' listing. An Edit or a Write
+    that turns an entry into a heading without `[`, drops the `[date]` from every heading, or
+    opens a fence before the entries, removes entries the lint lists although no `### ` heading
+    leaves the file, and is denied. (The pinned case "Write grows 3 entries to 4" therefore
+    writes bracketed headings: its old headings without `[` read as three entries removed.) A
+    reworded body and an appended entry stay free."""
+    project = _make_s10(tmp_path)
+    text = (project / _LEGACY).read_text(encoding="utf-8")
+    first = _entry("Legacy one")
+    stub = "### Promoted to AGENTS.md\n\n"
+    pitfalls = "## Common Pitfalls\n\n"
+    fenced = pitfalls + "```text\n"
+    dated = "### [2026-12-01] "
+    assert text.count(first) == 1 and text.count(pitfalls) == 1
+    assert text.count(dated) == 3
+    denied = [
+        (
+            "Edit turning an entry into a heading without [",
+            _store_edit(project, _LEGACY, first, stub),
+            1,
+        ),
+        (
+            "MultiEdit turning an entry into a heading without [",
+            _store_edit(project, _LEGACY, first, stub, "MultiEdit"),
+            1,
+        ),
+        (
+            "Edit opening a fence before the entries",
+            _store_edit(project, _LEGACY, pitfalls, fenced),
+            3,
+        ),
+        (
+            "Write opening a fence before the entries",
+            _write_to(project, _LEGACY, text.replace(pitfalls, fenced)),
+            3,
+        ),
+        (
+            "Write swapping an entry for a heading without [",
+            _write_to(project, _LEGACY, text.replace(first, stub)),
+            1,
+        ),
+        (
+            "Write dropping [date] from every heading",
+            _write_to(project, _LEGACY, text.replace(dated, "### ")),
+            3,
+        ),
+    ]
+    for name, payload, count in denied:
+        out = _judge(payload, project, monkeypatch)
+        assert _decision(out) == "DENY", f"{name}: not denied without the record"
+        reason = _reason(out)
+        assert f"would remove {count} entr" in reason, f"{name}: {reason[:120]}"
+        assert f" from {_LEGACY}, " in reason, f"{name}: {reason[:120]}"
+    reworded = first.replace("what the session found", "what it found")
+    appended = first + _entry("Legacy four")
+    allowed = [
+        ("Edit rewording an entry", _store_edit(project, _LEGACY, first, reworded)),
+        ("Edit appending an entry", _store_edit(project, _LEGACY, first, appended)),
+        (
+            "Write rewording an entry",
+            _write_to(project, _LEGACY, text.replace(first, reworded)),
+        ),
+        (
+            "Write appending an entry",
+            _write_to(project, _LEGACY, text.replace(first, appended)),
+        ),
+    ]
+    for name, payload in allowed:
+        assert _judge(payload, project, monkeypatch) == "", name
+    _approve(project, "x" * 250)
+    for name, payload, _count in denied:
+        assert _judge(payload, project, monkeypatch) == "", f"{name}: denied"
+
+
+def test_the_legacy_buffer_still_denies_removing_any_heading_an_edit_removes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Beside the entry count, the legacy Edit arm keeps the count it has always used: removing
+    a `### ` heading without `[` that is in the file is still denied, as before the store. The
+    entry count alone would allow it; removing a `####` sub-heading stays free, the control."""
+    project = tmp_path
+    old_style = "### An old-style heading\nbody\n\n"
+    sub = "#### A sub-heading\nbody\n\n"
+    (project / ".ai").mkdir()
+    (project / _LEGACY).write_text(_THREE_ENTRIES + old_style + sub, "utf-8")
+    out = _judge(_store_edit(project, _LEGACY, old_style, ""), project, monkeypatch)
+    assert _decision(out) == "DENY"
+    assert f"would remove 1 entry from {_LEGACY}, " in _reason(out)
+    assert _judge(_store_edit(project, _LEGACY, sub, ""), project, monkeypatch) == ""
+
+
+def test_the_legacy_write_arm_keeps_each_heading_count_beside_the_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Beside the entry count, the legacy Write arm keeps every `### ` heading in the whole file
+    (the count it has always used) and outside fenced blocks, and each catches a Write the
+    others allow: removing a fenced example heading (the whole file), and fencing a heading
+    without `[` (outside fences). Neither changes the entries the lint lists. Rewording the body
+    under the heading without `[` stays free, the control."""
+    project = tmp_path
+    old_style = "### An old-style heading\nbody\n\n"
+    example = "```text\n### An example heading\n```\n\n"
+    text = _THREE_ENTRIES + old_style + example
+    (project / ".ai").mkdir()
+    (project / _LEGACY).write_text(text, "utf-8")
+    denied = [
+        ("Write removing a fenced example heading", text.replace(example, "")),
+        (
+            "Write fencing a heading without [",
+            text.replace(old_style, "```text\n" + old_style + "```\n\n"),
+        ),
+    ]
+    for name, content in denied:
+        out = _judge(_write_to(project, _LEGACY, content), project, monkeypatch)
+        assert _decision(out) == "DENY", f"{name}: not denied without the record"
+        assert f"would remove 1 entry from {_LEGACY}, " in _reason(out), name
+    reworded = text.replace(old_style, old_style.replace("body", "reworded"))
+    assert reworded != text
+    assert _judge(_write_to(project, _LEGACY, reworded), project, monkeypatch) == ""
+
+
+def test_a_write_over_a_file_the_gate_cannot_read_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a file that does not exist is new. A Write over a store file or the legacy buffer
+    that exists and cannot be read (a folder at its path, the spec's HELD) cannot be counted, so
+    it is denied with a reason that says so, and allowed with the record: cannot-measure is
+    never a pass. A Write creating a store file stays free, the control on the other side."""
+    store = _make_s10(tmp_path / "store")
+    (store / ".ai" / "learnings" / "held.md").mkdir()
+    legacy = tmp_path / "legacy"
+    (legacy / _LEGACY).mkdir(parents=True)
+    calls = [
+        (store, ".ai/learnings/held.md"),
+        (legacy, _LEGACY),
+    ]
+    for root, rel in calls:
+        with pytest.raises(OSError):
+            (root / rel).read_text(encoding="utf-8")
+        out = _judge(_write_to(root, rel, _entry("Held one")), root, monkeypatch)
+        assert _decision(out) == "DENY", f"{rel}: not denied without the record"
+        reason = _reason(out)
+        assert f"would rewrite {rel}, which cannot be read" in reason, reason[:200]
+        assert "plan-approved.md" in reason
+    new = _write_to(store, ".ai/learnings/gamma-task.md", _entry("Gamma one"))
+    assert _judge(new, store, monkeypatch) == "", "a new store file: not allowed"
+    for root, rel in calls:
+        malformed = _write_to(root, rel, "")
+        malformed["tool_input"]["content"] = 7
+        assert _judge(malformed, root, monkeypatch) == "", (
+            f"{rel}: content that is not text did not fail open"
+        )
+    for root, rel in calls:
+        _approve(root, "x" * 250)
+        payload = _write_to(root, rel, _entry("Held one"))
+        assert _judge(payload, root, monkeypatch) == "", f"{rel}: denied"
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        {"file_path": "STORE", "edits": [1]},
+        {"file_path": "STORE", "edits": "not a list of edits"},
+        {"file_path": "STORE", "old_string": 7, "new_string": None},
+        {"file_path": ["STORE"], "old_string": "### [x] A\n", "new_string": ""},
+    ],
+)
+def test_a_malformed_store_payload_fails_open(
+    tool_input: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As today, a payload the gate cannot read is let through; the same file's well-formed
+    removal is denied, the positive precondition."""
+    project = _make_s10(tmp_path)
+    store = str(project / _ALPHA)
+    filled = {
+        key: (store if value == "STORE" else [store] if value == ["STORE"] else value)
+        for key, value in tool_input.items()
+    }
+    removal = _judge(_removes_first_entry(project, _ALPHA), project, monkeypatch)
+    assert _decision(removal) == "DENY"
+    payload = {"tool_name": "Edit", "tool_input": filled}
+    assert _judge(payload, project, monkeypatch) == ""
+
+
+# Shapes only a store path has: globs, the README and subfolders, letter case, a variable, an
+# escaped quote in inline python, and the routes the store adds to a gap or a false positive.
+_STORE_SHAPES: list[Row] = [
+    ("rm of every store file by a .md glob", "Bash", "rm .ai/learnings/*.md", "DENY"),
+    ("rm of the store by a bare glob", "Bash", "rm -f .ai/learnings/*", "DENY"),
+    ("rm -r of the folder", "Bash", "rm -r .ai/learnings", "DENY"),
+    ("rm in another letter case", "Bash", "rm .AI/Learnings/alpha-task.md", "DENY"),
+    (
+        "rm of an absolute store path through a variable",
+        "Bash",
+        'rm "$CLAUDE_PROJECT_DIR/.ai/learnings/alpha-task.md"',
+        "DENY",
+    ),
+    (
+        "rm of a store path assigned to a variable",
+        "Bash",
+        'F=.ai/learnings/alpha-task.md; rm "$F"',
+        "DENY",
+    ),
+    (
+        "cat of a store path assigned to a variable",
+        "Bash",
+        'F=.ai/learnings/alpha-task.md; cat "$F"',
+        "ALLOW",
+    ),
+    (
+        "PowerShell Remove-Item of a store path assigned to a variable",
+        "PowerShell",
+        "$f = '.ai/learnings/alpha-task.md'; Remove-Item $f",
+        "DENY",
+    ),
+    (
+        "find -delete in the folder",
+        "Bash",
+        "find .ai/learnings -name '*.md' -delete",
+        "DENY",
+    ),
+    (
+        "find -exec rm in the folder",
+        "Bash",
+        "find .ai/learnings -name '*.md' -exec rm {} +",
+        "DENY",
+    ),
+    (
+        "PowerShell Get-ChildItem of the folder piped to Remove-Item",
+        "PowerShell",
+        "Get-ChildItem .ai\\learnings | Remove-Item",
+        "DENY",
+    ),
+    (
+        "python -c with escaped quotes writes a store file",
+        "Bash",
+        'python -c "open(\\".ai/learnings/alpha-task.md\\", \\"w\\").close()"',
+        "DENY",
+    ),
+    (
+        "python -c moves a file onto a store file with Path.replace",
+        "Bash",
+        "python -c \"import pathlib; pathlib.Path('t.md').replace('.ai/learnings/alpha-task.md')\"",
+        "DENY",
+    ),
+    ("rm of the store's README", "Bash", "rm .ai/learnings/README.md", "ALLOW"),
+    ("rm of a file in a subfolder", "Bash", "rm .ai/learnings/sub/x.md", "ALLOW"),
+    ("rm -r of a subfolder", "Bash", "rm -r .ai/learnings/sub", "ALLOW"),
+    ("rm of an editor backup", "Bash", "rm .ai/learnings/alpha-task.md~", "ALLOW"),
+    (
+        "rm of a store file's .bak",
+        "Bash",
+        "rm .ai/learnings/alpha-task.md.bak",
+        "ALLOW",
+    ),
+    (
+        "gap: cd into the folder, then rm by the bare name",
+        "Bash",
+        "cd .ai/learnings && rm alpha-task.md",
+        "GAP",
+    ),
+    (
+        "gap: rm of a quoted store name that holds a space",
+        "Bash",
+        "rm '.ai/learnings/my task.md'",
+        "GAP",
+    ),
+    (
+        "fpos: mv of another file into the folder",
+        "Bash",
+        "mv notes.txt .ai/learnings/",
+        "FPOS",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "tool", "command", "required"),
+    _STORE_SHAPES,
+    ids=[row[0] for row in _STORE_SHAPES],
+)
+def test_the_shell_arm_decides_each_store_shape(
+    name: str,
+    tool: str,
+    command: str,
+    required: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _make_s10(tmp_path)
+    want = {"GAP": "ALLOW", "FPOS": "DENY"}.get(required, required)
+    got = _decision(_judge(_shell(tool, command), project, monkeypatch))
+    assert got == want, f"{name}: required {want}, got {got}\n{command!r}"
+    judge = _guard_module()._shell_shape  # pyright: ignore[reportPrivateUsage]
+    assert (judge(command, tool) is not None) == (want == "DENY"), name
+
+
+def test_a_store_denial_names_the_store_and_a_legacy_one_keeps_its_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_s10(tmp_path)
+    shell = _reason(_judge(_shell("Bash", f"rm {_ALPHA}"), project, monkeypatch))
+    assert (
+        "may rewrite or delete a file of the learnings store under .ai/learnings/"
+        in shell
+    )
+    assert (
+        "Appending to a store file is never blocked when it is written as an append"
+        in shell
+    )
+    edit = _reason(_judge(_removes_first_entry(project, _ALPHA), project, monkeypatch))
+    assert f"would remove 1 entry from {_ALPHA}, " in edit
+    assert "Appending to a store file is never blocked - only removal is." in edit
+    legacy = _reason(_judge(_shell("Bash", f"rm {_LEGACY}"), project, monkeypatch))
+    assert f"may rewrite or delete {_LEGACY} (rm on the file)" in legacy
+    assert "learnings store" not in legacy
+
+
+def test_a_shell_denial_names_the_file_of_the_part_its_shape_was_found_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that names the legacy buffer and a store path is judged as a whole, but its
+    reason names the file of the segment (or, for a shape a pipeline makes, the pipeline) the
+    shape was found in, and both when that part names both. Reading one file and removing the
+    other names the one removed."""
+    project = _make_s10(tmp_path)
+    store = "a file of the learnings store under .ai/learnings/"
+    cases = [
+        (
+            "Bash",
+            f"cat {_ALPHA}; rm {_LEGACY}",
+            _LEGACY,
+            "rm on the file",
+            "learnings.md",
+        ),
+        (
+            "Bash",
+            f"cat {_ALPHA}; ls {_LEGACY} | xargs rm",
+            _LEGACY,
+            "rm fed the file by xargs",
+            "learnings.md",
+        ),
+        (
+            "PowerShell",
+            f"Get-Content {_ALPHA}; Get-Item {_LEGACY} | Remove-Item",
+            _LEGACY,
+            "Remove-Item or Clear-Content fed the file by a pipeline",
+            "learnings.md",
+        ),
+        (
+            "Bash",
+            f"cat {_LEGACY}; rm {_ALPHA}",
+            store,
+            "rm on the file",
+            "a store file",
+        ),
+        (
+            "Bash",
+            f"cat {_LEGACY}; ls {_ALPHA} | xargs rm",
+            store,
+            "rm fed the file by xargs",
+            "a store file",
+        ),
+        (
+            "PowerShell",
+            f"Get-Content {_LEGACY}; Get-Item {_ALPHA} | Remove-Item",
+            store,
+            "Remove-Item or Clear-Content fed the file by a pipeline",
+            "a store file",
+        ),
+        (
+            "Bash",
+            f"python3 -c \"open('{_ALPHA}', 'w').write('')\"",
+            store,
+            "an inline python script that writes the file (python -c or a script on stdin)",
+            "a store file",
+        ),
+        (
+            "Bash",
+            "echo " + "x" * 12000 + f" {_ALPHA}",
+            store,
+            "a line over 10000 characters, which the guard cannot judge",
+            "a store file",
+        ),
+        (
+            "Bash",
+            f"mv {_ALPHA} {_LEGACY}",
+            f"{_LEGACY} or {store}",
+            "mv onto the file",
+            "learnings.md or a store file",
+        ),
+    ]
+    for tool, command, named, shape, appending in cases:
+        out = _judge(_shell(tool, command), project, monkeypatch)
+        assert _decision(out) == "DENY", command
+        reason = _reason(out)
+        assert f"may rewrite or delete {named} ({shape}), and no" in reason, (
+            f"{command!r}: {reason[:160]}"
+        )
+        assert f"Appending to {appending} is never blocked when" in reason, command
