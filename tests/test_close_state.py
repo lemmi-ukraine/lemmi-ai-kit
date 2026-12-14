@@ -75,7 +75,7 @@ def test_a_clean_task_is_safe_to_close_with_its_notes(tmp_path: Path) -> None:
     line = done.stdout.strip()
     assert line.startswith("Safe to close: yes - "), line
     assert f"1 lesson(s) for {_SLUG}" in line
-    assert "no upstream, not pushed" in line
+    assert "no upstream, not pushed (cached, not fetched)" in line
 
 
 def test_an_uncommitted_task_path_is_not_safe(tmp_path: Path) -> None:
@@ -128,6 +128,59 @@ def test_a_failed_fetch_says_the_push_state_is_unknown(tmp_path: Path) -> None:
     done = _run(root, "--paths", "task.py")
     assert "push state unknown (fetch failed)" in done.stdout, done.stdout
     assert done.stdout.startswith("Safe to close: yes - "), done.stdout
+
+
+def _commit(root: Path, text: str) -> None:
+    (root / "task.py").write_text(text, encoding="utf-8", newline="\n")
+    _git(root, "commit", "-q", "-m", text.strip(), "--", "task.py")
+
+
+def _upstream(root: Path) -> str:
+    """The branch's upstream, or "" when it has none."""
+    done = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def test_the_push_note_counts_commits_no_remote_holds_not_those_ahead_of_the_upstream(
+    tmp_path: Path,
+) -> None:
+    """A branch made from the remote's main tracks it, and `git push origin <branch>` without `-u`
+    leaves it so: counted ahead of that upstream, work the remote held was called not pushed."""
+    root = _repo(tmp_path)
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(root, "remote", "add", "origin", str(remote))
+    _git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+    _git(root, "fetch", "-q", "origin")
+
+    # First, so a script that answers "pushed" for every branch fails here.
+    _git(root, "switch", "-q", "-c", "never-pushed", "--track", "origin/main")
+    _commit(root, "x = 10\n")
+    _commit(root, "x = 11\n")
+    done = _run(root, "--paths", "task.py")
+    assert done.stdout.startswith("Safe to close: yes - 2 commit(s) not pushed;"), (
+        done.stdout
+    )
+
+    _git(root, "switch", "-q", "-c", "tracks-main", "--track", "origin/main")
+    _commit(root, "x = 20\n")
+    _git(root, "push", "-q", "origin", "tracks-main")
+    assert _upstream(root) == "origin/main"
+    done = _run(root, "--paths", "task.py")
+    assert done.stdout.startswith("Safe to close: yes - pushed;"), done.stdout
+
+    _git(root, "switch", "-q", "-c", "no-upstream", "--no-track", "origin/main")
+    _commit(root, "x = 30\n")
+    _git(root, "push", "-q", "origin", "no-upstream")
+    assert _upstream(root) == ""
+    done = _run(root, "--paths", "task.py")
+    assert done.stdout.startswith("Safe to close: yes - pushed;"), done.stdout
 
 
 def test_outside_a_repository_it_cannot_measure(tmp_path: Path) -> None:

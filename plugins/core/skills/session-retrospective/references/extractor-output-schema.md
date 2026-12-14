@@ -540,6 +540,10 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
   project's folder. `--since` and `--until` are ignored, as with one `--session`.
 - **Every listed id ends measured or unmeasured, with its reason:** `no transcript in this
   project's session folder`, `transcript unreadable`, or `processing error (<exception type>)`.
+  `processing error (OutputPathTooLong)` means a sub-agent digest's path reached Windows' path
+  limit, 260 characters, and could not be written (stderr gives its length and folder): run again
+  with a shorter output folder. An output folder so long that the session's `sub` folder itself
+  cannot be created still reads `processing error (FileNotFoundError)`; the cure is the same.
   An unmeasured id is printed on stderr and listed in the digest, and nothing else is written about
   it (what a failed session left in `sessions/` is removed). A listed session with no operator turn,
   even one with no user message at all, is measured, because its helpers may have done the task's

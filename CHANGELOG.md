@@ -32,6 +32,26 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-10
+
+### INFRA-MODIFIED: The hand-off lint reads the status word from the Status line, notes a clock time with no derivation, and blanks comments in linear time
+- **What:** `lint handoffs` reads a note's status word from the first non-blank line of its `## Status` section (after an optional `**Status:**`, with optional bold around the word) instead of passing whenever any allowed word appears anywhere in the section, and names the word it found. A new report-only NOTE, beside the count note, asks for `date` or the file whose mtime it is when a line holds a clock time (`H:MM` or `HH:MM`) and no backtick span; every line that starts with `Written:`, the `Lessons:` line, the Orchestrator summary, fenced and commented lines, placeholders and number pairs inside a larger token are left alone. HTML comments are blanked by one `str.find` scan (`checks.blank_html_comments`, which `cite-check` now calls too) in place of the pattern `<!--.*?-->`.
+- **Why:** `**Status:** done - shipped` passed beside a line saying the build is not blocked (reproduced); times typed from memory were wrong within the hour, and the lint asked for a count's derivation but not a time's (on 93 local hand-offs, 83 lines in 48 notes would draw the note; the template and the worker stub draw none); and the pattern rescanned the text for every unclosed opener, about 3.2 s for a note followed by 20,000 of them.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cite_check.py`, `tests/test_checks.py`, `tests/test_handoff_count_notes.py` (one assertion now reads only the count note), `tests/test_handoff_clock_time_notes.py` (new)
+- **Affected workflows:** every `lint handoffs` run (a note whose Status opens with another word now fails; one more kind of note); `cite-check` (same output, linear time)
+
+### SKILL-MODIFIED: close_state's push note counts what no remote holds, and the session extractor names a too-long output path
+- **What:** post-task-review's `close_state.py` counts the commits on HEAD that no remote-tracking ref holds (`git rev-list --count HEAD --not --remotes`) instead of those ahead of the branch's upstream; without a fetch every push note ends `(cached, not fetched)`. session-retrospective's `extract_sessions.py` raises `OutputPathTooLong` when a sub-agent digest write fails with a path error on a path of 260 characters or more, so the listed session reads `processing error (OutputPathTooLong)` with the length, the limit and the folder on stderr; and it blanks a hand-off's comments with the same linear scan as the lint.
+- **Why:** a branch made from `origin/main` and pushed without `-u` was reported "N commit(s) not pushed" in the `Safe to close` line pasted into hand-offs (reproduced); and past Windows' path limit every helper digest failed as `processing error (FileNotFoundError)`, which reads as a missing transcript. The length is never refused before the write: long-path Windows, macOS and Linux write such paths.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `tests/test_close_state.py`, `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`
+- **Affected workflows:** every post-task-review close line; every session-retrospective and task-learnings extractor run (the Windows path reason is proven by a planted failure on macOS, not on Windows)
+
+### CONV-MODIFIED: The hand-off template tells a sub-agent that writes its own note which id to list and how to close it
+- **What:** the template's `Sessions:` bullet says a sub-agent adds nothing to its parent's note, and one that writes a note of its own ends `Sessions:` with the label its brief names (or a label of 8 or more letters, digits, `_` and `-` that starts with a letter or digit), which its `Written:` names too; the `Safe to close:` bullet says what to write when `close_state.py` cannot measure. Both copies change alike.
+- **Why:** the two lines could not both be followed by a worker writing from the template: "a sub-agent adds nothing" against "your own id, which `Sessions:` lists", and a `close_state.py` that exits 2 for outputs outside the repository. A worker's note written as the sentence says passes `lint handoffs`; without the label in `Sessions:` it fails.
+- **Files:** `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`
+- **Affected workflows:** hand-offs written from the template by sub-agents; a project's seeded copy changes only when it is copied in again
+
 ## 2026-12-09
 
 ### SKILL-MODIFIED: plan-critic's design table names its methods and waits for a Large spec's tasks, and its record line counts what stays open

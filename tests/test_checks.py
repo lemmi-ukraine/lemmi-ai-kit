@@ -1447,12 +1447,168 @@ def test_a_status_outside_the_vocabulary_is_rejected() -> None:
     assert any("must state one of" in m for m in messages)
 
 
+_STATUS_WORDS = "'## Status' must state one of"
+
+
+def _with_status(body: str) -> str:
+    """`_GOOD_HANDOFF` with `body` as the text of its `## Status`, its last section."""
+    text = _GOOD_HANDOFF.replace("in-progress. The second half is not done.\n", body)
+    assert text != _GOOD_HANDOFF, "the plant must change the status"
+    return text
+
+
+def _status_findings_of(text: str) -> list[checks.LintFinding]:
+    return [f for f in checks.lint_handoff(text, "h.md") if _STATUS_WORDS in f.message]
+
+
+def test_a_status_word_lower_in_the_section_does_not_pass_its_first_line() -> None:
+    first = "**Status:** done - shipped"
+    text = _with_status(f"{first}\n\nThe build is green and building is not blocked.\n")
+
+    found = _status_findings_of(text)
+
+    assert [f.line for f in found] == [text.splitlines().index(first) + 1]
+    assert not found[0].note
+    assert found[0].message.endswith(", found 'done'"), found[0].message
+
+
+@pytest.mark.parametrize("after", ["", " - the rest of the line", ".", ":", ","])
+@pytest.mark.parametrize("label", ["", "**Status:** ", "**Status:**"])
+@pytest.mark.parametrize("word", ["in-progress", "blocked", "ready-for-review"])
+def test_each_status_word_opens_the_section_with_or_without_its_label(
+    word: str, label: str, after: str
+) -> None:
+    assert _status_findings_of(_with_status(f"{label}{word}{after}\n")) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "found"),
+    [
+        ("in-progressive", "'in-progressive'"),
+        ("**Status:** in-progressive work", "'in-progressive'"),
+        ("**Status:**", "nothing"),
+        ("x" * 50, repr("x" * 40)),
+        ("**done**", "'done'"),
+    ],
+)
+def test_a_first_line_that_does_not_open_with_a_status_word_fails_at_that_line(
+    first: str, found: str
+) -> None:
+    text = _with_status(f"\n{first}\nblocked\n")
+
+    found_at = [
+        (f.line, f.message.endswith(f", found {found}"))
+        for f in _status_findings_of(text)
+    ]
+
+    assert found_at == [(text.splitlines().index(first) + 1, True)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["**ready-for-review.**", "**blocked**", "**Status:** **in-progress** - the rest"],
+)
+def test_a_status_word_wrapped_in_bold_is_read_as_the_word(first: str) -> None:
+    assert _status_findings_of(_with_status(f"{first}\n")) == []
+
+
+def test_a_no_break_space_after_a_status_word_ends_the_word() -> None:
+    assert (
+        _status_findings_of(_with_status("**Status:** in-progress\u00a0- the rest\n"))
+        == []
+    )
+
+
+def test_a_status_section_with_no_line_fails_at_line_one() -> None:
+    found_at = [
+        (f.line, f.message.endswith(", found nothing"))
+        for f in _status_findings_of(_with_status("\n"))
+    ]
+
+    assert found_at == [(1, True)]
+
+
 def test_handoff_examples_inside_html_comments_are_ignored() -> None:
     """Comments hold deliberately-bad teaching examples, but line numbers must stay true."""
     text = _GOOD_HANDOFF.replace(
         "## Scope", "<!--\n## Status\nnot a real section\n-->\n\n## Scope"
     )
     assert checks.lint_handoff(text, "h.md") == []
+
+
+# What the comment blanker must return, as the pattern it replaced read it: the oracle of the tests
+# below. It runs on short texts only, because its time grows with the square of the openers that
+# follow the last closer.
+_COMMENT_ORACLE_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _blanked_by_the_pattern(text: str) -> str:
+    return _COMMENT_ORACLE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+# Each case is one edge of what a comment is; the same list is kept beside the session extractor's
+# own copy of the blanker.
+_COMMENT_EDGE_CASES = (
+    pytest.param("", id="empty text"),
+    pytest.param("plain text\nwith no comment\n", id="no comment"),
+    pytest.param("a <!-- b --> c\n", id="one comment"),
+    pytest.param("a <!--\nb\r\nc\n--> d\ne\n", id="newlines and a CRLF in a comment"),
+    pytest.param("a <!--> b\n", id="an opener whose dashes end in a bracket"),
+    pytest.param("a <!---> b\n", id="an opener and three dashes"),
+    pytest.param("a <!----> b\n", id="the shortest comment"),
+    pytest.param("a <!-- b <!-- c --> d -->\n", id="an opener inside a comment"),
+    pytest.param("<!-- a --> b <!-- c --> d\n", id="two comments on one line"),
+    pytest.param("a <!-- b\nc <!-- d --> e\n", id="an opener before a closed comment"),
+    pytest.param("a <!-- b --> c <!-- d\ne\n", id="an opener with no closer after one"),
+    pytest.param("a --> b\n", id="a closer with no opener"),
+)
+
+
+@pytest.mark.parametrize("text", _COMMENT_EDGE_CASES)
+def test_the_comment_blanker_reads_each_edge_case_as_the_pattern_did(text: str) -> None:
+    blanked = checks.blank_html_comments(text)
+
+    assert blanked == _blanked_by_the_pattern(text)
+    assert blanked.count("\n") == text.count("\n"), "a line number moved"
+
+
+def test_the_comment_blanker_equals_the_pattern_on_every_short_text() -> None:
+    """Every text of 0 to 7 characters over the four characters of a comment's marks and a
+    newline, compared with the pattern one by one."""
+    alphabet = "<!->\n"
+    texts = [""]
+    longest = [""]
+    for _ in range(7):
+        longest = [text + mark for text in longest for mark in alphabet]
+        texts.extend(longest)
+    assert len(texts) == (len(alphabet) ** 8 - 1) // (len(alphabet) - 1)
+
+    differ = [
+        text
+        for text in texts
+        if checks.blank_html_comments(text) != _blanked_by_the_pattern(text)
+    ]
+
+    assert differ == [], differ[:5]
+
+
+def test_a_note_of_many_unclosed_comment_openers_is_read_in_linear_time() -> None:
+    """A valid ledger, one closed comment holding a ledger line that must not be read, then
+    20,000 openers with no closer. The pattern this replaced took about 3 s on it."""
+    text = (
+        "# Hand-off: example-task\n\n<!--\nTask: commented-out\n-->\n"
+        "Task: example-task\nSessions: example-session-id\n"
+        + "<!--" * 20_000
+        + "\n\n## Scope\nThe one slice.\n"
+    )
+
+    started = time.perf_counter()
+    ledger = checks.parse_handoff_ledger(text)
+    took = time.perf_counter() - started
+
+    assert ledger["Task"] == "example-task"
+    assert ledger["Sessions"] == "example-session-id"
+    assert took < 1.0, f"{took:.1f} s for 20,000 openers with no closer"
 
 
 def test_a_missing_handoff_directory_is_a_no_op(tmp_path: Path) -> None:
