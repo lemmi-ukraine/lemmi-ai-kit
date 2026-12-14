@@ -489,6 +489,30 @@ def _a_team_file_and_one_under_another_case(base: _Base) -> _Expect:
     return _Expect(1, [(1, variant, 0, "under .ai/Team-Usage, which")], (1, 1, 1))
 
 
+def _a_file_at_a_mixed_case_of_the_folders_place(base: _Base) -> _Expect:
+    """A file at `.Ai/team-usage`, its top folder's letters in mixed case: git matches a pathspec
+    by its exact letters, so the change lists it only under a pathspec of that spelling."""
+    path = _index_put(base.repo, ".Ai/team-usage", _THREE + b"\n")
+    _commit(base.repo, "a file at a mixed case of the folder", _CHANGED_AT, stage=False)
+    return _Expect(1, [(1, path, 0, "at .Ai/team-usage, which differs")], (0, 0, 1))
+
+
+def _a_file_under_another_case_moved_into_the_folder(base: _Base) -> _Expect:
+    """A file under `.AI/team-usage/` that the base holds, as a merge over the check would leave
+    it, moved into the team folder under its own name: the variant's path is one finding of rule
+    1 naming a deletion, and the file it became is read and passes."""
+    name = team_file_name(_FILE_AT, "close", "0000000c")
+    variant = _index_put(base.repo, f"{_OTHER_CASES[1]}/{name}", _THREE + b"\n")
+    held = _commit(base.repo, "a file under another case", _CHANGED_AT, stage=False)
+    # The index alone: on a file system that ignores case, the variant's working-tree path is a
+    # path of the team folder.
+    _git(base.repo, "update-index", "--force-remove", "--", variant)
+    _index_put(base.repo, f"{_TEAM}/{name}", _THREE + b"\n")
+    _commit(base.repo, "moved into the team folder", _CHANGED_AT + _MINUTE, stage=False)
+    deleted = "deleted under .AI/team-usage, which differs"
+    return _Expect(1, [(1, variant, 0, deleted)], (1, 1, 1), base=held)
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -527,6 +551,20 @@ def _a_team_file_and_one_under_another_case(base: _Base) -> _Expect:
         pytest.param(
             _a_team_file_and_one_under_another_case,
             id="a-team-file-and-one-under-another-case",
+        ),
+        pytest.param(
+            _a_file_under_another_case_moved_into_the_folder,
+            id="a-file-under-another-case-moved-into-the-folder",
+        ),
+        # The top folder in mixed case, under it and at the folder's place: the change lists
+        # each only under a pathspec of its own spelling.
+        pytest.param(
+            _a_file_under_another_case(".aI/team-usage"),
+            id="a-file-under-mixed-case-in-its-first-part",
+        ),
+        pytest.param(
+            _a_file_at_a_mixed_case_of_the_folders_place,
+            id="a-file-at-a-mixed-case-of-the-folders-place",
         ),
     ],
 )
@@ -1075,6 +1113,58 @@ def test_a_conflict_the_merge_base_already_held_is_a_note_not_a_finding(
     seen = _verdict(code, out, _Expect(0, [], (1, 1, 0)))
     assert len(seen.notes) == 1, out
     assert f"{held[0]}, line 1 and {held[1]}, line 1" in seen.notes[0], out
+
+
+def test_an_added_copy_of_the_first_held_record_is_judged_against_a_later_unequal_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The merge base holds one identity three times, each in a file of its own: two equal copies,
+    then one with another count. The change adds a third equal copy, equal to the first held
+    record and not to the third: one finding on it citing the third, and the note for the
+    conflict the merge base held, naming the first and the third. The record unequal to the
+    first is the group's third, so a search for it that stops at the second finds none."""
+    repo = _repository(tmp_path)
+    held, added = _identity_case(
+        repo,
+        _Identity(
+            (
+                (_DAY, "0000000a", (_ONE,)),
+                (_DAY + _SECOND, "0000000b", (_ONE,)),
+                (_DAY + 2 * _SECOND, "0000000c", (_ONE_RECOUNTED,)),
+            ),
+            ((_FILE_AT, "0000000d", (_ONE,)),),
+        ),
+    )
+    cited = f"is not equal to it: {held[2]}, line 1"
+
+    code, out = _check(capsys, repo)
+
+    seen = _verdict(code, out, _Expect(1, [(3, added[0], 1, cited)], (1, 1, 1)))
+    assert len(seen.notes) == 1, out
+    assert f"{held[0]}, line 1 and {held[2]}, line 1" in seen.notes[0], out
+
+
+def test_two_equal_added_copies_are_each_judged_against_the_unequal_record_after_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One added file holds one identity three times: two equal copies, then one with another
+    count. Each copy is a finding citing the third line, and the third a finding citing the
+    first; the merge base held none of them, so there is no note."""
+    repo = _repository(tmp_path)
+    _, added = _identity_case(
+        repo, _Identity((), ((_FILE_AT, "0000000c", (_ONE, _ONE, _ONE_RECOUNTED)),))
+    )
+    path = added[0]
+    findings = [
+        (3, path, 1, f"is not equal to it: {path}, line 3"),
+        (3, path, 2, f"is not equal to it: {path}, line 3"),
+        (3, path, 3, f"is not equal to it: {path}, line 1"),
+    ]
+
+    code, out = _check(capsys, repo)
+
+    seen = _verdict(code, out, _Expect(1, findings, (1, 3, 3)))
+    assert seen.notes == [], out
 
 
 def test_an_added_lesson_of_a_held_lessons_key_is_no_identity_conflict(
