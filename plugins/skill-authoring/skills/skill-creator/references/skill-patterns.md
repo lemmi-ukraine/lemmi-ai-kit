@@ -39,9 +39,10 @@ In Step 1, Gather Context:
   answers the questions it raises, how long it may take, an environment with test data, and what it
   leaves out. Skip what the request or an upstream artifact already holds, and name the artifacts
   reused. One question at a time turns intake into ping-pong, and work started before the answers are
-  in builds on a partial picture. A blocking question in the middle of the work stays one per turn
-  (Orchestration pack: `orchestrate` skill, `references/operator-questions.md`), because it comes
-  while work is under way and its answer can change what is asked next.
+  in builds on a partial picture. A blocking question in the middle of the work follows the
+  operator-question rule instead, at most three questions a dialog (Orchestration pack: `orchestrate`
+  skill, `references/operator-questions.md`), because it comes while work is under way and its answer
+  can change what is asked next.
 - **After discovery, list the sources found and ask what is missing**: pages out of reach, unlinked
   items, other repositories. Record the answers as sources. Discovery finds only what is linked, so a
   list nobody checked reads as complete.

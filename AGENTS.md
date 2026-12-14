@@ -462,8 +462,9 @@ paths and nothing else" above is about sessions that write here.
 - **Ask only what you cannot settle, in words that need none of your context.** Settle routine
   choices and log them; before the dialog, post the build list in text (each item: what it changes,
   where it lands, its status); at most three questions a dialog, each standalone, leading with what
-  goes wrong and defining every id in one plain sentence. 7 answers in 5 sessions said a question
-  was not understood (2026-12-03).
+  goes wrong and defining in one plain sentence every id or name the operator may not know (a
+  package, a project, a version). 7 answers in 5 sessions said a question was not understood
+  (2026-12-03).
 
 #### This repository is public
 
