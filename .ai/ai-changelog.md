@@ -12,6 +12,12 @@
 
 ## 2026-12-10
 
+### INFRA-MODIFIED: A changed hand-off digest names the newer notes of the same task
+- **What:** When `lint handoffs <note> --check-digests` finds a document that changed since the note recorded its digest, it also names each note in `.ai/handoffs/` of the note's `Task:` slug whose file name carries a later date, latest date first, and then those of the note's own date. A file name orders days, not the notes of one day, so notes that share a date are listed by name. With none, it says how many hand-offs it read; when the note has no single valid `Task:` line, its file name opens with no date, or the folder cannot be listed, it says it could not look and why. A note of the task is matched by its file name, `<YYYY-MM-DD>-<slug>.md` or `<YYYY-MM-DD>-<slug>--<part>.md`; no other note is opened, and the folder is shown as `.ai/handoffs`, never resolved. The exit code, the verdict line and the digest summary line are unchanged, and a run with no changed document prints none of these lines. parallel-session-safety's hand-off table says what the check now names, and to compare the `Written:` lines of notes that share a date.
+- **Why:** On 2026-12-10 a session followed an older note's Continue line while three later notes of the same task existed and the session that wrote the newest was already on its next step. The older note's digest check failed on two changed documents, which stopped a literal follower, but nothing in the failure named the later notes. In the kit's own hand-off folder at 16:15 that day, 22 of 25 tasks had more than one note, and 73 of 98 notes shared their file-name date with another note of their task, so a note of the same day is named too.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_handoff_digests.py`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`
+- **Affected workflows:** picking up a hand-off that records a digest (parallel-session-safety's pick-up, agent-delegate's step 3, the hand-off template's first precondition).
+
 ### SKILL-MODIFIED: The session extractor counts the shell commands a project's `.ai/rule-actions.json` forbids, and this repository lists four
 - **What:**
   - `extract_sessions.py` adds `sessions[].knowledgeUse.ruleActions` at schema version 9, inside `knowledgeUse`, so

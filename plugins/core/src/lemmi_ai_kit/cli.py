@@ -210,7 +210,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "LF), after the usual lint of the note: exit 1 for a document that changed or "
             "a finding of the note's own lint, 2 for a document missing or unreadable, "
             "anchors that --resolve-anchors could not check, or a note with no Digest "
-            "line and no finding"
+            "line and no finding. On a changed document it also names the notes in "
+            ".ai/handoffs/ of the note's 'Task:' slug dated later, latest date first, then "
+            "those of its own day (a file name orders days, not the notes of one day), or "
+            "says it found none or could not look"
         ),
     )
     lint_p.add_argument(
@@ -797,12 +800,43 @@ def _digest_verdict(
     return "PASSED (0 finding(s))", 0
 
 
+def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
+    """What a run with a changed digest says about the note's task's other notes."""
+    if found.problem:
+        return [f"could not look for a newer hand-off: {found.problem}"]
+    if not found.notes:
+        return [
+            f"no newer hand-off of task '{found.slug}' among {found.scanned} file(s) "
+            f"in {found.folder}/"
+        ]
+    return [
+        f"newer hand-off of task '{found.slug}': {note.path}"
+        if note.order == "later"
+        else f"hand-off of task '{found.slug}' from the same day, its name does not say "
+        f"which is newer: {note.path}"
+        for note in found.notes
+    ]
+
+
+def _print_same_task_notes(root: Path, path: Path, where: str, text: str) -> None:
+    """After a changed digest, name the other notes of the note's task, or say why not.
+
+    No line here is a finding, and none changes the exit or the verdict: the run has already
+    failed on the changed digest. They point the receiver at the note it may need instead.
+    """
+    found = checks.same_task_notes(text, path, root)
+    for line in _same_task_lines(found):
+        print(checks.ascii_safe(f"{where}:{found.line}: {line}"))
+
+
 def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
-    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests."""
+    """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests,
+    and on a changed digest the other notes of its task."""
     run = _lint_handoffs(root, named, resolve_anchors)
     path = _handoff_file(named, root)
     where = checks.display_path(path, root)
-    results = checks.check_handoff_digests(checks.read_text(path), where, root)
+    text = checks.read_text(path)
+    results = checks.check_handoff_digests(text, where, root)
     for result in results:
         if result.state == "changed":
             line = f"{result.where}:{result.line}: ERROR {result.message}"
@@ -815,6 +849,8 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
         print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
     changed = sum(1 for result in results if result.state == "changed")
     unmeasured = sum(1 for result in results if result.state == "unmeasured")
+    if changed:
+        _print_same_task_notes(root, path, where, text)
     print(
         checks.ascii_safe(
             f"--- digests: {len(results)} line(s): "
