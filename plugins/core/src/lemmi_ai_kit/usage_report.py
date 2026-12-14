@@ -5,7 +5,10 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 
 - the ledger of `--project` and of each repository directly inside it;
 - each of those folders' learnings buffer and store, for the entries the ledger holds no lesson
-  record of;
+  record of, counted as `usage lessons` records them (`read_learnings`): the lint's entries less
+  three rules of its own, since a lesson is keyed by its date and heading. No entry whose title
+  does not open with a real `[YYYY-MM-DD]` date and a word after it is counted, none above its
+  file's first `## ` heading, and one date and heading two files hold counts once;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
   sessions' first days, to name the days with no transcript left;
 - each folder's last sweep status (`.ai/tmp/usage-sweep/status.json`): its window, its state and

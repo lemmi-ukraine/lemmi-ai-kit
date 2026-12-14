@@ -28,7 +28,13 @@ record's `date` is its session's own day (`session_own_day`), as the sweep dates
 session is recorded in the window that holds its last day; its `at` is the run's clock.
 
 `usage lessons` records each learnings buffer and store entry whose key the ledger lacks. A hand-off
-or a ledger it cannot read is skipped and counted, never named.
+or a ledger it cannot read is skipped and counted, never named. Its entries are the lint's (a
+`### [` heading outside a fence, read in the store's one line model), less three that its records
+cannot hold, because a record is keyed by the entry's date and heading (`entry_key`, which ledgers
+already hold): it records no entry whose title does not open with a real `[YYYY-MM-DD]` date and a
+word after it, none above its file's first `## ` heading, and one record for one date and heading
+that two files hold, the first in the listing's order, counting the other as already recorded. So
+its count can be below `lint learnings --list-entries`' by exactly those entries.
 """
 
 from __future__ import annotations
@@ -558,14 +564,15 @@ def _store_listing(folder: Path) -> tuple[list[Path], bool, int]:
     """The store's files, sorted by name: every `*.md` directly in `<folder>/.ai/learnings/` but
     `README.md`, a `*.md` in a subfolder being no store file (G-4). Then whether anything stands
     at the store's path, and 1 when it is no folder that can be listed (a file where the folder
-    belongs, or a folder this user may not list: a store that cannot be read, never no store),
-    else 0."""
+    belongs, a link that names nothing, or a folder this user may not list: a store that cannot
+    be read, never no store), else 0."""
     store = folder.joinpath(*LEARNINGS_STORE_RELATIVE_PATH)
     try:
         # Listed with iterdir, not glob: glob swallows a listing it may not read.
         names = sorted(child.name for child in store.iterdir())
     except FileNotFoundError:
-        return [], False, 0
+        # A link that names nothing is there for `lstat`, and listing through it fails.
+        return ([], True, 1) if store.is_symlink() else ([], False, 0)
     except OSError:
         return [], True, 1
     files = [
@@ -579,11 +586,19 @@ def _store_listing(folder: Path) -> tuple[list[Path], bool, int]:
 def read_learnings(folder: Path) -> LearningsRead:
     """Every lesson of `folder`, read in the one order every reader of the store lists its files
     in: `.ai/learnings.md` if present, then the store's files (`_store_listing`), each file's
-    entries as `parse_learning_entries` reads them (a `### [` heading outside a fence). A file
-    that cannot be read (an `OSError`, a folder where the file belongs among them) adds no entry
-    and is counted, as is a store that cannot be listed; a file whose bytes are not UTF-8 adds no
+    entries as `parse_learning_entries` reads them. A file is read in the store's one line
+    model, the lint's: one leading byte order mark dropped, a CRLF and a lone CR each the end
+    of a line, then lines split on the newline alone. A file that cannot be read (an `OSError`,
+    a folder where the file belongs or a link that names nothing among them) adds no entry and
+    is counted, as is a store that cannot be listed; a file whose bytes are not UTF-8 adds no
     entry and gives `not_utf_8`, the reason `usage lessons` refuses with, as for the buffer
-    before the store."""
+    before the store.
+
+    `parse_learning_entries` keeps three rules of its own beside the lint's entry (a `### [`
+    heading outside a fence), because a lesson record is keyed by its date and heading
+    (`entry_key`): it reads no entry whose title does not open with a real `[YYYY-MM-DD]` date
+    and a word after it, and none above its file's first `## ` heading. `usage lessons` then
+    records one date and heading once, whichever files hold it."""
     files, found, unreadable = _store_listing(folder)
     buffer = folder.joinpath(*LEARNINGS_RELATIVE_PATH)
     entries: list[LearningEntry] = []
@@ -592,12 +607,14 @@ def read_learnings(folder: Path) -> LearningsRead:
     sources.extend((path, _STORE_FILE_NOT_UTF_8) for path in files)
     for path, reason in sources:
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
         except FileNotFoundError:
-            # No legacy buffer is a project without one. A store file listed and gone before
-            # it was read (a drain deleted it, a dangling link) could not be read.
-            if path != buffer:
+            # No legacy buffer is a project without one, but a link at its path that names
+            # nothing is a buffer that cannot be read. A store file listed and gone before it
+            # was read (a drain deleted it, a dangling link) could not be read.
+            if path != buffer or path.is_symlink():
                 unreadable += 1
+                found = True
             continue
         except UnicodeDecodeError:
             not_utf_8 = not_utf_8 or reason

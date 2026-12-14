@@ -5,11 +5,12 @@ The store is the legacy buffer `.ai/learnings.md` when present, then every top-l
 outside a fenced block. Each reader keeps its own enumerator, because the hooks and the skill
 scripts run outside the package: `lint learnings --list-entries`, `buffer_table.py`, the
 `entries scanned` line of `drain_audit.py` on a snapshot made by the commands its docstring prints,
-the drain gate's per-file count, the drain nudge's drain line, and the number of entries
-`usage lessons` records into a fresh ledger. Two more readers count one task's part of the store
-or look titles up in it: `close_state.py`'s lessons note and the hand-off lint's `Lessons:` check.
-Each copy of the enumerator can drift from the others, so this module holds them to one count:
-the testing model's "two copies of one fact" (the spec's R-01).
+the drain gate's per-file count, the drain nudge's drain line, the number of entries `usage
+lessons` records into a fresh ledger, and the lessons of the window `usage table` counts. Two more
+readers count one task's part of the store or look titles up in it: `close_state.py`'s lessons
+note and the hand-off lint's `Lessons:` check. Each copy of the enumerator can drift from the
+others, so this module holds them to one count: the testing model's "two copies of one fact" (the
+spec's R-01).
 
 WHAT KEEPS IT HONEST. Every expected value comes from the fixture's construction (S10 of the spec's
 test cases, built by `test_lint_learnings_store`, and the shapes added here), never from a reader's
@@ -43,6 +44,23 @@ resolves another case to a store file. So a top-level `UPPER.MD` holding one ent
 the gate, which denies an empty Write over it as a removal of that entry, and left out by every
 counter, each of which reads the spec's `*.md` as the exact suffix `.md`. That pair is an
 expectation of the construction, not a disagreement.
+
+THE COLD READ'S RULINGS (2026-12-14, the coordinator on the owner's delegation).
+1. One line model, the lint's (`read_text`, then `newline_lines`): one leading byte order mark
+   dropped, a CRLF and a lone CR each the end of a line, then lines split on the newline alone, so
+   a line separator, a form feed, a vertical tab, U+001C to U+001E and U+0085 inside a line end
+   nothing. The inline-breaks fixture holds a fence marker after a line separator (a reader that
+   ends a line there counted 0, not 2) and a Finding line holding each of the eight characters
+   before a `### [` (9, not 1); the line-endings fixture holds a mark before a first-line fence and
+   before a first-line entry, CRLF, and a lone CR before a fence marker and before an entry heading.
+2. `usage lessons` and the usage report key a lesson by its date and heading, so they keep three
+   rules of their own: no entry whose title has no real date, none above its file's first `## `,
+   and one count for one date and heading two files hold. Their count is the lint's less exactly
+   those (`unrecorded`), on the usage-rules fixture that holds each shape.
+3. A symbolic link that names nothing, at the legacy buffer's path, at the folder's or at a store
+   file's, is a part that cannot be read for every reader, never an absent one. The links are made
+   after the commit, so `drain_audit.py`, which reads the commit, finds no store and refuses with
+   exit 2; the usage report names no part it cannot read (T17's ruling) and counts 0.
 
 No pair of fixture and reader is marked as an expected failure: a reader that disagrees with the
 construction fails the run, and its own task fixes it.
@@ -81,6 +99,7 @@ from test_publication_hygiene import (
 from lemmi_ai_kit import checks, scaffold
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import load_manifest
+from lemmi_ai_kit.usage_ledger import entry_key
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CORE = _REPO_ROOT / "plugins" / "core"
@@ -118,12 +137,18 @@ _PROJECT_FILES = {".gitignore": ".ai/usage/\n", "task.py": "TASK = 1\n"}
 _PITFALLS = "## Common Pitfalls\n\n"
 
 
-def _entry(title: str, context: str) -> str:
-    """One conforming entry, in the shape S10's entries have."""
+def _dated_entry(day: str, title: str, context: str, finding: str = "") -> str:
+    """One entry in the shape S10's entries have, under `day`, which need not be a real date."""
     return (
-        f"### [{_DAY}] {title}\n- **Context**: {context}\n- **Finding**: what was found\n"
+        f"### [{day}] {title}\n- **Context**: {context}\n"
+        f"- **Finding**: what was found{finding}\n"
         "- **Impact**: what to do next time\n- **Category**: pitfall\n\n"
     )
+
+
+def _entry(title: str, context: str, finding: str = "") -> str:
+    """One conforming entry, in the shape S10's entries have; `finding` ends its Finding line."""
+    return _dated_entry(_DAY, title, context, finding)
 
 
 def _titled(*titles: str) -> tuple[str, ...]:
@@ -151,7 +176,10 @@ class _Store:
     whose Context opens with the slug, and every entry of the task's own files. `guarded` holds
     each file the drain gate guards and no counter lists, with its entries' titles (ruling B).
     `held` gives, by reader, the parts that reader names as unreadable, in its own form (ruling
-    A); a reader it does not name names none.
+    A); a reader it does not name names none. `unrecorded` is how many of the listed entries
+    `usage lessons` and the usage report leave out by their three rules of their own (ruling
+    2). `links` holds each symbolic link the fixture makes after its commit, as (path, target):
+    a link that names nothing is a part that cannot be read (ruling 3).
     """
 
     id: str
@@ -160,6 +188,8 @@ class _Store:
     alpha: int
     guarded: tuple[tuple[str, tuple[str, ...]], ...] = ()
     held: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    unrecorded: int = 0
+    links: tuple[tuple[str, str], ...] = ()
 
     @property
     def count(self) -> int:
@@ -167,18 +197,39 @@ class _Store:
 
     def reading(self, reader: str) -> _Reading:
         """What `reader` says of this store, from the construction alone: the gate counts what
-        it guards as well, and each reader names the parts `held` gives it."""
+        it guards as well, the two usage readers leave out what their own rules leave out, and
+        each reader names the parts `held` gives it."""
         guarded = (
             sum(len(titles) for _, titles in self.guarded) if reader == "gate" else 0
         )
-        return _Reading(self.count + guarded, dict(self.held).get(reader, ()))
+        unrecorded = self.unrecorded if reader in _USAGE_READERS else 0
+        return _Reading(
+            self.count + guarded - unrecorded, dict(self.held).get(reader, ())
+        )
 
     def pairs(self) -> list[tuple[str, str]]:
         return [(path, title) for path, titles in self.listing for title in titles]
 
     def build(self, root: Path) -> Path:
+        """The fixture written and committed, then its links made, so no commit holds a link:
+        `drain_audit.py` reads the commit, where such a store holds no path to export."""
         root.mkdir(parents=True, exist_ok=True)
-        return commit_all(write_files(root, {**_PROJECT_FILES, **self.texts()}))
+        commit_all(write_files(root, {**_PROJECT_FILES, **self.texts()}))
+        for relative, target in self.links:
+            link = root.joinpath(*relative.split("/"))
+            link.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError) as error:
+                pytest.skip(
+                    "this platform cannot make a symbolic link "
+                    f"({type(error).__name__}), so a link that names nothing is not built"
+                )
+        return root
+
+
+# The two readers whose own rules leave out some entries the lint lists (ruling 2).
+_USAGE_READERS = ("usage_lessons", "usage_report")
 
 
 def _s10_listing(*paths: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -235,6 +286,114 @@ def _ai_is_a_file() -> dict[str, str]:
     return {".ai": "a file stands where the folder .ai would be\n"}
 
 
+# Ruling 1, the one line model: what `str.splitlines` ends a line at and the store's readers do
+# not, each with the name a title gives it. Built from `chr()`, so this file holds none of them.
+_INLINE_BREAKS: tuple[tuple[str, str], ...] = (
+    (chr(0x2028), "U+2028"),
+    (chr(0x2029), "U+2029"),
+    (chr(0x0C), "a form feed"),
+    (chr(0x0B), "a vertical tab"),
+    (chr(0x1C), "U+001C"),
+    (chr(0x1D), "U+001D"),
+    (chr(0x1E), "U+001E"),
+    (chr(0x85), "U+0085"),
+)
+_BOM = chr(0xFEFF)
+_CR = chr(0x0D)
+
+
+def _inline_breaks() -> dict[str, str]:
+    """Characters that end no line: a fence marker after a line separator inside a line, then 2
+    entries (the drain gate counted 0 there), and an entry whose Finding line holds each of the
+    eight characters followed by a `### [` heading that is no entry (a `splitlines` reader
+    counts 9)."""
+    finding = "".join(
+        f" {char}### [{_DAY}] Inline after {name}" for char, name in _INLINE_BREAKS
+    )
+    return {
+        _ALPHA: _PITFALLS
+        + f"see the example below{chr(0x2028)}```\n\n"
+        + _entry("After a line separator", "alpha-task: a fence that opens nothing")
+        + _entry("Second after a line separator", "alpha-task: still counted"),
+        _PART: _PITFALLS
+        + _entry("Inline headings", "alpha-task: eight characters", finding),
+    }
+
+
+def _line_endings() -> dict[str, str]:
+    """A byte order mark and the two carriage returns, as the lint reads them (`read_text`): one
+    leading mark dropped, CRLF and a lone CR each the end of a line.
+
+    `alpha-task.md` opens with a mark and then a fence on its first line: a reader that keeps the
+    mark reads no fence there, and the closing marker then opens one that hides the entry.
+    `alpha-task--2.md` opens with a mark and then an entry, above its first section, and ends
+    every line with CRLF. `2026-12-01-beta-topic.md` holds a lone CR before a fence marker, the
+    pair fencing one heading, and a lone CR before an entry heading: a reader that ends a line
+    at the newline alone counts 1 there, the fenced heading, then a fence that never closes."""
+    return {
+        _ALPHA: _BOM
+        + "```text\nan example\n```\n\n"
+        + _PITFALLS
+        + _entry("After a byte order mark", "alpha-task: a fence on the first line"),
+        _PART: (
+            _BOM
+            + _entry(
+                "First line under a byte order mark", "alpha-task: above a section"
+            )
+            + _PITFALLS
+            + _entry("Under CRLF endings", "alpha-task: every line ends in CRLF")
+        ).replace("\n", _CR + "\n"),
+        _BETA: _PITFALLS
+        + f"a note{_CR}```\n### [{_DAY}] Fenced after a lone CR\n```\n\n"
+        + _entry("After a lone CR", "delta-task: after the fence")
+        + f"lead text{_CR}"
+        + _entry("Opened by a lone CR", "delta-task: a heading a lone CR opens"),
+    }
+
+
+_IMPOSSIBLE_DAY = "2026-12-32"
+_SAME_TITLE = "Same title in two files"
+
+
+def _usage_rules() -> dict[str, str]:
+    """Ruling 2: the three shapes `usage lessons` and the usage report keep rules of their own
+    for, beside one entry every reader counts: an entry above its file's first `## ` heading, a
+    title with an impossible date, and one date and heading in two files."""
+    return {
+        _ALPHA: _entry("Above the first section", "alpha-task: before any section")
+        + _PITFALLS
+        + _entry("Kept lesson", "alpha-task: every reader counts it")
+        + _dated_entry(_IMPOSSIBLE_DAY, "Impossible date", "alpha-task: no such day")
+        + _entry(_SAME_TITLE, "alpha-task: the first copy"),
+        _NEW_TASK: _PITFALLS + _entry(_SAME_TITLE, "beta-task: the second copy"),
+    }
+
+
+def _no_texts() -> dict[str, str]:
+    """Only the project's own files: a fixture whose store is its links."""
+    return {}
+
+
+# A link's target that names nothing, relative to the link's folder.
+_NOWHERE = "nowhere.md"
+
+
+def _held_by_every_reader(
+    part: str, gate: str | None = None
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Ruling 3: a link that names nothing at `part`, named by every reader that names a part:
+    `usage lessons` counts 1 unreadable source, the gate names the file a Write would rewrite."""
+    return (
+        ("lint", (part,)),
+        ("buffer_table", (part,)),
+        ("gate", (gate or part,)),
+        ("usage_lessons", ("1 source(s)",)),
+        ("count_store", (part,)),
+        ("nudge", (part,)),
+        ("close_state", (part,)),
+    )
+
+
 _S10_ORDER = (_LEGACY, _BETA, _PART, _ALPHA)
 
 # Ruling B: the gate guards `UPPER.MD`, and no counter lists it.
@@ -284,7 +443,75 @@ _STORES: tuple[_Store, ...] = (
         guarded=_UPPER_GUARDED,
     ),
     _Store("ai-is-a-file", _ai_is_a_file, (), alpha=0, held=_AI_FILE_HELD),
+    _Store(
+        "inline-breaks",
+        _inline_breaks,
+        (
+            (_PART, _titled("Inline headings")),
+            (
+                _ALPHA,
+                _titled("After a line separator", "Second after a line separator"),
+            ),
+        ),
+        alpha=3,
+    ),
+    _Store(
+        "line-endings",
+        _line_endings,
+        (
+            (_BETA, _titled("After a lone CR", "Opened by a lone CR")),
+            (
+                _PART,
+                _titled("First line under a byte order mark", "Under CRLF endings"),
+            ),
+            (_ALPHA, _titled("After a byte order mark")),
+        ),
+        alpha=3,
+        unrecorded=1,  # the entry above `alpha-task--2.md`'s first section
+    ),
+    _Store(
+        "usage-rules",
+        _usage_rules,
+        (
+            (
+                _ALPHA,
+                (
+                    *_titled("Above the first section", "Kept lesson"),
+                    f"[{_IMPOSSIBLE_DAY}] Impossible date",
+                    *_titled(_SAME_TITLE),
+                ),
+            ),
+            (_NEW_TASK, _titled(_SAME_TITLE)),
+        ),
+        alpha=4,
+        unrecorded=3,
+    ),
+    _Store(
+        "dangling-legacy-link",
+        _no_texts,
+        (),
+        alpha=0,
+        held=_held_by_every_reader(_LEGACY),
+        links=((_LEGACY, _NOWHERE),),
+    ),
+    _Store(
+        "dangling-folder-link",
+        _no_texts,
+        (),
+        alpha=0,
+        held=_held_by_every_reader(_STORE, gate=_ALPHA),
+        links=((_STORE, "nowhere"),),
+    ),
+    _Store(
+        "dangling-store-file-link",
+        _no_texts,
+        (),
+        alpha=0,
+        held=_held_by_every_reader(_ALPHA),
+        links=((_ALPHA, _NOWHERE),),
+    ),
 )
+_INLINE_BREAKS_STORE, _LINE_ENDINGS_STORE, _USAGE_RULES_STORE = _STORES[8:11]
 
 
 def _s10_close(shapes: bool = False) -> dict[str, str]:
@@ -545,16 +772,20 @@ _GATE_UNREADABLE = re.compile(r"would rewrite (\S+), which cannot be read")
 
 def _read_by_gate(ctx: _Ctx, root: Path) -> _Reading:
     """The gate's count, summed: an empty Write over the legacy buffer's path and over every file
-    at any depth under `.ai/learnings/`, each a removal of every entry the gate counts in it. A
-    file the gate does not judge passes, and so adds nothing."""
+    at any depth under `.ai/learnings/`, a link among them, each a removal of every entry the gate
+    counts in it. A file the gate does not judge passes, and so adds nothing. When the folder's
+    path is a link that names nothing, no file stands under it, so the Write goes over the file
+    a session of `alpha-task` would write there."""
     store = root / ".ai" / "learnings"
     paths = [_LEGACY]
     if store.is_dir():
         paths += sorted(
             path.relative_to(root).as_posix()
             for path in store.rglob("*")
-            if path.is_file()
+            if path.is_file() or path.is_symlink()
         )
+    elif store.is_symlink():
+        paths.append(_ALPHA)
     count = 0
     unreadable: list[str] = []
     for relative in paths:
@@ -653,7 +884,8 @@ def _read_by_usage_lessons(ctx: _Ctx, root: Path) -> _Reading:
         return _Reading(0)
     recorded = _RECORDED.fullmatch(out[0])
     assert recorded is not None, out
-    assert recorded.group(2) == "0", out  # a fresh ledger holds nothing yet
+    # A fresh ledger holds nothing yet, so an entry counted as already recorded is a second copy
+    # of one date and heading in this run (ruling 2); the usage-rules case asserts that number.
     unreadable = tuple(
         f"{m.group(1)} source(s)"
         for line in out[1:]
@@ -670,6 +902,32 @@ def _read_by_usage_lessons(ctx: _Ctx, root: Path) -> _Reading:
     return _Reading(int(recorded.group(1)), unreadable)
 
 
+# A window that holds every real date a fixture gives an entry.
+_REPORT_WINDOW = ("2026-11-01", "2026-12-31")
+_REPORT_LESSONS = re.compile(
+    r"- lessons counted under none \(derived\): "
+    r"(?:\d+ of (\d+) lessons of the window|no lesson of the window)"
+)
+
+
+def _read_by_usage_report(ctx: _Ctx, root: Path) -> _Reading:
+    """`usage table` over a window that holds every fixture's dates: its count of the window's
+    lessons. A fixture holds no ledger, so each is an entry no lesson record holds, one per date
+    and heading. The report only reads and names no part it cannot read (T17's ruling of
+    2026-12-14), so it names none."""
+    since, until = _REPORT_WINDOW
+    code = main(
+        ["usage", "table", "--project", str(root), "--since", since, "--until", until]
+    )
+    captured = ctx.capsys.readouterr()
+    assert code == 0 and captured.err == "", (code, captured)
+    found = [
+        m for line in captured.out.split("\n") if (m := _REPORT_LESSONS.fullmatch(line))
+    ]
+    assert len(found) == 1, captured.out
+    return _Reading(int(found[0].group(1) or 0))
+
+
 _READERS: dict[str, Callable[[_Ctx, Path], _Reading]] = {
     "lint": _read_by_lint,
     "buffer_table": _read_by_buffer_table,
@@ -677,6 +935,7 @@ _READERS: dict[str, Callable[[_Ctx, Path], _Reading]] = {
     "gate": _read_by_gate,
     "nudge": _read_by_nudge,
     "usage_lessons": _read_by_usage_lessons,
+    "usage_report": _read_by_usage_report,
 }
 
 
@@ -776,7 +1035,10 @@ def test_every_counting_reader_gives_the_constructions_count(
     store files (11 each). A top-level `UPPER.MD` is no store file for any counter (10, never
     11), as the spec's `*.md` reads, and the gate guards it (its 10 and that file's 1: ruling
     B). A file at `.ai` is a store that cannot be read (0, each reader naming in its own form
-    the parts it could not read: ruling A)."""
+    the parts it could not read: ruling A). The cold read's rulings: the line shapes count as
+    the lint reads them (3 and 5), the usage readers leave out their own three shapes (4 of 5
+    and 2 of 5), and each link that names nothing is a part every reader that names parts
+    names (0)."""
     root = store.build(tmp_path / "project")
 
     assert _READERS[reader](ctx, root) == store.reading(reader)
@@ -894,6 +1156,127 @@ def test_the_lint_notes_the_file_in_a_subfolder_of_the_store(
     assert code == 1, out
 
 
+def _note_places(out: list[str]) -> list[str]:
+    """Each line of `out` as the `<path>:<line>` it opens with, when it is a note (no ERROR)."""
+    assert not [line for line in out if ": ERROR " in line], out
+    return [line.split(": ", 1)[0] for line in out]
+
+
+def _s10_readme_note_places() -> list[str]:
+    """Where ruling 5's note falls on S10's README: each `### [` heading, none of them fenced."""
+    readme = s10_texts()[_README]
+    assert "```" not in readme
+    return [
+        f"{_README}:{index + 1}"
+        for index, line in enumerate(readme.split("\n"))
+        if line.startswith("### [")
+    ]
+
+
+# Ruling 5: the README's lesson heading is no entry, and the lint says so.
+_README_LESSON = "### [2026-12-14] A lesson in the README"
+
+
+def test_the_lint_notes_a_lesson_in_the_stores_readme(
+    tmp_path: Path, ctx: _Ctx
+) -> None:
+    """Ruling 5: no reader counts the store's README, so `lint learnings` notes each `### [`
+    heading outside a fence in it, on its line, and still exits 0, as its other store notes do.
+    A fenced example and a `### [` inside a sentence draw none. Must not be silence (the README
+    left out with no word) nor an ERROR (a note never fails the run)."""
+    readme = (
+        "# The learnings store\n\nWrite `### [YYYY-MM-DD] title` entries in a store file.\n\n"
+        f"```markdown\n### [{_DAY}] A fenced example\n```\n\n"
+        f"{_README_LESSON}\n- **Context**: alpha-task: written in the README\n"
+    )
+    texts = {
+        _ALPHA: _PITFALLS + _entry("A store lesson", "alpha-task: one"),
+        _README: readme,
+    }
+    root = commit_all(write_files(tmp_path / "project", {**_PROJECT_FILES, **texts}))
+    line = readme.split("\n").index(_README_LESSON) + 1
+
+    code, out = _lint(ctx, root, "learnings")
+
+    notes = [entry for entry in out if entry.startswith(f"{_README}:")]
+    assert len(notes) == 1, out
+    assert notes[0].startswith(f"{_README}:{line}: ") and "ERROR" not in notes[0], notes
+    assert code == 0, out
+    assert out[-1] == "LINT PASSED (0 finding(s))", out
+    assert _inventory(ctx, root)[0] == _Reading(1)
+
+
+def _listed_lines(out: list[str]) -> list[tuple[str, int, str]]:
+    """The inventory's entries as (path, line, title)."""
+    rows: list[tuple[str, int, str]] = []
+    where = None
+    for line in out:
+        if line.startswith("FILE: "):
+            where = line.removeprefix("FILE: ").split("  ", 1)[0]
+        elif where is not None and re.fullmatch(r"\d+\t.*", line):
+            number, title = line.split("\t", 1)
+            rows.append((where, int(number), title))
+    return rows
+
+
+@pytest.mark.parametrize(
+    "store",
+    [_INLINE_BREAKS_STORE, _LINE_ENDINGS_STORE],
+    ids=[_INLINE_BREAKS_STORE.id, _LINE_ENDINGS_STORE.id],
+)
+def test_the_tables_rows_are_the_inventorys_lines_on_every_line_shape(
+    tmp_path: Path, ctx: _Ctx, store: _Store
+) -> None:
+    """Ruling 1: each table row's path, line and title are the inventory entry's, one for one,
+    on a file holding a byte order mark, CRLF, a lone CR and the characters that end no line:
+    the line column is the lint's line. The inventory is shown to list the construction's
+    entries first."""
+    root = store.build(tmp_path / "project")
+    code, out = _lint(ctx, root, "learnings", "--list-entries")
+    assert code == 0, out
+    listed = _listed_lines(out)
+    assert [(path, title) for path, _, title in listed] == store.pairs()
+
+    done = _run_table(ctx, root)
+
+    assert done.returncode == 0, done.stdout
+    rows = [
+        (cells[1], int(cells[2]), cells[-1])
+        for cells in _table_rows(done.stdout.splitlines())
+    ]
+    assert rows == listed
+
+
+def test_a_table_entry_after_a_lone_cr_is_committed_by_its_own_lines(
+    tmp_path: Path, ctx: _Ctx
+) -> None:
+    """Ruling 1, the `committed` column: an entry whose heading a lone CR opens sits a line later
+    for the lint than for git, which numbers lines at the newline alone. In a committed file the
+    entry is `yes`, and an uncommitted edit of the next entry's heading, right below it, makes
+    that entry `no` and leaves the first `yes`. Must not be one row (the heading after the CR
+    unread) nor `no` for the first (its lines read at the lint's numbers in git's blame)."""
+    first = (
+        f"### [{_DAY}] Opened by a lone CR\n- **Context**: alpha-task: after the CR\n"
+        "- **Finding**: f\n- **Impact**: i\n- **Category**: pitfall\n"
+    )
+    nxt = f"### [{_DAY}] Right below\n- **Context**: alpha-task: below\n"
+    text = _PITFALLS + f"lead text{_CR}" + first + nxt
+    root = commit_all(
+        write_files(tmp_path / "project", {**_PROJECT_FILES, _ALPHA: text})
+    )
+    edited = nxt.replace("Right below", "Right below, edited")
+    write_files(root, {_ALPHA: text.replace(nxt, edited)})
+
+    done = _run_table(ctx, root)
+
+    assert done.returncode == 0, done.stdout
+    rows = [(cells[-1], cells[7]) for cells in _table_rows(done.stdout.splitlines())]
+    assert rows == [
+        (f"[{_DAY}] Opened by a lone CR", "yes"),
+        (f"[{_DAY}] Right below, edited", "no"),
+    ]
+
+
 # --- the close-state line and the hand-off check against the inventory (TC-172 and every store) ---
 
 
@@ -936,12 +1319,18 @@ def test_every_title_the_inventory_lists_passes_the_handoff_check(
 ) -> None:
     """The note names the construction's titles, after the inventory is shown to list exactly
     those; it draws no finding, while a note naming one title in no file draws one, the positive
-    that shows the check runs. (A file at `.ai` lists no title and can hold no note.)"""
+    that shows the check runs. (A file at `.ai` lists no title and can hold no note.) A title
+    whose date is no calendar date is left out of the note: the `Lessons:` line's own grammar
+    takes only calendar dates, so no note can name it."""
     root = store.build(tmp_path / "project")
     code, out = _lint(ctx, root, "learnings", "--list-entries")
     assert code == 0, out
     assert _listed(out) == store.pairs()
-    titles = [title for _, title in store.pairs()]
+    titles = [
+        title
+        for _, title in store.pairs()
+        if not title.startswith(f"[{_IMPOSSIBLE_DAY}]")
+    ]
     assert _handoff_findings(root) == []
 
     assert _handoff_findings(root, *titles) == []
@@ -983,6 +1372,112 @@ def test_the_close_state_count_and_the_handoff_check_agree_with_the_inventory(
     assert _handoff_findings(root, *titles) == []
     errors = _lessons_errors(_handoff_findings(root, *titles, _IN_NO_FILE))
     assert len(errors) == 1 and _IN_NO_FILE in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    ("char", "name"), _INLINE_BREAKS, ids=[name for _, name in _INLINE_BREAKS]
+)
+def test_a_heading_after_a_character_that_ends_no_line_is_no_title_for_the_handoff_check(
+    tmp_path: Path, ctx: _Ctx, char: str, name: str
+) -> None:
+    """Ruling 1, the hand-off check's title reader: a `### [` heading after one of these
+    characters inside a line is no entry, so the inventory does not list it and a note naming
+    it draws one error, as a title in no file does; the entry it sits in passes, the control.
+    Must not pass (the title reader ending a line at the character)."""
+    root = _INLINE_BREAKS_STORE.build(tmp_path / "project")
+    hidden = f"[{_DAY}] Inline after {name}"
+    code, out = _lint(ctx, root, "learnings", "--list-entries")
+    assert code == 0 and hidden not in {title for _, title in _listed(out)}, out
+    assert char in (root / _PART).read_text(encoding="utf-8")
+
+    assert _handoff_findings(root, f"[{_DAY}] Inline headings") == []
+    errors = _lessons_errors(_handoff_findings(root, hidden))
+    assert len(errors) == 1 and hidden in errors[0], errors
+
+
+def test_usage_lessons_records_the_lints_entries_less_its_three_rules(
+    tmp_path: Path, ctx: _Ctx
+) -> None:
+    """Ruling 2: `usage lessons` keys a record by date and heading, so it keeps three rules of
+    its own. On the usage-rules fixture the inventory lists 5 entries; `usage lessons` records 2,
+    `Kept lesson` and the first copy of the title two files hold, and counts the second copy as
+    already recorded; it records neither the entry above the first section nor the impossible
+    date. The ledger's lesson keys are those two. Must not be 5 or 4 recorded (a rule
+    dropped), nor 1 already recorded with 3 recorded (the copy keyed by its file)."""
+    store = _USAGE_RULES_STORE
+    root = store.build(tmp_path / "project")
+    reading, listed = _inventory(ctx, root)
+    assert reading == _Reading(5) and listed == store.pairs()
+
+    code = main(["usage", "lessons", "--project", str(root)])
+
+    captured = ctx.capsys.readouterr()
+    assert code == 0, captured
+    assert captured.out.splitlines() == [
+        "usage lessons: recorded 2, already recorded 1"
+    ]
+    ledger = root / ".ai" / "usage" / "ledger.jsonl"
+    keys = {
+        json.loads(line)["key"]
+        for line in ledger.read_text(encoding="utf-8").splitlines()
+        if json.loads(line).get("type") == "lesson"
+    }
+    assert keys == {
+        entry_key(_DAY, f"[{_DAY}] Kept lesson"),
+        entry_key(_DAY, f"[{_DAY}] {_SAME_TITLE}"),
+    }
+    assert _read_by_usage_report(ctx, root) == store.reading("usage_report")
+
+
+# Ruling 4: four ways to write one `Repeats` value that the lint accepts with no note.
+_REPEATED = "Original lesson"
+_REPEATS_FORMS: tuple[tuple[str, str], ...] = (
+    ("bare", f"{_ALPHA}: {_REPEATED}"),
+    ("in backticks", f"`{_ALPHA}: {_REPEATED}`"),
+    ("after ./", f"./{_ALPHA}: {_REPEATED}"),
+    ("with backslashes", f"{_ALPHA.replace('/', chr(0x5C))}: {_REPEATED}"),
+)
+
+
+def _repeating(title: str, value: str) -> str:
+    return _entry(title, "beta-task: seen again").replace(
+        "- **Category**: pitfall\n",
+        f"- **Category**: pitfall\n- **Repeats**: {value}\n",
+    )
+
+
+def test_the_lint_and_the_table_read_a_repeats_value_alike(
+    tmp_path: Path, ctx: _Ctx
+) -> None:
+    """Ruling 4: the same four forms fed to both readers. The lint names each the original entry
+    and notes none; the table counts 4 repeats on the original's row. A fifth value naming a
+    title in no file draws the lint's note and adds nothing, the control that both read the
+    field. Must not be 1 or 2 (the table matching the value as written)."""
+    repeats = "".join(
+        _repeating(f"Repeat {name}", value) for name, value in _REPEATS_FORMS
+    )
+    texts = {
+        _ALPHA: _PITFALLS + _entry(_REPEATED, "alpha-task: the lesson"),
+        _NEW_TASK: _PITFALLS + repeats,
+    }
+    root = commit_all(write_files(tmp_path / "project", {**_PROJECT_FILES, **texts}))
+
+    assert _lint(ctx, root, "learnings") == (
+        0,
+        ["--- learnings: 0 finding(s) ---", "LINT PASSED (0 finding(s))"],
+    )
+    done = _run_table(ctx, root)
+    assert done.returncode == 0, done.stdout
+    repeated = {cells[-1]: cells[8] for cells in _table_rows(done.stdout.splitlines())}
+    assert repeated[f"[{_DAY}] {_REPEATED}"] == str(len(_REPEATS_FORMS)), repeated
+
+    stray = _repeating("Repeat of nothing", f"{_ALPHA}: No such lesson")
+    write_files(root, {_NEW_TASK: _PITFALLS + repeats + stray})
+    code, out = _lint(ctx, root, "learnings")
+    assert code == 0 and len([line for line in out if "'Repeats'" in line]) == 1, out
+    done = _run_table(ctx, root)
+    repeated = {cells[-1]: cells[8] for cells in _table_rows(done.stdout.splitlines())}
+    assert repeated[f"[{_DAY}] {_REPEATED}"] == str(len(_REPEATS_FORMS)), repeated
 
 
 # --- TC-163: two clones' lessons merge with no conflict -------------------------------------------
@@ -1046,10 +1541,11 @@ def test_two_clones_lessons_merge_with_no_conflict_and_every_reader_counts_both(
         alpha=7,
     )
     code, out = _lint(ctx, a, "learnings")
-    assert (code, out) == (
+    assert (code, out[-2:]) == (
         0,
         ["--- learnings: 0 finding(s) ---", "LINT PASSED (0 finding(s))"],
     )
+    assert _note_places(out[:-2]) == _s10_readme_note_places(), out
     code, out = _lint(ctx, a, "learnings", "--list-entries")
     assert code == 0, out
     assert _listed(out) == merged.pairs()
@@ -1136,15 +1632,17 @@ def test_a_folder_holding_only_its_readme_is_a_store_of_no_entry(
     tmp_path: Path, ctx: _Ctx
 ) -> None:
     """TC-104: the lint finds the store and passes, so the missing drain line is 0 entries and not
-    no store; the nudge's whole reply is the retrospective line; `buffer_table.py` exits 2."""
+    no store; the nudge's whole reply is the retrospective line; `buffer_table.py` exits 2. The
+    README's two example headings each draw ruling 5's note, which fails nothing."""
     root = _project(tmp_path / "project", {_README: s10_texts()[_README]})
     _switch_on(root, report=False)
 
     code, out = _lint(ctx, root, "learnings")
-    assert (code, out) == (
+    assert (code, out[-2:]) == (
         0,
         ["--- learnings: 0 finding(s) ---", "LINT PASSED (0 finding(s))"],
     )
+    assert _note_places(out[:-2]) == _s10_readme_note_places(), out
     assert _nudge(root) == [_RETRO_NONE]
     done = _run_table(ctx, root)
     assert done.returncode == 2 and "ERROR: no entry in the store" in done.stdout, (

@@ -204,6 +204,59 @@ def test_the_ninth_part_file_is_the_last_and_with_none_free_nothing_is_written(
     assert "2 to 9" in out and "all taken" in out
 
 
+_CHANGED = "holds a change no commit holds"
+
+
+@pytest.mark.parametrize(
+    ("default", "reason"),
+    [
+        ("an uncommitted change", _CHANGED),
+        ("a folder", "is no regular file"),
+        ("a link that names nothing", "is no regular file"),
+        ("git cannot answer", "could not be checked"),
+    ],
+)
+def test_with_every_part_file_taken_the_refusal_says_what_was_checked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    default: str,
+    reason: str,
+) -> None:
+    """The cold read's Minor F9: with parts 2 to 9 taken, the exit-1 reason names what the run
+    found at the default path, as it decided on it: a change no commit holds, something there
+    that is no regular file, or a git that could not answer. Must not say "holds a change no
+    commit holds" of a folder, a link that names nothing or an unanswered git."""
+    parts = {_part(number): f"part {number}\n" for number in range(2, 10)}
+    if default == "git cannot answer":
+        root = _not_a_checkout(tmp_path / "project", tmp_path, monkeypatch)
+        write_files(root, {_DEFAULT: _COMMITTED, **parts})
+    else:
+        root = _repo(tmp_path / "project", {_DEFAULT: _COMMITTED, **parts})
+    path = root.joinpath(*_DEFAULT.split("/"))
+    if default == "an uncommitted change":
+        _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    elif default == "a folder":
+        path.unlink()
+        path.mkdir()
+    elif default == "a link that names nothing":
+        path.unlink()
+        try:
+            path.symlink_to("nowhere.md")
+        except (OSError, NotImplementedError) as error:
+            pytest.skip(
+                f"this platform cannot make a symbolic link ({type(error).__name__})"
+            )
+
+    code, out = _pick(capsys, root, "--task", _SLUG)
+
+    assert code == 1, out
+    assert out.startswith("no file picked: "), out
+    assert f"{_DEFAULT} {reason}" in out, out
+    if reason != _CHANGED:
+        assert _CHANGED not in out, out
+
+
 # --- TC-121: asked again, the session's own file is held ----------------------------------------
 
 

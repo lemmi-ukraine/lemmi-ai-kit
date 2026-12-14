@@ -61,6 +61,7 @@ from lemmi_ai_kit.checks import (
     LEARNING_TITLE_RE,
     entity_values,
     fields_of,
+    newline_lines,
     parse_blocks,
 )
 from lemmi_ai_kit.manifest import KINDS, Registry
@@ -1095,11 +1096,15 @@ def parse_learning_entries(text: str) -> list[LearningEntry]:
     """The buffer's entries, in file order, parsed as `lint learnings` parses them.
 
     A `### ` block whose title does not start with a real `[YYYY-MM-DD]` date is not an entry
-    and is skipped, and so is a block above the first `## ` heading or inside a fence. One
-    leading BOM is dropped first, so a buffer saved with one reads as it would without.
+    and is skipped, and so is a block above the first `## ` heading or inside a fence. Lines are
+    the learnings store's one line model, `lint learnings`' own: one leading BOM is dropped, a
+    CRLF and a lone CR each end a line (as `read_text` reads a file), and the text is then split
+    on the newline alone (`newline_lines`), so a line separator, a form feed or any other
+    character `str.splitlines` breaks at ends no line here.
     """
     entries: list[LearningEntry] = []
-    for block in parse_blocks(text.removeprefix(_BOM_TEXT)):
+    text = text.removeprefix(_BOM_TEXT).replace("\r\n", "\n").replace("\r", "\n")
+    for block in parse_blocks(text, split=newline_lines):
         for entry in block.entries:
             day = _entry_date(entry.title)
             if day is None:

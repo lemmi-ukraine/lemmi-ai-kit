@@ -43,12 +43,14 @@ WHAT IT READS. The store, listed in the order every reader of it uses: the legac
 `README.md`, that name exactly, sorted by path (a file in a subfolder is not a store file). The
 count is the entries of all of them together, an entry being a line that starts with `### [`
 outside a fenced block, as `lint learnings --list-entries` lists them: a `### ` heading without `[`,
-or one inside a fence, is none. A line ends at a newline alone, as the lint's `^` reads it, so a
-carriage return, a form feed or a line separator inside a line does not start another. With
-neither the buffer nor the folder there, there is no store, and the drain arm says nothing. A part
-of the store it cannot read is never read as empty and never skipped, because either way the count
-would be wrong: a file it cannot open (an `OSError`, a folder where the file is expected among
-them), a file where the folder `.ai/learnings/` should be, or a folder it cannot list. The drain arm
+or one inside a fence, is none. A file is read as the lint reads it: a byte order mark dropped, a
+CRLF and a lone CR each the end of a line, and then a line ends at a newline alone, so a form feed
+or a line separator inside a line does not start another. With neither the buffer nor the folder
+there, there is no store, and the drain arm says nothing. A part of the store it cannot read is
+never read as empty and never skipped, because either way the count would be wrong: a file it
+cannot open (an `OSError`, a folder where the file is expected among them), a file where the
+folder `.ai/learnings/` should be, a folder it cannot list, or a symbolic link that names nothing
+at any of those paths. The drain arm
 then prints the line above, naming the first such part in the listing order, and states no count.
 The last drain, `.ai/ai-changelog.md`: a `CONSOLIDATION` entry whose
 `- **Drained:** N` count is above 0; an entry without the line, or with a count that cannot be read,
@@ -185,10 +187,12 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
 
 
 def _decode(path: str) -> str:
-    """A file as the lint reads it: a byte order mark dropped, bytes that are not UTF-8 replaced.
+    """A file as the lint's `read_text` reads it: a byte order mark dropped, bytes that are not
+    UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each become a newline.
     Raises `OSError` when it cannot be read."""
     with open(path, "rb") as handle:
-        return handle.read().decode("utf-8-sig", errors="replace")
+        text = handle.read().decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _read(project_dir: str, parts: tuple[str, ...]) -> str | None:
@@ -202,9 +206,10 @@ def _read(project_dir: str, parts: tuple[str, ...]) -> str | None:
 def count_entries(text: str) -> int:
     """The entries of one store file: the lines that start with `### [` outside a fenced block, the
     entries `lint learnings --list-entries` lists. A fence line opens or closes a block, as the lint's
-    `fence_mask` reads it. A line ends at "\\n" alone, as the `^` of the lint's entry pattern reads
-    it: `str.splitlines()` would also end one at a carriage return, a form feed or a line separator,
-    and count a `### [` after one that the lint does not."""
+    `fence_mask` reads it. `text` is a file as `_decode` reads it, its CRLFs and lone CRs already
+    newlines, and a line then ends at "\\n" alone, as the lint's `newline_lines` splits it:
+    `str.splitlines()` would also end one at a form feed, a vertical tab or a line separator, and
+    count a `### [` after one that the lint does not."""
     count = 0
     inside = False
     for line in text.split("\n"):
@@ -223,21 +228,28 @@ def count_store(project_dir: str) -> tuple[int, str | None]:
     `*.md` files but its README, sorted by path. With neither there, there is no store: (0, None).
     Each file is read once. A part that cannot be read stops the count, because skipping it or
     reading it as empty would both give a count that is wrong: a file whose opening raises `OSError`
-    (a folder where the file is expected among them), a file where the folder should be, or a
-    folder it cannot list.
+    (a folder where the file is expected among them), a file where the folder should be, a folder
+    it cannot list, or a symbolic link that names nothing at any of those paths (`lstat` sees it,
+    and opening or listing through it fails).
     """
     entries = 0
+    legacy = os.path.join(project_dir, *LEARNINGS_PARTS)
     try:
-        entries += count_entries(_decode(os.path.join(project_dir, *LEARNINGS_PARTS)))
+        entries += count_entries(_decode(legacy))
     except FileNotFoundError:
-        pass  # a project that has moved to the store keeps no legacy buffer
+        # A project that has moved to the store keeps no legacy buffer; a link that names
+        # nothing at its path is a buffer that cannot be read.
+        if os.path.lexists(legacy):
+            return entries, "/".join(LEARNINGS_PARTS)
     except OSError:
         return entries, "/".join(LEARNINGS_PARTS)
     folder = os.path.join(project_dir, *STORE_PARTS)
     try:
         names = os.listdir(folder)
     except FileNotFoundError:
-        return entries, None
+        # A link that names nothing at the folder's path cannot be listed: a store that cannot
+        # be read, named as a file standing there is.
+        return entries, "/".join(STORE_PARTS) if os.path.lexists(folder) else None
     except NotADirectoryError:
         return entries, "/".join(STORE_PARTS)  # a file where the folder should be
     except OSError:

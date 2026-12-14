@@ -18,14 +18,20 @@ never blocked. The gate fires on the one irreversible act:
 deleting entries that a promotion is supposed to have re-homed.
 
 How entries are counted. An entry is a line that starts with `### [` outside a fenced block, as
-`lint learnings --list-entries` lists them, in the legacy buffer and in every store file. The
+`lint learnings --list-entries` lists them, in the legacy buffer and in every store file. Lines
+are the store's one line model, the lint's: a byte order mark dropped, a CRLF and a lone CR each
+the end of a line, then a line ends at the newline alone, so a line separator or a form feed
+inside a line ends nothing; a Write's content and an Edit's new text are read the same way. The
 Edit and MultiEdit arms count the file the call writes, and only that file, before and after
 each edit. An edit whose old text is not in the file, or a file that cannot be read, cannot be
 counted after the call, so its removed text is counted instead, every `### ` heading in it
 (cannot-measure is never a pass). On the legacy buffer that fragment count, the one this gate
 has always used, is also taken beside the file's count, and a fall in either is a removal. A
 Write counts the file it replaces against the new content; only a file that does not exist is
-new, and one that exists and cannot be read is denied, since it cannot be counted. On the
+new, and one that exists and cannot be read is denied, since it cannot be counted: a symbolic
+link that names nothing, at the file's path or at the store folder's, is such a file. The
+legacy buffer's path matches in any letter case and with either slash, as a store file's
+does. On the
 legacy buffer a Write also counts every `### ` heading, in the whole file and outside fenced
 blocks, beside its entries, and a fall in any of the three is a removal.
 
@@ -93,7 +99,6 @@ import re
 import shlex
 import sys
 
-LEARNINGS_SUFFIX = os.path.join(".ai", "learnings.md")
 LEGACY_NAME = ".ai/learnings.md"
 # The legacy buffer's count: every `### ` heading at the start of a line.
 ENTRY_RE = re.compile(r"^### ", re.MULTILINE)
@@ -221,13 +226,23 @@ _PYTHON_WRITES = re.compile(
 
 
 def _targets_learnings(path):
-    return isinstance(path, str) and path.replace("/", os.sep).endswith(
-        LEARNINGS_SUFFIX
-    )
+    """Whether `path` names the legacy buffer: a path that ends in `.ai/learnings.md` in any
+    letter case, either slash separating and `..` resolved, as `store_target` matches a store
+    file (a case-insensitive file system resolves `.ai/Learnings.md` to the buffer)."""
+    if not isinstance(path, str):
+        return False
+    normal = posixpath.normpath(path.replace("\\", "/")).lower()
+    return normal.endswith(LEGACY_NAME)
+
+
+def _universal_newlines(text):
+    """`text` with each CRLF and each lone CR made a newline, as the lint's `read_text` reads a
+    file (universal newlines): the first half of the store's one line model."""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _count(text):
-    return len(ENTRY_RE.findall(text or ""))
+    return len(ENTRY_RE.findall(_universal_newlines(text)))
 
 
 def _fragment_removes(edits):
@@ -263,10 +278,16 @@ def count_entries(text, heading=STORE_ENTRY_RE):
     """The entries of one file of the store: the lines that start with `### [` outside a fenced
     block, the entries `lint learnings --list-entries` lists. A fence line opens or closes a
     block, as the lint's `fence_mask` reads it. With `heading=HEADING_RE`, every `### ` heading
-    outside a fenced block (one of the legacy Write arm's counts)."""
+    outside a fenced block (one of the legacy Write arm's counts).
+
+    Lines are the store's one line model, the lint's (`read_text`, then `newline_lines`): a
+    CRLF and a lone CR each end a line, and then a line ends at the newline alone, so a line
+    separator, a form feed, a vertical tab or any other character `str.splitlines` breaks at
+    ends nothing. The text is translated here, not only when a file is read, because a Write's
+    content and an Edit's new text reach this count as the payload gives them."""
     count = 0
     inside = False
-    for line in (text or "").splitlines():
+    for line in _universal_newlines(text).split("\n"):
         if FENCE_RE.match(line) is not None:
             inside = not inside
         elif not inside and heading.match(line) is not None:
@@ -276,10 +297,22 @@ def count_entries(text, heading=STORE_ENTRY_RE):
 
 def _read_store_file(path):
     """A file of the store (the legacy buffer or a store file) as the lint reads it: a byte
-    order mark dropped, bytes that are not UTF-8 replaced. Raises `OSError` when it cannot be
-    read, a folder at its path among them."""
-    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+    order mark dropped, bytes that are not UTF-8 replaced, and universal newlines, so a CRLF and
+    a lone CR each end a line. Raises `OSError` when it cannot be read, a folder at its path
+    among them."""
+    with open(path, encoding="utf-8-sig", errors="replace", newline=None) as fh:
         return fh.read()
+
+
+def _absent(path, store):
+    """Whether nothing stands at `path` once opening it raised `FileNotFoundError`: no link
+    that names nothing at its path, nor, for a store file, at the store folder's path. A link
+    that names nothing is there for `lstat` and opening it fails: a part that cannot be read,
+    never an absent file, as the lint and `drain_audit.py` read it."""
+    if os.path.lexists(path):
+        return False
+    folder = os.path.dirname(os.path.normpath(path))
+    return not (store and os.path.lexists(folder) and not os.path.isdir(folder))
 
 
 def _write_counts(text, legacy):
@@ -295,13 +328,14 @@ def _write_removes(path, content, legacy):
     """The entries a Write of `content` over the file at `path` removes, the largest fall of
     any count; None when the file exists and cannot be read, so it cannot be counted
     (cannot-measure is never a pass). A file that does not exist is new: creating it removes
-    nothing. The content is counted first, so content that is not text raises before the file
-    is read, and a malformed payload fails open whatever the file is."""
+    nothing. A link that names nothing, at the file's path or at the store folder's, is a file
+    that cannot be read (`_absent`). The content is counted first, so content that is not text
+    raises before the file is read, and a malformed payload fails open whatever the file is."""
     after = _write_counts(content, legacy)
     try:
         before = _write_counts(_read_store_file(path), legacy)
     except FileNotFoundError:
-        return 0
+        return 0 if _absent(path, store=not legacy) else None
     except OSError:
         return None
     return max(0, *(old - new for old, new in zip(before, after, strict=True)))

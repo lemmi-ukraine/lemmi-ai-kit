@@ -1925,6 +1925,152 @@ def test_an_edit_the_gate_cannot_place_in_the_store_file_is_judged_by_its_fragme
     )
 
 
+# The cold read's Blocker: a line separator before a fence marker, inside a line, opens no fence
+# for the lint, so the two entries after it are counted and their removal needs the record.
+_SEPARATED_FENCE = "see the example below" + chr(0x2028) + "```\n\n"
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"], ids=["LF", "CRLF", "lone-CR"])
+def test_a_character_that_ends_no_line_hides_no_entry_from_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """The one line model (the lint's `read_text`, then the newline alone): a store file holding
+    `_SEPARATED_FENCE` and then two entries, its lines ended by `ending` (CRLF and a lone CR each
+    end a line, as the lint reads them). A Write of the section header alone and an Edit removing
+    both entries are each denied as a removal of 2; a Write that adds a third entry is allowed,
+    the control. Must not allow either removal (the separator read as the end of a line, so the
+    marker opened a fence that hid both entries)."""
+    project = tmp_path
+    entries = _entry("First after the separator") + _entry("Second after the separator")
+    text = ("## Common Pitfalls\n\n" + _SEPARATED_FENCE + entries).replace("\n", ending)
+    alpha = project / _ALPHA
+    alpha.parent.mkdir(parents=True)
+    alpha.write_bytes(text.encode("utf-8"))
+    write = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(alpha), "content": "## Common Pitfalls\n"},
+    }
+    # The old text is the file as the gate reads it, its newlines translated.
+    removal = _store_edit(project, _ALPHA, entries, "")
+    grown = {
+        "tool_name": "Write",
+        "tool_input": {
+            "file_path": str(alpha),
+            "content": text.replace(ending, "\n") + _entry("A third"),
+        },
+    }
+
+    for name, payload in (("Write", write), ("Edit", removal)):
+        out = _judge(payload, project, monkeypatch)
+        assert _decision(out) == "DENY", name
+        assert "would remove 2 entries from .ai/learnings/alpha-task.md" in _reason(out)
+    assert _judge(grown, project, monkeypatch) == ""
+
+
+def test_a_write_of_content_with_a_lone_cr_is_counted_as_the_lint_will_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Write's content is counted in the one line model too, though nothing has read it
+    through `read_text`: a lone CR before an entry heading ends the line, so content that keeps
+    both entries, one of them after `lead\\r`, is no removal, and content that keeps only that
+    line's text before the CR is one. A guard of the content's reading: a count that splits the
+    raw content at the newline alone denies the first."""
+    project = tmp_path
+    alpha = project / _ALPHA
+    alpha.parent.mkdir(parents=True)
+    text = "## Common Pitfalls\n\n" + _entry("One") + _entry("Two")
+    alpha.write_text(text, encoding="utf-8", newline="\n")
+
+    def write(content: str) -> dict[str, Any]:
+        return {
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(alpha), "content": content},
+        }
+
+    kept = "## Common Pitfalls\n\n" + _entry("One") + "lead\r" + _entry("Two")
+    assert _judge(write(kept), project, monkeypatch) == ""
+    dropped = "## Common Pitfalls\n\n" + _entry("One") + "lead\r\n"
+    assert _decision(_judge(write(dropped), project, monkeypatch)) == "DENY"
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [".ai/Learnings.md", ".AI/LEARNINGS.MD", ".ai\\learnings.md", ".Ai\\Learnings.Md"],
+)
+def test_the_legacy_arm_matches_the_buffer_in_any_letter_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    """Ruling 6: a case-insensitive file system resolves `.ai/Learnings.md` to the legacy buffer,
+    so the legacy arm matches its path in any letter case and either slash, as the store arm
+    matches a store file. An Edit whose old text holds two `### ` headings and whose new text is
+    empty is a removal of 2 whatever the file holds; the same Edit of `.ai/learnings.md.bak`, a
+    longer name, passes, the control."""
+    old = "### [2026-12-01] A\nbody\n\n### [2026-12-01] B\nbody\n"
+    path = str(tmp_path) + "/" + spelling
+
+    denied = _judge(_edit_payload(path, old, ""), tmp_path, monkeypatch)
+
+    assert _decision(denied) == "DENY", spelling
+    assert "would remove 2 entries from .ai/learnings.md" in _reason(denied)
+    other = _edit_payload(str(tmp_path / ".ai" / "learnings.md.bak"), old, "")
+    assert _judge(other, tmp_path, monkeypatch) == ""
+
+
+def _edit_payload(path: str, old: str, new: str) -> dict[str, Any]:
+    return {
+        "tool_name": "Edit",
+        "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+    }
+
+
+def _link_or_skip(link: Path, target: str) -> None:
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(
+            f"this platform cannot make a symbolic link ({type(error).__name__})"
+        )
+
+
+@pytest.mark.parametrize(
+    ("link", "written"),
+    [
+        (_LEGACY, _LEGACY),
+        (_ALPHA, _ALPHA),
+        (".ai/learnings", _ALPHA),
+    ],
+    ids=["the-legacy-buffer", "a-store-file", "the-store-folder"],
+)
+def test_a_link_that_names_nothing_is_a_part_the_gate_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link: str, written: str
+) -> None:
+    """Ruling 3: a symbolic link at the legacy buffer's path, at a store file's or at the store
+    folder's, that names nothing, is a part that cannot be read, never an absent file: a Write
+    over the file is denied as a rewrite of a file the gate cannot count. A Write of a new store
+    file into a real folder is allowed, the control that the denial is the link's."""
+    _link_or_skip(tmp_path.joinpath(*link.split("/")), "nowhere")
+    payload = {
+        "tool_name": "Write",
+        "tool_input": {
+            "file_path": str(tmp_path.joinpath(*written.split("/"))),
+            "content": "",
+        },
+    }
+
+    out = _judge(payload, tmp_path, monkeypatch)
+
+    assert _decision(out) == "DENY", link
+    assert f"would rewrite {written}, which cannot be read" in _reason(out)
+    fresh = tmp_path / "fresh"
+    (fresh / ".ai" / "learnings").mkdir(parents=True)
+    new = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(fresh / _ALPHA), "content": ""},
+    }
+    assert _judge(new, fresh, monkeypatch) == ""
+
+
 def test_a_multiedit_that_removes_one_store_entry_and_adds_another_is_denied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

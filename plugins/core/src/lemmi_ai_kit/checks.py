@@ -384,8 +384,13 @@ class Block:
         return _parse_date(*match.groups()) if match else None
 
 
-def parse_blocks(text: str) -> list[Block]:
-    """Split a data file into `## ` sections, each holding its `### ` entries."""
+def parse_blocks(
+    text: str, *, split: Callable[[str], list[str]] = str.splitlines
+) -> list[Block]:
+    """Split a data file into `## ` sections, each holding its `### ` entries.
+
+    `split` cuts the text into lines: `str.splitlines` for the data files, `newline_lines` for a
+    reader that must hold to the learnings store's one line model (`usage lessons`)."""
     blocks: list[Block] = []
     heading: str | None = None
     heading_line = 0
@@ -407,7 +412,7 @@ def parse_blocks(text: str) -> list[Block]:
             blocks.append(Block(heading, heading_line, tuple(entries)))
             heading = None
 
-    lines = text.splitlines()
+    lines = split(text)
     fenced = _fence_mask(lines)
     for index, line in enumerate(lines):
         lineno = index + 1
@@ -1528,13 +1533,42 @@ def _agents_md_notes(root: Path) -> list[LintFinding]:
     ]
 
 
+def _store_readme_notes(root: Path) -> list[LintFinding]:
+    """A note for each `### [` heading outside a fence in the store's `README.md`: no reader
+    lists the README, so a lesson written there is never counted, drained or linted. The README
+    is found by its exact name among the folder's names, so a case-insensitive file system
+    cannot hand over a store file named `readme.md` in its place. A README that cannot be read,
+    or a folder that cannot be listed, gives no note: the README holds no lesson any reader
+    counts, so nothing goes unmeasured."""
+    folder = root.joinpath(*LEARNINGS_STORE_DIR.split("/"))
+    where = f"{LEARNINGS_STORE_DIR}/{LEARNINGS_STORE_README}"
+    try:
+        if LEARNINGS_STORE_README not in os.listdir(folder):
+            return []
+        text = read_text(folder / LEARNINGS_STORE_README)
+    except OSError:
+        return []
+    return [
+        LintFinding(
+            where,
+            line,
+            f"a lesson in the store's {LEARNINGS_STORE_README} is no entry: no reader lists "
+            "the README, so it is never counted, drained or linted; move it to a store file "
+            f"under {LEARNINGS_STORE_DIR}/, or fence it when it is an example",
+            note=True,
+        )
+        for line, _ in learning_entries(text)
+    ]
+
+
 def lint_learnings_store(
     store: LearningsStore, root: Path, since: date | None = None
 ) -> list[LintFinding]:
     """Lint every file of the store that could be read, each named on its own findings, and add
     the store's notes: a store file's name, a title twice in one file, a `Repeats` field that
-    names no entry, a `*.md` below the top level, and an AGENTS.md line that still sends lessons
-    to the legacy buffer. A part that could not be read is the caller's to report."""
+    names no entry, a `*.md` below the top level, a `### [` heading outside a fence in the
+    store's README, and an AGENTS.md line that still sends lessons to the legacy buffer. A part
+    that could not be read is the caller's to report."""
     findings: list[LintFinding] = []
     for where, text in store.texts:
         if where != _FILE_TARGETS["learnings"]:
@@ -1555,7 +1589,7 @@ def lint_learnings_store(
         )
         for where in store.nested
     ]
-    return findings + _agents_md_notes(root)
+    return findings + _store_readme_notes(root) + _agents_md_notes(root)
 
 
 # --- hand-offs ----------------------------------------------------------------------------
@@ -3276,9 +3310,12 @@ def _buffer_titles(text: str) -> frozenset[str]:
     Read with `startswith`, not the entry pattern, which a heading of many spaces turns
     quadratic. An entry above the first `## ` counts: its title is in the file all the same. A
     heading without `[` is no entry (the spec's G-5) but is kept here: a `Lessons:` title always
-    opens with its date bracket, so such a heading can never match one.
+    opens with its date bracket, so such a heading can never match one. Lines are the store's
+    one line model, the inventory's: the text as `read_text` gives it, split on the newline
+    alone (`newline_lines`), so a line separator or a form feed inside a line ends nothing, and
+    the titles are the ones the inventory lists.
     """
-    lines = text.splitlines()
+    lines = newline_lines(text)
     fenced = _fence_mask(lines)
     return frozenset(
         " ".join(line[4:].split())

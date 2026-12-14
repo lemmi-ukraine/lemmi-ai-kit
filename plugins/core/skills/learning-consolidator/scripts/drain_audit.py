@@ -46,8 +46,10 @@ id alone. From the project root:
 
 The directory is read as every reader reads the store: `.ai/learnings.md` if present, then each
 `*.md` at the top of `.ai/learnings/` but `README.md`, sorted by name. Each file is read as the
-lint reads it: a byte-order mark is dropped and lines are split on the newline alone, so the count
-and every line a row names are the lint's. An entry is a `### [` heading outside a code fence, as
+lint reads it: a byte-order mark is dropped, a CRLF and a lone CR each read as a newline
+(universal newlines, as the lint's `read_text` reads a file), and lines are then split on the
+newline alone, so the count and every line a row names are the lint's. An entry is a `### [`
+heading outside a code fence, as
 the lint reads one. A `### [` heading the fence reading hides is no entry of that count, but it is
 audited for a landing as an entry is, in every snapshot file: two entries that each leave a fence
 open pair their markers up and hide every heading between them. Each heading, an entry or a hidden

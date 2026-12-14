@@ -32,16 +32,19 @@ THE LESSONS NOTE
 "N lesson(s) for <slug> in .ai/learnings.md and .ai/learnings/" counts the entries of the legacy
 buffer `.ai/learnings.md` whose Context opens with the slug, and every entry of the task's own store
 files, `.ai/learnings/<slug>.md` and every `.ai/learnings/<slug>--<n>.md`, whatever `n`. An entry
-is a `### [` heading outside a fenced block; a `### ` heading without `[` is not one. Only those
-files are read, so another task's file that cannot be read leaves the count a number. A session
-with no task passes its file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`.
+is a `### [` heading outside a fenced block; a `### ` heading without `[` is not one. Each file is
+read as the lint reads it: one leading byte order mark dropped, a CRLF and a lone CR each the end
+of a line, then a line ends at the newline alone, so a line separator or a form feed inside a line
+ends nothing. Only those files are read, so another task's file that cannot be read leaves the
+count a number. A session with no task passes its file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`.
 
-When the legacy buffer or one of the task's files cannot be read (an `OSError`, or a folder where
-the file should be), or `.ai/learnings/` cannot be listed or is a file, the note says "lesson count
-for <slug> unknown: <what could not be read>" and gives no number: a store that could not be read
-is never reported as empty. A missing legacy buffer, folder or task file holds no lesson. A file
-standing at `.ai` itself is a store that cannot be read, as the lint reads it: reading the legacy
-buffer under it raises `NotADirectoryError`, which is never a missing file.
+When the legacy buffer or one of the task's files cannot be read (an `OSError`, a folder where the
+file should be, or a symbolic link that names nothing), or `.ai/learnings/` cannot be listed, is a
+file or is a link that names nothing, the note says "lesson count for <slug> unknown: <what could
+not be read>" and gives no number: a store that could not be read is never reported as empty. A
+missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself is a
+store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
+`NotADirectoryError`, which is never a missing file.
 
 A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
 stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
@@ -129,11 +132,14 @@ def entries(text: str) -> list[list[str]]:
     """Each entry's unfenced lines, its heading first.
 
     A `### [` heading outside a fenced block opens an entry; any other unfenced `## ` or `### `
-    heading closes it and opens none, so a `### ` heading without `[` is not an entry (G-5)."""
+    heading closes it and opens none, so a `### ` heading without `[` is not an entry (G-5).
+    Lines are the store's one line model, the lint's: a CRLF and a lone CR each end a line, and
+    then a line ends at the newline alone, so a line separator or a form feed inside a line ends
+    nothing (`read_text` has already dropped a byte order mark)."""
     found: list[list[str]] = []
     current: list[str] | None = None
     fenced = False
-    for line in text.splitlines():
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if FENCE_RE.match(line) is not None:
             fenced = not fenced
             continue
@@ -149,31 +155,38 @@ def entries(text: str) -> list[list[str]]:
 
 
 def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
-    """The file's text. Nothing at the path is "" when `missing_ok`: no file holds no lesson.
+    """The file's text, as the lint reads it: one leading byte order mark dropped, bytes that are
+    not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. Nothing
+    at the path is "" when `missing_ok`: no file holds no lesson.
 
-    Any other `OSError` raises Unreadable: a folder where the file should be, and a path under a
-    file at `.ai` (`NotADirectoryError`), a store that cannot be read, among them."""
+    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file
+    at `.ai` (`NotADirectoryError`) and a symbolic link that names nothing (`lstat` sees it, and
+    opening it fails), each a store that cannot be read, among them."""
+    path = root / relative
     try:
-        data = (root / relative).read_bytes()
+        data = path.read_bytes()
     except OSError as exc:
-        if missing_ok and isinstance(exc, FileNotFoundError):
+        if missing_ok and isinstance(exc, FileNotFoundError) and not path.is_symlink():
             return ""
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot read {relative} ({why})") from exc
-    return data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def task_files(root: Path, slug: str) -> list[str]:
     """The task's own store files, sorted by path: `<slug>.md` and every `<slug>--<n>.md`.
 
     A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
-    file; a file at `.ai/learnings`, where the folder should be, a folder that cannot be listed,
-    or a file at `.ai`, under which the folder's path raises `NotADirectoryError`, is a store that
-    cannot be read, never "no store" (G-3, CH-35)."""
+    file; a file at `.ai/learnings`, where the folder should be, a symbolic link there that names
+    nothing, a folder that cannot be listed, or a file at `.ai`, under which the folder's path
+    raises `NotADirectoryError`, is a store that cannot be read, never "no store" (G-3, CH-35)."""
     folder = root / STORE
     try:
         names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if folder.is_symlink():
+            raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
         return []
     except OSError as exc:
         why = exc.strerror or type(exc).__name__

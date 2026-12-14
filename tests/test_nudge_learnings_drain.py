@@ -939,8 +939,11 @@ def test_a_buffer_file_is_decoded_as_the_lint_decodes_it(
     assert _line(_decide(project)) == _expected(30, 1)
 
 
-# (id, a text holding one entry). A line ends at "\n" alone, as the `^` of the inventory's pattern
-# reads it; `str.splitlines()` also ends one at each of these characters and would count two.
+# (id, a text holding one entry). In a text already read, a line ends at "\n" alone, as the lint's
+# `newline_lines` splits it; `str.splitlines()` also ends one at each of these characters and would
+# count two. The carriage return here is one left in such a text: reading a FILE turns a lone CR
+# into a newline (the lint's `read_text`, the hook's `_decode`), which the line-endings fixture of
+# `test_learnings_store.py` holds every reader to.
 _ONE_LINE: list[tuple[str, str]] = [
     ("a carriage return alone", "### [2026-03-01] a\r### [2026-03-02] b\r"),
     ("a line separator in a title", "### [2026-03-01] a\u2028### [2026-03-02] b\n"),

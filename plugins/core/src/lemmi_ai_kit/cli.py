@@ -13,8 +13,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
   `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
-  it is new, with the folder `.ai/learnings/` when that is absent. Exit 0 printed, 1 the part
-  files 2 to 9 all taken, 2 a usage error or a folder it cannot read or create.
+  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. Exit 0 printed,
+  1 the part files 2 to 9 all taken, 2 a usage error or a folder it cannot read or create.
 - `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
   its bundled skills when that folder is absent) against the mechanical subset of
   the skill-review checklist; under `--fail-on`, a finding at the threshold exits 1,
@@ -166,9 +166,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "git cannot answer for is taken as held); otherwise the first free part file "
             "<slug>--2.md to <slug>--9.md. A file it picks that is not there yet it creates, "
             "empty and exclusively, so two sessions never get the same new file; it writes "
-            "nothing else but the folder .ai/learnings/ when that is absent. Exit 0 printed, 1 "
-            "the part files 2 to 9 all taken (nothing written: report the lesson in the "
-            "hand-off), 2 a usage error or a folder it cannot read or create."
+            "nothing else but the folders .ai/ and .ai/learnings/ when they are absent. Exit 0 "
+            "printed, 1 the part files 2 to 9 all taken (nothing written: report the lesson in "
+            "the hand-off), 2 a usage error or a folder it cannot read or create."
         ),
     )
     learnings_file_p.add_argument(
@@ -722,8 +722,13 @@ def _build_parser() -> argparse.ArgumentParser:
             "sorted by name, and appends a lesson record per entry whose key (a short hash of "
             "its date and heading, whichever file holds it) the ledger does not hold: the "
             "entry's task slug and entity ids, the ids it names or, with none, the ones found "
-            "in its text. Prints how many entries were recorded and how many were already "
-            "recorded, then how many sources it could not read, when any."
+            "in its text. Because a record is keyed by date and heading, it records no entry "
+            "whose title does not open with a real [YYYY-MM-DD] date and a word after it, none "
+            "above its file's first '## ' heading, and one record for one date and heading "
+            "held in two files (the other counts as already recorded), so it can record fewer "
+            "entries than lint learnings --list-entries lists. Prints how many entries were "
+            "recorded and how many were already recorded, then how many sources it could not "
+            "read, when any."
         ),
     )
     usage_lessons_p.add_argument(
@@ -1273,12 +1278,14 @@ def _create_exclusively(path: Path) -> bool:
     return True
 
 
-def _held(root: Path, relative: str, path: Path) -> bool:
-    """Whether the default file holds a change no commit holds, so writing there could mix two
-    sessions' lines: modified, staged, untracked or ignored. A file git cannot answer for, and
-    anything there that is not a file, is held."""
+def _held(root: Path, relative: str, path: Path) -> str | None:
+    """Why the default file is held, as the words that follow its path in a refusal, or None
+    when it is not: it holds a change no commit holds, so writing there could mix two sessions'
+    lines (modified, staged, untracked or ignored). Anything there that is no regular file, and
+    a file git cannot answer for, is held too, each with its own reason."""
     if not path.is_file():
-        return True
+        return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
+    unanswered = "could not be checked, because git {}, so it is taken as held"
     try:
         done = subprocess.run(
             [
@@ -1299,9 +1306,18 @@ def _held(root: Path, relative: str, path: Path) -> bool:
             timeout=_GIT_STATUS_TIMEOUT_SECONDS,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        return unanswered.format("did not answer in time")
     except (OSError, subprocess.SubprocessError):
-        return True
-    return done.returncode != 0 or bool(done.stdout.strip())
+        return unanswered.format("could not be run")
+    if done.returncode != 0:
+        return unanswered.format(f"status exited {done.returncode}")
+    if done.stdout.strip():
+        return (
+            "holds a change no commit holds (modified, staged, untracked or ignored), so "
+            "writing there could mix two sessions' lines"
+        )
+    return None
 
 
 def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
@@ -1309,7 +1325,8 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
 
     The default file when it is absent, created here exclusively, or when it is not held; else
     the first part file 2 to 9 this call creates, exclusively. A create that loses a race moves
-    on to the next file, so two callers never get one file.
+    on to the next file, so two callers never get one file. With none free, the reason names
+    what was found at the default path (`_held`).
     """
     folder_name = checks.LEARNINGS_STORE_DIR
     folder = root.joinpath(*folder_name.split("/"))
@@ -1321,10 +1338,16 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     path = folder / f"{stem}{checks.LEARNINGS_SUFFIX}"
     try:
         if path.exists() or path.is_symlink():
-            if not _held(root, default, path):
+            held = _held(root, default, path)
+            if held is None:
                 return default, "", 0
         elif _create_exclusively(path):
             return default, "", 0
+        else:
+            held = (
+                "was created by another call while this one ran, so it may hold that "
+                "session's lines"
+            )
         for part in checks.LEARNINGS_PARTS:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
             if _create_exclusively(folder / name):
@@ -1333,9 +1356,8 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
         return None, f"{folder_name}/ cannot be written ({type(error).__name__})", 2
     return (
         None,
-        f"part files 2 to 9 of '{stem}' are all taken, and {default} holds a change no "
-        "commit holds, so writing there could mix two sessions' lines; nothing was written. "
-        "Report the lesson in the hand-off",
+        f"part files 2 to 9 of '{stem}' are all taken, and {default} {held}; nothing was "
+        "written. Report the lesson in the hand-off",
         1,
     )
 

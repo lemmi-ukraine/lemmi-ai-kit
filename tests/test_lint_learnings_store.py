@@ -253,15 +253,26 @@ def test_a_store_files_finding_is_named_by_its_path_and_line(
 def test_s10_lints_clean_and_its_inventory_lists_its_ten_entries_in_order(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The positive precondition of the cases below: S10 has no finding and no note, and the
-    inventory lists the construction's entries, each under its path, in the listing order. The
-    README's headings and `notes.txt` are not listed."""
+    """The positive precondition of the cases below: S10 has no finding, and no note but the two
+    the README's example headings draw (a `### [` heading outside a fence in the store's README
+    is no entry, and the lint says so: the coordinator's ruling of 2026-12-14), and the inventory
+    lists the construction's entries, each under its path, in the listing order. The README's
+    headings and `notes.txt` are not listed."""
     root = s10_project(tmp_path)
+    readme = ".ai/learnings/README.md"
+    readme_headings = [
+        index + 1
+        for index, line in enumerate(s10_texts()[readme].split("\n"))
+        if line.startswith("### [")
+    ]
 
     code, out = _run(capsys, root, "learnings")
     assert code == 0, out
     assert out[-2:] == ["--- learnings: 0 finding(s) ---", "LINT PASSED (0 finding(s))"]
-    assert len(out) == 2, out
+    assert [line.split(": ", 1)[0] for line in out[:-2]] == [
+        f"{readme}:{number}" for number in readme_headings
+    ], out
+    assert len(readme_headings) == 2 and not [line for line in out if "ERROR" in line]
 
     code, out = _run(capsys, root, "learnings", "--list-entries")
     assert code == 0, out

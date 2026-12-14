@@ -24,22 +24,27 @@ nothing of the kit, so it keeps its own small enumerator of that list.
 The table has one row per entry, an entry being a `### [` heading outside a fenced code block (the
 lint's reading of an entry). A heading inside a fence is example text, and a `### ` heading without
 `[` is no entry either: it ends the entry above it, as any heading does, and the run lists each one
-it skips with its path and line. Its columns:
+it skips with its path and line. A file is read in the store's one line model, the lint's: one
+leading byte order mark dropped, a CRLF and a lone CR each the end of a line, then a line ends at
+the newline alone, so a form feed or a line separator inside a line ends nothing. Its columns:
 
     key        `<relative path>: <title>`, the title being the heading's text without its leading
                `[YYYY-MM-DD]`: the key of the join, and what a `Repeats` record names
     path       the entry's file, relative to the project root
-    line       the heading's line in that file (git's line, and the inventory's)
+    line       the heading's line in that file, the inventory's (git's too, unless a lone CR
+               stands above it: git ends a line at the newline alone)
     date       the `[YYYY-MM-DD]` the title starts with, or `-`
     age        the days from --today (default: the machine's calendar day) to that date, or `-`
     home       the entry's `Home:` field, the first one, or `-`
     anchor     the entry's `Verify-at:` field, the first one, or `-`
     committed  `yes` when every non-blank line of the entry is in a commit, `no` when one is not
                (a new entry, or an edit to one), `unknown` when git could not answer, read from
-               `git blame --porcelain` on the entry's own file as it stands in the working tree
+               `git blame --porcelain` on the entry's own file as it stands in the working tree,
+               each line at its number in git
     repeats    how many `- **Repeats**: <file>: <title>` records, in any store file, name the
                entry: by its key, or by its file and its whole title, date included, as a copy
-               of its heading
+               of its heading. A value is read as the lint reads it: backticks around it or its
+               file dropped, a leading `./` dropped and `\\` read as `/`
     title      the heading's text
 
 Two entries of one file with the same title share a key, so no decision could be joined to either:
@@ -63,7 +68,8 @@ Exit codes, as in `drain_audit.py`:
        and it is not a clean table either
     2  input the run could not read: no store, a store with no entry, a store file that cannot be
        read or is not UTF-8 (a folder where a file is expected included), a file where the folder
-       `.ai/learnings/` should be or a folder it cannot list, a duplicate key, a decisions file
+       `.ai/learnings/` should be or a folder it cannot list, a symbolic link that names nothing
+       at any of those paths, a duplicate key, a decisions file
        that is unreadable or holds a row it cannot use, or a bad option. It names the path and
        prints no table: a store that could not be read is never measured as the part that could.
        A run that could not measure never exits 0
@@ -133,8 +139,25 @@ def key_title(title: str) -> str:
 
 
 def normal_key(value: str) -> str:
-    """A `Repeats` record's value with its whitespace collapsed, as written in the store."""
+    """A value with its whitespace collapsed."""
     return " ".join(value.split())
+
+
+def repeats_target(value: str) -> str:
+    """A `Repeats` record's value as `lint learnings` reads it (`checks._repeats_target`), so a
+    value the lint takes with no note is counted here: one pair of backticks around the whole
+    value dropped, then the file before the first `: ` stripped of backticks, `\\` read as `/`
+    and a leading `./` dropped, and the title's whitespace collapsed. A value with no `: `
+    names no file: it is kept with its whitespace collapsed, and names no entry. A test feeds
+    both readers the same values."""
+    text = value.strip()
+    if len(text) > 1 and text.startswith("`") and text.endswith("`"):
+        text = text[1:-1]
+    path, separator, title = text.partition(": ")
+    if not separator:
+        return normal_key(value)
+    path = path.strip().strip("`").replace("\\", "/").removeprefix("./")
+    return f"{path}: {normal_key(title)}"
 
 
 def typed_key(value: str) -> str:
@@ -151,9 +174,11 @@ class Entry:
     day: date | None
     home: str
     anchor: str
-    # Every `Repeats` record of the entry, whitespace collapsed: what names the lesson it repeats.
+    # Every `Repeats` record of the entry, read as the lint reads one (`repeats_target`): what
+    # names the lesson it repeats.
     repeats: tuple[str, ...]
-    # The lines of the entry that are not blank, its heading's included: what `committed` judges.
+    # The git line numbers of the entry's lines that are not blank, its heading's included: what
+    # `committed` judges against `git blame`.
     content: tuple[int, ...]
 
     @property
@@ -250,14 +275,37 @@ def fence_mask(lines: Sequence[str]) -> list[bool]:
     return mask
 
 
-def read_lines(path: Path) -> list[str]:
-    """The file's lines, split on the newline alone (git's lines), without a BOM or a CR.
+@dataclass(frozen=True)
+class Lines:
+    # The file's lines in the store's one line model, the inventory's.
+    text: tuple[str, ...]
+    # git's line number for each of them: git ends a line at the newline alone, so a lone CR
+    # starts a line for the inventory and none for git, and every later line sits that much
+    # earlier in `git blame`.
+    git: tuple[int, ...]
 
-    `str.splitlines` also breaks on a form feed, a Unicode line separator and others, which would
-    put every later line number off from git's and the inventory's.
+
+def read_lines(path: Path) -> Lines:
+    """The file's lines as the lint reads them (`read_text`, then `newline_lines`), each with
+    its line number in git.
+
+    One leading BOM is dropped, a CRLF and a lone CR each end a line (universal newlines), and
+    the text is then split on the newline alone: `str.splitlines` also breaks on a form feed, a
+    Unicode line separator and others, which would put every later line number off from the
+    inventory's. The `line` column is the inventory's line; `committed` reads `git blame` at
+    each line's git number.
     """
     text = path.read_bytes().decode("utf-8-sig")
-    return [line.removesuffix("\r") for line in text.split("\n")]
+    lines: list[str] = []
+    git: list[int] = []
+    segments = text.split("\n")
+    for number, segment in enumerate(segments, start=1):
+        # The CR of a CRLF ends this line with its newline; every other CR ends a line alone.
+        raw = segment.removesuffix("\r") if number < len(segments) else segment
+        for piece in raw.split("\r"):
+            lines.append(piece)
+            git.append(number)
+    return Lines(tuple(lines), tuple(git))
 
 
 def title_day(title: str) -> date | None:
@@ -270,11 +318,14 @@ def title_day(title: str) -> date | None:
         return None
 
 
-def scan(lines: Sequence[str], path: str) -> Scan:
+def scan(lines: Sequence[str], path: str, git: Sequence[int] | None = None) -> Scan:
     """The entries of one store file, the headings it skips, and a fence that never closes.
 
     Each file gets its own fence mask, so a fence left open in one file hides nothing in the next.
+    `git` gives each line's number in git (`read_lines`), in which an entry's `content` is kept
+    for `committed`; without it a line's number is its own.
     """
+    numbers = git if git is not None else range(1, len(lines) + 1)
     mask = fence_mask(lines)
     closers = [
         index
@@ -300,7 +351,7 @@ def scan(lines: Sequence[str], path: str) -> Scan:
             name = field.group(1).rstrip(":")
             fields.setdefault(name, field.group(2))
             if name == REPEATS_FIELD:
-                repeats.append(normal_key(field.group(2)))
+                repeats.append(repeats_target(field.group(2)))
         title = heading.group(1).strip()
         entries.append(
             Entry(
@@ -311,7 +362,9 @@ def scan(lines: Sequence[str], path: str) -> Scan:
                 home=fields.get("Home", ""),
                 anchor=fields.get("Verify-at", ""),
                 repeats=tuple(repeats),
-                content=tuple(i + 1 for i in range(start, end) if lines[i].strip()),
+                content=tuple(
+                    numbers[i] for i in range(start, end) if lines[i].strip()
+                ),
             )
         )
     fenced = tuple(
@@ -328,19 +381,23 @@ class Kind(Enum):
     ABSENT = "absent"
     FOLDER = "folder"
     FILE = "file"
+    # A symbolic link that names nothing: there for `lstat`, and opening it fails.
+    DANGLING = "dangling"
 
 
 # What the run says of a store path that cannot be read, beside an `OSError`'s own text.
 FOLDER_FOR_FILE = "a folder where a file is expected"
 FILE_FOR_FOLDER = "a file where the store folder should be"
+DANGLING_LINK = "a symbolic link that names nothing"
 
 
 def _kind(path: Path) -> Kind:
-    """What stands at `path`; an `OSError` other than a missing path is raised."""
+    """What stands at `path`; an `OSError` other than a missing path is raised. A link that
+    names nothing is no absent path: the part it stands for cannot be read."""
     try:
         mode = path.stat().st_mode
     except FileNotFoundError:
-        return Kind.ABSENT
+        return Kind.DANGLING if path.is_symlink() else Kind.ABSENT
     return Kind.FOLDER if stat.S_ISDIR(mode) else Kind.FILE
 
 
@@ -368,8 +425,9 @@ def store_files(root: Path) -> Listing:
     """The store's files in the order every reader lists them, and each part it cannot read.
 
     A part it cannot read is named by its path: a folder where a file is expected, a file where
-    the store's folder should be, or a folder it cannot list (an `OSError`). Such a store is never
-    read as "no store", and never as the part that could be read.
+    the store's folder should be, a folder it cannot list (an `OSError`), or a symbolic link that
+    names nothing at any of those paths. Such a store is never read as "no store", and never as
+    the part that could be read.
     """
     files: list[str] = []
     unreadable: list[Unreadable] = []
@@ -380,6 +438,8 @@ def store_files(root: Path) -> Listing:
     else:
         if legacy is Kind.FOLDER:
             unreadable.append(Unreadable(BUFFER, FOLDER_FOR_FILE))
+        elif legacy is Kind.DANGLING:
+            unreadable.append(Unreadable(BUFFER, DANGLING_LINK))
         elif legacy is Kind.FILE:
             files.append(BUFFER)
     folder = root / STORE
@@ -393,18 +453,23 @@ def store_files(root: Path) -> Listing:
         return Listing(tuple(files), tuple(unreadable), folder=True)
     if kind is Kind.FILE:
         unreadable.append(Unreadable(STORE, FILE_FOR_FOLDER))
+    elif kind is Kind.DANGLING:
+        unreadable.append(Unreadable(STORE, DANGLING_LINK))
     for name in names:
         if not name.endswith(STORE_SUFFIX) or name == STORE_README:
             continue
         relative = f"{STORE}/{name}"
         try:
-            if _kind(folder / name) is Kind.FOLDER:
-                unreadable.append(Unreadable(relative, FOLDER_FOR_FILE))
-                continue
+            found = _kind(folder / name)
         except OSError as error:
             unreadable.append(Unreadable(relative, _reason(error)))
             continue
-        files.append(relative)
+        if found is Kind.FOLDER:
+            unreadable.append(Unreadable(relative, FOLDER_FOR_FILE))
+        elif found is Kind.DANGLING:
+            unreadable.append(Unreadable(relative, DANGLING_LINK))
+        else:
+            files.append(relative)
     return Listing(tuple(files), tuple(unreadable), folder=kind is Kind.FOLDER)
 
 
@@ -414,7 +479,8 @@ def read_store(root: Path, files: Sequence[str]) -> tuple[list[Scan], list[Unrea
     unreadable: list[Unreadable] = []
     for relative in files:
         try:
-            scans.append(scan(read_lines(root / relative), relative))
+            lines = read_lines(root / relative)
+            scans.append(scan(lines.text, relative, lines.git))
         except UnicodeDecodeError as error:
             reason = f"not UTF-8 ({error.reason} at byte {error.start})"
             unreadable.append(Unreadable(relative, reason))
