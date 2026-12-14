@@ -396,8 +396,9 @@ Fifteen days later the identical defect blocked the pipeline again.
 4. **Buffer-pressure check (REQUIRED, mechanical):** the same lint with `--list-entries`
    (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`)
    prints the store's entry count; there is no `list` mode. An exit 2 (a NOT CHECKED line names the part of the store
-   it could not read) leaves the count unknown, never 0 nor the number printed: surface the line below with `unknown`
-   for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
+   it could not read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, says
+   there is no store at all) leaves the count unknown, never 0 nor the number printed: surface the line below with
+   `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
    entry in `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
    run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse

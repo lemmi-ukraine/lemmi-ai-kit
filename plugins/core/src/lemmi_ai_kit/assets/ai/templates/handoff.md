@@ -18,8 +18,8 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
     more letters, digits, `_` and `-` that starts with a letter or digit, which its `Written:` names too.
   - `Written:` `YYYY-MM-DD HH:MM by <id>`: the local time you write this note, and your own id, which `Sessions:` lists.
   - `Lessons:` `none` (the lessons step found nothing new), `not run - <reason>`, or the entries you appended,
-    `[YYYY-MM-DD] title; [YYYY-MM-DD] title`, each copied from its learnings buffer heading without the `### `. If your
-    brief bars the buffer and names another writer: `not run - drafted for <writer>`, each draft kept in Status, under Not done.
+    `[YYYY-MM-DD] title; [YYYY-MM-DD] title`, each copied from its heading in your learnings store file without the `### `.
+    If your brief bars the store and names another writer: `not run - drafted for <writer>`, each draft kept in Status, under Not done.
   - `Delegation:` `none, because <reason>`, or the pieces you handed to sub-agents, `<piece>; <piece>`.
   - `Safe to close:` `yes`, `yes - <note>`, or `no - <what is still running or not committed>`, as post-task-review's `close_state.py` prints it.
     When `close_state.py` cannot measure (it exits 2, for example when a task path is outside the repository or matches

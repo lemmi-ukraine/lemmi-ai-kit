@@ -108,7 +108,7 @@ ignored by git. Two kinds of record go in.
   session and slug supersedes the older one, and a not-measured record never does; readers take the newest
   measured one. A session with no task is under `unattributed`.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
-  written or derived. They outlive the entry, which the consolidator drains from the buffer.
+  written or derived. They outlive the entry, which the consolidator drains from the learnings store.
 
 A line that does not parse stops every further append until someone fixes it; readers skip it and Coverage
 counts it.
