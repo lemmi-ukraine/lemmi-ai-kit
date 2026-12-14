@@ -52,11 +52,14 @@ the two scans and the untracked listing alike, and an entry is counted as the li
 `### [` heading outside a code fence. The one-file snapshot still works for a project with only the
 legacy buffer, and every test above runs it.
 
-Three gaps of that change were closed with it. A fence that never closes hid every entry after it,
-so a run that lost a lesson exited 0; it is now a `[FENCE?]` row, exit 1. The export commands went
-on past a failed `mkdir` and past a path `git archive` left out for `export-ignore`, exiting 0; they
-now stop and check the folder against the commit. And a one-file snapshot in a project with a store
-audited the buffer alone; it now exits 2 and names the directory form.
+Three gaps of that change were closed with it. A fence hid the entries it read as fenced text, so a
+run that lost a lesson exited 0, and two fences left open in one file pair their markers up: every
+heading a fence hides is now audited for a landing as an entry is, one with no landing is a
+`[FENCE?]` row with its line, exit 1, and a file whose fence never closes lists every heading it
+hides. The export commands went on past a failed `mkdir` and past a path `git archive` left out
+for `export-ignore`, exiting 0; they now stop and check the folder against the commit, reading the
+names unquoted. And a one-file snapshot in a project with a store audited the buffer alone; it now
+exits 2 and names the directory form.
 
 The script finds its project from its OWN file (`repo_root` walks up looking for `.ai/`
 beside `.git`), so every test copies it into a throwaway repository: run in place it would
@@ -1809,7 +1812,23 @@ _FIXTURES: tuple[tuple[str, tuple[_Lesson, ...], int], ...] = (
         ),
         1,
     ),
+    # A store file whose name `core.quotePath=false` still quotes: a quote, a backslash and two
+    # control characters, a tab and a newline. The check must read the names unquoted, NUL
+    # separated, since a newline ends a name for a reader of lines.
+    (
+        "quoted-name",
+        (
+            _Lesson(
+                f'{_STORE}/2026-12-01-a"b\\c\td\ne-topic.md',
+                "[2026-12-01] Quoted topic",
+                "quoted_topic_token",
+            ),
+        ),
+        1,
+    ),
 )
+# The characters Windows refuses in a file name, which only the quoted-name fixture holds.
+_NAME_CHARS_WINDOWS_REFUSES = '"\\\t\n'
 
 
 @pytest.mark.parametrize("errexit", _ERREXIT)
@@ -1831,7 +1850,14 @@ def test_the_docstring_s_commands_export_a_snapshot_of_either_path_or_both(
     cases below: the wrapper that ignores it does not fail a sound export). Red before the fix: the
     docstring printed no such commands, and a directory was `snapshot not found`. The one-file form
     still reads a buffer-only project, with the same count as its directory (T4: the single-file
-    snapshot still works)."""
+    snapshot still works). Red before the round-4 fix for the quoted name: the check read the name
+    git quoted, found no such file and exited 1, `not exported (export-ignore?)`."""
+    if os.name == "nt" and any(
+        char in lesson.path
+        for lesson in lessons
+        for char in _NAME_CHARS_WINDOWS_REFUSES
+    ):
+        pytest.skip("Windows refuses this file name: counted, never a pass")
     restore = _commit_store(repo, lessons)
     snapshot = _export_snapshot(repo, restore, tmp_path / "snapshot", errexit)
     done = _run(repo, str(snapshot), restore)
@@ -1984,13 +2010,24 @@ class _FenceRow:
     listed: tuple[tuple[int, str], ...]  # each heading it lists: its line and its title
 
 
+@dataclass(frozen=True)
+class _HiddenRow:
+    title: str  # the hidden heading's title, as the row's own line gives it
+    file: str | None  # the file the row names
+    line: int | None  # the heading's own line in that file
+
+
 def _fence_rows(output: str) -> list[_FenceRow]:
-    """Each `[FENCE?]` row: the file it names, the count it says the fence reading hides, and the
-    headings it lists under that count, one `line N: title` line each."""
+    """Each `[FENCE?]` row of a file whose fence never closes: the file it names, the count it says
+    the fence reading hides, and the headings it lists under that count, one `line N: title` line
+    each."""
     lines = output.splitlines()
     rows: list[_FenceRow] = []
     for index, line in enumerate(lines):
-        if re.fullmatch(r"\s*\[FENCE\?\].*", line) is None:
+        if (
+            re.fullmatch(r"\s*\[FENCE\?\] a code fence that never closes.*", line)
+            is None
+        ):
             continue
         follow = "\n".join(lines[index + 1 : index + 3])
         named = re.search(r"^\s+file\s*:\s*(.+)$", follow, re.MULTILINE)
@@ -2006,6 +2043,28 @@ def _fence_rows(output: str) -> list[_FenceRow]:
                 named.group(1).strip() if named else None,
                 int(hides.group(1)) if hides else None,
                 tuple(listed),
+            )
+        )
+    return rows
+
+
+def _hidden_rows(output: str) -> list[_HiddenRow]:
+    """Each `[FENCE?]` row of one hidden heading that landed nowhere: its title (a `### [` heading's,
+    so it starts with `[`), and the file and the line the two lines under it name."""
+    lines = output.splitlines()
+    rows: list[_HiddenRow] = []
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"\s*\[FENCE\?\] (\[.*)", line)
+        if match is None:
+            continue
+        follow = "\n".join(lines[index + 1 : index + 3])
+        named = re.search(r"^\s+file\s*:\s*(.+)$", follow, re.MULTILINE)
+        number = re.search(r"^\s+line\s*:\s*(\d+)\b", follow, re.MULTILINE)
+        rows.append(
+            _HiddenRow(
+                match.group(1).strip(),
+                named.group(1).strip() if named else None,
+                int(number.group(1)) if number else None,
             )
         )
     return rows
@@ -2027,13 +2086,15 @@ def test_a_code_fence_that_never_closes_is_a_row_and_never_a_clean_audit(
     """G-5's count is kept, and a fence that never closes is reported, never passed over: a landed
     entry, then one that opens a fence with its own promoted token, then an entry that landed
     nowhere, and in the second shape a closed code block and one more such entry. The lint reads
-    those later headings as fenced text, so they are no entries and get no row of their own; the
-    run names the file, lists every `### [` heading the fence reading hides in it with its line and
-    title, and exits 1, rows to adjudicate. In the directory form a later store file is read whole,
-    since a fence ends with its file. Red before the round-2 fix: every counted entry landed and
-    the run exited 0, a clean audit with a lesson lost. Red before the round-3 fix in the second
-    shape: the row counted only the headings after the last marker, `hides : 1`, and the entry
-    between the open fence and the closed block was named nowhere."""
+    those later headings as fenced text, so they are no entries of the count; the run names the
+    file, lists every `### [` heading the fence reading hides in it with its line and title, gives
+    each hidden heading that landed nowhere a row of its own with its line, and exits 1, rows to
+    adjudicate. In the directory form a later store file is read whole, since a fence ends with its
+    file. Red before the round-2 fix: every counted entry landed and the run exited 0, a clean
+    audit with a lesson lost. Red before the round-3 fix in the second shape: the row counted only
+    the headings after the last marker, `hides : 1`, and the entry between the open fence and the
+    closed block was named nowhere. Red before the round-4 fix: no hidden heading had a row of its
+    own."""
     head = "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)
     if form == "one-file":
         snapshot = repo.root / ".ai" / "snapshot.md"
@@ -2073,6 +2134,145 @@ def test_a_code_fence_that_never_closes_is_a_row_and_never_a_clean_audit(
     assert _fence_rows(done.stdout) == [_FenceRow(named, len(hidden), expected)], (
         done.stdout
     )
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, number) for number, title in expected
+    ], done.stdout
+
+
+# Two entries of one file each open a fence and never close it (round 2's second reader, N1).
+# Under the lint's toggle the second opener closes the first, so the markers pair up, and every
+# `### [` heading between them is fenced text: no entry of the count, and no file with an odd count
+# of markers to name. The opener's own token was promoted, so its chunk, which runs over the
+# hidden text, lands; the two hidden lessons landed nowhere.
+_PAIRED_OPENER = "[2026-12-01] Opens a fence it never closes"
+_PAIRED_HIDDEN = "[2026-12-01] Hidden lesson"
+_PAIRED_SECOND = "[2026-12-01] Second author also forgets"
+_PAIRED_TEXT = (
+    f"### {_PAIRED_OPENER}\n- **Finding**: about `paired_opener_token`, shown below.\n\n"
+    "```text\nan example its author never closed\n\n"
+    f"### {_PAIRED_HIDDEN}\n- **Finding**: about `paired_hidden_token`, promoted nowhere.\n\n"
+    f"### {_PAIRED_SECOND}\n- **Finding**: about `paired_second_token`, promoted nowhere.\n\n"
+    "```python\nanother_example_never_closed = 1\n"
+)
+
+
+def _fenced_snapshot(
+    repo: _Repo, tmp_path: Path, form: str, fenced_text: str
+) -> tuple[Path, str, str, int]:
+    """A snapshot whose fenced file follows a landed legacy entry: in the one-file form the buffer
+    alone, in the directory form a store file between the buffer and a later store file. The
+    snapshot, the fenced file's text, the name a row gives that file, and the entries it holds
+    beside those of `fenced_text`."""
+    head = "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        snapshot.write_text(head + fenced_text, encoding="utf-8")
+        return snapshot, head + fenced_text, str(snapshot), 1
+    snapshot = tmp_path / "snapshot"
+    _write_tree(
+        snapshot,
+        {
+            _LEGACY: head,
+            f"{_STORE}/alpha-task.md": fenced_text,
+            _FENCE_BETA.path: _lesson_text(_FENCE_BETA),
+        },
+    )
+    return snapshot, fenced_text, f"{_STORE}/alpha-task.md", 2
+
+
+def _line_of(text: str, title: str) -> int:
+    """The line of a title's heading in a file's text, counted from 1 as an editor counts."""
+    return text.splitlines().index(f"### {title}") + 1
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_two_fences_left_open_in_one_file_never_hide_a_lesson_behind_a_clean_audit(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """G-5's count is kept, and a heading the fence reading hides is audited for a landing as an
+    entry is, whether the file's markers pair up or not. Two entries each leave a fence open, so
+    the markers pair up and the two lessons between them are fenced text: the entries counted all
+    land, and each hidden lesson with no landing is a `[FENCE?]` row naming its own line and title,
+    exit 1. No row says a fence never closes, since the count of markers is even. Red before the
+    round-4 fix: no row at all and exit 0, a clean audit with two lessons lost (the base gave both
+    as `[LOSS?]` rows, exit 1)."""
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, _PAIRED_TEXT
+    )
+    scanned = others + 1  # the opener: the two lessons after it are fenced text
+    for token in (_FENCE_LANDED.token, "paired_opener_token", _FENCE_BETA.token):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, _line_of(fenced_text, title))
+        for title in (_PAIRED_HIDDEN, _PAIRED_SECOND)
+    ], done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+
+
+_EXAMPLE_TITLE = "[2026-12-01] An example of the entry format"
+# An entry that shows an example entry in a fence its author closed, then an entry that landed: the
+# lint reads the example's heading as fenced text, no entry, and the example's own text, up to the
+# next `### [` line, holds one token, `example_inner_token`, never the next entry's.
+_EXAMPLE_TEXT = (
+    "### [2026-12-01] Shows an example entry\n"
+    "- **Finding**: about `example_parent_token`, with an example:\n\n"
+    "```markdown\n"
+    f"### {_EXAMPLE_TITLE}\n- **Finding**: names `example_inner_token`.\n"
+    "```\n\n"
+    "### [2026-12-01] After the example\n- **Finding**: about `example_after_token`.\n"
+)
+
+
+@pytest.mark.parametrize("home", ["in-a-home", "in-no-home"])
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_fenced_example_heading_is_a_row_only_when_its_text_landed_nowhere(
+    repo: _Repo, tmp_path: Path, form: str, home: str
+) -> None:
+    """A properly fenced example heading is audited as an entry is and is no entry of the count.
+    When the drain promoted its text with its entry, it gets no row and the audit is clean, exit 0:
+    a fenced example costs no row once it has a home (the control, green before the round-4 fix
+    too, which stops a fix that makes every fenced heading a row). When only its entry was
+    promoted, the example is a `[FENCE?]` row naming its line and title, exit 1 (the planted
+    positive, red before the round-4 fix: no row and exit 0), though the entry after it landed:
+    the example is probed on its own text."""
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, _EXAMPLE_TEXT
+    )
+    scanned = others + 2  # the entry that shows the example, and the one after it
+    promoted = [
+        _FENCE_LANDED.token,
+        "example_parent_token",
+        "example_after_token",
+        _FENCE_BETA.token,
+    ]
+    if home == "in-a-home":
+        promoted.append("example_inner_token")
+    for token in promoted:
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+    if home == "in-a-home":
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "[FENCE?]" not in done.stdout, done.stdout
+    else:
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert _hidden_rows(done.stdout) == [
+            _HiddenRow(_EXAMPLE_TITLE, named, _line_of(fenced_text, _EXAMPLE_TITLE))
+        ], done.stdout
 
 
 def _one_file_of(repo: _Repo, restore: str, tmp_path: Path) -> Path:
