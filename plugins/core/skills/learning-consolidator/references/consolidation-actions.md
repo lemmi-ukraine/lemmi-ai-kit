@@ -700,12 +700,15 @@ only a post-promotion symbol sweep caught it.
 ## Generated Triage Table (Phase 3)
 
 The triage table holds one row per intake entry and the decision on it. Its columns that copy the
-buffer are generated, never typed, so a column cannot differ from the buffer and a row dropped or
+store are generated, never typed, so a column cannot differ from the store and a row dropped or
 repeated by hand is a computed difference, not something to spot in a long table. `buffer_table.py`
-reads the buffer under the project root and prints one row per entry: `line` (the entry's heading
-line), `date` and `age` in days (from the `[YYYY-MM-DD]` title and `--today`, which defaults to the
-machine's calendar day), `home` (the `Home:` field), `anchor` (the `Verify-at:` field), `committed`
-and the title.
+reads the store under the project root, the legacy buffer `.ai/learnings.md`, then every top-level
+`*.md` file of `.ai/learnings/` but `README.md`, sorted by path. It prints one row per entry, an
+entry being a `### [` heading outside a code fence: `key` (`<relative path>: <title>`, the title
+without its date), `path` and `line` (the entry's file and its heading's line in it), `date` and
+`age` in days (from the `[YYYY-MM-DD]` title and `--today`, which defaults to the machine's calendar
+day), `home` (the `Home:` field), `anchor` (the `Verify-at:` field), `committed`, `repeats` and the
+title.
 
 ```bash
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
@@ -713,29 +716,42 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --pr
 ```
 
 The decisions are the only typed part: a scratch file with one JSON object per line, holding the
-entry's `line`, an `action` from the table of Phase 2's Step 3 and optionally a `target` and a
-`rationale`, and no other key (a copied column in the file is refused). The run joins each object to
-its entry on the line number and reports the set difference both ways: an entry with no row, a row
-whose line is no entry, and a line with two rows. Line numbers move with every edit of the buffer, so
-regenerate the table after the last edit: a decisions file typed against an older buffer shows up as
-that same difference.
+entry's `key` as the table prints it, an `action` from the table of Phase 2's Step 3 and optionally
+a `target` and a `rationale`, and no other key (a copied column in the file is refused). The run
+joins each object to its entry on the key and reports the set difference both ways: an entry with
+no row, a row whose key is no entry, and a key with two rows. Adding or removing another lesson
+moves no key, so a decisions file typed before a peer appended a lesson still joins every entry it
+names, and the new lesson shows up as an entry with no row. A decisions file keyed by `line`, the
+form before the store, is refused with exit 2 as the old key form: type it again by key. A key
+typed as the table prints it joins, a pipe the cell escapes as `\|` included, and so does one typed
+with a bare `|` or with the title's date, as the heading writes it.
+
+**Keys and repeats.** Two entries of one file with the same title share a key, so the run refuses
+them with exit 2 and names the key; one title in two files gives two keys. `repeats` counts the
+`Repeats` records, in any file, whose value is the entry's key, or its file and its whole title
+with the date, as a copy of its heading: the times another task recorded the same lesson again.
 
 **Committed.** `yes` when every non-blank line of the entry is in a commit (read with
-`git blame --porcelain` on the buffer as it stands in the working tree), `no` when one is not (an
-entry not yet committed, or an edit to one), `unknown` when git could not answer. The plan states
-the entry count and, beside it, how many entries are not yet in a commit, read from the `committed`
-column, so deleting an entry that exists in no commit is visible before the first removal.
+`git blame --porcelain` on the entry's own file as it stands in the working tree), `no` when one is
+not (an entry not yet committed, or an edit to one), `unknown` when git could not answer. The plan
+states the entry count and, beside it, how many entries are not yet in a commit, read from the
+`committed` column, so deleting an entry that exists in no commit is visible before the first
+removal.
 
 **Exit codes.** 0 is a complete table (with `--decisions`, a complete join). 1 is rows to
 adjudicate: a set difference, an entry whose `committed` is `unknown`, or a code fence that never
-closes and so hides every heading after it. 2 is input the run could not read: no buffer, a buffer
-with no entry or one that is not UTF-8, a decisions file that is unreadable or holds a row it cannot
-use; never read it as clean. A heading inside a code fence is example text, not an entry, and the
-run lists each one it skipped, so the table's entry count can be reconciled with the
-`--list-entries` count of Phase 1 step 0.
+closes and so hides every heading after it in its file, which the run names with its path. 2 is
+input the run could not read: no store, a store with no entry, a store file that cannot be read or
+is not UTF-8, a file where the folder `.ai/learnings/` should be or a folder it cannot list, a
+duplicate key, a decisions file that is unreadable or holds a row it cannot use; the run names the
+path and prints no table, so never read it as clean. A heading inside a code fence is example text,
+not an entry, and a `### ` heading without `[` is no entry either; the run lists each one it skipped
+with its path and line, so the table's entry count can be reconciled with the `--list-entries`
+count of Phase 1 step 0.
 
-The command names the project root and never the buffer. Like `lint learnings`, the run only reads:
-it makes no commit and no copy, so it does none of the steps of [§ Operator Steps](#operator-steps).
+The command names the project root and never a store file. Like `lint learnings`, the run only
+reads: it makes no commit and no copy, so it does none of the steps of
+[§ Operator Steps](#operator-steps).
 
 ## Verdict Check Before the Gate (Phase 3)
 

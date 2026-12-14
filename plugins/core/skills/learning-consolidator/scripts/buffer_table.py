@@ -1,9 +1,10 @@
-"""The triage table's copied columns, generated from the learnings buffer, with the decisions joined on them.
+"""The triage table's copied columns, generated from the learnings store, with the decisions joined on them.
 
 Phase 3 of the consolidator builds a table with one row per intake entry and the decision on it. The
-columns that merely copy the buffer are generated here and never typed, and the decisions, which are
-typed, are joined to the entries on the line number. "One row per entry" then becomes a set
-difference this script reports, instead of something to spot by eye in a table of a hundred rows.
+columns that merely copy the store are generated here and never typed, and the decisions, which are
+typed, are joined to the entries on a key no other lesson's change can move. "One row per entry"
+then becomes a set difference this script reports, instead of something to spot by eye in a table
+of a hundred rows.
 
 Usage:
 
@@ -11,41 +12,61 @@ Usage:
     uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
         --today <YYYY-MM-DD> --decisions <decisions file>
 
-The command names the project root and never the buffer: the buffer is `.ai/learnings.md` under it,
-the file `lint learnings` reads, so a session may run it under the rule that a session never names
-the buffer on a shell line. The run only reads. It makes no commit and no copy and writes no file.
+The command names the project root and never a store file, so a session may run it under the rule
+that a session never names the buffer on a shell line. The run only reads. It makes no commit and
+no copy and writes no file.
 
-The table has one row per entry, an entry being a `### ` heading outside a fenced code block (the
-lint's reading of a fence, which the inventory of `lint learnings --list-entries` does not apply: a
-heading inside a fence is example text, so the run lists each one it skips, and the two counts can
-be reconciled). Its columns:
+The store is the files every reader lists, in one order: the legacy buffer `.ai/learnings.md` if
+present, then every top-level `*.md` file of `.ai/learnings/` except `README.md`, sorted by path.
+A `*.md` in a subfolder is not a store file. This script runs from a plugin install and imports
+nothing of the kit, so it keeps its own small enumerator of that list.
 
-    line       the heading's line, the key of the join (git's line, and the inventory's)
+The table has one row per entry, an entry being a `### [` heading outside a fenced code block (the
+lint's reading of an entry). A heading inside a fence is example text, and a `### ` heading without
+`[` is no entry either: it ends the entry above it, as any heading does, and the run lists each one
+it skips with its path and line. Its columns:
+
+    key        `<relative path>: <title>`, the title being the heading's text without its leading
+               `[YYYY-MM-DD]`: the key of the join, and what a `Repeats` record names
+    path       the entry's file, relative to the project root
+    line       the heading's line in that file (git's line, and the inventory's)
     date       the `[YYYY-MM-DD]` the title starts with, or `-`
     age        the days from --today (default: the machine's calendar day) to that date, or `-`
     home       the entry's `Home:` field, the first one, or `-`
     anchor     the entry's `Verify-at:` field, the first one, or `-`
     committed  `yes` when every non-blank line of the entry is in a commit, `no` when one is not
                (a new entry, or an edit to one), `unknown` when git could not answer, read from
-               `git blame --porcelain` on the buffer as it stands in the working tree
+               `git blame --porcelain` on the entry's own file as it stands in the working tree
+    repeats    how many `- **Repeats**: <file>: <title>` records, in any store file, name the
+               entry: by its key, or by its file and its whole title, date included, as a copy
+               of its heading
     title      the heading's text
 
-`--decisions` names a JSON Lines file, one object per entry with `line`, `action` (one of the
-actions of Phase 2's Step 3) and optionally `target` and `rationale`, and no other key: the copied
-columns are generated, so one typed into the file is refused. The decisions are joined to the entries
-on `line`, three columns are added, and the set difference is reported both ways: an entry with no
-decision row, a decision row whose line is no entry, and a line with more than one decision row.
-Line numbers move with every edit of the buffer, so run it again after the last one.
+Two entries of one file with the same title share a key, so no decision could be joined to either:
+the run refuses them. One title in two files gives two keys.
+
+`--decisions` names a JSON Lines file, one object per entry with `key`, `action` (one of the actions
+of Phase 2's Step 3) and optionally `target` and `rationale`, and no other key: the copied columns
+are generated, so one typed into the file is refused, and a row keyed by `line`, the form before the
+store, is refused as the old key form. The decisions are joined to the entries on `key`, three
+columns are added, and the set difference is reported both ways: an entry with no decision row, a
+decision row whose key is no entry, and a key with more than one decision row. A key typed as the
+table prints it joins, a pipe the cell escapes as `\\|` included, and so does one typed with a bare
+`|` or with the title's date, as the heading writes it. Adding or removing another lesson moves no
+key, so a decisions file typed before a peer appended a lesson still joins.
 
 Exit codes, as in `drain_audit.py`:
 
     0  a complete table, and with --decisions a complete join
     1  rows to adjudicate: a set difference, an entry whose `committed` is `unknown`, or a code
-       fence that never closes (it hides every heading after it). It is not an error, and it is
-       not a clean table either
-    2  input the run could not read: no buffer, a buffer with no entry or that is not UTF-8, a
-       decisions file that is unreadable or holds a row it cannot use, or a bad option. A run that
-       could not measure never exits 0
+       fence that never closes (it hides every heading after it in its file). It is not an error,
+       and it is not a clean table either
+    2  input the run could not read: no store, a store with no entry, a store file that cannot be
+       read or is not UTF-8 (a folder where a file is expected included), a file where the folder
+       `.ai/learnings/` should be or a folder it cannot list, a duplicate key, a decisions file
+       that is unreadable or holds a row it cannot use, or a bad option. It names the path and
+       prints no table: a store that could not be read is never measured as the part that could.
+       A run that could not measure never exits 0
 
 Forces UTF-8 stdout so the output is readable on consoles that default to a legacy codepage.
 """
@@ -54,16 +75,23 @@ import argparse
 import contextlib
 import json
 import re
+import stat
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from enum import Enum
 from pathlib import Path
 from typing import cast
 
-# The buffer's path under the project root: the one file `lint learnings` reads.
+# The legacy buffer's path under the project root: the file `lint learnings` read before the store.
 BUFFER = ".ai/learnings.md"
+# The store's folder under the project root, and the one top-level file in it that is not a lesson.
+STORE = ".ai/learnings"
+STORE_README = "README.md"
+STORE_SUFFIX = ".md"
 
 # The actions of the table under Step 3 of Phase 2 in SKILL.md; a test holds the two in step.
 ACTIONS = (
@@ -76,48 +104,106 @@ ACTIONS = (
     "KEEP",
     "ARCHIVE",
 )
-DECISION_KEYS = ("line", "action", "target", "rationale")
+DECISION_KEYS = ("key", "action", "target", "rationale")
+# The key of a decisions row before the store: an entry's line number, which moves with every edit.
+OLD_DECISION_KEY = "line"
+REPEATS_FIELD = "Repeats"
 
 GIT_TIMEOUT_SECONDS = 120
 
-# The shapes `lint learnings` reads: an entry heading (as its inventory counts one), a section
-# heading, a fence marker, an entry's `**Field**: value` bullet and a title's leading date.
-ENTRY_RE = re.compile(r"^### (.*)$")
+# The shapes `lint learnings` reads: any level-3 heading (it ends the entry above it), an entry
+# heading (a level-3 heading that opens with `[`), a section heading, a fence marker, an entry's
+# `**Field**: value` bullet and a title's leading date.
+HEADING_RE = re.compile(r"^### (.*)$")
+ENTRY_RE = re.compile(r"^### (\[.*)$")
 SECTION_RE = re.compile(r"^## ")
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 FIELD_RE = re.compile(r"^- \*\*(.+?):?\*\*:?\s*(.*)$")
 TITLE_DATE_RE = re.compile(r"^\[(\d{4})-(\d{2})-(\d{2})\]")
+KEY_DATE_RE = re.compile(r"^\[\d{4}-\d{2}-\d{2}\]\s*")
 ISO_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # One line of `git blame --porcelain` that starts a line's block: the commit, the line it came
 # from, the line it is now, and (for the first line of a group) the group's size.
 BLAME_HEADER_RE = re.compile(r"^([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?$")
 
 
+def key_title(title: str) -> str:
+    """The title as a key holds it: without its leading `[YYYY-MM-DD]`, whitespace collapsed."""
+    return " ".join(KEY_DATE_RE.sub("", title, count=1).split())
+
+
+def normal_key(value: str) -> str:
+    """A `Repeats` record's value with its whitespace collapsed, as written in the store."""
+    return " ".join(value.split())
+
+
+def typed_key(value: str) -> str:
+    """A decisions row's key, typed from the table: a pipe the key cell escapes reads as `|`."""
+    return normal_key(value).replace("\\|", "|")
+
+
 @dataclass(frozen=True)
 class Entry:
+    # The entry's file, relative to the project root, with forward slashes.
+    path: str
     line: int
     title: str
     day: date | None
     home: str
     anchor: str
+    # Every `Repeats` record of the entry, whitespace collapsed: what names the lesson it repeats.
+    repeats: tuple[str, ...]
     # The lines of the entry that are not blank, its heading's included: what `committed` judges.
     content: tuple[int, ...]
+
+    @property
+    def key(self) -> str:
+        return f"{self.path}: {key_title(self.title)}"
+
+    @property
+    def heading_key(self) -> str:
+        """The entry's file and its whole title, date included, as a copy of its heading."""
+        return f"{self.path}: {normal_key(self.title)}"
+
+
+def key_names(entries: Sequence[Entry]) -> dict[str, str]:
+    """Each way a typed key names an entry, mapped to the entry's key.
+
+    The key itself, and the entry's file with its whole title, date included, as a session that
+    copies the heading writes it. An entry's own key wins over another entry's heading form.
+    """
+    names = {entry.heading_key: entry.key for entry in entries}
+    names.update({entry.key: entry.key for entry in entries})
+    return names
+
+
+def count_repeats(entries: Sequence[Entry], names: Mapping[str, str]) -> Counter[str]:
+    """How many `Repeats` records, in any store file, name each entry, by the entry's key."""
+    return Counter(
+        names[record]
+        for entry in entries
+        for record in entry.repeats
+        if record in names
+    )
 
 
 @dataclass(frozen=True)
 class Scan:
+    path: str
     entries: tuple[Entry, ...]
     # The lines of headings inside a code fence: example text, skipped and listed, not entries.
     fenced: tuple[int, ...]
+    # The lines of `### ` headings without `[` outside a fence: no entry, skipped and listed.
+    loose: tuple[int, ...]
     # The line of the fence marker that never closes, which hides every heading after it.
     unclosed: int | None
 
 
 @dataclass(frozen=True)
 class Decision:
-    # The line of the decisions file this row came from; `line` is the entry's line it names.
+    # The line of the decisions file this row came from; `key` is the entry's key it names.
     source: int
-    line: int
+    key: str
     action: str
     target: str
     rationale: str
@@ -125,22 +211,22 @@ class Decision:
 
 @dataclass(frozen=True)
 class Join:
-    by_line: dict[int, list[Decision]]
+    by_key: dict[str, list[Decision]]
     missing: tuple[Entry, ...]
     extra: tuple[Decision, ...]
     duplicated: tuple[tuple[Entry, list[Decision]], ...]
 
     def problems(self) -> list[str]:
         lines = [
-            f"entry without a decision row: line {entry.line}, {entry.title}"
+            f"entry without a decision row: {entry.key} (line {entry.line})"
             for entry in self.missing
         ]
         lines += [
-            f"decision row without an entry: line {row.line} (decisions file line {row.source})"
+            f"decision row without an entry: {row.key} (decisions file line {row.source})"
             for row in self.extra
         ]
         lines += [
-            f"line with more than one decision row: line {entry.line} holds {len(rows)} rows "
+            f"key with more than one decision row: {entry.key} holds {len(rows)} rows "
             f"(decisions file lines {', '.join(str(row.source) for row in rows)})"
             for entry, rows in self.duplicated
         ]
@@ -184,44 +270,157 @@ def title_day(title: str) -> date | None:
         return None
 
 
-def scan(lines: Sequence[str]) -> Scan:
-    """The entries of a buffer, the headings a fence hides, and a fence that never closes."""
+def scan(lines: Sequence[str], path: str) -> Scan:
+    """The entries of one store file, the headings it skips, and a fence that never closes.
+
+    Each file gets its own fence mask, so a fence left open in one file hides nothing in the next.
+    """
     mask = fence_mask(lines)
     closers = [
         index
         for index, line in enumerate(lines)
-        if not mask[index] and (ENTRY_RE.match(line) or SECTION_RE.match(line))
+        if not mask[index] and (HEADING_RE.match(line) or SECTION_RE.match(line))
     ]
     entries: list[Entry] = []
+    loose: list[int] = []
     for position, start in enumerate(closers):
+        if HEADING_RE.match(lines[start]) is None:
+            continue
         heading = ENTRY_RE.match(lines[start])
         if heading is None:
+            loose.append(start + 1)
             continue
         end = closers[position + 1] if position + 1 < len(closers) else len(lines)
         fields: dict[str, str] = {}
+        repeats: list[str] = []
         for index in range(start + 1, end):
             field = None if mask[index] else FIELD_RE.match(lines[index].strip())
-            if field is not None:
-                fields.setdefault(field.group(1).rstrip(":"), field.group(2))
+            if field is None:
+                continue
+            name = field.group(1).rstrip(":")
+            fields.setdefault(name, field.group(2))
+            if name == REPEATS_FIELD:
+                repeats.append(normal_key(field.group(2)))
         title = heading.group(1).strip()
         entries.append(
             Entry(
+                path=path,
                 line=start + 1,
                 title=title,
                 day=title_day(title),
                 home=fields.get("Home", ""),
                 anchor=fields.get("Verify-at", ""),
+                repeats=tuple(repeats),
                 content=tuple(i + 1 for i in range(start, end) if lines[i].strip()),
             )
         )
     fenced = tuple(
         index + 1
         for index, line in enumerate(lines)
-        if mask[index] and ENTRY_RE.match(line)
+        if mask[index] and HEADING_RE.match(line)
     )
     markers = [index for index, line in enumerate(lines) if FENCE_RE.match(line)]
     unclosed = markers[-1] + 1 if len(markers) % 2 else None
-    return Scan(tuple(entries), fenced, unclosed)
+    return Scan(path, tuple(entries), fenced, tuple(loose), unclosed)
+
+
+class Kind(Enum):
+    ABSENT = "absent"
+    FOLDER = "folder"
+    FILE = "file"
+
+
+# What the run says of a store path that cannot be read, beside an `OSError`'s own text.
+FOLDER_FOR_FILE = "a folder where a file is expected"
+FILE_FOR_FOLDER = "a file where the store folder should be"
+
+
+def _kind(path: Path) -> Kind:
+    """What stands at `path`; an `OSError` other than a missing path is raised."""
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return Kind.ABSENT
+    return Kind.FOLDER if stat.S_ISDIR(mode) else Kind.FILE
+
+
+def _reason(error: OSError) -> str:
+    return f"{type(error).__name__}: {error.strerror or error}"
+
+
+@dataclass(frozen=True)
+class Unreadable:
+    # The part of the store that could not be read, relative to the project root, and why.
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class Listing:
+    # The store's files in the order every reader lists them.
+    files: tuple[str, ...]
+    unreadable: tuple[Unreadable, ...]
+    # Whether the store's folder is there, so a folder holding no lesson is told from no store.
+    folder: bool
+
+
+def store_files(root: Path) -> Listing:
+    """The store's files in the order every reader lists them, and each part it cannot read.
+
+    A part it cannot read is named by its path: a folder where a file is expected, a file where
+    the store's folder should be, or a folder it cannot list (an `OSError`). Such a store is never
+    read as "no store", and never as the part that could be read.
+    """
+    files: list[str] = []
+    unreadable: list[Unreadable] = []
+    try:
+        legacy = _kind(root / BUFFER)
+    except OSError as error:
+        unreadable.append(Unreadable(BUFFER, _reason(error)))
+    else:
+        if legacy is Kind.FOLDER:
+            unreadable.append(Unreadable(BUFFER, FOLDER_FOR_FILE))
+        elif legacy is Kind.FILE:
+            files.append(BUFFER)
+    folder = root / STORE
+    try:
+        kind = _kind(folder)
+        listed = folder.iterdir() if kind is Kind.FOLDER else iter(())
+        names = sorted(child.name for child in listed)
+    except OSError as error:
+        reason = f"the folder cannot be listed ({_reason(error)})"
+        unreadable.append(Unreadable(f"{STORE}/", reason))
+        return Listing(tuple(files), tuple(unreadable), folder=True)
+    if kind is Kind.FILE:
+        unreadable.append(Unreadable(STORE, FILE_FOR_FOLDER))
+    for name in names:
+        if not name.endswith(STORE_SUFFIX) or name == STORE_README:
+            continue
+        relative = f"{STORE}/{name}"
+        try:
+            if _kind(folder / name) is Kind.FOLDER:
+                unreadable.append(Unreadable(relative, FOLDER_FOR_FILE))
+                continue
+        except OSError as error:
+            unreadable.append(Unreadable(relative, _reason(error)))
+            continue
+        files.append(relative)
+    return Listing(tuple(files), tuple(unreadable), folder=kind is Kind.FOLDER)
+
+
+def read_store(root: Path, files: Sequence[str]) -> tuple[list[Scan], list[Unreadable]]:
+    """Each store file scanned, and each one that could not be read, named by its path."""
+    scans: list[Scan] = []
+    unreadable: list[Unreadable] = []
+    for relative in files:
+        try:
+            scans.append(scan(read_lines(root / relative), relative))
+        except UnicodeDecodeError as error:
+            reason = f"not UTF-8 ({error.reason} at byte {error.start})"
+            unreadable.append(Unreadable(relative, reason))
+        except OSError as error:
+            unreadable.append(Unreadable(relative, _reason(error)))
+    return scans, unreadable
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
@@ -245,15 +444,16 @@ def _first_line(text: str) -> str:
     )
 
 
-def committed_lines(root: Path) -> tuple[frozenset[int] | None, str]:
-    """The lines of the buffer that are in a commit, or None and the reason when git cannot say.
+def committed_lines(root: Path, path: str) -> tuple[frozenset[int] | None, str]:
+    """The lines of one store file that are in a commit, or None and the reason when git cannot say.
 
     `git blame --porcelain` of the working-tree file names, for every line, the commit it came
     from, and gives a line no commit holds (a new line, an edit, a staged one) the all-zero id.
-    A buffer that is not in HEAD has no line in a commit, which is an answer; a directory that is
-    no work tree, or a git that cannot run, is not one.
+    Each file is judged against its own commits. A file that is not in HEAD has no line in a
+    commit, which is an answer; a directory that is no work tree, or a git that cannot run, is
+    not one.
     """
-    blamed = _git(root, "blame", "--porcelain", "--", BUFFER)
+    blamed = _git(root, "blame", "--porcelain", "--", path)
     if blamed is None:
         return None, "git could not be run"
     if blamed.returncode == 0:
@@ -267,7 +467,7 @@ def committed_lines(root: Path) -> tuple[frozenset[int] | None, str]:
     inside = _git(root, "rev-parse", "--is-inside-work-tree")
     if inside is None or inside.returncode != 0 or inside.stdout.strip() != "true":
         return None, reason
-    in_head = _git(root, "cat-file", "-e", f"HEAD:{BUFFER}")
+    in_head = _git(root, "cat-file", "-e", f"HEAD:{path}")
     if in_head is not None and in_head.returncode != 0:
         return frozenset(), ""
     return None, reason
@@ -289,29 +489,35 @@ def _decision(number: int, raw: str) -> Decision | str:
     if not isinstance(value, dict):
         return f"{where}: not a JSON object"
     row = cast("dict[str, object]", value)
+    if OLD_DECISION_KEY in row:
+        return (
+            f"{where}: the old key form, keyed by line number (`{OLD_DECISION_KEY}`), which "
+            "moves with every edit; key each row by `key`, the `<relative path>: <title>` the "
+            "table prints, and type it again"
+        )
     unknown = [key for key in row if key not in DECISION_KEYS]
     if unknown:
         return (
             f"{where}: unknown key `{unknown[0]}` (the copied columns are generated; "
             f"type only {', '.join(f'`{key}`' for key in DECISION_KEYS)})"
         )
-    if "line" not in row:
-        return f"{where}: missing key `line`"
-    line = row["line"]
-    if not isinstance(line, int) or isinstance(line, bool) or line < 1:
-        return f"{where}: `line` must be a whole number of 1 or more"
+    if "key" not in row:
+        return f"{where}: missing key `key`"
+    key = row["key"]
+    if not isinstance(key, str) or not key.strip():
+        return f"{where}: `key` must be the entry's `<relative path>: <title>`, as the table prints it"
     if "action" not in row:
         return f"{where}: missing key `action`"
     action = row["action"]
     if not isinstance(action, str) or action not in ACTIONS:
         return f"{where}: `action` must be one of {', '.join(ACTIONS)}"
     text: dict[str, str] = {}
-    for key in ("target", "rationale"):
-        item = row.get(key, "")
+    for name in ("target", "rationale"):
+        item = row.get(name, "")
         if not isinstance(item, str):
-            return f"{where}: `{key}` must be a string"
-        text[key] = item
-    return Decision(number, line, action, text["target"], text["rationale"])
+            return f"{where}: `{name}` must be a string"
+        text[name] = item
+    return Decision(number, typed_key(key), action, text["target"], text["rationale"])
 
 
 def read_decisions(path: Path) -> tuple[list[Decision], list[str]]:
@@ -331,21 +537,36 @@ def read_decisions(path: Path) -> tuple[list[Decision], list[str]]:
     return decisions, problems
 
 
-def join_decisions(entries: Sequence[Entry], decisions: Sequence[Decision]) -> Join:
-    by_line: dict[int, list[Decision]] = {}
+def join_decisions(
+    entries: Sequence[Entry], decisions: Sequence[Decision], names: Mapping[str, str]
+) -> Join:
+    """The decisions joined to the entries they name (`key_names`), and the set difference."""
+    by_key: dict[str, list[Decision]] = {}
+    extra: list[Decision] = []
     for decision in decisions:
-        by_line.setdefault(decision.line, []).append(decision)
-    on_entry = {entry.line for entry in entries}
+        key = names.get(decision.key)
+        if key is None:
+            extra.append(decision)
+        else:
+            by_key.setdefault(key, []).append(decision)
     return Join(
-        by_line=by_line,
-        missing=tuple(entry for entry in entries if entry.line not in by_line),
-        extra=tuple(row for row in decisions if row.line not in on_entry),
+        by_key=by_key,
+        missing=tuple(entry for entry in entries if entry.key not in by_key),
+        extra=tuple(extra),
         duplicated=tuple(
-            (entry, by_line[entry.line])
+            (entry, by_key[entry.key])
             for entry in entries
-            if len(by_line.get(entry.line, [])) > 1
+            if len(by_key.get(entry.key, [])) > 1
         ),
     )
+
+
+def duplicate_keys(entries: Sequence[Entry]) -> dict[str, list[Entry]]:
+    """Each key more than one entry holds: two entries of one file with the same title."""
+    by_key: dict[str, list[Entry]] = {}
+    for entry in entries:
+        by_key.setdefault(entry.key, []).append(entry)
+    return {key: held for key, held in by_key.items() if len(held) > 1}
 
 
 def cell(value: str) -> str:
@@ -354,24 +575,42 @@ def cell(value: str) -> str:
 
 
 def render(
-    entries: Sequence[Entry], states: Sequence[str], today: date, joined: Join | None
+    entries: Sequence[Entry],
+    states: Sequence[str],
+    repeats: Counter[str],
+    today: date,
+    joined: Join | None,
 ) -> list[str]:
-    columns = ["line", "date", "age", "home", "anchor", "committed", "title"]
+    columns = [
+        "key",
+        "path",
+        "line",
+        "date",
+        "age",
+        "home",
+        "anchor",
+        "committed",
+        "repeats",
+        "title",
+    ]
     if joined is not None:
         columns += ["action", "target", "rationale"]
     lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
     for entry, state in zip(entries, states, strict=True):
         cells = [
+            cell(entry.key),
+            cell(entry.path),
             str(entry.line),
             entry.day.isoformat() if entry.day else "-",
             str((today - entry.day).days) if entry.day else "-",
             cell(entry.home),
             cell(entry.anchor),
             state,
+            str(repeats[entry.key]),
             cell(entry.title),
         ]
         if joined is not None:
-            rows = joined.by_line.get(entry.line, [])
+            rows = joined.by_key.get(entry.key, [])
             if len(rows) == 1:
                 cells += [rows[0].action, cell(rows[0].target), cell(rows[0].rationale)]
             else:
@@ -393,8 +632,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="buffer_table.py",
         description=(
-            "Print the triage table's copied columns for the learnings buffer, one row per "
-            "entry, and join the typed decisions on the line number. Reads only."
+            "Print the triage table's copied columns for the learnings store, one row per "
+            "entry keyed by '<relative path>: <title>', and join the typed decisions on that "
+            "key. Reads only."
         ),
         epilog=(
             "exit codes: 0 a complete table (with --decisions, a complete join); "
@@ -406,7 +646,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--project",
         default=".",
         metavar="DIR",
-        help=f"the project root, whose {BUFFER} is read (default: the working directory)",
+        help=(
+            f"the project root, whose store ({BUFFER}, then {STORE}/*.md but {STORE_README}) "
+            "is read (default: the working directory)"
+        ),
     )
     parser.add_argument(
         "--today",
@@ -419,9 +662,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help=(
-            "a JSON Lines file with one object per entry: line, action (one of "
-            f"{', '.join(ACTIONS)}) and optionally target and rationale; joined on the line "
-            "number, with the set difference reported both ways"
+            "a JSON Lines file with one object per entry: key ('<relative path>: <title>', as "
+            f"the table prints it), action (one of {', '.join(ACTIONS)}) and optionally target "
+            "and rationale; joined on the key, with the set difference reported both ways"
         ),
     )
     return parser
@@ -432,48 +675,98 @@ def _force_utf8_stdout() -> None:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
 
 
+def _skipped(label: str, found: Sequence[tuple[str, Sequence[int]]]) -> str | None:
+    """One line listing the headings the run skipped, each as `path:line`, or None for none."""
+    places = [f"{path}:{number}" for path, numbers in found for number in numbers]
+    return f"{label}: {len(places)} [{', '.join(places)}]" if places else None
+
+
+def _read_input(
+    root: Path, decisions_path: Path | None
+) -> tuple[list[Scan], list[Decision] | None] | int:
+    """The store's files scanned and the decisions read, or the exit code 2 once it is reported."""
+    listing = store_files(root)
+    scans: list[Scan] = []
+    unreadable = list(listing.unreadable)
+    if not unreadable:
+        scans, unreadable = read_store(root, listing.files)
+    if unreadable:
+        for part in unreadable:
+            print(f"ERROR: cannot read the store at {part.path}: {part.reason}")
+        print(
+            "Nothing was measured and no table is printed: a store that cannot be read is "
+            "never measured as the part that could be."
+        )
+        return 2
+    if not listing.files and not listing.folder:
+        print(
+            f"ERROR: no store: neither {BUFFER} nor a {STORE}/ folder is under {root}, so "
+            "nothing was measured."
+        )
+        return 2
+    entries = [entry for found in scans for entry in found.entries]
+    if not entries:
+        fenced = sum(len(found.fenced) for found in scans)
+        print(
+            f"ERROR: no entry in the store's {len(listing.files)} file(s) under {root} (an "
+            f"entry heading starts with '### [' outside a code fence; {fenced} heading(s) "
+            "inside a fence were skipped), so nothing was measured. A run that cannot see its "
+            "subject must not report a clean table."
+        )
+        return 2
+    duplicates = duplicate_keys(entries)
+    if duplicates:
+        for key, held in duplicates.items():
+            print(
+                f"ERROR: duplicate key {key}: {len(held)} entries of one file share the title "
+                f"(lines {', '.join(str(entry.line) for entry in held)}), so no decision can be "
+                "joined to either. Give one of them another title, then run again."
+            )
+        return 2
+    if decisions_path is None:
+        return scans, None
+    try:
+        decisions, unusable = read_decisions(decisions_path)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"ERROR: could not read the decisions file {decisions_path}: {error}")
+        return 2
+    if unusable:
+        print(
+            f"ERROR: the decisions file is not usable, so nothing was joined "
+            f"({len(unusable)} problems):"
+        )
+        for problem in unusable:
+            print(f"  {problem}")
+        return 2
+    return scans, decisions
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _force_utf8_stdout()
     args = build_parser().parse_args(argv)
     root = Path(args.project).resolve()
-    buffer = root / BUFFER
-    if not buffer.is_file():
-        print(f"ERROR: no buffer: {buffer} is not a file, so nothing was measured.")
-        return 2
-    try:
-        found = scan(read_lines(buffer))
-    except (OSError, UnicodeDecodeError) as error:
-        print(f"ERROR: could not read the buffer {buffer}: {error}")
-        return 2
-    if not found.entries:
-        print(
-            f"ERROR: no entry in {buffer} (an entry heading starts with '### ' outside a code "
-            f"fence; {len(found.fenced)} heading(s) inside a fence were skipped), so nothing was "
-            "measured. A run that cannot see its subject must not report a clean table."
-        )
-        return 2
-    decisions: list[Decision] | None = None
-    if args.decisions is not None:
-        try:
-            decisions, unusable = read_decisions(args.decisions)
-        except (OSError, UnicodeDecodeError) as error:
-            print(f"ERROR: could not read the decisions file {args.decisions}: {error}")
-            return 2
-        if unusable:
-            print(
-                f"ERROR: the decisions file is not usable, so nothing was joined "
-                f"({len(unusable)} problems):"
-            )
-            for problem in unusable:
-                print(f"  {problem}")
-            return 2
-    committed, reason = committed_lines(root)
-    states = [committed_state(entry, committed) for entry in found.entries]
+    read = _read_input(root, args.decisions)
+    if isinstance(read, int):
+        return read
+    scans, decisions = read
+    entries = [entry for found in scans for entry in found.entries]
+    states: list[str] = []
+    unknown: dict[str, list[str]] = {}
+    for found in scans:
+        committed, reason = committed_lines(root, found.path)
+        if committed is None:
+            unknown.setdefault(reason, []).append(found.path)
+        states += [committed_state(entry, committed) for entry in found.entries]
+    names = key_names(entries)
+    repeats = count_repeats(entries, names)
     today = args.today or date.today()
-    joined = None if decisions is None else join_decisions(found.entries, decisions)
+    joined = None if decisions is None else join_decisions(entries, decisions, names)
 
-    print(f"buffer: {BUFFER}")
-    print(f"entries: {len(found.entries)}")
+    print(f"store: {len(scans)} file(s)")
+    for found in scans:
+        count = len(found.entries)
+        print(f"  {found.path}: {count} {'entry' if count == 1 else 'entries'}")
+    print(f"entries: {len(entries)}")
     print(
         f"today: {today.isoformat()} ({'from --today' if args.today else 'from the machine clock'})"
     )
@@ -482,26 +775,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{states.count('unknown')} unknown"
     )
     flagged = False
-    if committed is None:
+    for reason, paths in unknown.items():
         flagged = True
-        print(f"committed could not be read: {reason}")
-    if found.fenced:
-        print(
-            f"fenced headings skipped: {len(found.fenced)} [{', '.join(map(str, found.fenced))}]"
-        )
-    if found.unclosed is not None:
-        flagged = True
-        print(
-            f"code fence that never closes: opened at line {found.unclosed}, so every heading "
-            "after it was skipped"
-        )
+        print(f"committed could not be read: {reason} [{', '.join(paths)}]")
+    for line in (
+        _skipped("fenced headings skipped", [(s.path, s.fenced) for s in scans]),
+        _skipped("headings without [ skipped", [(s.path, s.loose) for s in scans]),
+    ):
+        if line is not None:
+            print(line)
+    for found in scans:
+        if found.unclosed is not None:
+            flagged = True
+            print(
+                f"code fence that never closes: {found.path}, opened at line "
+                f"{found.unclosed}, so every heading after it in that file was skipped"
+            )
     if joined is not None and decisions is not None:
         print(f"decision rows: {len(decisions)}")
         for problem in joined.problems():
             flagged = True
             print(problem)
     print()
-    for line in render(found.entries, states, today, joined):
+    for line in render(entries, states, repeats, today, joined):
         print(line)
     return 1 if flagged else 0
 

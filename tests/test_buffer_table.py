@@ -1,11 +1,14 @@
-"""The generated triage table: the copied columns of Phase 3 come from the buffer, the decisions join on it.
+"""The generated triage table: the copied columns of Phase 3 come from the store, the decisions join on them.
 
-A drain's triage table has one row per intake entry. Its columns that merely copy the buffer (the
-heading line, the date, the age, the entry's `Home:` and `Verify-at:` fields, whether the entry is
-in a commit) were typed by hand, and a table of a hundred rows hides a row dropped or repeated.
-`scripts/buffer_table.py` of `learning-consolidator` generates those columns and joins the typed
-decisions on the line number, so "one row per entry" is a set difference the run reports. The same
-change puts one sentence in the reference: the plan states how many entries are not yet in a commit.
+A drain's triage table has one row per intake entry. Its columns that merely copy the store (the
+entry's file, heading line and key, the date, the age, the entry's `Home:` and `Verify-at:` fields,
+whether the entry is in a commit, how many `Repeats` records point at it) were typed by hand, and a
+table of a hundred rows hides a row dropped or repeated. `scripts/buffer_table.py` of
+`learning-consolidator` generates those columns from the store (the legacy buffer, then every
+top-level `*.md` of `.ai/learnings/` but `README.md`, sorted by path) and joins the typed decisions
+on the key `<relative path>: <title>`, which adding or removing another lesson cannot shift, so "one
+row per entry" is a set difference the run reports. The reference also holds one sentence: the plan
+states how many entries are not yet in a commit.
 
 What each group asserts:
 
@@ -14,23 +17,33 @@ What each group asserts:
   --list-entries` prints for the same file (two instruments); `committed` for a new entry, an edit,
   a staged entry, a buffer never committed and a directory that is no repository; CRLF, a byte-order
   mark, a missing final newline and the Unicode line separators that `str.splitlines` would count;
-  a fenced heading and a fence that never closes; cells with a pipe; the join, with a missing, an
-  extra, a duplicate and a stale row; a decisions file the run cannot use; input it cannot read; and
-  that the run only reads. Nothing imports the script from its place in the plugin tree: an import
-  would write bytecode into the payload, and `publish-check` refuses a payload that holds any.
+  a fenced heading, a heading without `[` and a fence that never closes; cells with a pipe; the
+  join, with a missing, an extra, a duplicate and a stale row, and a key typed with the pipe the
+  table escapes; a decisions file the run cannot use, the old line-number form among them; input
+  it cannot read; and that the run only reads. Nothing imports the script from its place in the
+  plugin tree: an import would write bytecode into the payload, and `publish-check` refuses a
+  payload that holds any.
+* The store, on the spec's mixed store S10 (the legacy buffer and three store files, beside a
+  `README.md` and a `notes.txt` that no reader counts): the rows in the store's order and their
+  keys, a key that stays put while another lesson is added and one removed, the join on the key,
+  the old key form refused, a fence that never closes in one file, the repeats column, a record
+  and a decisions row that copy the dated heading, a duplicate key, one title in two files,
+  `committed` and `age` judged per file, that a run over the store only reads, and a store it
+  cannot read.
 * Three drift guards for what the script copies from elsewhere: its action list against the table
   of Phase 2's Step 3, its fence mask against the lint's, its buffer path against the lint's.
-* The wording: the reference's new section, the count sentence beside the entry count (its own
-  test), the pointer in SKILL.md and its cap, and the printed commands, parsed by the script's own
-  parser and never naming the buffer. Each check is a function over a string, so
+* The wording: the reference's section, the count sentence beside the entry count (its own test),
+  the pointer in SKILL.md and its cap, and the printed commands, parsed by the script's own parser
+  and never naming a store file. Each check is a function over a string, so
   `test_every_check_sees_its_planted_positive` fires it at the old text and at half-edits, and
   `test_each_phrase_deleted_in_turn_is_reported` deletes every phrase of the shipped text in turn.
 
 Every non-ASCII character in a fixture is built from `chr()`.
 
-THE SURFACE, in numbers the tests assert: 3 files (the script, the reference, SKILL.md), 7 generated
-columns plus 3 decision columns, 8 committed scenarios, 8 actions, 11 shapes of an unusable decision
-row, 3 set-difference classes and 2 printed commands.
+THE SURFACE, in numbers the tests assert: 3 files (the script, the reference, SKILL.md), 10
+generated columns plus 3 decision columns, 8 committed scenarios, 8 actions, 11 shapes of an
+unusable decision row, 3 set-difference classes, 6 shapes of a store the run cannot read and 2
+printed commands.
 """
 
 import argparse
@@ -42,8 +55,8 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from types import ModuleType
@@ -74,9 +87,21 @@ _PHASE_3_HEADING = "### Phase 3: Consolidation Plan"
 _STEP_3_HEADING = "#### Step 3: Promotion Classification"
 _POINTER_LEAD = "Before making any changes, present a consolidation plan to the user"
 
-_GENERATED = ["line", "date", "age", "home", "anchor", "committed", "title"]
+_GENERATED = [
+    "key",
+    "path",
+    "line",
+    "date",
+    "age",
+    "home",
+    "anchor",
+    "committed",
+    "repeats",
+    "title",
+]
 _DECIDED = ["action", "target", "rationale"]
 _BUFFER = ".ai/learnings.md"
+_STORE = ".ai/learnings"
 
 # --- slicers over a string -----------------------------------------------------------------
 
@@ -196,6 +221,8 @@ _THREE = (
 _ALL = _HEADER + "".join(_THREE)
 _NEW = _entry("2026-01-30", "A new entry")
 _UNDATED = "### Undated title\n- **Finding**: no date in the heading\n\n"
+# An entry, its heading opening with `[`, whose title holds no date: a row with no date or age.
+_NOT_DATED = "### [undated] Not dated\n- **Finding**: no date in the title\n\n"
 
 
 def _heading_lines(text: str) -> list[int]:
@@ -344,14 +371,34 @@ def _decisions(path: Path, rows: Sequence[dict[str, object] | str]) -> Path:
     return path
 
 
-def _decisions_for(text: str, *, skip: int | None = None) -> list[dict[str, object]]:
+def _key(path: str, heading: str) -> str:
+    """The key of an entry: its file, then its heading's text after `### ` and the title's date."""
+    title = re.sub(r"^\[\d{4}-\d{2}-\d{2}\]\s*", "", heading.removeprefix("### "))
+    return f"{path}: {title}"
+
+
+def _keys_of(text: str, path: str = _BUFFER) -> list[str]:
+    """The key of every `### [` heading of `text`, a file at `path` that holds no fence."""
+    return [_key(path, line) for line in text.split("\n") if line.startswith("### [")]
+
+
+def _decisions_for(
+    text: str, *, skip: int | None = None, path: str = _BUFFER
+) -> list[dict[str, object]]:
     """One typed decision per entry of `text`, none for the entry at index `skip`."""
+    return _decisions_for_keys(_keys_of(text, path), skip=skip)
+
+
+def _decisions_for_keys(
+    keys: Sequence[str], *, skip: int | None = None
+) -> list[dict[str, object]]:
+    """One typed decision per key, none for the key at index `skip`."""
     actions = ["ARCHIVE", "KEEP", "PROMOTE_TO_RULE"]
     rows: list[dict[str, object]] = []
-    for index, number in enumerate(_heading_lines(text)):
+    for index, key in enumerate(keys):
         if index == skip:
             continue
-        row: dict[str, object] = {"line": number, "action": actions[index % 3]}
+        row: dict[str, object] = {"key": key, "action": actions[index % 3]}
         if actions[index % 3] == "PROMOTE_TO_RULE":
             row["target"] = "AGENTS.md"
             row["rationale"] = "universal | applies everywhere"
@@ -385,49 +432,54 @@ def test_the_script_ships_in_the_skills_scripts_folder() -> None:
 
 
 def test_one_row_per_entry_with_the_generated_columns(tmp_path: Path) -> None:
-    text = _ALL + _UNDATED
+    text = _ALL + _NOT_DATED
     done = _today(_project(tmp_path, committed=text))
     assert done.returncode == 0, _output(done)
     header, rows = _table(done.stdout)
     assert header == _GENERATED
     lines = _heading_lines(text)
     assert len(lines) == 4
+    common = {"path": _BUFFER, "committed": "yes", "repeats": "0"}
     assert rows == [
         {
+            **common,
+            "key": f"{_BUFFER}: First title",
             "line": str(lines[0]),
             "date": "2026-01-01",
             "age": "30",
             "home": "agents-rule",
             "anchor": "src/a.py::f",
-            "committed": "yes",
             "title": "[2026-01-01] First title",
         },
         {
+            **common,
+            "key": f"{_BUFFER}: Second title",
             "line": str(lines[1]),
             "date": "2026-01-11",
             "age": "20",
             "home": "-",
             "anchor": "-",
-            "committed": "yes",
             "title": "[2026-01-11] Second title",
         },
         {
+            **common,
+            "key": f"{_BUFFER}: Third title",
             "line": str(lines[2]),
             "date": "2026-01-21",
             "age": "10",
             "home": "skill:example",
             "anchor": "-",
-            "committed": "yes",
             "title": "[2026-01-21] Third title",
         },
         {
+            **common,
+            "key": f"{_BUFFER}: [undated] Not dated",
             "line": str(lines[3]),
             "date": "-",
             "age": "-",
             "home": "-",
             "anchor": "-",
-            "committed": "yes",
-            "title": "Undated title",
+            "title": "[undated] Not dated",
         },
     ]
     assert "entries: 4" in done.stdout
@@ -681,7 +733,8 @@ def test_a_fenced_heading_is_listed_as_skipped_and_never_as_a_row(
     listed = {int(row["line"]) for row in rows}
     skipped = [number for number in _heading_lines(_FENCED) if number not in listed]
     assert len(skipped) == 1
-    assert f"fenced headings skipped: 1 [{skipped[0]}]" in done.stdout, done.stdout
+    listed_as = f"fenced headings skipped: 1 [{_BUFFER}:{skipped[0]}]"
+    assert listed_as in done.stdout, done.stdout
 
 
 def test_the_table_follows_the_lints_structure_and_not_its_inventory(
@@ -723,6 +776,31 @@ def test_a_code_fence_that_never_closes_exits_1_and_says_what_it_hid(
     assert "fenced headings skipped: 2" in done.stdout, done.stdout
 
 
+def test_a_heading_without_a_bracket_is_no_row_and_ends_the_entry_above_it(
+    tmp_path: Path,
+) -> None:
+    """G-5: an entry is a `### [` heading outside a fence, as the lint counts one. A `### `
+    heading without `[` is listed as skipped, and a field under it is not the entry's above."""
+    text = (
+        _HEADER
+        + _entry("2026-01-01", "Above")
+        + "### Not an entry\n- **Home**: skill:under-another-heading\n\n"
+        + _entry("2026-01-02", "Below")
+    )
+    done = _today(_project(tmp_path, committed=text))
+    assert done.returncode == 0, _output(done)
+    rows = _rows(done)
+    assert [row["title"] for row in rows] == [
+        "[2026-01-01] Above",
+        "[2026-01-02] Below",
+    ]
+    assert rows[0]["home"] == "-", "a field under another heading is not the entry's"
+    loose = text.split("\n").index("### Not an entry") + 1
+    listed_as = f"headings without [ skipped: 1 [{_BUFFER}:{loose}]"
+    assert listed_as in done.stdout, done.stdout
+    assert "entries: 2" in done.stdout
+
+
 def test_the_fence_mask_is_the_lints_on_a_corpus(script_module: ModuleType) -> None:
     lines = [
         "plain",
@@ -750,7 +828,7 @@ def test_the_fence_mask_is_the_lints_on_a_corpus(script_module: ModuleType) -> N
 
 def test_a_complete_join_exits_0_and_adds_the_decision_columns(tmp_path: Path) -> None:
     project = _project(tmp_path, committed=_ALL)
-    # Written in reverse: the join is on the line number, not on the order of the rows.
+    # Written in reverse: the join is on the key, not on the order of the rows.
     path = _decisions(tmp_path / "decisions.jsonl", _decisions_for(_ALL)[::-1])
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 0, _output(done)
@@ -775,7 +853,7 @@ def _join_problems(output: str) -> dict[str, list[str]]:
     classes = {
         "missing": "entry without a decision row",
         "extra": "decision row without an entry",
-        "duplicate": "line with more than one decision row",
+        "duplicate": "key with more than one decision row",
     }
     return {
         key: [line for line in output.split("\n") if line.startswith(label)]
@@ -790,8 +868,8 @@ def test_a_missing_row_is_reported_with_the_entry_it_names(tmp_path: Path) -> No
     assert done.returncode == 1, _output(done)
     problems = _join_problems(done.stdout)
     assert len(problems["missing"]) == 1
+    assert f"{_BUFFER}: Second title" in problems["missing"][0]
     assert f"line {_heading_lines(_ALL)[1]}" in problems["missing"][0]
-    assert "Second title" in problems["missing"][0]
     assert problems["extra"] == [] and problems["duplicate"] == []
     assert [row["action"] for row in _rows(done)][1] == "(no row)"
 
@@ -801,13 +879,13 @@ def test_an_extra_row_is_reported_with_its_line_in_the_decisions_file(
 ) -> None:
     project = _project(tmp_path, committed=_ALL)
     rows = _decisions_for(_ALL)
-    rows.append({"line": 999, "action": "ARCHIVE"})
+    rows.append({"key": f"{_BUFFER}: No such title", "action": "ARCHIVE"})
     path = _decisions(tmp_path / "decisions.jsonl", rows)
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 1, _output(done)
     problems = _join_problems(done.stdout)
     assert len(problems["extra"]) == 1
-    assert "line 999" in problems["extra"][0]
+    assert f"{_BUFFER}: No such title" in problems["extra"][0]
     assert "decisions file line 4" in problems["extra"][0]
     assert problems["missing"] == [] and problems["duplicate"] == []
 
@@ -815,13 +893,13 @@ def test_an_extra_row_is_reported_with_its_line_in_the_decisions_file(
 def test_a_duplicate_row_is_reported_and_its_cell_says_so(tmp_path: Path) -> None:
     project = _project(tmp_path, committed=_ALL)
     rows = _decisions_for(_ALL)
-    rows.append({"line": rows[1]["line"], "action": "ARCHIVE"})
+    rows.append({"key": rows[1]["key"], "action": "ARCHIVE"})
     path = _decisions(tmp_path / "decisions.jsonl", rows)
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 1, _output(done)
     problems = _join_problems(done.stdout)
     assert len(problems["duplicate"]) == 1
-    assert f"line {rows[1]['line']}" in problems["duplicate"][0]
+    assert f"{rows[1]['key']}" in problems["duplicate"][0]
     assert "2 rows" in problems["duplicate"][0]
     assert "decisions file lines 2, 4" in problems["duplicate"][0]
     assert [row["action"] for row in _rows(done)][1] == "(duplicate)"
@@ -831,7 +909,7 @@ def test_a_duplicate_row_is_reported_and_its_cell_says_so(tmp_path: Path) -> Non
 def test_all_three_classes_are_reported_in_one_run(tmp_path: Path) -> None:
     project = _project(tmp_path, committed=_ALL)
     rows = _decisions_for(_ALL, skip=0)
-    rows.append({"line": 999, "action": "KEEP"})
+    rows.append({"key": f"{_BUFFER}: No such title", "action": "KEEP"})
     rows.append(dict(rows[1]))
     path = _decisions(tmp_path / "decisions.jsonl", rows)
     done = _today(project, "--decisions", str(path))
@@ -844,10 +922,10 @@ def test_all_three_classes_are_reported_in_one_run(tmp_path: Path) -> None:
     ]
 
 
-def test_a_decisions_file_typed_against_an_older_buffer_shows_as_a_difference(
+def test_a_decisions_file_typed_before_an_entry_was_added_above_still_joins(
     tmp_path: Path,
 ) -> None:
-    """An entry added above shifts every line number: the join sees exactly that, both ways."""
+    """An entry added above shifts every line number and no key: only the new entry has no row."""
     rows = _decisions_for(_ALL)
     newer = _HEADER + _entry("2025-12-01", "Added above") + "".join(_THREE)
     project = _project(tmp_path, committed=newer)
@@ -855,10 +933,16 @@ def test_a_decisions_file_typed_against_an_older_buffer_shows_as_a_difference(
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 1, _output(done)
     problems = _join_problems(done.stdout)
-    assert problems["missing"], "an entry at its new line has no row"
-    assert problems["extra"] == [] or "decision row" in problems["extra"][0]
-    shifted = _heading_lines(newer)
-    assert any(f"line {n}" in " ".join(problems["missing"]) for n in shifted)
+    assert len(problems["missing"]) == 1
+    assert f"{_BUFFER}: Added above" in problems["missing"][0]
+    assert problems["extra"] == [] and problems["duplicate"] == []
+    assert _heading_lines(newer)[1:] != _heading_lines(_ALL), "no line number moved"
+    assert [row["action"] for row in _rows(done)] == [
+        "(no row)",
+        "ARCHIVE",
+        "KEEP",
+        "PROMOTE_TO_RULE",
+    ]
 
 
 def test_an_empty_decisions_file_leaves_every_entry_without_a_row(
@@ -883,21 +967,61 @@ def test_a_decisions_file_with_a_byte_order_mark_and_crlf_is_read(
     assert done.returncode == 0, _output(done)
 
 
+def _printed_column(stdout: str, column: str) -> list[str]:
+    """One column of the printed table as it stands, an escaped pipe left escaped."""
+    rows = [line for line in stdout.split("\n") if line.startswith("|")]
+    header = [cell.strip() for cell in _CELL.split(rows[0])[1:-1]]
+    index = header.index(column)
+    return [_CELL.split(row)[1:-1][index].strip() for row in rows[2:]]
+
+
+def test_a_key_with_a_pipe_joins_when_typed_as_the_table_prints_it(
+    tmp_path: Path,
+) -> None:
+    """The key cell escapes a pipe as `\\|`, and the decisions file takes the key "as the table
+    prints it": a row typed that way joins its entry, and so does one typed with a bare pipe."""
+    title = "Pipe | in the title"
+    text = _HEADER + _entry("2026-01-01", title) + _entry("2026-01-02", "Plain title")
+    project = _project(tmp_path, committed=text)
+    first = _today(project)
+    assert first.returncode == 0, _output(first)
+    printed = _printed_column(first.stdout, "key")
+    assert printed[0] == f"{_BUFFER}: {title.replace('|', chr(92) + '|')}", (
+        "the key cell does not escape the pipe, so nothing here is typed back escaped"
+    )
+    for name, key in (("as printed", printed[0]), ("bare", f"{_BUFFER}: {title}")):
+        rows: list[dict[str, object] | str] = [
+            {"key": key, "action": "KEEP"},
+            {"key": printed[1], "action": "ARCHIVE"},
+        ]
+        path = _decisions(tmp_path / f"{name}.jsonl", rows)
+        done = _today(project, "--decisions", str(path))
+        assert done.returncode == 0, f"typed {name}: {_output(done)}"
+        assert [row["action"] for row in _rows(done)] == ["KEEP", "ARCHIVE"], name
+
+
+_A_KEY = json.dumps(f"{_BUFFER}: First title")
 _UNUSABLE: dict[str, tuple[str, str]] = {
-    "not json": ('{"line": 7,', "not valid JSON"),
+    "not json": (f'{{"key": {_A_KEY},', "not valid JSON"),
     "not an object": ("[1, 2]", "not a JSON object"),
-    "line is a string": ('{"line": "7", "action": "KEEP"}', "`line`"),
-    "line is a bool": ('{"line": true, "action": "KEEP"}', "`line`"),
-    "line below one": ('{"line": 0, "action": "KEEP"}', "`line`"),
-    "no line": ('{"action": "KEEP"}', "`line`"),
-    "no action": ('{"line": 7}', "`action`"),
-    "unknown action": ('{"line": 7, "action": "DROP"}', "`action`"),
-    "lower case action": ('{"line": 7, "action": "keep"}', "`action`"),
+    "keyed by line number, the old form": (
+        '{"line": 7, "action": "KEEP"}',
+        "the old key form",
+    ),
+    "key is a number": ('{"key": 7, "action": "KEEP"}', "`key`"),
+    "key is blank": ('{"key": "  ", "action": "KEEP"}', "`key`"),
+    "no key": ('{"action": "KEEP"}', "`key`"),
+    "no action": (f'{{"key": {_A_KEY}}}', "`action`"),
+    "unknown action": (f'{{"key": {_A_KEY}, "action": "DROP"}}', "`action`"),
+    "lower case action": (f'{{"key": {_A_KEY}, "action": "keep"}}', "`action`"),
     "a copied column": (
-        '{"line": 7, "action": "KEEP", "date": "2026-01-01"}',
+        f'{{"key": {_A_KEY}, "action": "KEEP", "date": "2026-01-01"}}',
         "`date`",
     ),
-    "target is a number": ('{"line": 7, "action": "KEEP", "target": 3}', "`target`"),
+    "target is a number": (
+        f'{{"key": {_A_KEY}, "action": "KEEP", "target": 3}}',
+        "`target`",
+    ),
 }
 
 
@@ -908,13 +1032,13 @@ def test_a_decisions_row_the_run_cannot_use_exits_2_naming_its_line(
     raw, mentions = _UNUSABLE[name]
     project = _project(tmp_path, committed=_ALL)
     path = _decisions(
-        tmp_path / "decisions.jsonl", ['{"line": 7, "action": "KEEP"}', raw]
+        tmp_path / "decisions.jsonl", [f'{{"key": {_A_KEY}, "action": "KEEP"}}', raw]
     )
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 2, _output(done)
     assert "decisions file line 2" in done.stdout, done.stdout
     assert mentions in done.stdout, done.stdout
-    assert "| line |" not in done.stdout, "nothing is joined, so no table is printed"
+    assert "| key |" not in done.stdout, "nothing is joined, so no table is printed"
     assert "Traceback" not in done.stderr, done.stderr
 
 
@@ -922,7 +1046,11 @@ def test_every_unusable_row_is_listed_in_one_run(tmp_path: Path) -> None:
     project = _project(tmp_path, committed=_ALL)
     path = _decisions(
         tmp_path / "decisions.jsonl",
-        ["not json", '{"line": 7, "action": "KEEP"}', '{"line": 8, "action": "DROP"}'],
+        [
+            "not json",
+            f'{{"key": {_A_KEY}, "action": "KEEP"}}',
+            f'{{"key": {_A_KEY}, "action": "DROP"}}',
+        ],
     )
     done = _today(project, "--decisions", str(path))
     assert done.returncode == 2, _output(done)
@@ -946,6 +1074,11 @@ def _unreadable(name: str, parent: Path) -> tuple[_Project, list[str]]:
         project = _project(parent)
         project.buffer.write_bytes(b"### [2026-01-01] Title \xff\xfe\n")
         return project, []
+    if name == "a store folder holding only its README":
+        project = _project(parent)
+        (project.root / _STORE).mkdir()
+        (project.root / _STORE / "README.md").write_text(_S10_README, encoding="utf-8")
+        return project, []
     return _project(parent, committed=_ALL), [
         "--decisions",
         str(parent / "nowhere.jsonl"),
@@ -958,6 +1091,7 @@ def _unreadable(name: str, parent: Path) -> tuple[_Project, list[str]]:
         "no buffer",
         "no entry in the buffer",
         "a buffer that is not UTF-8",
+        "a store folder holding only its README",
         "a decisions file that is missing",
     ],
 )
@@ -970,7 +1104,7 @@ def test_input_the_run_cannot_read_exits_2_and_says_why(
     assert done.returncode == 2, _output(done)
     assert "ERROR" in done.stdout, _output(done)
     assert "Traceback" not in done.stderr, done.stderr
-    assert "| line |" not in done.stdout
+    assert "| key |" not in done.stdout
 
 
 def test_a_project_directory_that_does_not_exist_exits_2(tmp_path: Path) -> None:
@@ -1018,6 +1152,462 @@ def test_help_names_the_options_and_exits_0(tmp_path: Path) -> None:
         assert option in done.stdout, f"{option} is not described by --help"
 
 
+# --- the store: S10, the mixed store of the spec's test cases -------------------------------
+#
+# The legacy buffer holds 3 entries in two sections; `alpha-task.md` 4, one of them titled with
+# ": " inside; `alpha-task--2.md` 1; `2026-12-01-beta-topic.md` 2, one carrying a `Repeats`
+# record that names the `Gate: appends stay unmatched` entry and the same backticked identifier.
+# The store's `README.md` holds 2 example headings and `notes.txt` 1 entry: no reader counts them.
+# Entries: 10. Reading only the legacy buffer gives 3, only the folder 7, `notes.txt` as well 11,
+# `README.md` as well 12. Every expected value below comes from this construction.
+
+_BETA = f"{_STORE}/2026-12-01-beta-topic.md"
+_PART = f"{_STORE}/alpha-task--2.md"
+_ALPHA = f"{_STORE}/alpha-task.md"
+_GAMMA = f"{_STORE}/gamma-task.md"
+_GATE = "Gate: appends stay unmatched"
+_GATE_KEY = f"{_ALPHA}: {_GATE}"
+_REPEATS = f"- **Repeats**: {_GATE_KEY}"
+_IDENTIFIER_FINDING = "`gate_learnings_drain.py` lets an append through"
+_S10_TODAY = "2026-12-31"
+_S10_README = (
+    "# Learnings store\n\n"
+    "One file per task. An entry looks like this:\n\n"
+    "### [YYYY-MM-DD] Example title\n\n"
+    "### [YYYY-MM-DD] Another example title\n"
+)
+
+
+@dataclass(frozen=True)
+class _Lesson:
+    path: str
+    day: str
+    title: str
+    extra: tuple[str, ...] = ()
+    finding: str = "what was found"
+    # A `## ` section heading written just above the entry, when set.
+    section: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.path}: {self.title}"
+
+    @property
+    def text(self) -> str:
+        lines = [
+            f"### [{self.day}] {self.title}",
+            "- **Context**: where it came from",
+            f"- **Finding**: {self.finding}",
+            "- **Impact**: what to do",
+            *self.extra,
+        ]
+        return "\n".join(lines) + "\n\n"
+
+
+_S10: tuple[_Lesson, ...] = (
+    _Lesson(_BUFFER, "2026-11-01", "Legacy one"),
+    _Lesson(_BUFFER, "2026-11-02", "Legacy two"),
+    _Lesson(_BUFFER, "2026-11-03", "Legacy three", section="Patterns"),
+    _Lesson(_BETA, "2026-12-01", "Beta one", (_REPEATS,), _IDENTIFIER_FINDING),
+    _Lesson(_BETA, "2026-12-02", "Beta two"),
+    _Lesson(_PART, "2026-12-05", "Alpha part two"),
+    _Lesson(_ALPHA, "2026-12-01", "Alpha one"),
+    _Lesson(_ALPHA, "2026-12-02", _GATE, finding=_IDENTIFIER_FINDING),
+    _Lesson(_ALPHA, "2026-12-03", "Alpha three"),
+    _Lesson(_ALPHA, "2026-12-04", "Alpha four", section="Patterns"),
+)
+
+
+def _s10_files(
+    lessons: Sequence[_Lesson] = _S10, *, legacy_header: str = _HEADER
+) -> dict[str, str]:
+    """S10's files, the lessons written in order under their files' sections."""
+    files: dict[str, str] = {
+        f"{_STORE}/README.md": _S10_README,
+        f"{_STORE}/notes.txt": _Lesson(_STORE, "2026-12-07", "Notes entry").text,
+    }
+    for lesson in lessons:
+        if lesson.path not in files:
+            first = (
+                legacy_header if lesson.path == _BUFFER else "## Common Pitfalls\n\n"
+            )
+            files[lesson.path] = first
+        if lesson.section:
+            files[lesson.path] += f"## {lesson.section}\n\n"
+        files[lesson.path] += lesson.text
+    return files
+
+
+def _write_files(root: Path, files: Mapping[str, str]) -> None:
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+
+def _store_project(parent: Path, files: Mapping[str, str]) -> _Project:
+    """A repository holding `files`, all committed, and a copy of the script beside it."""
+    project = _project(parent)
+    _write_files(project.root, files)
+    _git(project.root, "add", "--", *files)
+    _git(project.root, "commit", "-q", "-m", "the store")
+    return project
+
+
+def _s10_run(project: _Project, *args: str) -> subprocess.CompletedProcess[str]:
+    return _run(project, "--today", _S10_TODAY, *args)
+
+
+def _heading_line(text: str, title: str) -> int:
+    """The 1-based line of the heading of the entry titled `title` in `text`."""
+    (number,) = [
+        number
+        for number, line in enumerate(text.split("\n"), start=1)
+        if line.startswith("### [") and line.endswith(f"] {title}")
+    ]
+    return number
+
+
+def _line_of(rows: Sequence[dict[str, str]], key: str) -> str:
+    (line,) = [row["line"] for row in rows if row["key"] == key]
+    return line
+
+
+def test_the_rows_come_from_both_formats_in_the_stores_order(tmp_path: Path) -> None:
+    """The legacy buffer, then the store files sorted by path, `-` before `.`, so a part file
+    comes before its default file; one row per entry, keyed `<relative path>: <title>`."""
+    files = _s10_files()
+    done = _s10_run(_store_project(tmp_path, files))
+    assert done.returncode == 0, _output(done)
+    rows = _rows(done)
+    assert [row["key"] for row in rows] == [lesson.key for lesson in _S10]
+    assert [(row["path"], row["line"], row["title"]) for row in rows] == [
+        (
+            lesson.path,
+            str(_heading_line(files[lesson.path], lesson.title)),
+            f"[{lesson.day}] {lesson.title}",
+        )
+        for lesson in _S10
+    ]
+    assert "entries: 10" in done.stdout
+    assert [row["committed"] for row in rows] == ["yes"] * 10
+    assert [row["repeats"] for row in rows] == [
+        "1" if lesson.key == _GATE_KEY else "0" for lesson in _S10
+    ]
+
+
+def test_a_key_stays_put_while_another_lesson_is_added_and_one_removed(
+    tmp_path: Path,
+) -> None:
+    """TC-133: the keys of a first run, then an entry appended to `alpha-task.md` and the first
+    entry of the beta file removed, committed. The beta file's second entry moves up a block,
+    so a line-number key would move with it; its key does not."""
+    project = _store_project(tmp_path, _s10_files())
+    first = _rows(_s10_run(project))
+    typed = _decisions_for_keys([row["key"] for row in first])
+    decisions = _decisions(tmp_path / "decisions.jsonl", typed)
+    added = _Lesson(_ALPHA, "2026-12-08", "Alpha added")
+    removed = _S10[3]
+    after = [lesson for lesson in _S10 if lesson != removed] + [added]
+    changed = _s10_files(after)
+    _write_files(project.root, {_ALPHA: changed[_ALPHA], _BETA: changed[_BETA]})
+    _git(project.root, "commit", "-q", "-a", "-m", "one lesson added, one removed")
+    done = _s10_run(project, "--decisions", str(decisions))
+    assert done.returncode == 1, _output(done)
+    second = _rows(done)
+    assert [row["key"] for row in second] == [lesson.key for lesson in after]
+    assert second[-1]["key"] == f"{_ALPHA}: Alpha added"
+    assert removed.key not in {row["key"] for row in second}
+    beta_two = f"{_BETA}: Beta two"
+    assert _line_of(first, beta_two) != _line_of(second, beta_two), "no line moved"
+    problems = _join_problems(done.stdout)
+    assert [len(problems[name]) for name in ("missing", "extra", "duplicate")] == [
+        1,
+        1,
+        0,
+    ]
+    assert added.key in problems["missing"][0]
+    assert removed.key in problems["extra"][0]
+
+
+def test_a_decisions_file_keyed_by_path_and_title_joins_every_row(
+    tmp_path: Path,
+) -> None:
+    """TC-134: (a) one row per entry joins on all 10; (b) a row for an entry no longer in the
+    store is reported."""
+    project = _store_project(tmp_path, _s10_files())
+    typed = _decisions_for_keys([lesson.key for lesson in _S10])
+    complete = _decisions(tmp_path / "complete.jsonl", typed[::-1])
+    done = _s10_run(project, "--decisions", str(complete))
+    assert done.returncode == 0, _output(done)
+    header, rows = _table(done.stdout)
+    assert header == _GENERATED + _DECIDED
+    assert {row["key"]: row["action"] for row in rows} == {
+        row["key"]: row["action"] for row in typed
+    }
+    assert len(rows) == 10 and _GATE_KEY in {row["key"] for row in rows}
+    stale = f"{_ALPHA}: A lesson no longer in the store"
+    with_stale: list[dict[str, object]] = [*typed, {"key": stale, "action": "ARCHIVE"}]
+    done = _s10_run(
+        project,
+        "--decisions",
+        str(_decisions(tmp_path / "stale.jsonl", with_stale)),
+    )
+    assert done.returncode == 1, _output(done)
+    problems = _join_problems(done.stdout)
+    assert len(problems["extra"]) == 1, done.stdout
+    assert stale in problems["extra"][0]
+    assert "decisions file line 11" in problems["extra"][0]
+    assert problems["missing"] == [] and problems["duplicate"] == []
+
+
+def test_a_decisions_file_keyed_by_line_number_is_refused_as_the_old_form(
+    tmp_path: Path,
+) -> None:
+    """TC-135: the form before the store, one `line` per entry, exits 2 and says so."""
+    files = _s10_files()
+    project = _store_project(tmp_path, files)
+    old: list[dict[str, object]] = [
+        {"line": _heading_line(files[lesson.path], lesson.title), "action": "KEEP"}
+        for lesson in _S10
+    ]
+    done = _s10_run(
+        project, "--decisions", str(_decisions(tmp_path / "decisions.jsonl", old))
+    )
+    assert done.returncode == 2, _output(done)
+    assert "the old key form" in done.stdout, done.stdout
+    assert "line number" in done.stdout, done.stdout
+    assert "| key |" not in done.stdout, "nothing is joined, so no table is printed"
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+def test_a_fence_that_never_closes_names_its_file_and_hides_no_other_files_rows(
+    tmp_path: Path,
+) -> None:
+    """TC-136: the fence opens in `alpha-task--2.md`'s entry. `alpha-task.md` sorts after it, so
+    a fence read across the files would hide its 4 rows."""
+    never_closed = ("", "```text", "never closed")
+    lessons = [
+        replace(lesson, extra=never_closed) if lesson.path == _PART else lesson
+        for lesson in _S10
+    ]
+    files = _s10_files(lessons)
+    done = _s10_run(_store_project(tmp_path, files))
+    assert done.returncode == 1, _output(done)
+    opened = files[_PART].split("\n").index("```text") + 1
+    named = f"code fence that never closes: {_PART}, opened at line {opened}"
+    assert named in done.stdout, done.stdout
+    assert [row["key"] for row in _rows(done)] == [lesson.key for lesson in _S10]
+
+
+def test_the_repeats_column_counts_records_and_not_files(tmp_path: Path) -> None:
+    """TC-159: both entries of the beta file repeat the gate lesson: 2, where counting the
+    files that hold a record gives 1."""
+    lessons = [
+        replace(lesson, extra=(_REPEATS,)) if lesson.path == _BETA else lesson
+        for lesson in _S10
+    ]
+    done = _s10_run(_store_project(tmp_path, _s10_files(lessons)))
+    assert done.returncode == 0, _output(done)
+    repeats = {row["key"]: row["repeats"] for row in _rows(done)}
+    assert repeats[_GATE_KEY] == "2"
+    assert [count for key, count in repeats.items() if key != _GATE_KEY] == ["0"] * 9
+
+
+def test_a_record_or_a_row_that_keeps_the_titles_date_names_the_entry(
+    tmp_path: Path,
+) -> None:
+    """A session may copy the heading, date and all: `<file>: [YYYY-MM-DD] <title>`. Beta one
+    repeats the gate by its key and Beta two by its heading: 2, where reading the key form alone
+    gives 1. A decisions row typed by the heading joins the gate's entry."""
+    (gate,) = [lesson for lesson in _S10 if lesson.key == _GATE_KEY]
+    dated = f"{_ALPHA}: [{gate.day}] {_GATE}"
+    lessons = [
+        replace(lesson, extra=(f"- **Repeats**: {dated}",))
+        if lesson.key == f"{_BETA}: Beta two"
+        else lesson
+        for lesson in _S10
+    ]
+    project = _store_project(tmp_path, _s10_files(lessons))
+    typed = _decisions_for_keys(
+        [dated if lesson.key == _GATE_KEY else lesson.key for lesson in _S10]
+    )
+    done = _s10_run(
+        project, "--decisions", str(_decisions(tmp_path / "decisions.jsonl", typed))
+    )
+    assert done.returncode == 0, _output(done)
+    rows = _rows(done)
+    repeats = {row["key"]: row["repeats"] for row in rows}
+    assert repeats[_GATE_KEY] == "2"
+    assert [count for key, count in repeats.items() if key != _GATE_KEY] == ["0"] * 9
+    assert [row["action"] for row in rows] == [row["action"] for row in typed]
+
+
+def test_a_duplicate_key_exits_2_naming_it_and_prints_no_table(tmp_path: Path) -> None:
+    """TC-160: a second gate entry in `alpha-task.md`, on another day: one key, two entries."""
+    files = _s10_files()
+    files[_ALPHA] += _Lesson(_ALPHA, "2026-12-06", _GATE).text
+    done = _s10_run(_store_project(tmp_path, files))
+    assert done.returncode == 2, _output(done)
+    assert "duplicate key" in done.stdout, done.stdout
+    assert _GATE_KEY in done.stdout, done.stdout
+    assert "| key |" not in done.stdout
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+def test_one_title_in_two_files_gives_two_keys_and_no_refusal(tmp_path: Path) -> None:
+    """TC-164: the gate title is also the beta file's second entry's: two keys, where a key of
+    the title alone would refuse them."""
+    lessons = [
+        replace(lesson, title=_GATE) if lesson.key == f"{_BETA}: Beta two" else lesson
+        for lesson in _S10
+    ]
+    done = _s10_run(_store_project(tmp_path, _s10_files(lessons)))
+    assert done.returncode == 0, _output(done)
+    keys = [row["key"] for row in _rows(done) if row["title"].endswith(f"] {_GATE}")]
+    assert keys == [f"{_BETA}: {_GATE}", _GATE_KEY]
+    assert "duplicate" not in done.stdout
+
+
+def test_committed_and_age_are_judged_per_file(tmp_path: Path) -> None:
+    """TC-173: an entry appended to `alpha-task.md` and a new `gamma-task.md`, neither committed.
+    The legacy buffer's header carries prose, so its committed lines reach past every line of
+    `alpha-task.md`: a store entry judged by the legacy buffer's lines would read as `yes`."""
+    prose = "".join(f"Prose line {number} of the header.\n" for number in range(40))
+    header = _HEADER.replace(
+        "A lean intake buffer.\n", "A lean intake buffer.\n" + prose
+    )
+    files = _s10_files(legacy_header=header)
+    project = _store_project(tmp_path, files)
+    appended = _Lesson(_ALPHA, "2026-12-09", "Alpha appended")
+    gamma = _Lesson(_GAMMA, "2026-12-10", "Gamma one")
+    _write_files(
+        project.root,
+        {
+            _ALPHA: files[_ALPHA] + appended.text,
+            _GAMMA: "## Common Pitfalls\n\n" + gamma.text,
+        },
+    )
+    alpha_lines = (files[_ALPHA] + appended.text).count("\n")
+    assert files[_BUFFER].count("\n") > alpha_lines, "the header holds too little prose"
+    done = _s10_run(project)
+    assert done.returncode == 0, _output(done)
+    rows = _rows(done)
+    expected = [*_S10, appended, gamma]
+    assert [row["key"] for row in rows] == [lesson.key for lesson in expected]
+    assert [row["committed"] for row in rows] == ["yes"] * 10 + ["no", "no"]
+    assert "committed: 10 yes, 2 no, 0 unknown" in done.stdout
+    today = date.fromisoformat(_S10_TODAY)
+    assert [row["age"] for row in rows] == [
+        str((today - date.fromisoformat(lesson.day)).days) for lesson in expected
+    ]
+
+
+def test_a_run_over_the_store_only_reads(tmp_path: Path) -> None:
+    """The store's half of `test_the_run_only_reads`: S10 with an entry appended to a store file
+    and not committed, a `git blame` per file. Every file's bytes, the status and the log are
+    what they were, with and without a decisions file."""
+    files = _s10_files()
+    project = _store_project(tmp_path, files)
+    appended = _Lesson(_ALPHA, "2026-12-09", "Alpha appended")
+    _write_files(project.root, {_ALPHA: files[_ALPHA] + appended.text})
+    keys = [lesson.key for lesson in [*_S10, appended]]
+    path = _decisions(tmp_path / "decisions.jsonl", _decisions_for_keys(keys))
+
+    def state() -> tuple[dict[str, bytes], str, str]:
+        tree = {
+            found.relative_to(project.root).as_posix(): found.read_bytes()
+            for found in sorted(project.root.rglob("*"))
+            if found.is_file() and ".git" not in found.relative_to(project.root).parts
+        }
+        return (
+            tree,
+            _git(project.root, "status", "--porcelain", "--untracked-files=all"),
+            _git(project.root, "log", "--format=%H"),
+        )
+
+    before = state()
+    assert f" M {_ALPHA}" in before[1], "the fixture holds no uncommitted store change"
+    for extra in ([], ["--decisions", str(path)]):
+        done = _s10_run(project, *extra)
+        assert done.returncode == 0, _output(done)
+    assert state() == before
+
+
+# Mode 000 does not bite under root, nor on Windows: these two shapes are then parked, not run.
+_MODE_SHAPES = frozenset(
+    {"a store folder that cannot be listed", "a store file that cannot be opened"}
+)
+_UNREADABLE_STORE: tuple[str, ...] = (
+    "a file where the store folder should be",
+    "a store folder that cannot be listed",
+    "a folder at a store file's path",
+    "a folder at the legacy buffer's path",
+    "a store file that cannot be opened",
+    "a store file that is not UTF-8",
+)
+
+
+def _make_unreadable(name: str, root: Path) -> str:
+    """Make the committed S10 under `root` unreadable as `name` says; the path the run names."""
+    store = root / _STORE
+    if name == "a file where the store folder should be":
+        shutil.rmtree(store)
+        store.write_text("not a folder\n", encoding="utf-8")
+        assert store.is_file()
+        return _STORE
+    if name == "a store folder that cannot be listed":
+        store.chmod(0)
+        with pytest.raises(PermissionError):
+            list(store.iterdir())
+        return f"{_STORE}/"
+    if name == "a folder at a store file's path":
+        (store / "held.md").mkdir()
+        return f"{_STORE}/held.md"
+    if name == "a folder at the legacy buffer's path":
+        (root / _BUFFER).unlink()
+        (root / _BUFFER).mkdir()
+        return _BUFFER
+    if name == "a store file that cannot be opened":
+        (root / _ALPHA).chmod(0)
+        with pytest.raises(PermissionError):
+            (root / _ALPHA).read_bytes()
+        return _ALPHA
+    (root / _ALPHA).write_bytes(
+        b"## Common Pitfalls\n\n### [2026-12-01] Title \xff\xfe\n"
+    )
+    return _ALPHA
+
+
+def _restore_modes(root: Path) -> None:
+    """Give back the modes a shape took, so the temporary folder can be removed."""
+    store = root / _STORE
+    if store.is_dir():
+        store.chmod(0o755)
+        if (root / _ALPHA).is_file():
+            (root / _ALPHA).chmod(0o644)
+
+
+@pytest.mark.parametrize("name", _UNREADABLE_STORE)
+def test_a_store_the_run_cannot_read_exits_2_naming_the_path_and_prints_no_table(
+    tmp_path: Path, name: str
+) -> None:
+    """G-3 and CH-35: S10's legacy buffer stays readable in every shape, so a run that skips the
+    part it cannot read, or takes a file at the folder's path for no store, prints a table."""
+    if name in _MODE_SHAPES and (os.name == "nt" or os.geteuid() == 0):
+        pytest.skip("mode 000 does not bite here: parked, not run")
+    project = _store_project(tmp_path, _s10_files())
+    try:
+        path = _make_unreadable(name, project.root)
+        done = _s10_run(project)
+    finally:
+        _restore_modes(project.root)
+    assert done.returncode == 2, _output(done)
+    assert f"cannot read the store at {path}: " in done.stdout, done.stdout
+    assert "| key |" not in done.stdout, "a store it cannot read is never measured"
+    assert "Traceback" not in done.stderr, done.stderr
+
+
 # --- drift guards: what the script copies from elsewhere ------------------------------------
 
 
@@ -1049,51 +1639,76 @@ def test_the_buffer_path_is_the_one_the_lint_reads(
 
 _SECTION_FACTS: dict[str, str] = {
     "the copied columns are generated, never typed": (
-        r"\bcolumns that copy the buffer are generated, never typed\b"
+        r"\bcolumns that copy the store are generated, never typed\b"
     ),
     "a dropped or repeated row is a computed difference": (
         r"\ba row dropped or repeated by hand is a computed difference\b"
     ),
-    "the script prints one row per entry from the buffer under the project root": (
-        r"`buffer_table\.py` reads the buffer under the project root and prints one row "
-        r"per entry\b"
+    "the script reads the store under the project root": (
+        r"`buffer_table\.py` reads the store under the project root\b"
     ),
-    "line is the entry's heading line": r"`line` \(the entry's heading line\)",
+    "the store is the legacy buffer, then the top-level files but README.md, sorted by path": (
+        r"\bthe legacy buffer `\.ai/learnings\.md`, then every top-level `\*\.md` file of "
+        r"`\.ai/learnings/` but `README\.md`, sorted by path\b"
+    ),
+    "one row per entry, an entry being a `### [` heading outside a code fence": (
+        r"\bprints one row per entry, an entry being a `### \[` heading outside a code fence\b"
+    ),
+    "key is the relative path and the title without its date": (
+        r"`key` \(`<relative path>: <title>`, the title without its date\)"
+    ),
+    "path and line are the entry's file and its heading's line in it": (
+        r"`path` and `line` \(the entry's file and its heading's line in it\)"
+    ),
     "date and age come from the title and --today, which defaults to the machine's day": (
         r"`date` and `age` in days \(from the `\[YYYY-MM-DD\]` title and `--today`, "
         r"which defaults to the machine's calendar day\)"
     ),
     "home is the Home: field": r"`home` \(the `Home:` field\)",
     "anchor is the Verify-at: field": r"`anchor` \(the `Verify-at:` field\)",
-    "committed and the title close the list": r"`committed` and the title\.",
+    "committed, repeats and the title close the list": (
+        r"`committed`, `repeats` and the title\."
+    ),
     "the decisions are the only typed part": r"\bThe decisions are the only typed part\b",
-    "one JSON object per line, with line, action, target and rationale": (
-        r"\bone JSON object per line, holding the entry's `line`, an `action` from the "
-        r"table of Phase 2's Step 3 and optionally a `target` and a `rationale`"
+    "one JSON object per line, with key, action, target and rationale": (
+        r"\bone JSON object per line, holding the entry's `key` as the table prints it, an "
+        r"`action` from the table of Phase 2's Step 3 and optionally a `target` and a "
+        r"`rationale`"
     ),
     "no other key, a copied column is refused": (
         r"\band no other key \(a copied column in the file is refused\)"
     ),
-    "the decisions join the entries on the line number": (
-        r"\bjoins each object to its entry on the line number\b"
+    "the decisions join the entries on the key": (
+        r"\bjoins each object to its entry on the key\b"
     ),
     "the set difference is reported both ways, in three classes": (
-        r"\breports the set difference both ways: an entry with no row, a row whose line "
-        r"is no entry, and a line with two rows\b"
+        r"\breports the set difference both ways: an entry with no row, a row whose key is "
+        r"no entry, and a key with two rows\b"
     ),
-    "line numbers move with every edit, so the table is regenerated after the last one": (
-        r"\bLine numbers move with every edit of the buffer, so regenerate the table "
-        r"after the last edit\b"
+    "adding or removing another lesson moves no key": (
+        r"\bAdding or removing another lesson moves no key\b"
     ),
-    "an older decisions file shows up as that same difference": (
-        r"\ba decisions file typed against an older buffer shows up as that same "
-        r"difference\b"
+    "a lesson appended after the decisions were typed is an entry with no row": (
+        r"\bthe new lesson shows up as an entry with no row\b"
+    ),
+    "a decisions file keyed by line is refused with exit 2 as the old key form": (
+        r"\bA decisions file keyed by `line`, the form before the store, is refused with "
+        r"exit 2 as the old key form\b"
+    ),
+    "two entries of one file with one title share a key, refused with exit 2": (
+        r"\bTwo entries of one file with the same title share a key, so the run refuses "
+        r"them with exit 2 and names the key\b"
+    ),
+    "one title in two files gives two keys": r"\bone title in two files gives two keys\b",
+    "repeats counts the Repeats records, in any file, whose value is the entry's key": (
+        r"`repeats` counts the `Repeats` records, in any file, whose value is the entry's "
+        r"key\b"
     ),
     "committed yes means every non-blank line is in a commit": (
         r"`yes` when every non-blank line of the entry is in a commit\b"
     ),
-    "committed is read with git blame --porcelain on the working tree": (
-        r"`git blame --porcelain` on the buffer as it stands in the working tree"
+    "committed is read with git blame --porcelain on the entry's own file": (
+        r"`git blame --porcelain` on the entry's own file as it stands in the working tree"
     ),
     "committed no means a line is not": (
         r"`no` when one is not \(an entry not yet committed, or an edit to one\)"
@@ -1106,18 +1721,33 @@ _SECTION_FACTS: dict[str, str] = {
         r"\b1 is rows to adjudicate: a set difference, an entry whose `committed` is "
         r"`unknown`, or a code fence that never closes\b"
     ),
-    "exit 2 is input the run could not read, never clean": (
-        r"\b2 is input the run could not read\b.{0,260}\bnever read it as clean\b"
+    "a fence that never closes hides headings in its own file, named with its path": (
+        r"\bhides every heading after it in its file, which the run names with its path\b"
     ),
-    "a heading inside a fence is example text and each one skipped is listed": (
-        r"\bA heading inside a code fence is example text, not an entry, and the run "
-        r"lists each one it skipped\b"
+    "exit 2 is input the run could not read, never clean": (
+        r"\b2 is input the run could not read\b.{0,420}\bnever read it as clean\b"
+    ),
+    "exit 2 for a store file it cannot read, a file at the folder's path, a folder it cannot list": (
+        r"\ba store file that cannot be read or is not UTF-8, a file where the folder "
+        r"`\.ai/learnings/` should be or a folder it cannot list\b"
+    ),
+    "exit 2 names the path and prints no table": (
+        r"\bthe run names the path and prints no table\b"
+    ),
+    "a heading inside a fence is example text, not an entry": (
+        r"\bA heading inside a code fence is example text, not an entry\b"
+    ),
+    "a `### ` heading without `[` is no entry either": (
+        r"\ba `### ` heading without `\[` is no entry either\b"
+    ),
+    "the run lists each heading it skipped with its path and line": (
+        r"\bthe run lists each one it skipped with its path and line\b"
     ),
     "the skipped count reconciles with the list-entries count of Phase 1": (
         r"\bcan be reconciled with the `--list-entries` count of Phase 1 step 0\b"
     ),
-    "the command names the project root and never the buffer": (
-        r"\bThe command names the project root and never the buffer\b"
+    "the command names the project root and never a store file": (
+        r"\bThe command names the project root and never a store file\b"
     ),
     "like the lint, the run only reads: no commit and no copy": (
         r"\bLike `lint learnings`, the run only reads: it makes no commit and no copy\b"
@@ -1262,6 +1892,9 @@ def test_the_printed_commands_parse_and_never_name_the_buffer(
         assert "learnings.md" not in command, (
             f"a printed line names the buffer: {command}"
         )
+        assert ".ai/learnings/" not in command, (
+            f"a printed line names a store file: {command}"
+        )
         assert not re.match(r"[A-Za-z_]\w*=", command), (
             f"a leading assignment: {command}"
         )
@@ -1309,8 +1942,10 @@ def test_the_learnings_guard_lets_the_printed_commands_through(
 
 def test_the_surface_in_numbers() -> None:
     assert len(_SURFACE) == 3 and all(path.is_file() for path in _SURFACE)
-    assert len(_GENERATED) == 7 and len(_DECIDED) == 3
+    assert len(_GENERATED) == 10 and len(_DECIDED) == 3
     assert len(_SCENARIOS) == 8 and len(_UNUSABLE) == 11
+    assert len(_UNREADABLE_STORE) == 6
+    assert _MODE_SHAPES.issubset(_UNREADABLE_STORE)
 
 
 # --- the checks, fired at planted text -------------------------------------------------------
