@@ -13,6 +13,7 @@ registry rows are synthetic.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import functools
 import hashlib
@@ -20,14 +21,16 @@ import importlib.util
 import json
 import os
 import re
+import signal
+import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
@@ -97,6 +100,31 @@ else:
             return True
         finally:
             os.close(fd)
+
+
+_FIFOS = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX only")
+
+
+class _StillWaitingError(Exception):
+    """A call that went on past its time: not an `OSError` (as `TimeoutError` is), so no
+    `except OSError` in the code under test swallows it."""
+
+
+@contextlib.contextmanager
+def _within(seconds: int) -> Generator[None]:
+    """Fail the block that runs longer than `seconds`, never hang: opening a FIFO for reading
+    waits for a writer for ever. Process state only, a signal handler restored after; POSIX."""
+
+    def late(signum: int, frame: FrameType | None) -> None:
+        raise _StillWaitingError(f"still waiting after {seconds} s (signal {signum})")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 # --- fixtures ---------------------------------------------------------------------------------
@@ -251,7 +279,7 @@ def test_a_repository_that_would_track_the_ledger_is_refused_and_no_usage_folder
     assert outcome.written == 0
     assert not (folder / ".ai").exists()  # not even the folder: the verdict comes first
     assert seen == []
-    # The reason names the line to add and the file to add it to (UC-02 E5).
+    # The reason names the line to add and the file to add it to (kit-usage-analytics#UC-02 E5).
     assert "'.ai/usage/'" in outcome.reason
     assert str(folder / ".gitignore") in outcome.reason
 
@@ -326,7 +354,7 @@ def test_dubious_ownership_is_unknown_naming_git_exit_128(
 
 
 def test_a_git_call_waits_at_most_three_seconds() -> None:
-    """NFR-01 (R21): a git that hangs must not hold a task's close for long; each git call of the
+    """kit-usage-analytics#NFR-01 (R21): a git that hangs must not hold a task's close for long; each git call of the
     ignore check gives up within 3 seconds."""
     assert 0 < usage_ledger.GIT_TIMEOUT_SECONDS <= 3.0
 
@@ -334,7 +362,7 @@ def test_a_git_call_waits_at_most_three_seconds() -> None:
 def test_a_subfolder_of_a_repository_that_would_track_the_ledger_is_refused(
     tmp_path: Path,
 ) -> None:
-    """NFR-02 (a), "or above": the `.git` sits one folder up from the folder the ledger lives in."""
+    """kit-usage-analytics#NFR-02 (a), "or above": the `.git` sits one folder up from the folder the ledger lives in."""
     repo = _repo(tmp_path / "repo", ignores_usage=False)
     folder = repo / "sub"
     folder.mkdir()
@@ -2448,7 +2476,7 @@ def test_entity_lines_are_read_as_lint_learnings_reads_them() -> None:
     )  # the fenced example is not the entry's Entity
 
 
-# --- `usage append` and `usage lessons` (UC-02): the commands task-learnings runs ----------------
+# --- `usage append` and `usage lessons` (kit-usage-analytics#UC-02): the commands task-learnings runs ----------------
 #
 # Every case below drives the real `main([...])` against a real repository and the real `git`. An
 # aggregate is written by hand as small JSON in the shape of `kitusage-shape.md`; only kit-usage-analytics#TC-87 runs the
@@ -2620,7 +2648,7 @@ def test_tc_38_append_writes_a_record_per_session_and_prints_the_classes_and_den
 def test_tc_38_the_not_counted_figures_are_summed_over_the_appended_sessions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """kit-usage-analytics#TC-38 (NFR-05): records not counted is every figure of every appended session but the
+    """kit-usage-analytics#TC-38 (kit-usage-analytics#NFR-05): records not counted is every figure of every appended session but the
     unmapped names, `unknownTypes` summed over its types. Counted by hand: A 1 + (2 + 3) + 4 + 5
     = 15, B 10, so 25; names unmapped 6 (A's)."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -2654,7 +2682,7 @@ def test_tc_38_the_not_counted_figures_are_summed_over_the_appended_sessions(
 def test_tc_38_a_second_run_of_one_aggregate_is_already_present_and_the_file_only_grows(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-02 A2, A3, NFR-03 b and c: the same aggregate twice leaves one row per (session, slug)
+    """kit-usage-analytics#UC-02 A2, A3, kit-usage-analytics#NFR-03 b and c: the same aggregate twice leaves one row per (session, slug)
     and keeps the older records; another slug is new again; a session this run could not measure
     keeps its row; a session twice in one aggregate counts once, by its last entry."""
     folder = _repo(tmp_path / "repo", ignores_usage=True)
@@ -3079,7 +3107,7 @@ def test_tc_46_a_lesson_takes_the_first_known_slug_of_its_context(
 def test_a_workspace_lends_the_slugs_of_the_repositories_directly_inside_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """D-09: the hand-offs and the ledger of a folder directly inside the project that holds
+    """kit-usage-analytics#D-09: the hand-offs and the ledger of a folder directly inside the project that holds
     `.ai/` are known slugs; a folder without `.ai/` and one a level deeper are not. The lesson
     records go into the project's own ledger, and the other ledger is left as it was."""
     workspace = _repo(tmp_path / "workspace", ignores_usage=True)
@@ -3612,7 +3640,7 @@ def _lesson_slug_of(folder: Path, heading: str) -> object:
 def test_an_unreadable_child_ledger_is_skipped_counted_and_not_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """D-09: a folder inside the workspace whose ledger cannot be read (a folder stands where the
+    """kit-usage-analytics#D-09: a folder inside the workspace whose ledger cannot be read (a folder stands where the
     file belongs, which raises for any user) lends no slug, and the run goes on: one line says one
     source was skipped, with no path. The readable sibling still lends its slug. The control,
     without the broken folder, prints no such line."""
@@ -3638,6 +3666,116 @@ def test_an_unreadable_child_ledger_is_skipped_counted_and_not_named(
     )
     _, control = _run(capsys, _lessons_argv(workspace))
     assert control == ["usage lessons: recorded 1, already recorded 1"]
+
+
+@_FIFOS
+def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A FIFO in a ledger's place, which opening for reading waits on for ever, takes the path a
+    folder there takes. A child folder's: a lessons run with a learnings buffer skips it and
+    counts one unreadable source, named nowhere, and the sibling still lends its slug. The
+    project's own: a lessons run and an append each refuse with their own line for a ledger they
+    cannot read, its reason "not a regular file", and the FIFO is left as it is. Twin: with a
+    regular file in the FIFO's place, the same lessons run records and the same append writes.
+    Guard: a run that waits fails after 20 s instead of hanging."""
+    workspace = _workspace_with_a_readable_hand_off(tmp_path / "child")
+    child = ledger_path(workspace / "service-b")
+    child.parent.mkdir(parents=True)
+    os.mkfifo(child)
+
+    with _within(20):
+        code, out = _run(capsys, _lessons_argv(workspace))
+
+    assert code == 0
+    assert out == [
+        "usage lessons: recorded 1, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ]
+    assert _lesson_slug_of(workspace, "[2026-11-02] zz a") == "child-task"
+    assert "service-b" not in "\n".join(out) and str(tmp_path) not in "\n".join(out)
+
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    _buffer_file(
+        folder, _entry("[2026-11-02] zz a", {"Context": "zz-note", "Entity": "none"})
+    )
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    own = ledger_path(folder)
+    own.parent.mkdir(parents=True)
+    os.mkfifo(own)
+    refused = (
+        f"{_NOT_RECORDED}could not read {ledger_path(folder.resolve())}: "
+        f"[Errno {errno.EINVAL}] not a regular file; nothing written"
+    )
+
+    for argv in (_lessons_argv(folder), _append_argv(aggregate, folder)):
+        with _within(20):
+            code, out = _run(capsys, argv)
+        assert (code, out) == (0, [refused]), argv[1]
+    assert stat.S_ISFIFO(os.lstat(own).st_mode)
+
+    own.unlink()
+    _write(own, "")
+    assert _run(capsys, _lessons_argv(folder))[1] == [
+        "usage lessons: recorded 1, already recorded 0"
+    ]
+    appended = _run(capsys, _append_argv(aggregate, folder))[1]
+    assert appended[0] == "usage: appended 1, already present 0, not measured 0"
+
+
+def test_a_folder_in_a_ledgers_place_reads_not_a_regular_file_not_the_words_for_a_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder in the project's own ledger's place is a ledger that cannot be read, its reason
+    "not a regular file" as for a FIFO, never the system's words for a folder: a lessons run and
+    an append each refuse with their own line and the folder is left as it is."""
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    _buffer_file(
+        folder, _entry("[2026-11-02] zz a", {"Context": "zz-note", "Entity": "none"})
+    )
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    own = ledger_path(folder)
+    own.mkdir(parents=True)
+    refused = (
+        f"{_NOT_RECORDED}could not read {ledger_path(folder.resolve())}: "
+        f"[Errno {errno.EINVAL}] not a regular file; nothing written"
+    )
+
+    for argv in (_lessons_argv(folder), _append_argv(aggregate, folder)):
+        assert _run(capsys, argv) == (0, [refused]), argv[1]
+    assert own.is_dir() and not list(own.iterdir())
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a symbolic link needs a privilege on Windows"
+)
+def test_a_link_in_a_ledgers_place_to_a_regular_ledger_is_followed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link in the project's own ledger's place to a regular file elsewhere is followed: an
+    append writes its record through the link into that file, the link left a link, and a second
+    append reads it there as already present and writes the record that supersedes it, as for a
+    regular ledger."""
+    folder = _repo(tmp_path / "own", ignores_usage=True)
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    elsewhere = _write(tmp_path / "elsewhere.jsonl", "")
+    own = ledger_path(folder)
+    own.parent.mkdir(parents=True)
+    own.symlink_to(elsewhere)
+
+    first_code, first = _run(capsys, _append_argv(aggregate, folder))
+    second_code, second = _run(capsys, _append_argv(aggregate, folder))
+
+    assert (first_code, first[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    )
+    assert (second_code, second[0]) == (
+        0,
+        "usage: appended 0, already present 1, not measured 0",
+    )
+    assert own.is_symlink()
+    assert len(elsewhere.read_text(encoding="utf-8").splitlines()) == 2
 
 
 @_POSIX_ONLY
@@ -4035,7 +4173,7 @@ def test_tc_52_a_record_of_an_unknown_version_is_counted_and_the_append_still_wr
     assert len(read_ledger(folder).records) == 1
 
 
-# --- `usage sweep` (UC-03 steps 1 to 4) ----------------------------------------------------------
+# --- `usage sweep` (kit-usage-analytics#UC-03 steps 1 to 4) ----------------------------------------------------------
 #
 # The sweep runs the REAL extractor as a subprocess on a synthetic store. The store lives in a
 # fake home: HOME (and USERPROFILE) are set with `monkeypatch.setenv`, an input the extractor
@@ -4386,7 +4524,7 @@ def test_tc_97_a_close_that_lands_while_the_extractor_runs_keeps_the_session_out
 ) -> None:
     """kit-usage-analytics#TC-97: kit-usage-analytics#TC-59's workspace; the extractor stand-in first runs `usage append` for S2 under
     `sample-task`, then the real extractor. W's ledger holds S2 under `sample-task` only, with no
-    `sweep` record: the sweep re-read the ledger under the lock (CH-12). S1 is still swept."""
+    `sweep` record: the sweep re-read the ledger under the lock (kit-usage-analytics#CH-12). S1 is still swept."""
     space = _tc_59(tmp_path, monkeypatch)
     aggregate = _aggregate(
         tmp_path / "s2.json", [_entry_of(_S2, _kit_usage({"Bash": 1}))]
@@ -4418,7 +4556,7 @@ def test_tc_97_a_close_that_lands_while_the_extractor_runs_keeps_the_session_out
 def test_a_session_with_only_a_measured_false_record_is_still_swept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 s2, CH-12: S1's only record is `measured: false`: the sweep appends its measured
+    """kit-usage-analytics#UC-03 s2, kit-usage-analytics#CH-12: S1's only record is `measured: false`: the sweep appends its measured
     record; a second sweep finds it covered and appends nothing (the file is unchanged)."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S1, "2027-01-08")
@@ -4444,9 +4582,9 @@ def test_tc_58_each_step_only_appends_and_the_sweeps_clearing_leaves_the_ledger(
 ) -> None:
     """kit-usage-analytics#TC-58: a store of A and B, a hand-off naming A, a buffer entry not yet recorded; the
     appends cover A. `append handoff`, `append close`, `usage lessons`, `usage sweep`: after each
-    the file is longer and the bytes before it are its prefix (NFR-03 c). The sweep cleared its
+    the file is longer and the bytes before it are its prefix (kit-usage-analytics#NFR-03 c). The sweep cleared its
     output folder of an older run (the planted transcript and aggregate are gone) and the ledger
-    is still a prefix-extension (NFR-03 f). The sweep wrote B only."""
+    is still a prefix-extension (kit-usage-analytics#NFR-03 f). The sweep wrote B only."""
     space = _workspace(tmp_path, monkeypatch)
     store = _store(space.home, space.w)
     _stored(store, _SESSION_A, "2027-01-08")
@@ -4598,7 +4736,7 @@ def test_since_after_until_and_a_date_that_does_not_parse_are_usage_errors(
     assert code == 0
 
 
-# --- the sweep's status file and what the table makes of it (UC-03 E2) ---------------------------
+# --- the sweep's status file and what the table makes of it (kit-usage-analytics#UC-03 E2) ---------------------------
 
 _STATUS_PATH = (".ai", "tmp", "usage-sweep", "status.json")
 _SWEEP_TABLE = ("--since", _SWEEP_WINDOW[0], "--until", _SWEEP_WINDOW[1])
@@ -4674,7 +4812,7 @@ def _stored_across(store: Path, session: str, first_day: str, last_day: str) -> 
 def test_a_failed_sweep_reads_not_measured_in_the_table_with_its_reason_never_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 E2 (a): kit-usage-analytics#TC-63's workspace, W's ledger holding one record dated 2027-01-02, before
+    """kit-usage-analytics#UC-03 E2 (a): kit-usage-analytics#TC-63's workspace, W's ledger holding one record dated 2027-01-02, before
     the window; W's extractor exits 3. Each folder's status file says how its sweep ended. The
     table names W not measured with that reason, counts every day of the window (all after W's
     last record) not measured for W, names none of them as having no transcript left, and no
@@ -4715,7 +4853,7 @@ def test_a_failed_sweep_reads_not_measured_in_the_table_with_its_reason_never_0(
 def test_days_after_the_last_record_are_not_measured_until_a_finished_sweep_covers_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 E2 (b), (c): one folder whose only record is dated 2027-01-02, before the window,
+    """kit-usage-analytics#UC-03 E2 (b), (c): one folder whose only record is dated 2027-01-02, before the window,
     and an empty session store. With no sweep no day of the window is covered: the whole-window
     path, the days named as ones the sweep did not cover. A sweep of 2027-01-04 to 2027-01-10
     covers those days only. The control, a sweep of the whole window that found no session: the
@@ -4900,7 +5038,7 @@ def test_a_folder_with_no_store_leaves_the_days_another_folder_measured_measured
 def test_a_sweep_records_date_is_kept_within_the_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 step 4: S1 starts on --until and ends the day after; S2 starts the day before
+    """kit-usage-analytics#UC-03 step 4: S1 starts on --until and ends the day after; S2 starts the day before
     --since and ends on it. S2's record is dated --since, its last day; S1 still ran after the
     window, so the sweep records nothing for it (it is never dated --until) and counts it on its
     own line. Guard: S1's own end, as the extractor gives it, is after --until."""
@@ -5112,7 +5250,7 @@ def test_a_ledger_line_nested_too_deep_to_parse_is_a_malformed_line_not_a_traceb
 def test_a_session_whose_only_day_is_before_the_window_is_dated_since(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """UC-03 step 4, the other side: the extractor keeps no session that ends before --since, so
+    """kit-usage-analytics#UC-03 step 4, the other side: the extractor keeps no session that ends before --since, so
     a planted aggregate holds S1 with a start on 2027-01-02 and no end. Its record is dated
     --since, 2027-01-04."""
     space = _workspace(tmp_path, monkeypatch)
