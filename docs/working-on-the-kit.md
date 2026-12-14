@@ -45,7 +45,7 @@ at once rather than pointing at the thing you just did.
 `pack_for_profile()` resolves it to one native plugin. The current five
 profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
-[Authoring a pack](authoring-a-pack.md#2-register-it--seven-edits-new-pack-does-not-make).
+[Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
 
 ## The support CLI
 
@@ -53,6 +53,10 @@ The Python package is **not an installer**. It is the deterministic helper the
 `kit-setup` skill shells out to, and a development tool for this repository.
 Installing the kit does not require it, and nothing in an adopter's project depends
 on it.
+It is never installed as a package: `kit-setup` runs it from the plugin's own `src/`
+folder, a checkout gets the editable install `uv sync --dev` makes, which every gate
+runs on, and `uv build` refuses to make a wheel, on purpose, because a wheel would hold
+none of the skills (they live in the packs, outside the Python package).
 
 ```sh
 uv run python -B -m lemmi_ai_kit list
@@ -64,7 +68,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
 | `lint` | validate a project's `.ai/` pipeline data files |
-| `audit-skills` | audit a project's skills directory against the review checklist |
+| `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |
