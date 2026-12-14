@@ -115,7 +115,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 ### Learnings system
 - `.ai/learnings/` (and a legacy `.ai/learnings.md`) is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim it only for not-yet-promoted intake entries.
 - After completing a task, extract and record new learnings using the `task-learnings` skill — it writes to the task's own file in `.ai/learnings/`, under the matching category.
-- If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a subsystem gotcha → the module/feature README; an invariant guard a future edit could break → a co-located code comment.
+- If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a gotcha for one folder → `.claude/rules/<area>.md` whose `paths` match that folder when only Claude Code sessions need it (list the files they match with `git ls-files -- ':(glob)<pattern>'` first, and fix paths that match none), else the folder's README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`; an invariant guard a future edit could break → a co-located code comment.
 - Periodically (~weekly) run `/lemmi-ai-kit-core:learning-consolidator` to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
 - See the `task-learnings` skill for the full extraction process.
 
@@ -248,9 +248,9 @@ live.
 A rule belongs here when it is a do-not, specific to THIS repository, that a
 newcomer would otherwise learn by breaking something. Three near-misses go
 elsewhere instead: a universal rule belongs in the sections above or in a skill; a
-single subsystem's gotcha belongs in that subsystem's README, next to the code it
-constrains; and one still being argued about stays in `.ai/learnings/` until it
-settles.
+gotcha for one folder belongs in a `.claude/rules/` file whose `paths` match it, or in
+its README or a nested `AGENTS.md` when Codex sessions need it too; and one still being
+argued about stays in `.ai/learnings/` until it settles.
 
 State the rule and its reason in the same breath. A rule with no reason attached
 is dropped the first time it is inconvenient, and nobody can tell later whether

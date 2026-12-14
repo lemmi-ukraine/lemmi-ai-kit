@@ -59,7 +59,7 @@ are optional — see § Routing Fields and § The Store):
 - **Impact**: What to do differently going forward
 - **Category**: architecture | pitfall | external-api | performance | pattern | convention | interaction
 - **Entity**: <ids of what was in use or at fault, the cause first; none if nothing>
-- **Home**: agents-rule | skill:<name> | readme:<path> | comment:<file>:<symbol> | tasks:<tasks/FILE.md> | roadmap | memory
+- **Home**: agents-rule | skill:<name> | rule:<path> | readme:<path> | comment:<file>:<symbol> | tasks:<tasks/FILE.md> | roadmap | memory
 - **Enforce-via**: lint | test | template | script | prose
 - **Verify-at**: <live file path or symbol that anchors the claim>
 - **Scope**: durable | branch:<name> | until:<event>
@@ -312,8 +312,10 @@ accumulated — do NOT wait for the store to grow large) drains each entry to it
 
 - **Universal convention or anti-pattern** → `AGENTS.md`
 - **Cross-cutting pattern** → the relevant `.claude/skills/*` skill
-- **Subsystem gotcha** → the module/feature `README.md`
-  (`backend/app/core/<module>/README.md`, `backend/app/features/<feature>/README.md`)
+- **Gotcha for one folder** → `.claude/rules/<area>.md` with `paths` matching the folder
+  (`Home: rule:<path>`) when only Claude Code sessions need it, else the module/feature `README.md`
+  (`backend/app/core/<module>/README.md`, `backend/app/features/<feature>/README.md`) or a nested
+  `AGENTS.md`, because Codex never reads `.claude/rules/`
 - **Invariant guard a future edit could break** → a co-located code comment at the exact site
 - **Defect to fix / code or pipeline change** → a `tasks/` doc (the entry's `Home: tasks:<file>`
   names it; the learning may then be archived once the task file carries the work)

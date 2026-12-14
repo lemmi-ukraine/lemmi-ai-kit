@@ -20,7 +20,7 @@ Use this template for the Phase 7 summary report after all changes are executed.
 | Promoted to rule | {N} | {list of target files} |
 | Updated skill | {N} | {list of skills updated} |
 | New skill created | {N} | {list of new skills} |
-| Promoted to README | {N} | {list of module/feature READMEs} |
+| Promoted to a folder home | {N} | {list of `.claude/rules/` files, module/feature READMEs and nested AGENTS.md files} |
 | Promoted to code comment | {N} | {list of `file:line` sites} |
 | Merged | {N} entries → {M} merged | — |
 | Archived | {N} | {N} stale, {N} superseded, {N} fully covered |
@@ -46,10 +46,11 @@ Use this template for the Phase 7 summary report after all changes are executed.
 |-------|------|---------------|
 | {skill-name} | {task/reference/review/workflow} | {list of source entries} |
 
-### READMEs & Code Comments Updated
+### Folder Homes & Code Comments Updated
 
 | Target | Change | Source Entry |
 |--------|--------|-------------|
+| `.claude/rules/{area}.md` | {rule created / bullet added; its `paths` and the files they list} | [{date}] {entry title} |
 | `{module}/README.md` | {bullet added / README created} | [{date}] {entry title} |
 | `{path}/{file}.py:{line}` | {invariant comment added} | [{date}] {entry title} |
 

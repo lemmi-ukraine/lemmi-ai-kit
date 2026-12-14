@@ -85,7 +85,7 @@ With no ref the script exits 2 and names the one flag that asks for the other sc
                          is an UPPER BOUND and losses can hide behind it. Use it only when no
                          baseline exists at all, and never quote its figure as an audit.
 
-The ten default globs (TARGET_GLOBS) are one layout's promotion surfaces. A home outside them,
+The default globs (TARGET_GLOBS) are one layout's promotion surfaces. A home outside them,
 which the project's own AGENTS.md names, is added on every run, once per glob:
 
     --surface GLOB       add a glob of files, relative to the project root, to the defaults; it
@@ -154,6 +154,10 @@ TARGET_GLOBS = (
     "CLAUDE.md",
     "docs/**/*.md",
     ".claude/skills/**/*.md",
+    # A lesson for one folder that Claude Code sessions need goes to a place-scoped rule, a
+    # `rule:<path>` target. Claude Code finds the Markdown files of `.claude/rules/` at any
+    # depth, so the glob does too.
+    ".claude/rules/**/*.md",
     ".cursor/**/*.md",
     ".cursor/**/*.mdc",
     ".kiro/steering/*.md",
@@ -900,7 +904,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=surface_glob,
         metavar="GLOB",
         help=(
-            "add a promotion surface to the ten default globs, for a home outside them; "
+            "add a promotion surface to the default globs, for a home outside them; "
             "repeat it for each glob, and it never replaces a default. A glob of files "
             "relative to the project root, in the tree's own letter case: '**/' matches zero "
             "or more directories and '*' never crosses '/'"

@@ -202,7 +202,7 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 | `PROMOTE_TO_RULE` | Entry describes a **universal** convention, anti-pattern, or mandatory practice (applies across features) |
 | `PROMOTE_TO_SKILL` | Cluster of 3+ related entries reveals a repeatable body of knowledge worth capturing as a skill |
 | `UPDATE_SKILL` | Entry refines or extends an existing skill's instructions |
-| `PROMOTE_TO_README` | **Subsystem-specific** convention or gotcha → that module/feature `README.md`, not the always-loaded surface |
+| `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`; never the always-loaded surface |
 | `PROMOTE_TO_COMMENT` | **Invariant guard** a future edit could silently break → co-located code comment at the exact site |
 | `MERGE_ENTRIES` | Multiple entries describe the same insight from different angles |
 | `KEEP` | Entry is valuable context but not yet promotable (too specific, too recent). **Max dwell: 2 consolidations** — then promote it to a home or drop it |
@@ -212,7 +212,7 @@ Record the classification and target (which file to update or create) for each e
 
 **Routing-field hints (when the entry carries them):** `Home:` seeds the action/target
 (`tasks:<file>` → the work lane: verify the named task doc exists or create it, then the entry
-archives once the task carries the work; `agents-rule`/`skill:<name>`/`readme:<path>`/`comment:`
+archives once the task carries the work; `agents-rule`/`skill:<name>`/`rule:<path>`/`readme:<path>`/`comment:`
 map to the actions above). `Enforce-via:` biases the promotion: when it names `lint`/`test`/
 `template`/`script`, prefer landing the guidance at that mechanical seam over prose — the
 measured record is that mechanical seams change behavior and prose only raises probability.
@@ -304,14 +304,14 @@ For each approved promotion, execute the action (a delegated batch is accepted o
    - References still linked correctly
 
 #### PROMOTE_TO_README
-1. Identify the owning subsystem's README from the project's own AGENTS.md (a sample layout:
-   `backend/app/core/<module>/README.md` or `backend/app/features/<feature>/README.md`).
-2. If the README does not exist, create it with a short purpose header plus the new guidance
-   (precedent: the 2026-06-23 redistribution created `backend/app/core/jobs/README.md`).
-3. Add the guidance as a concise bullet in the README's conventions/gotchas section — match the
-   file's existing style; state the constraint and the "why" in 1–3 lines.
-4. Where the project's AGENTS.md pairs READMEs with docs (the sample pairs feature READMEs with
-   `docs/onboarding/`), check whether the paired doc needs the same note.
+1. Pick the home ([§ PROMOTE_TO_README](references/consolidation-actions.md#promote_to_readme)):
+   `rule:.claude/rules/<area>.md` when only Claude Code sessions need the lesson, else the folder's
+   README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`.
+2. For a rule, list the files its `paths` match with `git ls-files -- ':(glob)<pattern>'` and fix
+   paths that match none before writing it; the `paths` go in YAML frontmatter above the lesson.
+3. For a README, find it from the project's AGENTS.md and create it if absent, with a short purpose
+   header; where AGENTS.md pairs READMEs with docs, check whether the pair needs the same note.
+4. Add the guidance as a concise bullet in the file's style, the constraint and its why in 1–3 lines.
 
 #### PROMOTE_TO_COMMENT
 1. Locate the exact code site the invariant guards (file + line) — re-verify it still exists
