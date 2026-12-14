@@ -1,4 +1,4 @@
-"""SessionStart nudge: say once, when a session opens, that the learnings buffer is due for a drain or
+"""SessionStart nudge: say once, when a session opens, that the learnings store is due for a drain or
 that no retrospective has run for a while.
 
 It is OFF until a project turns it on. When it is on it prints at most one line per arm into the
@@ -6,8 +6,12 @@ session, and it has two arms. The drain arm prints
 
   intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-core:learning-consolidator
 
-and only when the buffer is due: it holds MORE than 25 entries, or it holds any and the last drain is
-7 or more days old. The retrospective arm prints one of
+and only when the store is due: it holds MORE than 25 entries, or it holds any and the last drain is
+7 or more days old. When a part of the store cannot be read it prints instead
+
+  intake not counted: {path} cannot be read
+
+The retrospective arm prints one of
 
   no retrospective in {D} days -> run /lemmi-ai-kit-core:session-retrospective
   no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective
@@ -18,7 +22,7 @@ due prints nothing at all.
 
 Why. The buffer-pressure check in `task-learnings` and the cadence guard in `learning-consolidator`
 say the same thing, but only when those skills run, so a session that ends without either never shows
-it and the buffer can pass the threshold unseen. This hook says it at the one moment every session
+it and the store can pass the threshold unseen. This hook says it at the one moment every session
 has, the start. The retrospective arm has no such counterpart: the cadence guard of
 `session-retrospective` only stops a run that comes too soon after the newest report, and no skill
 says that a retrospective is overdue. The hook only says: it never blocks and never writes a file.
@@ -34,17 +38,26 @@ A file the hook cannot use (not UTF-8 JSON, not an object, an unknown key, a val
 type) never blocks and never passes in silence: nothing else is checked, and one `systemMessage`
 says what is wrong with the file.
 
-WHAT IT READS. The buffer, `.ai/learnings.md`: the count is the lines that start with `### `, the
-number `lint learnings --list-entries` prints (a heading inside a code fence is counted there, so it
-is counted here). The last drain, `.ai/ai-changelog.md`: a `CONSOLIDATION` entry whose
+WHAT IT READS. The store, listed in the order every reader of it uses: the legacy buffer
+`.ai/learnings.md` when it is there, then every `*.md` file directly under `.ai/learnings/` except
+`README.md`, that name exactly, sorted by path (a file in a subfolder is not a store file). The
+count is the entries of all of them together, an entry being a line that starts with `### [`
+outside a fenced block, as `lint learnings --list-entries` lists them: a `### ` heading without `[`,
+or one inside a fence, is none. A line ends at a newline alone, as the lint's `^` reads it, so a
+carriage return, a form feed or a line separator inside a line does not start another. With
+neither the buffer nor the folder there, there is no store, and the drain arm says nothing. A part
+of the store it cannot read is never read as empty and never skipped, because either way the count
+would be wrong: a file it cannot open (an `OSError`, a folder where the file is expected among
+them), a file where the folder `.ai/learnings/` should be, or a folder it cannot list. The drain arm
+then prints the line above, naming the first such part in the listing order, and states no count.
+The last drain, `.ai/ai-changelog.md`: a `CONSOLIDATION` entry whose
 `- **Drained:** N` count is above 0; an entry without the line, or with a count that cannot be read,
 counts as drained, so a changelog written before the marker keeps working. The entry's date is the
 `## YYYY-MM-DD` heading it sits under. An entry under any other heading cannot be dated and is
 skipped, as is a heading or entry inside a code fence (the changelog documents its own format in
 fences), the same as in the lint. The newest date wins whatever order the sections are in. With no
-drain recorded the age arm stays quiet, and a buffer over the entry threshold still speaks and says
-`no drain recorded`. A file that cannot be read is never an error: a missing buffer is silence for the
-drain arm, a missing changelog is no drain recorded.
+drain recorded the age arm stays quiet, and a store over the entry threshold still speaks and says
+`no drain recorded`. A changelog that is missing or cannot be read is no drain recorded.
 
 The retrospective arm reads the names in `.ai/retrospectives/`, where `session-retrospective` writes
 `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a real day,
@@ -75,10 +88,10 @@ which the warning above relies on. It does say that Claude's first response wait
 hooks, so every session start pays one launcher start whether or not the switch is on.
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
-warning about the switch file) or nothing. It exits 0 in every case, and a payload it cannot use, a
-file it cannot read, or a bug in the scan is silence: a hook that crashes must not get in the way of
-a session. A failure in the retrospective arm costs that arm alone, and the drain arm's line is still
-printed.
+warning about the switch file) or nothing. It exits 0 in every case. A payload it cannot use, or a
+bug in the scan, is silence: a hook that crashes must not get in the way of a session. A store it
+cannot read is the not-counted line, never silence and never a count. A failure in the retrospective
+arm costs that arm alone, and the drain arm's line is still printed.
 """
 
 import json
@@ -91,7 +104,12 @@ from typing import Any, cast
 
 CONFIG_PARTS = (".ai", "drain-nudge-hook.json")
 CONFIG_KEYS = ("enabled",)
-LEARNINGS_PARTS = (".ai", "learnings.md")
+LEARNINGS_PARTS = (".ai", "learnings.md")  # the legacy buffer
+STORE_PARTS = (".ai", "learnings")  # the store folder: one file per task
+STORE_SUFFIX = ".md"
+# The folder's own README holds example headings, not lessons. Only this exact name is left out,
+# so a `readme.md` is a store file: every reader of the store has to leave out the same name.
+STORE_README = "README.md"
 CHANGELOG_PARTS = (".ai", "ai-changelog.md")
 RETROSPECTIVES_PARTS = (".ai", "retrospectives")
 
@@ -106,8 +124,9 @@ RETROSPECTIVE_ROUTE = "run /lemmi-ai-kit-core:session-retrospective"
 DRAIN_ENTRY_TYPE = "CONSOLIDATION"
 DRAINED_FIELD = "Drained"
 
-# The buffer's count: the lines `lint learnings --list-entries` counts.
-ENTRY_RE = re.compile(r"^### ", re.MULTILINE)
+# An entry's heading, matched against one line outside a fenced block: the lines
+# `lint learnings --list-entries` lists. A `### ` heading without `[` is not an entry.
+ENTRY_RE = re.compile(r"### \[")
 
 # The name `session-retrospective` gives its report, and the date it opens with. Any other file in
 # the folder is not this project's retrospective: a kit report a consumer project sent, filed there
@@ -162,22 +181,75 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
     return enabled is True, []
 
 
-# --------------------------------------------------------------------------------- the two files
+# ----------------------------------------------------------------------------- the files it reads
+
+
+def _decode(path: str) -> str:
+    """A file as the lint reads it: a byte order mark dropped, bytes that are not UTF-8 replaced.
+    Raises `OSError` when it cannot be read."""
+    with open(path, "rb") as handle:
+        return handle.read().decode("utf-8-sig", errors="replace")
 
 
 def _read(project_dir: str, parts: tuple[str, ...]) -> str | None:
-    """A project file as the lint reads it (a byte order mark dropped, bytes that are not UTF-8
-    replaced), or None when it cannot be read."""
+    """A project file as the lint reads it, or None when it cannot be read."""
     try:
-        with open(os.path.join(project_dir, *parts), "rb") as handle:
-            return handle.read().decode("utf-8-sig", errors="replace")
+        return _decode(os.path.join(project_dir, *parts))
     except OSError:
         return None
 
 
 def count_entries(text: str) -> int:
-    """The `### ` headings at the start of a line: the count `lint learnings --list-entries` prints."""
-    return len(ENTRY_RE.findall(text))
+    """The entries of one store file: the lines that start with `### [` outside a fenced block, the
+    entries `lint learnings --list-entries` lists. A fence line opens or closes a block, as the lint's
+    `fence_mask` reads it. A line ends at "\\n" alone, as the `^` of the lint's entry pattern reads
+    it: `str.splitlines()` would also end one at a carriage return, a form feed or a line separator,
+    and count a `### [` after one that the lint does not."""
+    count = 0
+    inside = False
+    for line in text.split("\n"):
+        if FENCE_RE.match(line) is not None:
+            inside = not inside
+        elif not inside and ENTRY_RE.match(line) is not None:
+            count += 1
+    return count
+
+
+def count_store(project_dir: str) -> tuple[int, str | None]:
+    """The entries of the whole store, and the first part of it that cannot be read, as a path
+    relative to the project; None when every part was read, and the count is then the store's.
+
+    The parts in the order every reader lists them: the legacy buffer, then the folder's top-level
+    `*.md` files but its README, sorted by path. With neither there, there is no store: (0, None).
+    Each file is read once. A part that cannot be read stops the count, because skipping it or
+    reading it as empty would both give a count that is wrong: a file whose opening raises `OSError`
+    (a folder where the file is expected among them), a file where the folder should be, or a
+    folder it cannot list.
+    """
+    entries = 0
+    try:
+        entries += count_entries(_decode(os.path.join(project_dir, *LEARNINGS_PARTS)))
+    except FileNotFoundError:
+        pass  # a project that has moved to the store keeps no legacy buffer
+    except OSError:
+        return entries, "/".join(LEARNINGS_PARTS)
+    folder = os.path.join(project_dir, *STORE_PARTS)
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        return entries, None
+    except NotADirectoryError:
+        return entries, "/".join(STORE_PARTS)  # a file where the folder should be
+    except OSError:
+        return entries, "/".join(STORE_PARTS) + "/"  # a folder it cannot list
+    for name in sorted(names):
+        if not name.endswith(STORE_SUFFIX) or name == STORE_README:
+            continue
+        try:
+            entries += count_entries(_decode(os.path.join(folder, name)))
+        except OSError:
+            return entries, "/".join((*STORE_PARTS, name))
+    return entries, None
 
 
 def _heading_day(line: str) -> date | None:
@@ -290,13 +362,24 @@ def newest_report(project_dir: str) -> date | None:
 
 
 def nudge_line(entries: int, drained_on: date | None, today: date) -> str | None:
-    """The one line to print, or None when the buffer is not due."""
+    """The one line to print, or None when the store is not due."""
     age = None if drained_on is None else max(0, (today - drained_on).days)
     stale = entries > 0 and age is not None and age >= DUE_AFTER_DAYS
     if entries <= PRESSURE_ABOVE and not stale:
         return None
     since = "no drain recorded" if age is None else f"last drain {age} days ago"
     return f"intake at {entries} entries, {since} -> {ROUTE}"
+
+
+def _printable(text: str) -> str:
+    """`text` with every character outside printable ASCII replaced by `?`. A file name comes from
+    the disk and may hold a newline, which would split the one line the arm prints."""
+    return "".join(char if " " <= char <= "~" else "?" for char in text)
+
+
+def not_counted_line(path: str) -> str:
+    """The drain arm's line when a part of the store cannot be read: no count, because none is known."""
+    return f"intake not counted: {_printable(path)} cannot be read"
 
 
 def retrospective_line(newest: date | None, today: date) -> str | None:
@@ -312,19 +395,20 @@ def retrospective_line(newest: date | None, today: date) -> str | None:
 def _warning(problems: list[str]) -> str:
     text = "; ".join(problems)[:600]
     return (
-        f"drain-nudge hook: {'/'.join(CONFIG_PARTS)} is not usable ({text}); the buffer was not "
+        f"drain-nudge hook: {'/'.join(CONFIG_PARTS)} is not usable ({text}); the store was not "
         "checked this session. Fix the file, or delete it to switch the hook off."
     )
 
 
 def _drain_arm(project: str, today: date) -> str | None:
-    """The drain arm's line: None when the buffer cannot be read or is not due."""
-    buffer = _read(project, LEARNINGS_PARTS)
-    if buffer is None:
-        return None
+    """The drain arm's line: the not-counted line when a part of the store cannot be read, None
+    when there is no store or it is not due."""
+    entries, unreadable = count_store(project)
+    if unreadable is not None:
+        return not_counted_line(unreadable)
     changelog = _read(project, CHANGELOG_PARTS)
     drained_on = None if changelog is None else last_drain(changelog)
-    return nudge_line(count_entries(buffer), drained_on, today)
+    return nudge_line(entries, drained_on, today)
 
 
 def _retrospective_arm(project: str, today: date) -> str | None:
