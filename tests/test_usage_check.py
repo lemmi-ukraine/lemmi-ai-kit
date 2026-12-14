@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -80,6 +80,7 @@ _SUMMARY = re.compile(
 )
 _SECOND = datetime.timedelta(seconds=1)
 _MINUTE = datetime.timedelta(minutes=1)
+_HOUR = datetime.timedelta(hours=1)
 _HOUR_SECONDS = 3600
 # The day planted files and commits are dated from: in the past, so every commit is long before
 # the check's clock, and fixed, so no case depends on today's month.
@@ -87,6 +88,19 @@ _DAY = datetime.datetime(2026, 11, 16, 10, 0, 0, tzinfo=datetime.UTC)
 _POSIX = pytest.mark.skipif(
     sys.platform == "win32",
     reason="a symbolic link and a FIFO are POSIX only here, as CI is",
+)
+_NOT_ROOT = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="a folder's mode decides the case: POSIX only, and root ignores it",
+)
+# Spellings of the team folder that differ from it only in letter case: in its second part, in its
+# first, and by a letter that folds to an ASCII one (a file system that ignores case, as macOS's
+# does by default, takes the long s for an s).
+_OTHER_CASES = (".ai/Team-Usage", ".AI/team-usage", ".ai/team-uſage")
+_OTHER_CASE_IDS = (
+    "another-case-in-its-second-part",
+    "another-case-in-its-first-part",
+    "a-letter-that-folds-to-ascii",
 )
 
 
@@ -208,6 +222,17 @@ def _put(repo: Path, path: str, data: bytes) -> str:
     target = repo.joinpath(*path.split("/"))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
+    return path
+
+
+def _index_put(repo: Path, path: str, data: bytes) -> str:
+    """Stage `data` at `path` in the index alone, its letters as given, and return `path`: in the
+    working tree, a file system that ignores case would put a folder's case variant into the
+    folder itself, while git records the path as it is spelled on every file system."""
+    blob = repo.parent / "staged-blob"
+    blob.write_bytes(data)
+    obj = _git(repo, "hash-object", "-w", "--no-filters", "--", str(blob))
+    _git(repo, "update-index", "--add", "--cacheinfo", f"100644,{obj},{path}")
     return path
 
 
@@ -358,10 +383,11 @@ def _replaced_by_a_link(base: _Base) -> _Expect:
 
 
 def _a_link_added(base: _Base) -> _Expect:
+    """A link is no regular file: the summary counts no file added."""
     path = _named(_DAY + 3 * _MINUTE, "0000000d")
     os.symlink("../../../README.md", base.repo / path)
     _commit(base.repo, "a link", _CHANGED_AT)
-    return _Expect(1, [(1, path, 0, "link")], (1, 0, 1))
+    return _Expect(1, [(1, path, 0, "link")], (0, 0, 1))
 
 
 def _a_submodule_added(base: _Base) -> _Expect:
@@ -369,7 +395,20 @@ def _a_submodule_added(base: _Base) -> _Expect:
     commit = _git(base.repo, "rev-parse", "HEAD")
     _git(base.repo, "update-index", "--add", "--cacheinfo", f"160000,{commit},{path}")
     _commit(base.repo, "a gitlink", _CHANGED_AT, stage=False)
-    return _Expect(1, [(1, path, 0, "submodule")], (1, 0, 1))
+    return _Expect(1, [(1, path, 0, "submodule")], (0, 0, 1))
+
+
+def _a_submodule_its_gitmodules_ignores(base: _Base) -> _Expect:
+    """A gitlink with a committed `.gitmodules` that sets `ignore = all` for it, which git's diff
+    follows unless told never to ignore a submodule."""
+    path = _named(_DAY + 3 * _MINUTE, "0000000e")
+    commit = _git(base.repo, "rev-parse", "HEAD")
+    modules = f'[submodule "usage"]\n\tpath = {path}\n\turl = ./usage\n\tignore = all\n'
+    _put(base.repo, ".gitmodules", modules.encode("ascii"))
+    _git(base.repo, "add", "--", ".gitmodules")
+    _git(base.repo, "update-index", "--add", "--cacheinfo", f"160000,{commit},{path}")
+    _commit(base.repo, "a gitlink its .gitmodules ignores", _CHANGED_AT, stage=False)
+    return _Expect(1, [(1, path, 0, "submodule")], (0, 0, 1))
 
 
 def _an_executable_file_added(base: _Base) -> _Expect:
@@ -389,7 +428,65 @@ def _a_link_in_the_folders_place(base: _Base) -> _Expect:
     (base.repo / ".ai").mkdir()
     os.symlink("..", base.repo / _TEAM)
     _commit(base.repo, "a link in the folder's place", _CHANGED_AT)
-    return _Expect(1, [(1, _TEAM, 0, "link")], (1, 0, 1), base=base.start)
+    return _Expect(1, [(1, _TEAM, 0, "link")], (0, 0, 1), base=base.start)
+
+
+def _a_file_in_the_folders_place(base: _Base) -> _Expect:
+    """From the commit before the two files, a regular file at `.ai/team-usage` itself: a finding,
+    and no file added under the folder."""
+    _git(base.repo, "switch", "-q", "-c", "folder-file", base.start)
+    shutil.rmtree(base.repo / ".ai", ignore_errors=True)
+    _put(base.repo, _TEAM, _THREE + b"\n")
+    _commit(base.repo, "a file in the folder's place", _CHANGED_AT)
+    return _Expect(1, [(1, _TEAM, 0, "folder's place")], (0, 0, 1), base=base.start)
+
+
+def _the_link_in_the_folders_place_deleted(base: _Base) -> _Expect:
+    """A link committed at `.ai/team-usage` itself, then deleted, checked against the commit that
+    holds it: the deletion is a finding."""
+    _git(base.repo, "switch", "-q", "-c", "folder-link", base.start)
+    shutil.rmtree(base.repo / ".ai", ignore_errors=True)
+    (base.repo / ".ai").mkdir()
+    os.symlink("..", base.repo / _TEAM)
+    link = _commit(base.repo, "a link in the folder's place", _CHANGED_AT)
+    _git(base.repo, "rm", "-q", "--", _TEAM)
+    _commit(base.repo, "the link deleted", _CHANGED_AT + _MINUTE, stage=False)
+    return _Expect(1, [(1, _TEAM, 0, "deleted")], (0, 0, 1), base=link)
+
+
+def _a_file_under_another_case(spelling: str) -> Callable[[_Base], _Expect]:
+    """A file of a team file's name under `spelling`, holding a changed copy of a held record, a
+    new record and a malformed line: one finding of rule 1 naming the case, and nothing in it is
+    read, so no finding of rule 2 or 3 and no record read."""
+
+    def change(base: _Base) -> _Expect:
+        name = team_file_name(_DAY + 2 * _MINUTE, "close", "0000000c")
+        lines = _lines(
+            _session(1, _DAY - _MINUTE, bash=99), _session(7, _DAY, bash=500)
+        )
+        path = _index_put(base.repo, f"{spelling}/{name}", lines + b'{"v": 1, \n')
+        _commit(base.repo, "a team file under another case", _CHANGED_AT, stage=False)
+        # The command prints ASCII alone, each other character as '?'.
+        shown = path.encode("ascii", "replace").decode("ascii")
+        return _Expect(1, [(1, shown, 0, "letter case")], (0, 0, 1))
+
+    return change
+
+
+def _a_file_at_another_case_of_the_folders_place(base: _Base) -> _Expect:
+    path = _index_put(base.repo, ".ai/Team-Usage", _THREE + b"\n")
+    _commit(base.repo, "a file at another case of the folder", _CHANGED_AT, stage=False)
+    return _Expect(1, [(1, path, 0, "at .ai/Team-Usage, which differs")], (0, 0, 1))
+
+
+def _a_team_file_and_one_under_another_case(base: _Base) -> _Expect:
+    """One commit adds a valid team file and a file under another case: the variant is the one
+    finding; the team file is read and dated by that commit."""
+    _index_put(base.repo, _named(_FILE_AT, "0000000c"), _THREE + b"\n")
+    name = team_file_name(_FILE_AT, "close", "0000000d")
+    variant = _index_put(base.repo, f"{_OTHER_CASES[0]}/{name}", _THREE + b"\n")
+    _commit(base.repo, "a team file and a variant", _CHANGED_AT, stage=False)
+    return _Expect(1, [(1, variant, 0, "under .ai/Team-Usage, which")], (1, 1, 1))
 
 
 @pytest.mark.parametrize(
@@ -403,9 +500,33 @@ def _a_link_in_the_folders_place(base: _Base) -> _Expect:
         pytest.param(_replaced_by_a_link, id="replaced-by-a-link", marks=_POSIX),
         pytest.param(_a_link_added, id="a-link-added", marks=_POSIX),
         pytest.param(_a_submodule_added, id="a-submodule-added"),
+        pytest.param(
+            _a_submodule_its_gitmodules_ignores,
+            id="a-submodule-added-that-gitmodules-ignores",
+        ),
         pytest.param(_an_executable_file_added, id="an-executable-file-added"),
         pytest.param(
             _a_link_in_the_folders_place, id="a-link-in-the-folders-place", marks=_POSIX
+        ),
+        pytest.param(_a_file_in_the_folders_place, id="a-file-in-the-folders-place"),
+        pytest.param(
+            _the_link_in_the_folders_place_deleted,
+            id="the-link-in-the-folders-place-deleted",
+            marks=_POSIX,
+        ),
+        *(
+            pytest.param(
+                _a_file_under_another_case(spelling), id=f"a-file-under-{which}"
+            )
+            for which, spelling in zip(_OTHER_CASE_IDS, _OTHER_CASES, strict=True)
+        ),
+        pytest.param(
+            _a_file_at_another_case_of_the_folders_place,
+            id="a-file-at-another-case-of-the-folders-place",
+        ),
+        pytest.param(
+            _a_team_file_and_one_under_another_case,
+            id="a-team-file-and-one-under-another-case",
         ),
     ],
 )
@@ -415,9 +536,12 @@ def test_only_an_added_regular_file_passes_and_any_other_change_is_one_finding(
     change: Callable[[_Base], _Expect],
 ) -> None:
     """Rule 1 over git's kinds of change, renames off: an added file of the share's mode passes;
-    a change of content or mode, a deletion, a rename, a link, a submodule, an executable file
-    and a link at the folder's own path are each one finding naming the path and the kind of
-    change."""
+    a change of content or mode, a deletion, a rename, a link, a submodule (also one that a
+    committed `.gitmodules` ignores), an executable file, and an entry at the folder's own path
+    or its deletion are each one finding naming the path and the kind of change. So is each path
+    at or under a spelling of the folder that differs only in letter case, committed with its
+    letters as given, whose content is never read. The summary counts the regular files added
+    under the folder."""
     base = _base(tmp_path)
     expect = change(base)
 
@@ -715,6 +839,96 @@ def test_dates_are_judged_against_the_files_time_its_commit_and_the_clock(
     _verdict(code, out, expect)
 
 
+@dataclass(frozen=True)
+class _Merged:
+    """A member's branch that a pull request's test merge brings in: its file's time, when the
+    member's commit is dated, and a word of the finding that commit's date gives, or none."""
+
+    at: datetime.datetime
+    committed: datetime.datetime
+    word: str = ""
+
+
+def _a_member_commit_on_time() -> _Merged:
+    now = _utc_now()
+    return _Merged(now - 2 * _MINUTE, now - _MINUTE)
+
+
+def _a_member_commit_two_hours_before_its_file() -> _Merged:
+    return _Merged(_FILE_AT, _FILE_AT - 2 * _HOUR, "committer")
+
+
+def _a_member_commit_three_hours_ahead_of_the_clock() -> _Merged:
+    now = _utc_now()
+    return _Merged(now - _MINUTE, now + 3 * _HOUR, "clock")
+
+
+_MERGED = {
+    "a-member-commit-on-time-passes": _a_member_commit_on_time,
+    "a-member-commit-two-hours-before-its-file": _a_member_commit_two_hours_before_its_file,
+    "a-member-commit-three-hours-ahead": _a_member_commit_three_hours_ahead_of_the_clock,
+}
+
+
+@pytest.mark.parametrize("merged", list(_MERGED.values()), ids=list(_MERGED))
+def test_an_added_file_is_dated_by_the_members_commit_not_the_test_merge(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    merged: Callable[[], _Merged],
+) -> None:
+    """HEAD is a pull request's test merge, as every pull-request run in CI checks out, dated by
+    the check's own clock: the clock rules judge the member's own commit, the oldest in the range
+    that adds the file, so its date's finding stands although the merge's date would pass."""
+    base = _base(tmp_path)
+    case = merged()
+    path = _plant(
+        base.repo, case.at, "0000000c", _lines(_session(3, case.at - _MINUTE))
+    )
+    _commit(base.repo, "the member's file", case.committed)
+    _git(base.repo, "switch", "-q", "--detach", "main")
+    _git(
+        base.repo,
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "a test merge",
+        "change",
+        when=_utc_now(),
+    )
+    findings = [(3, path, 0, case.word)] if case.word else []
+
+    code, out = _check(capsys, base.repo)
+
+    _verdict(code, out, _Expect(1 if findings else 0, findings, (1, 1, len(findings))))
+
+
+def test_a_file_only_a_merge_adds_is_dated_by_the_merge_and_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A merge that brings in the member's file and adds one of its own, which neither parent
+    holds: the merge, compared with each parent, is the commit that adds it, so both pass."""
+    base = _base(tmp_path)
+    _plant(base.repo, _FILE_AT, "0000000c", _lines(_session(3, _DAY)))
+    _commit(base.repo, "the member's file", _CHANGED_AT)
+    _git(base.repo, "switch", "-q", "--detach", "main")
+    _git(base.repo, "merge", "-q", "--no-ff", "--no-commit", "change")
+    own = _plant(base.repo, _FILE_AT + _MINUTE, "0000000d", _lines(_session(4, _DAY)))
+    _git(base.repo, "add", "--", own)
+    _git(
+        base.repo,
+        "commit",
+        "-q",
+        "-m",
+        "a merge with a file",
+        when=_CHANGED_AT + _MINUTE,
+    )
+
+    code, out = _check(capsys, base.repo)
+
+    _verdict(code, out, _Expect(0, [], (2, 2, 0)))
+
+
 # --- identity -----------------------------------------------------------------------------------
 
 _LAST_MONTH_AT = datetime.datetime(2026, 10, 31, 23, 0, 0, tzinfo=datetime.UTC)
@@ -768,13 +982,18 @@ def test_an_added_record_equal_to_a_held_one_is_a_racing_copy_and_passes(
 
 _LAST_MONTHS = _session(1, _LAST_MONTH_AT - _MINUTE)
 _LAST_MONTHS_RECOUNTED = _session(1, _LAST_MONTH_AT - _MINUTE, bash=2)
+_TWO_MONTHS_BEFORE = _session(
+    8, datetime.datetime(2026, 9, 30, 12, 0, 0, tzinfo=datetime.UTC)
+)
+_THIS_MONTHS = _session(9, _THIS_MONTH_AT - _MINUTE)
+# Each case: the files, and each finding as (the added file's index, the line).
 _CONFLICTS = {
     "an-added-record-of-a-held-identity-with-another-count": (
         _Identity(
             ((_DAY, "0000000a", (_ONE,)),),
             ((_FILE_AT, "0000000c", (_ONE_RECOUNTED,)),),
         ),
-        [0],
+        [(0, 1)],
     ),
     "two-added-files-holding-one-identity-with-two-counts": (
         _Identity(
@@ -784,38 +1003,54 @@ _CONFLICTS = {
                 (_FILE_AT, "0000000d", (_ONE_RECOUNTED,)),
             ),
         ),
-        [0, 1],
+        [(0, 1), (1, 1)],
     ),
     "the-held-record-in-last-months-folder": (
         _Identity(
             ((_LAST_MONTH_AT, "0000000a", (_LAST_MONTHS,)),),
             ((_THIS_MONTH_AT, "0000000c", (_LAST_MONTHS_RECOUNTED,)),),
         ),
-        [0],
+        [(0, 1)],
+    ),
+    "the-held-record-between-the-earliest-added-month-and-the-latest": (
+        _Identity(
+            ((_LAST_MONTH_AT, "0000000a", (_LAST_MONTHS,)),),
+            (
+                (
+                    _THIS_MONTH_AT,
+                    "0000000c",
+                    (_TWO_MONTHS_BEFORE, _LAST_MONTHS_RECOUNTED, _THIS_MONTHS),
+                ),
+            ),
+        ),
+        [(0, 2)],
     ),
 }
 
 
 @pytest.mark.parametrize(
-    ("case", "finding_files"), list(_CONFLICTS.values()), ids=list(_CONFLICTS)
+    ("case", "found"), list(_CONFLICTS.values()), ids=list(_CONFLICTS)
 )
 def test_an_added_session_record_sharing_its_identity_with_a_different_record_is_a_finding(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     case: _Identity,
-    finding_files: list[int],
+    found: list[tuple[int, int]],
 ) -> None:
     """Rule 3's identity (session, slug, event, at): each added record that another record of the
-    team folder at HEAD holds with other counts is a finding on its line. The last row's held
-    copy sits in last month's folder: the read starts at the month of the earliest added `at`,
-    not at the added file's month."""
+    team folder at HEAD holds with other counts is a finding on its line. In the last two rows
+    the held copy sits in last month's folder: the read starts at the month of the earliest
+    added `at`, not at the added file's month; in the last, the added file also holds records of
+    the month before last and of its own month, so the read starts at neither the latest added
+    `at`'s month nor the file's."""
     repo = _repository(tmp_path)
     _, added = _identity_case(repo, case)
-    findings = [(3, added[index], 1, "identity") for index in finding_files]
+    findings = [(3, added[index], line, "identity") for index, line in found]
+    records = sum(len(records) for _, _, records in case.added)
 
     code, out = _check(capsys, repo)
 
-    _verdict(code, out, _Expect(1, findings, (len(added), len(added), len(findings))))
+    _verdict(code, out, _Expect(1, findings, (len(added), records, len(findings))))
 
 
 def test_a_conflict_the_merge_base_already_held_is_a_note_not_a_finding(
@@ -862,17 +1097,73 @@ def test_an_added_lesson_of_a_held_lessons_key_is_no_identity_conflict(
     assert seen.notes == []
 
 
+def test_a_folder_of_another_letter_case_at_the_base_is_never_read_as_the_team_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The base holds a file under `.ai/Team-Usage/`, as a merge over the check would leave it,
+    with a record of the identity the change adds and another count: it is not read as a team
+    file, so the added file passes with no note. A later commit that edits that file is one
+    finding of rule 1. Both files are staged by their exact letters: on a file system that
+    ignores case, `git add` would record the added file under the base's spelling."""
+    repo = _repository(tmp_path)
+    variant = f"{_OTHER_CASES[0]}/{team_file_name(_DAY, 'close', '0000000a')}"
+    _index_put(repo, variant, _lines(_ONE_RECOUNTED))
+    _commit(repo, "a file under another case", _DAY + 5 * _MINUTE, stage=False)
+    _git(repo, "switch", "-q", "-c", "change")
+    _index_put(repo, _named(_FILE_AT, "0000000c"), _lines(_ONE))
+    _commit(repo, "a team file", _CHANGED_AT, stage=False)
+
+    code, out = _check(capsys, repo)
+
+    seen = _verdict(code, out, _Expect(0, [], (1, 1, 0)))
+    assert seen.notes == []
+    _index_put(repo, variant, _lines(_ONE))
+    _commit(
+        repo, "the file under another case edited", _CHANGED_AT + _MINUTE, stage=False
+    )
+
+    code, out = _check(capsys, repo)
+
+    expect = _Expect(1, [(1, variant, 0, "modified under .ai/Team-Usage")], (1, 1, 1))
+    _verdict(code, out, expect)
+
+
+def test_findings_are_printed_by_path_and_line_whatever_rule_found_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The earlier added file holds an identity conflict, which the rules find last; the later
+    one a malformed line, found before it. The lines come by path and line, the earlier file's
+    first."""
+    repo = _repository(tmp_path)
+    _plant(repo, _DAY, "0000000a", _lines(_ONE))
+    _commit(repo, "the merge base's file", _DAY + 5 * _MINUTE)
+    _git(repo, "switch", "-q", "-c", "change")
+    conflict = _plant(repo, _FILE_AT, "0000000c", _lines(_ONE_RECOUNTED))
+    malformed = _plant(
+        repo, _FILE_AT + _MINUTE, "0000000d", _THREE + b'\n{"v": 1, "type": \n'
+    )
+    _commit(repo, "two added files", _CHANGED_AT)
+
+    code, out = _check(capsys, repo)
+
+    expect = _Expect(
+        1, [(3, conflict, 1, "identity"), (2, malformed, 2, "JSON")], (2, 2, 2)
+    )
+    _verdict(code, out, expect)
+
+
 # --- could not measure --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class _Valid:
-    """A team repository whose branch `change` adds one valid team file, and the folder the case
-    may use."""
+    """A team repository whose branch `change` adds one valid team file, the folder the case may
+    use, and the folders a case made unsearchable, which the test makes searchable again."""
 
     repo: Path
     root: Path
     added: str
+    locked: list[Path] = field(default_factory=list[Path])
 
 
 def _valid(root: Path) -> _Valid:
@@ -897,6 +1188,21 @@ def _a_relative_project(valid: _Valid, monkeypatch: pytest.MonkeyPatch) -> list[
 def _a_subfolder(valid: _Valid, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     del monkeypatch
     return _argv(valid.repo / ".ai")
+
+
+def _below_a_folder_the_user_may_not_search(
+    valid: _Valid, monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """A `--project` whose parent folder has no permissions: even asking whether it is a folder
+    fails, with an error that quotes the path."""
+    del monkeypatch
+    locked = valid.root / "locked"
+    project = locked / "team"
+    project.mkdir(parents=True)
+    locked.chmod(0)
+    valid.locked.append(locked)
+    assert not os.access(locked, os.X_OK), "the folder's mode did not bite"
+    return _argv(project)
 
 
 def _no_repository(valid: _Valid, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -979,6 +1285,12 @@ _UNKNOWN_BASE = "--base names no commit"
 _UNMEASURABLE = [
     pytest.param(_a_relative_project, "absolute", id="a-relative-project"),
     pytest.param(_a_subfolder, "top folder", id="a-subfolder-of-the-repository"),
+    pytest.param(
+        _below_a_folder_the_user_may_not_search,
+        "cannot be read",
+        id="a-project-below-a-folder-the-user-may-not-search",
+        marks=_NOT_ROOT,
+    ),
     pytest.param(_no_repository, "top folder", id="a-folder-that-is-no-repository"),
     pytest.param(_an_unknown_base, _UNKNOWN_BASE, id="an-unknown-base"),
     pytest.param(_an_orphan_base, "no merge base", id="a-base-with-no-merge-base"),
@@ -1007,10 +1319,14 @@ def test_what_cannot_be_measured_exits_2_with_one_line_saying_which(
     path. The guard: the same repository with valid inputs exits 0 first."""
     valid = _valid(tmp_path)
     assert _check(capsys, valid.repo)[0] == 0
-    argv = broken(valid, monkeypatch)
+    try:
+        argv = broken(valid, monkeypatch)
 
-    code, out = _run(capsys, argv)
+        code, out = _run(capsys, argv)
 
+    finally:
+        for folder in valid.locked:
+            folder.chmod(0o755)
     assert (code, len(out)) == (2, 1), out
     assert out[0].startswith(_NOT_MEASURED) and which in out[0], out
     assert leaks(out, folders=[tmp_path], texts=[_ZZSENT]) == [], out
@@ -1029,19 +1345,22 @@ def test_no_base_is_a_usage_error(
     assert "--base" in captured.err.splitlines()[-1], captured.err
 
 
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_COMMON_DIR"])
 def test_the_project_is_judged_whatever_repository_the_environment_names(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    variable: str,
 ) -> None:
-    """`GIT_DIR` naming another repository, as a git hook's environment can: the check still
-    judges `--project`, whose branch deletes a held file (exit 1), never the other repository,
-    whose HEAD is its `main` and which would pass with no change."""
+    """`GIT_DIR`, or `GIT_COMMON_DIR` alone, naming another repository, as a git hook's
+    environment can: the check still judges `--project`, whose branch deletes a held file (exit
+    1), never the other repository, whose HEAD is its `main` and which would pass with no change,
+    and which holds none of the project's branches."""
     base = _base(tmp_path / "project")
     expect = _deleted(base)
     other = _repository(tmp_path / "other")
-    # Process state git reads: the repository it would otherwise use.
-    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    # Process state git reads: the repository, or the refs and objects, it would otherwise use.
+    monkeypatch.setenv(variable, str(other / ".git"))
 
     code, out = _check(capsys, base.repo)
 

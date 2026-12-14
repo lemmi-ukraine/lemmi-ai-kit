@@ -331,12 +331,17 @@ conflict](#what-a-finding-means) and [a removal](#removing-records) each need on
 
 ## What the check catches
 
-Every path under `.ai/team-usage/` that the change touches, and that path itself, against three
-rules:
+Every path under `.ai/team-usage/` that the change touches, that path itself, and every path under
+a spelling of it that differs only in letter case, against three rules:
 
 1. **Only additions.** Every change is an added regular file. No team file is changed, deleted or
    renamed (seen as a deletion and an addition), nothing is added as or turned into a link, a
-   submodule or an executable file, and nothing takes the folder's place.
+   submodule or an executable file, and nothing takes the folder's place. Nothing is added, changed
+   or deleted under a spelling of the folder that differs only in letter case, such as
+   `.ai/Team-Usage/` or `.AI/team-usage/`, and nothing in it is read as a team file: git keeps such
+   a folder apart, but on a file system that ignores case, as macOS's and Windows' do by default, a
+   member's clone reads it as the team folder, and `git add` records the member's new team files in
+   it.
 2. **Only team files of records.** An added file has a team file's name in the folder of the month
    its time names. It is not empty and has no byte-order mark, and every line ends with a line feed
    and is a record the ledger accepts. A share's temporary file is a finding, and so is any other
@@ -347,7 +352,8 @@ rules:
    own clock. No added session record shares its identity (its session, task slug, event and `at`)
    with a different record in the team folder.
 
-It prints one line per finding, then a summary, and no line holds a record's text:
+It prints one line per finding, then a summary of the regular files the change adds under
+`.ai/team-usage/`, the records read in them and the findings, and no line holds a record's text:
 
 ```text
 usage check: rule <n>: .ai/team-usage/<YYYY-MM>/<file>.jsonl, line <n>: <what broke>
@@ -361,8 +367,9 @@ read.
 
 ## What a finding means
 
-- **A rule 1 or rule 2 finding** means the change edits, deletes or renames a team file, or adds a
-  file that is not one a share wrote. Take it out of the branch: restore the team file as it was committed, or drop
+- **A rule 1 or rule 2 finding** means the change edits, deletes or renames a team file, adds a
+  file that is not one a share wrote, or touches a folder whose name differs from `.ai/team-usage`
+  only in letter case. Take it out of the branch: restore the team file as it was committed, or drop
   the stray file. A file named `.<name>.jsonl.tmp` is a share's temporary file, committed by mistake.
 - **A rule 3 finding on a date** means a record or a file names a time that cannot be right: a clock
   far off, or an edited file. Find out which, and delete the file from the branch and from the

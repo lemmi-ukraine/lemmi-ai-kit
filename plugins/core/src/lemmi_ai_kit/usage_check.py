@@ -11,11 +11,15 @@ run over every changed path before the verdict is given:
   path under `.ai/team-usage/`, and the path `.ai/team-usage` itself, that differs between the
   merge base of `--base` and HEAD, and HEAD, read with renames off; a file's content is read from
   git's objects at HEAD, never from the working tree. The path itself is named because a link
-  committed in the folder's place is no path under the folder.
+  committed in the folder's place is no path under the folder. So is every path at or under a
+  spelling of the folder that differs from `.ai/team-usage` only in letter case
+  (`.ai/Team-Usage/...`, `.AI/team-usage/...`): git keeps it apart, but a file system that
+  ignores case, as macOS's and Windows' do by default, gives members' clones one folder for both.
 - **Rule 1, only additions.** Each changed path is an added file of the mode the share writes: a
   regular file that is not executable. A change of content or of mode, a deletion, a rename (seen
   as a deletion and an addition), a type change (to a link or a submodule), an addition of any
-  other kind, and any change at `.ai/team-usage` itself are findings.
+  other kind, and any change at `.ai/team-usage` itself are findings. So is each changed path of
+  another letter case, whatever its kind of change, and nothing in it is read as a team file.
 - **Rule 2, only team files of records.** Each added file has a team file's name, in the month
   folder its time names (`usage_team.parse_team_file_name`); a file of any other name is one
   finding, and its lines are not read. It is not empty, holds no byte-order mark, and every line
@@ -38,9 +42,10 @@ run over every changed path before the verdict is given:
   object store, namespace or reading of a path are left out of git's environment.
 - **The lines.** One `usage check: ` line per finding: the rule, the path, the line number where
   there is one, and what broke (a field name, a kind of change, a length). Then a note per
-  conflict the merge base held, and one summary line: files added, records read, findings. Could
-  not measure is one line saying why. No line holds a record's text, a path outside the team
-  folder, or git's own words, which can quote the repository's absolute path.
+  conflict the merge base held, and one summary line: the regular files added under
+  `.ai/team-usage/`, the records read in them, the findings. Could not measure is one line saying
+  why. No line holds a record's text, a path outside the team folder, or git's own words, which
+  can quote the repository's absolute path.
 - **The exit.** 0 with no finding, also when the change touches no team path; 1 with a finding,
   once every rule has run over every changed path; 2 when it could not measure.
 """
@@ -50,9 +55,11 @@ from __future__ import annotations
 import datetime
 import os
 import re
+import stat
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 
 from lemmi_ai_kit.usage_ledger import SESSION_TYPE, LedgerRecord
@@ -87,6 +94,16 @@ TOLERANCE_SECONDS = 3600
 
 _FOLDER = TEAM_FOLDER_RELATIVE_PATH
 _INSIDE = f"{_FOLDER}/"
+_TOP = _FOLDER.split("/", 1)[0]
+# The change list's pathspecs: the team folder's top folder in each ASCII letter case, each matched
+# by its exact letters (git's pathspecs ignore core.ignorecase), so a case variant of the team
+# folder is listed too. A name that differs in any other case, such as one holding a letter that
+# folds to an ASCII one, is listed under one of these and found by `_spelling`.
+_TOP_SPELLINGS = tuple(
+    sorted(
+        "".join(letters) for letters in product(*({c.lower(), c.upper()} for c in _TOP))
+    )
+)
 # Git's modes for a tree entry: the share writes a regular file that is not executable.
 _REGULAR = "100644"
 _EXECUTABLE = "100755"
@@ -99,6 +116,7 @@ _KINDS = {
     _LINK: "a link",
     _GITLINK: "a submodule",
 }
+_CHANGE_WORDS = {"A": "added", "D": "deleted", "M": "modified", "T": "changed in kind"}
 # Variables that point git at another repository, another object store, a namespace of refs or
 # another reading of a path: the check reads the repository at `--project` as it is.
 _REDIRECTING = frozenset(
@@ -257,7 +275,16 @@ def _repository(project: str) -> Path:
     if not Path(project).is_absolute():
         raise _NotMeasured("--project must be an absolute path")
     folder = Path(project)
-    if not folder.is_dir():
+    try:
+        # Read with stat, not `Path.is_dir`: for a path below a folder the user may not search,
+        # `is_dir` raises an error that quotes the path up to Python 3.13 and answers False from
+        # 3.14 on; stat raises on every version, so the answer is one.
+        is_folder = stat.S_ISDIR(folder.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        is_folder = False
+    except OSError:
+        raise _NotMeasured("--project cannot be read") from None
+    if not is_folder:
         raise _NotMeasured("--project is not a folder")
     answer = _call(folder, "rev-parse", "--show-toplevel")
     if answer.dubious:
@@ -313,8 +340,9 @@ class _Change:
 
 
 def _changes(repository: Path, merge_base: str, head: str) -> list[_Change]:
-    """Every path under the team folder, and the folder's own path, that differs between
-    `merge_base` and `head`, renames off, submodules never ignored."""
+    """Every path at or under the team folder's top folder, in any of its ASCII spellings, that
+    differs between `merge_base` and `head`, renames off, submodules never ignored. `_spelling`
+    tells the team folder's paths, and its case variants', from the paths beside them."""
     out = _output(
         repository,
         "diff",
@@ -328,7 +356,7 @@ def _changes(repository: Path, merge_base: str, head: str) -> list[_Change]:
         merge_base,
         head,
         "--",
-        _FOLDER,
+        *_TOP_SPELLINGS,
     )
     tokens = out.split(b"\0")
     if tokens[-1] != b"":
@@ -352,7 +380,8 @@ def _adding_times(repository: Path, merge_base: str, head: str) -> dict[str, int
     """For each path the range `merge_base..head` adds under the team folder, the committer time
     of the first commit, in topological order from the oldest, whose change against one of its
     parents adds it. A merge is compared with each parent, so a path a merge alone brings in
-    still has its commit."""
+    still has its commit. The pathspec is the folder's own spelling, which git matches by its
+    exact letters: a path of another letter case is never dated, only found by rule 1."""
     out = _output(
         repository,
         "log",
@@ -427,7 +456,9 @@ class _Entry:
 
 def _team_files_at(repository: Path, head: str, first_month: str) -> list[_Entry]:
     """The files at `head` that the table reads as team files (a regular file with a team file's
-    name in its month folder), in the month folders from `first_month` on."""
+    name in its month folder), in the month folders from `first_month` on. Only the folder's own
+    spelling, which git matches by its exact letters: a folder of another letter case is never
+    read as a team file."""
     out = _output(repository, "ls-tree", "-r", "-z", "--full-tree", head, "--", _FOLDER)
     entries: list[_Entry] = []
     for item in out.split(b"\0"):
@@ -471,6 +502,25 @@ def _place(path: str, line: int) -> str:
 
 def _kind(mode: str) -> str:
     return _KINDS.get(mode, f"an entry of mode {mode}")
+
+
+def _spelling(path: str) -> str | None:
+    """The spelling of the team folder that `path` is or lies under: `.ai/team-usage` itself, or
+    one that differs from it only in letter case, in either part; None for a path beside it."""
+    parts = path.split("/", 2)
+    if len(parts) < 2:
+        return None
+    folder = f"{parts[0]}/{parts[1]}"
+    return folder if folder.casefold() == _FOLDER.casefold() else None
+
+
+def _other_case(change: _Change, spelling: str) -> str:
+    """Rule 1 on a changed path at or under `spelling`, a case variant of the team folder."""
+    where = "at" if change.path == spelling else "under"
+    return (
+        f"{_CHANGE_WORDS[change.status]} {where} {_shown(spelling)}, which differs from "
+        f"{_FOLDER} only in letter case"
+    )
 
 
 def _only_additions(change: _Change) -> str | None:
@@ -618,13 +668,28 @@ def _identity_findings(
 ) -> tuple[list[Finding], list[str]]:
     """Rule 3's identity rule over every session record read: a finding for each added record
     that another record of its identity is not equal to, and a note for each identity whose
-    records the merge base held already disagree."""
+    records the merge base held already disagree.
+
+    Time linear in the records read: record equality is an equivalence, so the first record of a
+    group unequal to a given one is the group's first record, or, for a record equal to that, the
+    first record unequal to it. Two walks of a group, never one per record: a file of equal
+    copies would make that quadratic."""
     findings: list[Finding] = []
     notes: list[str] = []
     for group in groups.values():
+        if len(group) < 2:
+            continue  # one record of its identity: none to disagree with
         group = sorted(group, key=lambda each: (each.path, each.line))
+        first = group[0]
+        unequal_to_first = _first_unequal(first.record, group)
         for each in group:
-            other = _first_unequal(each.record, group) if each.added else None
+            if not each.added:
+                continue
+            other = (
+                first
+                if not records_equal(each.record, first.record)
+                else unequal_to_first
+            )
             if other is not None:
                 findings.append(
                     Finding(
@@ -661,7 +726,14 @@ def _judge(project: str, base: str, clock: int) -> _Verdict:
     changes = _changes(repository, merge_base, head)
     findings: list[Finding] = []
     named: list[tuple[_Change, TeamFileName]] = []
+    files_added = 0
     for change in changes:
+        spelling = _spelling(change.path)
+        if spelling is None:
+            continue
+        if spelling != _FOLDER:
+            findings.append(Finding(1, change.path, 0, _other_case(change, spelling)))
+            continue
         broken = _only_additions(change)
         if broken is not None:
             findings.append(Finding(1, change.path, 0, broken))
@@ -671,6 +743,7 @@ def _judge(project: str, base: str, clock: int) -> _Verdict:
             or not change.path.startswith(_INSIDE)
         ):
             continue
+        files_added += 1
         relative = change.path.removeprefix(_INSIDE)
         name = parse_team_file_name(relative)
         if name is None:
@@ -706,9 +779,8 @@ def _judge(project: str, base: str, clock: int) -> _Verdict:
         found, notes = _identity_findings(_sessions_by_identity(placed))
         findings += found
     findings.sort(key=lambda finding: (finding.path, finding.line, finding.rule))
-    added_paths = sum(1 for change in changes if change.status == "A")
     records_read = sum(len(file.records()) for file in added)
-    return _Verdict(findings, notes, added_paths, records_read)
+    return _Verdict(findings, notes, files_added, records_read)
 
 
 def check_team_change(*, project: str, base: str) -> CheckOutcome:

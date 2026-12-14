@@ -89,8 +89,10 @@ repository's top folder and the branch the pull request will target:
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage check --project "<absolute team repository root>" --base <base branch>
 ```
 
-It prints one line per finding, naming its rule and the file under `.ai/team-usage/`, then a summary line, and
-exits 0 with no finding, 1 with a finding, and 2 when it could not measure.
+It prints one line per finding, naming its rule and the file under `.ai/team-usage/`, or under a spelling of that
+folder in other letter case, which is itself a finding; then a summary line of the regular files added under
+`.ai/team-usage/`, the records read in them and the findings. It exits 0 with no finding, 1 with a finding, and 2
+when it could not measure.
 
 ## Reading the table
 
