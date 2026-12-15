@@ -19,6 +19,14 @@
 
 ## 2026-12-15
 
+### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are gone from the orchestration skills
+- **Category:** Consistency
+- **Hypothesis:** By making the isolation of parallel writers the project's own rule, stated in one section that every other place points to, we expect sessions in this repository to stop treating the worktree question as open, because the shipped skills forbade what the operator had ruled.
+- **Signal:** The next two session retrospectives after both packs are installed: count the sessions that asked the operator whether a worktree is allowed, or that stopped on the two rules' conflict, after their brief already named one. CONFIRMED at 0 in both windows with at least 3 sessions that created a worktree; REFUTED at 2 or more.
+- **Risk:** A project with no written rule keeps the old default, so nothing changes there; a project that chooses worktrees meets the hazards section 11 still lists.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — The isolation of parallel writers is the project's rule, and one consumer's details are gone from the orchestration skills
+
 ### [INFRA-MODIFIED] Every pytest run of the kit's own suite names the tests it skipped
 - **Category:** Observability
 - **Hypothesis:** By setting `addopts = "-rfEs --no-fold-skipped"` in this repository's pytest configuration, we expect every CI log of its suite to name each skipped test, where it named only their count, because CI's bare `uv run pytest` reads that configuration and nothing else decides which skips the report lists.
