@@ -34,6 +34,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-15
 
+### INFRA-MODIFIED: Every pytest run of the kit's own suite names the tests it skipped
+- **What:** `pyproject.toml` sets `addopts = "-rfEs --no-fold-skipped"` for pytest, so a run prints one `SKIPPED <node id> - <reason>` line per skipped test and keeps its `FAILED` and `ERROR` lines, where a bare `pytest` printed only a count. `tests/test_skip_report.py` runs the real pytest over a planted file with two skipped tests and one failing test and reads the report, and it fails when a `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini` at the repository root would be read in place of `pyproject.toml`.
+- **Why:** CI runs a bare `uv run pytest`, whose last line says how many tests skipped and not which, so a test that stopped running left the job green and no log named it. A configuration key reaches that command and every local run with no change to the CI workflow or to the documents that list the gate commands. On this repository's own suite a run now prints as many `SKIPPED` lines as its last line counts skipped tests.
+- **Files:** `pyproject.toml`, `tests/test_skip_report.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** none for an adopter: this is the kit's own test configuration. A maintainer's pytest output lists the skipped tests.
+
+### INFRA-MODIFIED: `publish-check` no longer tells the person to discard a dirty or untracked file
+- **What:** the remedy text of the working-tree and untracked probes no longer offers `git restore`, `git clean -i` or "delete it". For a dirty
+  file the working-tree remedy says to keep it with a commit or, when it is not yours or not ready, to leave it and install or publish only
+  from a fresh clone of the commit (`git clone --no-local . <dir>`), never from this checkout, because an install copies the working tree with
+  the edit in it. The untracked remedy says to move a file outside the payload only if you wrote it. Exit codes, the ignored-files remedy
+  and every other probe are unchanged. A new test forbids the class of discard text in both blocks. Adopter action: none.
+- **Why:** in a checkout that several sessions share, a dirty or untracked file may be another session's uncommitted work, which no reflog
+  recovers, and the repository's shared-checkout rule says never to restore a path you do not own; a refusal that prints a destructive
+  command invites it to be pasted. No incident is recorded in this kit: the evidence is the conflict between the printed text and the rule.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `tests/test_publish_remedy_text.py` (new), Core's two `plugin.json` stamps
+- **Affected workflows:** `publish-check`, the push gate and the install gate
+
 ### CONSOLIDATION: Drain the learnings buffers into the texts that need each lesson (343 entries)
 - **What:** most lessons recorded since 2026-11-28 now sit in the step that needs each one; 33 stay in the buffer for a later drain. No command, flag or exit code changes: in the Python files only comments and docstrings did. What an adopter will notice:
   - `spec-driven-dev`: a change-log row may read `delegated (<ruling, date>)` in its Agreed cell, for a `design` change in a class of decisions the reviewer delegated. It goes ahead, it is never written as the reviewer's agreement, and the next reply and the pull request text name it in one plain line; a `scope` change still stops. A change that edits the text of an approved document is never a `detail`. New rules keep an approved spec true when its base moves.

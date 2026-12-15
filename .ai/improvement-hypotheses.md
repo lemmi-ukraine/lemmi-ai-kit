@@ -17,6 +17,24 @@
 
 ---
 
+## 2026-12-15
+
+### [INFRA-MODIFIED] Every pytest run of the kit's own suite names the tests it skipped
+- **Category:** Observability
+- **Hypothesis:** By setting `addopts = "-rfEs --no-fold-skipped"` in this repository's pytest configuration, we expect every CI log of its suite to name each skipped test, where it named only their count, because CI's bare `uv run pytest` reads that configuration and nothing else decides which skips the report lists.
+- **Signal:** The GitHub Actions log of each CI run on this repository that carries the change (its `pyproject.toml` holds the `addopts` line): the first 3 such runs, or the runs of the 8 weeks to 2027-02-09, whichever comes first. A log counts when the number of its `SKIPPED` lines equals the `N skipped` of its last line and it names `test_tc_130_a_backslashed_store_path_in_any_case_is_judged_on_windows`, which always skips on Linux, among them (the standing positive: a log that cannot show that test cannot show any). Confirmed when every counted log passes both; refuted when any log of a run that carries the change shows fewer names than skips. The validating pass reads the logs with `gh run view`; a log that is no longer readable is unread, not a miss.
+- **Risk:** This checks that the configuration reaches CI, which is the change's own output: it does not show that anyone acts on the names, or that fewer tests skip unnoticed. Whether to build a census of skips that may only shrink is a separate decision, taken from those names. A log is longer by one line per skip, and a skip reason that contains a digit and the word `passed` could confuse the skill-test runner's pass check (none of its six runs skips today).
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — Every pytest run of the kit's own suite names the tests it skipped
+
+### [INFRA-MODIFIED] `publish-check` no longer tells the person to discard a dirty or untracked file
+- **Category:** Quality
+- **Hypothesis:** By removing every command and instruction that discards a file from the remedy text of the working-tree and untracked probes, we expect fewer destructive follow-ups after a blocked probe, because a session that pastes the command a refusal prints would otherwise restore or delete a file that another session wrote and nothing recovers.
+- **Signal:** The session extractor, in the first retrospective window after a Core build carrying this change is installed: among the transcripts where `publish-check` printed a BLOCKED working-tree or untracked probe, the count whose next git or shell command on a payload path is `restore`, `checkout --`, `clean` (other than `-X`), `reset`, `stash` or `rm`, compared with the same count over the window before the install. Holds when the destructive follow-ups fall; revert the change when the window has a blocked run and they did not fall; a window with no blocked run is undecided and goes to the owner.
+- **Risk:** No incident of this is recorded in this kit, so the earlier count may be zero and the window may hold no blocked run; the counts see commands, not intent; an install of the build is needed before the window starts, and a session may still read `git status`'s own hint, which names `git restore`.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — `publish-check` no longer tells the person to discard a dirty or untracked file
+
 ## 2026-12-14
 
 ### [INFRA-ADDED] An opt-in reminder to read a folder's README before editing under it
