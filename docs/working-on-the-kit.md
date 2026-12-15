@@ -284,6 +284,31 @@ Windows. The suite still carries Windows branches.
 - An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
   `PermissionError` and so fires a cannot-list guard on Windows.
 
+## Git refs and clones
+
+- Plan and measure against `origin/main` after `git fetch`, never local `main`, and name the base
+  commit: a local `main` 126 commits behind read a merged branch as unmerged.
+- `git clone` copies branches and tags, not `refs/remotes/*`: in a clone of a checkout, fetch
+  `refs/remotes/origin/main:refs/remotes/origin/main` or test `git cat-file -t <sha>` before checking
+  out an `origin/main` commit.
+- Cite line numbers at a commit some remote ref holds (`git branch -r --contains <sha>` is
+  non-empty); a local commit in a clone dies with the clone.
+- Count tracked files over `git ls-files -z` (or `-c core.quotepath=off`): the plain listing quotes
+  a path with a non-ASCII letter, and a suffix match then drops it. Fire the count at a planted
+  non-ASCII path first.
+- `git commit` takes the index, so a scripted edit made after `git cherry-pick -n` or
+  `git apply --index` is left out: end the edit with `git add -u`, set the branch ref last, keep the
+  old chain as a local branch, and compare the chains with `git range-diff` and a per-commit tree
+  comparison afterwards.
+- Classify a commit's changed paths against that commit's own tree (`git show <commit>:<path>`),
+  never today's, match a file kind by its exact base name, and pass `-M` when a move matters; when
+  two instruments count one population, compare their item lists, not only their totals.
+- A commit listing that follows refs cannot see work whose last ref was deleted; only the reflogs
+  name it. When a reflog walk is added beside the older walks, give each older guarantee a case the
+  new walk cannot reach, or its mutants survive as if equivalent.
+- Find a task's newest hand-off by its `Written:` line, never by name: a same-day `--part` note
+  sorts by its suffix, and name order picked the wrong note for 12 of 19 tasks.
+
 ## Running a skill's eval prompts
 
 Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
@@ -407,6 +432,19 @@ wherever you run the command. In a clone without tags the command exits non-zero
 `git describe`'s error; without the `&&`, the empty tag would make `git log` read an empty range
 and exit 0, as if no skill had changed.
 
+- A pack's README is part of its payload: any change under `plugins/<pack>/`, docs included, needs
+  the pack's re-stamp in both host manifests, and `publish-check` before the first push.
+- `publish-check` leaves the host manifests out of the payload it compares, so after changing any
+  field of a pack's `plugin.json` other than `version` (a description, the keywords), set a new
+  build stamp in both host manifests yourself; its pass does not mean no stamp is needed.
+- `git tag -a -F` cleans the message in strip mode and drops every line that starts with `#`: write
+  tag notes with bold labels, or pass `--cleanup=verbatim`, and compare `git cat-file -p <tag>` with
+  the source file. After publishing, request every link in the release body.
+- Before a command goes into this guide, run it where its input is missing, from a subfolder and
+  beside a decoy (a later tag of another kind): the command above exited 0 with an empty or short
+  list in all three until it was fixed. Count the missing input rather than trusting the flag that
+  should remove it.
+
 When a batch of builders' patches is integrated, set the stamp once, last: `publish-check`
 blocks a pack changed after the commit that set its version, so a stamp made before the
 final fixes has to be set aside and redone. Integrate in this order: builder patches,
@@ -445,6 +483,34 @@ switch branches in a shared checkout to measure it: copy its three versions ther
 merge base and both tips), run `git merge-file -p` on them and count the bytes of the
 output with `wc -c`, and run it again on copies with a planted conflict, which the
 command must report.
+
+## Scanning before a push
+
+This repository is public, and a push sends every commit. Root `AGENTS.md` says what may not be
+written; these are the scan's own traps.
+
+- Scan every commit in `<remote>..<tip>`: each commit's added lines, each merge's resolution lines
+  and every message, never only the net diff, then grep each commit's tree for any string found. A
+  later commit that removes a line leaves it in the earlier ones.
+- Build the denylist from the consumer project's own name as well as the source's identifiers, and
+  fire it at a planted line in several spellings first. For an English-only payload, one pattern for
+  any character outside the payload's script catches a source written in another script.
+- "Fragments joined" means each distinctive block of a known id searched on its own in the flattened
+  added text: an id split over two assignment lines flattens with other tokens between its pieces,
+  which a concatenation-only check cannot see. Keep such a split id in the scan's built-in plant.
+- Put review-term hits to the operator at the stop where the scan prints them, with the count and a
+  sample line; a session never clears that tier in bulk.
+- Scan every option's exact text in a decisions draft, not only the recommended one: the option the
+  owner picks is applied verbatim and becomes a tracked line. A tracked file names a session by its
+  task, never by its id.
+- For each rule, route or process a new tracked line names, search the tracked tree at the base for
+  the name: zero hits means it lives outside the repository, so write the fact (what has and has not
+  been done), not the name.
+- Before the first commit on a machine, compare `git var GIT_AUTHOR_IDENT` and
+  `git var GIT_COMMITTER_IDENT` with the branch's last author (`git log -1 --format='%an <%ae>'`), and
+  pass the branch's identity with `-c` when they differ. Before a push, scan
+  `git log --format='%an %ae %cn %ce'` over every unpushed commit for a person's or host's name: the
+  line scans never read the author lines.
 
 ## Running the landing audit here
 
