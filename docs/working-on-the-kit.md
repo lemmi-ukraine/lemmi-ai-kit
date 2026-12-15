@@ -253,8 +253,9 @@ Traps met in this repository's own suite; each cost a red run or a false green.
 - Before adding a note or finding to a lint, list every test file that runs it and grep them for
   whole-list assertions (`== []`, an exact message list) and for text the new rule matches: a
   report-only note never changes the exit code, yet turns those tests red.
-- `pytest -rs` replaces the default `-rfE`, so the short summary lists no FAILED line: write `-rfEs`,
-  and read a "0 failures" taken from a log only after its summary line agrees.
+- `pytest -rs` replaces the default `-rfE` (or the `-r` option a pytest configuration sets), so the
+  short summary lists no FAILED line: write `-rfEs`, and read a "0 failures" taken from a log only
+  after its summary line agrees.
 - When a comment or docstring says what an earlier check guarantees, read that check's exemptions
   and early returns, and plant the input that slips through.
 - On macOS and Linux a file name over 255 bytes plants a real path error with no monkeypatch; give a

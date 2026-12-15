@@ -137,10 +137,11 @@ itself both rules give the same answer, and the case could not tell them apart
 ## Cases whose evidence is a run
 
 - **CI output.** Write an expected result about CI only as something the job's log shows, so read
-  the workflow file for the command it runs: where that is a bare `pytest`, the log holds a skip
-  count and no names, and nothing that a passing test prints. Compare the skip count with the last
-  green run on main, print a figure with `capsys.disabled()` (name it in the brief's criterion),
-  and take a per-case skip list from a local `pytest -rfEs --no-fold-skipped`.
+  the workflow file for the command it runs: where that is a bare `pytest` and the pytest
+  configuration sets no `-r` option, the log holds a skip count and no names, and nothing that a
+  passing test prints. Compare the skip count with the last green run on main, print a figure with
+  `capsys.disabled()` (name it in the brief's criterion), and take a per-case skip list from a
+  local `pytest -rfEs --no-fold-skipped`.
 - **A platform-bound case** names a runner per platform (a CI job or a machine) with its fallback
   (`accepted-unverified`), and a manual measurement's sample is written as a selection rule plus the
   ids it picked, so a lost machine shows as an unrun row.
