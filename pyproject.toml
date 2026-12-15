@@ -90,6 +90,11 @@ exclude = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# CI runs a bare `uv run pytest`, so a key here reaches it and every local run, with no edit to ci.yaml.
+# `-r` replaces pytest's default `fE`, so `-rs` alone would drop the FAILED and ERROR lines; `-rfEs`
+# keeps them and adds a SKIPPED line per skipped test with its node id and reason. `--no-fold-skipped`
+# prints one line per test instead of folding equal reasons into a range.
+addopts = "-rfEs --no-fold-skipped"
 # Setting norecursedirs replaces pytest's default list, so the defaults stay beside the
 # fixtures: a fixture's own test_*.py is sample code, never one of the kit's tests.
 norecursedirs = [
