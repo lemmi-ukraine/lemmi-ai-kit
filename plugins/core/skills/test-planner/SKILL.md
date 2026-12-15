@@ -384,9 +384,10 @@ it runs in **both** directions once `tasks.md` exists:
    review cases go in a hand table. A change after approval that adds a test writes its case in the
    same edit, and any task text that hands work to another task writes the receiving task's
    criterion in the same edit, each receiving task grepped for it before the plan is called
-   reconciled; when a criterion or ruling is added, list every task whose code a case expects to
-   follow it and give each the criterion, and have a fresh reader ask of every new or changed case
-   which task's code makes it pass. A criterion about what a session does names the text the
+   reconciled; when a criterion or ruling is added, list every reader or file a case expects to
+   follow it and give each owning task the criterion in the same edit (a file no task owns gets an
+   owning task first), and have a fresh reader ask of every new or changed case which task's code
+   makes it pass. A criterion about what a session does names the text the
    session reads. A green reconcile, or an id-and-file census, does not show that none is missing:
    before the tasks gate, a builder's-eye reader for about every seven tasks checks them against the
    pinned code, each given one claim false by a deciding line, and the gate holds on their Blockers
