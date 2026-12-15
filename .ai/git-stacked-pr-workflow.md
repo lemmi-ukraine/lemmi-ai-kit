@@ -260,7 +260,10 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   repository's rulesets API listed no ruleset on 2026-12-15, so the limit's source is not
   established: push in batches of three, bottom first, each a fast-forward, and read
   `mergeStateStatus` and `reviewDecision` with `gh pr view` before writing merge steps. A rehearsal
-  against a local bare repository cannot show a GitHub rule.
+  against a local bare repository cannot show a GitHub rule. Say so in the plan before approval, and
+  have the owner approve the batches as such or run them (auto mode refused a split push until the
+  owner said "you push"); state `main`'s one-review rule and the owner's choice (an approval or
+  `gh pr merge --admin`) in the merge steps.
 - **A push script checks every commit the push will send** (`git rev-list <tip> --not <remote ref>`),
   not the commits a branch owns, and refuses a selection whose tips contain another unselected
   branch's commits; rehearse each refusal at a planted case against a local bare repository first.
@@ -270,9 +273,12 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   a fork's pull request.** Accept a head only if it is 40 hex characters and test the exit status,
   never emptiness; treat an existing pull request as the wanted one only if it is open, not
   cross-repository, its head is the pinned commit and its base the wanted one; read a pull request
-  back after `gh pr create` even when that exited non-zero.
+  back after `gh pr create` even when that exited non-zero. These were read from the GitHub CLI
+  source and its manual on 2026-12-09, not run against GitHub. In a rehearsal, the reader, not the
+  author, writes the `gh` stub: the author's stub encoded the author's belief about both behaviours.
 - **A publishing tool's row selector is required:** stop with nothing written when it is unset, and
-  check the content against the plan, refusing the held item by name.
+  check the content against the plan, refusing the held item by name. Add a test that runs the tool
+  with the selector unset: every rehearsal passed while none ran without it.
 - **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
   side: check that no date heading appears twice and that both blocks' lines survive.
 - **Before settling a conflicted file by taking one side,** diff what the other side changed in it
@@ -287,7 +293,14 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   file as the final file less the later commit's hunks, then run each commit's tests at that commit.
 - **When the coordinator changes an earlier commit of a builder's cumulative patch series,** cut each
   later increment from the builder's per-task snapshots (snapshot N-1 to N) instead of re-applying a
-  cumulative patch, and check the clone for `.orig` and `.rej` files.
+  cumulative patch, and check the clone for `.orig` and `.rej` files. Ask for a snapshot per task in
+  the builder's brief. When the earlier commits are unchanged,
+  `git restore --source=<base> --worktree -- <paths>` then the next cumulative patch gives the next
+  commit's tree with the index untouched; `git checkout <commit> -- <paths>` writes the index too and
+  left staged base copies.
+- **Rehearse a landing on a replay of the merge result** (a bundle of the predicted merge) instead of
+  waiting for the merges: build, cold-read and gate it there, `publish-check` in a fresh clone
+  included, then move to the real base and re-gate once.
 - **A spec stacked on a layer still in fix rounds goes stale at its own gate.** At each gate of such a
   spec, run `git log --oneline <read commit>..<base layer's tip>` and read the base's change rows and
   lessons dated after the read commit; carry each into the spec or name it in the gate report as not

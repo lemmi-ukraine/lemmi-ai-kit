@@ -47,7 +47,8 @@ profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
 [Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
 
-**A record in `docs/research/` holds what it names.** Before a measurement closes, copy every
+**A measurement record holds what it names,** in `docs/research/` or in a spec's `research/` folder.
+Before a measurement closes, copy every
 script and input its record names into the record's own folder and check the list against the
 folder by command: one re-measure's folder kept 2 of the 19 files its record listed. When a re-run
 supersedes a recorded run, append its summary to the durable evidence file in the step that runs
@@ -61,7 +62,9 @@ link from a node inside a subgraph to a node outside it makes the subgraph ignor
 in a diagram laid out in subgraph rows declare every node an edge of the row reaches inside that
 subgraph and link rows only subgraph to subgraph. Outlines of a skill's flow drawn from its
 headings miss prose-level stops: have a reader who did not draw the flow run a reverse tick of the
-skill against it, with a planted omission as the control, and keep the search terms with the result.
+skill against it (SKILL.md and its references read whole and searched for stops, waits, the person's
+own actions, Decision lines, written files and hand-offs, each ticked against a box of the outline),
+with a planted omission as the control, and keep the search terms with the result.
 
 ## The support CLI
 
@@ -256,6 +259,12 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   and early returns, and plant the input that slips through.
 - On macOS and Linux a file name over 255 bytes plants a real path error with no monkeypatch; give a
   test that rests on one system's errno a `skipif` marker naming the system.
+- A skill's test file is one id of `tests/test_skill_script_tests.py`, which runs each such file in
+  a process of its own, so tests added to it move the suite's pass count by 0: reconcile a count
+  against the wrapper's ids, or run the skill's test file on its own.
+- A guard or builder of your own skips an ignored folder only for a path the pristine tree lacks (a
+  name-based skip hid a tracked fixture under `node_modules`), and a new builder or checker runs over
+  every input it will meet, not only the first wave's, before the first dispatch.
 - Calibrate a timing threshold in the process that applies it (pytest, with the suite's heap), and
   name the harness beside every figure: linear readers read wider under pytest than standalone.
 - To fire a check at a known positive inside real tests, plant through a throwaway pytest plugin
@@ -279,9 +288,11 @@ These are the ways a mutation run or a planted control here read as proof while 
 
 - Fire a case's tests at one mutant per reason, and list each acceptance criterion's decision points
   (each condition, sort key, counted surface) with a one-line mutant for each, beside a control
-  mutant that must be killed and an anchor that must match once. Derive each new case's verdict on
-  the base from the base's code path, and pin every case that passes there with a mutant that fails
-  it: 8 of 25 new cases in one build passed on the old tree.
+  mutant that must be killed and an anchor that must match once. An anchor that misses is reported
+  NOT APPLIED, never counted as killed. A fixture that holds one of a thing (one document, one
+  same-day sibling) pins nothing about two: vary each count a decision point reads. Derive each new
+  case's verdict on the base from the base's code path, and pin every case that passes there with a
+  mutant that fails it: 8 of 25 new cases in one build passed on the old tree.
 - Run a mutation pass over the lines a fix round adds, not only over the first patch: mutate every
   slice or range offset, and plant the adjacent case with no separator between the parts.
 - `-x` names only the first failing test, usually an older one: for each mutant a new test must kill,
@@ -297,7 +308,8 @@ These are the ways a mutation run or a planted control here read as proof while 
 - For each argument a function passes on unchanged (a path, a scan, a derived list), write a fixture
   on which its two possible variants print differently. For a rule with two keys or two orders, and
   for each plausible wrong rule, fix the field it reads so it gives a result no other rule gives.
-  When a builder's test replaces an approved case's plant, treat the replaced reason as uncovered.
+  The first wrong rule to name is today's code extended to the new input. When a builder's test
+  replaces an approved case's plant, treat the replaced reason as uncovered.
 - Run each mutant against the base's own tests first, and write its predicate over the exact set it
   loosens: a mutant that turns an existing test red changes more than its target.
 - Record each mutant's failed node ids and diff their union against the new ids, so a case that no
@@ -326,8 +338,9 @@ These are the ways a mutation run or a planted control here read as proof while 
 
 ## Load and disk
 
-- Never run a test file beside a gate's pytest on a busy machine; read a timeout-only failure as
-  load, re-run that case alone, and owe a clean rerun of the gate.
+- Never run a test file beside a gate's pytest, whose own run is the load (a 120 s subprocess timeout
+  fired, and the gate took 1,398 s against 918 s quiet); read a timeout-only failure as load, re-run
+  that case alone, and owe a clean rerun of the gate.
 - Before calling a long background run hung, compare its elapsed time with its CPU time and look at
   the machine's top CPU consumers; take the run's own printed duration as its cost, never the
   difference of two `date` readings across a wait. Estimate gate time from a run under the current
@@ -341,8 +354,8 @@ These are the ways a mutation run or a planted control here read as proof while 
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
   recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
   that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run.
-- When a run fails with setup errors that name a folder pytest cannot create, run `df -h` before
-  looking for a test defect, and after a full-disk window re-check what was written in it
+- When a run or a gate fails with an error that names no test ("lost sys.stderr") or with setup
+  errors that name a folder pytest cannot create, run `df -h` before looking for a test defect, and after a full-disk window re-check what was written in it
   (`git fsck`, `git bundle verify`, `cmp` against the originals).
 - Make the removal of scratch folders a checkable close step and size them on disk: 477 folders took
   about 32 GB in seven days. A script that builds a repository copy per case removes it once the
@@ -390,6 +403,13 @@ least once, most often a zero that read as a clean result.
   command alone (`cmd > out.txt 2>&1; rc=$?`), never through a pipe or `PIPESTATUS`, or run the
   sequence in `bash -c`, and fire the read at a script that exits non-zero first. A blank where an
   exit code belongs is a failed measurement, not a pass.
+- Never read `$?` after another `$(...)` in the same line: in zsh, bash and sh the substitution runs
+  first and resets it, so `echo "$(basename $d) exit=$?"` printed 0 for a command that exited 128.
+- Quote a glob passed as an argument (`--include='*.md'`): zsh expands an unmatched glob itself and
+  stops with "no matches found" before the command runs, and `rm -rf dir/*` on an empty folder
+  stopped a `&&` chain the same way.
+- bash 3.2 has no `mapfile` or `declare -A`, and a script that uses them still exits 0: one printed
+  counts over 0 refs.
 - `grep` in the agent's zsh is a ugrep wrapper that skips git-ignored paths in a recursive search
   and misses non-ASCII with a POSIX class. For a sweep whose zero is a finding, use `git grep` (with
   `--untracked --no-exclude-standard`) or `command grep -r`, and plant a positive inside an ignored
@@ -407,7 +427,9 @@ least once, most often a zero that read as a clean result.
 - `mktemp -d` without a template ignores TMPDIR. Pass a template under `${TMPDIR:-/tmp}`, remove the
   folder in an EXIT trap, and check the result is non-empty and the folder exists before `cd`,
   chained with `&&`: a `cd` with an empty argument goes to the home folder, where one session's test
-  repository landed.
+  repository landed. A rehearsal that steers a script's temporary folder through TMPDIR also checks
+  that it left nothing in `getconf DARWIN_USER_TEMP_DIR`, where macOS mktemp writes first: two
+  rehearsals left 45 and 122 clones there.
 - macOS `patch` applies a hunk at an offset or with fuzz without saying so: check with
   `patch -p1 -F0 --verbose` and read the output, or use `git apply --check` in a clone; look for
   `.orig` and `.rej` files before committing.
@@ -432,9 +454,12 @@ Windows. The suite still carries Windows branches.
   exported for a whole call breaks `/c/...` paths (15 tests failed in one suite run): scope it to
   the one git command, write path arguments in drive form, and pass paths to Windows programs
   through `cygpath -w`.
-- A scratch clone's venv under Temp can lose its `python.exe` mid-task: check that it exists and is
-  not empty before and after every long run, and read an exit 127 or a trampoline error as a broken
-  venv, never as a result.
+- A scratch clone's venv under Temp can lose its `python.exe` mid-task (most likely Storage Sense: a
+  uv venv's interpreter keeps the base's old date): touch `.venv/Scripts/python.exe` and
+  `pythonw.exe` after each `uv sync` (none was lost in the next eight clones), check that
+  `python.exe` exists and is not empty before and after every long run, checking before any later
+  touch, which would create an empty file in place of a deleted one, and read an exit 127 or a
+  trampoline error as a broken venv, never as a result.
 - `Path.write_text` and `git apply` outside a repository wrote CRLF: write bytes, put
   `-c core.autocrlf=false` into the patch-check command itself, make a code tree with
   `git archive <commit>` (it writes LF), and count CR bytes after a scripted edit. `git checkout --`
@@ -446,7 +471,11 @@ Windows. The suite still carries Windows branches.
   `tr -cd '\r' < FILE | wc -c`, and read a commit message's bytes from `git log -1 --format=%B`.
 - `Path` membership ignores case on Windows, so a case-sensitive rule tested by `Path` equality reads
   `readme.md` as `README.md`: test a name as text (`path.name`), and where no available system shows
-  the failure, fire the test at a mutant whose lookup ignores case.
+  the failure, fire the test at a mutant whose lookup ignores case. The fold is pathlib's Windows
+  flavour (`PureWindowsPath`), not the file system's: on the Mac's case-insensitive volume `Path`
+  membership still compares case, so a Mac run is no Windows evidence, and a guard's "can fail only
+  on X" names the layer that folds (pathlib, the file system, git), measured. A `Path in set` beside
+  a text rule on the same name is the split to look for in other modules.
 - The suite's `_link_to` makes a broken junction for a file target without symlink privilege: a case
   that links to a file uses `symlink_to(target)` and skips on `OSError`.
 - An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
@@ -473,9 +502,17 @@ Windows. The suite still carries Windows branches.
   two instruments count one population, compare their item lists, not only their totals.
 - A commit listing that follows refs cannot see work whose last ref was deleted; only the reflogs
   name it. When a reflog walk is added beside the older walks, give each older guarantee a case the
-  new walk cannot reach, or its mutants survive as if equivalent.
+  new walk cannot reach, or its mutants survive as if equivalent. Ask of any "walk everything"
+  option which refs it reads that the task never made, and plant one: `git log --reflog` also reads
+  remote-tracking refs' reflogs, so a `git fetch` after the start counted another person's commit,
+  and `--exclude` does not reach `--reflog`; walk `git reflog show --since=@<start> HEAD` in each
+  live worktree. Name what both walks still miss.
 - Find a task's newest hand-off by its `Written:` line, never by name: a same-day `--part` note
   sorts by its suffix, and name order picked the wrong note for 12 of 19 tasks.
+- Count hand-offs with the functions the lint reads them with (`checks.handoff_files`,
+  `_ledger_lines`, `read_digest_lines`) in a short script, never with `ls | grep` or `uniq`: a slug
+  containing `readme` and three CRLF notes made 2 of 6 shipped figures wrong. Exclude a README by its
+  exact name, and add the parts back to the whole before quoting a count.
 
 ## Running a skill's eval prompts
 
@@ -613,10 +650,12 @@ and exit 0, as if no skill had changed.
 - `git tag -a -F` cleans the message in strip mode and drops every line that starts with `#`: write
   tag notes with bold labels, or pass `--cleanup=verbatim`, and compare `git cat-file -p <tag>` with
   the source file. After publishing, request every link in the release body.
-- Before a command goes into this guide, run it where its input is missing, from a subfolder and
-  beside a decoy (a later tag of another kind): the command above exited 0 with an empty or short
-  list in all three until it was fixed. Count the missing input rather than trusting the flag that
-  should remove it.
+- Before a command goes into any document (this guide, a skill, a reference, a README), run it where
+  its input is missing, from a subfolder and beside a decoy (a later tag of another kind): the
+  command above exited 0 with an empty or short list in all three until it was fixed. Count the
+  missing input rather than trusting the flag that should remove it. A `$(...)` whose failure would
+  leave an argument empty goes on its own line, chained to the rest with `&&`; a pathspec in a
+  document starts with `:/`; and a lookup that picks "the latest X" names X's shape (`--match`).
 
 When a batch of builders' patches is integrated, set the stamp once, last: `publish-check`
 blocks a pack changed after the commit that set its version, so a stamp made before the
@@ -681,7 +720,8 @@ written; these are the scan's own traps.
   been done), not the name.
 - Before the first commit on a machine, compare `git var GIT_AUTHOR_IDENT` and
   `git var GIT_COMMITTER_IDENT` with the branch's last author (`git log -1 --format='%an <%ae>'`), and
-  pass the branch's identity with `-c` when they differ. Before a push, scan
+  pass the branch's identity with `-c` when they differ, and write no identity into a git config
+  file without the owner's word. Before a push, scan
   `git log --format='%an %ae %cn %ce'` over every unpushed commit for a person's or host's name: the
   line scans never read the author lines.
 
@@ -714,3 +754,8 @@ silently drops the patch. No test enforces the note, and only the session that l
 patch can write it, because a patch built in an export of the skill files does not hold
 `docs/upstream-sync.toml`. Write it as the upstream-sync record step of the integration order
 above: after the fixes, before the stamp (see [Versioning and releasing](#versioning-and-releasing)).
+A note for a change that replaces guidance an older override added names the override it replaces,
+by its date, or a sync that re-applies every note brings the deleted guidance back. A plan's landing
+step lists the integration order's items one by one, the upstream-sync record included, instead of
+citing the order: one build followed its plan's list, not the order it cited, and patched three
+upstream-origin skills with no note while every gate was green.
