@@ -79,7 +79,11 @@ Forces UTF-8 stdout so the output is readable on consoles that default to a lega
 
 import argparse
 import contextlib
+import errno
 import json
+import ntpath
+import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -489,10 +493,52 @@ def read_store(root: Path, files: Sequence[str]) -> tuple[list[Scan], list[Unrea
     return scans, unreadable
 
 
+# A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
+# by the kit's own tests: a skill script imports only the standard library.
+def program_file(name: str, windows: bool) -> str:
+    """The file a bare start of `name` runs: on Windows `name` with `.exe` appended when it has
+    no extension, as CreateProcess does, else `name` as given; never a PATHEXT ending."""
+    if windows and ntpath.splitext(name)[1] == "":
+        return f"{name}.exe"
+    return name
+
+
+def searchable_folder(entry: str, windows: bool) -> bool:
+    """Whether a PATH entry is a folder the lookup may search: absolute, and on Windows with a
+    drive or a UNC share, since `\\tools` is rooted on whichever drive is current. Spaces and
+    one pair of double quotes around the entry are ignored."""
+    folder = entry.strip()
+    if len(folder) > 1 and folder[0] == folder[-1] == '"':
+        folder = folder[1:-1]
+    if windows:
+        return bool(ntpath.splitdrive(folder)[0]) and ntpath.isabs(folder)
+    return posixpath.isabs(folder)
+
+
+def find_program(name: str) -> str:
+    """The path of the file `program_file` names for `name` in the first PATH folder
+    `searchable_folder` accepts. With no PATH in the environment, the folders of `os.defpath`
+    are read instead, as a bare start on POSIX reads them; an empty PATH is not replaced.
+    Raises FileNotFoundError, as a failed start of a bare name does on POSIX, when no such
+    folder holds it."""
+    windows = os.name == "nt"
+    file_name = program_file(name, windows)
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not searchable_folder(entry, windows):
+            continue
+        folder = entry.strip()
+        if len(folder) > 1 and folder[0] == folder[-1] == '"':
+            folder = folder[1:-1]
+        candidate = os.path.join(folder, file_name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
     try:
         return subprocess.run(
-            ["git", "--no-optional-locks", "-C", str(root), *args],
+            [find_program("git"), "--no-optional-locks", "-C", str(root), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

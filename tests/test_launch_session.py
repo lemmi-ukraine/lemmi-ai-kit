@@ -20,6 +20,12 @@ check); 12 refusals (9 of a path that is missing or not relative, or of a missin
 and check, given its bare name, must not start, each with a control that starts it from an
 absolute PATH folder; a missing `--cli` with a folder part, whose not-found message in run and
 check must name no PATH search, beside a bare-name control whose message names one;
+2 drive-relative first words of `--cli`, what POSIX splitting makes of an unquoted drive-letter
+path and a bare drive, refused in all 3 modes, beside 4 controls that are not refused, each read
+from the printed line's first word: 3 Windows spellings that splitting keeps whole, with their
+separators, and a drive-relative word after the first;
+the syntax tree of the CLI lookup, whose PATH loop must ask
+`searchable_folder(entry, os.name == "nt")` and never `os.path.isabs`;
 2 files read for wording (`orchestrate/SKILL.md` and the plan template), judged in 6 scopes by 9
 claims and 11 phrases (a claim holds when every phrase is in its scope, lower-cased, whitespace
 collapsed). Each phrase is fired at a planted removal. The text that came before is embedded and
@@ -235,7 +241,14 @@ def test_the_behaviour_surface_is_stated_in_numbers(kit: Kit) -> None:
     assert kit.launcher.read_bytes() == _SCRIPT.read_bytes(), (
         "the copy is not the shipped script"
     )
-    assert (len(_REFUSED), len(_ABSOLUTE), len(_ANSWERS), len(_PLANTS)) == (9, 3, 11, 2)
+    assert (
+        len(_REFUSED),
+        len(_ABSOLUTE),
+        len(_ANSWERS),
+        len(_PLANTS),
+        len(_DRIVE_RELATIVE),
+        len(_ACCEPTED_FORMS),
+    ) == (9, 3, 11, 2, 2, 4)
     help_text = subprocess.run(
         [sys.executable, "-B", "-I", str(kit.launcher), "--help"],
         capture_output=True,
@@ -492,7 +505,7 @@ _PLANTS = {
         pytest.param(("check",), "CANNOT MEASURE", id="check"),
     ],
 )
-def test_a_cli_the_repository_holds_is_never_run(
+def test_a_bare_cli_name_the_repository_holds_is_never_run(
     kit: Kit,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -545,6 +558,106 @@ def test_a_missing_cli_with_a_folder_part_names_no_path_search(
     bare = _launch(kit, *args, cli="no-such-cli-for-the-control")
     assert bare.code == 2, (bare.code, bare.out, bare.err)
     assert "absolute PATH" in bare.out + bare.err, (bare.out, bare.err)
+
+
+# The drive letter is joined on, so this file holds no drive-letter path for the publication
+# scan. An unquoted drive-letter path: POSIX splitting drops its backslashes and leaves a word that
+# names a path relative to the drive's current folder.
+_DRIVE = "C:"
+_UNQUOTED_WINDOWS_PATH = _DRIVE + "\\no-such-folder\\claude.exe"
+_MANGLED = _DRIVE + "no-such-folderclaude.exe"
+_WINDOWS_PATH = _DRIVE + "\\tools\\claude.exe"
+# Each `--cli` value the refusal must stop, and the first word it names: an unquoted
+# drive-letter path, which splitting turns drive-relative, and a bare drive.
+_DRIVE_RELATIVE = ((_UNQUOTED_WINDOWS_PATH, _MANGLED), (_DRIVE, _DRIVE))
+# Each `--cli` value the refusal must let through, and the first word the printed line holds:
+# a Windows path that splitting keeps whole, and a drive-relative word that is not the first.
+_ACCEPTED_FORMS = {
+    "double-quoted": ('"' + _WINDOWS_PATH + '"', _WINDOWS_PATH),
+    "forward-slashes": (_DRIVE + "/tools/claude.exe", _DRIVE + "/tools/claude.exe"),
+    "doubled-backslashes": (_WINDOWS_PATH.replace("\\", "\\\\"), _WINDOWS_PATH),
+    "drive-relative-later": ("claude " + _DRIVE + "notes", "claude"),
+}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(("print", _BRIEF), id="print"),
+        pytest.param(("run", _BRIEF), id="run"),
+        pytest.param(("check",), id="check"),
+    ],
+)
+def test_a_drive_relative_cli_is_refused_in_every_mode(
+    kit: Kit, args: tuple[str, ...]
+) -> None:
+    """launch-session-windows-cli-path: `--cli` is split by POSIX rules in every mode, which
+    turn an unquoted drive-letter path into a drive-relative word that would print as given, or run
+    against the working folder of drive C. The word is refused, named, with how to write the
+    path, and so is a bare drive. The control: the split itself, so the case shows the input
+    the refusal sees."""
+    assert shlex.split(_UNQUOTED_WINDOWS_PATH) == [_MANGLED]
+    for value, word in _DRIVE_RELATIVE:
+        outcome = _launch(kit, *args, cli=value)
+        assert outcome.code == 2, (value, outcome.code, outcome.out, outcome.err)
+        assert "drive-relative" in outcome.err, outcome.err
+        assert repr(word) in outcome.err, outcome.err
+        assert outcome.out == "", outcome.out
+        assert outcome.seen is None
+
+
+@pytest.mark.parametrize("form", list(_ACCEPTED_FORMS))
+def test_a_cli_value_that_is_not_drive_relative_reaches_the_printed_line(
+    kit: Kit, form: str
+) -> None:
+    """The controls of the refusal: a Windows path in double quotes inside the value, with
+    forward slashes, or with each backslash doubled reaches the printed line whole, so a rule
+    that refused any colon, or any backslash in the raw value, fails here; and a drive-relative
+    word after the first is the CLI's own argument, so a rule that read every word fails too."""
+    value, first = _ACCEPTED_FORMS[form]
+    outcome = _launch(kit, "print", _BRIEF, cli=value)
+    assert outcome.code == 0, (outcome.code, outcome.out, outcome.err)
+    assert shlex.split(outcome.out)[0] == first, outcome.out
+
+
+def test_find_cli_searches_only_the_folders_searchable_folder_accepts() -> None:
+    """The CLI lookup's PATH loop asks `searchable_folder(entry, os.name == "nt")`, the copy of
+    the CLI package's predicate that tests/test_program_lookup.py keeps equal to it, with the
+    Windows rule on Windows only, and calls no `os.path.isabs`, which on Python 3.11 takes a
+    folder rooted on the current drive as absolute."""
+    tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
+    find_cli = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "find_cli"
+    )
+    loops = [
+        node
+        for node in ast.walk(find_cli)
+        if isinstance(node, ast.For) and "PATH" in ast.unparse(node.iter)
+    ]
+    assert len(loops) == 1, "find_cli has no single loop over PATH"
+    called = {
+        ast.unparse(node.func)
+        for node in ast.walk(loops[0])
+        if isinstance(node, ast.Call)
+    }
+    assert "searchable_folder" in called, sorted(called)
+    asked = [
+        ast.dump(node)
+        for node in ast.walk(loops[0])
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "searchable_folder"
+    ]
+    expected = ast.parse('searchable_folder(entry, os.name == "nt")', mode="eval").body
+    assert asked == [ast.dump(expected)], (
+        "find_cli must ask the predicate with the Windows rule on Windows only"
+    )
+    every_call = {
+        ast.unparse(node.func)
+        for node in ast.walk(find_cli)
+        if isinstance(node, ast.Call)
+    }
+    assert "os.path.isabs" not in every_call, sorted(every_call)
 
 
 def _classify() -> Callable[[str], tuple[int, str, str]]:

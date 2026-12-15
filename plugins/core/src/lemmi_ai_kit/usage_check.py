@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 
+from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.usage_ledger import SESSION_TYPE, LedgerRecord
 from lemmi_ai_kit.usage_team import (
     TEAM_FOLDER_RELATIVE_PATH,
@@ -191,11 +192,11 @@ def _call(
     """`git <command> <args>` run in `repository`, with `config` given as `-c` settings and
     `feed` on its standard input. Could not measure when git is missing, cannot be run or gives
     no answer within `GIT_TIMEOUT_SECONDS`."""
-    argv = ["git", "--no-replace-objects"]
+    settings: list[str] = []
     for setting in config:
-        argv += ["-c", setting]
-    argv += [command, *args]
+        settings += ["-c", setting]
     try:
+        argv = [find_program("git"), "--no-replace-objects", *settings, command, *args]
         if feed is None:
             done = subprocess.run(
                 argv,

@@ -68,6 +68,7 @@ from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 
+from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.usage_ledger import (
     GIT_TIMEOUT_SECONDS,
     LEDGER_RELATIVE_PATH,
@@ -210,7 +211,7 @@ def tracked_problem(repository: Path, relative: str) -> str | None:
     path = f"{TEAM_FOLDER_RELATIVE_PATH}/{relative}"
     try:
         done = subprocess.run(
-            ["git", "check-ignore", "-q", "--", path],
+            [find_program("git"), "check-ignore", "-q", "--", path],
             cwd=repository,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

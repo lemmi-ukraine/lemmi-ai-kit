@@ -10,31 +10,146 @@ plugin, not copied into your repository.
 
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
-wrong last time. This kit offers that process as native plugins for **Claude Code**
-and **Codex**. Across five optional packs it carries 43 skills — a
-*skill* being a markdown document your agent loads when it becomes relevant, not code
-your project depends on — plus the files that hold your team's own conventions.
+wrong last time. This kit gives **Claude Code** and **Codex** that process: 43 skills in
+five optional packs. A *skill* is a markdown document your agent loads when it becomes
+relevant, not code your project depends on.
 
-**What it covers:** spec-driven development with approval gates · AI code review of your
-own work, a branch or a pull request · QA review of requirements and test cases written by
-others, and of release candidates · multi-agent orchestration and stacked pull requests · cited
-parallel research · a learning loop that turns session lessons into `AGENTS.md` rules · a
-team map for products split across several service repositories · local counts of kit use and tokens, which a team
-can share.
+**What it covers**
 
-Your project receives no copied kit skills. Your conventions stay yours, in files
-you own, and they take precedence over the kit's.
+- Spec-driven development with approval gates
+- AI code review of your own work, a branch or a pull request
+- QA review of requirements and test cases written by others, and of release candidates
+- Multi-agent orchestration and stacked pull requests
+- Cited parallel research
+- A learning loop that turns session lessons into `AGENTS.md` rules
+- A team map for products split across several service repositories
+- Local counts of kit use and tokens, which a team can share
 
-**Who it is for:** developers and teams using Claude Code or Codex. Not for hands-off
-generation: the planning workflows stop for your approval. Not a sandbox: skills run with
-your agent's permissions.
+**Who it is for:** developers and teams using Claude Code or Codex. The skills stay in the
+plugin; your conventions stay in files you own and take precedence over the kit's. Not for
+hands-off generation: the planning workflows stop for your approval. Not a sandbox: skills
+run with your agent's permissions.
 
-**What it runs:** markdown skills, some with scripts, plus Core's hooks, a support CLI with no
-third-party Python package, and a bundled file-search binary checked by SHA-256. You need uv
-and Git; uv fetches Python 3.11 or newer if it is missing, and flow-mapping fetches its C#, Go
-and TypeScript parsers the first time it reads such code. [What to check before you install](SECURITY.md#if-you-install-this-kit).
+[Quick start](#quick-start) · [See it work](#see-it-work) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install details](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
 
-[See it work](#see-it-work) · [What's new](#whats-new) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
+## Quick start
+
+### 1. Check what you need
+
+| You need | For |
+|---|---|
+| Claude Code or Codex, signed in, with plugin support | everything |
+| Git | everything |
+| [uv](https://docs.astral.sh/uv/) | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
+| GitHub CLI (`gh`), signed in | only Orchestration's pull-request work: reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup |
+| Node.js with `npx` | only an API request collection kept with Bruno |
+| Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
+
+If uv cannot find or fetch Python 3.11 or newer, Core's hooks block every edit and shell call
+until it can. Core's hooks and its bundled file-search binary run on your machine too;
+[what to check before you install](SECURITY.md#if-you-install-this-kit) lists them.
+
+### 2. Install and set up
+
+Open the folder in Claude Code or Codex and paste the prompt for your case. The agent installs
+the plugin and runs `kit-setup`, which writes your project's `AGENTS.md`, `CLAUDE.md` and `.ai/`
+files from what it finds. Start a new session afterwards, so the client loads the skills.
+
+#### A new project
+
+Open an empty folder (run `git init` first if you want version control) and paste the
+**project prompt** below. Core needs no language chosen yet: say which stack you plan, or setup
+leaves the unknown commands marked for later.
+
+#### An existing project
+
+Open the repository and paste the **project prompt** below. Setup reads its manifests, CI and
+instructions. It keeps your `AGENTS.md`, `CLAUDE.md`, client settings and `.ai/` history, and adds
+only missing files and clearly marked sections. Review `git diff` before you commit.
+
+<!-- agent-install-prompt:begin -->
+```text
+Install and set up Lemmi AI Kit in the project open in this session.
+Source: the public repository at https://github.com/lemmi-ukraine/lemmi-ai-kit.
+Use its default branch unless I provide a ref. Read its README and the installed
+kit-setup instructions before changing project files.
+
+Use this client's native plugin manager. Install and enable Core, plus the
+Python pack only if the project actually uses Python. In an empty project,
+start with Core only; do not choose a framework or create application code.
+Install other optional packs only if I request them. Reuse an existing matching
+marketplace; do not replace a different source or remove other plugins.
+Let the native plugin manager fetch and cache the public marketplace; keep the kit
+source outside this project and do not copy its skills into project-owned directories.
+
+I authorize the selected plugin installs, missing AI configuration files, and
+clearly marked additive kit sections in existing instructions. Preserve all
+existing rules, settings, source files and .ai history. Never use --reseed or
+copy kit skills into .claude/skills or .agents/skills. Use uv for Python.
+
+Run kit-setup from the installed Core plugin against this project. If newly
+installed skills are not available in this session yet, locate and read the
+installed SKILL.md and follow it directly. Fill project commands and conventions
+from real files; leave unknowns explicit instead of inventing them. Proceed with
+these defaults without another planning confirmation. Ask only if a prerequisite,
+permission, conflicting configuration or destructive change needs my decision.
+
+Verify the selected plugins and versions through the native client, inspect the
+project changes, and confirm the existing content was preserved. Report what was
+installed, files created/updated, unresolved facts, and any restart needed to load
+new tools. Do not commit, push or deploy.
+```
+<!-- agent-install-prompt:end -->
+
+#### A team with several repositories
+
+Open the parent folder that holds the service repositories and paste the **team prompt**. Setup
+first asks where the team map and specs live (the parent folder made a git repository, or a specs
+repository inside it), then proposes one [team map](#a-team-with-several-service-repositories) of
+the services. It writes nothing into a service repository unless you approve setting that service up.
+
+```text
+Install and set up Lemmi AI Kit for the team whose service repositories sit in
+the folder open in this session. Source: the public repository at
+https://github.com/lemmi-ukraine/lemmi-ai-kit. Use its default branch unless I
+provide a ref. Read its README and the installed kit-setup instructions,
+including its workspace mode, before changing any files.
+
+Use this client's native plugin manager. Install and enable Core, plus the
+Python pack only if one of the services actually uses Python. Install other
+optional packs only if I request them. Reuse an existing matching marketplace;
+do not replace a different source or remove other plugins. Keep the kit source
+outside these folders and do not copy its skills into any repository.
+
+Run kit-setup in workspace mode from the installed Core plugin, in this parent
+folder. Propose the team map from what each service repository declares; leave
+unknowns empty and list them instead of guessing. Ask before you write, and
+write nothing into a service repository unless I approve setting that service
+up. Preserve all existing rules, settings, source files and .ai history. Never
+use --reseed or copy kit skills into .claude/skills or .agents/skills. Use uv
+for Python. If newly installed skills are not available in this session yet,
+locate and read the installed SKILL.md and follow it directly.
+
+Verify the selected plugins and versions through the native client. Report
+what was installed, the files created or updated in each folder, the services
+left unset, unresolved facts, and any restart needed to load new tools. Do not
+commit, push or deploy.
+```
+
+To install every pack, add **"Install all five kit packs."** to either prompt, or name the packs
+you want, for example **"Also install Orchestration."** To install by hand instead, see
+[Install details](#install).
+
+### 3. Start your first task
+
+| To | In Claude Code, type |
+|---|---|
+| Plan a change before coding | `/lemmi-ai-kit-core:spec-driven-dev <what you want built>` |
+| Review work you just finished | `/lemmi-ai-kit-core:post-task-review` |
+| Check requirements someone else wrote | `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>` |
+
+In Codex, ask for the skill by its full name, for example *"Use lemmi-ai-kit-core:spec-driven-dev
+to plan account deletion."* Every other workflow is [below](#choose-a-workflow).
 
 ## See it work
 
@@ -53,98 +168,32 @@ Ask for a change of medium size:
 4. Later, [`learning-consolidator`](#turn-accumulated-lessons-into-durable-rules) turns those
    lessons into project rules, with your approval, so the next task starts with them.
 
-## What's new
-
-Added in December 2026. [CHANGELOG.md](CHANGELOG.md) lists every change with its reason and
-the measurement behind it.
-
-- **QA review before you build and before you release.** [`requirements-review`](#check-requirements-others-wrote-before-building-on-them)
-  checks a ticket, an epic or a spec before design starts;
-  [`test-case-review`](#check-test-cases-others-wrote-against-their-requirements) matches a test
-  suite against its requirements from a blind baseline;
-  [`release-readiness`](#decide-whether-a-release-candidate-may-go-out) assesses one release
-  candidate against your written release standard. You decide every finding, a checker script
-  computes the release outcome, and nothing is posted for you.
-- **One team map for several service repositories.** [`kit-setup workspace`](#map-a-team-of-service-repositories)
-  reads what each service declares and writes `.ai/team-map.md`; the kit's `spec-check --workspace`
-  command compares the map with the repositories and, given a spec, the spec's declared services,
-  contracts and flows with each other.
-- **API request collections beside the code.** A repository can keep one
-  [Bruno collection](#keep-an-api-request-collection-beside-the-code) that `spec-driven-dev`
-  updates in the same pull request as the endpoint. QA opens it in the Bruno app, and an agent
-  runs it only on its own work or on a branch a person has reviewed.
-- **The kit measures its own use, locally.** At each hand-off and close, `task-learnings` records
-  which kit skills and commands the sessions used, and their tokens by model, in a
-  [ledger in `.ai/usage/`](#see-which-kit-skills-your-sessions-use), once your `.gitignore` lists
-  that folder; `session-retrospective` turns it into a table.
-- **Usage a team can share, checked in CI.** A team that sets `share = true` in its team repository's
-  `.ai/kit-usage.toml` gets, at each member's runs, a new file of that member's new usage records under
-  `.ai/team-usage/`, which the member commits like any other file.
-  `usage check` is the CI gate that accepts nothing there but added files of valid records, and the
-  usage table counts each record once across machines. [Sharing usage with a team](docs/sharing-usage-with-a-team.md)
-  is the team lead's page.
-- **One lessons file per task.** Lessons go to the task's own file in `.ai/learnings/` instead of one
-  shared `.ai/learnings.md`, so sessions working at the same time no longer hold up each other's
-  commits. Every reader reads the old file beside the store until an approved drain empties it, and
-  nothing is migrated.
-- **Instructions sized for Codex, lessons loaded by place.** `lint instructions` reports where Codex's
-  byte budget cuts `AGENTS.md`. A lesson that matters for one folder goes to a path-scoped rule or that
-  folder's README rather than the always-loaded file, and an opt-in Claude Code hook reminds a session
-  to read a folder's README before editing there.
-- **Review effort in proportion to risk.** A script decides whether a stop gets the full
-  [post-task review](#review-your-own-finished-work) or a light close, and the "Safe to close"
-  line is computed from git. A batch of patches gets one review per patch and one cold read, and a
-  research run caps its owners and agents and asks before going past the cap.
-
-## Quick start
-
-1. Install Core: paste [the install prompt](#paste-this-prompt) into your agent, or in Claude
-   Code run:
-
-   ```sh
-   claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
-   claude plugin install lemmi-ai-kit-core@lemmi
-   ```
-
-   For [Codex](#codex) and the other packs, see [Install](#install).
-2. In a new session in your project, run `/lemmi-ai-kit-core:kit-setup`. It writes your
-   `AGENTS.md`, `CLAUDE.md` and `.ai/` files from what it finds in the project.
-3. Start a task with `/lemmi-ai-kit-core:spec-driven-dev <what you want built>`, or pick
-   another workflow [below](#choose-a-workflow).
-
-**Already have a project under way?** Core skills to start with:
-
-- Review a change you just finished: `/lemmi-ai-kit-core:post-task-review`
-- Check requirements someone else wrote, before you build on them: `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>`
-
 ## How it works
 
-Each stage of the work has a skill: you start it, or the agent loads it when the stage
-comes up. Small changes skip the spec, and the [cards below](#choose-a-workflow) cover every
-workflow, including the ones this picture leaves out.
+The work moves through five stages. You start a stage's skill, or the agent loads it when
+the stage comes up; a small change skips the spec and goes straight to building.
 
 ```mermaid
-flowchart TB
-    subgraph first[" "]
-        direction LR
-        shape["1 · Shape the idea<br/><br/>product-brief<br/>requirements-review"] --> plan["2 · Plan and verify<br/><br/>spec-driven-dev<br/>test-planner<br/>test-case-review<br/>plan-critic"] --> build["3 · Implement<br/><br/>coding conventions"]
-    end
-    subgraph second[" "]
-        direction LR
-        review["4 · Review the result<br/><br/>post-task-review<br/>branch-diff-review<br/>pr-review-concise"] --> learn["5 · Capture learnings<br/><br/>task-learnings"] --> rules["6 · Improve project rules<br/><br/>learning-consolidator<br/>↺ rules the next task reads"]
-        release["Decide the release<br/><br/>release-readiness"]
-        review -. "when a release candidate is ready" .-> release
-        release ~~~ corner[" "]
-    end
-    first --> second
-    style first fill:none,stroke:none
-    style second fill:none,stroke:none
-    style corner fill:none,stroke:none
+flowchart LR
+    shape["1 · Shape<br/>the idea"] --> plan["2 · Plan<br/>spec and test plan"]
+    plan -- "you approve" --> build["3 · Build"]
+    build --> review["4 · Review<br/>the result"]
+    review --> learn["5 · Learn<br/>lessons become rules"]
+    learn -. "the next task starts with them" .-> plan
 ```
 
-All of these are Core skills except `branch-diff-review` and `pr-review-concise`, which come
-with Orchestration. The coding conventions are skills too, from Core and the Python pack, and
-they load by themselves.
+| Stage | What happens | Skills |
+|---|---|---|
+| 1 · Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
+| 2 · Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
+| 3 · Build | Code with your packs' conventions, which load by themselves | the coding-convention skills of Core and Python |
+| 4 · Review | Check your own finished work, a branch, or a pull request | `post-task-review`; `branch-diff-review` and `pr-review-concise` with Orchestration |
+| 5 · Learn | Save each task's lessons, then promote them into project rules with your approval | `task-learnings`, `learning-consolidator` |
+| Release | Decide whether a release candidate may go out | `release-readiness` |
+
+Release sits outside the loop: when a candidate is ready, `release-readiness` decides whether it
+may go out. The [workflow cards below](#choose-a-workflow) cover every workflow, including the
+ones this table leaves out.
 
 The skills stay in the plugin, and what they write stays in your repository:
 
@@ -591,90 +640,18 @@ using uv with no separate FFF installation.
 
 ## Install
 
-Installation is an **agent task**. Open your project in Claude Code or Codex and
-paste the prompt below. You need an authenticated client with plugin support,
-Git and uv available. The agent may need the client's normal permission approval
-to install plugins or edit project settings.
+Installation is an agent task: open the folder in Claude Code or Codex and paste the
+[prompt for your case](#2-install-and-set-up). The agent may need the client's usual permission
+approval to install plugins or edit project settings. An earlier version of the project prompt was
+timed in installation trials ([how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is));
+the team prompt has not been tried yet. The commands
+below install by hand, which also helps when you diagnose an agent installation.
 
 **Updating, or a skill missing?** Start a new session after an install or update, so the
 client loads the skills; in Claude Code, `claude plugin details lemmi-ai-kit-core` shows
 Core's installed version and lists its skills (name another pack to check that one). The FAQ
 covers [updating each pack](docs/faq.md#how-do-skills-get-updated) and
 [commands that stopped working after an upgrade from 0.1.x](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
-
-### Paste this prompt
-
-The prompt installs Core, and the Python pack if your project uses Python, then runs
-`kit-setup`. Open it to copy it.
-
-<details>
-<summary>Show the install prompt</summary>
-
-<!-- agent-install-prompt:begin -->
-```text
-Install and set up Lemmi AI Kit in the project open in this session.
-Source: the public repository at https://github.com/lemmi-ukraine/lemmi-ai-kit.
-Use its default branch unless I provide a ref. Read its README and the installed
-kit-setup instructions before changing project files.
-
-Use this client's native plugin manager. Install and enable Core, plus the
-Python pack only if the project actually uses Python. In an empty project,
-start with Core only; do not choose a framework or create application code.
-Install other optional packs only if I request them. Reuse an existing matching
-marketplace; do not replace a different source or remove other plugins.
-Let the native plugin manager fetch and cache the public marketplace; keep the kit
-source outside this project and do not copy its skills into project-owned directories.
-
-I authorize the selected plugin installs, missing AI configuration files, and
-clearly marked additive kit sections in existing instructions. Preserve all
-existing rules, settings, source files and .ai history. Never use --reseed or
-copy kit skills into .claude/skills or .agents/skills. Use uv for Python.
-
-Run kit-setup from the installed Core plugin against this project. If newly
-installed skills are not available in this session yet, locate and read the
-installed SKILL.md and follow it directly. Fill project commands and conventions
-from real files; leave unknowns explicit instead of inventing them. Proceed with
-these defaults without another planning confirmation. Ask only if a prerequisite,
-permission, conflicting configuration or destructive change needs my decision.
-
-Verify the selected plugins and versions through the native client, inspect the
-project changes, and confirm the existing content was preserved. Report what was
-installed, files created/updated, unresolved facts, and any restart needed to load
-new tools. Do not commit, push or deploy.
-```
-<!-- agent-install-prompt:end -->
-
-</details>
-
-For all capabilities, append: **"Install all five kit packs."** For a smaller set,
-name which optional packs to add, such as Research or Orchestration; the agent
-should honor their Core prerequisites. No new configuration format is needed.
-
-### New project
-
-1. Create an empty project folder (and a Git repository if you want version control),
-   then open an agent session in that folder.
-2. Paste the prompt. Core can be installed before you choose a language or framework.
-   If the stack is already decided, say so; otherwise unknown commands stay explicit.
-3. Review the generated instructions and `.ai/` files, then start a fresh session
-   when the client needs it to load the installed skills and MCP tools. The `.ai/`
-   folder kit-setup creates is also what the kit's checks look for to find the
-   project, so they work before the folder is a Git repository.
-
-### Existing project
-
-1. Open the existing repository in the agent. Its manifests, CI, commands and current
-   instructions are the evidence for setup.
-2. Paste the same prompt. Existing `AGENTS.md`, `CLAUDE.md`, client settings and `.ai/`
-   history must be preserved; only missing files and marked additions are authorized.
-3. Review the diff before committing. Installing plugins does not remove legacy skill
-   copies automatically; resolve any migration separately instead of overwriting them.
-
-The [setup file table](#set-up-a-project) explains ownership. The commands below are
-the manual equivalent and are useful when diagnosing an agent installation.
-
-**Measured trials:** agent-led installation has been timed; see
-[how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is).
 
 ### Claude Code
 
@@ -771,17 +748,20 @@ folder instead:
 /lemmi-ai-kit-core:kit-setup workspace
 ```
 
-It reads what each service repository declares — its build file, its `AGENTS.md` or
-`README.md`, OpenAPI, `.proto` and GraphQL files, route tables — and proposes one team map
-with a row per service and a short workspace overview, written into a file, `.ai/team-map.md`,
-beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports. That `AGENTS.md` holds the
-kit's rules and a short pointer to the file, so of the team map only the pointer loads in every
-session, and a session reads the table when it needs it. Whatever it cannot find stays empty and is listed for your team to fill, never
-guessed. It asks before it writes, and nothing goes into a service repository unless you approve
-setting that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's
-own `AGENTS.md` loading, for you to add. A later `/lemmi-ai-kit-core:kit-setup refresh` leaves the
-team map and the overview unchanged and prints the command that regenerates them. The
-[adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
+- **It reads** what each service repository declares: its build file, its `AGENTS.md` or
+  `README.md`, OpenAPI, `.proto` and GraphQL files, route tables.
+- **It proposes one team map**, a row per service plus a short workspace overview, in
+  `.ai/team-map.md` beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports.
+- **Only a pointer loads in every session.** That `AGENTS.md` holds the kit's rules and a short
+  pointer to the map, and a session reads the table when it needs it.
+- **Nothing is guessed.** What it cannot find stays empty and is listed for your team to fill.
+- **It asks before it writes**, and writes into a service repository only if you approve setting
+  that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's own
+  `AGENTS.md` loading.
+- **A later refresh keeps the map.** `/lemmi-ai-kit-core:kit-setup refresh` leaves the team map and
+  the overview unchanged and prints the command that regenerates them.
+
+The [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
 through it.
 
 ```mermaid

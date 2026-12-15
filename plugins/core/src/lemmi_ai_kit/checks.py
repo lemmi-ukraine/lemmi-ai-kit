@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
+from lemmi_ai_kit.programs import find_program
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -2284,7 +2285,7 @@ class AnchorResolver:
         message can carry an absolute path, and this output is pasted into hand-offs."""
         try:
             done = subprocess.run(
-                ["git", *args],
+                [find_program("git"), *args],
                 cwd=self.root,
                 capture_output=True,
                 env={**os.environ, "MSYS_NO_PATHCONV": "1"},
@@ -3372,7 +3373,7 @@ def _config_tracking(root: Path) -> str:
     an answer of its own, never tracked or untracked."""
     try:
         done = subprocess.run(
-            ["git", "ls-files", "-z", "--", CODEX_CONFIG],
+            [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
             cwd=root,
             capture_output=True,
             env={**os.environ, "MSYS_NO_PATHCONV": "1"},

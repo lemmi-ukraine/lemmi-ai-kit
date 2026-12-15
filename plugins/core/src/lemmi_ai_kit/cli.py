@@ -114,6 +114,7 @@ from lemmi_ai_kit.manifest import (
     repository_root,
     skills_root,
 )
+from lemmi_ai_kit.programs import find_program
 
 
 # argparse %-formats every help string when it renders one, and a subparser's own help= renders only
@@ -1407,7 +1408,7 @@ def _held(root: Path, relative: str, path: Path) -> str | None:
     try:
         done = subprocess.run(
             [
-                "git",
+                find_program("git"),
                 "--no-optional-locks",
                 "-C",
                 str(root),

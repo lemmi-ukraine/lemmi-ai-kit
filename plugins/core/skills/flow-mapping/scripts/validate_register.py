@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flow_support import probe_project
+from flow_support import find_program, probe_project
 
 REPO_ROOT = Path.cwd().resolve()
 DEFAULT_CODE_ROOT = REPO_ROOT
@@ -198,7 +198,16 @@ _TRACKED_CACHE: dict[str, bool] = {}
 
 def _ls_tree_finds(rel_path: str, *options: str) -> bool:
     result = subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", *options, "HEAD", "--", rel_path],
+        [
+            find_program("git"),
+            "ls-tree",
+            "-r",
+            "--name-only",
+            *options,
+            "HEAD",
+            "--",
+            rel_path,
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

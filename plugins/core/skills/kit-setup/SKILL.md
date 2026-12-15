@@ -233,11 +233,14 @@ later:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-In **AGENTS.md**, replace each `TODO(project)` stub with a marked block,
-keeping all other content verbatim: each `> TODO(project)` blockquote, and the
-inline `TODO(project): ...` sentence in checklist item 4, which the block replaces
-whole, its begin marker, content and end marker each on a line of its own, indented
-under the item (kit-setup's markers always stand alone on their lines). After Step 0's append
+In **AGENTS.md**, replace each `TODO(project)` stub with a marked block, keeping all
+other content verbatim but the example command block below the Commands stub, which
+the `commands` block replaces too, and the italic empty-state line under
+`### Project rules`, which a real rule replaces, as the table says. The stubs are each
+`> TODO(project)` blockquote, and the inline `TODO(project): ...` sentence in
+checklist item 4, which the block replaces whole, its begin marker, content and end
+marker each on a line of its own, indented under the item (kit-setup's markers always
+stand alone on their lines). After Step 0's append
 ([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
 the appended stubs are filled the same way, as in a seeded file:
 
@@ -286,15 +289,22 @@ next heading of the same or a higher level):
 - **Its `## Skills` section is the kit's own rendering**, which its first paragraph
   shows by opening with the printed block's first sentence, *This is a catalog, not an
   installation record.* Offer the block in its place, but first show each list item
-  there that names a skill the block does not: a project adds its own skills to this
+  there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
+  table in `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
+  Core ships that file whole but prints only the packs its payload holds, so a line
+  for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
+  is the kit's and is replaced, not carried), because a project adds its own skills to this
   section, and `audit-skills` reports a project-local skill missing from it as MAJOR
   registration drift. Compare names as `audit-skills` reads them (an item's first word,
   backticks and a leading `/` removed, the part after its last colon), not whole lines:
   an older kit catalog words a line differently for a skill the kit still ships, and
   that line is replaced, not carried. Carry the shown items over, unless the user drops
-  one, below the block's end marker and above the next level-2 heading: `audit-skills`
-  reads the section on to that heading, so it still counts them, and Step 5 regenerates
-  only the text between the markers, so it never removes them. Show the replacement and
+  one, directly below the block's end marker under a heading of their own,
+  `### Project skills`, written only when an item is carried: there they stay inside the
+  section, before any heading that ends it, and a skill the user invokes does not read
+  as one of the block's hidden internal skills. `audit-skills` reads the section on to
+  the next level-2 heading, so it still counts them, and Step 5 regenerates only the
+  text between the markers, so it never removes them. Show the replacement and
   the carried items as one diff.
 - **It has any other `## Skills` section:** show that section beside the block and let
   the user pick: keep it and write nothing, replace it with the block, or add the block
@@ -309,10 +319,10 @@ endings: the printed block has LF line endings only.
 Existing file content is never discarded: show which marked blocks would be
 added or changed as a diff, apply only what the user approves, and fold in —
 never delete — their existing content. Outside the marked blocks, a write
-replaces only text the kit seeded (the stubs and the empty-state line Step 3
-fills, and the kit's own rendering of a kept `CLAUDE.md`'s `## Skills`
-section, with the project's items carried over) or a `## Skills` section the
-user picked to replace.
+replaces only text the kit seeded (the stubs, the Commands example block and
+the empty-state line Step 3 fills, and the kit's own rendering of a kept
+`CLAUDE.md`'s `## Skills` section, with the project's items carried over) or a
+`## Skills` section the user picked to replace.
 
 ## Step 5 — Refresh mode
 
