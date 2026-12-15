@@ -19,13 +19,13 @@
 
 ## 2026-12-15
 
-### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are gone from the orchestration skills
+### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
 - **Category:** Consistency
 - **Hypothesis:** By making the isolation of parallel writers the project's own rule, stated in one section that every other place points to, we expect sessions in this repository to stop treating the worktree question as open, because the shipped skills forbade what the operator had ruled.
-- **Signal:** The next two session retrospectives after both packs are installed: count the sessions that asked the operator whether a worktree is allowed, or that stopped on the two rules' conflict, after their brief already named one. CONFIRMED at 0 in both windows with at least 3 sessions that created a worktree; REFUTED at 2 or more.
+- **Signal:** The session retrospectives after both packs are installed: the first two, or those of the 8 weeks after the install, whichever comes first. Count the sessions that raise a conflict between two worktree rules, or that refuse or drop a worktree their brief names; asking the operator's word for one does not count, because this repository's rule requires it. CONFIRMED at 0 with at least 3 sessions that created a worktree; REFUTED at 1 or more; with fewer than 3 such sessions, undecided.
 - **Risk:** A project with no written rule keeps the old default, so nothing changes there; a project that chooses worktrees meets the hazards section 11 still lists.
 - **Status:** PENDING
-- **Changelog ref:** 2026-12-15 — The isolation of parallel writers is the project's rule, and one consumer's details are gone from the orchestration skills
+- **Changelog ref:** 2026-12-15 — The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
 
 ### [INFRA-MODIFIED] Every pytest run of the kit's own suite names the tests it skipped
 - **Category:** Observability

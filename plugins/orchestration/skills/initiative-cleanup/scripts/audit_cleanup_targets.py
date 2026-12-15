@@ -18,8 +18,8 @@ THE SECOND AXIS, ADDED 2026-08-19
 Until this revision every gate here answered ONE question: *is the work this file describes
 implemented?* (SKILL.md step 4a). That question is right for a spec and structurally
 unanswerable for session scaffolding -- a dispatch brief describes no code, so no symbol
-exists to prove and it can never satisfy 4a. Measured on `.specs/feedback-relevance-and-
-realism` (2026-08-19): 51 briefs + 85 capture files = 136 of 157 tracked
+exists to prove and it can never satisfy 4a. Measured on one finished
+initiative's spec folder (2026-08-19): 51 briefs + 85 capture files = 136 of 157 tracked
 files were unreachable by the only gate the skill had, and the run still reported success.
 
 Two blindnesses let that pass, both reproduced before being fixed:
@@ -596,7 +596,7 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
       1. The file's own text says its work has not happened yet (PENDING_MARKERS).
       2. No decision record cites it, so archiving it is the only copy leaving the repo.
 
-    Measured 2026-08-19: several briefs in `ranking-relevance-study` carry traps
+    Measured 2026-08-19: several briefs in one initiative's folder carry traps
     recorded nowhere else, and one (`DG1-run-the-deferred-gates.md`) is a brief for a session
     scheduled ~2 weeks out. "The session returned" is not the test; "the reasoning has
     another home" is.
@@ -687,7 +687,7 @@ def cmd_fundep(root: Path, target: str) -> int:
 
     A citation goes stale silently and is fixed by an edit. A functional dependency BREAKS,
     and no amount of re-annotation repairs it. `regenerate-prompt-packet.sh` in
-    `ranking-relevance-study` holds 9 capture paths in a `FILES=()` array; each is an
+    one initiative's folder holds 9 capture paths in a `FILES=()` array; each is an
     argument to a running program, not a reference in prose. Crossing that line without
     noticing is how a documentation sweep silently becomes a code change.
     """
