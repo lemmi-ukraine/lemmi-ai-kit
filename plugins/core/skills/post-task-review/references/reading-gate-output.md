@@ -201,6 +201,11 @@ by a single known-positive/known-negative pair.
 
 ---
 
+- **A GitHub API reply that lacks the expected key is cannot-measure, never an empty list.** A
+  rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
+  print the reply's status and message, check one known-present object first, and use an
+  authenticated call for anything a decision rests on.
+
 ## The shape they share
 
 In every case the command ran, exited as designed, and printed a true statement — about something

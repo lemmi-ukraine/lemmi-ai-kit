@@ -11,6 +11,9 @@ invisible to anyone working from it.
 - [ ] Produced a LIST of affected callers/callees/tests — not an opinion
 - [ ] Every item in that list either reviewed or explicitly excluded with a reason
 - [ ] Every sweep for readers of a symbol, a claim or an old name counted untracked files (`git grep -n --untracked`, with `git ls-files --others --exclude-standard` for new files) and says which form ran next to its count
+- [ ] A removed or corrected claim was searched by its wording family, case-insensitively, over every tracked text file with whitespace collapsed across lines, the search fired first at a wrapped sentence known to be present: a line-based search cannot see a phrase a line wrap splits
+- [ ] A reader census ran twice, by the file's path and by the words files use for the thing (a skill that reads the buffer may call it the snapshot or the intake), every concept-only hit opened, both commands written beside the count
+- [ ] `review_core.py` was given every changed constant and body-only changed function with `--symbol`, run here with `--tests 'tests/test_*.py' 'plugins/*/skills/*/scripts/test_*.py'`, and git-ignored folders (`.specs/`, `tasks/`, `.ai/handoffs/`) were searched by hand with a control: its zero covers none of them
 
 ## Steps 1–6: Code Review
 
@@ -101,6 +104,9 @@ were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or add
 - [ ] Asked: is it detailed enough? what was missed? what would a reviewer object to?
 - [ ] Stated what the challenge CHANGED, including "nothing" — silence is not a result
 - [ ] Ran BEFORE the handoff is written, never after
+- [ ] The `close_state.py` line printed beside the Step Inventory, or one sentence naming which mandated steps ran and which did not: in 24 sessions of one retrospective the line alone was read as "the review ran"
+- [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it
+- [ ] A coordinator ran this review as the last step of its per-task loop, after the commit; a review deferred to a phase's end is named in the progress note with the events it covers
 - [ ] Finished artifact read end to end: the document, plan or report as it now stands, after the last edit (not its diff, not a checker's verdict); yes or no, with what was read
 
 ## Common Mistakes Caught in Past Reviews

@@ -196,3 +196,16 @@ uses the kit. The gap is between that and what it was taken to cover.
   it from the repository root, or with `git -C <root>`, and print its scan surface
   (`git ls-files .specs` run inside `.specs/` found no tracked spec file; from the root the count was
   21 by `git ls-files` and by `git ls-tree`).
+
+## Three claims that outran their evidence
+
+- **A measured runtime behaviour holds for the versions it was measured on.** State them, and
+  measure every supported version that is installed before a comment, a changelog line or a test
+  docstring says it: `chr(0x80000000)` raises OverflowError on 3.11 and 3.12 and ValueError on 3.13.
+- **When a record states a verdict, name who gave it in the first line written** ("the run's own
+  reader judged ..."): summaries copy that line, not its source, and one record's reader was later
+  quoted as an independent judge.
+- **A summary of several commits generalises one commit's proof.** Before handing over a pull
+  request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
+  and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
+  corrected five such sentences in two texts.

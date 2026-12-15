@@ -459,6 +459,19 @@ is in section 15.
   checker passed its probe because its positive planted only definition-line changes, and then
   missed 2 of 3 real signature changes.
 
+## 19. A rebase, and fixes found after the commits are built
+
+- **A rebase onto a main that moved a fixture or a layout breaks test plants and leaves location
+  sentences false, with no conflict in either.** Run every test file that reads the moved fixture,
+  grep the branch's added prose for every phrase that names the old place (the loose label as well
+  as the precise sentence), adapt the tests to the new default layout, and parametrize one
+  end-to-end case over both layouts.
+- **Fixes that touch commits below the tip, when each file belongs to one commit:** edit copies of
+  the files at the old tip with replacements that each must occur exactly once, write every output
+  only after all of them passed, rebuild each commit from the base with the file set it owns, and
+  write each message from its old one the same way. Split an edit by commit for a file two commits
+  touch.
+
 ---
 
 ## Why this file is prose and not a check

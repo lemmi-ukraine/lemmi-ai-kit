@@ -46,6 +46,10 @@ missing legacy buffer, folder or task file holds no lesson. A file standing at `
 store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
 `NotADirectoryError`, which is never a missing file.
 
+It reads the files of the checkout it runs in: a build clone holds the task's commits but not the
+session's lessons, so run it where the session wrote them (with --paths) and read a clone only for
+the push state. 0 lessons after a task that recorded some is a wrong-folder signal.
+
 A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
 stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
 disk, never committed): <paths>") and does not make the line `no` by itself. Git status still runs

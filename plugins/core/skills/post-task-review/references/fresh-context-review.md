@@ -42,3 +42,8 @@ run in its own context, not as a skill invoked from inside another.
 Read the return as claims. Trust a confirmation only if the planted claim was rejected, and treat a
 return that says nothing about it as unverified. The hand-off names the file that holds the
 reviewer's return and the result for the planted claim.
+
+A reviewer's proposed resolutions are claims too: 3 of 15 had defects that a check against the
+whole document found. Before applying one, check its text, not only its problem, against every
+clause it touches, and quote the corrected text in the run's record; where a finding rests on what
+a command prints, have the verifier run the command rather than read its code.
