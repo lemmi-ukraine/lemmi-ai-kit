@@ -206,6 +206,84 @@ To take a script off a list, fix it until its gate passes it given by path (the 
 config for basedpyright), then delete its entry in the same change: the test fails while
 an entry outlives its debt.
 
+## The Mac agent shell
+
+On the maintainer's Mac the agent's shell is zsh with Claude Code's shell snapshot, and `bash -c` or a
+`#!/bin/bash` script is macOS's bash 3.2. Each trap below gave a wrong, empty or half-run result at
+least once, most often a zero that read as a clean result.
+
+- zsh does not split an unquoted variable: `$FILES` holding several paths is one argument, so a
+  search or a `git add` over it reads one path that does not exist. Use an array (`"${paths[@]}"`),
+  `xargs`, or write the paths into the script, and run a search on a string known to be present
+  before reading its zero.
+- zsh applies modifiers after a colon: `"$T:tests/x.py"` reads `$T` with the `:t` modifier. Write
+  `"${T}:tests/x.py"`; a size of 0 from such a loop is a failed probe.
+- An exit code read through a pipe in zsh printed blank or the last command's code. Read it from the
+  command alone (`cmd > out.txt 2>&1; rc=$?`), never through a pipe or `PIPESTATUS`, or run the
+  sequence in `bash -c`, and fire the read at a script that exits non-zero first. A blank where an
+  exit code belongs is a failed measurement, not a pass.
+- `grep` in the agent's zsh is a ugrep wrapper that skips git-ignored paths in a recursive search
+  and misses non-ASCII with a POSIX class. For a sweep whose zero is a finding, use `git grep` (with
+  `--untracked --no-exclude-standard`) or `command grep -r`, and plant a positive inside an ignored
+  path first; count non-ASCII lines with `LC_ALL=C command grep -c $'[\x80-\xff]' <file>`.
+- `find` in zsh is a function that runs bfs; under bash it is BSD find, which has no `-printf` and
+  refuses an ISO `-newermt` value. Take base names with `sed 's#.*/##'` or `git ls-files`, give BSD
+  find `YYYY-MM-DD HH:MM:SS` under `TZ=UTC`, and never send a probe's stderr to `/dev/null`: the
+  error is the only sign that a 0 came from a failed `find`.
+- `git grep -E` with `\b` matches nothing (Apple Git's `-E` is POSIX): use `-F` for a name, `-P`
+  for `\b`, or `[[:<:]]` and `[[:>:]]` with `-E`, and fire the search at a known caller first.
+- bash 3.2 cannot parse a `case` with bare patterns inside `$( )`, and the script runs up to that
+  line before it dies: put the `case` in a function or give each pattern a leading `(`, and run
+  `/bin/bash -n` on every script before handing it over. It also loads no functions from
+  `source <(...)`, so two empty outputs compare equal: load functions from a file.
+- `mktemp -d` without a template ignores TMPDIR. Pass a template under `${TMPDIR:-/tmp}`, remove the
+  folder in an EXIT trap, and check the result is non-empty and the folder exists before `cd`,
+  chained with `&&`: a `cd` with an empty argument goes to the home folder, where one session's test
+  repository landed.
+- macOS `patch` applies a hunk at an offset or with fuzz without saying so: check with
+  `patch -p1 -F0 --verbose` and read the output, or use `git apply --check` in a clone; look for
+  `.orig` and `.rej` files before committing.
+- `rsync -a` from a fresh `cp -R` copy resets the modification time of unchanged files too, and
+  reviewers cite mtimes as evidence: copy with `cp -pR` or `rsync -a --no-times`.
+- python.org's Python has no certificate store: https from `urllib` fails with
+  CERTIFICATE_VERIFY_FAILED while `curl` works. Fire a link check at one known-good URL first and
+  set `SSL_CERT_FILE=/etc/ssl/cert.pem`, which holds under `python -I`.
+- The Write and Edit tools turn a backslash-u escape (a backslash, `u` and four hex digits) in the
+  text they are given into the character itself. Build such a text from a script or with `chr()`,
+  and count the file's non-ASCII lines after writing.
+
+## Windows notes
+
+Recorded on the maintainer's Windows PC before 2026-12-09; re-check them on a new Python or Git for
+Windows. The suite still carries Windows branches.
+
+- `python -I` ignores the environment variable that sets Python's I/O encoding, so the cp1252
+  console crash it is set to prevent still happens and reads like a "blocked" verdict: call `sys.stdout.reconfigure(encoding="utf-8")` at the
+  script's top, or write results to a UTF-8 file.
+- Git Bash rewrites `git show <rev>:<path>` into a Windows path list, and `MSYS_NO_PATHCONV=1`
+  exported for a whole call breaks `/c/...` paths (15 tests failed in one suite run): scope it to
+  the one git command, write path arguments in drive form, and pass paths to Windows programs
+  through `cygpath -w`.
+- A scratch clone's venv under Temp can lose its `python.exe` mid-task: check that it exists and is
+  not empty before and after every long run, and read an exit 127 or a trampoline error as a broken
+  venv, never as a result.
+- `Path.write_text` and `git apply` outside a repository wrote CRLF: write bytes, put
+  `-c core.autocrlf=false` into the patch-check command itself, make a code tree with
+  `git archive <commit>` (it writes LF), and count CR bytes after a scripted edit. `git checkout --`
+  does not repair such a working copy; delete the file and check it out again.
+- `OSError [WinError 1455]` in a subprocess is the machine's commit limit, not the change: read
+  `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory`, re-run the file once headroom is
+  back, and report the first run as could-not-run.
+- `grep -c $'\r'` miscounts carriage returns in both directions: count with
+  `tr -cd '\r' < FILE | wc -c`, and read a commit message's bytes from `git log -1 --format=%B`.
+- `Path` membership ignores case on Windows, so a case-sensitive rule tested by `Path` equality reads
+  `readme.md` as `README.md`: test a name as text (`path.name`), and where no available system shows
+  the failure, fire the test at a mutant whose lookup ignores case.
+- The suite's `_link_to` makes a broken junction for a file target without symlink privilege: a case
+  that links to a file uses `symlink_to(target)` and skips on `OSError`.
+- An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
+  `PermissionError` and so fires a cannot-list guard on Windows.
+
 ## Running a skill's eval prompts
 
 Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
