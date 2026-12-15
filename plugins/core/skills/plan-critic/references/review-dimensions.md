@@ -267,3 +267,27 @@ or per record.** Skip it for every document that states no such number.
   the author's claim, and it needs its own listing.
 
 > Automatic flag: a count or per-caller claim with no enumerated rows beside it.
+
+## Shapes that passed every gate while the document was wrong
+
+- **Another spec's id in a table cell** still needs `<slug>#<id>`, whatever column names the spec:
+  run the bare-id census, fired first at a planted undefined id, before the review.
+- **A claim about what CI runs or reads** passed three gates and three fresh readers and was false:
+  open the workflow file at the pinned commit and cite its line, and give one reader a CI fact as its
+  control claim.
+- **A sentence that defers a question to a later gate** is false while another pass of the skill
+  still asks it at the earlier one: grep for every pass that asks it and defer each, or put the
+  leftover to the owner.
+- **A count identity in an output format** ("N is M plus K") is false unless it covers every end
+  state a finding can reach across the skill: list them and write the identity as definitions of its
+  terms, and give a fresh reader the identity as a claim to refute.
+- **A stale-copy grep in an acceptance criterion** lists the plant literals its own test plan adds as
+  expected hits.
+- **Reading cite-check.** It reads only `path:line` citations from the repository root, so a bare file
+  name, a line-only citation or a line cited in prose is invisible to it (`CITE-CHECK NOT MEASURED`
+  for a document with none); an abbreviated path reads as resolved to a person and as missing to the
+  checker. A plain citation resolves at the working tree and passes when that line exists there:
+  cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
+  plain citation is at that commit, and pin a second tree's citations in a checking copy. An
+  untracked spec file is cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
+  `--tasks` in its own work folder.

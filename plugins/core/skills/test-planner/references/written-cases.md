@@ -133,3 +133,24 @@ Postconditions
 The last line is a negative control. The case renews five days early on purpose: on the due date
 itself both rules give the same answer, and the case could not tell them apart
 ([design-techniques.md](design-techniques.md), Discriminating Data).
+
+## Cases whose evidence is a run
+
+- **CI output.** Write an expected result about CI only as something the job's log shows: CI runs a
+  bare `pytest`, which prints a skip count and no names and captures what a passing test prints.
+  Compare the skip count with the last green run on main, print a figure with
+  `capsys.disabled()` (name it in the brief's criterion), and take a per-case skip list from a
+  local `pytest -rs --no-fold-skipped`.
+- **A platform-bound case** names a runner per platform (a CI job or a machine) with its fallback
+  (`accepted-unverified`), and a manual measurement's sample is written as a selection rule plus the
+  ids it picked, so a lost machine shows as an unrun row.
+- **A diff base is the phase's build base, never a commit id;** at a re-baseline, grep the cases for
+  commit ids.
+- **A check whose evidence is a script's saved output covers only the tree it ran on:** mark it with
+  the files it reads, re-run it at the final-tree gate when a later commit touches one, and save the
+  output beside the plan.
+- **A real-data trial's verdict holds for the commit it ran on.** Keep its scratch inputs and scripts
+  until the frozen gate; at each later commit, a tests-only change needs no re-check, and code the
+  trial read gets the run repeated on the kept inputs with a byte comparison of the output.
+- **A bar over real data takes its allowed values from the code's own constants,** never a list typed
+  from memory: dry-run it on a synthetic store that holds every fixed label first.

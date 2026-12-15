@@ -375,6 +375,14 @@ it runs in **both** directions once `tasks.md` exists:
    satisfy. Prose that names no case is not a test requirement.
 3. **Re-run after any amendment.** Adding a condition, case, or task after reconciliation
    silently re-opens it — the pass was valid only for the state it ran against.
+4. **Tick each acceptance criterion against the cases it cites, by name, never a task against a
+   case range.** A criterion no case can fail is a missing `TC-`. Write each task's Test
+   requirements from the last task whose command or function the case runs ("green at this task",
+   plus "also exercised by"), with id intersection only as the cross-check. A change after approval
+   that adds a test, or hands work to another task, writes the case and the receiving task's
+   criterion in the same edit; a criterion about what a session does names the text the session
+   reads. A green reconcile, or an id-and-file census, does not show that none is missing: before
+   the tasks gate, a builder's-eye reader for about every seven tasks checks them against the code.
 
 The traceability matrix records **verification status**, not just the mapping. A requirement
 mapped to a case that was never written or never ran is the appearance of coverage without the
