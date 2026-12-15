@@ -989,7 +989,8 @@ judges by the shape of the command text, best-effort and with known gaps.
   folder. Run from a workspace folder that holds several repositories, the drain gate reads its
   record from the workspace, not from the repository being drained: write the day's record where the
   hook's denial names it as well as in the repository, and never route around a denial with another
-  spelling of the path.
+  spelling of the path. A feature keyed on the session's root states which project it means when
+  that root holds several repositories, and tests a session recorded at the parent folder.
 
 ## Sizing a Large Drain
 

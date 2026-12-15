@@ -378,11 +378,19 @@ it runs in **both** directions once `tasks.md` exists:
 4. **Tick each acceptance criterion against the cases it cites, by name, never a task against a
    case range.** A criterion no case can fail is a missing `TC-`. Write each task's Test
    requirements from the last task whose command or function the case runs ("green at this task",
-   plus "also exercised by"), with id intersection only as the cross-check. A change after approval
-   that adds a test, or hands work to another task, writes the case and the receiving task's
-   criterion in the same edit; a criterion about what a session does names the text the session
-   reads. A green reconcile, or an id-and-file census, does not show that none is missing: before
-   the tasks gate, a builder's-eye reader for about every seven tasks checks them against the code.
+   plus "also exercised by"), with id intersection only as the cross-check. Check the routing rule
+   itself, not only the id partition: for each case, the command its row runs against the task that
+   lists it, read from the two documents, never from the script that wrote them; gate, manual and
+   review cases go in a hand table. A change after approval that adds a test writes its case in the
+   same edit, and any task text that hands work to another task writes the receiving task's
+   criterion in the same edit, each receiving task grepped for it before the plan is called
+   reconciled; when a criterion or ruling is added, list every task whose code a case expects to
+   follow it and give each the criterion, and have a fresh reader ask of every new or changed case
+   which task's code makes it pass. A criterion about what a session does names the text the
+   session reads. A green reconcile, or an id-and-file census, does not show that none is missing:
+   before the tasks gate, a builder's-eye reader for about every seven tasks checks them against the
+   pinned code, each given one claim false by a deciding line, and the gate holds on their Blockers
+   and Majors.
 
 The traceability matrix records **verification status**, not just the mapping. A requirement
 mapped to a case that was never written or never ran is the appearance of coverage without the

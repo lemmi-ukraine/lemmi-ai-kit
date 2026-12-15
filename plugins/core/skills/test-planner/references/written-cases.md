@@ -146,11 +146,19 @@ itself both rules give the same answer, and the case could not tell them apart
   ids it picked, so a lost machine shows as an unrun row.
 - **A diff base is the phase's build base, never a commit id;** at a re-baseline, grep the cases for
   commit ids.
+- **An expected exit code is checked against today's behaviour first:** run or read the base on the
+  same input, and when the code matches today's for another reason, put the message in the expected
+  result and today's message among the must-nots, or the case passes on the unchanged base.
 - **A check whose evidence is a script's saved output covers only the tree it ran on:** mark it with
   the files it reads, re-run it at the final-tree gate when a later commit touches one, and save the
   output beside the plan.
 - **A real-data trial's verdict holds for the commit it ran on.** Keep its scratch inputs and scripts
   until the frozen gate; at each later commit, a tests-only change needs no re-check, and code the
-  trial read gets the run repeated on the kept inputs with a byte comparison of the output.
+  trial read gets the run repeated on the kept inputs with a byte comparison of the output, and a
+  re-timing where the trial timed it, written as a section of the trial's record that names the tip
+  (`git diff --name-only <trial commit> <tip>` decides; tests and documents only need none). Delete
+  the kept copies, which hold session ids and transcript text, only after the last re-check.
 - **A bar over real data takes its allowed values from the code's own constants,** never a list typed
-  from memory: dry-run it on a synthetic store that holds every fixed label first.
+  from memory: dry-run it on a synthetic store that holds every fixed label first. Where the bar
+  compares two instruments, list the shapes they read differently by design (wrappers such as
+  `nohup` or `bash -c`, a variable set in the same command) before it says "0 differences".

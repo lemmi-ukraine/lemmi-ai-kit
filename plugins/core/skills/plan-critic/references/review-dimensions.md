@@ -290,4 +290,8 @@ or per record.** Skip it for every document that states no such number.
   cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
   plain citation is at that commit, and pin a second tree's citations in a checking copy. An
   untracked spec file is cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
-  `--tasks` in its own work folder.
+  `--tasks` in its own work folder. A `(@ fork base)` stamp is read at `--at` too and resolves to
+  other lines without a word: rewrite each stamped group as `<commit>:path:line` in the checking
+  copy. Record lines the kit prints inside a fixture as counted false positives rather than
+  rewording the expected output, and have a script that edits citations work on whole list items (a
+  wrapped item is one logical line, reported at its first line), then run the check again.

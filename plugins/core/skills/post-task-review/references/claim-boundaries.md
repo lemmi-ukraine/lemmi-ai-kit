@@ -197,7 +197,7 @@ uses the kit. The gap is between that and what it was taken to cover.
   (`git ls-files .specs` run inside `.specs/` found no tracked spec file; from the root the count was
   21 by `git ls-files` and by `git ls-tree`).
 
-## Three claims that outran their evidence
+## Four claims that outran their evidence
 
 - **A measured runtime behaviour holds for the versions it was measured on.** State them, and
   measure every supported version that is installed before a comment, a changelog line or a test
@@ -209,3 +209,9 @@ uses the kit. The gap is between that and what it was taken to cover.
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
   corrected five such sentences in two texts.
+- **Rate a non-regular-file hazard (a FIFO, a device or a socket in a file's place) by what can
+  deliver one:** a local process (a FIFO, a socket), a commit (git stores no FIFO, but a committed
+  symlink can point at a device), or nothing (an ignored path the kit writes itself). Count the
+  path's readers too: a tracked file that many readers share needs one shared safe-read helper, not
+  a guard in one command, and a hazard only a local user can create, with an interruptible effect,
+  is Minor.

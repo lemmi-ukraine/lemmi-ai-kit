@@ -131,7 +131,10 @@ logged too low goes on without the agreement it needed, while one logged too hig
 question. A row whose Updated cell names a spec document (spec, design, tasks, test plan) is
 `design` or `scope`, never `detail`, and each document it names carries a
 `Changed after approval: CH-nn` line for it: in one spec 6 of 15 `detail` rows had edited approved
-text. After writing a row, grep each document its Updated cell names for the row id.
+text. After writing a row, grep each document its Updated cell names for the row id. A row that
+swaps an approved rule for a record to be kept (a table, a file, a count) names who writes it and
+where, and the same step puts it into every brief that copies the old text: grep the briefs for the
+record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
 
 ### The marker line and the Agreed cell
 
@@ -189,6 +192,11 @@ Each of these left an approved spec saying something false while every checker p
   read as one space, and treat 0 or more than 1 hits as a failure, with a planted control on each
   side. A checker of "old text absent" counts the old text outside the new text's occurrences
   (an insertion keeps it inside) and prints both counts; a log names an old phrase by paraphrase.
+  Quote a replaced passage by its first and last sentence and check that the last one ends it, and
+  re-run the quote check after every fix pass that edits a quoted document. Fire the checker's two
+  planted pairs (an absent old text with a present new one, and a present old text) in the same
+  run, and mark a pair that a later edit reshapes on purpose as superseded where the pairs are
+  listed.
 - **A change to approved documents that someone else is editing** lands as an anchored edit script
   (each anchor must occur exactly once, all or nothing, the spec's own checkers as its verdict) with
   a selftest, for the owner to apply between builds; one reviewer re-derives every restated count.
@@ -200,6 +208,10 @@ Each of these left an approved spec saying something false while every checker p
 - **A re-baseline's "added since approval"** is checked at the approval commit
   (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
   changed is not a test that was added.
+- **After a re-baseline, diff each document against its `*.approved.md` copy** and require every
+  changed hunk to sit under a marker or in a logged `detail` row, with each marker's CH row naming
+  the passage in its Updated cell. Work from the diff, never only from the change list: passes that
+  worked from the list missed three changed passages that only the diff showed.
 - **Name a version or schema step as "the next after the base's", never a number,** and at build
   start search every origin ref for the next number with a control hit on the current one.
 
