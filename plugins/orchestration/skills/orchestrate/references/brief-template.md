@@ -302,8 +302,8 @@ the brief: apply each one to the brief you are about to send.
 - **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
   file only as an "Only in" line.
 - **Write a done line on counts as passed plus skipped equals collected**, with the skip reasons
-  from `-rs`: a line of "at least the base count plus the new tests" cannot hold where tests skip by
-  design.
+  from `-rfEs` (a bare `-rs` drops the FAILED lines from the summary): a line of "at least the base
+  count plus the new tests" cannot hold where tests skip by design.
 - **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
   copy** that writes nothing when a count differs, and compare the applied folder with the builder's
   copy byte for byte before reading the diff.

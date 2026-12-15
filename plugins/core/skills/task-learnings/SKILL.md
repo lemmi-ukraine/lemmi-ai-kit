@@ -152,7 +152,9 @@ otherwise it runs items 1 to 8 and appends no counts.
    against the notes you received.
 
 4. **Exit codes:** `0` digest written · `1` the session dir could not be derived (the working
-   directory is not the project root: pass the session dir as the first argument) · `4` ambiguous
+   directory is not the project root: pass the session dir as the first argument; a shell that moved
+   into a repository below the launch folder reports "no session matching id": pass the folder of
+   `~/.claude/projects/` that holds `<SESSION-ID>.jsonl`) · `4` ambiguous
    `current` (re-run with the explicit id) · `3` leak gate tripped and the digest was deleted →
    write **no** interaction entries · `5` a listed session could not be measured (no transcript
    in this project's session folder, unreadable, or a processing error): the digest is kept and
