@@ -83,6 +83,10 @@ claims stands.
   mutant survived, re-plant the mutant against every test that names the case (observed once: the new
   tests caught 15 of the 16 testable mutants at once; the 16th survived because a second new test
   also named its case, and a stronger plant that renamed both tests was caught).
+  One script runs them, and it runs pytest only:
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --project <dir>`.
+  The file is TOML: `[run]` holds `tests`, `new_tests`, `import_roots` and `probe_module`; each `[[mutant]]` holds
+  `id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind`, `expect_tests` and `expect_message`.
 - **The return ends with what the reader did not check.** Step 9 of the review asks the same of its
   author. The reader lists the files, claims and places it did not reach and says how it knows the
   list is complete, or says UNKNOWN. A return with no such list does not say how far the reader got,

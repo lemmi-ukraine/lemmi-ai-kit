@@ -1,0 +1,973 @@
+#!/usr/bin/env python3
+"""Plant mutants in a copy of a project, run its pytest tests, and report verdicts that cannot read as proof.
+
+WHY THIS EXISTS
+---------------
+A reviewer proves a new test by planting a mutant, a change that breaks the behaviour the test
+guards, and checking that the test then fails. Loops written task by task gave false verdicts: a
+fixture error counted as a kill, a replaced text that matched three sites, a stopped run's mutant
+taken for the baseline, a copy that was not what the tests imported. This script takes the mutants
+as data and refuses each of those shapes. It runs pytest only, in a copy of the project, and never
+writes the project.
+
+USAGE
+-----
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <mutants.toml>
+        [--project <dir>] [--python <interpreter>] [--work <dir>] [--keep] [--timeout <s>] [--json <file>]
+
+`--project` defaults to the current folder. `--python` is the interpreter that runs pytest in the
+copy; without it, a copy that holds `uv.lock` gets its own environment from `uv`, and any other
+copy needs `--python`. `--work` is a folder that is empty or holds a runner's `manifest.json`, and is
+never removed; it keeps its snapshot, so a project that changed needs a new folder. Without it the
+runner makes a temporary folder and removes it, unless `--keep`. `--timeout` limits each pytest run,
+600 seconds by default. `--json` writes the report lines and the exit code as JSON, at a path outside
+the project.
+
+THE DEFINITIONS FILE (TOML)
+---------------------------
+    [run]               tests (node ids, required), new_tests (the round's new tests), import_roots
+                        (folders of the copy put first on PYTHONPATH), probe_module (a module that
+                        must import from inside the copy)
+    [[mutant]]          id, file (relative, no ".."), old, new, reason (required); count (how often
+                        `old` occurs, default 1); kind ("plant" on exactly one table, none on the
+                        others); expect_tests (tests that must fail) and expect_message (a text one
+                        of their failures must contain)
+
+A key outside these, a missing required key, `old == new`, no plant or two, or a `file` that is
+absolute or holds ".." refuses the file before any run. A node id that names a file or a class
+selects every test under it.
+
+WHAT IT DOES
+------------
+It copies the project's files (git's list when the project is a work tree, else a walk) with a
+pristine snapshot beside the copy, runs the named tests unchanged (the baseline), then the plant,
+which must fail every named test, then each other mutant, restoring the file after each. Each run is
+`python -B -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=<work>/junit/<label>.xml
+--basetemp=<work>/bt/<label> <tests>` in the copy, where `python` is the test interpreter, with
+PYTEST_ADDOPTS removed. Verdicts come from the JUnit report, never from the exit code alone: pytest
+9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
+fails to import. A kill not for its reason is counted with the survivors in the summary.
+
+THE REPORT
+----------
+Stdout carries every line but `error:`, which goes to stderr.
+
+    restored: <path>                           a file put back from the snapshot (a stopped run's)
+    provenance: <module> imported from <path>  ends ", outside the copy" when it is, and no run follows
+    run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>     exit 124: stopped at the limit
+    baseline: green (<n> tests) | red: <node id>[, ...] | collected no test (pytest exit code <code>)
+    plant <id>: killed by <node id>[, ...] | not killed by <node id>[, ...] | unusable: <reason>
+    mutant <id>: killed by <node id>[, ...] | survived | killed, not for its reason (failed: <node id>[, ...])
+    mutant <id>: unusable: <reason>            collection error | errors, not failures |
+                                               old text found <found> times, expected <declared> |
+                                               timed out after <limit> s | run stopped early (<n> of <m> tests)
+    plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
+    new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
+    summary: <k> killed, <s> survived, <u> unusable, exit <code>
+    error: <message>                           a refused file, work folder or option, or an unexpected error
+
+An unusable plant, or a blind one, stops the run before any other mutant.
+
+EXIT CODES
+    0  every mutant was killed for its reason
+    1  a mutant survived, or was killed not for its reason
+    2  not measured: a refused file or option, a red or empty baseline, a plant that was blind or
+       unusable, a module imported from outside the copy, any unusable mutant, an unexpected error
+       (one `error:` line with the last line of its traceback); 2 wins over 1
+
+Python 3.11 or later, standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import errno
+import hashlib
+import json
+import ntpath
+import os
+import posixpath
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import xml.etree.ElementTree as ET
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import cast
+
+# uv may pick an older interpreter than the kit's minimum, and `tomllib` needs 3.11.
+if sys.version_info < (3, 11):  # noqa: UP036
+    sys.stderr.write("error: Python 3.11 or later is required (tomllib)\n")
+    raise SystemExit(2)
+
+import tomllib  # noqa: E402
+
+USAGE = (
+    'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" '
+    "--defs <mutants.toml> [--project <dir>] [--python <interpreter>] [--work <dir>] "
+    "[--keep] [--timeout <s>] [--json <file>]"
+)
+GIT_SECONDS = 60
+KILL_WAIT_SECONDS = 5
+DEFAULT_LIMIT_SECONDS = 600.0
+TIMED_OUT_CODE = 124
+EXIT_MEASURED_OK = 0
+EXIT_SURVIVOR = 1
+EXIT_NOT_MEASURED = 2
+NO_TEST_CODES = (4, 5)
+PYTEST_STOP_CODES = (3, 4, 5)
+BASELINE = "baseline"
+KILLED = "killed"
+SURVIVED = "survived"
+UNUSABLE = "unusable"
+WEAK = "killed, not for its reason"
+PLANT_KIND = "plant"
+COLLECTION_FAILURE = "collection failure"
+GIT = "git"
+UV = "uv"
+LOCK = ".lock"
+MANIFEST = "manifest.json"
+SKIPPED_FOLDERS = frozenset(
+    {".git", ".venv", "__pycache__", ".pytest_cache", "node_modules"}
+)
+ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+TOP_KEYS = frozenset({"run", "mutant"})
+RUN_KEYS = frozenset({"tests", "new_tests", "import_roots", "probe_module"})
+MUTANT_REQUIRED = ("id", "file", "old", "new", "reason")
+MUTANT_KEYS = frozenset(
+    {*MUTANT_REQUIRED, "count", "kind", "expect_tests", "expect_message"}
+)
+PROVENANCE_CODE = (
+    "import importlib, sys; print(importlib.import_module(sys.argv[1]).__file__)"
+)
+UV_PYTHON_CODE = "import sys; print(sys.executable)"
+# `-o junit_family=xunit1` makes pytest write each test's file and line, which the node ids need.
+PYTEST_FLAGS = (
+    *("-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"),
+    *("-o", "junit_family=xunit1"),
+)
+
+
+class Refusal(Exception):
+    """A definitions file, work folder or option the runner refuses; main prints it as one `error:` line."""
+
+
+# A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
+# by the kit's own tests: a skill script imports only the standard library.
+def program_file(name: str, windows: bool) -> str:
+    """The file a bare start of `name` runs: on Windows `name` with `.exe` appended when it has
+    no extension, as CreateProcess does, else `name` as given; never a PATHEXT ending."""
+    if windows and ntpath.splitext(name)[1] == "":
+        return f"{name}.exe"
+    return name
+
+
+def searchable_folder(entry: str, windows: bool) -> bool:
+    """Whether a PATH entry is a folder the lookup may search: absolute, and on Windows with a
+    drive or a UNC share, since `\\tools` is rooted on whichever drive is current. Spaces and
+    one pair of double quotes around the entry are ignored."""
+    folder = entry.strip()
+    if len(folder) > 1 and folder[0] == folder[-1] == '"':
+        folder = folder[1:-1]
+    if windows:
+        return bool(ntpath.splitdrive(folder)[0]) and ntpath.isabs(folder)
+    return posixpath.isabs(folder)
+
+
+def find_program(name: str) -> str:
+    """The path of the file `program_file` names for `name` in the first PATH folder
+    `searchable_folder` accepts. With no PATH in the environment, the folders of `os.defpath`
+    are read instead, as a bare start on POSIX reads them; an empty PATH is not replaced.
+    Raises FileNotFoundError, as a failed start of a bare name does on POSIX, when no such
+    folder holds it."""
+    windows = os.name == "nt"
+    file_name = program_file(name, windows)
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not searchable_folder(entry, windows):
+            continue
+        folder = entry.strip()
+        if len(folder) > 1 and folder[0] == folder[-1] == '"':
+            folder = folder[1:-1]
+        candidate = os.path.join(folder, file_name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
+@dataclass(frozen=True)
+class Mutant:
+    id: str
+    file: str
+    old: str
+    new: str
+    reason: str
+    count: int
+    plant: bool
+    expect_tests: tuple[str, ...]
+    expect_message: str | None
+
+
+@dataclass(frozen=True)
+class Definitions:
+    tests: tuple[str, ...]
+    new_tests: tuple[str, ...]
+    import_roots: tuple[str, ...]
+    probe_module: str | None
+    mutants: tuple[Mutant, ...]
+
+
+@dataclass(frozen=True)
+class Case:
+    """One `testcase` element of a JUnit report."""
+
+    node: str
+    failed: bool
+    errored: bool
+    text: str
+
+
+@dataclass(frozen=True)
+class Junit:
+    cases: tuple[Case, ...]
+    collection_failed: bool
+
+
+@dataclass(frozen=True)
+class Run:
+    """What one pytest run left: its exit code (None when it was stopped at the limit) and report."""
+
+    code: int | None
+    junit: Junit | None
+    last_line: str
+
+
+@dataclass(frozen=True)
+class Verdict:
+    kind: str
+    text: str
+    failed: tuple[str, ...] = ()
+
+
+# ------------------------------------------------------------------------ the definitions file
+
+
+def blame(path: Path, who: str, name: str, problem: str) -> Refusal:
+    return Refusal(f"{path}: {who}: field {name}: {problem}")
+
+
+def strings(path: Path, who: str, name: str, value: object) -> tuple[str, ...]:
+    items = cast("list[object]", value) if isinstance(value, list) else None
+    if items is None or not all(isinstance(item, str) and item for item in items):
+        raise blame(path, who, name, "must be a list of non-empty strings")
+    return tuple(cast("list[str]", items))
+
+
+def text_field(path: Path, who: str, table: dict[str, object], name: str) -> str:
+    """A required string field of a table; only `new` may be empty, which deletes the old text."""
+    value = table.get(name)
+    if name not in table:
+        raise blame(path, who, name, "missing")
+    if not isinstance(value, str) or (name != "new" and not value):
+        raise blame(path, who, name, "must be a non-empty string")
+    return value
+
+
+def unsafe_relative(name: str) -> bool:
+    """Whether a path names a place outside the folder it is relative to."""
+    return (
+        not name
+        or PurePosixPath(name).is_absolute()
+        or PureWindowsPath(name).anchor != ""
+        or ".." in re.split(r"[\\/]", name)
+    )
+
+
+def read_mutant(path: Path, position: int, raw: object) -> Mutant:
+    if not isinstance(raw, dict):
+        raise Refusal(f"{path}: mutant {position}: must be a table")
+    table = cast("dict[str, object]", raw)
+    named = table.get("id")
+    who = f"mutant {named if isinstance(named, str) else position}"
+    for name in table:
+        if name not in MUTANT_KEYS:
+            raise blame(path, who, name, "unknown key")
+    ident, file, old, new, reason = (
+        text_field(path, who, table, name) for name in MUTANT_REQUIRED
+    )
+    if not ID_PATTERN.fullmatch(ident) or ident == BASELINE:
+        raise blame(
+            path,
+            who,
+            "id",
+            f"letters, digits, '.', '_' and '-' only, and not {BASELINE!r}",
+        )
+    if unsafe_relative(file):
+        raise blame(path, who, "file", "must be relative to the project, with no '..'")
+    if new == old:
+        raise blame(path, who, "new", "equals old, so the mutant changes nothing")
+    count = table.get("count", 1)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise blame(path, who, "count", "must be an integer of 1 or more")
+    kind = table.get("kind")
+    if kind is not None and kind != PLANT_KIND:
+        raise blame(path, who, "kind", f'must be "{PLANT_KIND}" or absent')
+    message = table.get("expect_message")
+    if message is not None and (not isinstance(message, str) or not message):
+        raise blame(path, who, "expect_message", "must be a non-empty string")
+    expect = (
+        strings(path, who, "expect_tests", table["expect_tests"])
+        if "expect_tests" in table
+        else ()
+    )
+    return Mutant(
+        ident,
+        PurePosixPath(file).as_posix(),
+        old,
+        new,
+        reason,
+        count,
+        kind == PLANT_KIND,
+        expect,
+        message,
+    )
+
+
+def load_definitions(path: Path) -> Definitions:
+    """Read and validate the definitions file; every refusal names the file, the mutant and the field."""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise Refusal(f"{path}: cannot be read ({exc.strerror})") from exc
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise Refusal(f"{path}: not valid TOML: {exc}") from exc
+    for name in data:
+        if name not in TOP_KEYS:
+            raise Refusal(f"{path}: unknown table {name!r}")
+    run = data.get("run")
+    if not isinstance(run, dict):
+        raise Refusal(f"{path}: [run]: table missing")
+    table = cast("dict[str, object]", run)
+    for name in table:
+        if name not in RUN_KEYS:
+            raise blame(path, "[run]", name, "unknown key")
+    if "tests" not in table:
+        raise blame(path, "[run]", "tests", "missing")
+    roots = strings(path, "[run]", "import_roots", table.get("import_roots", []))
+    if any(unsafe_relative(root) for root in roots):
+        raise blame(
+            path,
+            "[run]",
+            "import_roots",
+            "must be relative to the project, with no '..'",
+        )
+    module = table.get("probe_module")
+    if module is not None and (not isinstance(module, str) or not module):
+        raise blame(path, "[run]", "probe_module", "must be a non-empty string")
+    raw = data.get("mutant", [])
+    if not isinstance(raw, list):
+        raise Refusal(f"{path}: mutant: must be an array of tables")
+    mutants = tuple(
+        read_mutant(path, n, item)
+        for n, item in enumerate(cast("list[object]", raw), 1)
+    )
+    ids = [mutant.id for mutant in mutants]
+    for ident in ids:
+        if ids.count(ident) > 1:
+            raise Refusal(f"{path}: mutant {ident}: field id: used twice")
+    plants = [mutant.id for mutant in mutants if mutant.plant]
+    if len(plants) != 1:
+        raise Refusal(
+            f'{path}: field kind: exactly one mutant must have kind = "{PLANT_KIND}", found '
+            f"{len(plants)}" + (f": {', '.join(plants)}" if plants else "")
+        )
+    tests = strings(path, "[run]", "tests", table["tests"])
+    if not tests:
+        raise blame(path, "[run]", "tests", "must name at least one test")
+    new_tests = strings(path, "[run]", "new_tests", table.get("new_tests", []))
+    return Definitions(tests, new_tests, roots, module, mutants)
+
+
+# --------------------------------------------------------------------- starting programs
+
+
+def git_files(project: Path) -> list[str] | None:
+    """The files git lists for the project (tracked, and untracked but not ignored), relative to it;
+    None when git is not found or the folder is not a work tree, which takes the walk instead."""
+    try:
+        done = subprocess.run(
+            [find_program(GIT), "ls-files", "-co", "--exclude-standard", "-z"],
+            cwd=project,
+            capture_output=True,
+            check=False,
+            timeout=GIT_SECONDS,
+        )
+    except FileNotFoundError:
+        return None
+    if done.returncode != 0:
+        return None
+    return [name for name in done.stdout.decode("utf-8").split("\0") if name]
+
+
+def uv_python(copy: Path, limit: float) -> str | None:
+    """The interpreter of the copy's own environment, which `uv run --frozen` builds inside the
+    copy; None when uv is not found or does not print one."""
+    env = {name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"}
+    try:
+        done = subprocess.run(
+            [
+                find_program(UV),
+                "run",
+                "--frozen",
+                "--project",
+                str(copy),
+                "python",
+                "-c",
+                UV_PYTHON_CODE,
+            ],
+            cwd=copy,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=limit,
+        )
+    except FileNotFoundError:
+        return None
+    lines = done.stdout.strip().splitlines()
+    return lines[-1] if done.returncode == 0 and lines else None
+
+
+def stop(process: subprocess.Popen[bytes]) -> None:
+    """Stop a run and what it started. On POSIX the run has a session of its own, so the whole
+    process group is killed; on Windows only the process is, and that path has not been run."""
+    if sys.platform == "win32":
+        process.kill()
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait(timeout=KILL_WAIT_SECONDS)
+
+
+def run_command(
+    command: list[str], cwd: Path, env: dict[str, str], limit: float, log: Path
+) -> int | None:
+    """Run the test interpreter's command with its output in `log`; its exit code, or None when
+    `limit` seconds were not enough and the run was stopped. The one start whose program the kit's
+    census cannot prove: the first word is the interpreter the prober gave or `uv` printed."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("wb") as sink:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=sink,
+            stderr=subprocess.STDOUT,
+            start_new_session=sys.platform != "win32",
+        )
+        try:
+            return process.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            stop(process)
+            return None
+
+
+# ----------------------------------------------------------------- JUnit and node ids
+
+
+def last_line(log: Path) -> str:
+    lines = [
+        line
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
+    return lines[-1].strip() if lines else "no output"
+
+
+def node_id(case: ET.Element) -> str:
+    """The node id of a `testcase` element. Measured on pytest 9.1.1 with `-o junit_family=xunit1`:
+    `file` is the test file relative to the rootdir, `classname` is that path's dotted module name
+    followed by any class chain, and `name` is the test with its `[id]`. A collection failure has
+    no class and its `name` is the dotted module."""
+    name = case.get("name", "")
+    classname = case.get("classname", "")
+    file = (case.get("file") or "").replace(os.sep, "/")
+    if not file:
+        return f"{classname}.{name}" if classname else name
+    module = file.removesuffix(".py").replace("/", ".")
+    classes = classname.removeprefix(module).strip(".")
+    return "::".join([file, *([classes.replace(".", "::")] if classes else []), name])
+
+
+def read_junit(path: Path) -> Junit | None:
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    cases: list[Case] = []
+    collection_failed = False
+    for element in root.iter("testcase"):
+        failures = element.findall("failure")
+        errors = element.findall("error")
+        collection = any(error.get("message") == COLLECTION_FAILURE for error in errors)
+        collection_failed = collection_failed or collection
+        text = "\n".join(
+            f"{item.get('message') or ''}\n{item.text or ''}" for item in failures
+        )
+        # A collection failure names its module: its file is the id, not a test's.
+        node = (element.get("file") if collection else None) or node_id(element)
+        cases.append(Case(node, bool(failures), bool(errors), text))
+    return Junit(tuple(cases), collection_failed)
+
+
+def selects(entry: str, node: str) -> bool:
+    """Whether a given test id covers a node id: the same id, or a file, class, folder or
+    parametrized test that holds it."""
+    base = entry.rstrip("/")
+    return node == base or node.startswith((f"{base}::", f"{base}[", f"{base}/"))
+
+
+def selected(entries: Sequence[str], nodes: Sequence[str]) -> list[str]:
+    return [node for node in nodes if any(selects(entry, node) for entry in entries)]
+
+
+def judge(run: Run, baseline_tests: int, limit: float) -> Verdict:
+    """Classify one run by the spec's table; the exit code alone never decides."""
+    if run.code is None:
+        return Verdict(UNUSABLE, f"timed out after {limit:g} s")
+    junit = run.junit
+    if junit is None:
+        return Verdict(
+            UNUSABLE,
+            f"no readable JUnit report (pytest exit code {run.code}): {run.last_line}",
+        )
+    failed = tuple(case.node for case in junit.cases if case.failed)
+    if junit.collection_failed and not failed:
+        return Verdict(UNUSABLE, "collection error")
+    if run.code in PYTEST_STOP_CODES:
+        return Verdict(UNUSABLE, f"pytest exit code {run.code}: {run.last_line}")
+    if len(junit.cases) < baseline_tests:
+        return Verdict(
+            UNUSABLE,
+            f"run stopped early ({len(junit.cases)} of {baseline_tests} tests)",
+        )
+    if run.code == 0:
+        return Verdict(SURVIVED, SURVIVED)
+    if run.code == 1 and failed:
+        return Verdict(KILLED, f"killed by {', '.join(failed)}", failed)
+    if run.code == 1:
+        return Verdict(UNUSABLE, "errors, not failures")
+    return Verdict(UNUSABLE, f"pytest exit code {run.code}: {run.last_line}")
+
+
+# ----------------------------------------------------------------------------- the work
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def inside(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
+def walk_files(project: Path) -> list[str]:
+    """Every file of the project less the folders no copy needs, when git cannot list them."""
+    found: list[str] = []
+    for folder, names, files in os.walk(project):
+        names[:] = [name for name in names if name not in SKIPPED_FOLDERS]
+        found += [
+            (Path(folder) / name).relative_to(project).as_posix() for name in files
+        ]
+    return found
+
+
+def claim_work(given: str | None, project: Path) -> tuple[Path, bool]:
+    """The work folder, locked for this run, and whether the runner made it as a temporary one."""
+    temporary = given is None
+    if given is None:
+        if inside(Path(tempfile.gettempdir()).resolve(), project):
+            raise Refusal("the temporary folder lies inside the project; pass --work")
+        work = Path(tempfile.mkdtemp(prefix="mutant-run-")).resolve()
+    else:
+        work = Path(given).resolve()
+        if inside(work, project):
+            raise Refusal(f"--work {work} lies inside the project")
+        if work.exists() and not work.is_dir():
+            raise Refusal(f"--work {work} is not a folder")
+        if (work / LOCK).exists():
+            raise Refusal(lock_message(work))
+        if work.exists() and any(work.iterdir()) and not (work / MANIFEST).is_file():
+            raise Refusal(
+                f"--work {work} holds files that are not a runner's work folder (no {MANIFEST})"
+            )
+        work.mkdir(parents=True, exist_ok=True)
+    try:
+        with (work / LOCK).open("x", encoding="utf-8") as handle:
+            handle.write(f"{os.getpid()}\n")
+    except FileExistsError as exc:
+        raise Refusal(lock_message(work)) from exc
+    return work, temporary
+
+
+def lock_message(work: Path) -> str:
+    pid = (work / LOCK).read_text(encoding="utf-8").strip()
+    return f"work folder {work} is locked by pid {pid}; remove {LOCK} when that run is gone"
+
+
+# --------------------------------------------------------------------------- the runner
+
+
+class Runner:
+    def __init__(
+        self, defs: Definitions, defs_path: Path, work: Path, limit: float
+    ) -> None:
+        self.defs = defs
+        self.defs_path = defs_path
+        self.work = work
+        self.limit = limit
+        self.copy = work / "copy"
+        self.pristine = work / "pristine"
+        self.manifest: dict[str, str] = {}
+        self.python: list[str] = []
+        self.env: dict[str, str] = {}
+        self.baseline_ids: list[str] = []
+        self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0}
+        self.fired: set[str] = set()
+        self.lines: list[str] = []
+        self.exit_code = EXIT_NOT_MEASURED
+
+    def say(self, line: str) -> None:
+        print(line, flush=True)
+        self.lines.append(line)
+
+    def refuse(self, who: str, name: str, problem: str) -> Refusal:
+        return blame(self.defs_path, who, name, problem)
+
+    def prepare(self, project: Path) -> None:
+        """Step 2: the copy and its pristine snapshot, or the check of a work folder that exists."""
+        record = self.work / MANIFEST
+        if record.is_file():
+            recorded = cast(
+                "dict[str, dict[str, str]]",
+                json.loads(record.read_text(encoding="utf-8")),
+            )
+            self.manifest = recorded["files"]
+        else:
+            names = git_files(project)
+            for name in sorted(walk_files(project) if names is None else names):
+                source = project / name
+                if source.is_file():
+                    for target in (self.copy, self.pristine):
+                        (target / name).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source, target / name)
+                    self.manifest[PurePosixPath(name).as_posix()] = digest(
+                        self.copy / name
+                    )
+            record.write_text(
+                json.dumps({"files": self.manifest}, indent=2), encoding="utf-8"
+            )
+        self.restore()
+        for mutant in self.defs.mutants:
+            if mutant.file not in self.manifest:
+                problem = f"{mutant.file} is not in the copy"
+                raise self.refuse(f"mutant {mutant.id}", "file", problem)
+        for root in self.defs.import_roots:
+            if not (self.copy / root).is_dir():
+                raise self.refuse("[run]", "import_roots", f"{root} is no folder")
+
+    def restore(self) -> None:
+        """Put back, from the pristine snapshot, every file whose digest differs from the manifest."""
+        for name, expected in sorted(self.manifest.items()):
+            target = self.copy / name
+            if target.is_file() and digest(target) == expected:
+                continue
+            source = self.pristine / name
+            if digest(source) != expected:
+                raise RuntimeError(f"the snapshot of {name} differs from {MANIFEST}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            self.say(f"restored: {name}")
+
+    def choose_interpreter(self, given: str | None) -> None:
+        """Step 3: `--python`, else the copy's own environment from uv, else a refusal."""
+        if given is not None:
+            if "/" in given or os.sep in given:
+                # Absolute, never resolved: a virtual environment's python is a link, and
+                # resolving it would run the base interpreter, which lacks the environment.
+                self.python = [str(Path(given).absolute())]
+            else:
+                try:
+                    self.python = [find_program(given)]
+                except FileNotFoundError as exc:
+                    raise Refusal(f"--python {given}: not found in PATH") from exc
+        elif (self.copy / "uv.lock").is_file() and (
+            found := uv_python(self.copy, self.limit)
+        ):
+            self.python = [found]
+        else:
+            raise Refusal(
+                "no test interpreter: pass --python <interpreter> (the copy has no uv.lock, or uv is missing or failed)"
+            )
+        self.env = {
+            name: value
+            for name, value in os.environ.items()
+            if name != "PYTEST_ADDOPTS"
+        }
+        self.env["PYTHONDONTWRITEBYTECODE"] = "1"
+        roots = [str(self.copy / root) for root in self.defs.import_roots]
+        inherited = self.env.get("PYTHONPATH")
+        if roots or inherited:
+            self.env["PYTHONPATH"] = os.pathsep.join(
+                [*roots, *([inherited] if inherited else [])]
+            )
+
+    def provenance(self, module: str) -> bool:
+        """Step 4: the module the tests import must come from inside the copy."""
+        log = self.work / "logs" / "provenance.txt"
+        command = [*self.python, "-B", "-c", PROVENANCE_CODE, module]
+        code = run_command(command, self.copy, self.env, self.limit, log)
+        where = last_line(log)
+        if code != 0:
+            self.say(f"provenance: {module} could not be imported: {where}")
+            return False
+        is_inside = inside(Path(where).resolve(), self.copy.resolve())
+        self.say(
+            f"provenance: {module} imported from {where}"
+            + ("" if is_inside else ", outside the copy")
+        )
+        return is_inside
+
+    def execute(self, label: str, tests: Sequence[str]) -> Run:
+        """One pytest run in the copy, with a line of the report. A stale JUnit file is removed first."""
+        junit_file = self.work / "junit" / f"{label}.xml"
+        junit_file.parent.mkdir(parents=True, exist_ok=True)
+        junit_file.unlink(missing_ok=True)
+        command = [
+            *self.python,
+            *PYTEST_FLAGS,
+            f"--junitxml={junit_file}",
+            f"--basetemp={self.work / 'bt' / label}",
+            *tests,
+        ]
+        log = self.work / "logs" / f"{label}.txt"
+        started = time.monotonic()
+        code = run_command(command, self.copy, self.env, self.limit, log)
+        seconds = time.monotonic() - started
+        junit = None if code is None else read_junit(junit_file)
+        run = Run(code, junit, last_line(log))
+        tests_run = len(junit.cases) if junit else 0
+        shown = TIMED_OUT_CODE if code is None else code
+        self.say(
+            f"run {label}: exit {shown}, {tests_run} tests, {seconds:.2f} s: {shlex.join(command)}"
+        )
+        return run
+
+    def baseline(self) -> bool:
+        """Step 5: the named tests, unchanged, must all pass and be at least one."""
+        run = self.execute(BASELINE, self.defs.tests)
+        junit = run.junit
+        if run.code is None:
+            self.say(f"baseline: unusable: timed out after {self.limit:g} s")
+        elif junit is None:
+            self.say(
+                f"baseline: unusable: no readable JUnit report (pytest exit code {run.code}): {run.last_line}"
+            )
+        elif bad := [case.node for case in junit.cases if case.failed or case.errored]:
+            self.say(f"baseline: red: {', '.join(bad)}")
+        elif not junit.cases or run.code in NO_TEST_CODES:
+            self.say(f"baseline: collected no test (pytest exit code {run.code})")
+        elif run.code != 0:
+            self.say(
+                f"baseline: unusable: pytest exit code {run.code}: {run.last_line}"
+            )
+        else:
+            self.baseline_ids = [case.node for case in junit.cases]
+            self.say(f"baseline: green ({len(junit.cases)} tests)")
+            return True
+        return False
+
+    def check_selections(self) -> None:
+        """Every expect_tests and new_tests entry must select a test the baseline ran."""
+        for mutant in self.defs.mutants:
+            for entry in mutant.expect_tests:
+                if not selected([entry], self.baseline_ids):
+                    problem = f"{entry} selects no test of the baseline"
+                    raise self.refuse(f"mutant {mutant.id}", "expect_tests", problem)
+        for entry in self.defs.new_tests:
+            if not selected([entry], self.baseline_ids):
+                problem = f"{entry} selects no test of the baseline"
+                raise self.refuse("[run]", "new_tests", problem)
+
+    def play(self, mutant: Mutant) -> tuple[Verdict, Run | None]:
+        """Step 6 and 7 for one mutant: its old text must occur as declared, then it is applied,
+        the named tests run, and the file is put back from the snapshot and checked."""
+        self.restore()
+        path = self.copy / mutant.file
+        text = path.read_bytes().decode("utf-8")
+        found = text.count(mutant.old)
+        if found != mutant.count:
+            return Verdict(
+                UNUSABLE,
+                f"unusable: old text found {found} times, expected {mutant.count}",
+            ), None
+        path.write_bytes(text.replace(mutant.old, mutant.new).encode("utf-8"))
+        try:
+            run = self.execute(mutant.id, self.defs.tests)
+        finally:
+            shutil.copy2(self.pristine / mutant.file, path)
+            if digest(path) != self.manifest[mutant.file]:
+                raise RuntimeError(
+                    f"{mutant.file} could not be restored after mutant {mutant.id}"
+                )
+        verdict = judge(run, len(self.baseline_ids), self.limit)
+        if verdict.kind == UNUSABLE:
+            verdict = Verdict(UNUSABLE, f"unusable: {verdict.text}")
+        return verdict, run
+
+    def plant(self) -> bool:
+        """Step 6: the plant must fail every named test (or its expect_tests)."""
+        mutant = next(item for item in self.defs.mutants if item.plant)
+        verdict, _ = self.play(mutant)
+        required = selected(mutant.expect_tests or self.defs.tests, self.baseline_ids)
+        missed = [node for node in required if node not in verdict.failed]
+        if missed and verdict.kind != UNUSABLE:
+            self.say(f"plant {mutant.id}: not killed by {', '.join(missed)}")
+        else:
+            self.say(f"plant {mutant.id}: {verdict.text}")
+        return verdict.kind == KILLED and not missed
+
+    def other(self, mutant: Mutant) -> None:
+        """Step 7: one mutant that is not the plant."""
+        verdict, run = self.play(mutant)
+        expected = selected(mutant.expect_tests, self.baseline_ids)
+        if verdict.kind == KILLED and run is not None and run.junit is not None:
+            reasoned = [
+                case
+                for case in run.junit.cases
+                if case.failed and (not expected or case.node in expected)
+            ]
+            for_reason = all(node in verdict.failed for node in expected) and (
+                mutant.expect_message is None
+                or any(mutant.expect_message in case.text for case in reasoned)
+            )
+            if not for_reason:
+                verdict = Verdict(
+                    WEAK,
+                    f"{WEAK} (failed: {', '.join(verdict.failed)})",
+                    verdict.failed,
+                )
+        if verdict.kind in (KILLED, WEAK):
+            self.fired.update(verdict.failed)
+        self.counts[SURVIVED if verdict.kind == WEAK else verdict.kind] += 1
+        self.say(f"mutant {mutant.id}: {verdict.text}")
+
+    def measure(self) -> int:
+        """Steps 4 to 8, after the copy and the interpreter are settled."""
+        if self.defs.probe_module is not None and not self.provenance(
+            self.defs.probe_module
+        ):
+            return self.finish(EXIT_NOT_MEASURED)
+        if not self.baseline():
+            return self.finish(EXIT_NOT_MEASURED)
+        self.check_selections()
+        if not self.plant():
+            return self.finish(EXIT_NOT_MEASURED)
+        for mutant in self.defs.mutants:
+            if not mutant.plant:
+                self.other(mutant)
+        new = selected(self.defs.new_tests, self.baseline_ids)
+        unfired = [node for node in new if node not in self.fired]
+        if unfired:
+            self.say(f"new tests no mutant failed: {', '.join(unfired)}")
+        if self.counts[UNUSABLE]:
+            return self.finish(EXIT_NOT_MEASURED)
+        return self.finish(EXIT_SURVIVOR if self.counts[SURVIVED] else EXIT_MEASURED_OK)
+
+    def finish(self, code: int) -> int:
+        counts = self.counts
+        self.say(
+            f"summary: {counts[KILLED]} killed, {counts[SURVIVED]} survived, {counts[UNUSABLE]} unusable, exit {code}"
+        )
+        self.exit_code = code
+        return code
+
+    def as_json(self) -> str:
+        return (
+            json.dumps({"exit": self.exit_code, "lines": self.lines}, indent=2) + "\n"
+        )
+
+
+def run(args: argparse.Namespace) -> int:
+    defs_path = Path(args.defs)
+    defs = load_definitions(defs_path)
+    project = Path(args.project).resolve()
+    if not project.is_dir():
+        raise Refusal(f"--project {project} is not a folder")
+    limit = cast("float", args.timeout)
+    if limit <= 0:
+        raise Refusal("--timeout must be above 0")
+    json_path = Path(args.json).resolve() if args.json else None
+    if json_path is not None and inside(json_path, project):
+        raise Refusal(f"--json {json_path} lies inside the project")
+    work, temporary = claim_work(args.work, project)
+    try:
+        runner = Runner(defs, defs_path, work, limit)
+        runner.prepare(project)
+        runner.choose_interpreter(args.python)
+        code = runner.measure()
+        if json_path is not None:
+            json_path.write_text(runner.as_json(), encoding="utf-8")
+        if temporary and args.keep:
+            print(f"work folder kept: {work}", flush=True)
+        return code
+    finally:
+        (work / LOCK).unlink(missing_ok=True)
+        if temporary and not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="mutant_run.py",
+        usage=USAGE,
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--defs", required=True, help="the definitions file (TOML)")
+    parser.add_argument(
+        "--project", default=".", help="the project to copy; default the current folder"
+    )
+    parser.add_argument("--python", help="the interpreter that runs pytest in the copy")
+    parser.add_argument("--work", help="a work folder that is never removed")
+    parser.add_argument(
+        "--keep", action="store_true", help="keep a temporary work folder"
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_LIMIT_SECONDS,
+        help="seconds each pytest run may take",
+    )
+    parser.add_argument("--json", help="write the report as JSON, outside the project")
+    args = parser.parse_args(argv)
+    try:
+        return run(args)
+    except Refusal as exc:
+        print(f"error: {exc}", file=sys.stderr)
+    except Exception:
+        said = traceback.format_exc().strip().splitlines()[-1]
+        print(f"error: unexpected {said}", file=sys.stderr)
+    return EXIT_NOT_MEASURED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
