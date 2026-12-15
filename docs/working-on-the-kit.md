@@ -47,6 +47,22 @@ profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
 [Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
 
+**A record in `docs/research/` holds what it names.** Before a measurement closes, copy every
+script and input its record names into the record's own folder and check the list against the
+folder by command: one re-measure's folder kept 2 of the 19 files its record listed. When a re-run
+supersedes a recorded run, append its summary to the durable evidence file in the step that runs
+it, before any document cites its commit, and check each figure a shipped document cites against
+that file, never against a hand-off's restatement or a scratchpad log.
+
+**Diagrams.** GitHub draws a README's Mermaid diagram at the page width and lays its zoom buttons
+over the corners: keep a row to about three boxes, leave the bottom-right corner empty, and look at
+it on GitHub before calling it done, since a mermaid.ink render proves the syntax, not the fit. A
+link from a node inside a subgraph to a node outside it makes the subgraph ignore its direction, so
+in a diagram laid out in subgraph rows declare every node an edge of the row reaches inside that
+subgraph and link rows only subgraph to subgraph. Outlines of a skill's flow drawn from its
+headings miss prose-level stops: have a reader who did not draw the flow run a reverse tick of the
+skill against it, with a planted omission as the control, and keep the search terms with the result.
+
 ## The support CLI
 
 The Python package is **not an installer**. It is the deterministic helper the
@@ -57,6 +73,11 @@ It is never installed as a package: `kit-setup` runs it from the plugin's own `s
 folder, a checkout gets the editable install `uv sync --dev` makes, which every gate
 runs on, and `uv build` refuses to make a wheel, on purpose, because a wheel would hold
 none of the skills (they live in the packs, outside the Python package).
+
+To show what an older kit does, run that commit's package from an export rather than installing
+an older plugin build: `git archive <commit> plugins/core/src` into a scratch folder, then
+`python -B -m lemmi_ai_kit ...` with that folder first on `PYTHONPATH`, and record the imported
+package's `__file__` beside the output, which shows which kit ran.
 
 ```sh
 uv run python -B -m lemmi_ai_kit list
@@ -180,6 +201,148 @@ Checks that ran none of them (per-edit scripts, or a test run picked by path) le
 failing text through at least four times between 2026-11-28 and 2026-12-02, and each time
 a full run or a cold read's run found it, so the first full run on the integrated tree
 stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
+
+What some of them read, and how each has failed a change:
+
+- After a README edit, run the marked tests together with `tests/test_readme_counts.py` and
+  `tests/test_handoff_template.py`, which name the README without scanning the whole tree, then the
+  full suite, which stays the authority. Keep a number out of the four words before "skills" in a
+  diagram label.
+- `tests/test_doc_references.py` reads every inline code span in the README and `docs/faq.md` whose
+  whole text is lowercase words joined by hyphens as a skill name, so a support-CLI subcommand
+  written alone fails it: write it with an argument or a flag inside the backticks, or in prose.
+- `tests/test_printed_commands.py` parses an inline span that opens with a kit subcommand. Check each
+  such span against it before the text is approved, the spans a Documentation Impact row plans to
+  write included: "no test pins this sentence" does not mean no test reads it.
+- `tests/test_assignment_led_commands.py` fails on a code span or block in a shipped Markdown file
+  that opens with a `NAME=value` assignment before a command: write the assignment as a bare `X=1`
+  beside the command.
+- `tests/test_markdown_structure.py` builds its surfaces from `git ls-files`, so a new untracked
+  reference passes it blind: run it again after the commit, in a fresh clone with its own
+  `uv sync --dev`, and check its surface counts the new file.
+- A builder in a `git archive` export cannot run the marked tests that read git: run them in
+  throwaway git snapshots of the old and the new tree, compare the failure sets, and report what
+  could not be judged there to the first integrated-tree run.
+
+## Writing tests here
+
+Traps met in this repository's own suite; each cost a red run or a false green.
+
+- pytest builds a higher-scoped fixture first, even before an autouse fixture of a lower scope. A
+  fixture that redirects shared state (an environment variable, a folder) must lower the scope of
+  every fixture that already touches that state, or have it ask for the redirecting fixture by name;
+  show the fix with a count of what is left in the real location, on the base and with the fix. The
+  context manager is `pytest.MonkeyPatch.context()`, not `pytest.MonkeyPatch()`.
+- A new scan that reuses another scan's file list inherits its exclusions: read the enumerator's
+  docstring and exclusion list against the new check's claim, plant the known positive in an
+  excluded tree too, and state the surface as a number the test asserts. A set taken from a
+  hand-kept list is checked against an instrument of another origin, never against the list.
+- Before widening a scan, measure every file it will read and derive both counts; exempt a file by
+  name with a reason and a test that it still holds what it was exempted for, since a whole-file
+  exemption hides every later hit in it, and put an open threshold to the person at the gate.
+- Write a test stand-in as `(first, *args, **kwargs)`, so it pins the behaviour it fakes and not the
+  signature; when a brief freezes tests, name the stand-ins a new parameter will force open.
+- A test that expects a could-not-measure exit names its stop line (its file or its words): a
+  catch-all crash handler's `error: could not measure: unexpected` line otherwise passes it.
+- Before the first run, scan a large test file for top-level names bound more than once (functions,
+  classes, assignments): a new module-level name silently replaces an earlier one, and 42 unrelated
+  cases failed only at run time.
+- Before adding a note or finding to a lint, list every test file that runs it and grep them for
+  whole-list assertions (`== []`, an exact message list) and for text the new rule matches: a
+  report-only note never changes the exit code, yet turns those tests red.
+- `pytest -rs` replaces the default `-rfE`, so the short summary lists no FAILED line: write `-rfEs`,
+  and read a "0 failures" taken from a log only after its summary line agrees.
+- When a comment or docstring says what an earlier check guarantees, read that check's exemptions
+  and early returns, and plant the input that slips through.
+- On macOS and Linux a file name over 255 bytes plants a real path error with no monkeypatch; give a
+  test that rests on one system's errno a `skipif` marker naming the system.
+- Calibrate a timing threshold in the process that applies it (pytest, with the suite's heap), and
+  name the harness beside every figure: linear readers read wider under pytest than standalone.
+- To fire a check at a known positive inside real tests, plant through a throwaway pytest plugin
+  (`-p`) that registers a changed module copy, never by editing a tracked file.
+- A test that commits and then clones a local path passes `--no-local`, or clones a `file://` URI
+  with `--depth 1`: a local clone hard-links the objects, and one such test raced git's
+  housekeeping.
+- Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
+  test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
+  `env -u GIT_OPTIONAL_LOCKS`.
+
+## Mutants and planted controls
+
+A red run on the old code shows that a test can fail, not that it fails for its case's reason.
+These are the ways a mutation run or a planted control here read as proof while proving nothing.
+
+- Fire a case's tests at one mutant per reason, and list each acceptance criterion's decision points
+  (each condition, sort key, counted surface) with a one-line mutant for each, beside a control
+  mutant that must be killed and an anchor that must match once. Derive each new case's verdict on
+  the base from the base's code path, and pin every case that passes there with a mutant that fails
+  it: 8 of 25 new cases in one build passed on the old tree.
+- Run a mutation pass over the lines a fix round adds, not only over the first patch: mutate every
+  slice or range offset, and plant the adjacent case with no separator between the parts.
+- `-x` names only the first failing test, usually an older one: for each mutant a new test must kill,
+  run the new test ids alone and record which fail.
+- A mutation script requires the old text to occur exactly as often as intended (once per site) and
+  compares any sibling that holds the same line with its pristine copy after each run.
+- A mutation harness asserts, in the process that runs the tests, that the module under change came
+  from the copy it edits: an editable install imports the work tree unless the copy comes first on
+  `sys.path`, and a copy with the original's `.venv` linked in tests the original. Run a no-op
+  control mutant first; a control that fails means the instrument is wrong.
+- uv keeps the installed editable build while `pyproject.toml` and the lock are unchanged, so a
+  mutant of the build hook looks harmless: sync a fresh copy or pass `--reinstall-package`.
+- For each argument a function passes on unchanged (a path, a scan, a derived list), write a fixture
+  on which its two possible variants print differently. For a rule with two keys or two orders, and
+  for each plausible wrong rule, fix the field it reads so it gives a result no other rule gives.
+  When a builder's test replaces an approved case's plant, treat the replaced reason as uncovered.
+- Run each mutant against the base's own tests first, and write its predicate over the exact set it
+  loosens: a mutant that turns an existing test red changes more than its target.
+- Record each mutant's failed node ids and diff their union against the new ids, so a case that no
+  mutant fires is named.
+- When an expected exit code equals today's exit for a different reason, the case asserts the
+  message, and today's message goes among its must-nots.
+- A timing test that also checks results asserts the elapsed time first, and its planted slow
+  version must fail on the time assertion.
+- Where one refusal can be raised in two places, run the mutant that widens the later catch with
+  every lower-level case deselected; a survivor needs a case at the level that reaches it.
+- Fire each planted file at the base's command while the case is written, and take a "before" text
+  from a run of the base tree, never from reading the code: code that runs earlier can refuse the
+  plant, and a coordinator once accepted a change on a guessed "before".
+- A mutant counts as caught only when its guard's case fails with that guard's message and the clean
+  case still passes: a mutant copied out of its script's folder failed every case at a relative path.
+- When a commit rewords a printed line, search every instrument that reads printed output for the old
+  wording in the same step, and keep firing controls that expect a named reason, not just a count.
+- Fire a compliance counter at a hand-labelled sample of real records in both directions, write each
+  count's scan surface beside it, and have an independent reader re-derive the figures.
+- Show a test that reads git red on a `git clone --no-local` of the base: in an export the run fails
+  for lack of git, which looks like the red it wants.
+- When code guards against one platform's failure, find an input whose output differs between the
+  guarded and the unguarded code on the machine where the suite runs and on CI.
+- `patch -p1` in an export that already holds the patch reverses it and exits 0: give each reader its
+  own export with the patch applied, check `patch -R --dry-run` passes, or brief `--forward`.
+
+## Load and disk
+
+- Never run a test file beside a gate's pytest on a busy machine; read a timeout-only failure as
+  load, re-run that case alone, and owe a clean rerun of the gate.
+- Before calling a long background run hung, compare its elapsed time with its CPU time and look at
+  the machine's top CPU consumers; take the run's own printed duration as its cost, never the
+  difference of two `date` readings across a wait. Estimate gate time from a run under the current
+  load: the full suite took 59 minutes with four other sessions busy.
+- Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
+  start: a run the tool moved there after the limit ran about 25 times slower.
+- On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
+  minute; compare the summed outcomes with `--collect-only`'s total, because a part handed a node id
+  runs the whole file and over-counts without failing.
+- Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
+  included: tests that assume no repository above their folder fail inside one (25 and 29 failures
+  recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
+  that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run.
+- When a run fails with setup errors that name a folder pytest cannot create, run `df -h` before
+  looking for a test defect, and after a full-disk window re-check what was written in it
+  (`git fsck`, `git bundle verify`, `cmp` against the originals).
+- Make the removal of scratch folders a checkable close step and size them on disk: 477 folders took
+  about 32 GB in seven days. A script that builds a repository copy per case removes it once the
+  case's verdict is written; a stand-in bare remote can name the source clone's objects in
+  `objects/info/alternates` instead of holding a copy of the history.
 
 ## Checking a skill script a gate leaves out
 
@@ -355,6 +518,11 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
+- **Usage window.** Each run is a `claude -p` child on your own credential and draws on the
+  model's 5-hour limit: 30 of one suite's 42 runs ended ungraded. Check the window before the run,
+  not after a day of sub-agents on that model.
+- **Reasons.** The JSON's grader `explanation` holds only the votes: read a FAIL's reason from the
+  judged answer, and count a case's runs from its arms, not from `runsPerCase`.
 - **Before any score.** Add a case the skill must fail, and check that it fails first.
 
 [flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
