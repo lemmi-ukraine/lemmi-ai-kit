@@ -1027,7 +1027,14 @@ def _lessons_errors(found: list[checks.LintFinding]) -> list[str]:
 
 
 @pytest.fixture
-def ctx(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> _Ctx:
+def ctx(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> _Ctx:
+    """`lint all` reads the global Codex instruction file from `CODEX_HOME` (process state): an
+    empty folder keeps the machine's own file out of every run here."""
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     return _Ctx(scratch, capsys)

@@ -17,7 +17,7 @@ are red without their fix:
   `*` crosses `/`), so a promotion written to `docs/x.md` read as lost, while `tasks/*.md`
   matched `tasks/a/b.md`, which the fallback's `Path.glob` never does.
 
-A later gap needed an option: the ten default globs are one layout's homes, so a promotion
+A later gap needed an option: the default globs are one layout's homes, so a promotion
 that lands outside all of them (a `notes/` or `lib/` file) read as a false `[LOSS?]`, and
 nothing could add the home. `--surface` adds a glob and never replaces a default, one parse
 hands the same globs to both scans, so the two-instruments table runs with it too, and a
@@ -64,6 +64,11 @@ line fenced or not, so an entry that opens a fence never lands on the lessons it
 file is read as the lint reads it, a byte-order mark dropped and lines split on the newline alone,
 so the count and every row's line are the lint's (the tests below hold them to the lint's own
 functions).
+
+Phase 2b routes a lesson for one folder to a place-scoped home: a `.claude/rules/` file whose
+`paths` match the folder, the consolidator's `rule:<path>` target. Those files are now among the
+default globs, at any depth, so a lesson promoted there lands with no `--surface`; before, it read
+as a `[LOSS?]` row.
 
 The script finds its project from its OWN file (`repo_root` walks up looking for `.ai/`
 beside `.git`), so every test copies it into a throwaway repository: run in place it would
@@ -267,14 +272,16 @@ def test_a_token_added_only_to_a_top_level_docs_file_lands(repo: _Repo) -> None:
     assert counts["CANDIDATE LOSS"] == 0, done.stdout
 
 
-# The `--surface` globs the table also runs with, both outside the ten defaults: one that
+# The `--surface` globs the table also runs with, both outside the defaults: one that
 # leans on `**/` and one on `*`, given as two options to show that the option repeats.
 _SURFACES: tuple[str, ...] = ("notes/**/*.md", "lib/*.py")
 
-# (path, seen by the ten defaults, seen with `_SURFACES` added), one unique token per path.
+# (path, seen by the defaults, seen with `_SURFACES` added), one unique token per path.
 # The expectations are the meaning of each glob to `Path.glob`, which the fallback uses:
 # `**/` matches zero or more directories, and `*` never crosses `/`. A surface adds a glob
 # and never replaces one, so every path the defaults see stays seen with the surfaces.
+# `.claude/rules/` is a home at any depth, as Claude Code finds its rule files, and only its
+# Markdown files are: a file beside the folder or of another kind is no rule.
 _PATHS: tuple[tuple[str, bool, bool], ...] = (
     ("AGENTS.md", True, True),
     ("CLAUDE.md", True, True),
@@ -282,6 +289,10 @@ _PATHS: tuple[tuple[str, bool, bool], ...] = (
     ("docs/a/y.md", True, True),
     ("docs/a/b/z.md", True, True),
     (".claude/skills/s/SKILL.md", True, True),
+    (".claude/rules/area.md", True, True),
+    (".claude/rules/backend/api.md", True, True),
+    (".claude/rules/area.txt", False, False),
+    (".claude/area.md", False, False),
     (".cursor/rules/r.md", True, True),
     (".cursor/rules/r.mdc", True, True),
     (".kiro/steering/k.md", True, True),
@@ -332,7 +343,7 @@ def _landed_paths(
 
 
 @pytest.mark.parametrize(
-    "surfaces", [(), _SURFACES], ids=["the-ten-defaults", "with-two-surfaces"]
+    "surfaces", [(), _SURFACES], ids=["the-defaults", "with-two-surfaces"]
 )
 def test_sound_mode_and_the_current_contents_scan_agree_on_what_a_target_is(
     tmp_path: Path, surfaces: tuple[str, ...]
@@ -377,7 +388,7 @@ def _scan(repo: _Repo, mode: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def _promoted_outside_the_defaults(repo: _Repo) -> Path:
-    """A promotion written only to `notes/n.md`, outside all ten default globs (the table
+    """A promotion written only to `notes/n.md`, outside all the default globs (the table
     above marks it not seen), and the snapshot entry it promotes."""
     _stage(repo, "notes/n.md", "The new rule names `eta_widget_token` once.\n")
     return _snapshot(repo, _entry("eta", "the lesson is about `eta_widget_token`"))
@@ -409,6 +420,33 @@ def test_a_surface_naming_that_glob_lands_the_promotion_and_exits_zero(
     counts = _counts(done.stdout)
     assert counts["landed (>=1 tok)"] == 1, done.stdout
     assert counts["CANDIDATE LOSS"] == 0, done.stdout
+
+
+# A place-scoped rule as Claude Code reads one: `paths` in YAML frontmatter, the lesson below it.
+_AREA_RULE = (
+    '---\npaths:\n  - "src/area/**/*"\n---\n\n# Area\n\n'
+    "- Every writer in this folder goes through `kappa_rule_token`.\n"
+)
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_a_token_added_only_to_a_claude_rules_file_lands_with_no_surface(
+    repo: _Repo, mode: str
+) -> None:
+    """learnings-storage-and-sharing#TC-301: a lesson the drain routes to a place-scoped rule,
+    `rule:.claude/rules/area.md`, lands in either scan with no `--surface`. Red before phase 2b,
+    whose default globs did not reach `.claude/rules/`: the entry was a `[LOSS?]` row, exit 1."""
+    _stage(repo, ".claude/rules/area.md", _AREA_RULE)
+    snapshot = _snapshot(
+        repo, _entry("kappa", "writers in src/area go through `kappa_rule_token`")
+    )
+    before, after = _scan(repo, mode)
+    done = _run(repo, *before, str(snapshot), *after)
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["landed (>=1 tok)"] == 1, done.stdout
+    assert counts["CANDIDATE LOSS"] == 0, done.stdout
+    assert _lost_titles(done.stdout) == set(), done.stdout
 
 
 def test_help_names_the_surface_option_and_says_it_only_adds(repo: _Repo) -> None:
@@ -965,7 +1003,7 @@ def test_the_report_prints_the_globs_it_scanned_beside_the_counts(
 @pytest.mark.parametrize(
     "surfaces",
     [(), _SURFACES],
-    ids=["the-ten-defaults", "with-two-surfaces"],
+    ids=["the-defaults", "with-two-surfaces"],
 )
 @pytest.mark.parametrize("mode", _MODES)
 def test_the_printed_globs_reach_exactly_the_files_the_audit_landed(

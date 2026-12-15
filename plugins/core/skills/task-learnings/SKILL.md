@@ -446,7 +446,7 @@ If a finding reveals a gap in existing project rules:
 | Convention ambiguity resolved | Relevant project rule files (`.claude/skills/`, AGENTS.md, or equivalent) | Add clarification |
 | Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an upstream proposal as an entry in your Step 5 file) | Extend instructions |
 | New coding pattern to enforce | `AGENTS.md` conventions section | Append to relevant subsection |
-| Subsystem-specific gotcha (scoped to ONE module or feature) | That subsystem's own `README.md` — not the global rules | Add a concise bullet in its conventions/gotchas section; create the README if absent. A gotcha that only binds inside one module belongs where that module's next reader will meet it, not in a file everyone loads |
+| Gotcha scoped to ONE folder (a module or feature) | `.claude/rules/<area>.md` with `paths` matching the folder when only Claude Code sessions need it, else the folder's own `README.md` or a nested `AGENTS.md`, because Codex never reads `.claude/rules/` — not the global rules | For a rule, list the files its `paths` match with `git ls-files -- ':(glob)<pattern>'` and fix paths that match none before writing it; for a README, add a concise bullet in its conventions/gotchas section, creating the README if absent. A gotcha that only binds inside one folder belongs where that folder's next session will meet it, not in a file everyone loads |
 | Invariant a future edit could silently break | Co-located code comment at the exact site | Add a short comment stating the constraint the code can't show |
 
 **Rules for updating rules:**

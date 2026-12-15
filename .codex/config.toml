@@ -1,0 +1,5 @@
+# Codex reads a project's AGENTS.md only up to project_doc_max_bytes, 32,768 bytes by
+# default, and drops the rest; this raises the budget so that a session started here gets
+# the whole of this repository's AGENTS.md. Codex applies a project's config only when the
+# project is trusted. `lint instructions` measures AGENTS.md against the budget in effect.
+project_doc_max_bytes = 65536

@@ -150,7 +150,7 @@ git diff HEAD -- AGENTS.md CLAUDE.md <file every worker reads first>   # per fil
 | Universal, high-frequency, cheap to state | `AGENTS.md` |
 | Fires when writing a specific kind of code | The auto-loaded convention skill |
 | Fires at review time, not write time | `post-task-review` / `plan-critic` |
-| One subsystem | That module's or feature's `README.md` |
+| One folder (a module or feature) | A `.claude/rules/` file whose `paths` match it when only Claude Code needs it; its `README.md` or a nested `AGENTS.md` when Codex does too |
 | One call site's invariant | A co-located code comment |
 
 A low-frequency design concern on the always-loaded surface dilutes attention on every rule beside

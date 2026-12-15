@@ -31,6 +31,7 @@ import hashlib
 import os
 import re
 import subprocess
+import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -3240,12 +3241,332 @@ def lint_handoff(
     return findings
 
 
+# --- instructions: the bytes Codex loads at the root, against its budget -------------------
+#
+# Report-only (the spec's UC-06): a file over the budget is a NOTE, never a failure, and only a
+# file the check cannot read, the root's instruction file or the config, changes the exit, to the
+# NOT CHECKED 2. Only the project's file spends the budget: Codex loads the global file whole,
+# outside `project_doc_max_bytes`, so its bytes are reported on a line of their own, and a global
+# file that cannot be read is a NOTE, since the verdict does not depend on it (CH-55). The default
+# budget is the caller's to pass: it is `service_index.SIZE_LIMIT`, and `service_index` imports
+# this module, so importing it here would be circular.
+
+INSTRUCTIONS_TARGET = "instructions"
+INSTRUCTIONS_FILE = "AGENTS.md"
+INSTRUCTIONS_OVERRIDE = "AGENTS.override.md"
+CODEX_CONFIG = ".codex/config.toml"
+CODEX_BUDGET_KEY = "project_doc_max_bytes"
+CODEX_HOME_VARIABLE = "CODEX_HOME"
+CONFIG_TRACKED = "tracked"
+CONFIG_UNTRACKED = "untracked: this machine only"
+CONFIG_UNANSWERED = "git could not answer whether it is tracked"
+# A Markdown ATX heading: up to three spaces, one to six `#`, then a blank or the line's end.
+_ATX_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+_SHOWN_VALUE_CHARS = 40
+# What Rust's `str::trim` strips, the Unicode White_Space characters: Codex skips a global file
+# that holds nothing else. `str.strip()` would also strip U+001C to U+001F, which Rust keeps.
+_CODEX_WHITESPACE = (
+    "\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003"
+    "\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+@dataclass(frozen=True)
+class InstructionsFile:
+    """One instruction file Codex loads: its name as printed (relative to the project root, or
+    under `$CODEX_HOME/` or `~/.codex/` for the global file, never a machine path), and its bytes
+    on disk."""
+
+    where: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class InstructionFiles:
+    """What Codex loads for a session started at the project root, as far as it could be read.
+
+    `found` is False only when nothing stands at the root's `AGENTS.override.md` or `AGENTS.md`:
+    the target is then not found, as a missing data file is. `unreadable` holds the root's file
+    when it could not be read, as `(where, why)`: a file that cannot be measured is never measured
+    as absent. Only `root_file` spends the budget; `global_file` is loaded whole beside it, and
+    `global_unreadable` is the global file that could not be read, as `(where, why)`, which
+    withholds no verdict, since it spends none of the budget."""
+
+    found: bool
+    root_file: InstructionsFile | None
+    global_file: InstructionsFile | None
+    unreadable: tuple[tuple[str, str], ...]
+    global_unreadable: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class InstructionsBudget:
+    """The budget the root file is measured against. `configured` is True when
+    `.codex/config.toml` set it; `tracking` is how git holds that file when it is read, else
+    None; `problem` is why a config that was read could not be used, the budget then being the
+    default; `unreadable` is why a config that is present could not be read at all, and then no
+    budget is known and the check gives no verdict."""
+
+    size: int
+    configured: bool
+    tracking: str | None
+    problem: str | None
+    unreadable: str | None = None
+
+
+def _read_standing(path: Path) -> tuple[bool, bytes | None, str | None]:
+    """Whether anything stands at `path`, its bytes, and why they cannot be read. A folder or a
+    link that names nothing stands there (`_standing` finds it), and reading it then fails: it is
+    a file that cannot be read, never an absent one."""
+    there, blocked = _standing(path)
+    if not there or blocked is not None:
+        return there, None, blocked
+    try:
+        return True, path.read_bytes(), None
+    except OSError as error:
+        return True, None, type(error).__name__
+
+
+def _instructions_file(
+    folder: Path, shown: str, is_global: bool
+) -> tuple[bool, InstructionsFile | None, tuple[str, str] | None]:
+    """The file Codex reads in `folder`, as whether one stands there, the file, and why it cannot
+    be read. At the project root it is `AGENTS.override.md` whenever a file stands there, an
+    empty one included, else `AGENTS.md`. In the global folder Codex takes the first of the two
+    that holds more than whitespace, and none when both are blank, so this does too. A file that
+    cannot be read is one wherever it stands (`_read_standing`)."""
+    for name in (INSTRUCTIONS_OVERRIDE, INSTRUCTIONS_FILE):
+        there, data, blocked = _read_standing(folder / name)
+        if not there:
+            continue
+        where = f"{shown}{name}"
+        if data is None:
+            return True, None, (where, blocked or "OSError")
+        if is_global and not data.decode("utf-8", "replace").strip(_CODEX_WHITESPACE):
+            continue
+        return True, InstructionsFile(where, data), None
+    return False, None, None
+
+
+def read_instruction_files(root: Path) -> InstructionFiles:
+    """Read the instruction files Codex loads for a session started at `root`: the root's own
+    file, and the global file in `$CODEX_HOME`, or in `~/.codex` when that variable is unset or
+    empty. A nested folder's file is not read: a session at the root does not load it. The global
+    file is looked for only when the root has a file of its own."""
+    found, root_file, root_problem = _instructions_file(root, "", is_global=False)
+    if not found:
+        return InstructionFiles(False, None, None, ())
+    configured = os.environ.get(CODEX_HOME_VARIABLE)
+    if configured:
+        home, shown = Path(configured), f"${CODEX_HOME_VARIABLE}/"
+    else:
+        home, shown = Path.home() / ".codex", "~/.codex/"
+    _, global_file, global_problem = _instructions_file(home, shown, is_global=True)
+    problems = (root_problem,) if root_problem is not None else ()
+    return InstructionFiles(True, root_file, global_file, problems, global_problem)
+
+
+def _config_tracking(root: Path) -> str:
+    """Whether git tracks the project's Codex config: one `git ls-files` call, started as
+    `AnchorResolver` starts git. A git that fails, cannot start or does not answer in time is
+    an answer of its own, never tracked or untracked."""
+    try:
+        done = subprocess.run(
+            ["git", "ls-files", "-z", "--", CODEX_CONFIG],
+            cwd=root,
+            capture_output=True,
+            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return CONFIG_UNANSWERED
+    if done.returncode != 0:
+        return CONFIG_UNANSWERED
+    return CONFIG_TRACKED if done.stdout else CONFIG_UNTRACKED
+
+
+def _config_table(data: bytes) -> tuple[dict[str, object] | None, str | None]:
+    """The config's bytes parsed as TOML, or why they cannot be: not UTF-8, or not TOML. The
+    parser's message names a line and a column, never a path."""
+    try:
+        return tomllib.loads(data.decode("utf-8")), None
+    except UnicodeDecodeError:
+        return None, "is not UTF-8 text"
+    except tomllib.TOMLDecodeError as error:
+        return None, f"does not parse as TOML ({error})"
+
+
+def codex_budget(root: Path, default: int) -> InstructionsBudget:
+    """The budget: `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
+    tracked or not, else `default`. A config that is present but cannot be read (an `OSError`, a
+    folder, a link that names nothing) is `unreadable`: its budget is unknown and may be smaller
+    than the default, so no verdict may be given against it (design 2a). A value of 0 is a budget
+    of 0, as Codex reads it: its loader returns no project instructions at 0
+    (`codex-rs/core/src/agents_md.rs`), so the whole file is past the cut (CH-54). A config that
+    is read but does not parse, or whose value is not an integer of 0 or more (a boolean is none,
+    though Python counts it an `int`), leaves the default and says why. Codex loads a project's
+    config only for a trusted project, which no file here can show, so the report says so beside a
+    configured budget."""
+    path = root.joinpath(*CODEX_CONFIG.split("/"))
+    there, data, blocked = _read_standing(path)
+    if not there:
+        return InstructionsBudget(default, False, None, None)
+    if data is None:
+        return InstructionsBudget(default, False, None, None, blocked or "OSError")
+    tracking = _config_tracking(root)
+    table, problem = _config_table(data)
+    if table is None:
+        return InstructionsBudget(default, False, tracking, problem)
+    value = table.get(CODEX_BUDGET_KEY)
+    if value is None:
+        return InstructionsBudget(default, False, tracking, None)
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return InstructionsBudget(value, True, tracking, None)
+    shown = repr(value)[:_SHOWN_VALUE_CHARS]
+    return InstructionsBudget(
+        default,
+        False,
+        tracking,
+        f"sets {CODEX_BUDGET_KEY} to {shown}, which is not an integer of 0 or more",
+    )
+
+
+def instruction_headings(data: bytes) -> list[tuple[int, str]]:
+    """Every `#` heading of an instruction file as `(line, text)` (a setext heading is not read),
+    one inside a fenced block left out (a `#` comment in a shell example is none). Lines are
+    numbered as git numbers them, on the newline alone, so they match the byte offsets
+    `instructions_cut` counts."""
+    lines = newline_lines(data.decode("utf-8-sig", errors="replace"))
+    fenced = fence_mask(lines)
+    return [
+        (index + 1, line.strip())
+        for index, line in enumerate(lines)
+        if not fenced[index] and _ATX_HEADING_RE.match(line) is not None
+    ]
+
+
+def instructions_cut(data: bytes, budget: int) -> int | None:
+    """The line of the root file that holds the budget's last byte, or None when it fits.
+
+    Bytes, never characters: Codex counts the bytes on disk, a carriage return and a three-byte
+    character included. The line is 1 plus the newlines before that byte, so a line whose own
+    newline is the last byte is the cut line, and so is a heading whose first byte is. A budget of
+    0 holds no byte: the cut is line 1, and the whole file is lost."""
+    if len(data) <= budget:
+        return None
+    return data.count(b"\n", 0, max(budget - 1, 0)) + 1
+
+
+def instructions_report(
+    files: InstructionFiles, budget: InstructionsBudget
+) -> tuple[list[str], list[LintFinding]]:
+    """The report of instruction files read in full: its lines, then its NOTEs, each a finding
+    that never fails the run. The root file alone is measured against the budget; the global
+    file's bytes stand on a line of their own, outside it, since Codex loads that file whole and
+    spends `project_doc_max_bytes` on project files only, and a global file that cannot be read
+    is a NOTE beside the verdict. Every `#` heading from the cut line on is listed, the heading on
+    the cut line among them (the spec's G-9): its section is lost. At a budget of 0 the cut is
+    before line 1, and every heading is listed."""
+    root_file = files.root_file
+    if root_file is None:
+        raise ValueError("a report needs the root file read in full")
+    total = len(root_file.data)
+    lines = [f"{INSTRUCTIONS_TARGET}: {root_file.where}: {total} bytes"]
+    if files.global_file is not None:
+        lines.append(
+            f"{INSTRUCTIONS_TARGET}: global file {files.global_file.where}: "
+            f"{len(files.global_file.data)} bytes, loaded whole and not counted in "
+            f"{CODEX_BUDGET_KEY}"
+        )
+    lines.append(_budget_line(budget))
+    findings: list[LintFinding] = []
+    if files.global_unreadable is not None:
+        global_where, why = files.global_unreadable
+        findings.append(
+            LintFinding(
+                global_where,
+                1,
+                f"NOTE: the global file {global_where} cannot be read ({why}), so its bytes "
+                f"are not reported; it spends none of {CODEX_BUDGET_KEY}, so the verdict "
+                "stands",
+                note=True,
+            )
+        )
+    if budget.problem is not None:
+        findings.append(
+            LintFinding(
+                CODEX_CONFIG,
+                1,
+                f"NOTE: {CODEX_CONFIG} {budget.problem}, so the budget is Codex's default, "
+                f"{budget.size} bytes",
+                note=True,
+            )
+        )
+    verdict = f"{INSTRUCTIONS_TARGET}: {total} of {budget.size} bytes, "
+    cut_line = instructions_cut(root_file.data, budget.size)
+    if cut_line is None:
+        lines.append(f"{verdict}fits")
+        return lines, findings
+    where = root_file.where
+    if budget.size > 0:
+        ends = f"the budget ends on {where} line {cut_line}"
+        gets = f"gets it only up to line {cut_line}"
+        listed = "listed from there on"
+    else:
+        ends = f"the budget ends before {where} line {cut_line}"
+        gets = "gets none of it at a budget of 0"
+        listed = "listed"
+    lines.append(f"{verdict}over by {total - budget.size}: {ends}")
+    lost = [
+        (line, text)
+        for line, text in instruction_headings(root_file.data)
+        if line >= cut_line
+    ]
+    lines.extend(
+        f"{INSTRUCTIONS_TARGET}: cut heading: {where}:{line}: {text}"
+        for line, text in lost
+    )
+    findings.append(
+        LintFinding(
+            where,
+            cut_line,
+            f"NOTE: {where} is {total - budget.size} bytes over Codex's budget: a session "
+            f"started at the root {gets}, and the {len(lost)} heading(s) {listed} are cut",
+            note=True,
+        )
+    )
+    return lines, findings
+
+
+def _budget_line(budget: InstructionsBudget) -> str:
+    stated = f"{INSTRUCTIONS_TARGET}: budget {budget.size} bytes, "
+    config = f"{CODEX_CONFIG} ({budget.tracking})"
+    if budget.configured:
+        return (
+            f"{stated}from {config}; a project's config applies only when the project is "
+            "trusted"
+        )
+    if budget.problem is not None:
+        return f"{stated}measured against Codex's default: {config} could not be used"
+    if budget.tracking is not None:
+        return f"{stated}Codex's default: {config} sets no {CODEX_BUDGET_KEY}"
+    return f"{stated}Codex's default"
+
+
 # --- targets ------------------------------------------------------------------------------
 
 # The public target names. `plans` is deliberately absent: the execution-plan lint belongs
 # to an initiative-planning convention the kit does not ship yet, and adding a target later
-# is additive where removing one is a breaking change.
-LINT_TARGETS: tuple[str, ...] = ("learnings", "changelog", "hypotheses", "handoffs")
+# is additive where removing one is a breaking change. `instructions` lints no `.ai/` file: it
+# measures the instruction file Codex loads at the root against its byte budget.
+LINT_TARGETS: tuple[str, ...] = (
+    "learnings",
+    "changelog",
+    "hypotheses",
+    "handoffs",
+    INSTRUCTIONS_TARGET,
+)
 
 _FILE_TARGETS: dict[str, str] = {
     "learnings": ".ai/learnings.md",
@@ -3264,6 +3585,10 @@ def target_path(target: str, root: Path) -> Path:
     """
     if target == "handoffs":
         return root.joinpath(*_HANDOFF_DIR.split("/"))
+    if target == INSTRUCTIONS_TARGET:
+        # The name the target is known by; an `AGENTS.override.md` beside it is read instead
+        # (`read_instruction_files`).
+        return root / INSTRUCTIONS_FILE
     relative = _FILE_TARGETS.get(target)
     if relative is None:
         raise ValueError(f"unknown lint target: {target!r}")

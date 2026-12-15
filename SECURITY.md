@@ -89,12 +89,16 @@ Worth knowing, none of it a vulnerability report:
    either.
 4. **Besides the skills, some packs run code of their own.** Core registers
    command hooks, started through `uv` before tool calls, after a write to a
-   memory note and at session start; the one that guards the learnings store acts
-   from the start, and the others do nothing until a project switches them on
+   memory note, at session start and, in Claude Code only, at each prompt; the
+   one that guards the learnings store acts from the start, and the others do
+   nothing until a project switches them on
    ([what each hook does](plugins/core/README.md#hooks)). If
    `uv` starts but cannot find or fetch Python 3.11 or newer, the hooks block
-   every edit and shell call until it can. Core also bundles the third-party FFF
-   file-search binary, which your client starts as an MCP server, declared in
+   every edit and shell call until it can. The prompt hook's command exits 0
+   whatever `uv` does, so a `uv` in that state blocks no prompt, switched on
+   or off; a test runs it with a stand-in `uv` that exits 2. Core also
+   bundles the third-party FFF file-search binary, which your client starts as
+   an MCP server, declared in
    Core's `.mcp.json`; its launcher checks the binary against SHA-256 digests
    shipped beside it, an integrity check rather than a signature
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's

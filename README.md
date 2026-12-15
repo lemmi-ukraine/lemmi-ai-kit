@@ -850,9 +850,12 @@ permissions. There is no sandbox between a skill and your working tree. That is 
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
 
-Core also registers four command hooks. One stops entries being removed from the
-learnings store unless a consolidation plan was approved that day; the other three do
-nothing until a project switches them on. [What each hook does](plugins/core/README.md#hooks).
+Core also registers five command hooks, one of them in Claude Code only. One stops entries
+being removed from the learnings store unless a consolidation plan was approved that day; the
+other four do nothing until a project switches them on. Each starts through `uv`: a `uv` that
+starts but cannot run blocks edits and shell calls through the hooks that run before them,
+switched on or not, and never a prompt, since the Claude Code one's command exits 0 whatever `uv`
+does. [What each hook does](plugins/core/README.md#hooks).
 
 ## License
 

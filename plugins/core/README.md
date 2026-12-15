@@ -58,10 +58,13 @@ Optional comment cleanup and parallel work require Orchestration.
 
 ## Hooks
 
-Core registers four command hooks in [hooks/hooks.json](hooks/hooks.json): two on `PreToolUse`, one
-on `PostToolUse` and one on `SessionStart`. The `PostToolUse` hook is registered once for each file
-tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its script
-through `uv`, which must be available to the agent client, as for the rest of Core.
+Core registers five command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
+`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The fifth, on `UserPromptSubmit`, is
+for Claude Code only and is in [hooks/claude-code-hooks.json](hooks/claude-code-hooks.json), the
+file the `hooks` key of `.claude-plugin/plugin.json` names (see
+[The README reminder hook](#the-readme-reminder-hook)). The `PostToolUse` hook is registered once
+for each file tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its
+script through `uv`, which must be available to the agent client, as for the rest of Core.
 
 | Hook | What it blocks | Default |
 |---|---|---|
@@ -69,6 +72,7 @@ through `uv`, which must be available to the agent client, as for the rest of Co
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
+| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
 
 ### The shell-prefix hook
 
@@ -246,6 +250,61 @@ were seen in the live trial, for a Write and for an Edit of a note. Over many se
 counts a project's memory-note writes in its transcripts and how many of them got the line. Not
 established: whether a session acts on the line, which is one sentence in its context.
 
+### The README reminder hook
+
+`remind_readme_reads` runs when the user submits a prompt (the `UserPromptSubmit` event), in Claude
+Code only. When git tracks a `README.md` below the project root, outside any `.ai/` folder, it adds
+one line to the session's context with the prompt:
+
+`Before you edit files under a folder that has its own README.md, read that README first: it may hold that folder's gotchas.`
+
+A folder's README may hold that folder's gotchas, next to its code (a rule for one folder that only
+Claude Code sessions need may live in a `.claude/rules/` file instead, which Claude Code loads by
+place), and nothing loads a README by place: a session reads it or never sees it. This hook names
+the moment to read one, at every prompt. The line is a constant: it names no folder and no README,
+so the session decides which README its work needs. The hook writes no file and reads no README and
+no prompt. Its script exits 0 on every path, and so does its registered command, whatever `uv` does
+(see [Registration](#registration)). A test holds the line to one line of at most 200 ASCII
+characters and fails when this section quotes another line than the hook prints.
+
+It looks for a README with one call, `git ls-files -z -- '*/README.md' ':(exclude,glob)**/.ai/**'`,
+run in the project folder. Git's `*` matches across folders, so a `README.md` that git tracks at any
+depth below the root counts, and the root's own does not. One under a `.ai/` folder, the root's or a
+nested one, does not count either: the kit seeds `.ai/learnings/README.md` in every project, and
+counting it would add the line where no code folder has a README. A README on disk that git does not
+track does not count, and the name is matched as written. When git is not installed, fails, takes
+longer than 5 seconds, or the project is no git work tree, the hook adds nothing; so it does when no
+README is tracked below the root outside `.ai/`.
+
+It is off by default. It prints nothing until the project holds `.ai/readme-reminder-hook.json` with
+`{"enabled": true}`. The file is read at every prompt, so a change takes effect at the next prompt
+and deleting the file switches the hook off; switched off, the hook starts no git. A file the hook
+cannot use (not UTF-8 JSON, not an object, a key other than `enabled`, a value that is not a
+boolean, a folder at its path) never blocks and never passes in silence: no line is added, and one
+warning message names the kind of problem and repeats nothing from the file. The switch is a copy
+of the drain nudge's, not shared with it.
+
+It is registered for Claude Code only. The Claude Code plugin reference says the file the manifest's
+`hooks` key names is "Loaded together with `hooks/hooks.json`", so Claude Code runs this hook beside
+the others. Codex picks one manifest, `.codex-plugin/plugin.json` before `.claude-plugin/plugin.json`
+(its source, read on 2026-12-14 and not run), finds no `hooks` key there and loads `hooks/hooks.json`
+alone, so it never reads this hook. A test pins that layout: the Claude manifest names
+`hooks/claude-code-hooks.json`, the Codex manifest has no `hooks` key, the plugin has no root
+`plugin.json` that Codex would read first, `hooks/hooks.json` registers the same hooks as before, and
+the Claude-only file registers this one alone. Removing the Codex manifest, or adding a `hooks` key to
+it, would change what Codex loads.
+
+Every prompt pays one launcher start, switched on or off: Claude Code waits for the hook before the
+prompt goes on. Measured on one macOS machine on 2026-12-14, five sets of 21 runs each in a project
+of 645 tracked files, the registered command took a median of 27 to 29 ms switched off and 35 to 38
+ms switched on, and the script alone 17 to 22 ms off and 25 to 27 ms on, the one `git ls-files` call
+included. A much larger repository and Windows were not measured.
+
+To compare before and after: `session-retrospective`'s extractor counts README reads per session,
+main thread and sub-agents apart (`knowledgeUse.homeReads`: a Read of a `README.md` inside the
+project root other than the root's own, and shell reads apart). Not tried here: a live session
+receiving the line. Not established: whether a session acts on it.
+
 ### Registration
 
 A plugin update's new registration is not assumed to reach a window that is already open: restart
@@ -259,7 +318,8 @@ The Codex manifest declares no hooks, which is not the same as no hooks for Code
 documentation says Codex "discovers `hooks/hooks.json` by default" when the plugin's manifest does
 not define hooks, that it skips a plugin's hooks "until the user reviews and trusts the current hook
 definition", and that it "also sets `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` for compatibility
-with existing plugin hooks". All four hooks may therefore be offered to a Codex user. They have not been
+with existing plugin hooks". Every hook in `hooks/hooks.json` may therefore be offered to a Codex user;
+the README reminder, in the Claude-only file, is not (see its section). They have not been
 run in Codex here, so whether they work there, with Codex's own tool names and payloads, is not
 established. Codex's source, read on 2026-12-07 at release 0.174.0 and not run, says two things about the
 memory-lesson hook. A handler key Codex does not know, such as that hook's `if` field, is dropped without
@@ -273,9 +333,10 @@ action", so every call the matcher covers would be blocked. Each command is ther
 it checks that the script file exists, runs it with `runpy` when it does, and ends with
 `exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
 is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
-reports 1 where the script exited 2). With the script missing the command exits 0 and prints nothing
+reports 1 where the script exited 2). The README reminder's command alone ends with `exit 0` instead
+(see below). With the script missing the command exits 0 and prints nothing
 in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
-unchanged. The launcher runs under `python -P`, which keeps the working directory off the import
+unchanged, the reminder's exit code aside. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1
@@ -288,7 +349,14 @@ passes on a `$LASTEXITCODE` that `uv` never set. A `uv` that starts but cannot d
 which blocks every call the matcher covers: no Python 3.11 or newer, a cache folder it cannot use
 and a configuration file it cannot read each gave exit 2 when tried. (On `SessionStart` the hooks
 reference says exit 2 only shows stderr to the user and the session proceeds, so for the nudge it is
-a message at session start and not a blocked call.) On Windows without Git Bash the
+a message at session start and not a blocked call.) On `UserPromptSubmit` it says exit 2 blocks the
+prompt, so the shared tail would let a `uv` in that state refuse every prompt in Claude Code, whether
+or not the README reminder is switched on. The reminder's command therefore ends with `exit 0`: its
+script exits 0 on every path, so nothing is lost, and a `uv` that fails costs the prompt its line
+and nothing more. A test runs that command in sh and bash with a stand-in `uv` that exits 2,
+switched on and off, and it exits 0 and prints nothing, while a hook in `hooks/hooks.json` run with
+the same stand-in still exits 2. So a broken `uv` still blocks every edit and shell call through the
+hooks that run before tool calls, as before, but no prompt. On Windows without Git Bash the
 hooks reference says "only exit code 0 or 2 counts as this hook's verdict", so there a crash, a
 script that does not compile or a timeout blocks the call as well. The `onFailure` field (`"continue"`
 or `"block"`, Claude Code v2.1.295 or later) says whether the action goes ahead when a hook fails;

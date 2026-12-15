@@ -30,8 +30,9 @@ Add the entry's knowledge as a convention or anti-pattern rule in project config
 | An invariant guard at one code site | Use `PROMOTE_TO_COMMENT` instead |
 
 **Scope test before promoting to AGENTS.md:** would every future session, in any feature,
-benefit from this rule? If it only bites inside one subsystem or one code site, promoting it to
-the always-loaded surface is bloat — route it to the README/comment homes instead.
+benefit from this rule? If it only bites inside one folder or one code site, promoting it to
+the always-loaded surface is bloat — route it to a place-scoped home instead: a `.claude/rules/`
+file or a README (`PROMOTE_TO_README`), or a comment (`PROMOTE_TO_COMMENT`).
 
 **Writing style:**
 - Match the imperative, concise style of existing rules in the target
@@ -145,21 +146,63 @@ Extend or refine an existing skill's instructions or references.
 
 ### PROMOTE_TO_README
 
-Route a subsystem-specific convention or gotcha to that subsystem's code-adjacent README —
-the home the 2026-06-23 redistribution used for 46 of the 177 drained entries.
+Route a convention or gotcha that binds inside one folder (a module or feature) to a home the host
+loads by place, a `.claude/rules/` file or the folder's README, never to the always-loaded surface.
+The README is the home the 2026-06-23 redistribution used for 46 of the 177 drained entries; the
+place-scoped rule came later. Pick the target by who needs the lesson:
+
+| Who needs it | Target | When the host loads it |
+|---|---|---|
+| Only Claude Code sessions | `rule:.claude/rules/<area>.md`, its `paths` matching the folder | When a session reads or edits a file the `paths` match |
+| Codex sessions too | The folder's `README.md`, or a nested `AGENTS.md` there | A nested `AGENTS.md` when a Codex session starts at or below its folder, within the same byte budget as the root's; a README when a session reads it |
+
+Codex never reads `.claude/rules/`, so a lesson Codex needs never goes there alone. A rule that must
+hold in every folder is `PROMOTE_TO_RULE`, never a `.claude/rules/` file whose `paths` match every
+file, which only Claude Code would load. A rule sub-agents must follow keeps `PROMOTE_TO_RULE`
+step 2's route, a rules file the spawn prompt points at by path: a `paths` rule loads by the files a
+session touches, not by a spawn prompt.
 
 **Criteria (ALL must be true):**
-- The knowledge is scoped to ONE module or feature (`backend/app/core/<module>/`,
+- The knowledge is scoped to ONE folder (`backend/app/core/<module>/`,
   `backend/app/features/<feature>/`) — it doesn't generalize across features
-- A session working in that subsystem needs it; sessions elsewhere don't
+- A session working in that folder needs it; sessions elsewhere don't
 - It is guidance/context, not a single-site invariant (that's `PROMOTE_TO_COMMENT`)
 
-**Target selection** (a sample; the homes the project's own AGENTS.md names replace it):
+**A `rule:` target:**
+- Name the file for its area; Claude Code reads `.claude/rules/` at any depth. Put the `paths` in
+  YAML frontmatter above the lesson, a list of globs relative to the project root:
+
+  ```markdown
+  ---
+  paths:
+    - "src/area/**/*"
+  ---
+
+  - Every writer in this folder goes through one function, because ...
+  ```
+
+- Claude Code asks before any write under `.claude/`, whatever the session's allow rules say, so the
+  operator approves the rule file's write when the session asks; a session that cannot ask (a
+  headless run) leaves that write to the operator, with the file's text in its report.
+- Before writing it, list the files each pattern matches with `git ls-files -- ':(glob)<pattern>'`.
+  git does not expand `{a,b}`, which the host does: list each alternative as its own pattern
+  (`src/area/**/*.ts` and `src/area/**/*.tsx` for `src/area/**/*.{ts,tsx}`). A pattern that lists
+  none is fixed to match the folder's files first, so no rule is written that loads for no file.
+  Without `:(glob)` git reads a plain pathspec, where `*` crosses `/`:
+  `git ls-files -- 'src/*.py'` lists `src/pkg/a.py`, which the host's `src/*.py` never loads.
+- A one-folder pattern names its folder, so it holds a `/`. Claude Code matches a pattern with no
+  `/` (`*.py`) at any depth, and `:(glob)` matches it only at the root: such a pattern is not one
+  folder's, and its listing is not what the host loads.
+- The drain audit's defaults read `.claude/rules/` at any depth, so the lesson lands with no
+  `--surface` ([§ Drain Landing Audit](#drain-landing-audit)).
+
+**A README or nested `AGENTS.md` target** (a sample; the homes the project's own AGENTS.md names
+replace it):
 
 | Entry describes... | Target |
 |-------------------|--------|
-| A core-module behavior/constraint | `backend/app/core/<module>/README.md` |
-| A feature-slice convention/gotcha | `backend/app/features/<feature>/README.md` |
+| A core-module behavior/constraint that Codex sessions need too | `backend/app/core/<module>/README.md` |
+| A feature-slice convention/gotcha that Codex sessions need too | `backend/app/features/<feature>/README.md` |
 
 **Rules:**
 - Create the README if absent — short purpose header + the guidance (precedent:
@@ -167,6 +210,9 @@ the home the 2026-06-23 redistribution used for 46 of the 177 drained entries.
 - Match the README's existing style; one concise bullet per lesson (constraint + why)
 - Where the project's AGENTS.md pairs READMEs with docs (the sample pairs feature READMEs with
   `docs/onboarding/` feature docs), keep each pair in sync
+- A README or nested `AGENTS.md` outside the default globs
+  ([§ Drain Landing Audit](#drain-landing-audit)), such as a module README outside `src/`, needs a
+  `--surface` glob such as `'**/AGENTS.md'`, or its lesson reads `[LOSS?]`
 
 ### PROMOTE_TO_COMMENT
 
@@ -176,7 +222,8 @@ the home the redistribution used for 14 entries.
 **Criteria (ALL must be true):**
 - The knowledge guards ONE specific code site (ordering requirement, hidden coupling,
   value that must stay in sync with something elsewhere)
-- The danger is a future *edit to that site* — not general subsystem work (that's README)
+- The danger is a future *edit to that site* — not general work in its folder (that's
+  `PROMOTE_TO_README`)
 - The constraint is invisible from the code itself (otherwise no comment is needed)
 
 **Rules:**
@@ -218,7 +265,8 @@ in `.ai/ai-changelog.md` whose `**Drained:**` count is above 0 (one without the 
 drained) — if the entry predates both, KEEP is no longer available; this run must promote it to
 a home (`RULE`/`SKILL`/`README`/`COMMENT`) or `ARCHIVE` it. An entry that keeps dwelling is
 silent re-accumulation — the failure mode the lean-intake model exists to prevent. Note
-"highly specific and valuable" entries usually have a home: README or comment.
+"highly specific and valuable" entries usually have a place-scoped home: a `.claude/rules/` file, a
+README or a comment.
 
 **Default action:** When in doubt (and within the dwell limit), KEEP. False negatives (keeping
 something that should be promoted) are low-cost. False positives (promoting something
@@ -414,7 +462,7 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snap
 # session finishing the drain): pass the commit BEFORE the promotion commit, never HEAD.
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <promo-commit>~1
 
-# Either case, with a home outside the ten default globs: one quoted --surface per glob.
+# Either case, with a home outside the default globs: one quoted --surface per glob.
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD --surface 'notes/**/*.md'
 ```
 
@@ -445,8 +493,9 @@ three of them dispositioned KEEP. Always check `entries scanned` against the sna
 counts summed. Hand-adjudicate the difference.
 
 For each entry the script extracts its most distinctive backticked identifiers and greps every
-promotion surface: its ten default globs (AGENTS.md, CLAUDE.md, `docs/`, skills, cursor rules, kiro
-steering, task docs, and the READMEs and Python files under `src/`), plus each `--surface <glob>`
+promotion surface: its default globs (AGENTS.md, CLAUDE.md, `docs/`, skills, the place-scoped rules
+of `.claude/rules/` at any depth, cursor rules, kiro steering, task docs, and the READMEs and Python
+files under `src/`), plus each `--surface <glob>`
 the run adds. Neither scan counts a file that holds or quotes the entries themselves, whatever the
 globs match: the legacy buffer (any `learnings.md`), the snapshot under audit (the path the run is
 given, whatever its name, and every file under it when it is a directory), every file under the live
@@ -474,7 +523,7 @@ directory and promote it before proceeding.** Do not delete the byte copies unti
 The `no probe tokens` list needs the same treatment — those entries carry no backticked identifiers
 at all, so the script cannot speak to them and a human must confirm each one landed.
 
-> The ten defaults are `TARGET_GLOBS` in the script; keep the list above in sync with it. A home
+> The defaults are `TARGET_GLOBS` in the script; keep the list above in sync with it. A home
 > outside them (the project's own AGENTS.md names its homes) needs one `--surface <glob>` on every
 > run: the option repeats, and it adds a glob without replacing a default. A missing glob produces
 > false `[LOSS?]` rows, which trains readers to skim the output — the same noisy-check-gets-ignored

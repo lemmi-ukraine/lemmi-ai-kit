@@ -19,6 +19,22 @@
 
 ## 2026-12-14
 
+### [INFRA-ADDED] An opt-in reminder to read a folder's README before editing under it
+- **Category:** Knowledge Retention
+- **Hypothesis:** By adding to each prompt one line that names the moment to read a folder's README, before editing under that folder, we expect sessions in a project that switches the reminder on to read more folder READMEs, because a README's gotchas reach a session only when it pulls the file and nothing reminded it to.
+- **Signal:** The session extractor's README-read counts (`sessions[].knowledgeUse.homeReads`: its `readme` count of Read calls and its `shellReads.readme` count of shell reads of a `README.md` below the project root, summed, the main thread and sub-agents apart), per session, in the 4 weeks before a project switches the reminder on and the 4 weeks after, on an installed build that carries the hook. Confirmed when the mean per session is higher after, main thread and sub-agents each stated; refuted when it is not, and then the hook is removed (the design's R-08). A window whose sessions number under 10 is recorded as not measurable.
+- **Risk:** No project has switched it on yet, so the entry waits on a switch and an install. The task mix differs between the windows, so a rise can come from the work; the counts see Read calls and shell reads, not a README a session already knew.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-14 — An opt-in reminder to read a folder's README before editing under it
+
+### [INFRA-ADDED] lint instructions measures the always-loaded file against Codex's byte budget, and this repository raises its budget
+- **Category:** Coverage
+- **Hypothesis:** By tracking `.codex/config.toml` with `project_doc_max_bytes = 65536`, we expect a Codex session that trusts this repository to receive the whole of `AGENTS.md`, where at the default 32,768 bytes the budget ended on line 333 and the eight sections after it never arrived.
+- **Signal:** `lint instructions` on this repository, recorded at the landing: without the config, 47,909 bytes over the default 32,768, the budget ending on `AGENTS.md` line 333 and eight `#` headings past the cut; with it, 47,909 of 65,536 bytes, fits. Confirmed when one Codex session, started at the repository root of a build that carries the config, names `AGENTS.md`'s last heading ("Testing model") as the last instruction it received, its Codex version recorded; refuted when it names an earlier heading, and then the mechanism goes back to the owner (the design's UC-07 E1). Not run at the landing: the build machine has no Codex CLI.
+- **Risk:** Codex reads a project's config only when the project is trusted, and a later Codex version may read the budget differently; `AGENTS.md` keeps growing toward the new budget.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-14 — lint instructions measures the always-loaded file against Codex's byte budget, and this repository raises its budget
+
 ### [INFRA-MODIFIED] Lessons go to a store of one file per task, and every reader reads it beside the legacy buffer
 - **Category:** Knowledge Retention
 - **Hypothesis:** By giving each task its own lessons file, which `learnings-file` hands out and no other task's session writes, we expect fewer lessons to sit uncommitted for a week or more, because a session can commit its own file with no peer's lines in it, where the one shared `.ai/learnings.md` could not be committed while a peer held uncommitted lines there.

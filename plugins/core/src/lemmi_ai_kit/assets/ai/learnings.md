@@ -7,9 +7,10 @@ actually useful — so this file normally holds only a handful of not-yet-promot
 **Where the knowledge lives (consult these, not one big flat file):**
 - **Universal conventions & anti-patterns** → `AGENTS.md` (always loaded).
 - **Cross-cutting patterns** → the relevant skill (project-local `.claude/skills/`; kit skills are plugin-managed).
-- **Subsystem conventions & gotchas** → the code-adjacent **module / feature `README.md`**.
-  **When you work in a subsystem, consult that subsystem's README** — that is where its
-  promoted lessons live.
+- **Conventions & gotchas for one folder** → a `.claude/rules/` file whose `paths` match it (Claude
+  Code loads it when a session touches those files), or the code-adjacent **module / feature
+  `README.md`** or a nested `AGENTS.md` when Codex sessions need them too. **When you work in a
+  subsystem, consult that subsystem's README** — that is where its other promoted lessons live.
 - **Invariant-guarding gotchas** → a co-located code comment at the exact site it guards.
 
 **How entries are added:** `task-learnings` appends each finding as a `### [YYYY-MM-DD] title` block
