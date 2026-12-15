@@ -361,7 +361,10 @@ Fifteen days later the identical defect blocked the pipeline again.
    only your path. Exit 1 or 2 gives you no file: report each lesson in your hand-off (item 5) or close
    report, never drop it. Never park a lesson in a task folder, where it never reaches the consolidator (82
    of 91 lessons that task folders kept over one retrospective window had no title match in the buffer, an
-   upper bound, since a reworded copy would not match).
+   upper bound, since a reworded copy would not match). The drain guard reads only a shell command's text: a command
+   that writes any file and names the buffer or a store file is refused, even when it writes another file. Read with
+   the Read tool or plain `grep`, write with Edit, call it "the learnings buffer" in other files' text, and never
+   route around a refusal.
 3. **Verify placement structurally — not by eyeballing — and run the lint: it is REQUIRED,
    not optional.** The new `### [YYYY-MM-DD] title` block must sit between its section's `##`
    header and the next `## ` header. Then run, and read the verdict:
