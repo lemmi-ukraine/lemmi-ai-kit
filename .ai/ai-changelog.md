@@ -12,6 +12,23 @@
 
 ## 2026-12-15
 
+### INFRA-MODIFIED: Record eighteen hypothesis verdicts, ten interim notes and the meta-synthesis
+- **What:** the `hypothesis-validator` pass the drain below deferred, with the operator's approval on 2026-12-15. No rule, skill or script changes.
+  - Verdicts: 8 CONFIRMED (the lint's meta-synthesis note, new test files, the markdown checks, no artifact count as a signal, the limit-stopped share of sub-agents, a drain sized from pilots, the rule counts, wording and the suite), 3 REFUTED (the operator asking whether a session can be closed, decision questions understood, cited analyses), 7 INCONCLUSIVE (checkpoints of limit-cut workers, counts in a hand-off, plan-critic's record of its fixes, plan-critic's report-only findings, the drain-due nudge, level names without the pack, delegated sessions). Four of the seven were first proposed as REFUTED and were changed, because the result turned on one reader's judgement or on a case that could not be found again.
+  - Checks before the approval: a second reader re-derived the 19 verdicts first proposed and refuted its planted false claim. It could not show that the cases counted for two entries are the first ones their signals ask for (template briefs, charter rulings), so both stay PENDING with a note. The wording entry, left without a verdict at first, was settled by a replay of the 107 old test files.
+  - Interim notes: 10, on entries that stay PENDING.
+  - Follow-ups of the REFUTED: the operator-answering rules stay, and a reply-status check is planned in a local task file, not built; `cite-check` stays, and naming it in a plan-critic fresh reader's brief is proposed, not built. Each has an owner and a date to look again in its Resolution.
+  - Ledger: 77 PENDING · 41 terminal · last verdict 2026-12-15. No REFUTED follow-up is overdue.
+  - Meta-synthesis, over the 30 verdicts since the last one (13 CONFIRMED, 6 REFUTED, 11 INCONCLUSIVE; 41 covered now):
+    - The 6 REFUTED all needed a session to do something nobody asked for at that moment: wait without polling, restart after a limit, diff after the fixes, print the close state, word a question for its reader, run `cite-check`. Shipping a script did not change that where the session had to remember to run it (`close_state.py`, `cite-check`). In 3 of the 6 the sessions measured had not loaded the text: a reference of a skill that never ran, and an `AGENTS.md` that sessions started in the parent workspace do not read.
+    - What held: checks that run with the suite, and prose that the act itself brings up (writing a test, choosing a signal, sizing a wave or a drain, briefing a verifier). The split is not clean: the rule against polling by hand stands in the always-loaded `AGENTS.md` and was still refuted.
+    - The 11 INCONCLUSIVE: 7 lacked evidence that was gone, not kept or not read, most often transcripts; 3 had a signal that did not say which runs or workers count, or whose judgement decides; 1 landed on its bar with a case that could not be found again.
+    - Cheap confirms: 4 of the 13. Artifact-count signals were rare before the rule, the rule counts met no counted call, the pass that reads the lint's note is the one that moves the marker, and the plan-review entry had no baseline.
+    - No second case was seen of a change that starves its own sample (the lesson held back on 2026-12-04). The rule changes these findings suggest are with the maintainers as proposals.
+- **Why:** 95 entries were PENDING, several with their windows over, the last full pass was on 2026-12-04, and the lint's meta-synthesis note had been due since that day's verdicts.
+- **Files:** `.ai/improvement-hypotheses.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** hypothesis-validator's next pass and ai-improvement-tracker, which read the ledger; no skill behaves differently
+
 ### CONSOLIDATION: Drain the learnings buffers after the 2026-12-15 retrospective (343 entries processed)
 - **What:**
   - Restore points, made by the operator in his own terminal: the kit buffer's, with its 344 entries (the buffer as the drain began: the 12 already on `main` and those the shared checkout held uncommitted, 4 of them added after the plan and kept for the next drain), is kept on the operator's machine; the workspace buffer's is `fac3cd7` in the local workspace repository (its buffer, 43 entries, 6 added after the plan). Byte copies are kept outside both repositories. Base `aa9157dc`.
