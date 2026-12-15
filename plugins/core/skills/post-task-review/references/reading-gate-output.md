@@ -154,7 +154,7 @@ Measured instances, all of which read as a clean pass:
 
 The remedy generalises past linting: any instrument reporting an absence should report the size of
 the set it searched. A zero over an unstated population is not a finding, it is an **unread**
-result. Two corollaries:
+result. Three corollaries:
 
 - **A probe cannot see a *missing* input.** Pair every manifest or inventory check with a
   set-difference against the live tree — otherwise the check silently passes on the files nobody
@@ -162,6 +162,10 @@ result. Two corollaries:
 - **Exclude yourself from your own measurement, and say so.** An instrument whose output lands
   inside the corpus it measures will find itself. One recorded sweep recursed into its own growing
   output file, reached **34 GB**, and exhausted the disk.
+- **A GitHub API reply that lacks the expected key is cannot-measure, never an empty list.** A
+  rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
+  print the reply's status and message, check one known-present object first, and use an
+  authenticated call for anything a decision rests on.
 
 ---
 
@@ -200,11 +204,6 @@ know before you trust it on a case whose answer you don't.** Every row here woul
 by a single known-positive/known-negative pair.
 
 ---
-
-- **A GitHub API reply that lacks the expected key is cannot-measure, never an empty list.** A
-  rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
-  print the reply's status and message, check one known-present object first, and use an
-  authenticated call for anything a decision rests on.
 
 ## The shape they share
 

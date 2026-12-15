@@ -71,11 +71,13 @@ Starting values, each measured once or twice; log the next run's figure beside y
   hand. Leftovers go to the next builder as red-test-first items. Size workflows that run at the
   same time together, per model. A pilot paces a wave but measures nothing unless a usage reading is
   taken before and after it.
-- When a worker's model bucket is stopped, resume its saved files with a new agent on another bucket
-  rather than waiting for the printed reset, and probe a bucket a hand-off called closed before
-  planning around its reset. Probe a bucket with an Explore agent and an explicit model (about 25K
-  tokens, against about 78K for a general-purpose agent in a Workflow), and split two workers across
-  two buckets when both answer.
+- While a worker's model bucket is stopped and another answers, continue from its saved files with a
+  new agent on that other bucket rather than waiting for the printed reset; once its own bucket
+  answers, resume the worker in place with `SendMessage` instead ([SKILL.md](../SKILL.md), the
+  usage-window preflight). Probe a bucket a hand-off called closed before planning around its reset.
+  Probe a bucket with an Explore agent and an explicit model (about 25K tokens, against about 78K
+  for a general-purpose agent in a Workflow), and split two workers across two buckets when both
+  answer.
 
 ## 4. One coordinator for a few slices (measured once)
 

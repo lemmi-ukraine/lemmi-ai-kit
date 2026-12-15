@@ -353,7 +353,11 @@ These are the ways a mutation run or a planted control here read as proof while 
 - Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
   recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
-  that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run.
+  that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run. In a folder that has
+  to sit inside one, run ruff and anything that uses `git ls-files` only in a `git init` copy or on
+  files named by path, and watch a defect planted there fail first. `GIT_CEILING_DIRECTORIES` set to
+  the folder's parent stops git's upward search (set to the folder itself it does not for a command
+  run in that folder) and changes nothing for ruff.
 - When a run or a gate fails with an error that names no test ("lost sys.stderr") or with setup
   errors that name a folder pytest cannot create, run `df -h` before looking for a test defect, and after a full-disk window re-check what was written in it
   (`git fsck`, `git bundle verify`, `cmp` against the originals).

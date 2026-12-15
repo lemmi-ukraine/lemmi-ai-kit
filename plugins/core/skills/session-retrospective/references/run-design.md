@@ -51,11 +51,12 @@ after about 10.2M tokens.
   block, each carrying the full `usage`, so count tokens once per `message.id`, at its first record:
   a per-record sum overstated output 2 to 2.9 times. An Agent result's or a Workflow run's
   `totalTokens` is its final context size, not what it consumed; take consumption from each helper's
-  own transcript. A resumed session copies its history into its own file (`memory_routing_join.py`
-  counts such a record once), so per-session counts summed over sessions count a copied response
-  twice: de-duplicate `message.id` across every file in the window, or before summing run a
-  count-only pass of the ids found in two sessions' files over a window that holds a resumed or
-  forked session.
+  own transcript, never from a `cost-state` record either, whose totals run per process: in 44
+  sessions they were below the transcripts in 5 and above them in 39. A resumed session copies its
+  history into its own file (`memory_routing_join.py` counts such a record once), so per-session
+  counts summed over sessions count a copied response twice: de-duplicate `message.id` across every
+  file in the window, or before summing run a count-only pass of the ids found in two sessions'
+  files over a window that holds a resumed or forked session.
 - **Count tool calls from `tool_use` blocks in assistant message records, deduplicated by id,** never
   by searching every record's text: `api-request-blob` records repeat earlier tool calls. Do not
   attribute work to a skill by `attributionSkill`; derive the skill's span from its load to the next
