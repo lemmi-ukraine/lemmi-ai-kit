@@ -272,3 +272,38 @@ the brief: apply each one to the brief you are about to send.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
   in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
+- **The brief is the whole task.** A Workflow sub-agent is shown the session's user request, and a
+  probe told only to reply "ok" followed that request instead, running checks with Read and Bash.
+  Open every brief, a one-word probe's included, with a line that the brief is the whole task and a
+  relayed user request is not addressed to it, and name the paths it must not open.
+- **Fence a trial agent's reads and audit its transcript before scoring.** Sub-agents start in the
+  session's working folder: give each arm the same read-fence sentence, and list every tool call in
+  each transcript for a path outside the run folder, fired at a planted violation before the first
+  run.
+- **Keep a controls key outside every folder a reader can list.** A reader that listed the session
+  scratchpad could open another reader's answer key: store it elsewhere or delete it as soon as the
+  controlled reader returns, and while a reader runs write only "one claim altered" into any file it
+  may open.
+- **Write each control claim about one named surface** (the shipped module, the test file), so its
+  truth is settled before the key is fixed, and choose a plant whose subject the reviewed document is
+  silent on: search the document for the plant's subject first, because a plant it already answers
+  is refuted by comparing texts, which does not show the reader opened the source.
+- **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
+  the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
+  outside the transcript.
+- **A settled reading in a brief is checked against the spec rule it touches before it goes in.**
+  Grep the spec's rules for each thing the reading counts, prints or reads; a reading that differs
+  from the rule's words is a design change at that moment, never a routine choice. Give readers the
+  spec's rule as their oracle and the settled readings as a list to check, and leave one reader with
+  the spec alone.
+- **Resolve each pack's cache folder when writing the brief.** Each pack in the plugin cache has its
+  own version folder, so a path typed with another pack's version does not exist: list the pack's
+  folder and paste the resolved path.
+- **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
+  file only as an "Only in" line.
+- **Write a done line on counts as passed plus skipped equals collected**, with the skip reasons
+  from `-rs`: a line of "at least the base count plus the new tests" cannot hold where tests skip by
+  design.
+- **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
+  copy** that writes nothing when a count differs, and compare the applied folder with the builder's
+  copy byte for byte before reading the diff.

@@ -34,6 +34,10 @@ contract in `SKILL.md` and does not repeat them.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the
   [dispatch gates](dispatch-gates.md); a worker finds the same rule in its
   [worker preamble](../../agent-delegate/assets/worker-preamble.md).
+- **When the operator talks past a standing ask, rewrite it whole.** One ask stood in the "Needed
+  from you" line of 7 later replies, 4 of them pointing back to an earlier message, until the operator
+  said the questions were not understood. After one turn that ignores it, write the ask again with
+  no "see above": what was tested, one unit, each option's consequence, and the reply to type.
 
 ## When no answer can arrive
 

@@ -81,6 +81,16 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   ran about 30 minutes and stopped again (observed once, 2026-11-29; why a probe passes right after
   a stop was not established). Right after a stop, resume only work that checkpoints, narrow the
   wave or move it to a model that was not stopped, and plan for a second stop.
+- **Size a wave against what each bucket has spent since its last reset, not against a probe.** On
+  three days probes answered on every model and a wave then lost its last agents to a limit: start
+  the agents whose results gate the next step first, put review lenses on the bucket with the most
+  room, and plan for the coordinator to finish a refused cluster by hand.
+- **An access error is not a usage limit.** A refusal such as "... has disabled Claude subscription
+  access for Claude Code" was answered as a limit in two sessions: stop the wave and tell the owner.
+- **Write down where a context window figure comes from.** The context meter's `--window` was given
+  an assumed 1M tokens, and the owner reported the session nearly out of room at what it read as two
+  thirds: read a percentage over an assumed window as a floor on use, and write the hand-off before
+  the last wave with one wave's room spare.
 
 ## When a limit stops the wave
 
@@ -127,6 +137,58 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   that had not finished ran again (observed once). A journal keeps no prompt, and an agent's
   transcript keeps its prompt only for as long as the transcript store retains it, so the file is
   the safer copy.
+- **A workflow agent's id does not resume it.** `SendMessage` to a stopped workflow agent answered
+  "No transcript found", and two readers' long structured returns were cut off mid-stream before the
+  limit, so nothing was recoverable from their transcripts: have every worker write its findings to
+  a file as soon as they are drafted, keep returns compact, and relaunch from a brief that points at
+  the checkpoint folder.
+- **A Workflow run cut off mid-run finishes from its run id.** Read the run's journal first, then
+  edit only the first unfinished agent's prompt to point at its checkpoint and say to re-check each
+  listed finding by command, and resume with the same script from the run id; finished agents come
+  from cache.
+- **A failed Workflow agent leaves no journal row**, so a wait on the journal hangs: arm the wait on
+  the task's output file, with a ceiling.
+- **A stalled agent can hold its workflow open for hours with no notice.** One retried "response cut
+  off" turns for 2 h 26 min while the workflow reported running. Write down at launch when its
+  checkpoint or tree should first change, compare those file times with `date` at each wake-up,
+  stop a worker whose files have not moved for about three times that interval, and tell its
+  replacement to write in pieces of about 80 lines.
+- **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
+  split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
+- **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
+  run a minute before an edit to the file it checked: print each check output's mtime beside its
+  subject's and re-run any check that is older.
+- **Before relaunching a worker that edits a copy, compare the copy with the tree it was made from**
+  (`cmp` or `shasum`) and restore it: a prober stopped between a mutant and its restore leaves the
+  mutant, and a relaunch takes it for the baseline.
+
+## Sleep, reboots and power loss
+
+- **The Mac pauses an unattended session.** Left overnight, one session's builders wrote nothing for
+  about six hours and its 3-second checks took over 10 minutes of wall time. Keep the machine awake
+  for the run (`caffeinate -dimsu` in a terminal, or the power settings), have each worker write its
+  checkpoint at least hourly, and when wall time far exceeds timed work read `pmset -g log` for
+  Sleep and Wake lines before blaming contention. `caffeinate` dies with the session that started it.
+- **Keep a wave's exports, mutant data and checkpoints outside the scratchpad and OS temp**, which a
+  reboot or a power cut empties: write each output a later stage needs to a durable work folder named
+  in the brief from the first draft, outside every git repository, and treat the scratchpad as a
+  cache. Write each mutant or planted input as a file there, not only as words in a review.
+- **Before a machine move or any clean-up of OS temp, read the newest entry of every open checkpoint
+  for a worker dispatched and not yet integrated**, and copy its run folder into the spec's research
+  folder or record the task as lost; a hand-off's "Safe to close: yes" is void once a later session
+  dispatches a worker.
+
+## A background session (`claude --bg`)
+
+- **A background session refuses every write inside a shared checkout, untracked records included,
+  until it enters a worktree.** Before handing work to one, have the owner choose: set
+  `worktree.bgIsolation` to `none` for the repository, or name a records folder outside the
+  checkout and a placement step the owner runs. The session never routes around that with shell
+  writes.
+- **`claude --bg` accepts an unknown flag**, prints a backgrounded line and exits 0, and the session
+  then shows as failed. Check its flag names against `claude --help`, launch, confirm with
+  `claude agents --json --all` that its state is `working`, and remove a failed one with `claude rm`.
+  `scripts/launch_session.py` and section 2a cover `-p` launches only.
 
 ## Waiting on background work
 
