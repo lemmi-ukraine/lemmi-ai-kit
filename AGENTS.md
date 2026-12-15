@@ -357,7 +357,9 @@ cost attached is the first one dropped.
   passes its gate or a shipped script is left out any other way: fix a named file and delete its
   entry in the same change. `ruff format` given a named file by path still reads it and rewrites
   lines nobody changed: 11 in the session extractor's test file. Check only the hunks you added,
-  or pass `--force-exclude`; pytest still runs those scripts' own tests.
+  naming the file without `--force-exclude`: with that flag ruff skips the named file, reports no
+  finding (at most "No Python files found", then "All checks passed!") and exits 0. pytest still
+  runs those scripts' own tests.
 - **Size a SKILL.md edit against 500 lines with every pending patch applied.** `audit-skills` counts
   lines as `wc -l` does and fails above 500, so `wc -l` 500 is the last passing size, and two patches
   that each fit `post-task-review/SKILL.md` crossed the cap together. State each touched skill's spare
