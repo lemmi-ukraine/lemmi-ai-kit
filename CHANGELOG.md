@@ -34,6 +34,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-15
 
+### INFRA-MODIFIED: Every pytest run of the kit's own suite names the tests it skipped
+- **What:** `pyproject.toml` sets `addopts = "-rfEs --no-fold-skipped"` for pytest, so a run prints one `SKIPPED <node id> - <reason>` line per skipped test and keeps its `FAILED` and `ERROR` lines, where a bare `pytest` printed only a count. `tests/test_skip_report.py` runs the real pytest over a planted file with two skipped tests and one failing test and reads the report, and it fails when a `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini` at the repository root would be read in place of `pyproject.toml`.
+- **Why:** CI runs a bare `uv run pytest`, whose last line says how many tests skipped and not which, so a test that stopped running left the job green and no log named it. A configuration key reaches that command and every local run with no change to the CI workflow or to the documents that list the gate commands. On this repository's own suite a run now prints as many `SKIPPED` lines as its last line counts skipped tests.
+- **Files:** `pyproject.toml`, `tests/test_skip_report.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** none for an adopter: this is the kit's own test configuration. A maintainer's pytest output lists the skipped tests.
+
 ### INFRA-MODIFIED: The README shows team usage sharing, the per-task learnings store and the Codex instruction budget
 - **What:** the README's summary of what the kit covers names its local counts of kit use and tokens. "What's new" gains three
   bullets: usage records a team shares in one repository with `usage check` as its CI gate, lessons in one file per task under
