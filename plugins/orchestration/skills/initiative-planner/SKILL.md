@@ -207,7 +207,7 @@ and the **layer table** (step 4 reads its file sets for overlap).
 
 Six default types. A name alone is useless, so each carries what it consumes and emits, the shape
 of its done, and whether it writes to the tree — the last of which decides whether it can run
-concurrently at all.
+concurrently at all. For a few slices, a measured alternative keeps them in one coordinator ([fan-out-budget.md](../orchestrate/references/fan-out-budget.md) §4).
 
 | Type | Consumes → emits | Done when | Writes tree? | Skill |
 |---|---|---|---|---|

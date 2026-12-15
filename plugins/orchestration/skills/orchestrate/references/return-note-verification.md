@@ -55,4 +55,12 @@ A census that finds nothing missing has not yet shown that it can see. Plant one
 disposition in a copy and show that the checker reports it, with the probe script of
 `post-task-review` (`probe_checker.py`); only then trust a clean result.
 
+## 8. Verifying a patch is not the completion review
+
+A coordinator's check of a builder's patch (its own cut, a red run on the base, the gates, a
+review, mutants) covers the code-review steps only. Run `post-task-review` yourself as the last step
+of the per-task loop, after the commit and the bundle: a builder's review in an export cannot stand
+in, because `review_core.py` and `close_state.py` exit 2 without git. A review deferred to a phase's
+end is named in the progress note with the events it covers.
+
 Evidence level: one project's practice over a few runs; a recipe, not a measured rule.

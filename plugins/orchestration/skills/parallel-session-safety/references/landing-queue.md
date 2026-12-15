@@ -114,16 +114,19 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/landing_gate.py" chec
 ## Peers, hand-offs and the rules you loaded
 
 - **A session keeps the `AGENTS.md` it loaded.** When HEAD or the branch moves under a session, or its
-  checkout lags `origin/main`, run `git diff <start commit or HEAD> origin/main -- AGENTS.md` before
-  the next gate or before planning, and plan by the trunk's rules (a lagging checkout once carried a
-  499-line cap where the trunk's was 500).
+  checkout lags `origin/main`, run `git diff <start commit> HEAD -- AGENTS.md` before the next gate
+  when HEAD or the branch moved, and `git diff HEAD origin/main -- AGENTS.md` before planning when the
+  checkout lags, and apply what it adds (a lagging checkout once carried a 499-line cap where the
+  trunk's was 500).
 - **Settle overlap by symbol, not only by file.** Send a peer the symbols each test or change reads,
   private names above all, and ask which it plans to move or remove: a planned move is in no file
   list, so no file-level overlap check sees it.
 - **At the start of a landing, message every live session that named the same branches in the last
   hour,** say what you are about to do to them, and wait for the answer before the first write.
 - **In a message to a peer, state an ordering as "not before X", never "after X you may".** End any
-  message about pushes or pull requests by restating that each still needs the owner's own word.
+  message about pushes or pull requests by restating that each still needs the owner's own word. In
+  the owner's runbook, say what each of the owner's signals (a push, a merge, the word "pushed")
+  unblocks in other sessions.
 - **Before acting on a hand-off, list every note of its slug and follow the newest,** then check the
   live sessions and the mtimes in the task's spec folders for a session already on the next step. A
   digest failure on a hand-off is a cue to look for a newer note, not to repair the old one.

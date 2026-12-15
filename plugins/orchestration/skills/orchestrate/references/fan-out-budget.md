@@ -50,8 +50,10 @@ How many readers a patch gets, and the order of a batch's close, are in the `pos
 Starting values, each measured once or twice; log the next run's figure beside your forecast.
 
 - A no-tool reader answering from inline text: about 75K tokens, almost all fixed context. A plan
-  review or a cold read: about 370K tokens and 15 to 23 minutes, about one full-suite run in wall
-  time, so start it beside the suite rather than after it. A four-reader design gate with its probe:
+  review or a cold read: about 370K tokens and 15 to 23 minutes (on the Mac mini a cold read given a
+  description and two commit messages took about 160K tokens and 6 minutes, and a reader given one
+  card file and one skill folder about 97K), about one full-suite run in wall time, so start it
+  beside the suite rather than after it. A four-reader design gate with its probe:
   about 1.5M tokens.
 - A read-only census: about 0.37M tokens a slice of 20 to 45 claims with its verifier passes (five
   slices, 15 agents, 1.87M tokens in 14 minutes).
@@ -65,17 +67,21 @@ Starting values, each measured once or twice; log the next run's figure beside y
 - A find-then-verify wave: merge findings that describe one defect across lenses, verify only
   Blockers and Majors, and size the wave in tokens; 37 verifiers started together spent about 4.7M
   tokens and 30 died at the limit. Start such a wave only with the window its verification needs, or
-  have each finder verify its own top findings; leftovers go to the next builder as red-test-first
-  items. Size workflows that run at the same time together, per model.
+  have each finder verify its own top findings; say in the report which findings were re-checked by
+  hand. Leftovers go to the next builder as red-test-first items. Size workflows that run at the
+  same time together, per model. A pilot paces a wave but measures nothing unless a usage reading is
+  taken before and after it.
 - When a worker's model bucket is stopped, resume its saved files with a new agent on another bucket
   rather than waiting for the printed reset, and probe a bucket a hand-off called closed before
-  planning around its reset.
+  planning around its reset. Probe a bucket with an Explore agent and an explicit model (about 25K
+  tokens, against about 78K for a general-purpose agent in a Workflow), and split two workers across
+  two buckets when both answer.
 
 ## 4. One coordinator for a few slices (measured once)
 
 One coordinator session carried a three-slice initiative from build to hand-over in about 26 hours,
 through four usage-limit stops, a power cut, a compaction and a night unattended, and opened no
-follow-up session; the owner called it the model to follow. The slices ran as background
+follow-up session; the owner named it an example to keep. The slices ran as background
 slice-coordinator sub-agents from one brief template; commits, stamps and closes stayed in the
 coordinator, with a checkpoint per slice and one batched questions file for the owner; stopped agents
 were resumed in place from their checkpoints, and another session was opened only where a rule

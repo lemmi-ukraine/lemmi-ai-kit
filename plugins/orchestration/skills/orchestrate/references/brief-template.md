@@ -280,14 +280,23 @@ the brief: apply each one to the brief you are about to send.
   session's working folder: give each arm the same read-fence sentence, and list every tool call in
   each transcript for a path outside the run folder, fired at a planted violation before the first
   run.
+- **A headless session or Workflow agent cannot write under `.claude/`** (rules, settings, skills):
+  Claude Code asks first, and no allow rule, `--allowedTools` included, lets it (2.1.341). Plan an
+  operator step for each such write, keep the session's intended bytes so the operator's copy can be
+  checked against them, and never read a missing `.claude/` file after an unattended run as the
+  skill's failure until the transcript shows the write was attempted.
 - **Keep a controls key outside every folder a reader can list.** A reader that listed the session
   scratchpad could open another reader's answer key: store it elsewhere or delete it as soon as the
   controlled reader returns, and while a reader runs write only "one claim altered" into any file it
-  may open.
+  may open. Record which reader the key served and when it was retired, and after each note you
+  write, search every file the reader was named for the plant's words and values.
 - **Write each control claim about one named surface** (the shipped module, the test file), so its
   truth is settled before the key is fixed, and choose a plant whose subject the reviewed document is
-  silent on: search the document for the plant's subject first, because a plant it already answers
-  is refuted by comparing texts, which does not show the reader opened the source.
+  silent on: search the document for the plant's subject first, and take one whose deciding line is
+  in the source, because a plant it already answers is refuted by comparing texts, which does not
+  show the reader opened the source. Read a reviewer's refutation of a claim you keyed true as a
+  finding about the claim before you treat it as a failed control: once the key was wrong and the
+  reviewer right.
 - **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
   the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
   outside the transcript.

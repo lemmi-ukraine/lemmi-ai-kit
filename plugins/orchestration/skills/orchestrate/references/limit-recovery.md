@@ -120,6 +120,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Stopping a task can leave its child processes running, so list the ones you started and stop
   them before you go on.** An orphaned run keeps loading the machine, and a gate run beside it can
   fail for that reason alone. Never stop a process a peer started.
+- **In a Workflow script, an agent's null result is a refusal until shown otherwise.** Guard every
+  later stage that reads it (two refused verifiers once crashed a run's overlap and completeness
+  stages and cost its whole tail), send each null item again on a second model whose bucket a
+  one-word probe shows open, and log each refusal with its model.
 - **When a workflow reports an agent stopped by a limit, read that agent's checkpoint folder before
   you relaunch it or wait for the reset: its result may already be there.** Three agents, two
   readers and a fix builder, each briefed to keep a checkpoint from its first three tool calls
@@ -173,6 +177,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   reboot or a power cut empties: write each output a later stage needs to a durable work folder named
   in the brief from the first draft, outside every git repository, and treat the scratchpad as a
   cache. Write each mutant or planted input as a file there, not only as words in a review.
+- **When a scratchpad is lost, rebuild each file from the agents' transcripts:** the last whole Read
+  the tool returned, then every later Write and Edit in agent and record order; replay each tool-call
+  id once (a transcript logs one call more than once); the Read tool numbers the empty line after a
+  final newline, so the numbered lines joined by newlines are the file; a shell block that names
+  another file in a string ran only for the file it opened. Check each rebuilt file against a record
+  made before the loss (sizes listed earlier, the original command output) before using it.
 - **Before a machine move or any clean-up of OS temp, read the newest entry of every open checkpoint
   for a worker dispatched and not yet integrated**, and copy its run folder into the spec's research
   folder or record the task as lost; a hand-off's "Safe to close: yes" is void once a later session
