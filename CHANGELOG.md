@@ -32,6 +32,26 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-15
+
+### INFRA-MODIFIED: The README shows team usage sharing, the per-task learnings store and the Codex instruction budget
+- **What:** the README's summary of what the kit covers names its local counts of kit use and tokens. "What's new" gains three
+  bullets: usage records a team shares in one repository with `usage check` as its CI gate, lessons in one file per task under
+  `.ai/learnings/`, and `lint instructions` with lessons that load by place. The usage section names the usage table's Tokens part
+  and links the team page.
+- **Why:** these landed after the README's December summary was written, so a reader of the README could not find them.
+- **Files:** `README.md`, `CHANGELOG.md`
+- **Affected workflows:** none at run time.
+
+### RELEASE: `1.3.0`
+- **What:** the release tag on `main` once the stacked pull requests merged on 2026-12-14 and 2026-12-15 and this README update
+  have merged: kit usage and token figures with team sharing, the per-task learnings store, the Codex instruction budget check,
+  the API request collection workflow, the team map's provenance and the domain doc tables, among others. The GitHub release
+  `1.3.0` lists them.
+- **Why:** an adopter installs a release, and 1.2.0 predates every change above.
+- **Files:** none beyond this entry; the release notes link this file and the commits since `1.2.0`.
+- **Affected workflows:** all, on the next plugin update.
+
 ## 2026-12-14
 
 ### INFRA-ADDED: An opt-in reminder to read a folder's README before editing under it
