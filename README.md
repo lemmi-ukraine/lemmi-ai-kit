@@ -41,9 +41,9 @@ run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | only the pull-request skills: reviewing a pull request, resolving its comments, planning a stack |
+| GitHub CLI (`gh`), signed in | only Orchestration's pull-request skills: reviewing a pull request, resolving its comments, planning a stack |
 | Node.js with `npx` | only an API request collection kept with Bruno |
-| Network on first use | only flow-mapping on C#, Go or TypeScript code: uv fetches its readers once, about 9 MB |
+| Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
 If uv cannot find or fetch Python 3.11 or newer, Core's hooks block every edit and shell call
 until it can. What runs on your machine besides the skills — the hooks, a support CLI and a
@@ -58,8 +58,8 @@ files from what it finds. Start a new session afterwards, so the client loads th
 #### A new project
 
 Open an empty folder (run `git init` first if you want version control) and paste the
-**project prompt** below. Core installs before you choose a language: say which stack you plan,
-or setup leaves the unknown commands marked for later.
+**project prompt** below. Core needs no language chosen yet: say which stack you plan, or setup
+leaves the unknown commands marked for later.
 
 #### An existing project
 
@@ -104,8 +104,9 @@ new tools. Do not commit, push or deploy.
 #### A team with several repositories
 
 Open the parent folder that holds the service repositories and paste the **team prompt**. Setup
-proposes one [team map](#a-team-with-several-service-repositories) of the services and writes
-nothing into a service repository unless you approve setting that service up.
+first asks where the team map and specs live (the parent folder made a git repository, or a specs
+repository inside it), then proposes one [team map](#a-team-with-several-service-repositories) of
+the services. It writes nothing into a service repository unless you approve setting that service up.
 
 ```text
 Install and set up Lemmi AI Kit for the team whose service repositories sit in
@@ -129,13 +130,15 @@ use --reseed or copy kit skills into .claude/skills or .agents/skills. Use uv
 for Python. If newly installed skills are not available in this session yet,
 locate and read the installed SKILL.md and follow it directly.
 
-Report what was installed, the files created or updated in each folder, the
-services left unset, unresolved facts, and any restart needed to load new
-tools. Do not commit, push or deploy.
+Verify the selected plugins and versions through the native client. Report
+what was installed, the files created or updated in each folder, the services
+left unset, unresolved facts, and any restart needed to load new tools. Do not
+commit, push or deploy.
 ```
 
-To install every pack, add **"Install all five kit packs."** to either prompt. To install by
-hand instead, see [Install details](#install).
+To install every pack, add **"Install all five kit packs."** to either prompt, or name the packs
+you want, for example **"Also install Orchestration."** To install by hand instead, see
+[Install details](#install).
 
 ### 3. Start your first task
 
@@ -182,14 +185,15 @@ flowchart LR
 | Stage | What happens | Skills |
 |---|---|---|
 | 1 · Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
-| 2 · Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
+| 2 · Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
 | 3 · Build | Code with your packs' conventions, which load by themselves | the coding-convention skills of Core and Python |
 | 4 · Review | Check your own finished work, a branch, or a pull request | `post-task-review`; `branch-diff-review` and `pr-review-concise` with Orchestration |
 | 5 · Learn | Save each task's lessons, then promote them into project rules with your approval | `task-learnings`, `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
 
-The [workflow cards below](#choose-a-workflow) cover every workflow, including the ones this table
-leaves out.
+Release sits outside the loop: when a candidate is ready, `release-readiness` decides whether it
+may go out. The [workflow cards below](#choose-a-workflow) cover every workflow, including the
+ones this table leaves out.
 
 The skills stay in the plugin, and what they write stays in your repository:
 
@@ -637,8 +641,9 @@ using uv with no separate FFF installation.
 
 Installation is an agent task: open the folder in Claude Code or Codex and paste the
 [prompt for your case](#2-install-and-set-up). The agent may need the client's usual permission
-approval to install plugins or edit project settings. Agent-led installation has been timed; see
-[how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is). The commands
+approval to install plugins or edit project settings. The project prompt has been timed in
+installation trials ([how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is));
+the team prompt has not been tried yet. The commands
 below install by hand, which also helps when you diagnose an agent installation.
 
 **Updating, or a skill missing?** Start a new session after an install or update, so the
