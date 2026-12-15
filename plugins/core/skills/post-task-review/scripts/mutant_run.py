@@ -25,8 +25,10 @@ or changed, or another project, refuses the run (exit 2, up to 10 paths named): 
 changed needs a new folder. Without it the runner makes a temporary folder and removes it, unless
 `--keep`. `--timeout` limits each pytest run, 600 seconds by default. `--json` writes the report
 lines, the exit code and the `error:` line (null when there is none) as JSON, at a path outside the
-project: an earlier file at that path is removed first, and the file is written on every exit, a
-refusal included.
+project that is not the definitions file: an earlier file at that path is removed first, and the
+file is written on every exit, a refusal of an argument included. An option the runner does not
+know, or a value it cannot read, is such a refusal: one `error:` line, exit 2. `--help` prints this
+text and exits 0.
 
 THE DEFINITIONS FILE (TOML)
 ---------------------------
@@ -39,30 +41,38 @@ THE DEFINITIONS FILE (TOML)
                         of their failures must contain)
 
 A key outside these, a missing required key, `old == new`, no plant or two, no mutant besides the
-plant, a `file` that is absolute or holds "..", or an entry of `tests`, `new_tests` or `expect_tests`
-that starts with "-" or whose file part (before "::") is absolute or holds ".." refuses the file
-before any run. A node id that names a file or a class selects every test under it; after the
-baseline, an entry of `tests`, `new_tests` or `expect_tests` that selects no test of it is refused.
+plant, `expect_message` on the plant (only `expect_tests` judges a plant), a `file` that is
+absolute or holds "..", or an entry of `tests`, `new_tests` or `expect_tests` that starts with "-"
+or "@" (pytest's options and argument files) or whose file part (before "::") is absolute or holds
+".." refuses the file before any run. A node id that names a file or a class selects every test
+under it; after the baseline, an entry of `tests`, `new_tests` or `expect_tests` that selects no test
+of it is refused. pytest's report names a test by the file that defines it, so a test that a class
+inherits from another file is listed under that base file, and an id that names it by the file that
+inherits it selects nothing: name it by its base file.
 
 WHAT IT DOES
 ------------
 It copies the project's files (git's list when the project is a work tree, else a walk) with a
 pristine snapshot beside the copy, runs the named tests unchanged (the baseline), then the plant,
-which must fail every test of the baseline (or its `expect_tests`), then each other mutant,
-restoring the file after each. Each run is
+which must fail every test of the baseline that was not skipped (or its `expect_tests`), then each
+other mutant, restoring the file after each. Each run is
 `python -B -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=<work>/junit/<label>.xml
---basetemp=<work>/bt/<label> <tests>` in the copy, where `python` is the test interpreter, with
-PYTEST_ADDOPTS removed; the folder that holds the basetemp is made first. Before each run (the
-baseline included) the files of the copy that the manifest does not list are removed, so no run
-starts from what an earlier run left; the copy's top-level `.venv` and what the test interpreter's
-own set-up made are kept. Verdicts come from the JUnit report, never from the exit code alone: pytest
+--basetemp=<work>/bt/<label> --rootdir=<copy> --confcutdir=<copy> <tests>` in the copy, where `python`
+is the test interpreter, with PYTEST_ADDOPTS removed; the folder that holds the basetemp is made
+first, and the last two options keep a `conftest.py` above the work folder from running and keep node
+ids relative to the copy (pytest still reads an ini file above the work folder when the copy holds
+none, so keep the work folder outside such a tree). Before each run (the baseline included) the files of the copy that the
+manifest does not list are removed, so no run starts from what an earlier run left; the copy's
+top-level `.venv` and what the test interpreter's own set-up made are kept (the manifest records
+them, so a reused work folder keeps them too). Verdicts come from the JUnit report, never from the exit code alone: pytest
 9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
 fails to import. `expect_message` is matched against the JUnit `message` attribute and the lines of
 the failure text that start with "E " (pytest's error lines), never against the test's own quoted
 source. A kill not for its reason is counted with the survivors in the summary. `old` is matched as
 the TOML file holds it, with line feeds, so a multi-line `old` is found 0 times in a file with CRLF
-line endings and the mutant is unusable. SIGTERM (on POSIX) or Ctrl-C stops the pytest run,
-removes the lock and a temporary work folder, prints `error: interrupted` and exits 2.
+line endings and the mutant is unusable. SIGTERM or SIGHUP (on POSIX) or Ctrl-C stops the pytest
+run, removes the lock and a temporary work folder, prints `error: interrupted` and exits 2; from
+the first of these signals on, all three are ignored, so a Ctrl-C while it cleans up does nothing.
 
 THE REPORT
 ----------
@@ -81,8 +91,8 @@ Stdout carries every line but `error:`, which goes to stderr.
     plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
     new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
-    error: <message>                           a refused file, work folder or option, an unexpected error, or
-                                               `interrupted`
+    error: <message>                           a refused file, work folder, option or argument, an unexpected
+                                               error, or `interrupted`
 
 An unusable plant, or a blind one, stops the run before any other mutant.
 
@@ -157,6 +167,11 @@ UV_ENVIRONMENT = "UV_PROJECT_ENVIRONMENT"
 VIRTUAL_ENVIRONMENT = "VIRTUAL_ENV"
 VENV = ".venv"
 NAMED_PATHS = 10
+NO_SELECTION = (
+    "selects no test of the baseline (pytest names a test by the file that defines it, "
+    "so an inherited test is listed under its base file)"
+)
+STOP_SIGNALS = ("SIGTERM", "SIGHUP", "SIGINT")
 LOCK = ".lock"
 MANIFEST = "manifest.json"
 SKIPPED_FOLDERS = frozenset(
@@ -256,6 +271,7 @@ class Case:
     failed: bool
     errored: bool
     text: str
+    skipped: bool
 
 
 @dataclass(frozen=True)
@@ -298,10 +314,10 @@ def id_list(path: Path, who: str, name: str, value: object) -> tuple[str, ...]:
     """A list of test ids: each entry names a place inside the project, never an option for pytest."""
     entries = strings(path, who, name, value)
     for entry in entries:
-        if entry.startswith("-") or unsafe_relative(entry.partition("::")[0]):
+        if entry.startswith(("-", "@")) or unsafe_relative(entry.partition("::")[0]):
             problem = (
                 f"{entry!r} is not a test id inside the project "
-                "(no leading '-', no absolute path, no '..')"
+                "(no leading '-' or '@', no absolute path, no '..')"
             )
             raise blame(path, who, name, problem)
     return entries
@@ -359,6 +375,10 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
     message = table.get("expect_message")
     if message is not None and (not isinstance(message, str) or not message):
         raise blame(path, who, "expect_message", "must be a non-empty string")
+    if kind == PLANT_KIND and message is not None:
+        raise blame(
+            path, who, "expect_message", "the plant is judged by expect_tests alone"
+        )
     expect = (
         id_list(path, who, "expect_tests", table["expect_tests"])
         if "expect_tests" in table
@@ -581,7 +601,8 @@ def read_junit(path: Path) -> Junit | None:
         text = "\n".join(failure_text(item) for item in failures)
         # A collection failure names its module: its file is the id, not a test's.
         node = (element.get("file") if collection else None) or node_id(element)
-        cases.append(Case(node, bool(failures), bool(errors), text))
+        skipped = bool(element.findall("skipped"))
+        cases.append(Case(node, bool(failures), bool(errors), text, skipped))
     return Junit(tuple(cases), collection_failed)
 
 
@@ -711,6 +732,8 @@ class Runner:
         self.python: list[str] = []
         self.env: dict[str, str] = {}
         self.baseline_ids: list[str] = []
+        self.skipped_ids: frozenset[str] = frozenset()
+        self.project_key = ""
         self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0}
         self.fired: set[str] = set()
         self.kept: frozenset[str] = frozenset()
@@ -726,22 +749,22 @@ class Runner:
     def prepare(self, project: Path) -> None:
         """Step 2: the copy and its pristine snapshot, or the check of a work folder that exists."""
         record = self.work / MANIFEST
+        self.project_key = str(project)
         if record.is_file():
             recorded = cast(
                 "dict[str, object]", json.loads(record.read_text(encoding="utf-8"))
             )
             self.manifest = cast("dict[str, str]", recorded["files"])
             self.require_same_project(project, recorded.get("project"))
+            # What an earlier session's interpreter set-up made, which `clean` must not remove.
+            self.kept = frozenset(cast("list[str]", recorded.get("kept", [])))
         else:
             for name in project_names(project):
                 for target in (self.copy, self.pristine):
                     (target / name).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(project / name, target / name)
                 self.manifest[name] = digest(self.copy / name)
-            record.write_text(
-                json.dumps({"project": str(project), "files": self.manifest}, indent=2),
-                encoding="utf-8",
-            )
+            self.write_manifest()
         self.restore()
         self.clean()
         for mutant in self.defs.mutants:
@@ -751,6 +774,18 @@ class Runner:
         for root in self.defs.import_roots:
             if not (self.copy / root).is_dir():
                 raise self.refuse("[run]", "import_roots", f"{root} is no folder")
+
+    def write_manifest(self) -> None:
+        """The work folder's record: the project, each file's digest, and the paths the test
+        interpreter's own set-up made in the copy (`kept`)."""
+        record = {
+            "project": self.project_key,
+            "files": self.manifest,
+            "kept": sorted(self.kept),
+        }
+        (self.work / MANIFEST).write_text(
+            json.dumps(record, indent=2), encoding="utf-8"
+        )
 
     def require_same_project(self, project: Path, recorded: object) -> None:
         """A reused work folder keeps its snapshot, so the project must still be what it was copied
@@ -859,8 +894,10 @@ class Runner:
             self.env["PYTHONPATH"] = os.pathsep.join(
                 [*roots, *([inherited] if inherited else [])]
             )
-        # What the interpreter's own set-up put in the copy is not a run's leftover.
-        self.kept = frozenset(self.strays())
+        # What the interpreter's own set-up put in the copy is not a run's leftover: it is kept,
+        # with what an earlier session's set-up made, and recorded for a later session.
+        self.kept = self.kept | frozenset(self.strays())
+        self.write_manifest()
 
     def provenance(self, module: str) -> bool:
         """Step 4: the module the tests import must come from inside the copy."""
@@ -892,6 +929,8 @@ class Runner:
             *PYTEST_FLAGS,
             f"--junitxml={junit_file}",
             f"--basetemp={basetemp}",
+            f"--rootdir={self.copy}",
+            f"--confcutdir={self.copy}",
             *tests,
         ]
         log = self.work / "logs" / f"{label}.txt"
@@ -927,6 +966,9 @@ class Runner:
             )
         else:
             self.baseline_ids = [case.node for case in junit.cases]
+            self.skipped_ids = frozenset(
+                case.node for case in junit.cases if case.skipped
+            )
             self.say(f"baseline: green ({len(junit.cases)} tests)")
             return True
         return False
@@ -935,16 +977,16 @@ class Runner:
         """Every tests, expect_tests and new_tests entry must select a test the baseline ran."""
         for entry in self.defs.tests:
             if not selected([entry], self.baseline_ids):
-                problem = f"{entry} selects no test of the baseline"
+                problem = f"{entry} {NO_SELECTION}"
                 raise self.refuse("[run]", "tests", problem)
         for mutant in self.defs.mutants:
             for entry in mutant.expect_tests:
                 if not selected([entry], self.baseline_ids):
-                    problem = f"{entry} selects no test of the baseline"
+                    problem = f"{entry} {NO_SELECTION}"
                     raise self.refuse(f"mutant {mutant.id}", "expect_tests", problem)
         for entry in self.defs.new_tests:
             if not selected([entry], self.baseline_ids):
-                problem = f"{entry} selects no test of the baseline"
+                problem = f"{entry} {NO_SELECTION}"
                 raise self.refuse("[run]", "new_tests", problem)
 
     def play(self, mutant: Mutant) -> tuple[Verdict, Run | None]:
@@ -974,7 +1016,7 @@ class Runner:
         return verdict, run
 
     def plant(self) -> bool:
-        """Step 6: the plant must fail every test of the baseline (or its expect_tests)."""
+        """Step 6: the plant must fail every test of the baseline that ran (or its expect_tests)."""
         mutant = next(item for item in self.defs.mutants if item.plant)
         verdict, _ = self.play(mutant)
         required = (
@@ -982,7 +1024,12 @@ class Runner:
             if mutant.expect_tests
             else self.baseline_ids
         )
-        missed = [node for node in required if node not in verdict.failed]
+        # A skipped test cannot fail under any mutant, so the plant is not asked to fail it.
+        missed = [
+            node
+            for node in required
+            if node not in verdict.failed and node not in self.skipped_ids
+        ]
         if missed and verdict.kind != UNUSABLE:
             self.say(f"plant {mutant.id}: not killed by {', '.join(missed)}")
         else:
@@ -1044,14 +1091,17 @@ class Runner:
         return code
 
 
-def accept_json(args: argparse.Namespace) -> Path | None:
-    """The `--json` path, once it is accepted: outside the project, and with no file left at it
-    from an earlier run, so that a run that ends early never leaves that run's exit code behind."""
-    if not args.json:
+def accept_json(given: str | None, project: str, defs: str | None) -> Path | None:
+    """The `--json` path, once it is accepted: outside the project and not the definitions file,
+    and with no file left at it from an earlier run, so that a run that ends early never leaves
+    that run's exit code behind."""
+    if not given:
         return None
-    path = Path(args.json).resolve()
-    if inside(path, Path(args.project).resolve()):
+    path = Path(given).resolve()
+    if inside(path, Path(project).resolve()):
         raise Refusal(f"--json {path} lies inside the project")
+    if defs is not None and path == Path(defs).resolve():
+        raise Refusal(f"--json {path} is the definitions file")
     path.unlink(missing_ok=True)
     return path
 
@@ -1081,17 +1131,39 @@ def run(args: argparse.Namespace, lines: list[str]) -> int:
 
 
 def stop_run(signum: int, frame: FrameType | None) -> NoReturn:
-    """A SIGTERM ends the run the way Ctrl-C does, so that every `finally` block runs."""
+    """A SIGTERM, SIGHUP or Ctrl-C ends the run so that every `finally` block runs. From this first
+    signal on all three are ignored, so that a second one cannot cut the clean-up short (a child
+    left running, a mutated copy): a Ctrl-C while the runner cleans up does nothing."""
     del frame
+    for name in STOP_SIGNALS:
+        signal.signal(getattr(signal, name), signal.SIG_IGN)
     raise SystemExit(SIGNAL_EXIT_BASE + signum)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+class Parser(argparse.ArgumentParser):
+    """An argument parser whose refusals take the runner's own path: one `error:` line, exit 2."""
+
+    def error(self, message: str) -> NoReturn:
+        raise Refusal(message)
+
+
+def early_options(given: Sequence[str]) -> argparse.Namespace:
+    """The options that decide where `--json` may go, read before the rest so that a refusal of
+    any other argument can still be written to that file."""
+    early = Parser(add_help=False, allow_abbrev=False)
+    early.add_argument("--defs")
+    early.add_argument("--project", default=".")
+    early.add_argument("--json")
+    return early.parse_known_args(list(given))[0]
+
+
+def full_options(given: Sequence[str]) -> argparse.Namespace:
+    parser = Parser(
         prog="mutant_run.py",
         usage=USAGE,
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     parser.add_argument("--defs", required=True, help="the definitions file (TOML)")
     parser.add_argument(
@@ -1109,20 +1181,33 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds each pytest run may take",
     )
     parser.add_argument("--json", help="write the report as JSON, outside the project")
-    args = parser.parse_args(argv)
+    return parser.parse_args(list(given))
+
+
+def main(argv: list[str] | None = None) -> int:
+    given = sys.argv[1:] if argv is None else argv
     if sys.platform != "win32":
-        signal.signal(signal.SIGTERM, stop_run)
+        for name in STOP_SIGNALS:
+            signal.signal(getattr(signal, name), stop_run)
     lines: list[str] = []
     json_path: Path | None = None
     error: str | None = None
     code = EXIT_NOT_MEASURED
     try:
-        json_path = accept_json(args)
-        code = run(args, lines)
+        early = early_options(given)
+        json_path = accept_json(
+            cast("str | None", early.json),
+            cast("str", early.project),
+            cast("str | None", early.defs),
+        )
+        code = run(full_options(given), lines)
     except Refusal as exc:
         error = f"error: {exc}"
-    except (KeyboardInterrupt, SystemExit):
-        error = "error: interrupted"
+    except (KeyboardInterrupt, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code in (0, None):
+            code = EXIT_MEASURED_OK  # `--help`: argparse printed the help and exits
+        else:
+            error = "error: interrupted"
     except Exception:
         said = traceback.format_exc().strip().splitlines()[-1]
         error = f"error: unexpected {said}"
