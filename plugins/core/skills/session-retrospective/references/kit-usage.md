@@ -54,6 +54,46 @@ The Context of a cross-task
 entry names the slugs of the tasks it spans where it can, because the ledger ties a lesson to the first slug
 in its Context that a ledger record or a hand-off holds, else to `unattributed`.
 
+## Sharing with the team
+
+A team can keep every member's records in one git repository, its team repository, which switches sharing on
+with one line in its `.ai/kit-usage.toml`: `share = true`. Only the boolean `true` does. The team lead sets it
+up from `docs/sharing-usage-with-a-team.md` in the kit's repository. A file written only to switch sharing on
+names no `mandated` list, so the Mandated skills part keeps the kit's default, and its `List:` line says that
+the file names none.
+
+With sharing on, the runs that write the ledger share at their end: usage append at a hand-off or a close,
+usage lessons, and usage sweep, for each folder it reads. Each copies the records of the ledger that the team
+repository does not hold yet into one new file there, under `.ai/team-usage/<YYYY-MM>/`. The team repository is
+the run's project, or the workspace folder or the specs repository that its team map names, whichever holds
+`share = true`. A file holds copies of ledger lines, byte for byte: the session and lesson records whose `at`
+falls in this UTC month or the month before, with no person field, no message text and no path but a skill
+script's own name. The commit that adds the file names its author. After its own lines, the run prints one
+line per team repository, named relative to the project:
+
+```text
+usage share: <folder>: wrote <N> record(s) to .ai/team-usage/<YYYY-MM>/<file>.jsonl, to be committed there
+```
+
+The line reads `nothing new` when the team folder holds every record already, and `not shared:` with the reason
+and the number of records that wait for the next run when the share could not write. Commit the file in the
+team repository: the close line reads `Safe to close: no` and names the file until it is committed. A share that
+fails leaves the run's own lines, its exit code and the ledger as they would be without it, and the next run
+writes what it left.
+
+The team's CI runs the usage check on every pull request and every push to the default branch of the team
+repository. It reads git only and writes nothing. To see its verdict before pushing, run it with the team
+repository's top folder and the branch the pull request will target:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage check --project "<absolute team repository root>" --base <base branch>
+```
+
+It prints one line per finding, naming its rule and the file under `.ai/team-usage/`, or under a spelling of that
+folder in other letter case, which is itself a finding; then a summary line of the regular files added under
+`.ai/team-usage/`, the records read in them and the findings. It exits 0 with no finding, 1 with a finding, and 2
+when it could not measure.
+
 ## Reading the table
 
 Each part has its own heading. Say in the report what a number means, and never more than that.
@@ -66,9 +106,14 @@ Each part has its own heading. Say in the report what a number means, and never 
 | Unregistered names | A skill or command name the registry does not list (a project's own skill, another plugin's), with its uses | That it is wrong to use: the name is kept so that nothing is dropped |
 | Context tables | Claude Code tools by name, Workflow runs by kind and shell programs by name, each by thread and by the tasks it served, the top rows and then one row summing the rest. None has an id | That a kind is what the run did. A Workflow kind is a heuristic over run names, and a run with no name reads `unnamed`. A shell command with several kit commands in it counts for each |
 | Tokens | The denominators: sessions with token figures, measured without them, not measured, token figures not read and, when a ledger could not be read, ledgers that could not be read, each by its folder's label. Over those with figures: by thread and model, responses, output (of which thinking), fresh input (input and the cache writes, of which the 1-hour cache write) and cache read; each skill's spans and medians per span (no median under 5 spans), with rows beneath it per version, `mixed` and `version not recorded` when the sessions loaded two versions of its plugin; each Workflow kind's runs and each task's sessions, with their figures | A rank of value or of cost; no figure is money. Cache read is context sent again each turn, not work. A span holds the work its skill started, not the skill's own cost. Kinds, tasks and spans can mix models, which are priced apart. A version row names a build of the whole plugin, not the skill, and a difference between two versions' medians is not shown to come from the skill's own text |
-| Coverage | The denominators: the window and folders, sessions measured and not measured, uses with and without a task (the main thread and sub-agents apart, and the share with a task), records the extraction did not count, ledger lines skipped, the days with no data and with no transcript left, `ledger: none before <date>`, the lessons counted under `none (derived)`, the kit versions that counted, and the diagnostics of the session-to-task join | That the other parts are complete. Read every number against this one first |
+| Coverage | The denominators: the window and folders, sessions measured and not measured, uses with and without a task (the main thread and sub-agents apart, and the share with a task), records the extraction did not count, ledger lines skipped, the days with no data and with no transcript left, `ledger: none before <date>`, the lessons counted under `none (derived)`, the kit versions that counted, and the diagnostics of the session-to-task join. Where a folder of the table is a team repository (it holds `share = true`), the folders line names its team source (`.ai/team-usage`, or `<folder>/.ai/team-usage`), the source has its own lines of days with no data and of `ledger: none before <date>`, its `team files` line gives the files and records read, the equal copies counted once, the conflicts left out and the lines not counted, and one more line gives this machine's records that the table counts and that no team folder holds | That the other parts are complete. Read every number against this one first. A team source's records are the whole team's, not one member's. The line of this machine's unshared records is 0 when every record the window counts was shared, and a figure above 0 is not a failed share alone: records already older than the share's horizon (this month and the month before) when this machine first shared, records that left the horizon with no successful share, and records the share always leaves out (a session `date` after the day of its `at`, an `at` that names no real time) are never shared and count there, as do the records of a folder that has no team repository and those a failed share left behind |
 
 A skill with the most loads is the one most often used, not the best. No count in the table is a ranking.
+
+Where a folder of the table is a team repository, as a team's workspace folder or its specs repository is, every
+part reads that team's files too, so its numbers are the team's: each record counts once, whichever machine wrote
+it, a session counts in one window across every member's records, and a task counts as closed when any member's
+close record says so.
 
 In Coverage, "days with no transcript left" are the days before the first session the last sweep found, so a
 quiet day at the start of the window, with no session at all, reads the same.
@@ -100,7 +145,8 @@ the window of the run that wrote its close record.
 ## The ledger, in words
 
 Each folder keeps `.ai/usage/ledger.jsonl`: one JSON object per line, appended and never rewritten, and
-ignored by git. Two kinds of record go in.
+ignored by git. Two kinds of record go in. In a team that shares, the runs also copy its records to the team
+repository's `.ai/team-usage/` (Sharing with the team, above); the ledger itself stays as it is.
 
 - **Session records**, one per session and task slug: the event that wrote it (a hand-off, a close or a sweep),
   its date, whether the session was measured, the kit version that counted, the Claude Code versions seen, the

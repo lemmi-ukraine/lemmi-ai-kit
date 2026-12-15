@@ -20,6 +20,9 @@ After each folder's run, swept, skipped or failed alike, the sweep writes that f
 `.ai/tmp/usage-sweep/status.json`: the window, the state and a reason from `StatusReason`.
 `usage table` reads it to tell a day the sweep covered from one it did not.
 
+After its last folder, the sweep shares the ledger of every folder it read, each into that
+folder's team repository when one opts in (`usage_share`); its `usage share:` lines come last.
+
 A sweep record's `date` is the day the session belongs to (`session_own_day`: its last day,
 else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
 is earlier. A session whose own timestamps put that day after `--until` still ran after the
@@ -75,6 +78,7 @@ from lemmi_ai_kit.usage_ledger import (
     sessions_with_measured_record,
     slug_is_valid,
 )
+from lemmi_ai_kit.usage_share import SWEEP_EVENT, share_lines
 
 # The extractor ships in Core's payload beside this package: the plugin root holds `src/`, this
 # package's parent, and `skills/`, in a checkout (`plugins/core/`) and in an installed plugin alike.
@@ -706,7 +710,8 @@ def _sweep(project: str, since: datetime.date, until: datetime.date) -> list[str
     for outcome in outcomes:
         lines.extend(outcome.lines)
     lines.append(_total_line(outcomes))
-    return lines
+    # Every folder read, swept, skipped or failed alike, shares its ledger.
+    return [*lines, *share_lines(root, folders, SWEEP_EVENT)]
 
 
 def sweep_usage(

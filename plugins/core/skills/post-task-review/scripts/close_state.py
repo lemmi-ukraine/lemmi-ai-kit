@@ -32,10 +32,22 @@ stays on disk when the session ends. It is named in the notes ("N task path(s) g
 disk, never committed): <paths>") and does not make the line `no` by itself. Git status still runs
 over it, so a staged change of an ignored path counts like any other uncommitted change.
 
+It is `no` too while a team usage file is uncommitted: a team's sharing run writes its records as a
+new file in the team repository, and a file left uncommitted never reaches the team. The script
+looks for a `.ai/team-usage/` folder in the repository root, in the root's parent folder and in each
+git repository directly inside either. Every file git's status lists there (untracked, changed,
+staged or deleted) counts, whatever the folder's sharing setting, in the reason "N uncommitted team
+usage file(s) in <folder>: <up to 3 paths>", with the folder relative to the root and the paths
+relative to its repository. Git failing there, or passing its 30-second limit, is the reason "team
+usage files could not be checked in <folder>", never a pass. A folder the user may not enter or
+list is skipped silently, and with no team usage folder found the line is what it was before this
+check.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
-       missing, failing or slower than its limit (nothing is printed)
+       missing, failing or slower than its limit (nothing is printed); in a team usage folder's
+       repository, git failing or passing its limit is a reason on the line instead
 """
 
 from __future__ import annotations
@@ -49,6 +61,8 @@ from pathlib import Path
 
 FETCH_SECONDS = 30
 LEARNINGS = (".ai", "learnings.md")
+TEAM_USAGE = (".ai", "team-usage")
+TEAM_STATUS_SECONDS = 30
 
 
 class Unmeasured(Exception):
@@ -138,6 +152,91 @@ def push_note(root: Path, fetch: bool) -> str:
     return note if fetch else f"{note} (cached, not fetched)"
 
 
+def team_folders(root: Path) -> list[tuple[str, Path]]:
+    """Each folder near the repository that holds a `.ai/team-usage/`, as (label, folder).
+
+    A team's sharing run writes into the team repository's `.ai/team-usage/`, which for a session
+    run in this repository or in the folder directly above it is one of these: the root (label
+    `.`), the root's parent folder (`..`), or a git repository directly inside either (`<name>`,
+    `../<name>`), that is an entry holding a `.git`, a folder or the file a worktree has. Each look
+    is `os.path.lexists`, which answers False inside a folder the user may not enter, where
+    `Path.exists()` raises PermissionError on Python 3.11 to 3.13; listing a folder the user may
+    enter but not list raises it too, and that folder's entries are skipped. Both are skipped
+    silently, as the share skips them: no team folder was found there. The root, which its parent
+    lists again, is looked at once."""
+    parent = root.parent
+    places = [(".", root), ("..", parent)]
+    for prefix, folder in (("", root), ("../", parent)):
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        places += [
+            (prefix + name, folder / name)
+            for name in names
+            if os.path.lexists(os.path.join(folder, name, ".git"))
+        ]
+    found: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    for label, place in places:
+        if not os.path.lexists(place.joinpath(*TEAM_USAGE)):
+            continue
+        real = os.path.realpath(place)
+        if real not in seen:
+            seen.add(real)
+            found.append((label, place))
+    return found
+
+
+def uncommitted_team_files(root: Path, place: Path) -> list[str] | None:
+    """The files git's status lists in `place`'s team folder, or None when git cannot tell.
+
+    Untracked files are listed one by one, and staged, changed and deleted files are listed too.
+    `--no-optional-locks` keeps git from rewriting the index of a repository the task may not own.
+    `-C` lets git itself fail on a folder that has gone, where a missing working directory would
+    make `subprocess` raise instead. A failure or a timeout is caught here: `main` would turn a
+    timeout into exit 2 with nothing printed, and cannot-measure is never a pass. The paths are
+    relative to the folder's repository; git's error text, which can hold an absolute path, is
+    never shown."""
+    try:
+        status = git(
+            root,
+            "-C",
+            str(place),
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            "/".join(TEAM_USAGE),
+            timeout=TEAM_STATUS_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if status.returncode != 0:
+        return None
+    return [line[3:] for line in status.stdout.splitlines() if line.strip()]
+
+
+def team_reasons(root: Path) -> list[str]:
+    """A reason for each team folder near the repository with a file git has not committed.
+
+    Every such file counts, a share's leftover temporary file included, whichever run wrote it and
+    whatever the folder's sharing setting: each belongs in the team repository. With no team folder
+    found there is no reason, so the line is what it was before this check."""
+    reasons: list[str] = []
+    for label, place in team_folders(root):
+        files = uncommitted_team_files(root, place)
+        if files is None:
+            reasons.append(f"team usage files could not be checked in {label}")
+        elif files:
+            shown = ", ".join(files[:3])
+            reasons.append(
+                f"{len(files)} uncommitted team usage file(s) in {label}: {shown}"
+            )
+    return reasons
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -184,6 +283,7 @@ def report(args: argparse.Namespace) -> int:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
         reasons.append(f"{len(dirty)} uncommitted task path(s): {shown}")
     reasons += [f"still running: {what}" for what in args.running]
+    reasons += team_reasons(root)
     notes = [
         push_note(root, fetch=not args.no_fetch),
         f"{lessons_for(root, args.slug)} lesson(s) for {args.slug} in .ai/learnings.md",

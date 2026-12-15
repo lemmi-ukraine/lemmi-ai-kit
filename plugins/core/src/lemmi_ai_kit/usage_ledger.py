@@ -730,7 +730,8 @@ def parse_ledger(data: bytes) -> LedgerRead:
     )
 
 
-# Why `read_ledger` opens nothing in the ledger's place: the words of the `OSError` it raises.
+# Why `read_ledger` and `read_ledger_lines` open nothing in the ledger's place: the words of the
+# `OSError` they raise.
 _NOT_A_REGULAR_FILE = "not a regular file"
 
 
@@ -749,6 +750,85 @@ def read_ledger(folder: Path) -> LedgerRead:
     except FileNotFoundError:
         return LedgerRead((), (), 0, 0, exists=False)
     return parse_ledger(data)
+
+
+# --- reading each record with its line ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LedgerLine:
+    """One record and the line it was read from: the line's 1-based number and its exact bytes,
+    without the LF that ends it. A leading UTF-8 BOM is never part of the first line."""
+
+    number: int
+    data: bytes
+    record: LedgerRecord
+
+
+@dataclass(frozen=True)
+class LedgerLines:
+    """What `parse_ledger` finds, each record with its line: `lines` holds exactly the records
+    `LedgerRead.records` holds, in the same order, and the other fields are `LedgerRead`'s."""
+
+    lines: tuple[LedgerLine, ...]
+    malformed_lines: tuple[int, ...]
+    unknown_version: int
+    unknown_shape: int
+    exists: bool
+
+
+def parse_ledger_lines(data: bytes) -> LedgerLines:
+    """Read ledger bytes by `parse_ledger`'s rules, each record with its line's number and bytes.
+
+    The same rules, step for step, so that a reader that copies a record's line, byte for byte,
+    copies exactly a record `parse_ledger` reads: one leading UTF-8 BOM dropped, lines split on LF
+    only (a CR before the LF stays in the line's bytes), a blank line skipped and still counted,
+    and a last line without its newline malformed. `parse_ledger` stays the reader every other
+    caller uses; this one adds only the lines."""
+    data = data.removeprefix(_UTF8_BOM)
+    if not data:
+        return LedgerLines((), (), 0, 0, exists=True)
+    raw_lines = data.split(b"\n")
+    torn_last = not data.endswith(b"\n")
+    if not torn_last:
+        raw_lines.pop()  # the empty piece after the final newline
+    lines: list[LedgerLine] = []
+    malformed: list[int] = []
+    unknown_version = 0
+    unknown_shape = 0
+    for number, raw in enumerate(raw_lines, start=1):
+        if not raw.strip(_BLANK_LINE_BYTES):
+            continue
+        record = None if torn_last and number == len(raw_lines) else _parse_line(raw)
+        if record is None:
+            malformed.append(number)
+            continue
+        if not _is_current_version(record.get("v")):
+            unknown_version += 1
+        elif record_problem(record) is not None:
+            unknown_shape += 1
+        else:
+            lines.append(LedgerLine(number, raw, record))
+    return LedgerLines(
+        tuple(lines), tuple(malformed), unknown_version, unknown_shape, exists=True
+    )
+
+
+def read_ledger_lines(folder: Path) -> LedgerLines:
+    """Read `<folder>`'s ledger as `read_ledger` does, without the lock, each record with its
+    line: a missing file reads as empty with `exists` False; any other `OSError` is raised.
+
+    Only a regular file is opened, a link to one followed as `read_ledger` follows it. Anything
+    else in its place (a folder, a FIFO, a device) is never opened, since opening a FIFO waits
+    for a writer for ever: it raises an `OSError` whose words are "not a regular file"."""
+    path = ledger_path(folder)
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return LedgerLines((), (), 0, 0, exists=False)
+    return parse_ledger_lines(data)
 
 
 def _text(record: Mapping[str, object], field: str) -> str:

@@ -1624,6 +1624,42 @@ def test_the_sweep_and_table_lines_parse_and_their_plants_are_caught() -> None:
             assert flag in found[0].message, found[0].message
 
 
+# `usage check`: the line kit-usage.md prints so that a member can run a sharing team's check
+# before pushing. `--project` is the team repository's top folder, printed absolute as every
+# `usage` line's is, and `--base` the branch a pull request targets. The parser requires both, so
+# a line without `--base` is a `parse` finding.
+_USAGE_CHECK = f'{_UV} usage check --project "<absolute team repository root>" --base <base branch>'
+_KIT_USAGE = "plugins/core/skills/session-retrospective/references/kit-usage.md"
+
+
+def test_the_usage_check_line_parses_and_one_without_base_is_caught() -> None:
+    """The pinned `usage check` line parses with the real parser, names an absolute `--project`
+    placeholder and raises no finding, and it is the one `usage check` line kit-usage.md prints,
+    read by a walk with no git; a planted line without `--base` draws one `parse` finding that
+    names the flag."""
+    words, namespace, error = _cli_namespace(_USAGE_CHECK)
+    assert namespace is not None, error
+    assert words[:2] == ["usage", "check"]
+    project = _raw_project(_USAGE_CHECK)
+    assert project is not None and _ABSOLUTE_ROOT.match(project), project
+    clean = [
+        _render(_CORE, finding) for finding in _findings(_CORE, _fence(_USAGE_CHECK))
+    ]
+    assert not clean, f"clean text was flagged: {_USAGE_CHECK!r}\n" + "\n".join(clean)
+    assert _KIT_USAGE in _walked_surface(), f"the walk lacks {_KIT_USAGE}"
+    shipped = [
+        element.text
+        for element in _usage_lines(_read(_KIT_USAGE))
+        if _cli_namespace(element.text)[0][:2] == ["usage", "check"]
+    ]
+    assert shipped == [_USAGE_CHECK], shipped
+    planted = _USAGE_CHECK.replace(" --base <base branch>", "")
+    assert planted != _USAGE_CHECK, "the plant did not remove --base"
+    found = _findings(_CORE, _fence(planted))
+    assert [finding.rule for finding in found] == ["parse"], (planted, found)
+    assert "--base" in found[0].message, found[0].message
+
+
 # The `usage` subcommands the shipped skills run (design, Approach item 3): task-learnings runs
 # `append` and `lessons`, session-retrospective `sweep`, `table` and `lessons`. A subcommand the
 # parser adds that no skill runs needs no printed line, so the list is not read off the parser;

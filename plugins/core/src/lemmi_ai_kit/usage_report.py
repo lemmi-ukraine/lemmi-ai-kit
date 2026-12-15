@@ -35,7 +35,7 @@ import stat
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
@@ -72,13 +72,24 @@ from lemmi_ai_kit.usage_sweep import (
     os_reason,
     usage_folders,
 )
+from lemmi_ai_kit.usage_team import (
+    KIT_USAGE_RELATIVE_PATH,
+    TEAM_FOLDER_RELATIVE_PATH,
+    TeamFolderRead,
+    TeamRecord,
+    read_opt_in,
+    read_team_folder,
+    record_identity,
+)
 from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
 
 PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
-KIT_USAGE_FILE = (".ai", "kit-usage.toml")
-KIT_USAGE_SHOWN = ".ai/kit-usage.toml"
+# The opt-in file's path is defined once, in `usage_team`, where the share reads it too.
+KIT_USAGE_FILE = tuple(KIT_USAGE_RELATIVE_PATH.split("/"))
+KIT_USAGE_SHOWN = KIT_USAGE_RELATIVE_PATH
 _NOT_A_REGULAR_FILE = "not a regular file"
+MANDATED_KEY = "mandated"
 # the mandated skills when a project lists none.
 DEFAULT_MANDATED: tuple[str, ...] = (
     "post-task-review",
@@ -312,6 +323,13 @@ class Folder:
     known_slugs: frozenset[str]
     transcripts: Transcripts | None
     status: SweepStatus | None = None
+    # False for a team source (`read_team_sources`): its records are the team's, and it is no
+    # session store and no ledger of this machine, so no line that describes one names it.
+    store: bool = True
+    # A team source's days: the `date` of every session record its team files hold, the equal
+    # copies and conflicts `read` leaves out included. Coverage names the source's days with no
+    # data and its `none before` from them (`_session_days`). None for this machine's folders.
+    held_days: tuple[datetime.date, ...] | None = None
 
 
 def _day(value: object) -> datetime.date | None:
@@ -582,6 +600,8 @@ class Model:
     # no day was measured.
     no_data: list[datetime.date] = field(default_factory=lambda: [])
     folder_days: list[FolderDays] = field(default_factory=lambda: [])
+    # The table's team sources with the figures of their Coverage lines (None: none was read).
+    team: TeamSources | None = None
 
 
 def _add_task(model: Model, row: Row) -> None:
@@ -669,19 +689,34 @@ def _lessons(model: Model) -> None:
             model.lessons_none_derived += entities == (NONE_DERIVED,)
 
 
-def _folder_days(folder: Folder, window: Sequence[datetime.date]) -> FolderDays:
-    """The days before its first `session` record, and the days after its last
-    one that no finished sweep of this folder covered (a failed sweep covers none). A sweep that
-    found no session store covers every day of its window: there is nothing to count there. Its
-    days before the first record are left out too, unless the folder's ledger holds a session
-    record dated in the window (`_dated_in`): then it takes part, and those days are named as
-    any folder's are."""
-    dated = [
+def _record_days(folder: Folder) -> list[datetime.date]:
+    """The `date` of each `session` record of `folder`'s read that names a calendar day."""
+    return [
         day
         for record in (folder.read.records if folder.read is not None else ())
         if record.get("type") == SESSION_TYPE
         and (day := _day(record.get("date"))) is not None
     ]
+
+
+def _session_days(folder: Folder) -> list[datetime.date]:
+    """The session-record days Coverage describes `folder` by: a team source's from every record
+    its team files hold (`Folder.held_days`), since an equal copy left out of its read is still
+    one of its records; this machine's from its ledger."""
+    if folder.held_days is not None:
+        return list(folder.held_days)
+    return _record_days(folder)
+
+
+def _folder_days(
+    folder: Folder, window: Sequence[datetime.date], dated: Sequence[datetime.date]
+) -> FolderDays:
+    """The days before its first `session` record, and the days after its last one that no
+    finished sweep of this folder covered (a failed sweep covers none), its session records
+    dated `dated`. A sweep that found no session store covers every day of its window: there is
+    nothing to count there. Its days before the first record are left out too, unless the
+    folder's ledger holds a session record dated in the window (`_dated_in`): then it takes
+    part, and those days are named as any folder's are."""
     first, last = (min(dated), max(dated)) if dated else (None, None)
     status = folder.status
     recorded = _dated_in(folder, window[0], window[-1])
@@ -706,9 +741,16 @@ def _no_data(model: Model) -> None:
     names it. A folder whose last sweep found no store and whose ledger holds no session record
     dated in the window is left out of that day, since it has nothing to measure; one whose
     ledger holds such a record takes part with its own days. A day no folder is left for has no
-    measured folder at all."""
+    measured folder at all.
+
+    A folder's days here are those of the records the table counts. A team source's own
+    Coverage line names other days (`_no_data_lines`): those of every session record it holds,
+    the equal copies and conflicts the table does not count included. So a day can read not
+    measured for the project though a team source's printed line does not name it."""
     window = _days(model.since, model.until)
-    model.folder_days = [_folder_days(folder, window) for folder in model.folders]
+    model.folder_days = [
+        _folder_days(folder, window, _record_days(folder)) for folder in model.folders
+    ]
     unmeasured = [
         (folder, set(days.no_data), _dated_in(folder, model.since, model.until))
         for folder, days in zip(model.folders, model.folder_days, strict=True)
@@ -750,6 +792,237 @@ def build_model(
     _lessons(model)
     _no_data(model)
     return model
+
+
+# --- the team source ----------------------------------------------------------------------------
+#
+# Each folder of the table that opts in (`usage_team.read_opt_in`) adds its team files, of every
+# month, as one more source: the table reads by folder, whatever team repository that folder's
+# own runs share to. Every record counts once across this machine's ledgers and the team sources
+# (`_merged`), and the records left join the model as one more folder per source, after this
+# machine's, marked as no session store (`Folder.store`).
+
+
+@dataclass
+class TeamSource:
+    """One team source: its label, what its read found, and its folder of records for the model.
+
+    `problem` says why its team folder could not be listed: its line then reads not measured,
+    and it has no folder. `records` counts the records read but a session record whose `date`
+    names no calendar day, which is kept out of the model and counted among the lines of an
+    unknown shape, as the table counts one of a ledger. `copies`, `lesson_copies` and
+    `conflicts` are among `records`, each left out of the folder."""
+
+    label: str
+    problem: str = ""
+    files: int = 0
+    unread: int = 0
+    other_names: int = 0
+    records: int = 0
+    copies: int = 0
+    lesson_copies: int = 0
+    conflicts: int = 0
+    malformed: int = 0
+    unknown_version: int = 0
+    unknown_shape: int = 0
+    folder: Folder | None = None
+
+
+@dataclass(frozen=True)
+class TeamSources:
+    """The table's team sources, in the order of its folders, and what every team folder holds:
+    each record's equality key (`_equality_key`) and each lesson record's key."""
+
+    sources: tuple[TeamSource, ...] = ()
+    held: frozenset[str] = frozenset()
+    held_lessons: frozenset[str] = frozenset()
+
+    @property
+    def folders(self) -> list[Folder]:
+        """The folder of each source that could be listed, in order: the model reads them after
+        this machine's folders."""
+        return [source.folder for source in self.sources if source.folder is not None]
+
+
+def _equality_key(record: Mapping[str, object]) -> str:
+    """A text two records share exactly when `usage_team.records_equal` takes them for equal:
+    their JSON with its keys sorted and no spaces, so key order, spaces and escapes do not count,
+    and a boolean (`true`) is never a number (`1`). The two could part only over a float, which
+    `records_equal` compares by value (`1.0` equals `1`): the ledger's gate lets none through, a
+    count and `v` being integers, and only records it accepted are read here."""
+    return json.dumps(record, sort_keys=True, separators=(",", ":"))
+
+
+def _team_label(label: str) -> str:
+    """A source's label: its folder's label, then `/.ai/team-usage`; `.ai/team-usage` alone for
+    the project itself. Never a path of this machine."""
+    return (
+        TEAM_FOLDER_RELATIVE_PATH
+        if label == "."
+        else f"{label}/{TEAM_FOLDER_RELATIVE_PATH}"
+    )
+
+
+def read_team_sources(
+    paths: Sequence[Path], project: Path, local: Sequence[Folder]
+) -> TeamSources:
+    """The team source of each folder of `paths` (the table's folders, whose reads are `local`)
+    that opts in: its team folder read whole, every month, and merged with every record read
+    before it (`_merged`). A team folder that cannot be listed gives a source with its reason and
+    no folder (the read's `problem`, which follows no link), from the one listing that read
+    made; the table then prints from the others."""
+    reads: list[tuple[TeamSource, TeamFolderRead | None]] = []
+    for path in paths:
+        if not read_opt_in(path).opts_in:
+            continue
+        source = TeamSource(_team_label(folder_label(path, project)))
+        read = read_team_folder(path)
+        source.problem = read.problem
+        reads.append((source, None if read.problem else read))
+    return _merged(reads, local)
+
+
+def _tally(source: TeamSource, read: TeamFolderRead) -> None:
+    """What the team folder's read counted: its files, entries and skipped lines."""
+    source.files, source.unread = read.files, read.unread
+    source.other_names = read.other_names
+    source.malformed = read.malformed_lines
+    source.unknown_version = read.unknown_version
+    source.unknown_shape = read.unknown_shape
+
+
+def _merged(
+    reads: Sequence[tuple[TeamSource, TeamFolderRead | None]], local: Sequence[Folder]
+) -> TeamSources:
+    """Every record once across `local`, this machine's ledgers, and the team reads.
+
+    Team records are taken in the order of `at`, then file name, then line (then source), the
+    order of each source's folder too, as the model reads a ledger's records. A team record
+    equal to one read before it (this machine's, or a team copy earlier in that order) is a copy,
+    counted once: this machine's copy first. The rest go to `_left_out` for the lessons and the
+    conflicts, and what is left of each source's records is its folder."""
+    seen: set[str] = set()
+    identities: set[tuple[str, ...] | None] = set()
+    lessons: set[str] = set()
+    for folder in local:
+        for record in folder.read.records if folder.read is not None else ():
+            seen.add(_equality_key(record))
+            if record.get("type") == LESSON_TYPE:
+                lessons.add(_text(record, "key"))
+            else:
+                identities.add(record_identity(record))
+    entries: list[tuple[TeamRecord, int]] = []
+    for index, (source, read) in enumerate(reads):
+        if read is not None:
+            _tally(source, read)
+            entries += [(team, index) for team in read.records]
+    entries.sort(
+        key=lambda entry: (
+            _text(entry[0].record, "at"),
+            entry[0].path,
+            entry[0].line,
+            entry[1],
+        )
+    )
+    sources = [source for source, _ in reads]
+    held: set[str] = set()
+    held_lessons: set[str] = set()
+    kept: list[tuple[TeamRecord, int]] = []
+    # Each source's session-record days, read before any copy is left out (`Folder.held_days`).
+    days: list[list[datetime.date]] = [[] for _ in reads]
+    for team, index in entries:
+        key = _equality_key(team.record)
+        held.add(key)
+        day = _day(team.record.get("date"))
+        if team.record.get("type") == LESSON_TYPE:
+            held_lessons.add(_text(team.record, "key"))
+        elif day is None:
+            # No window holds its record: a ledger's is counted the same way (`_not_counted_lines`).
+            sources[index].unknown_shape += 1
+            continue
+        elif team.record.get("type") == SESSION_TYPE:
+            days[index].append(day)
+        sources[index].records += 1
+        if key in seen:
+            sources[index].copies += 1
+            continue
+        seen.add(key)
+        kept.append((team, index))
+    left = _left_out(kept, identities, lessons, sources)
+    for index, (source, read) in enumerate(reads):
+        if read is not None:
+            source.folder = _source_folder(
+                source,
+                [
+                    team.record
+                    for place, (team, home) in enumerate(kept)
+                    if home == index and place not in left
+                ],
+                days[index],
+            )
+    return TeamSources(tuple(sources), frozenset(held), frozenset(held_lessons))
+
+
+def _left_out(
+    kept: Sequence[tuple[TeamRecord, int]],
+    identities: set[tuple[str, ...] | None],
+    lessons: set[str],
+    sources: Sequence[TeamSource],
+) -> set[int]:
+    """The places in `kept` (team records equal to none read before them, in the merge's order)
+    that are left out, each counted on its source's line.
+
+    A lesson counts once per key: this machine's record when it holds one, else the first team
+    record in that order (the earliest `at`, then file name, then line), and every other record
+    of its key is left out. Session records of one identity (`session`, `slug`, `event`, `at`)
+    that are not equal are a conflict: a team copy of an identity this machine holds (it equals
+    no copy of this machine's) is left out, and so is every team copy of an identity that team
+    files alone hold in two forms or more. A conflict is shown, never resolved."""
+    by_identity: dict[tuple[str, ...] | None, list[int]] = {}
+    by_key: dict[str, list[int]] = {}
+    for place, (team, _) in enumerate(kept):
+        if team.record.get("type") == LESSON_TYPE:
+            by_key.setdefault(_text(team.record, "key"), []).append(place)
+        else:
+            by_identity.setdefault(record_identity(team.record), []).append(place)
+    left: set[int] = set()
+    for identity, places in by_identity.items():
+        if identity in identities or len(places) > 1:
+            left.update(places)
+            for place in places:
+                sources[kept[place][1]].conflicts += 1
+    for key, places in by_key.items():
+        others = places if key in lessons else places[1:]
+        left.update(others)
+        for place in others:
+            sources[kept[place][1]].lesson_copies += 1
+    return left
+
+
+def _source_folder(
+    source: TeamSource,
+    records: Sequence[LedgerRecord],
+    days: Sequence[datetime.date],
+) -> Folder:
+    """A team source as one more folder of the model: its records, in the merge's order, the
+    days of every session record it holds, and no buffer, sweep output or skipped line of its
+    own (its line counts those)."""
+    return Folder(
+        label=source.label,
+        read=LedgerRead(
+            records=tuple(records),
+            malformed_lines=(),
+            unknown_version=0,
+            unknown_shape=0,
+            exists=True,
+        ),
+        problem="",
+        entries=(),
+        known_slugs=frozenset(),
+        transcripts=None,
+        store=False,
+        held_days=tuple(days),
+    )
 
 
 # --- cells --------------------------------------------------------------------------------------
@@ -918,13 +1191,15 @@ class Mandated:
 
 def read_mandated(project: Path) -> Mandated:
     """`mandated = [...]` of `<project>/.ai/kit-usage.toml`, or the default when the file is
-    absent. A file that does not parse, or holds no list of strings, is a problem: the default
-    is never used in its place.
+    absent or names no `mandated` key (a team may write it only to share). A file that does not
+    parse, or whose `mandated` is no list of strings, is a problem: the default is never used in
+    its place.
 
-    Only a regular file is read, a link to one followed. A folder in its place is opened, which
-    never waits, so that the system refuses it in its own words ("Is a directory"). Anything
-    else (a FIFO, a device) is a file that cannot be read, never opened, since opening a FIFO
-    waits for a writer and a device can be read for ever."""
+    Only a regular file is read, a link to one followed, as `usage_team.read_opt_in` reads the
+    same file. A folder in its place is opened, which never waits, so that the system refuses it
+    in its own words ("Is a directory"). Anything else (a FIFO, a device) is a file that cannot
+    be read, never opened, since opening a FIFO waits for a writer and a device can be read for
+    ever."""
     path = project.joinpath(*KIT_USAGE_FILE)
     try:
         mode = path.stat().st_mode
@@ -947,7 +1222,14 @@ def read_mandated(project: Path) -> Mandated:
         # `tomllib` reads nested values by recursion: a file nested deeper than the recursion
         # limit does not parse either, never a traceback.
         return Mandated((), "", f"{KIT_USAGE_SHOWN} could not be read: not valid TOML")
-    value = data.get("mandated")
+    if MANDATED_KEY not in data:
+        # The default's own words, "no .ai/kit-usage.toml", would be false here.
+        return Mandated(
+            DEFAULT_MANDATED,
+            f"the kit's default ({KIT_USAGE_SHOWN} names no `{MANDATED_KEY}` list)",
+            "",
+        )
+    value = data.get(MANDATED_KEY)
     if not isinstance(value, list) or not all(
         isinstance(item, str) for item in cast(list[object], value)
     ):
@@ -1372,11 +1654,7 @@ def _ledger_lines(model: Model) -> list[str]:
                 f"- ledger blocked at line {folder.read.malformed_lines[0]}; appends stopped "
                 f"since {_last_good_day(folder.read)} {where}"
             )
-        days = [
-            day
-            for record in folder.read.records
-            if record.get("type") == SESSION_TYPE and (day := _day(record.get("date")))
-        ]
+        days = _session_days(folder)
         if not folder.read.exists:
             lines.append(f"- ledger: none before {after} {where[:-1]}: no ledger file)")
         elif not days:
@@ -1397,17 +1675,39 @@ def _sessions_line(model: Model) -> str:
     )
 
 
-def _arms(model: Model) -> dict[str, tuple[int, int]]:
-    """Per store folder: sessions with a task, sessions without one."""
-    arms: dict[str, tuple[int, int]] = {}
+_STORE_ARM = "store folder"
+_TEAM_ARM = "team source"
+
+
+@dataclass(frozen=True)
+class _Arms:
+    """The sessions by the folder they were counted from, each folder by the name the
+    diagnostics print it under: sessions with a task, sessions without one. `unit` says what
+    those folders are."""
+
+    figures: dict[str, tuple[int, int]]
+    unit: str
+
+
+def _arms(model: Model) -> _Arms:
+    """Per folder the sessions were counted from, by label: this machine's store folders, and
+    each team source (`Folder.store` False) named as one, since its sessions are the team's and
+    it is no session store of this machine."""
+    team = {folder.label for folder in model.folders if not folder.store}
+    counts: dict[str, tuple[int, int]] = {}
     for row in model.sessions.values():
-        linked, unlinked = arms.get(row.folder, (0, 0))
+        linked, unlinked = counts.get(row.folder, (0, 0))
         if row.session in model.with_task:
             linked += 1
         else:
             unlinked += 1
-        arms[row.folder] = (linked, unlinked)
-    return arms
+        counts[row.folder] = (linked, unlinked)
+    figures = {
+        f"{_TEAM_ARM} {label}" if label in team else label: counted
+        for label, counted in sorted(counts.items())
+    }
+    unit = f"{_STORE_ARM} or {_TEAM_ARM}" if team & counts.keys() else _STORE_ARM
+    return _Arms(figures, unit)
 
 
 def _diagnostics(model: Model) -> list[str]:
@@ -1426,12 +1726,12 @@ def _diagnostics(model: Model) -> list[str]:
     split = _split_uses(model)
     by_folder = "; ".join(
         f"{label} with a task {a}, without {b}"
-        for label, (a, b) in sorted(arms.items())
+        for label, (a, b) in arms.figures.items()
     )
     kit = (split[("kit", True)], split[("kit", False)])
     per_arm = ", ".join(
         f"{label} {_share(a, a + b, 'sessions')}"
-        for label, (a, b) in sorted(arms.items())
+        for label, (a, b) in arms.figures.items()
     )
     texts = (
         f"sessions with a task {linked} of {sessions} ({_share(linked, sessions, 'sessions')}); closed "
@@ -1443,11 +1743,11 @@ def _diagnostics(model: Model) -> list[str]:
         f"sessions without a task {sessions - linked}; closed tasks with no measured session "
         f"{len(closed) - closed_measured}; the spot-read of their causes is left to the "
         "person reading",
-        "compared by store folder and by thread, the only covariates the ledger holds: "
+        f"compared by {arms.unit} and by thread, the only covariates the ledger holds: "
         f"{by_folder or 'no session'}; kit uses with a task main {kit[0].main}, sub-agents "
         f"{kit[0].sub_agents}, without main {kit[1].main}, sub-agents {kit[1].sub_agents}",
         NO_TIME_WINDOW,
-        f"share of sessions with a task per store folder: {per_arm or 'no session'}",
+        f"share of sessions with a task per {arms.unit}: {per_arm or 'no session'}",
     )
     return [
         f"  {number}. {name}: {text}"
@@ -1478,17 +1778,26 @@ def _measured_lines(model: Model) -> list[str]:
 
 
 def _no_data_lines(model: Model) -> list[str]:
-    """The days not measured, per folder; with one folder, for the project as a whole."""
+    """The days not measured, per folder; with one folder, for the project as a whole. A team
+    source's are those of every record it holds, its equal copies included (`_session_days`);
+    the project's, which the other parts read, stay those of the records the model counts."""
 
     def ranges(days: Sequence[datetime.date]) -> str:
         return _day_ranges(days) if days else "none"
 
     if len(model.folder_days) == 1:
         return [f"- days with no data ({NOT_MEASURED}): {ranges(model.no_data)}"]
+    window = _days(model.since, model.until)
+    shown = [
+        days
+        if folder.held_days is None
+        else _folder_days(folder, window, _session_days(folder))
+        for folder, days in zip(model.folders, model.folder_days, strict=True)
+    ]
     return [
         f"- days with no data ({NOT_MEASURED}), folder {days.label}: "
         f"{ranges(days.no_data)}"
-        for days in model.folder_days
+        for days in shown
     ]
 
 
@@ -1512,15 +1821,141 @@ def _sweep_lines(model: Model) -> list[str]:
     return lines
 
 
+def _store_view(model: Model) -> Model:
+    """`model` as the lines that describe this machine's session stores read it: only its folders
+    that are one (`Folder.store`), with their days. A team source takes no part there."""
+    stores = [place for place, folder in enumerate(model.folders) if folder.store]
+    if len(stores) == len(model.folders):
+        return model
+    return replace(
+        model,
+        folders=[model.folders[place] for place in stores],
+        folder_days=[model.folder_days[place] for place in stores],
+    )
+
+
+def _team_line(source: TeamSource) -> str:
+    """A team source's figures, or not measured with the reason when its folder could not be
+    listed: never a 0 for what was not read."""
+    where = f"(folder {source.label})"
+    if source.problem:
+        return f"- team files {where}: {NOT_MEASURED} ({source.problem})"
+    return (
+        f"- team files {where}: read {source.files}, could not be read {source.unread}, "
+        f"of another name {source.other_names}; records {source.records}, of which equal "
+        f"copies counted once {source.copies}, lesson records of a key already counted "
+        f"{source.lesson_copies}, conflicts left out {source.conflicts}; lines not counted: "
+        f"malformed {source.malformed}, of an unknown version {source.unknown_version}, "
+        f"of an unknown shape {source.unknown_shape}"
+    )
+
+
+# `_row` and `_newest_days` give a record of the model the order of its folder's index times
+# this, plus its place among that folder's records.
+_FOLDER_ORDER = 1_000_000_000
+
+
+def _placed(folders: Sequence[Folder], order: int) -> tuple[Folder, LedgerRecord]:
+    """The folder and the record of the model that `order` names."""
+    folder = folders[order // _FOLDER_ORDER]
+    records = folder.read.records if folder.read is not None else ()
+    return folder, records[order % _FOLDER_ORDER]
+
+
+def _newest_orders(folders: Sequence[Folder]) -> dict[str, int]:
+    """Each session's newest `session` record, measured or not, in the order `_newest_days`
+    takes (the later `at`, then the later folder, then the later place), by its order."""
+    newest: dict[str, tuple[str, int]] = {}
+    for index, folder in enumerate(folders):
+        records = folder.read.records if folder.read is not None else ()
+        for line, record in enumerate(records):
+            if record.get("type") != SESSION_TYPE:
+                continue
+            session = _text(record, "session")
+            key = (_text(record, "at"), index * _FOLDER_ORDER + line)
+            held = newest.get(session)
+            if held is None or key >= held:
+                newest[session] = key
+    return {session: order for session, (_, order) in newest.items()}
+
+
+def _counted_records(model: Model) -> list[tuple[Folder, LedgerRecord]]:
+    """The records the window's table counts, each with its folder, placed as the table places
+    them, by `date` and the one-window rule and never by `at`: the record behind each session
+    row, the newest record of each session the window counts as not measured, and the lesson
+    records of the window (by their `entryDate`, as the window's lessons are counted)."""
+    found = [_placed(model.folders, row.order) for row in model.rows.values()]
+    newest = _newest_orders(model.folders)
+    found += [_placed(model.folders, newest[session]) for session in model.not_measured]
+    found += [
+        (folder, record)
+        for folder in model.folders
+        for record in (folder.read.records if folder.read is not None else ())
+        if record.get("type") == LESSON_TYPE
+        and _in(_day(record.get("entryDate")), model.since, model.until)
+    ]
+    return found
+
+
+def _held(record: LedgerRecord, team: TeamSources) -> bool:
+    """Whether a team folder holds `record`: an equal record, or for a lesson any record of its
+    key, since a lesson is one learnings entry whoever recorded it."""
+    if record.get("type") == LESSON_TYPE:
+        return _text(record, "key") in team.held_lessons
+    return _equality_key(record) in team.held
+
+
+def _unshared_line(model: Model, team: TeamSources) -> str:
+    """This machine's records that the window's table counts and that no team folder of the
+    table holds, one figure for the table. Not measured, with the reason, when a team folder
+    could not be listed or an entry of one could not be read: a record held there cannot be told
+    from one that no team folder holds."""
+    start = "- this machine's records the table counts that no team folder holds: "
+    reasons: list[str] = []
+    if any(source.problem for source in team.sources):
+        reasons.append("a team folder could not be listed")
+    unread = sum(source.unread for source in team.sources)
+    if unread:
+        reasons.append(f"team files that could not be read {unread}")
+    if reasons:
+        return f"{start}{NOT_MEASURED} ({'; '.join(reasons)})"
+    unshared = sum(
+        1
+        for folder, record in _counted_records(model)
+        if folder.store and not _held(record, team)
+    )
+    return f"{start}{unshared}"
+
+
+def _team_lines(model: Model) -> list[str]:
+    """One line per team source, then once the line of this machine's unshared records; none
+    when the table has no team source."""
+    team = model.team
+    if team is None or not team.sources:
+        return []
+    return [*map(_team_line, team.sources), _unshared_line(model, team)]
+
+
+def _folder_labels(model: Model) -> str:
+    """The folders line: this machine's folders, then every team source, one whose team folder
+    could not be listed included, though it brings no folder (its own line reads not
+    measured)."""
+    if model.team is None:
+        return ", ".join(folder.label for folder in model.folders)
+    local = [folder.label for folder in model.folders if folder.store]
+    return ", ".join([*local, *(source.label for source in model.team.sources)])
+
+
 def part_coverage(model: Model) -> list[str]:
     """What the table could and could not see, with its denominators."""
-    labels = ", ".join(folder.label for folder in model.folders)
+    labels = _folder_labels(model)
     versions = sorted({row.kit for row in model.rows.values() if row.kit})
     none_derived = (
         f"{model.lessons_none_derived} of {model.lessons_in_window} lessons of the window"
         if model.lessons_in_window
         else "no lesson of the window"
     )
+    stores = _store_view(model)
     return [
         "### Coverage",
         "",
@@ -1528,9 +1963,10 @@ def part_coverage(model: Model) -> list[str]:
         _sessions_line(model),
         *_measured_lines(model),
         *_no_data_lines(model),
-        *_sweep_lines(model),
-        _transcript_line(model),
+        *_sweep_lines(stores),
+        _transcript_line(stores),
         *_ledger_lines(model),
+        *_team_lines(model),
         f"- lessons counted under {NONE_DERIVED}: {none_derived}",
         f"- kit versions that counted: {', '.join(versions) or 'none'}",
         "- join diagnostics (metric-validity-check, references/join-diagnostics.md):",
@@ -1563,8 +1999,11 @@ def _table_lines(project: str, since: datetime.date, until: datetime.date) -> li
         return [
             f"{PREFIX}{NOT_MEASURED}: the registry could not be read: {_short(error)}"
         ]
-    folders = [_folder(path, folder_label(path, root)) for path in usage_folders(root)]
-    model = build_model(folders, since, until, registry)
+    paths = usage_folders(root)
+    folders = [_folder(path, folder_label(path, root)) for path in paths]
+    team = read_team_sources(paths, root, folders)
+    model = build_model([*folders, *team.folders], since, until, registry)
+    model.team = team
     return [
         *part_entities(model),
         "",
