@@ -151,6 +151,49 @@ A delegation is never written as the reviewer's agreement: quote the owner's wor
 question's own row, with the decision and its reason, and use the `delegated` form only for the
 class of decisions they named; a `scope` change still waits for the reviewer's own answer.
 
+### Re-baselines and change-row upkeep
+
+Each of these left an approved spec saying something false while every checker passed.
+
+- **When a fix adds an id,** grep every document of the spec for ranges and lists that end at the
+  previous last id (`grep -n 'CH-[0-9]* to CH-'` plus each marker line) and update them in the same
+  pass.
+- **When writing an option's exact edits,** grep the whole spec folder for each answered id and the
+  old value's key words, and list every hit as changed or deliberately kept; run the same sweep when
+  applying, change the condition table that owns a changed case in the same edit, and rebuild each
+  CH row's Updated cell from a grep of `Changed after approval: CH-nn` across the documents, not from
+  the apply's list.
+- **Before editing a passage under a marker,** search the overview and the Deviations Log for every
+  id that names that passage and reconcile them all in the one edit: an edit for one change can
+  re-assert an earlier ruling's superseded wording.
+- **Write a marker bare** (`> Changed after approval: CH-nn`) or with a dated event once it has
+  happened ("agreed by the owner <date>"), never with a pending state; when an agreement is
+  recorded, grep the spec folder for that marker and update each one.
+- **Record an answer by replacing a row's trailing `| |` with `| <answer> |`,** and count each
+  changed row's cells against its header: an answer typed after the empty cell doubles the pipe and
+  the renderer drops it.
+- **Fixes from a cold read or a route review after an approval gate are changes after approval:**
+  write the CH row in the same step as the fix, citing the finding, and before calling the table
+  complete at the close, diff the commits after the last approval against the spec's ACs and
+  decisions.
+- **Check was/now quotes whole:** run the quote check on the exact text the draft prints, a line wrap
+  read as one space, and treat 0 or more than 1 hits as a failure, with a planted control on each
+  side. A checker of "old text absent" counts the old text outside the new text's occurrences
+  (an insertion keeps it inside) and prints both counts; a log names an old phrase by paraphrase.
+- **A change to approved documents that someone else is editing** lands as an anchored edit script
+  (each anchor must occur exactly once, all or nothing, the spec's own checkers as its verdict) with
+  a selftest, for the owner to apply between builds; one reviewer re-derives every restated count.
+- **When re-baselining,** diff the project's rule documents between the two bases
+  (`git diff <old-base>..<new-base> -- AGENTS.md CONTRIBUTING.md <maintainers' guide>`) and test each
+  added rule against every task's landing, not only against the files the spec names; rerun the
+  Documentation Impact searches and compare their hits, and sweep the files the base move changed
+  for the claims the change alters (a count, a timing, a scope).
+- **A re-baseline's "added since approval"** is checked at the approval commit
+  (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
+  changed is not a test that was added.
+- **Name a version or schema step as "the next after the base's", never a number,** and at build
+  start search every origin ref for the next number with a control hit on the current one.
+
 ### Retiring an id
 
 The requirements template's rule holds after approval too: never renumber, and retire an id rather
@@ -188,7 +231,9 @@ A spec that had passed a gate before its project got this rule (its folder holds
 document and no `overview.md`) finishes under the old rule. Its changes keep going to the Deviations
 Log at the end of its `tasks.md`, and no overview is added mid-way, so that one spec's changes stay
 in one log. If its `tasks.md` is written from the new template, put the old table back under its
-Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer.
+Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer. A re-baseline
+that adds an overview anyway records the departure as a decision, and its CH rows cite the Log's
+entries.
 
 ### The close
 
