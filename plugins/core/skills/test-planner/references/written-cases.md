@@ -140,7 +140,7 @@ itself both rules give the same answer, and the case could not tell them apart
   bare `pytest`, which prints a skip count and no names and captures what a passing test prints.
   Compare the skip count with the last green run on main, print a figure with
   `capsys.disabled()` (name it in the brief's criterion), and take a per-case skip list from a
-  local `pytest -rs --no-fold-skipped`.
+  local `pytest -rfEs --no-fold-skipped`.
 - **A platform-bound case** names a runner per platform (a CI job or a machine) with its fallback
   (`accepted-unverified`), and a manual measurement's sample is written as a selection rule plus the
   ids it picked, so a lost machine shows as an unrun row.
