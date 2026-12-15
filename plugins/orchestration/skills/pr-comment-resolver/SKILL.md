@@ -282,8 +282,8 @@ which is the worst time to find out.
 
 **The remedy is to detach, not to remove.** `git -C <worktree> checkout --detach` frees the ref while
 leaving the worktree and its contents intact, so the cascade can move the branch and the other session
-loses nothing. Removing the worktree is never necessary for this, and whether you may create a new one
-is the project's isolation rule (`parallel-session-safety` §11). Re-attach afterwards if that session
+loses nothing. Removing the worktree is never necessary for this, and the project's isolation rule
+(`parallel-session-safety` §11) decides whether you may create a new one. Re-attach afterwards if that session
 wants the branch back.
 
 **Hand back with commands, not prose** (`parallel-session-safety` §9): every precondition the operator

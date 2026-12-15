@@ -164,7 +164,7 @@ to block everything when every runner declares `depends_on` it with `condition: 
 
 Consequences:
 - Two sessions running such suites concurrently silently fight over one database.
-- A clean-worktree baseline comparison is impossible while any other stack is up, so
+- A clean-worktree baseline comparison is impossible while another copy of that stack is up, so
   "is this failure pre-existing?" cannot be answered the obvious way.
 
 **Coordinate before running the suites when more than one session is active.** If
@@ -315,7 +315,7 @@ here. Losing a hand-off must cost convenience, not work. `## Durable anchors` is
 checks for this. Never paste credentials or tokens into one.
 
 **Parallel peers must be isolated.** Before dispatching two sessions concurrently, isolate them as
-§11 says: the project's rule, else a **declared disjoint file set** each (§1 — necessary, not
+§11 says, and give each a **declared disjoint file set** in either case (§1 — necessary, not
 sufficient). Sharing writable paths reproduces §6 exactly: a suite verdict over a tree two sessions
 are editing is void. If isolation is not possible, dispatch sequentially.
 

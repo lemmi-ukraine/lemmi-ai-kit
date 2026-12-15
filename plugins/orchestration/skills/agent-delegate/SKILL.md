@@ -91,8 +91,8 @@ The Process above changes in three places:
    - **The verification commands** you will run on return, stated up front so the delegate can
      satisfy them.
    - **Isolation**, if this runs concurrently with another peer: the project's isolation rule
-     (`parallel-session-safety` §11): a worktree where the project's `AGENTS.md` chooses one, else a
-     declared disjoint file set. Never dispatch parallel peers that share writable paths.
+     (`parallel-session-safety` §11): a worktree where the project's `AGENTS.md` chooses one, and a
+     declared disjoint file set in either case. Never dispatch parallel peers that share writable paths.
    - **A layer pin, when the slice is a stacked-PR layer**: the branch, its base, the
      `parallel-session-safety` §10 base-verification preconditions, and the forbidden operations —
      stack surgery and outward actions (`gh stack sync`/`rebase`/`modify`/`merge`/`submit`, any

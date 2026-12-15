@@ -53,7 +53,7 @@ event it predicted. So when any of these high-cost shapes is observed, the floor
 a retrospective may be OFFERED early (a suggestion, never an auto-run):
 
 - N workers dead on usage limits inside one session,
-- any `git worktree` mutation the project's isolation rule does not allow,
+- any `git worktree` mutation allowed by neither the project's isolation rule nor the user,
 - a hook or gate that blocked both shells.
 
 Say which trigger fired and how many days early; the user decides.
@@ -297,7 +297,7 @@ preferences. Significantly more → re-check for false positives.
   phrases match how the user actually phrased the work this window? (c) is it blocked, or
   buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
   **Worked example — this check exists because the 2026-08-01 run failed it.** That report wrote
-  "`a87a6289` orchestrated 5 delegated sessions by hand while `agent-delegate` and
+  "One session orchestrated 5 delegated sessions by hand while `agent-delegate` and
   `fable-orchestrate` went unused", filed it as a Notable aside, and concluded "P3: none — the
   deficit is enforcement, not coverage." The cause was one join away in its own data:
   `fable-orchestrate` was model-agnostic in content but model-named, and Fable was 36% of the

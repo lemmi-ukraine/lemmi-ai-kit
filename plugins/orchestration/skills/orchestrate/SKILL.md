@@ -72,7 +72,7 @@ Every delegation gets a written brief. A good brief has exactly:
    which reads as "someone already synced" and would have justified skipping the sync-and-backup
    jobs entirely. A marker can also fail the other way by naming the *spec's* vocabulary rather than
    the *artifact's*: `red.flag` matched 0 in BOTH copies because the shipped feature was called
-   "Résumé risk scan". Pick discriminating tokens, verify by running the grep against the old copy
+   "<shipped feature name>". Pick discriminating tokens, verify by running the grep against the old copy
    and requiring 0, and report **per-pattern counts, never a combined total**, so one generic word
    cannot mask the others. A precondition that fails open ("nonzero ⇒ assume done ⇒ skip the
    backup") deserves the strictest pattern in the set; prefer a hash comparison where an exact
@@ -419,8 +419,8 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 - **Parallel peers must be isolated.** Two sessions writing one tree is the measured failure mode
   (HEAD moving mid-task, torn-tree suite verdicts). **Follow the project's isolation rule**
   (`parallel-session-safety` §11, which also documents the collisions worktrees caused): a worktree
-  where its `AGENTS.md` chooses one, else a declared disjoint file set each; if the sets overlap,
-  dispatch them sequentially.
+  each where its `AGENTS.md` chooses one, else the one checkout; either way a declared disjoint file
+  set each, and if the sets overlap, dispatch them sequentially.
 - **Stack layers are pinned; surgery is boundary-only.** A brief dispatching a stacked-PR layer
   names the branch and its base and carries the base-verification preconditions from
   `parallel-session-safety` §10. Delegates never run stack surgery or outward actions

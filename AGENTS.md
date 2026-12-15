@@ -393,9 +393,9 @@ cost attached is the first one dropped.
 #### This is a shared checkout
 
 Several sessions share the main checkout at once. Each implementation branch gets its own worktree,
-from the base its session names, created only after the owner's word at that session's start (operator
-ruling, 2026-12-15). In the main checkout, concurrency is bought with disjoint paths and nothing else.
-The bullets below hold in the main checkout and in each worktree.
+from the base that the session's brief names (else `origin/main`), created only after the operator's
+word at that session's start (operator ruling, 2026-12-15). In the main checkout, concurrency is bought
+with disjoint paths and nothing else. The bullets below hold in the main checkout and in each worktree.
 
 - **Run `git status --porcelain` before your first write and record what you see.**
   "The tree was dirty when I arrived" is unrecoverable ten minutes later, and this is the
