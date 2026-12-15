@@ -164,7 +164,7 @@ out, not a new branch.
 
 **And it must be the CURRENT owning layer.** A local branch can sit far behind its remote while every
 other check still passes — `merge-base --is-ancestor` succeeds, the file opens, the code looks plausible.
-Measured here: `infra/interview-metrics-toolchain` was **21 commits behind origin**, and the file at that
+Measured: one layer's local branch was **21 commits behind origin**, and the file at that
 checkout did not contain the defect verified against `origin/` minutes earlier. Fixing it there would have
 produced a correct-looking commit on a stale tree. Before the first edit of any layer:
 
@@ -282,8 +282,9 @@ which is the worst time to find out.
 
 **The remedy is to detach, not to remove.** `git -C <worktree> checkout --detach` frees the ref while
 leaving the worktree and its contents intact, so the cascade can move the branch and the other session
-loses nothing. Removing the worktree is never necessary for this, and creating a new one is barred by
-standing rule. Re-attach afterwards if that session wants the branch back.
+loses nothing. Removing the worktree is never necessary for this, and whether you may create a new one
+is the project's isolation rule (`parallel-session-safety` §11). Re-attach afterwards if that session
+wants the branch back.
 
 **Hand back with commands, not prose** (`parallel-session-safety` §9): every precondition the operator
 or the next session runs, with its expected result, plus the expected base and head OIDs — a brief

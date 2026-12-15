@@ -718,7 +718,7 @@ def cmd_fundep(root: Path, target: str) -> int:
                 continue  # a comment mentioning the path is a citation, not a dependency
             # Two filters, both from measured false positives on 2026-08-19:
             #   * `_cites_this_file` rejects a same-named file in another directory --
-            #     `.specs/persona-mains-consistency-pass/apply_fixes.py` referencing ITSELF
+            #     `.specs/<another-initiative>/apply_fixes.py` referencing ITSELF
             #     was scored a dependency on this initiative's `apply_fixes.py`.
             #   * a program addresses a file by PATH, so require a separator. Without it this
             #     gate flagged its own SKILL.md prose ("regenerate-prompt-packet.sh holds 9

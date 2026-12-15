@@ -67,7 +67,7 @@ Every delegation gets a written brief. A good brief has exactly:
    0 hits for `pydantic|GCS|realtime` in the same file is jointly unsatisfiable. A conflict found by
    the worker costs a round-trip; found by the author it costs nothing.
    **Presence-checks need tokens the OLD text cannot produce.** A precondition grep for
-   `must-have\|red.flag\|Persona-specific WARM\|motivation` predicted 0 hits on a pre-feature file
+   `must-have\|red.flag\|<section heading>\|motivation` predicted 0 hits on a pre-feature file
    and returned **7** — `motivation` is an ordinary domain word the old file already used 7 times,
    which reads as "someone already synced" and would have justified skipping the sync-and-backup
    jobs entirely. A marker can also fail the other way by naming the *spec's* vocabulary rather than
@@ -357,7 +357,7 @@ A changed cross-repository contract is a named contended input too: the streams 
 - Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
   re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel writers in one tree
-  must be isolated by **declared disjoint file sets** (never new git worktrees — standing user rule 2026-08-07, see
+  must be isolated by **declared disjoint file sets** (a worktree each only where the project's isolation rule says so,
   `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes: `spec-driven-dev` reference), while builders in `git archive` exports may overlap, each brief naming its base commit,
   integrated with `git apply --check`, then `git merge-file` (4 of 22 integrations needed it, minutes each); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
 - **Partition by inventory, not by batch.** Enumerate the FULL file inventory first and assert
@@ -417,10 +417,10 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 - **Name the return path** in the brief: `.ai/handoffs/{YYYY-MM-DD}-{slug}.md` (`--{part}` before `.md` for a second note that day). Never ask the user
   to paste results back by hand; that is the ritual this replaces.
 - **Parallel peers must be isolated.** Two sessions writing one tree is the measured failure mode
-  (HEAD moving mid-task, torn-tree suite verdicts). Give each a declared disjoint file set; if the
-  sets overlap, dispatch them sequentially. **Never create a new git worktree for isolation**
-  (standing user rule, 2026-08-07 — the 2026-08 worktrees caused the collisions
-  `parallel-session-safety` §11 documents).
+  (HEAD moving mid-task, torn-tree suite verdicts). **Follow the project's isolation rule**
+  (`parallel-session-safety` §11, which also documents the collisions worktrees caused): a worktree
+  where its `AGENTS.md` chooses one, else a declared disjoint file set each; if the sets overlap,
+  dispatch them sequentially.
 - **Stack layers are pinned; surgery is boundary-only.** A brief dispatching a stacked-PR layer
   names the branch and its base and carries the base-verification preconditions from
   `parallel-session-safety` §10. Delegates never run stack surgery or outward actions

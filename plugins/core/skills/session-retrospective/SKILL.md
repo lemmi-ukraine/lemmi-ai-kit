@@ -53,7 +53,7 @@ event it predicted. So when any of these high-cost shapes is observed, the floor
 a retrospective may be OFFERED early (a suggestion, never an auto-run):
 
 - N workers dead on usage limits inside one session,
-- any `git worktree` mutation after the 2026-08-07 ban,
+- any `git worktree` mutation the project's isolation rule does not allow,
 - a hook or gate that blocked both shells.
 
 Say which trigger fired and how many days early; the user decides.

@@ -36,10 +36,10 @@ lives in `.ai/git-stacked-pr-workflow.md`; session/cascade safety lives in `para
 
 One layer of a real initiative accumulated **28 commits across 7 commit types in one PR** — 18
 `docs(ai)`, 4 `feat(ai)`, 2 `fix(ai)`, 1 `feat(db)` **migration**, 1 `fix(transcription)`,
-1 `fix(feedback)`, 1 `feat(interview)` — measured over
-`feat/ai-hypothesis-ledger-lifecycle..origin/fix/stack-review-findings` **as of 2026-08-04, pinned at
-`origin/fix/stack-review-findings` = `4c47f7c7`** (step 7's own rule: OIDs, not refs). (Re-run
-it and you will get a larger number: the branch is live and had reached 32 commits hours later. That
+1 `fix(feedback)`, 1 `feat(<product area>)` — measured over
+the layer's own range, `<layer base>..<layer tip>`, **as of 2026-08-04, with the tip pinned by its
+commit id** (step 7's own rule: OIDs, not refs). (The same range gave a larger number soon after: the
+branch was live and had reached 32 commits hours later. That
 drift is the point of step 7, not a contradiction — *state the window and the ref, or the figure
 rots*.) The DB migration — the highest-risk artifact in the initiative, carrying an
 unrecoverable-data-loss deploy hazard — sat at **position 17 of 20 within that same PR's own range** and
@@ -410,7 +410,7 @@ A changelog comment blocked the migration and two backend fixes.
 | Layer | Branch | Deliverable | Risk | Lane | Base | Depends on (why) | Audience |
 |---|---|---|---|---|---|---|---|
 | L1 | `db/drop-question-category` | **The migration, alone** | MIGRATION | R | dev | — | backend + DBA |
-| L2 | `feat/interview-conduct-core` | New detection feature | BACKEND | R | L1 | reads the new schema | backend |
+| L2 | `feat/detection-core` | New detection feature | BACKEND | R | L1 | reads the new schema | backend |
 | B1 | `fix/transcription-retry` | STT retry fix | BACKEND | R | dev (sibling) | — none | backend |
 | B2 | `fix/feedback-non-english` | Feedback language fix | BACKEND | R | dev (sibling) | — none | backend |
 | B3 | `chore/ai-infra-rules` | AGENTS.md + skills + hooks | DOCS | **R** | dev (sibling) | — none | AI-infra owner |
