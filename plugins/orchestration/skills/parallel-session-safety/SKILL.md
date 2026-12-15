@@ -196,7 +196,7 @@ were consistent.
   `git status --porcelain --untracked-files=all -- <dir>`, and settle "is this file tracked?" with
   `git ls-files --error-unmatch <path>`.
 - Arrange an explicit "no one edits while this runs" hand-off for anything reported as a gate.
-  Isolate the writers as §11 says (the project's rule, else a declared disjoint file set); in one
+  Isolate the writers as §11 says (the project's rule, and a declared disjoint file set each); in one
   shared checkout the hand-off (or sequential dispatch) is the available mechanism.
 - **Never report a torn-tree failure as a regression in the branch under review.**
 - To prove a failure is inherited rather than yours, re-run the suite after the tree settles and
@@ -315,7 +315,7 @@ here. Losing a hand-off must cost convenience, not work. `## Durable anchors` is
 checks for this. Never paste credentials or tokens into one.
 
 **Parallel peers must be isolated.** Before dispatching two sessions concurrently, isolate them as
-§11 says, and give each a **declared disjoint file set** in either case (§1 — necessary, not
+§11 says, and give each a **declared disjoint file set**, worktree or not (§1 — necessary, not
 sufficient). Sharing writable paths reproduces §6 exactly: a suite verdict over a tree two sessions
 are editing is void. If isolation is not possible, dispatch sequentially.
 
@@ -381,8 +381,8 @@ Command mapping, retained verification rules, and the manual fallback:
 
 ## 11. Isolating parallel writers is the project's rule — and existing worktrees are hazards
 
-**A project writes its isolation rule in its `AGENTS.md`: one worktree per branch, or declared
-disjoint file sets in one checkout. Follow the one it wrote.** With no rule written, isolate parallel
+**A project writes its isolation rule in its `AGENTS.md`: one worktree per branch, or one checkout.
+Follow the one it wrote, with a declared disjoint file set each (§1).** With no rule written, isolate parallel
 work with what this skill already mandates: **disjoint file ownership (§1), pinned stack layers
 (§9/§10), or SEQUENTIAL dispatch when file sets overlap**, and **never create a worktree on your own
 initiative** — not for branch isolation, not for peer-session or delegation isolation, not to escape a

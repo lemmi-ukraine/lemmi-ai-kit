@@ -72,7 +72,7 @@ Every delegation gets a written brief. A good brief has exactly:
    which reads as "someone already synced" and would have justified skipping the sync-and-backup
    jobs entirely. A marker can also fail the other way by naming the *spec's* vocabulary rather than
    the *artifact's*: `red.flag` matched 0 in BOTH copies because the shipped feature was called
-   "<shipped feature name>". Pick discriminating tokens, verify by running the grep against the old copy
+   something else. Pick discriminating tokens, verify by running the grep against the old copy
    and requiring 0, and report **per-pattern counts, never a combined total**, so one generic word
    cannot mask the others. A precondition that fails open ("nonzero ⇒ assume done ⇒ skip the
    backup") deserves the strictest pattern in the set; prefer a hash comparison where an exact

@@ -82,7 +82,7 @@ Facts about the environment that change the plan — not general good practice. 
 here only if removing it would change a decision in this document. Each row states the
 **consequence**, because a constraint with no consequence is trivia.
 
-Recurring ones in this repo: a shared multi-session checkout (the project's isolation rule, else
+Recurring ones in this repo: a shared multi-session checkout (the project's isolation rule, and
 declared disjoint file sets: `parallel-session-safety` §11); untracked deployment artifacts that never
 appear in a diff (no PR lane, no automatic regression catch); external CLI workers absent from PATH; the usage window.
 
