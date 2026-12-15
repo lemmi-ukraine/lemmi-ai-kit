@@ -108,9 +108,10 @@ the whole structure, so a missing or older template still yields the same file.
 
 Once a document is approved, every difference between the work and the approved text is a change
 after approval, and each one gets a CH row in the change log: its id, the date, what was and what
-is now in one line, why, the kind, who agreed and when, and what was updated (documents and
-sections, tasks, tests). The log lives in the overview because the overview exists from the first
-gate and is the file the reviewer already reads; `tasks.md` keeps only a pointer to it. Ticking a
+is now in one line, why, the kind, who agreed and when (or the delegation it went ahead under),
+and what was updated (documents and sections, tasks, tests). The log lives in the overview because
+the overview exists from the first gate and is the file the reviewer already reads; `tasks.md`
+keeps only a pointer to it. Ticking a
 task's Status, or a Done cell of the spec's Documentation Impact table, is progress, never a change
 after approval.
 
@@ -121,7 +122,7 @@ Sort every change into one kind before the work goes on:
 | Kind | Meaning | Example | What happens |
 | --- | --- | --- | --- |
 | `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited; Agreed reads `none needed` |
-| `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on; re-reconcile the test plan if the change reaches it |
+| `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`); re-reconcile the test plan if the change reaches it |
 | `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-run test-planner's Step 1 (harvest) for the affected ids, then its Step 7 (reconcile); log a row |
 
 **Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
@@ -144,7 +145,20 @@ Agreed cell records the reviewer's answer as an event:
 | `none needed` | a `detail` |
 | `agreed <date> by <who>` | the reviewer agreed to a `design` or `scope` change |
 | `refused <date> by <who>` | the reviewer refused the change: the row stays as the record, and the work follows the approved text or stops |
-| empty | the reviewer has not answered yet: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
+| `delegated (<ruling, date>)` | a `design` change in a class of decisions the reviewer delegated: it goes ahead as "stated, work continues", and it is not the reviewer's agreement |
+| empty | the reviewer has not answered yet and no delegation covers the change: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
+
+**A delegation is never an agreement.** When the reviewer delegates a class of decisions, record
+it in the decision or question row it answers: their words quoted, the date, the decision and its
+reason. A `design` change inside that class goes ahead as "stated, work continues", and its Agreed
+cell reads `delegated (<ruling, date>)`, naming that ruling; never write it as `agreed` or show it
+as the reviewer's agreement. `agreed <date> by <who>` records only the reviewer's own answer, with
+its source named when it was relayed, and that answer, or a refusal, replaces the `delegated` cell
+when it comes. A `scope` change never goes ahead under a delegation: it stops the work until the
+reviewer answers. The next reply to the reviewer and the pull request text give one plain line per
+`delegated` row, saying what a user will see differ. Where a plan makes such rows a gate or close
+precondition, ask them as one question when they are stated, and have the close request name the
+record of each answer.
 
 ### Re-baselines and change-row upkeep
 

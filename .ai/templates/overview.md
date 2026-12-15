@@ -51,7 +51,7 @@
 
 | Id | Date | Was → now | Why | Kind | Agreed | Updated |
 | --- | --- | --- | --- | --- | --- | --- |
-| CH-01 | {YYYY-MM-DD} | {Was} → {now} | {Why} | {detail / design / scope} | {none needed, or agreed YYYY-MM-DD by who} | {Documents and sections, tasks, tests} |
+| CH-01 | {YYYY-MM-DD} | {Was} → {now} | {Why} | {detail / design / scope} | {none needed, agreed YYYY-MM-DD by who, or delegated (ruling, date)} | {Documents and sections, tasks, tests} |
 
 ## Human docs to update
 
