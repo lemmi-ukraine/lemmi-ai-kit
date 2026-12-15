@@ -356,10 +356,10 @@ A changed cross-repository contract is a named contended input too: the streams 
 
 - Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
-  re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel
-  writers must be isolated by **declared disjoint file sets** (never new git worktrees — standing
-  user rule 2026-08-07, see `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes:
-  `spec-driven-dev` reference); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
+  re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel writers in one tree
+  must be isolated by **declared disjoint file sets** (never new git worktrees — standing user rule 2026-08-07, see
+  `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes: `spec-driven-dev` reference), while builders in `git archive` exports may overlap, each brief naming its base commit,
+  integrated with `git apply --check`, then `git merge-file` (4 of 22 integrations needed it, minutes each); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
 - **Partition by inventory, not by batch.** Enumerate the FULL file inventory first and assert
   every file class has an owner — or an explicit not-in-scope entry. A fix fan-out partitioned by
   audit batch left `workflows/*.md` belonging to no batch, so two live dead references survived all
