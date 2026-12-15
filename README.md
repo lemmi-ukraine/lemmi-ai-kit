@@ -41,13 +41,13 @@ run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | only Orchestration's pull-request skills: reviewing a pull request, resolving its comments, planning a stack |
+| GitHub CLI (`gh`), signed in | only Orchestration's pull-request work: reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
 If uv cannot find or fetch Python 3.11 or newer, Core's hooks block every edit and shell call
-until it can. What runs on your machine besides the skills — the hooks, a support CLI and a
-bundled file-search binary — is listed in [what to check before you install](SECURITY.md#if-you-install-this-kit).
+until it can. Core's hooks and its bundled file-search binary run on your machine too;
+[what to check before you install](SECURITY.md#if-you-install-this-kit) lists them.
 
 ### 2. Install and set up
 
@@ -641,8 +641,8 @@ using uv with no separate FFF installation.
 
 Installation is an agent task: open the folder in Claude Code or Codex and paste the
 [prompt for your case](#2-install-and-set-up). The agent may need the client's usual permission
-approval to install plugins or edit project settings. The project prompt has been timed in
-installation trials ([how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is));
+approval to install plugins or edit project settings. An earlier version of the project prompt was
+timed in installation trials ([how verified each of these is](docs/adoption-guide.md#how-verified-each-of-these-is));
 the team prompt has not been tried yet. The commands
 below install by hand, which also helps when you diagnose an agent installation.
 
