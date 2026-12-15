@@ -6,8 +6,9 @@ a marker was added, leaves the job green and nobody sees which test it was.
 `pyproject.toml` therefore sets `addopts = "-rfEs --no-fold-skipped"`, which reaches that
 command and every local run alike. `-r` replaces pytest's default `fE`, so `f` and `E`
 stay in the value to keep the FAILED and ERROR lines, and `--no-fold-skipped` makes the
-report one line per skipped test (`SKIPPED <node id> - <reason>`) instead of folding equal
-reasons into `SKIPPED [n] <file>:<line>: <reason>`, which carries a count and no node id.
+report one line per skipped test (`SKIPPED <node id> - <reason>`) instead of folding skips
+that share a file, a line and a reason into `SKIPPED [n] <file>:<line>: <reason>`, which
+carries a count and no node id.
 
 This module runs the real pytest in a child process with the repository's `pyproject.toml`
 as its configuration, over a file it writes with two skipped tests and one failing test,
@@ -32,9 +33,9 @@ _TAIL_LINES = 40
 
 # Config files that pytest reads before `pyproject.toml` (its order: pytest.toml, .pytest.toml,
 # pytest.ini, .pytest.ini, pyproject.toml, tox.ini, setup.cfg; the first one found in the folder
-# it starts from is the whole configuration, even when it is empty). One added at the repository
-# root would make CI run with no `addopts` while the first test, which names `pyproject.toml`
-# itself, stays green.
+# it starts from is the whole configuration, and for the four names below that holds even when
+# the file is empty). One added at the repository root would make CI run with no `addopts`
+# while the first test, which names `pyproject.toml` itself, stays green.
 _CONFIG_FILES_READ_BEFORE_PYPROJECT = (
     "pytest.toml",
     ".pytest.toml",
@@ -160,5 +161,5 @@ def test_no_config_file_read_before_pyproject_hides_its_addopts() -> None:
     assert not hiding, (
         f"pytest would read {hiding} instead of pyproject.toml when CI runs a bare "
         "`pytest` from the repository root, so the `addopts` that names every skipped "
-        "test would not apply: move its settings into that file or remove the file"
+        "test would not apply: remove the file, and keep any setting it held in pyproject.toml"
     )
