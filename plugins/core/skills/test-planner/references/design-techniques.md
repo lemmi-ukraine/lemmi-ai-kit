@@ -248,3 +248,34 @@ inflate the count and the perceived coverage without adding a single new asserti
 **Technique named but not applied.** Writing "Decision table" above a list of three ad-hoc cases
 is worse than naming nothing, because it claims a rigour the cases do not have. The table has to
 be present and its rows have to be the cases.
+
+**A label computed over a subset.** When a label is computed over a subset of a log (sessions on one
+build), plant one fixture per class and outcome so the rule for rows outside the subset runs, and
+keep the subset's split in the output instead of folding it into the label.
+
+**Two instruments with one unit of de-duplication.** Two instruments that de-duplicate by the same
+unit cannot see a double count across it: write beside the bar the unit each de-duplicates by, and
+count duplicates across the larger unit separately.
+
+**A baseline instrument with the build's defect.** Before comparing a landing measure with a spec's
+baseline figures, recompute them with an instrument that has the fixed meaning, and log the
+corrected expectation as a design change.
+
+**A negative case an earlier stage already rejects** proves nothing about the later stage: run each
+negative case through the real earlier stages, confirm it reaches the stage it claims to test, and
+pair it with a positive case that reaches the same stage.
+
+**A family of inputs tested by its first member.** For a rule written as "X, or Y, or anything below
+Z", write one case per member, each with the thing the rule must not do planted under that member,
+and list one mutant per member in the brief.
+
+**A decision that changes a component's output** stales every case that counts its lines or asserts
+its silence: sweep those cases, run the component on the base to see what else it prints, and
+neutralise the other cause in the case's preconditions.
+
+**A target of "falls"** needs a nonzero baseline and a stated outcome for a zero one (not measurable,
+never met or missed), with the population and the unit recorded beside every count.
+
+**A written scale applied by one scorer.** Before a plan says it applied a written scale, give a
+blind second scorer the scale and the items with a few known-scored controls hidden among them, and
+show both tables; agreement on the controls is the number that matters.

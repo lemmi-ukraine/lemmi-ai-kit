@@ -158,7 +158,9 @@ otherwise it runs items 1 to 8 and appends no counts.
    in this project's session folder, unreadable, or a processing error): the digest is kept and
    covers the others; write **nothing** about the unmeasured ids, and name each in your report ·
    `2` usage error, a hand-off with no `Sessions:` line (run again without the bracketed part),
-   or the session had no analyzable content.
+   or the session had no analyzable content; "no session matching id" after the shell moved into a
+   repository below the launch folder: pass the folder of `~/.claude/projects/` that holds
+   `<SESSION-ID>.jsonl` as the first argument.
 
 5. **Any failure falls through to Steps 1–8.** A measurement failure must never block the
    learnings append — but do **not** write interaction entries from recollection to compensate.
@@ -361,7 +363,10 @@ Fifteen days later the identical defect blocked the pipeline again.
    only your path. Exit 1 or 2 gives you no file: report each lesson in your hand-off (item 5) or close
    report, never drop it. Never park a lesson in a task folder, where it never reaches the consolidator (82
    of 91 lessons that task folders kept over one retrospective window had no title match in the buffer, an
-   upper bound, since a reworded copy would not match).
+   upper bound, since a reworded copy would not match). The drain guard reads only a shell command's text: a command
+   that writes any file and names the buffer or a store file is refused, even when it writes another file. Read with
+   the Read tool or plain `grep`, write with Edit, call it "the learnings buffer" in other files' text, and never
+   route around a refusal.
 3. **Verify placement structurally — not by eyeballing — and run the lint: it is REQUIRED,
    not optional.** The new `### [YYYY-MM-DD] title` block must sit between its section's `##`
    header and the next `## ` header. Then run, and read the verdict:

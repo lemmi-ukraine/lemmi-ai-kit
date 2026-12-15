@@ -359,7 +359,7 @@ after the workflow ends, and that run is the one that counts for any step a gate
 - The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases
 - Never depend on the AI remembering details from a previous phase's conversation
 - After each phase, update tasks.md with task completion status and discoveries, and the overview's Changes after approval with any change
-- If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding
+- If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`, never an agreement)
 
 ## During Implementation
 
@@ -367,7 +367,7 @@ When implementing from a spec (phased or non-phased):
 
 - Work through tasks in dependency order
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
-- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement, a scope change stops the work. A change that touches an AC-, UC- or NFR- id, or a Files NOT to modify entry, is never a detail. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
+- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
 

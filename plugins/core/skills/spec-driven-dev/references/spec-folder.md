@@ -56,6 +56,12 @@ A research run made for the spec with research-source-planner or parallel-deep-r
 as its manifest path instead of the default `.specs/<short-topic>/source-manifest.md`, which would
 put the spec's research in a second folder.
 
+**Scripts that edit the folder.** Apply edits all or nothing, with a backup first, and after any edit
+of a machine-read line rerun the instrument that reads it; derive a relation's edges from the text
+and check connectivity instead of assuming a chain. A script that writes a spec table from
+hard-coded texts puts approved edits back: update such a generator in the same change as the text it
+emits, or run it on a copy and diff before writing.
+
 ## What Stays Outside
 
 - **The code, and the tests and fixtures the work ships**: they live where the project keeps them,

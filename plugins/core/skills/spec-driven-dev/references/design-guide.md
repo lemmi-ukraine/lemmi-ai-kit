@@ -93,3 +93,15 @@ alternation whose first branch matches every line). Neither reading fails loudly
   stay literal still needs the fence: stored in a cell as `\|`, plain GNU `grep` reads it as an
   alternation.
 - Re-run every recorded command from the raw text of the file, never from the rendered view.
+
+## Examples and Stored Meanings
+
+- Make every example of what a command or writer outputs by running the real producer, or the
+  nearest shipped one, on a fixture, and name the command beside it: one design's example, composed
+  from its format table, held 9 of 15 records that no source declares. An example checked only
+  against the table it came from cannot fail, so the fresh-reader brief says to regenerate each
+  example before judging it.
+- When a decision changes what a stored field means, grep its name and list every reader in the
+  same step, decide the rule over the whole item (every task, every ledger), and add the partition
+  test (the parts sum to the whole; each item has one owner) before a reader sees it: one changed
+  date meaning took five fix rounds, each finding one more reader.

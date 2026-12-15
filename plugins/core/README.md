@@ -230,7 +230,9 @@ Edit started the launcher, 247 to 295 ms each. The script's own run took 119 to 
 ms. The write itself is not held back, because the event follows it. A start that hangs is cut off
 by the 10-second timeout, and that write gets no line.
 
-The filter has two limits. A configuration folder moved with `CLAUDE_CONFIG_DIR` is not reached:
+The `if` filter reaches a path outside the working directory only in the `~/` (or an absolute)
+form: a `**/` pattern matched nothing there in the trial, so try a new filter in a live session
+before relying on it. The filter has two limits. A configuration folder moved with `CLAUDE_CONFIG_DIR` is not reached:
 the filter names `~/.claude`, so no launcher starts there, although the script itself would
 recognise the note. Whoever moved the folder copies the `PostToolUse` registration into a settings
 file that is not committed, the user settings or `.claude/settings.local.json` in the project, and

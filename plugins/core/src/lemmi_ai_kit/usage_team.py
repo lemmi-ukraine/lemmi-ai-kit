@@ -325,7 +325,9 @@ def team_candidates(project: Path) -> TeamCandidates:
 # --- the team file's name -----------------------------------------------------------------------
 
 TEAM_FOLDER_RELATIVE_PATH = ".ai/team-usage"
-# The writing run's kind, the `<event>` of a team file's name.
+# The writing run's kind, the `<event>` of a team file's name. It mirrors the events the writing runs
+# hand the share (usage_commands.APPEND_EVENTS, usage_share's SWEEP_EVENT and LESSONS_EVENT), and
+# team_file_name raises on any other: tests/test_usage_share.py holds the two to one set, so change both.
 TEAM_EVENTS: tuple[str, ...] = ("handoff", "close", "sweep", "lessons")
 TEAM_FILE_EXTENSION = ".jsonl"
 TEMPORARY_PREFIX = "."

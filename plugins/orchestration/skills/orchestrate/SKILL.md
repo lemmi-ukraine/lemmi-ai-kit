@@ -280,8 +280,8 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   still states its own cap on simultaneous agents and counts every live session on the account
   toward it; the kit sets no account-wide number and no account-wide default cap (a research run's cap is in [fan-out-budget.md](references/fan-out-budget.md)). A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
-  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage`, not relaunched fresh, in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
-- **Epic implementation slices leave the session by default** — the plan-time rule, now owned by
+  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage` once its model's bucket answers, not relaunched fresh (while that bucket stays stopped and another answers, a new agent there continues from its saved files: [fan-out-budget.md](references/fan-out-budget.md) §3), in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
+- **Epic implementation slices leave the session by default** (for a few slices, a measured alternative keeps them in one coordinator: [fan-out-budget.md](references/fan-out-budget.md) §4) — the plan-time rule, now owned by
   `initiative-planner` (step 3 assigns each slice a session; step 4 derives what may run at once).
   What still binds you at run time: the orchestrator thread keeps plan, briefs, verification and
   synthesis only, and **the orchestrator editing production files across waves is a dispatch
@@ -356,10 +356,10 @@ A changed cross-repository contract is a named contended input too: the streams 
 
 - Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
-  re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel
-  writers must be isolated by **declared disjoint file sets** (never new git worktrees — standing
-  user rule 2026-08-07, see `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes:
-  `spec-driven-dev` reference); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
+  re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel writers in one tree
+  must be isolated by **declared disjoint file sets** (never new git worktrees — standing user rule 2026-08-07, see
+  `parallel-session-safety` §11; overlap ⇒ sequential; execution lanes: `spec-driven-dev` reference), while builders in `git archive` exports may overlap, each brief naming its base commit,
+  integrated with `git apply --check`, then `git merge-file` (4 of 22 integrations needed it, minutes each); opinion/analysis workers run read-only and need no disjoint file set (their count follows [fan-out-budget.md](references/fan-out-budget.md)).
 - **Partition by inventory, not by batch.** Enumerate the FULL file inventory first and assert
   every file class has an owner — or an explicit not-in-scope entry. A fix fan-out partitioned by
   audit batch left `workflows/*.md` belonging to no batch, so two live dead references survived all

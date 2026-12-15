@@ -2,6 +2,9 @@
 
 > **A sample.** The paths and docs below are one backend's layout. Where the project keeps its own
 > code-to-docs matrix, the project's own matrix replaces this one; copy the shape, not the paths.
+> So a kit change that relies on this sample to route review work reaches only projects with no
+> matrix of their own: tell the others to add the same row, and condition its acceptance on which
+> matrix the project uses.
 
 ## Code Path to Documentation Mapping
 
@@ -104,3 +107,13 @@ Did you change only internal service logic with no external behavior change?
 - Added logging or metrics
 - Changed test implementation (not conventions)
 - Updated dependencies in pyproject.toml
+
+## Before asking to push a docs change
+
+- Check every sentence about what a skill does against that skill's description and its "Do not
+  activate for" list, and give the change one cold read with a claims-checked table: a docs change
+  that every gate passed carried six false or missing statements, one a README promise the skill's
+  own list contradicts.
+- Sweep the added lines for number words as well as digits: count guards match digits, so "three
+  hooks" passes every gate. Restate a fact one document guards without its count in another, or
+  point to the guarded one.
