@@ -40,6 +40,30 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `pyproject.toml`, `tests/test_skip_report.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
 - **Affected workflows:** none for an adopter: this is the kit's own test configuration. A maintainer's pytest output lists the skipped tests.
 
+### INFRA-MODIFIED: `publish-check` no longer tells the person to discard a dirty or untracked file
+- **What:** the remedy text of the working-tree and untracked probes no longer offers `git restore`, `git clean -i` or "delete it". For a dirty
+  file the working-tree remedy says to keep it with a commit or, when it is not yours or not ready, to leave it and install or publish only
+  from a fresh clone of the commit (`git clone --no-local . <dir>`), never from this checkout, because an install copies the working tree with
+  the edit in it. The untracked remedy says to move a file outside the payload only if you wrote it. Exit codes, the ignored-files remedy
+  and every other probe are unchanged. A new test forbids the class of discard text in both blocks. Adopter action: none.
+- **Why:** in a checkout that several sessions share, a dirty or untracked file may be another session's uncommitted work, which no reflog
+  recovers, and the repository's shared-checkout rule says never to restore a path you do not own; a refusal that prints a destructive
+  command invites it to be pasted. No incident is recorded in this kit: the evidence is the conflict between the printed text and the rule.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `tests/test_publish_remedy_text.py` (new), Core's two `plugin.json` stamps
+- **Affected workflows:** `publish-check`, the push gate and the install gate
+
+### CONSOLIDATION: Drain the learnings buffers into the texts that need each lesson (343 entries)
+- **What:** most lessons recorded since 2026-11-28 now sit in the step that needs each one; 33 stay in the buffer for a later drain. No command, flag or exit code changes: in the Python files only comments and docstrings did. What an adopter will notice:
+  - `spec-driven-dev`: a change-log row may read `delegated (<ruling, date>)` in its Agreed cell, for a `design` change in a class of decisions the reviewer delegated. It goes ahead, it is never written as the reviewer's agreement, and the next reply and the pull request text name it in one plain line; a `scope` change still stops. A change that edits the text of an approved document is never a `detail`. New rules keep an approved spec true when its base moves.
+  - `post-task-review`: the `close_state.py` line is printed beside the Step Inventory, or one sentence naming which steps ran, and never stands for the review; the references gain sweeps for wrapped phrases and readers found by concept, and traps in claims, fixtures and gate output.
+  - `test-planner` ticks each acceptance criterion against the cases it cites by name, and `plan-critic` lists document shapes that passed every gate while wrong.
+  - `orchestrate`: builders in `git archive` exports may have overlapping file sets; the references gain measured token costs, recovery after a usage limit, a reboot or a lost scratchpad, and the limits of background sessions and headless runs.
+  - Smaller additions in `task-learnings`, `learning-consolidator`, `session-retrospective`, `test-case-review`, `metric-validity-check`, `ai-improvement-tracker`, `hypothesis-validator`, `kit-setup`, `parallel-session-safety`, `initiative-planner`, `stacked-pr-planner`, `skill-creator` and `python-conventions`, and in the hand-off template.
+  - This repository's own maintainers' guide gains the suite's traps, mutants and planted controls, the Mac and Windows shells, git refs and the scan before a push, and its `AGENTS.md` no longer offers ruff's `--force-exclude`, which skips a file the configuration excludes even when it is named by path.
+- **Why:** this repository's buffer held 344 entries, 332 of them in no commit on `main`, and a local workspace's buffer 43; a lesson kept there reaches no session. Readers compared the removed entries with their new text: 49 promotions had dropped a clause, 1 had lost its rule, and 7 archived entries still held a rule no text carried; all 57 were corrected. `.ai/ai-changelog.md` has the run's record.
+- **Files:** `AGENTS.md`, `README.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `.ai/git-stacked-pr-workflow.md`, the hand-off and overview templates in both copies, the `AGENTS.md` template, and skill files in Core, Orchestration, Skill Authoring and Python; `.ai/ai-changelog.md` lists them.
+- **Affected workflows:** spec changes after approval, post-task reviews, plan reviews and test plans, delegated work and waves under usage limits, landings in a shared checkout, and learnings drains. Skills change on the next plugin update. A project's own `AGENTS.md` and `.ai/templates/` change only when someone copies the new text in.
+
 ### INFRA-MODIFIED: The README shows team usage sharing, the per-task learnings store and the Codex instruction budget
 - **What:** the README's summary of what the kit covers names its local counts of kit use and tokens. "What's new" gains three
   bullets: usage records a team shares in one repository with `usage check` as its CI gate, lessons in one file per task under

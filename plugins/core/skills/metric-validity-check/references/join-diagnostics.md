@@ -186,3 +186,19 @@ used both, and the sum is 11 where the union is 7. Take the union from the per-s
 counting a session once when either is present, or subtract the overlap and report it beside the
 figure. The same holds for any per-entity presence count: files touched, users affected, runs
 that hit a signal.
+
+## Four measurement traps from past runs
+
+- **A before-run already at its ceiling can only show no harm.** When a change must show an
+  improvement, pre-register at least one question the old version cannot answer beside the planted
+  control, and keep the reader model and prompt identical across runs.
+- **Measure a planned guard on its known positives before building it.** One id detector flagged 3 of
+  the 8 known positives and 149 of 247 others (one-sided Fisher p 0.95): run the detector over the
+  lesson's own positives and the rest, controls first, and build only if it separates them.
+- **A corpus score is a floor, not a ranking.** A rule that scored 41 of 41 on a labelled corpus lost
+  48 of 65 shapes blind agents invented: score with a second instrument for the label, let blind
+  agents attack it with each claimed pick recomputed by script, and replay the shipped code over all
+  inputs with a control run against the old code.
+- **A measurement carries to a moved base only when its instruments and inputs are byte-equal
+  there:** diff the trees and compare the digest of every instrument and input the run read; any
+  difference re-runs it.

@@ -75,6 +75,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+# Valid for `claude -p` only: `claude --bg` accepts an unknown flag, exits 0 and leaves a failed
+# session, so a sentinel check on a --bg launch starts one instead of failing.
 SENTINEL = "--zzz-sentinel"
 NULL_STDIN = "< /dev/null"
 DEFAULT_CLI = "claude"

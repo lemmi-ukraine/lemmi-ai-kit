@@ -27,6 +27,14 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-15 — Every pytest run of the kit's own suite names the tests it skipped
 
+### [INFRA-MODIFIED] `publish-check` no longer tells the person to discard a dirty or untracked file
+- **Category:** Quality
+- **Hypothesis:** By removing every command and instruction that discards a file from the remedy text of the working-tree and untracked probes, we expect fewer destructive follow-ups after a blocked probe, because a session that pastes the command a refusal prints would otherwise restore or delete a file that another session wrote and nothing recovers.
+- **Signal:** The session extractor, in the first retrospective window after a Core build carrying this change is installed: among the transcripts where `publish-check` printed a BLOCKED working-tree or untracked probe, the count whose next git or shell command on a payload path is `restore`, `checkout --`, `clean` (other than `-X`), `reset`, `stash` or `rm`, compared with the same count over the window before the install. Holds when the destructive follow-ups fall; revert the change when the window has a blocked run and they did not fall; a window with no blocked run is undecided and goes to the owner.
+- **Risk:** No incident of this is recorded in this kit, so the earlier count may be zero and the window may hold no blocked run; the counts see commands, not intent; an install of the build is needed before the window starts, and a session may still read `git status`'s own hint, which names `git restore`.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — `publish-check` no longer tells the person to discard a dirty or untracked file
+
 ## 2026-12-14
 
 ### [INFRA-ADDED] An opt-in reminder to read a folder's README before editing under it

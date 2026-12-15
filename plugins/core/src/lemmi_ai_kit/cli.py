@@ -117,6 +117,8 @@ from lemmi_ai_kit.manifest import (
 from lemmi_ai_kit.programs import find_program
 
 
+# argparse %-formats every help string when it renders one, and a subparser's own help= renders only
+# in the top-level --help, which no per-command help test reads: write %% for a literal percent.
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m lemmi_ai_kit",
