@@ -163,7 +163,9 @@ document it opens.
 
 **There is no rotation and no archive. Terminal entries STAY where they are, verbatim, for
 good.** `.ai/improvement-hypotheses.md` is the single file of record — a resolved entry is
-never moved, never re-homed, never deleted.
+never moved, never re-homed, never deleted. A later verdict on a terminal entry lands as a fresh
+entry that quotes the prediction and its thresholds verbatim, says in its Risk that it was written
+after the evidence, and copies the old entry's reasons rather than summarising them.
 
 Instead of rotating, close the pass by reporting the ledger's state — three numbers, each
 derived by counting, never recalled:

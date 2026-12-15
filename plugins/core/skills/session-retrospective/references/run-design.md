@@ -44,3 +44,23 @@ after about 10.2M tokens.
   host can message is resumed in place instead), and state
   `dispatched N == returned M + dropped K` before every wave, not only before the report (Phase 5,
   item 3).
+
+## Reading transcripts and counting commands
+
+- **Token fields mislead a sum.** One API response is written as one transcript record per content
+  block, each carrying the full `usage`, so count tokens once per `message.id`, at its first record:
+  a per-record sum overstated output 2 to 2.9 times. An Agent result's or a Workflow run's
+  `totalTokens` is its final context size, not what it consumed; take consumption from each helper's
+  own transcript.
+- **Count tool calls from `tool_use` blocks in assistant message records, deduplicated by id,** never
+  by searching every record's text: `api-request-blob` records repeat earlier tool calls. Do not
+  attribute work to a skill by `attributionSkill`; derive the skill's span from its load to the next
+  prompt or load. Re-check both when the Claude Code version changes.
+- **A rule or count over shell commands runs through a quote-aware scanner** that treats heredoc and
+  here-string bodies as data, checked against the shells themselves as oracles: a split at `;`, `&`,
+  `|` and `(` without quotes counted quoted text as commands.
+- **Read the digest's repetition list against the transcript before calling it friction:** ranged
+  reads of a long file and mandated clock readings are compliance, not re-reads.
+- **A manual measure whose result depends on the working directory names that directory,** and a
+  builder in an export hands it to the landing session: a run from an export reads the export as the
+  project.
