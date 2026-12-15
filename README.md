@@ -298,13 +298,14 @@ flowchart TB
     c -- "you approve" --> d["design"]
     d -- "you approve" --> e["tasks and verification plan, in parallel"]
     e -- "you approve each" --> f
-    f -- "scope or design change: you agree" --> f
+    f -- "scope change, or design change outside a class you delegated: you agree" --> f
     f --> g["post-task-review"]
 ```
 
 Before each approval the agent runs `plan-critic` and shows the spec's overview first. Expect the
 parallel drafts to bring design changes, which you settle before the build; during the build, a
-scope or design change waits for you and a detail is only logged. With the Orchestration pack,
+scope change, or a design change outside a class you delegated, waits for you and a detail is only
+logged. With the Orchestration pack,
 `initiative-cleanup` later keeps or deletes a shipped spec once you approve, by the team's
 recorded choice, deleting it when none is recorded.
 
