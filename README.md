@@ -19,7 +19,8 @@ your project depends on — plus the files that hold your team's own conventions
 own work, a branch or a pull request · QA review of requirements and test cases written by
 others, and of release candidates · multi-agent orchestration and stacked pull requests · cited
 parallel research · a learning loop that turns session lessons into `AGENTS.md` rules · a
-team map for products split across several service repositories.
+team map for products split across several service repositories · local counts of kit use and tokens, which a team
+can share.
 
 Your project receives no copied kit skills. Your conventions stay yours, in files
 you own, and they take precedence over the kit's.
@@ -76,6 +77,20 @@ the measurement behind it.
   which kit skills and commands the sessions used, and their tokens by model, in a
   [ledger in `.ai/usage/`](#see-which-kit-skills-your-sessions-use), once your `.gitignore` lists
   that folder; `session-retrospective` turns it into a table.
+- **Usage a team can share, checked in CI.** A team that sets `share = true` in its team repository's
+  `.ai/kit-usage.toml` gets, at each member's runs, a new file of that member's new usage records under
+  `.ai/team-usage/`, which the member commits like any other file.
+  `usage check` is the CI gate that accepts nothing there but added files of valid records, and the
+  usage table counts each record once across machines. [Sharing usage with a team](docs/sharing-usage-with-a-team.md)
+  is the team lead's page.
+- **One lessons file per task.** Lessons go to the task's own file in `.ai/learnings/` instead of one
+  shared `.ai/learnings.md`, so sessions working at the same time no longer hold up each other's
+  commits. Every reader reads the old file beside the store until an approved drain empties it, and
+  nothing is migrated.
+- **Instructions sized for Codex, lessons loaded by place.** `lint instructions` reports where Codex's
+  byte budget cuts `AGENTS.md`. A lesson that matters for one folder goes to a path-scoped rule or that
+  folder's README rather than the always-loaded file, and an opt-in Claude Code hook reminds a session
+  to read a folder's README before editing there.
 - **Review effort in proportion to risk.** A script decides whether a stop gets the full
   [post-task review](#review-your-own-finished-work) or a light close, and the "Safe to close"
   line is computed from git. A batch of patches gets one review per patch and one cold read, and a
@@ -483,7 +498,7 @@ stay in the plugin. [What each language gets](plugins/core/README.md#flow-mappin
 
 - **Skill:** Core · [session-retrospective](plugins/core/skills/session-retrospective/SKILL.md), from the counts [task-learnings](plugins/core/skills/task-learnings/SKILL.md) records
 - **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
-- **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; and the skills nobody loaded
+- **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; the skills nobody loaded; and a Tokens part with the ledger's token figures
 
 <details><summary>What it records</summary>
 
@@ -492,7 +507,9 @@ sweeps in the sessions no hand-off covered, to `.ai/usage/ledger.jsonl`. The led
 dates, kit ids, tool and program names, task slugs, session ids, version strings and each
 session's tokens by model and skill, never message text or a path. In a git project it records
 nothing until git ignores `.ai/usage/` (add it to your `.gitignore`). A day with no data reads "not
-measured", never 0, and low use alone is never a reason to retire a skill.
+measured", never 0, and low use alone is never a reason to retire a skill. A team can share these
+records in one of its repositories, with a CI check that keeps them append-only:
+[Sharing usage with a team](docs/sharing-usage-with-a-team.md).
 
 </details>
 
