@@ -22,6 +22,9 @@ every line but `error:`.
 
 ```
 restored: <relative path>                       one line per file restored at start from the pristine snapshot
+removed: <relative path>                        one line per file a run left in the copy that no manifest lists, removed
+                                                before the next pytest run (the copy's top-level `.venv` and what the
+                                                test interpreter's own set-up made are kept)
 provenance: <module> imported from <path>       printed when probe_module is set; on a path outside the copy the
                                                 line ends ", outside the copy" and no run follows
 run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id or a mutant id
@@ -39,7 +42,8 @@ mutant <id>: unusable: <reason>                 reasons as the spec words them: 
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
 summary: <k> killed, <s> survived, <u> unusable, exit <code>
 error: <message>                                one line on stderr for a refused definitions file, a refused --work or an
-                                                unexpected exception; it names the file, the mutant id and the field
+                                                unexpected exception, or `error: interrupted` after SIGTERM or Ctrl-C; it
+                                                names the file, the mutant id and the field
 ```
 
 A test that needs "no mutant line appears" checks that no line starts with `mutant ` or `plant `.
@@ -47,15 +51,19 @@ A refusal is read from stdout and stderr together. The plant is not counted in t
 """
 
 import ast
+import contextlib
 import hashlib
 import json
 import os
 import re
+import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -206,14 +214,10 @@ def runner_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def run_runner(
-    fx: Fixture,
-    *flags: str,
-    work: bool = True,
-    env: Mapping[str, str] | None = None,
-    timeout: float = 120,
-) -> Report:
-    """Run the real script; `work=False` leaves `--work` off so the runner makes its own folder."""
+def runner_command(
+    fx: Fixture, *flags: str, work: bool = True, python: bool = True
+) -> list[str]:
+    """The runner's command line; `python=False` leaves `--python` off so the runner picks its own."""
     assert SCRIPT.is_file(), f"{SCRIPT.name} not found"
     command = [
         sys.executable,
@@ -223,14 +227,25 @@ def run_runner(
         str(fx.defs),
         "--project",
         str(fx.project),
-        "--python",
-        sys.executable,
     ]
+    if python:
+        command += ["--python", sys.executable]
     if work:
         command += ["--work", str(fx.work)]
-    command += flags
+    return [*command, *flags]
+
+
+def run_runner(
+    fx: Fixture,
+    *flags: str,
+    work: bool = True,
+    python: bool = True,
+    env: Mapping[str, str] | None = None,
+    timeout: float = 120,
+) -> Report:
+    """Run the real script; `work=False` leaves `--work` off so the runner makes its own folder."""
     done = subprocess.run(
-        command,
+        runner_command(fx, *flags, work=work, python=python),
         cwd=fx.root,
         env=runner_env(env),
         capture_output=True,
@@ -917,3 +932,569 @@ def test_an_unexpected_error_exits_2_with_one_error_line_and_no_traceback(
     assert error_line(report).startswith("error:")
     assert_no_measured_line(report)
     assert run_labels(report) == []
+
+
+# ----------------------------------------------------------- shapes the first review found
+
+
+POSIX_ONLY = pytest.mark.skipif(
+    os.name == "nt",
+    reason="a stand-in shell program, process groups and `ps`; the Windows stop path has not been run",
+)
+TMP_PATH_TEST = (
+    "\n\ndef test_add_in_tmp(tmp_path):\n"
+    "    (tmp_path / 'note.txt').write_text('x', encoding='utf-8')\n"
+    "    assert add(1, 2) == 3\n"
+)
+TEST_ADD_IN_TMP = "test_mod.py::test_add_in_tmp"
+WEAK_TEST_SOURCE = TEST_SOURCE.replace(
+    "add(1, 2) == 3", "add(1, 2) is not None"
+).replace("add(0, 0) == 0", "add(0, 0) is not None")
+ADD_MESSAGE = "add lost a number"
+MESSAGE_TEST_SOURCE = TEST_SOURCE.replace(
+    "assert add(1, 2) == 3\n", f'assert add(1, 2) == 3, "{ADD_MESSAGE}"\n'
+)
+NOT_FOR_ITS_REASON = re.compile(r"killed, not for its reason \(failed: (?P<ids>.+)\)")
+
+
+def test_a_project_whose_tests_use_tmp_path_is_measured(tmp_path: Path) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=[*BOTH_TESTS, TEST_ADD_IN_TMP],
+        files={**DEFAULT_FILES, "test_mod.py": TEST_SOURCE + TMP_PATH_TEST},
+    )
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert line_with(report, "baseline:") == "baseline: green (3 tests)"
+    assert killers(verdict_of(report, "M1")) == {*BOTH_TESTS, TEST_ADD_IN_TMP}
+
+
+def test_a_reused_work_folder_is_refused_when_the_project_changed(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    first = run_runner(fx)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert killers(verdict_of(first, "M1")) == set(BOTH_TESTS)
+    (fx.project / "test_mod.py").write_text(
+        WEAK_TEST_SOURCE, encoding="utf-8", newline="\n"
+    )
+    before = snapshot(fx.work)
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(fx.work.name), r"test_mod\.py")
+    assert run_labels(report) == []
+    assert_no_measured_line(report)
+    assert snapshot(fx.work) == before
+    control = run_runner(replace(fx, work=tmp_path / "fresh-work"))
+    assert control.returncode == 1, control.stdout + control.stderr
+    assert verdict_of(control, "M1") == "survived"
+
+
+def test_a_reused_work_folder_is_refused_for_another_project(tmp_path: Path) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    first = run_runner(fx)
+    assert first.returncode == 0, first.stdout + first.stderr
+    other = tmp_path / "other-project"
+    shutil.copytree(fx.project, other)
+    report = run_runner(fx, "--project", str(other))
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(
+        error_line(report), re.escape(fx.work.name), re.escape(str(other.resolve()))
+    )
+    assert run_labels(report) == []
+
+
+def test_a_changed_project_is_named_by_at_most_ten_paths(tmp_path: Path) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    first = run_runner(fx)
+    assert first.returncode == 0, first.stdout + first.stderr
+    for number in range(12):
+        (fx.project / f"extra{number:02d}.txt").write_text(
+            "new\n", encoding="utf-8", newline="\n"
+        )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert len(re.findall(r"extra\d\d\.txt", error_line(report))) == 10
+    assert run_labels(report) == []
+
+
+def test_an_expected_message_that_only_the_tests_source_holds_is_not_for_its_reason(
+    tmp_path: Path,
+) -> None:
+    # The mutant raises AttributeError, so the assertion that carries the message never fails; the
+    # message still shows in the failure text as the quoted source line of the test.
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant(
+                "M1",
+                ADD_BODY,
+                "return a.missing",
+                expect_tests=[TEST_ADD],
+                expect_message=ADD_MESSAGE,
+            ),
+        ],
+        files={**DEFAULT_FILES, "test_mod.py": MESSAGE_TEST_SOURCE},
+    )
+    report = run_runner(fx)
+    assert report.returncode == 1, report.stdout + report.stderr
+    match = NOT_FOR_ITS_REASON.fullmatch(verdict_of(report, "M1"))
+    assert match is not None, report.stdout
+    assert node_ids(match["ids"]) == set(BOTH_TESTS)
+
+
+def test_an_expected_message_that_the_failure_prints_is_for_its_reason(
+    tmp_path: Path,
+) -> None:
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant(
+                "M1",
+                ADD_BODY,
+                "return a + b + 1",
+                expect_tests=[TEST_ADD],
+                expect_message=ADD_MESSAGE,
+            ),
+        ],
+        files={**DEFAULT_FILES, "test_mod.py": MESSAGE_TEST_SOURCE},
+    )
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert killers(verdict_of(report, "M1")) == set(BOTH_TESTS)
+
+
+STAND_IN_UV = """\
+import json
+import os
+import shlex
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+saw = {name: os.environ.get(name) for name in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV")}
+Path(os.environ["STAND_IN_RECORD"]).write_text(json.dumps(saw), encoding="utf-8")
+if os.environ["STAND_IN_PRINTS"] == "outside":
+    print(sys.executable)
+else:
+    interpreter = Path(args[args.index("--project") + 1]) / ".venv" / "bin" / "python"
+    interpreter.parent.mkdir(parents=True, exist_ok=True)
+    interpreter.write_text(
+        "#!/bin/sh\\nexec " + shlex.quote(sys.executable) + ' "$@"\\n', encoding="utf-8"
+    )
+    interpreter.chmod(0o755)
+    (interpreter.parents[2] / "set-up-by-uv.txt").write_text("made by uv\\n", encoding="utf-8")
+    print(interpreter)
+"""
+
+
+@dataclass(frozen=True)
+class StandInUv:
+    """A `uv` the runner finds first on PATH. It records the `uv` variables it was given and prints
+    either a program inside the copy's `.venv` (a shell wrapper around the test's own interpreter:
+    a link to a virtual environment's python would not see that environment's packages), after it
+    made a file in the copy outside `.venv` as an environment's set-up can, or the test's own
+    interpreter, which lies outside the copy."""
+
+    record: Path
+    env: dict[str, str]
+
+
+def stand_in_uv(root: Path, prints: str) -> StandInUv:
+    folder = root / "stand-in-bin"
+    folder.mkdir()
+    helper = root / "stand_in_uv.py"
+    helper.write_text(STAND_IN_UV, encoding="utf-8", newline="\n")
+    program = folder / "uv"
+    program.write_text(
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(helper))} "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    program.chmod(0o755)
+    record = root / "uv-saw.json"
+    path = os.pathsep.join([str(folder), os.environ.get("PATH", os.defpath)])
+    env = {"PATH": path, "STAND_IN_RECORD": str(record), "STAND_IN_PRINTS": prints}
+    return StandInUv(record, env)
+
+
+@POSIX_ONLY
+def test_the_uv_variables_of_the_caller_never_reach_uv_and_the_copy_gets_its_own_environment(
+    tmp_path: Path,
+) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        files={**DEFAULT_FILES, "uv.lock": "version = 1\n"},
+    )
+    stand_in = stand_in_uv(tmp_path, "inside")
+    elsewhere = tmp_path / "elsewhere-env"
+    virtual = tmp_path / "virtual-env"
+    env = {
+        **stand_in.env,
+        "UV_PROJECT_ENVIRONMENT": str(elsewhere),
+        "VIRTUAL_ENV": str(virtual),
+    }
+    report = run_runner(fx, python=False, env=env)
+    assert report.returncode == 0, report.stdout + report.stderr
+    copy = fx.work.resolve() / "copy"
+    assert json.loads(stand_in.record.read_text(encoding="utf-8")) == {
+        "UV_PROJECT_ENVIRONMENT": str(copy / ".venv"),
+        "VIRTUAL_ENV": None,
+    }
+    assert not elsewhere.exists()
+    assert not virtual.exists()
+    assert run_lines(report)[0]["command"].startswith(
+        str(copy / ".venv" / "bin" / "python")
+    )
+    assert killers(verdict_of(report, "M1")) == set(BOTH_TESTS)
+    # What uv's own set-up put in the copy is not a run's leftover, so no run removes it.
+    assert (copy / "set-up-by-uv.txt").is_file()
+    assert not [line for line in report.out_lines if line.startswith("removed:")]
+
+
+@POSIX_ONLY
+def test_a_uv_interpreter_outside_the_copy_is_refused_before_any_run(
+    tmp_path: Path,
+) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        files={**DEFAULT_FILES, "uv.lock": "version = 1\n"},
+    )
+    stand_in = stand_in_uv(tmp_path, "outside")
+    report = run_runner(fx, python=False, env=stand_in.env)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(sys.executable))
+    assert run_labels(report) == []
+    assert_no_measured_line(report)
+
+
+SLEEPS = f'__import__("time").sleep(120)\n    {ADD_BODY}'
+
+
+def processes_holding(text: str) -> list[int]:
+    """The pids of the processes whose command line holds `text`."""
+    done = subprocess.run(
+        ["ps", "-axww", "-o", "pid=,command="],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    found: list[int] = []
+    for line in done.stdout.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if pid.isdigit() and text in command:
+            found.append(int(pid))
+    return found
+
+
+@dataclass(frozen=True)
+class Started:
+    process: subprocess.Popen[bytes]
+    stdout: Path
+    stderr: Path
+
+
+@contextlib.contextmanager
+def started_runner(fx: Fixture, *flags: str) -> Generator[Started]:
+    """The runner as a child of the test. When the block ends, the runner and whatever still holds
+    the work folder's path (a pytest child it left behind) are killed: those are this test's own."""
+    out = fx.root / "started-stdout.txt"
+    err = fx.root / "started-stderr.txt"
+    with out.open("wb") as sink, err.open("wb") as problems:
+        process = subprocess.Popen(
+            runner_command(fx, *flags),
+            cwd=fx.root,
+            env=runner_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=sink,
+            stderr=problems,
+        )
+        try:
+            yield Started(process, out, err)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=20)
+            for pid in processes_holding(str(fx.work.resolve())):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+
+
+def wait_until_running(fx: Fixture, label: str, started: Started) -> None:
+    """Wait, up to 30 s, until a process runs pytest for `label`: its command line names the JUnit file."""
+    needle = str(fx.work.resolve() / "junit" / f"{label}.xml")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if processes_holding(needle):
+            return
+        assert started.process.poll() is None, started.stdout.read_text(
+            encoding="utf-8", errors="replace"
+        ) + started.stderr.read_text(encoding="utf-8", errors="replace")
+        time.sleep(0.1)
+    raise AssertionError(f"no pytest run for {label} showed in 30 s")
+
+
+@POSIX_ONLY
+def test_a_stop_from_outside_ends_the_pytest_run_removes_the_lock_and_says_so(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, SLEEPS)])
+    saved = tmp_path / "saved.json"
+    with started_runner(fx, "--timeout", "300", "--json", str(saved)) as started:
+        wait_until_running(fx, "M1", started)
+        started.process.send_signal(signal.SIGTERM)
+        code = started.process.wait(timeout=20)
+        left = processes_holding(str(fx.work.resolve()))
+    stderr = started.stderr.read_text(encoding="utf-8", errors="replace")
+    assert code == 2, f"exit {code}:\n{stderr}"
+    assert [line for line in stderr.splitlines() if line.startswith("error:")] == [
+        "error: interrupted"
+    ]
+    assert "Traceback" not in stderr
+    assert not (fx.work / ".lock").exists()
+    assert left == []
+    assert (fx.work / "copy" / "mod.py").read_text(encoding="utf-8") == MOD_SOURCE
+    report = json.loads(saved.read_text(encoding="utf-8"))
+    assert (report["exit"], report["error"]) == (2, "error: interrupted")
+
+
+@POSIX_ONLY
+def test_a_run_nobody_stops_is_still_going_until_the_test_ends_it(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, SLEEPS)])
+    with started_runner(fx, "--timeout", "300") as started:
+        wait_until_running(fx, "M1", started)
+        time.sleep(1)
+        assert started.process.poll() is None
+        assert processes_holding(str(fx.work.resolve() / "junit" / "M1.xml"))
+    assert started.process.poll() is not None
+    assert processes_holding(str(fx.work.resolve())) == []
+
+
+def test_a_test_id_that_selects_nothing_the_baseline_ran_is_refused_naming_it(
+    tmp_path: Path,
+) -> None:
+    # The plant reaches only test_add_zero, the test named in plain form.
+    reaches_zero = mutant("P", ADD_BODY, "return a + b if a else 7", kind="plant")
+    dotted = "./test_mod.py::test_add"
+    fx = build(
+        tmp_path,
+        [reaches_zero, mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=[dotted, TEST_ADD_ZERO],
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(DEFS_NAME), re.escape(dotted))
+    assert_no_measured_line(report)
+
+
+def test_a_plant_that_reaches_only_one_of_two_plainly_named_tests_stops_the_run(
+    tmp_path: Path,
+) -> None:
+    reaches_zero = mutant("P", ADD_BODY, "return a + b if a else 7", kind="plant")
+    fx = build(tmp_path, [reaches_zero, mutant("M1", ADD_BODY, "return a + b + 1")])
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert verdict_of(report, "P", "plant") == f"not killed by {TEST_ADD}"
+
+
+INHERITING_FILES = {
+    "mod.py": MOD_SOURCE,
+    "base_checks.py": (
+        "from mod import add\n\n\nclass TestBase:\n"
+        "    def test_zero(self):\n        assert add(0, 0) == 0\n"
+    ),
+    "test_mod.py": (
+        "from base_checks import TestBase\n"
+        "from mod import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    ),
+}
+
+
+def test_a_plant_must_fail_every_baseline_test_not_only_those_the_ids_name(
+    tmp_path: Path,
+) -> None:
+    # `test_mod.py` runs a test class it imports from another file, so that test's node id does
+    # not start with the id the definitions name. The plant fails only `test_add`.
+    reaches_add = mutant("P", ADD_BODY, "return a + b + a", kind="plant")
+    fx = build(
+        tmp_path,
+        [reaches_add, mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=["test_mod.py"],
+        files=INHERITING_FILES,
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    missed = verdict_of(report, "P", "plant")
+    prefix = "not killed by "
+    assert missed.startswith(prefix), missed
+    assert [
+        node for node in node_ids(missed[len(prefix) :]) if node.endswith("::test_zero")
+    ] != []
+
+
+def test_the_json_file_of_an_earlier_run_never_outlives_a_refused_one(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    saved = tmp_path / "saved.json"
+    first = run_runner(fx, "--json", str(saved))
+    assert first.returncode == 0, first.stdout + first.stderr
+    earlier = json.loads(saved.read_text(encoding="utf-8"))
+    assert earlier["exit"] == 0
+    assert earlier["error"] is None
+    assert earlier["lines"] == first.out_lines
+    fx.defs.write_text("this is not toml\n", encoding="utf-8", newline="\n")
+    second = run_runner(fx, "--json", str(saved))
+    assert second.returncode == 2, second.stdout + second.stderr
+    refused = json.loads(saved.read_text(encoding="utf-8"))
+    assert refused["exit"] == 2
+    assert refused["error"] == error_line(second)
+    assert refused["lines"] == []
+
+
+def test_a_test_entry_that_names_an_option_is_refused_and_the_project_is_untouched(
+    tmp_path: Path,
+) -> None:
+    keep = tmp_path / "project" / "keepme"
+    option = f"--basetemp={keep}"
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=[*BOTH_TESTS, TEST_ADD_IN_TMP, option],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": TEST_SOURCE + TMP_PATH_TEST,
+            "keepme/data.txt": "keep\n",
+        },
+    )
+    before = snapshot(fx.project)
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(DEFS_NAME), word("tests"), "basetemp")
+    assert_nothing_ran(report, fx)
+    assert snapshot(fx.project) == before
+    assert (keep / "data.txt").read_text(encoding="utf-8") == "keep\n"
+
+
+@pytest.mark.parametrize("field", ["tests", "new_tests", "expect_tests"])
+def test_an_option_in_any_list_of_test_ids_is_refused_naming_the_field(
+    tmp_path: Path, field: str
+) -> None:
+    tables = {
+        "tests": mutant("M1", ADD_BODY, "return a + b + 1"),
+        "new_tests": mutant("M1", ADD_BODY, "return a + b + 1"),
+        "expect_tests": mutant("M1", ADD_BODY, "return a + b + 1", expect_tests=["-x"]),
+    }
+    fx = build(
+        tmp_path,
+        [plant(), tables[field]],
+        tests=[TEST_ADD, "-x"] if field == "tests" else BOTH_TESTS,
+        new_tests=["-x"] if field == "new_tests" else [],
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    line = error_line(report)
+    assert_names(line, re.escape(DEFS_NAME), re.escape(f"field {field}:"), "-x")
+    if field == "expect_tests":
+        assert_names(line, word("M1"))
+    assert_nothing_ran(report, fx)
+
+
+@pytest.mark.parametrize("shape", ["absolute", "parent-folder"])
+def test_a_test_id_outside_the_project_is_refused(tmp_path: Path, shape: str) -> None:
+    entry = (
+        f"{tmp_path / 'test_mod.py'}::test_add"
+        if shape == "absolute"
+        else "../test_mod.py::test_add"
+    )
+    fx = build(
+        tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")], tests=[entry]
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(DEFS_NAME), re.escape("field tests:"))
+    assert_nothing_ran(report, fx)
+
+
+def test_a_definitions_file_with_only_the_plant_is_refused(tmp_path: Path) -> None:
+    fx = build(tmp_path, [plant()])
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), re.escape(DEFS_NAME), word("mutant"))
+    assert_nothing_ran(report, fx)
+
+
+STATE_TEST = (
+    "\n\ndef test_add_starts_clean():\n"
+    "    marker = Path('state.json')\n"
+    "    assert not marker.exists()\n"
+    "    marker.write_text('{}', encoding='utf-8')\n"
+    "    assert add(1, 2) == 3\n"
+)
+TEST_ADD_STARTS_CLEAN = "test_mod.py::test_add_starts_clean"
+
+
+def test_every_run_starts_from_a_copy_without_what_an_earlier_run_left(
+    tmp_path: Path,
+) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return b + a")],
+        tests=[*BOTH_TESTS, TEST_ADD_STARTS_CLEAN],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + STATE_TEST,
+        },
+    )
+    report = run_runner(fx)
+    assert report.returncode == 1, report.stdout + report.stderr
+    assert verdict_of(report, "M1") == "survived"
+    lines = report.out_lines
+    removed = [n for n, line in enumerate(lines) if line.startswith("removed:")]
+    assert [lines[n] for n in removed] == ["removed: state.json"] * 2
+    runs = {match["label"]: lines.index(match.string) for match in run_lines(report)}
+    assert runs["baseline"] < removed[0] < runs["P"] < removed[1] < runs["M1"]
+    # The last run left its own file in the kept folder; the next session removes it before its baseline.
+    assert (fx.work / "copy" / "state.json").is_file()
+    second = run_runner(fx)
+    assert second.returncode == 1, second.stdout + second.stderr
+    again = second.out_lines
+    removed_again = [n for n, line in enumerate(again) if line.startswith("removed:")]
+    assert [again[n] for n in removed_again] == ["removed: state.json"] * 3
+    baseline_line = next(
+        m.string for m in run_lines(second) if m["label"] == "baseline"
+    )
+    assert removed_again[0] < again.index(baseline_line)
+
+
+def test_a_mutant_file_that_is_not_utf8_ends_the_run_with_one_unexpected_error_line(
+    tmp_path: Path,
+) -> None:
+    # `legacy.py` declares latin-1, so pytest imports it; the runner reads mutant files as UTF-8.
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant("M1", "ONE = 1", "ONE = 2", file="legacy.py"),
+        ],
+        files={
+            **DEFAULT_FILES,
+            "mod.py": f"from legacy import ONE\n\n\ndef add(a, b):\n    {ADD_BODY}\n",
+        },
+    )
+    (fx.project / "legacy.py").write_bytes(
+        b"# -*- coding: latin-1 -*-\n# caf\xe9\nONE = 1\n"
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert error_line(report).startswith("error: unexpected UnicodeDecodeError")
+    assert verdict_of(report, "P", "plant").startswith("killed by")
+    assert not [line for line in report.out_lines if line.startswith("mutant ")]

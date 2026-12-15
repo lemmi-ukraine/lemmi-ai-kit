@@ -16,12 +16,17 @@ USAGE
         [--project <dir>] [--python <interpreter>] [--work <dir>] [--keep] [--timeout <s>] [--json <file>]
 
 `--project` defaults to the current folder. `--python` is the interpreter that runs pytest in the
-copy; without it, a copy that holds `uv.lock` gets its own environment from `uv`, and any other
-copy needs `--python`. `--work` is a folder that is empty or holds a runner's `manifest.json`, and is
-never removed; it keeps its snapshot, so a project that changed needs a new folder. Without it the
-runner makes a temporary folder and removes it, unless `--keep`. `--timeout` limits each pytest run,
-600 seconds by default. `--json` writes the report lines and the exit code as JSON, at a path outside
-the project.
+copy; without it, a copy that holds `uv.lock` gets its own environment from `uv` (the copy's own
+`.venv`: the caller's UV_PROJECT_ENVIRONMENT and VIRTUAL_ENV are not passed on, and an interpreter
+that `uv` prints outside the copy is refused), and any other copy needs `--python`. `--work` is a
+folder that is empty or holds a runner's `manifest.json`, and is never removed; it keeps its
+snapshot, so before any run a reused folder is compared with the project, and a file added, removed
+or changed, or another project, refuses the run (exit 2, up to 10 paths named): a project that
+changed needs a new folder. Without it the runner makes a temporary folder and removes it, unless
+`--keep`. `--timeout` limits each pytest run, 600 seconds by default. `--json` writes the report
+lines, the exit code and the `error:` line (null when there is none) as JSON, at a path outside the
+project: an earlier file at that path is removed first, and the file is written on every exit, a
+refusal included.
 
 THE DEFINITIONS FILE (TOML)
 ---------------------------
@@ -33,26 +38,38 @@ THE DEFINITIONS FILE (TOML)
                         others); expect_tests (tests that must fail) and expect_message (a text one
                         of their failures must contain)
 
-A key outside these, a missing required key, `old == new`, no plant or two, or a `file` that is
-absolute or holds ".." refuses the file before any run. A node id that names a file or a class
-selects every test under it.
+A key outside these, a missing required key, `old == new`, no plant or two, no mutant besides the
+plant, a `file` that is absolute or holds "..", or an entry of `tests`, `new_tests` or `expect_tests`
+that starts with "-" or whose file part (before "::") is absolute or holds ".." refuses the file
+before any run. A node id that names a file or a class selects every test under it; after the
+baseline, an entry of `tests`, `new_tests` or `expect_tests` that selects no test of it is refused.
 
 WHAT IT DOES
 ------------
 It copies the project's files (git's list when the project is a work tree, else a walk) with a
 pristine snapshot beside the copy, runs the named tests unchanged (the baseline), then the plant,
-which must fail every named test, then each other mutant, restoring the file after each. Each run is
+which must fail every test of the baseline (or its `expect_tests`), then each other mutant,
+restoring the file after each. Each run is
 `python -B -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=<work>/junit/<label>.xml
 --basetemp=<work>/bt/<label> <tests>` in the copy, where `python` is the test interpreter, with
-PYTEST_ADDOPTS removed. Verdicts come from the JUnit report, never from the exit code alone: pytest
+PYTEST_ADDOPTS removed; the folder that holds the basetemp is made first. Before each run (the
+baseline included) the files of the copy that the manifest does not list are removed, so no run
+starts from what an earlier run left; the copy's top-level `.venv` and what the test interpreter's
+own set-up made are kept. Verdicts come from the JUnit report, never from the exit code alone: pytest
 9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
-fails to import. A kill not for its reason is counted with the survivors in the summary.
+fails to import. `expect_message` is matched against the JUnit `message` attribute and the lines of
+the failure text that start with "E " (pytest's error lines), never against the test's own quoted
+source. A kill not for its reason is counted with the survivors in the summary. `old` is matched as
+the TOML file holds it, with line feeds, so a multi-line `old` is found 0 times in a file with CRLF
+line endings and the mutant is unusable. SIGTERM (on POSIX) or Ctrl-C stops the pytest run,
+removes the lock and a temporary work folder, prints `error: interrupted` and exits 2.
 
 THE REPORT
 ----------
 Stdout carries every line but `error:`, which goes to stderr.
 
     restored: <path>                           a file put back from the snapshot (a stopped run's)
+    removed: <path>                            a file a run left in the copy, removed before the next run
     provenance: <module> imported from <path>  ends ", outside the copy" when it is, and no run follows
     run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>     exit 124: stopped at the limit
     baseline: green (<n> tests) | red: <node id>[, ...] | collected no test (pytest exit code <code>)
@@ -64,7 +81,8 @@ Stdout carries every line but `error:`, which goes to stderr.
     plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
     new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
-    error: <message>                           a refused file, work folder or option, or an unexpected error
+    error: <message>                           a refused file, work folder or option, an unexpected error, or
+                                               `interrupted`
 
 An unusable plant, or a blind one, stops the run before any other mutant.
 
@@ -72,8 +90,8 @@ EXIT CODES
     0  every mutant was killed for its reason
     1  a mutant survived, or was killed not for its reason
     2  not measured: a refused file or option, a red or empty baseline, a plant that was blind or
-       unusable, a module imported from outside the copy, any unusable mutant, an unexpected error
-       (one `error:` line with the last line of its traceback); 2 wins over 1
+       unusable, a module imported from outside the copy, any unusable mutant, a stop by a signal,
+       an unexpected error (one `error:` line with the last line of its traceback); 2 wins over 1
 
 Python 3.11 or later, standard library only.
 """
@@ -101,7 +119,8 @@ import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import cast
+from types import FrameType
+from typing import NoReturn, cast
 
 # uv may pick an older interpreter than the kit's minimum, and `tomllib` needs 3.11.
 if sys.version_info < (3, 11):  # noqa: UP036
@@ -122,6 +141,7 @@ TIMED_OUT_CODE = 124
 EXIT_MEASURED_OK = 0
 EXIT_SURVIVOR = 1
 EXIT_NOT_MEASURED = 2
+SIGNAL_EXIT_BASE = 128
 NO_TEST_CODES = (4, 5)
 PYTEST_STOP_CODES = (3, 4, 5)
 BASELINE = "baseline"
@@ -133,6 +153,10 @@ PLANT_KIND = "plant"
 COLLECTION_FAILURE = "collection failure"
 GIT = "git"
 UV = "uv"
+UV_ENVIRONMENT = "UV_PROJECT_ENVIRONMENT"
+VIRTUAL_ENVIRONMENT = "VIRTUAL_ENV"
+VENV = ".venv"
+NAMED_PATHS = 10
 LOCK = ".lock"
 MANIFEST = "manifest.json"
 SKIPPED_FOLDERS = frozenset(
@@ -270,6 +294,19 @@ def strings(path: Path, who: str, name: str, value: object) -> tuple[str, ...]:
     return tuple(cast("list[str]", items))
 
 
+def id_list(path: Path, who: str, name: str, value: object) -> tuple[str, ...]:
+    """A list of test ids: each entry names a place inside the project, never an option for pytest."""
+    entries = strings(path, who, name, value)
+    for entry in entries:
+        if entry.startswith("-") or unsafe_relative(entry.partition("::")[0]):
+            problem = (
+                f"{entry!r} is not a test id inside the project "
+                "(no leading '-', no absolute path, no '..')"
+            )
+            raise blame(path, who, name, problem)
+    return entries
+
+
 def text_field(path: Path, who: str, table: dict[str, object], name: str) -> str:
     """A required string field of a table; only `new` may be empty, which deletes the old text."""
     value = table.get(name)
@@ -323,7 +360,7 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
     if message is not None and (not isinstance(message, str) or not message):
         raise blame(path, who, "expect_message", "must be a non-empty string")
     expect = (
-        strings(path, who, "expect_tests", table["expect_tests"])
+        id_list(path, who, "expect_tests", table["expect_tests"])
         if "expect_tests" in table
         else ()
     )
@@ -388,10 +425,14 @@ def load_definitions(path: Path) -> Definitions:
             f'{path}: field kind: exactly one mutant must have kind = "{PLANT_KIND}", found '
             f"{len(plants)}" + (f": {', '.join(plants)}" if plants else "")
         )
-    tests = strings(path, "[run]", "tests", table["tests"])
+    if len(mutants) == 1:
+        raise Refusal(
+            f"{path}: field mutant: the file holds the plant and no other mutant, so nothing is measured"
+        )
+    tests = id_list(path, "[run]", "tests", table["tests"])
     if not tests:
         raise blame(path, "[run]", "tests", "must name at least one test")
-    new_tests = strings(path, "[run]", "new_tests", table.get("new_tests", []))
+    new_tests = id_list(path, "[run]", "new_tests", table.get("new_tests", []))
     return Definitions(tests, new_tests, roots, module, mutants)
 
 
@@ -417,9 +458,15 @@ def git_files(project: Path) -> list[str] | None:
 
 
 def uv_python(copy: Path, limit: float) -> str | None:
-    """The interpreter of the copy's own environment, which `uv run --frozen` builds inside the
-    copy; None when uv is not found or does not print one."""
-    env = {name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"}
+    """The interpreter of the copy's own environment, which `uv run --frozen` builds in the copy's
+    `.venv`: the caller's UV_PROJECT_ENVIRONMENT and VIRTUAL_ENV are dropped, so uv writes nowhere
+    else; None when uv is not found or does not print one."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in (UV_ENVIRONMENT, VIRTUAL_ENVIRONMENT)
+    }
+    env[UV_ENVIRONMENT] = str(copy / VENV)
     try:
         done = subprocess.run(
             [
@@ -460,7 +507,8 @@ def run_command(
     command: list[str], cwd: Path, env: dict[str, str], limit: float, log: Path
 ) -> int | None:
     """Run the test interpreter's command with its output in `log`; its exit code, or None when
-    `limit` seconds were not enough and the run was stopped. The one start whose program the kit's
+    `limit` seconds were not enough and the run was stopped; any other stop of the runner stops
+    the run too, and is raised again. The one start whose program the kit's
     census cannot prove: the first word is the interpreter the prober gave or `uv` printed."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("wb") as sink:
@@ -478,6 +526,10 @@ def run_command(
         except subprocess.TimeoutExpired:
             stop(process)
             return None
+        except BaseException:
+            # A signal to the runner: the run has a session of its own and must not outlive it.
+            stop(process)
+            raise
 
 
 # ----------------------------------------------------------------- JUnit and node ids
@@ -507,6 +559,13 @@ def node_id(case: ET.Element) -> str:
     return "::".join([file, *([classes.replace(".", "::")] if classes else []), name])
 
 
+def failure_text(item: ET.Element) -> str:
+    """What a `failure` element says: its `message` attribute and the lines of its text that start
+    with "E " (pytest's error lines). The rest of the text quotes the test's own source."""
+    marked = [line for line in (item.text or "").splitlines() if line.startswith("E ")]
+    return "\n".join([item.get("message") or "", *marked])
+
+
 def read_junit(path: Path) -> Junit | None:
     try:
         root = ET.parse(path).getroot()
@@ -519,9 +578,7 @@ def read_junit(path: Path) -> Junit | None:
         errors = element.findall("error")
         collection = any(error.get("message") == COLLECTION_FAILURE for error in errors)
         collection_failed = collection_failed or collection
-        text = "\n".join(
-            f"{item.get('message') or ''}\n{item.text or ''}" for item in failures
-        )
+        text = "\n".join(failure_text(item) for item in failures)
         # A collection failure names its module: its file is the id, not a test's.
         node = (element.get("file") if collection else None) or node_id(element)
         cases.append(Case(node, bool(failures), bool(errors), text))
@@ -590,6 +647,15 @@ def walk_files(project: Path) -> list[str]:
     return found
 
 
+def project_names(project: Path) -> list[str]:
+    """The project's files as a copy takes them (git's list, else the walk), relative and sorted."""
+    names = git_files(project)
+    listed = walk_files(project) if names is None else names
+    return sorted(
+        PurePosixPath(name).as_posix() for name in listed if (project / name).is_file()
+    )
+
+
 def claim_work(given: str | None, project: Path) -> tuple[Path, bool]:
     """The work folder, locked for this run, and whether the runner made it as a temporary one."""
     temporary = given is None
@@ -628,7 +694,12 @@ def lock_message(work: Path) -> str:
 
 class Runner:
     def __init__(
-        self, defs: Definitions, defs_path: Path, work: Path, limit: float
+        self,
+        defs: Definitions,
+        defs_path: Path,
+        work: Path,
+        limit: float,
+        lines: list[str],
     ) -> None:
         self.defs = defs
         self.defs_path = defs_path
@@ -642,8 +713,8 @@ class Runner:
         self.baseline_ids: list[str] = []
         self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0}
         self.fired: set[str] = set()
-        self.lines: list[str] = []
-        self.exit_code = EXIT_NOT_MEASURED
+        self.kept: frozenset[str] = frozenset()
+        self.lines = lines
 
     def say(self, line: str) -> None:
         print(line, flush=True)
@@ -657,25 +728,22 @@ class Runner:
         record = self.work / MANIFEST
         if record.is_file():
             recorded = cast(
-                "dict[str, dict[str, str]]",
-                json.loads(record.read_text(encoding="utf-8")),
+                "dict[str, object]", json.loads(record.read_text(encoding="utf-8"))
             )
-            self.manifest = recorded["files"]
+            self.manifest = cast("dict[str, str]", recorded["files"])
+            self.require_same_project(project, recorded.get("project"))
         else:
-            names = git_files(project)
-            for name in sorted(walk_files(project) if names is None else names):
-                source = project / name
-                if source.is_file():
-                    for target in (self.copy, self.pristine):
-                        (target / name).parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(source, target / name)
-                    self.manifest[PurePosixPath(name).as_posix()] = digest(
-                        self.copy / name
-                    )
+            for name in project_names(project):
+                for target in (self.copy, self.pristine):
+                    (target / name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(project / name, target / name)
+                self.manifest[name] = digest(self.copy / name)
             record.write_text(
-                json.dumps({"files": self.manifest}, indent=2), encoding="utf-8"
+                json.dumps({"project": str(project), "files": self.manifest}, indent=2),
+                encoding="utf-8",
             )
         self.restore()
+        self.clean()
         for mutant in self.defs.mutants:
             if mutant.file not in self.manifest:
                 problem = f"{mutant.file} is not in the copy"
@@ -683,6 +751,61 @@ class Runner:
         for root in self.defs.import_roots:
             if not (self.copy / root).is_dir():
                 raise self.refuse("[run]", "import_roots", f"{root} is no folder")
+
+    def require_same_project(self, project: Path, recorded: object) -> None:
+        """A reused work folder keeps its snapshot, so the project must still be what it was copied
+        from: the same folder, with the same files, each with the same digest."""
+        if recorded != str(project):
+            was = recorded if isinstance(recorded, str) else "an unknown project"
+            raise Refusal(
+                f"work folder {self.work} was made from {was}, not from {project}; use a new --work folder"
+            )
+        current = {name: digest(project / name) for name in project_names(project)}
+        differing = sorted(
+            name
+            for name in current.keys() | self.manifest.keys()
+            if current.get(name) != self.manifest.get(name)
+        )
+        if differing:
+            shown = ", ".join(differing[:NAMED_PATHS])
+            more = len(differing) - NAMED_PATHS
+            raise Refusal(
+                f"work folder {self.work}: the project changed since the copy was made "
+                f"({len(differing)} paths differ: {shown}{f', and {more} more' if more > 0 else ''}); "
+                "use a new --work folder"
+            )
+
+    def strays(self) -> list[str]:
+        """The files of the copy that the manifest does not list, outside its top-level `.venv`."""
+        found: list[str] = []
+        for folder, names, files in os.walk(self.copy):
+            here = Path(folder)
+            if here == self.copy:
+                names[:] = [name for name in names if name != VENV]
+            linked = [name for name in names if (here / name).is_symlink()]
+            for name in [*files, *linked]:
+                relative = (here / name).relative_to(self.copy).as_posix()
+                if relative != VENV and relative not in self.manifest:
+                    found.append(relative)
+        return sorted(found)
+
+    def clean(self) -> None:
+        """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
+        The manifest's files, the top-level `.venv` and what the interpreter's set-up made (`kept`)
+        stay."""
+        for relative in self.strays():
+            if relative not in self.kept:
+                (self.copy / relative).unlink()
+                self.say(f"removed: {relative}")
+        folders: list[Path] = []
+        for folder, names, _ in os.walk(self.copy):
+            here = Path(folder)
+            if here == self.copy:
+                names[:] = [name for name in names if name != VENV]
+            folders += [here / name for name in names if not (here / name).is_symlink()]
+        for folder in sorted(folders, key=lambda item: len(item.parts), reverse=True):
+            if not any(folder.iterdir()):
+                folder.rmdir()
 
     def restore(self) -> None:
         """Put back, from the pristine snapshot, every file whose digest differs from the manifest."""
@@ -712,6 +835,13 @@ class Runner:
         elif (self.copy / "uv.lock").is_file() and (
             found := uv_python(self.copy, self.limit)
         ):
+            # Compared as written: a link into a virtual environment must not be resolved.
+            if not inside(
+                Path(os.path.abspath(found)), Path(os.path.abspath(self.copy))
+            ):
+                raise Refusal(
+                    f"uv printed the test interpreter {found}, which lies outside the copy {self.copy}; pass --python"
+                )
             self.python = [found]
         else:
             raise Refusal(
@@ -729,6 +859,8 @@ class Runner:
             self.env["PYTHONPATH"] = os.pathsep.join(
                 [*roots, *([inherited] if inherited else [])]
             )
+        # What the interpreter's own set-up put in the copy is not a run's leftover.
+        self.kept = frozenset(self.strays())
 
     def provenance(self, module: str) -> bool:
         """Step 4: the module the tests import must come from inside the copy."""
@@ -747,15 +879,19 @@ class Runner:
         return is_inside
 
     def execute(self, label: str, tests: Sequence[str]) -> Run:
-        """One pytest run in the copy, with a line of the report. A stale JUnit file is removed first."""
+        """One pytest run in the copy, with a line of the report. A stale JUnit file is removed first,
+        and so is what an earlier run left in the copy."""
+        self.clean()
         junit_file = self.work / "junit" / f"{label}.xml"
         junit_file.parent.mkdir(parents=True, exist_ok=True)
         junit_file.unlink(missing_ok=True)
+        basetemp = self.work / "bt" / label
+        basetemp.parent.mkdir(parents=True, exist_ok=True)
         command = [
             *self.python,
             *PYTEST_FLAGS,
             f"--junitxml={junit_file}",
-            f"--basetemp={self.work / 'bt' / label}",
+            f"--basetemp={basetemp}",
             *tests,
         ]
         log = self.work / "logs" / f"{label}.txt"
@@ -796,7 +932,11 @@ class Runner:
         return False
 
     def check_selections(self) -> None:
-        """Every expect_tests and new_tests entry must select a test the baseline ran."""
+        """Every tests, expect_tests and new_tests entry must select a test the baseline ran."""
+        for entry in self.defs.tests:
+            if not selected([entry], self.baseline_ids):
+                problem = f"{entry} selects no test of the baseline"
+                raise self.refuse("[run]", "tests", problem)
         for mutant in self.defs.mutants:
             for entry in mutant.expect_tests:
                 if not selected([entry], self.baseline_ids):
@@ -834,10 +974,14 @@ class Runner:
         return verdict, run
 
     def plant(self) -> bool:
-        """Step 6: the plant must fail every named test (or its expect_tests)."""
+        """Step 6: the plant must fail every test of the baseline (or its expect_tests)."""
         mutant = next(item for item in self.defs.mutants if item.plant)
         verdict, _ = self.play(mutant)
-        required = selected(mutant.expect_tests or self.defs.tests, self.baseline_ids)
+        required = (
+            selected(mutant.expect_tests, self.baseline_ids)
+            if mutant.expect_tests
+            else self.baseline_ids
+        )
         missed = [node for node in required if node not in verdict.failed]
         if missed and verdict.kind != UNUSABLE:
             self.say(f"plant {mutant.id}: not killed by {', '.join(missed)}")
@@ -897,16 +1041,22 @@ class Runner:
         self.say(
             f"summary: {counts[KILLED]} killed, {counts[SURVIVED]} survived, {counts[UNUSABLE]} unusable, exit {code}"
         )
-        self.exit_code = code
         return code
 
-    def as_json(self) -> str:
-        return (
-            json.dumps({"exit": self.exit_code, "lines": self.lines}, indent=2) + "\n"
-        )
+
+def accept_json(args: argparse.Namespace) -> Path | None:
+    """The `--json` path, once it is accepted: outside the project, and with no file left at it
+    from an earlier run, so that a run that ends early never leaves that run's exit code behind."""
+    if not args.json:
+        return None
+    path = Path(args.json).resolve()
+    if inside(path, Path(args.project).resolve()):
+        raise Refusal(f"--json {path} lies inside the project")
+    path.unlink(missing_ok=True)
+    return path
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, lines: list[str]) -> int:
     defs_path = Path(args.defs)
     defs = load_definitions(defs_path)
     project = Path(args.project).resolve()
@@ -915,17 +1065,12 @@ def run(args: argparse.Namespace) -> int:
     limit = cast("float", args.timeout)
     if limit <= 0:
         raise Refusal("--timeout must be above 0")
-    json_path = Path(args.json).resolve() if args.json else None
-    if json_path is not None and inside(json_path, project):
-        raise Refusal(f"--json {json_path} lies inside the project")
     work, temporary = claim_work(args.work, project)
     try:
-        runner = Runner(defs, defs_path, work, limit)
+        runner = Runner(defs, defs_path, work, limit, lines)
         runner.prepare(project)
         runner.choose_interpreter(args.python)
         code = runner.measure()
-        if json_path is not None:
-            json_path.write_text(runner.as_json(), encoding="utf-8")
         if temporary and args.keep:
             print(f"work folder kept: {work}", flush=True)
         return code
@@ -933,6 +1078,12 @@ def run(args: argparse.Namespace) -> int:
         (work / LOCK).unlink(missing_ok=True)
         if temporary and not args.keep:
             shutil.rmtree(work, ignore_errors=True)
+
+
+def stop_run(signum: int, frame: FrameType | None) -> NoReturn:
+    """A SIGTERM ends the run the way Ctrl-C does, so that every `finally` block runs."""
+    del frame
+    raise SystemExit(SIGNAL_EXIT_BASE + signum)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -959,14 +1110,36 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json", help="write the report as JSON, outside the project")
     args = parser.parse_args(argv)
+    if sys.platform != "win32":
+        signal.signal(signal.SIGTERM, stop_run)
+    lines: list[str] = []
+    json_path: Path | None = None
+    error: str | None = None
+    code = EXIT_NOT_MEASURED
     try:
-        return run(args)
+        json_path = accept_json(args)
+        code = run(args, lines)
     except Refusal as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        error = f"error: {exc}"
+    except (KeyboardInterrupt, SystemExit):
+        error = "error: interrupted"
     except Exception:
         said = traceback.format_exc().strip().splitlines()[-1]
-        print(f"error: unexpected {said}", file=sys.stderr)
-    return EXIT_NOT_MEASURED
+        error = f"error: unexpected {said}"
+    if error is not None:
+        print(error, file=sys.stderr, flush=True)
+        code = EXIT_NOT_MEASURED
+    if json_path is not None:
+        report = {"exit": code, "lines": lines, "error": error}
+        try:
+            json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(
+                f"error: --json {json_path} cannot be written ({exc.strerror})",
+                file=sys.stderr,
+            )
+            code = EXIT_NOT_MEASURED
+    return code
 
 
 if __name__ == "__main__":
