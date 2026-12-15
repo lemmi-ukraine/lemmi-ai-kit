@@ -127,7 +127,10 @@ Sort every change into one kind before the work goes on:
 **Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
 "Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
 logged too low goes on without the agreement it needed, while one logged too high costs only a
-question.
+question. A row whose Updated cell names a spec document (spec, design, tasks, test plan) is
+`design` or `scope`, never `detail`, and each document it names carries a
+`Changed after approval: CH-nn` line for it: in one spec 6 of 15 `detail` rows had edited approved
+text. After writing a row, grep each document its Updated cell names for the row id.
 
 ### The marker line and the Agreed cell
 
