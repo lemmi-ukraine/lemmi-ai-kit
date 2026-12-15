@@ -242,6 +242,56 @@ search the LANDED history for a commit referencing it (`git log --grep=<short-sh
 self-reported status, and self-reported status ages in exactly the direction that makes safe
 cleanup look risky.
 
+## Building, pushing and merging a stack here
+
+Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
+
+- **A stack built by merging each layer into the next is merged with "Create a merge commit".** With
+  merge commits the layers above merged clean (15 of 15); squashed, every merge above conflicted.
+  Name the button in the plan and each pull request text, give the owner a read-only check after each
+  merge (the merged tip is an ancestor of `main` and its tree equals the tested tip's), offer to undo
+  only the latest merge, and bring a layer back by reverting its revert.
+- **A prepared, unpushed stack whose layers end in re-stamp commits pins `main`:** merging any other
+  branch first voids every stamp. Hold other merges into `main` until the stack's push (opening their
+  pull requests is fine), and say so at their push gates; a planner working beside a stack reads its
+  plan for what it needs `main` to stay at.
+- **Plan every push here at three branches or fewer.** A push of six tips was refused whole with
+  `GH013: ... Pushes can not update more than 3 branches or tags` (atomic: nothing moved). The
+  repository's rulesets API listed no ruleset on 2026-12-15, so the limit's source is not
+  established: push in batches of three, bottom first, each a fast-forward, and read
+  `mergeStateStatus` and `reviewDecision` with `gh pr view` before writing merge steps. A rehearsal
+  against a local bare repository cannot show a GitHub rule.
+- **A push script checks every commit the push will send** (`git rev-list <tip> --not <remote ref>`),
+  not the commits a branch owns, and refuses a selection whose tips contain another unselected
+  branch's commits; rehearse each refusal at a planted case against a local bare repository first.
+- **"Pushed" means no remote lacks the commit:** count `git rev-list --count HEAD --not --remotes` after
+  a fetch, never the upstream count, which reads a branch pushed without `-u` as unpushed.
+- **`gh api` prints a 404's error body on stdout and skips `-q`, and `gh pr list --head` also matches
+  a fork's pull request.** Accept a head only if it is 40 hex characters and test the exit status,
+  never emptiness; treat an existing pull request as the wanted one only if it is open, not
+  cross-repository, its head is the pinned commit and its base the wanted one; read a pull request
+  back after `gh pr create` even when that exited non-zero.
+- **A publishing tool's row selector is required:** stop with nothing written when it is unset, and
+  check the content against the plan, refusing the held item by name.
+- **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
+  side: check that no date heading appears twice and that both blocks' lines survive.
+- **Before settling a conflicted file by taking one side,** diff what the other side changed in it
+  since the merge base (`git diff -U0 <merge base> <other side>`); when both sides changed more than
+  the conflicted line, keep each side's lines and prove it after the merge.
+- **A clean merge says nothing about a module's names.** Git merged two branches' copies of one new
+  module constant with no conflict and left it defined twice: trial-merge the two, read every cleanly
+  merged file for duplicate definitions (`grep -c '^NAME = '`), and run the gates on the merged tree.
+- **A batch with a payload-wide guard owes work to every row that lands below it:** trial-rebase it
+  onto each new row below as soon as that row exists, and convert at the landing in one delta. To fold
+  a late fix into an earlier commit that shares a file with a later one, build the earlier commit's
+  file as the final file less the later commit's hunks, then run each commit's tests at that commit.
+- **When the coordinator changes an earlier commit of a builder's cumulative patch series,** cut each
+  later increment from the builder's per-task snapshots (snapshot N-1 to N) instead of re-applying a
+  cumulative patch, and check the clone for `.orig` and `.rej` files.
+- **A stack is delivered ready for the owner's review:** complete rows, current descriptions, a review
+  guide that says what to skip and how a change is carried up. Ask about merging only after the owner
+  says the review is done; a relay that names who merges is routing, not a time to merge.
+
 ## Related
 
 - `AGENTS.md` — branch and commit conventions.
