@@ -396,7 +396,7 @@ Several sessions share the main checkout at once. Each implementation branch get
 from the base that the session's brief names (else `origin/main`), created only after the operator's
 word at that session's start (operator ruling, 2026-12-15). In the main checkout, concurrency is bought
 with disjoint paths and nothing else. The bullets below apply in the main checkout and in each
-worktree, which has an index of its own.
+worktree; a worktree has its own index, so "the index is shared" concerns sessions in one checkout.
 
 - **Run `git status --porcelain` before your first write and record what you see.**
   "The tree was dirty when I arrived" is unrecoverable ten minutes later, and this is the

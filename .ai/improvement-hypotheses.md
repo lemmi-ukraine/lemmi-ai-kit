@@ -21,8 +21,8 @@
 
 ### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
 - **Category:** Consistency
-- **Hypothesis:** By making the isolation of parallel writers the project's own rule, stated in one section that every other place points to, we expect sessions in this repository to stop treating the worktree question as open, because the shipped skills forbade what the operator had ruled.
-- **Signal:** The session retrospectives after both packs are installed: the first two, or those of the 8 weeks after the install, whichever comes first. Count the sessions that raise a conflict between two worktree rules, or that refuse or drop a worktree their brief names; asking the operator's word for one does not count, because this repository's rule requires it. CONFIRMED at 0 with at least 3 sessions that created a worktree; REFUTED at 1 or more; with fewer than 3 such sessions, undecided.
+- **Hypothesis:** By making the isolation of parallel writers the project's own rule, stated in section 11 of `parallel-session-safety`, we expect sessions in this repository to stop treating the worktree question as open, because the shipped skills forbade what the operator had ruled.
+- **Signal:** The session retrospectives after both packs are installed: the first two, or those of the 8 weeks after the install, whichever comes first. Count the sessions that raise a conflict between two worktree rules, or that refuse or drop a worktree their brief names; asking the operator's word for one does not count, because this repository's rule requires it. CONFIRMED at 0 with at least 3 sessions that created a worktree; REFUTED at 1 or more, however few the sessions; INCONCLUSIVE at 0 with fewer than 3 such sessions.
 - **Risk:** A project with no written rule keeps the old default, so nothing changes there; a project that chooses worktrees meets the hazards section 11 still lists.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-15 — The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
