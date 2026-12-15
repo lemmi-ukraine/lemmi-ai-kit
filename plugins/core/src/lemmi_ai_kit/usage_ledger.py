@@ -67,6 +67,7 @@ from lemmi_ai_kit.checks import (
     parse_blocks,
 )
 from lemmi_ai_kit.manifest import KINDS, Registry
+from lemmi_ai_kit.programs import find_program
 
 # --- where the ledger lives ---------------------------------------------------------------------
 
@@ -133,7 +134,7 @@ def _git_marker_above(folder: Path) -> Path | None:
 def _run_git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """`git <args>` run in `folder`, its output captured; raises what `subprocess.run` raises."""
     return subprocess.run(
-        ["git", *args],
+        [find_program("git"), *args],
         cwd=folder,
         stdin=subprocess.DEVNULL,
         capture_output=True,

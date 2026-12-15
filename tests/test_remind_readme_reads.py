@@ -66,6 +66,11 @@ def _line() -> str:
     return cast(str, _hook().LINE)
 
 
+def _git_program() -> str:
+    """The program the hook starts for git: its own lookup's path, never the bare name."""
+    return cast(Callable[[str], str], _hook().find_program)("git")
+
+
 @pytest.fixture(autouse=True)
 def _git_finds_only_the_test_repositories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -285,7 +290,9 @@ def test_tc402_without_the_switch_the_hook_prints_nothing(
     # one and starts no git.
     (project / ".ai" / _SWITCH_NAME).write_text(_ON, encoding="utf-8")
     assert _context(_main_out(raw, environ, monkeypatch, capsys)) == _line()
-    assert len(calls) == 1 and calls[0][0] == "git" and "ls-files" in calls[0], calls
+    assert (
+        len(calls) == 1 and calls[0][0] == _git_program() and "ls-files" in calls[0]
+    ), calls
     (project / ".ai" / _SWITCH_NAME).unlink()
     assert _main_out(raw, environ, monkeypatch, capsys) == ""
     assert len(calls) == 1, calls
@@ -474,7 +481,7 @@ def test_tc406a_a_listing_that_raises_adds_nothing_and_exits_cleanly(
     monkeypatch.setattr(subprocess, "run", raises)
     assert _main_out(raw, environ, monkeypatch, capsys) == ""
     assert len(calls) == 1, calls
-    assert calls[0][0] == "git" and "ls-files" in calls[0], calls
+    assert calls[0][0] == _git_program() and "ls-files" in calls[0], calls
 
 
 def test_tc406b_a_folder_that_is_no_git_work_tree_adds_nothing(

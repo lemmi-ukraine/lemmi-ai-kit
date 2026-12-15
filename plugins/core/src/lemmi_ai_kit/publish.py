@@ -85,6 +85,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from lemmi_ai_kit.programs import find_program
+
 _GIT_TIMEOUT_SECONDS = 30
 
 # Read in this order; results are unioned. Claude spells a source as a bare relative
@@ -231,7 +233,7 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
     try:
         completed = subprocess.run(
-            ("git", *argv),
+            (find_program("git"), *argv),
             cwd=root,
             input=stdin,
             capture_output=True,

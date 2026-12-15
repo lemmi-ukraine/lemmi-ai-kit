@@ -86,7 +86,9 @@ Worth knowing, none of it a vulnerability report:
    prints only names, kinds, paths and lines. `uv` is looked for in the absolute
    folders on your PATH only, never in the current folder or a relative PATH
    entry, so a `uv` that the analysed repository holds is not found through
-   either.
+   either. The skill scripts, the hooks and the support CLI start `git` the same
+   way, by the path found in those folders and never by a bare name, so a `git`
+   that the analysed repository holds is not started.
 4. **Besides the skills, some packs run code of their own.** Core registers
    command hooks, started through `uv` before tool calls, after a write to a
    memory note, at session start and, in Claude Code only, at each prompt; the
