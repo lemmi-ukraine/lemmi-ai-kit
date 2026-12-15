@@ -487,6 +487,8 @@ def _exposure_of(counts: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(item for item in cast(list[object], exposure) if isinstance(item, str))
 
 
+# build_model builds rows twice (every row, and rows_until), so a ledger read placed here runs twice
+# per record of every date: read where the part prints, over the rows it prints.
 def _row(
     folder: Folder, index: int, order: int, record: LedgerRecord, registry: Registry
 ) -> Row:

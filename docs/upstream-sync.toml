@@ -1,5 +1,9 @@
 # Recorded upstream sync point for the skill pack.
 #
+# Two branches that each append a sentence to one skill's note conflict on the whole line: resolve
+# by re-applying each side's own sentences with exact-once checks, each dated override once and in
+# date order, never by taking a side, and parse this file before committing.
+#
 # The pack was extracted from a private source project once and refreshed once. This
 # file is the machine-readable record of *what it was refreshed from*, so that "how far
 # behind upstream are we?" is a command (see syncing-from-upstream.md) instead of an

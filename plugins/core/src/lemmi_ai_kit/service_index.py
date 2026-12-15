@@ -2815,6 +2815,8 @@ def _row_text(cells: Mapping[str, str], columns: Sequence[str]) -> str:
     return "| " + " | ".join(written) + " |"
 
 
+# The Produces and Consumes cells come back joined with ", ", already normalised, so a cell is no
+# evidence about the file's bytes: only the row's text keeps them.
 def _cells_of(row: TeamMapRow) -> dict[str, str]:
     return {
         SERVICE: row.service,

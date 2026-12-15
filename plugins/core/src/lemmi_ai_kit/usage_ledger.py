@@ -530,6 +530,9 @@ def _dict_problem(
     return None
 
 
+# `usage append` copies every kitUsage key into `counts` and this gate judges each value's shape, so one
+# refused value drops the whole session record: run real sessions' records through record_problem
+# before adding a key, and keep spans at 3 numbers.
 def counts_problem(value: object, root: str = "counts") -> str | None:
     """What keeps `value` from being a `counts` or `notCounted` object, or None.
 
