@@ -424,7 +424,8 @@ The kit's analysis of that release found these against it, as well as the map it
 - Its note's start and end markers must stay in pairs (step 5).
 - Its map stays out of git and holds your machine's absolute paths, so a team shares it as an
   export rather than through git.
-- It brings an EPL-2.0 layout engine and a Node requirement, which no kit pack has.
+- It brings an EPL-2.0 layout engine and a Node requirement, which the kit has only for its optional
+  Bruno request collections.
 
 To use it in a kit project:
 
