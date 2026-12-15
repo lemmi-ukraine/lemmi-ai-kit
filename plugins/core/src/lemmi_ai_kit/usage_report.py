@@ -487,6 +487,10 @@ def _exposure_of(counts: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(item for item in cast(list[object], exposure) if isinstance(item, str))
 
 
+# build_model builds rows twice (every row, and rows_until), so a ledger read placed here runs twice
+# per record of every date: read where the part prints, over the rows it prints. Time a new read
+# on a synthetic ledger of 10,000 records in two shapes (few in the window, all in it) before the
+# real-data run: a small real ledger times the interpreter's start.
 def _row(
     folder: Folder, index: int, order: int, record: LedgerRecord, registry: Registry
 ) -> Row:

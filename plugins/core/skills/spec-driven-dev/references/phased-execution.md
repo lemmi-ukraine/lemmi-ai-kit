@@ -43,6 +43,14 @@ the previous one built.
 Why this works: two natural halves — the engine (service) and the delivery mechanism (SSE).
 Each is independently testable.
 
+Order the task that teaches every existing reader of a file to tolerate a new artifact before the
+task that first produces it. When a planning fix moves a producer earlier, list the readers of what
+it produces again before keeping the move: one drafter's own move put the writer first.
+
+Before the tasks gate, read an id-and-file census of the draft as the cheap pre-check, never as its
+review: two censuses agreed on full coverage, and two builder's-eye readers then found 33 defects,
+one a Blocker (test-planner Step 7, item 4).
+
 ## Bad Phase Boundaries (Anti-Patterns)
 
 **Anti-pattern 1: Splitting a model from its migration**

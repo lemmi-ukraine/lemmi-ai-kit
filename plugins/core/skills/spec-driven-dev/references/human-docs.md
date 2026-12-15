@@ -59,6 +59,12 @@ A spec with nothing to update writes one line in place of the table:
 search nobody ran. The overview's `## Human docs to update` section is one line that links this
 table and never restates it ([overview-and-changes.md](overview-and-changes.md)).
 
+When the spec's base moves after approval (at build start, and again when `main` moves before the
+landing), rerun these searches on the new base and compare their hits, and sweep the files
+`git diff <old base> <new base>` changed for the claims the change alters (a count, a timing, a
+scope): a clean `git merge-tree` is textual and says nothing about them. A count that two documents
+repeat needs the scan that guards the first.
+
 ## Request collections
 
 A repository may keep one API request collection, for QA and AI agents to call its API from. It records the collection as one line of its AGENTS.md, below its `### Project rules`

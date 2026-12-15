@@ -511,3 +511,15 @@ The checker prints "n of m detailed conditions covered under k requirement ids",
 the denominator moves with how finely the conditions are cut, so a share compared across reviews
 measures the method, not the suite. "Covered" is a judgment recorded with its evidence, not a
 measurement, and no coverage figure decides the verdict: each gap counts through its finding.
+
+## Listing cases and citing tests
+
+- Check a table's header before listing "ids and titles": with no title column, the second cell is
+  the first body cell, and printing it put ten cases' Preconditions into the session before the
+  reader was launched. Print the id cell alone and take each case's heading from its condition block.
+- A cited test line that pins a behaviour is a floor: grep for the function the cited test calls
+  across the tests, recompute every parametrized row under the new rule by script, and report what
+  was named, what actually pins it and what was found outside the list.
+- Copy the blind reader's message into a new, empty `mktemp -d` folder and point the reader there, and
+  record in `Reader` what else its context held: a message beside the draft report and earlier ids
+  was reachable even where the reader said it opened nothing else.
