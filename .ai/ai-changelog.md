@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-15
+
+### INFRA-MODIFIED: `publish-check` no longer tells the person to discard a dirty or untracked file
+- **What:** the remedy text of the working-tree and untracked probes no longer offers `git restore`, `git clean -i` or "delete it". For a dirty file the working-tree remedy says to keep it with a commit or, when it is not yours or not ready, to leave it and install or publish only from a fresh clone of the commit (`git clone --no-local . <dir>`), never from this checkout, because an install copies the working tree with the edit in it; the line about a dirty tracked file now says leaving it is safe only if nothing is installed or published from the checkout. The untracked remedy says to move a file outside the payload only if you wrote it, and otherwise to leave it and use a fresh clone. Exit codes, the ignored-files remedy and every other probe are unchanged. `tests/test_publish_remedy_text.py` runs the real command against a real repository and forbids the class of discard text (`git restore`, `git checkout` in any form but creating a branch with `-b` or `-B` and no `-f` or `--force`, `git clean` in any form but `-X`, `git reset`, `git stash`, `rm` and `git rm`, and the words "delete", "discard" or "remove" with "it" or "them", "delete the file", "remove the file" and "discard changes") in the two blocks, with planted lines that show each spelling fires and the allowed ones stay quiet. The class is a list of likely spellings, not a proof that no other exists.
+- **Why:** in a checkout that several sessions share, a dirty or untracked file may be another session's uncommitted work, which no reflog recovers, and the shared-checkout rule says never to restore a path you do not own; a refusal that prints a destructive command invites it to be pasted. No incident is recorded in this kit: the evidence is the conflict between the printed text and the rule. Not changed here: `cli.py`'s closing line "Commit it, delete it, or do not publish", which another layer of the initiative owns.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `tests/test_publish_remedy_text.py` (new), Core's two `plugin.json` stamps
+- **Affected workflows:** `publish-check`, the push gate and the install gate
+
 ## 2026-12-14
 
 ### INFRA-MODIFIED: The kit starts git by a path found in absolute PATH folders, never by a bare name
