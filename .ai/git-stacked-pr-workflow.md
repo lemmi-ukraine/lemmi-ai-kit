@@ -288,6 +288,10 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **When the coordinator changes an earlier commit of a builder's cumulative patch series,** cut each
   later increment from the builder's per-task snapshots (snapshot N-1 to N) instead of re-applying a
   cumulative patch, and check the clone for `.orig` and `.rej` files.
+- **A spec stacked on a layer still in fix rounds goes stale at its own gate.** At each gate of such a
+  spec, run `git log --oneline <read commit>..<base layer's tip>` and read the base's change rows and
+  lessons dated after the read commit; carry each into the spec or name it in the gate report as not
+  yet settled.
 - **A stack is delivered ready for the owner's review:** complete rows, current descriptions, a review
   guide that says what to skip and how a change is carried up. Ask about merging only after the owner
   says the review is done; a relay that names who merges is routing, not a time to merge.

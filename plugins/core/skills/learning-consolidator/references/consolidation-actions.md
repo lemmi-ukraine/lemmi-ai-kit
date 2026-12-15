@@ -564,7 +564,10 @@ Settling a row by searching for a reworded lesson's home: tie each phrase window
 heading above every hit and read it before a verdict, since one window can join phrases of two
 entries 500 lines apart; write the phrases by hand from the entry's own words, use an automatic
 rare-token filter only as a candidate list, and call a "no home" verdict an upper bound on misses
-until the filter finds a known home it once missed.
+until the filter finds a known home it once missed. When editors return the paragraphs they wrote,
+settle the flags by script from those paragraphs, the decisions, the post-drain buffer and the task
+folder, and read by hand only the rows the script cannot place: one script settled 78 of 79 flags
+from the run's own records.
 
 ## Calibration Examples
 

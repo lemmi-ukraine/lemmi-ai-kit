@@ -263,6 +263,11 @@ Traps met in this repository's own suite; each cost a red run or a false green.
 - A test that commits and then clones a local path passes `--no-local`, or clones a `file://` URI
   with `--depth 1`: a local clone hard-links the objects, and one such test raced git's
   housekeeping.
+- `tests/test_spec_check.py`'s plan-id scan reads shipped sources and skill scripts, never `tests/`:
+  scan a new test file's added lines for plan ids yourself, with a planted id the scan must catch.
+  Its `EXEMPT_SKILL_SCRIPTS` binds whoever next edits an exempt script: read it before planning such
+  an edit, and plan the rewrite of that script's plan ids and the removal of its entry in the same
+  change.
 - Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
   test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
   `env -u GIT_OPTIONAL_LOCKS`.
