@@ -6,12 +6,16 @@ remedy line has had it restored or deleted. So the remedy text of the two probes
 name such files may offer keeping, committing or moving a file, and leaving the checkout
 alone, but never a command or an instruction that destroys it.
 
-These tests pin the forbidden class, not a sentence: the remedy can be reworded freely as
-long as it stays out of that class. The ignored-files remedy is outside this scope, since
-`git clean -X` removes only what git already ignores.
+The forbidden class is: `git restore`, `git checkout` followed by `--`, `HEAD` or `.`,
+`git clean` in any form but `-X`, `git reset`, `git stash`, `rm` and `git rm`, and the
+words "delete it", "discard it", "remove it", "delete the file" and "remove the file".
+These tests pin that class, never a sentence: the remedy can be reworded freely as long
+as it stays out of it. The ignored-files remedy is outside this scope, since `git clean
+-X` removes only what git already ignores.
 
-Each test builds a real git repository and runs the real command through the entry point,
-and neither fakes nor patches anything.
+The two remedy tests build a real git repository and run the real command through the
+entry point, and neither fakes nor patches anything. The planted-line tests show that the
+class can fire and can stay quiet, so a regex that went blind would turn them red.
 """
 
 import json
@@ -45,11 +49,16 @@ _TRACKED = "plugins/core/a.md"
 _UNTRACKED = "plugins/core/b.md"
 
 # A command that discards work, or words that tell the person to. `git clean -X` is the
-# one form that stays allowed: it removes only files git already ignores.
+# one form that stays allowed: it removes only files git already ignores. The `rm`
+# alternative also covers `git rm`; the lookbehind keeps a word that merely ends in "rm"
+# (form, perform) and a hyphenated name from matching.
 _DISCARD_COMMAND = re.compile(
-    r"git restore|git checkout --|git clean(?!\s+-X)|git reset|git stash"
+    r"git restore|git checkout\s+(?:--|HEAD|\.)|git clean(?!\s+-X)|git reset|git stash"
+    r"|(?<![\w-])rm\s"
 )
-_DISCARD_WORDS = re.compile(r"delete it|discard it", re.IGNORECASE)
+_DISCARD_WORDS = re.compile(
+    r"delete it|discard it|remove it|delete the file|remove the file", re.IGNORECASE
+)
 
 # What ends one probe's printed block: the next probe's header, or the closing paragraph.
 _BLOCK_END = re.compile(r"^(BLOCKED |ok     |PUBLISH )")
@@ -144,10 +153,59 @@ def _discarding_lines(block: list[str]) -> list[str]:
 
 
 def _assert_a_real_remedy_naming(block: list[str], path: str) -> None:
-    """Structure only, so a block emptied of its remedy cannot pass as 'forbids nothing'."""
+    """Guard that the slice reached this probe's block and that a remedy was printed in it.
+
+    The block is not empty, `to clear it:` and the planted path are in it, and at least
+    one non-blank line follows `to clear it:`, so a refusal that names no remedy fails
+    here instead of passing as "forbids nothing". No sentence of the remedy is pinned.
+    """
     assert block, "the probe printed nothing under its header"
-    assert any(line.strip() == "to clear it:" for line in block), block
+    marker = [
+        index for index, line in enumerate(block) if line.strip() == "to clear it:"
+    ]
+    assert marker, f"no `to clear it:` line in {block}"
     assert any(path in line for line in block), f"{path} is not listed in {block}"
+    assert any(line.strip() for line in block[marker[0] + 1 :]), (
+        f"no remedy follows `to clear it:` in {block}"
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git restore <path>",
+        "git checkout -- <path>",
+        "git checkout HEAD <path>",
+        "git clean -fd",
+        "git clean -i",
+        "git reset --hard",
+        "git stash -u",
+        "git rm -f <path>",
+        "rm <path>",
+        "delete it",
+        "discard it",
+        "remove it",
+        "delete the file",
+    ],
+)
+def test_the_forbidden_class_fires_on_a_planted_line(line: str) -> None:
+    """A planted positive: the check that guards the remedies can fire on each spelling."""
+    assert _discarding_lines([line]), f"the class is blind to {line!r}"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git clean -Xdn -- <spec>",
+        "git add <path> && git commit",
+        "git clone --no-local . <dir>",
+        "leave it",
+        "perform the form",
+    ],
+)
+def test_the_forbidden_class_stays_quiet_on_a_planted_safe_line(line: str) -> None:
+    """A planted negative: the class does not fire on what the remedies may say."""
+    assert not _discarding_lines([line]), f"the class flags the safe line {line!r}"
 
 
 def test_the_working_tree_remedy_never_tells_the_person_to_discard(
