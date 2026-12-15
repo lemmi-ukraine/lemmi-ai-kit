@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-15
+
+### [SKILL-MODIFIED] post-task-review ships a runner for a fix round's planted mutants
+- **Category:** Quality
+- **Hypothesis:** By running a fix round's mutants through a script that reads each verdict from pytest's JUnit report and refuses a no-op, a collection error and a test that no definition named, we expect no task that uses it to report a mutant as killed when a no-op, a collection error or an unnamed test killed it, because the script reports each of those as unusable or killed not for its reason.
+- **Signal:** In the next 3 tasks that run mutants with the runner, or by 2027-01-31, whichever comes first, read each task's runner report and definitions file and count the mutants reported killed whose kill came from a no-op, a collection error or a test the definitions did not name. Confirm if the count is 0 in all 3 tasks; refute if any task shows 1 or more. If fewer than 3 tasks use it by the date, the entry is inconclusive.
+- **Risk:** The runner reads pytest only, so a task on another test runner never meets it and counts for nothing. A prober can skip it and keep a hand-built loop, which this signal cannot see. A project whose tests write into the working folder is measured from a copy cleaned before each run, so a rare test that needs state from an earlier run reads unusable.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — post-task-review ships `mutant_run.py`, a runner for a fix round's planted mutants that reads each verdict from pytest's JUnit report
+
 ## 2026-12-14
 
 ### [INFRA-ADDED] An opt-in reminder to read a folder's README before editing under it

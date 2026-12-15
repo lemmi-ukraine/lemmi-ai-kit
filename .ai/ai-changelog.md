@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-15
+
+### SKILL-MODIFIED: post-task-review ships `mutant_run.py`, a runner for a fix round's planted mutants that reads each verdict from pytest's JUnit report
+- **What:** a standard-library script in `post-task-review/scripts/` takes the mutants `references/fix-rounds.md` already prescribes as data, in one TOML file: a `[run]` table of the pytest node ids to run (`tests`, with optional `new_tests`, `import_roots` and `probe_module`) and one `[[mutant]]` table per mutant (`id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind = "plant"`, `expect_tests` and `expect_message`). It runs the tests in a copy of the project: unchanged first, then the plant, which must fail every test of the baseline that was not skipped, then each mutant. It prints one verdict per mutant read from pytest's JUnit report, never from the exit code alone: killed (with the node ids that failed), survived, killed not for its reason, or unusable (a collection error, errors and no failures, an old text found the wrong number of times, a run stopped at its first failure, a timeout). A reused `--work` folder is refused when the project changed since it was made. Exit 0 when every mutant was killed for its reason, 1 when one survived or was killed for another reason, 2 when it could not measure; 2 wins. `fix-rounds.md` names the command and the file's keys. It runs pytest only.
+- **Why:** the kit prescribed mutants as data but shipped no runner, so each task rebuilt its own loop and those loops gave false verdicts: a fixture error counted as a kill, a replaced text that matched three sites, a stopped run's mutant taken for the baseline, a copy that was not what the tests imported, a run that named only the first failing test. pytest 9.1.1 also exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module fails to import, so a runner that reads exit codes counts the first as a kill and the second as a survivor.
+- **Files:** `plugins/core/skills/post-task-review/scripts/mutant_run.py` (new), `plugins/core/skills/post-task-review/references/fix-rounds.md`, `tests/test_mutant_run.py` (new), `tests/test_program_lookup.py` (the runner holds a copy of `find_program`, its `git` and `uv` start sites and one allowlist row, so the counts the test asserts rise), `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** a reviewer or fix round that plants mutants (`post-task-review`, `references/fix-rounds.md`); adopter action: none, nothing calls the script unless a prober runs it.
+
 ## 2026-12-14
 
 ### INFRA-MODIFIED: The kit starts git by a path found in absolute PATH folders, never by a bare name
