@@ -123,7 +123,8 @@ At the start of each phase (especially after a context reset):
 5. Check which tasks are marked complete vs remaining
 6. Review the changes that previous phases logged in the overview's Changes after approval (a spec
    under the old rule logs them in the Deviations Log at the end of its `tasks.md`)
-7. Read `.ai/learnings.md` for relevant project knowledge
+7. Read the learnings store (the files of `.ai/learnings/`, and a legacy `.ai/learnings.md`) for
+   relevant project knowledge
 8. Only then begin implementing the current phase's tasks; a task that carries a row of the
    spec's Documentation Impact table updates that doc as built, not as designed
    ([human-docs.md](human-docs.md))

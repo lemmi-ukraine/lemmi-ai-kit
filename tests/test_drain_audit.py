@@ -44,6 +44,27 @@ home that was untracked or ignored read as a loss with nothing naming it. Titles
 and the report names such files on its `untracked` and `ignored` lines while counting none of them
 as a landing, because the commit will not carry them.
 
+Lessons now also live in a store of one file per task, `.ai/learnings/<slug>.md`, beside the legacy
+buffer. The snapshot becomes a directory: the store and the buffer exported from the restore point
+with `git archive`, by the commands the script's docstring prints, which the tests below run as
+written. No file under that directory and no file of the live store folder is a landing site, for
+the two scans and the untracked listing alike, and an entry is counted as the lint reads one: a
+`### [` heading outside a code fence. The one-file snapshot still works for a project with only the
+legacy buffer, and every test above runs it.
+
+Three gaps of that change were closed with it. A fence hid the entries it read as fenced text, so a
+run that lost a lesson exited 0, and two fences left open in one file pair their markers up: every
+heading a fence hides is now audited for a landing as an entry is, one with no landing is a
+`[FENCE?]` row with its line, exit 1, and a file whose fence never closes lists every heading it
+hides. The export commands went on past a failed `mkdir` and past a path `git archive` left out
+for `export-ignore`, exiting 0; they now stop and check the folder against the commit, reading the
+names unquoted. And a one-file snapshot in a project with a store audited the buffer alone; it now
+exits 2 and names the directory form. Each entry is probed on its own text, to the next `### [`
+line fenced or not, so an entry that opens a fence never lands on the lessons it hides; and every
+file is read as the lint reads it, a byte-order mark dropped and lines split on the newline alone,
+so the count and every row's line are the lint's (the tests below hold them to the lint's own
+functions).
+
 The script finds its project from its OWN file (`repo_root` walks up looking for `.ai/`
 beside `.git`), so every test copies it into a throwaway repository: run in place it would
 audit the kit checkout, run as a copy it audits the temporary one. It runs as a subprocess
@@ -60,6 +81,7 @@ import ast
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -70,6 +92,8 @@ from types import ModuleType
 from typing import cast
 
 import pytest
+
+from lemmi_ai_kit import checks
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -1025,10 +1049,12 @@ _SNAPSHOT_DEFINITION = (
     "the buffer as committed at the restore point, read through a scratch file"
 )
 
-# One clause each, matched in the whitespace-folded text of the docstring and of `--help`.
+# One clause each, matched in the whitespace-folded text of the docstring and of `--help`. The
+# definition above is the one-file form, kept for a project with only the legacy buffer; the
+# script now takes the store's directory as well, and still never a commit.
 _RESTORE_POINT_CLAUSES: tuple[str, ...] = (
     _SNAPSHOT_DEFINITION,
-    "takes a file, not a commit",
+    "takes a directory or a file, not a commit",
     "byte copy",
     "never committed",
     "until the audit is clean",
@@ -1391,3 +1417,1337 @@ def test_the_listing_says_when_git_could_not_answer(
     empty = cast("list[str]", module.outside_lines("untracked", []))
     assert cannot != empty, cannot
     assert not any(line.rstrip().endswith(": 0") for line in cannot), cannot
+
+
+# --- a directory snapshot: the store and the legacy buffer, exported with git archive ---------
+
+# The lesson that S10's beta-topic file repeats, and the token both entries carry.
+_GATE_TITLE = "[2026-12-01] Gate: appends stay unmatched"
+_GATE_TOKEN = "gate_append_token"
+_REPEATS_GATE = (
+    "- **Repeats**: .ai/learnings/alpha-task.md: Gate: appends stay unmatched\n"
+)
+
+_LEGACY = ".ai/learnings.md"
+_STORE = ".ai/learnings"
+
+
+@dataclass(frozen=True)
+class _Lesson:
+    path: str  # the legacy buffer or the store file the entry sits in
+    title: str  # the heading's text after `### `, which the report prints
+    token: str  # its one backticked identifier, the probe the audit greps for
+    extra: str = ""  # field lines after its Finding
+
+
+# S10, the mixed store of test-cases.md: 3 legacy entries in two sections and 7 in three store
+# files, in the store's listing order (the legacy buffer, then the store files sorted by name, a
+# part file before its default file). `README.md` and `notes.txt` hold three more `### [` headings
+# that no reader counts, so a reader that counts either gives 12 or 11, never 10.
+_S10: tuple[_Lesson, ...] = (
+    _Lesson(_LEGACY, "[2026-11-01] Legacy hook order", "legacy_hook_token"),
+    _Lesson(_LEGACY, "[2026-11-02] Legacy lint exit", "legacy_lint_token"),
+    # The drain's plan sends this one to `rule:.claude/rules/missing.md`, a file it never creates.
+    _Lesson(_LEGACY, "[2026-11-03] Legacy rule never written", "legacy_rule_token"),
+    _Lesson(
+        f"{_STORE}/2026-12-01-beta-topic.md", "[2026-12-01] Beta one", "beta_one_token"
+    ),
+    _Lesson(
+        f"{_STORE}/2026-12-01-beta-topic.md",
+        "[2026-12-01] Beta repeats the gate lesson",
+        _GATE_TOKEN,
+        _REPEATS_GATE,
+    ),
+    _Lesson(
+        f"{_STORE}/alpha-task--2.md", "[2026-12-01] Alpha part two", "alpha_part_token"
+    ),
+    _Lesson(f"{_STORE}/alpha-task.md", _GATE_TITLE, _GATE_TOKEN),
+    _Lesson(
+        f"{_STORE}/alpha-task.md", "[2026-12-01] Alpha second", "alpha_second_token"
+    ),
+    _Lesson(f"{_STORE}/alpha-task.md", "[2026-12-01] Alpha third", "alpha_third_token"),
+    _Lesson(
+        f"{_STORE}/alpha-task.md", "[2026-12-01] Alpha fourth", "alpha_fourth_token"
+    ),
+)
+# S10-legacy, S10 without the store folder, and S10-store, S10 without the legacy buffer.
+_S10_LEGACY = tuple(lesson for lesson in _S10 if lesson.path == _LEGACY)
+_S10_STORE = tuple(lesson for lesson in _S10 if lesson.path != _LEGACY)
+
+# The two the drain of learnings-storage-and-sharing#TC-137 and #TC-138 promotes: a legacy entry
+# to `AGENTS.md`, and a store entry other than the gate lesson to `docs/x.md`.
+_PROMOTED: tuple[tuple[str, str], ...] = (
+    ("AGENTS.md", "legacy_hook_token"),
+    ("docs/x.md", "alpha_second_token"),
+)
+
+_README = (
+    "# The lesson store\n\nOne file per task. An entry looks like this:\n\n"
+    "### [YYYY-MM-DD] A short title\n- **Finding**: names `readme_example_token`.\n\n"
+    "### [YYYY-MM-DD] Another short title\n- **Finding**: names `readme_other_token`.\n"
+)
+_NOTES_TXT = "### [2026-12-01] A notes entry\n- **Finding**: about `notes_txt_token`.\n"
+
+
+def _lesson_text(lesson: _Lesson) -> str:
+    return (
+        f"### {lesson.title}\n- **Context**: alpha-task: building the store.\n"
+        f"- **Finding**: the lesson is about `{lesson.token}`.\n{lesson.extra}\n"
+    )
+
+
+def _file_texts(lessons: Sequence[_Lesson]) -> dict[str, str]:
+    """Each file's text: the legacy buffer in two `## ` sections, a store file its entries."""
+    texts: dict[str, str] = {}
+    for index, lesson in enumerate(lessons):
+        if lesson.path not in texts:
+            texts[lesson.path] = "# Learnings\n\n" if lesson.path == _LEGACY else ""
+        if lesson.path == _LEGACY and index in (0, 2):
+            texts[lesson.path] += f"## Section {index}\n\n"
+        texts[lesson.path] += _lesson_text(lesson)
+    return texts
+
+
+def _write_tree(root: Path, files: dict[str, str]) -> None:
+    for relative, text in files.items():
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
+def _commit_store(repo: _Repo, lessons: Sequence[_Lesson]) -> str:
+    """Write a store and commit it as the restore point; its commit id."""
+    files = _file_texts(lessons)
+    if any(lesson.path != _LEGACY for lesson in lessons):
+        files[f"{_STORE}/README.md"] = _README
+        files[f"{_STORE}/notes.txt"] = _NOTES_TXT
+    _write_tree(repo.root, files)
+    _git(repo.root, "add", "--", *files)
+    _git(repo.root, "commit", "-q", "-m", "restore point")
+    return _git(repo.root, "rev-parse", "HEAD")
+
+
+def _snapshot_commands() -> str:
+    """The commands the script's docstring prints for making the snapshot directory, as written:
+    the one indented block, its lines up to the blank one after it, that holds
+    `mkdir <snapshot-dir>`."""
+    source = ast.get_docstring(ast.parse(_SCRIPT.read_text(encoding="utf-8"))) or ""
+    blocks = [
+        block
+        for block in re.findall(r"(?:^ +\S.*(?:\n|$))+", source, re.MULTILINE)
+        if "mkdir <snapshot-dir>" in block
+    ]
+    assert len(blocks) == 1, (
+        f"the docstring prints no one block of snapshot commands:\n{source}"
+    )
+    return "\n".join(line.strip() for line in blocks[0].splitlines()) + "\n"
+
+
+# How the shell meets the commands: as a script of their own, where `set -e` holds, or on the left
+# of `||`, where every shell ignores `set -e`, as it does in an `if` condition or in a tool that
+# wraps the command it runs; there each command must stop the block on its own.
+_ERREXIT = ("set-e-holds", "set-e-ignored")
+
+
+def _run_snapshot_commands(
+    repo: _Repo,
+    restore: str,
+    snapshot: Path,
+    errexit: str = "set-e-holds",
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run the docstring's commands from the project root, as a drain does, in a POSIX shell."""
+    shell = shutil.which("bash") or shutil.which("sh")
+    assert shell is not None, (
+        "the snapshot commands run in a POSIX shell, and none was found"
+    )
+    script = (
+        _snapshot_commands()
+        .replace("<restore-commit>", restore)
+        .replace("<snapshot-dir>", shlex.quote(snapshot.as_posix()))
+    )
+    if errexit == "set-e-ignored":
+        script = f"(\n{script}) || exit 3\n"
+    return subprocess.run(
+        [shell, "-c", script],
+        cwd=repo.root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+
+def _export_snapshot(
+    repo: _Repo, restore: str, snapshot: Path, errexit: str = "set-e-holds"
+) -> Path:
+    """The docstring's commands run as a drain runs them, and they succeed."""
+    done = _run_snapshot_commands(repo, restore, snapshot, errexit)
+    assert done.returncode == 0, (
+        f"the snapshot commands failed: {done.stdout}{done.stderr}"
+    )
+    return snapshot
+
+
+def _drain(repo: _Repo, *, keep_beta_repeat: bool = False) -> None:
+    """Stage a drain: promote `_PROMOTED`, empty the legacy buffer to its header and remove every
+    store entry, or every one but beta-topic's repeating entry."""
+    for relative, token in _PROMOTED:
+        _stage(repo, relative, f"A promoted rule names `{token}`.\n")
+    _write_tree(repo.root, {_LEGACY: "# Learnings\n"})
+    _git(repo.root, "add", _LEGACY)
+    removed = {lesson.path for lesson in _S10 if lesson.path != _LEGACY}
+    if keep_beta_repeat:
+        beta = f"{_STORE}/2026-12-01-beta-topic.md"
+        removed.discard(beta)
+        kept = next(lesson for lesson in _S10 if lesson.extra and lesson.path == beta)
+        _write_tree(repo.root, {beta: _lesson_text(kept)})
+        _git(repo.root, "add", beta)
+    _git(repo.root, "rm", "-q", "--", *sorted(removed))
+
+
+def _loss_rows(output: str) -> list[tuple[str, str | None]]:
+    """Each `[LOSS?]` row's title and the file the report names under it (None when it names
+    none)."""
+    lines = output.splitlines()
+    rows: list[tuple[str, str | None]] = []
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"\s*\[LOSS\?\]\s+(.*)", line)
+        if match is None:
+            continue
+        follow = lines[index + 1] if index + 1 < len(lines) else ""
+        named = re.fullmatch(r"\s+file\s*:\s*(.+)", follow)
+        rows.append((match.group(1).strip(), named.group(1).strip() if named else None))
+    return rows
+
+
+def _titles(lessons: Sequence[_Lesson]) -> set[str]:
+    return {lesson.title for lesson in lessons}
+
+
+def _not_promoted() -> tuple[_Lesson, ...]:
+    promoted = {token for _, token in _PROMOTED}
+    return tuple(lesson for lesson in _S10 if lesson.token not in promoted)
+
+
+def test_a_directory_snapshot_audits_every_entry_of_both_formats(
+    repo: _Repo, tmp_path: Path
+) -> None:
+    """learnings-storage-and-sharing#TC-137. S10 is the restore point and the docstring's
+    commands export it to a folder outside the project; the drain promotes one legacy entry to
+    `AGENTS.md` and one store entry to `docs/x.md`, and removes all 10. Every entry is audited: 10
+    scanned, the two promoted landed, the other 8 rows to adjudicate, each row naming the file it
+    came from, store files among them, and the entry planned for a rule file the drain never wrote
+    among the losses. Red before the fix: a directory was `snapshot not found`, exit 2."""
+    restore = _commit_store(repo, _S10)
+    snapshot = _export_snapshot(repo, restore, tmp_path / "snapshot")
+    _drain(repo)
+    done = _run(repo, str(snapshot), restore)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout) == {
+        "entries scanned": 10,
+        "landed (>=1 tok)": 2,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 8,
+    }, done.stdout
+    expected = {(lesson.title, lesson.path) for lesson in _not_promoted()}
+    assert set(_loss_rows(done.stdout)) == expected, done.stdout
+    assert any(path != _LEGACY for _, path in expected), "no loss row from a store file"
+    assert not (repo.root / ".claude" / "rules" / "missing.md").exists()
+    assert "[2026-11-03] Legacy rule never written" in _lost_titles(done.stdout)
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_no_store_file_and_no_snapshot_file_is_a_landing_site(
+    repo: _Repo, mode: str
+) -> None:
+    """learnings-storage-and-sharing#TC-138, the adversarial row. As #TC-137, with beta-topic's
+    repeating entry kept in the store, and three more holders of the gate lesson's token: the
+    snapshot directory inside the project and staged, a peer's entry appended to beta-topic during
+    the drain (staged, so its lines are added), and a peer's new store file left untracked. The
+    surfaces reach the store's files and the snapshot's. Still no entry lands but the two
+    promoted, the gate lesson stays a row, and the untracked listing names no store or snapshot
+    file while it names a real home beside them (the planted positive). Red before the fix: a
+    directory was `snapshot not found`, exit 2; and with the directory read but the old rule, the
+    snapshot's store files and the live store land every entry they hold."""
+    restore = _commit_store(repo, _S10)
+    (repo.root / "scratch").mkdir()
+    _export_snapshot(repo, restore, repo.root / "scratch" / "snapshot")
+    _git(repo.root, "add", "scratch")
+    _drain(repo, keep_beta_repeat=True)
+    peer = _Lesson(
+        f"{_STORE}/2026-12-01-beta-topic.md",
+        "[2026-12-02] A peer repeats the gate lesson again",
+        _GATE_TOKEN,
+        _REPEATS_GATE,
+    )
+    _stage(repo, peer.path, _lesson_text(peer))
+    _leave_untracked(repo, f"{_STORE}/2026-12-02-peer-topic.md", _lesson_text(peer))
+    _leave_untracked(repo, "docs/untracked-home.md", "A note that names no lesson.\n")
+    before, after = _scan(repo, mode)
+    surfaces = ("--surface", f"{_STORE}/*.md", "--surface", "scratch/**/*.md")
+    snapshot = repo.root / "scratch" / "snapshot"
+    done = _run(repo, *before, *surfaces, str(snapshot), *after)
+    assert done.returncode == 1, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert (counts["entries scanned"], counts["landed (>=1 tok)"]) == (10, 2), (
+        done.stdout
+    )
+    assert _lost_titles(done.stdout) == _titles(_not_promoted()), done.stdout
+    assert _GATE_TITLE in _lost_titles(done.stdout), done.stdout
+    if mode == "sound":
+        assert _outside(done.stdout, "untracked") == ["docs/untracked-home.md"], (
+            done.stdout
+        )
+
+
+def _no_entry_tree(snapshot: Path) -> None:
+    """A snapshot directory whose every `### ` heading is one the lint does not read as an entry:
+    the buffer's header alone, the store README's examples, a fenced heading and one without `[`
+    in a store file, an entry in a subfolder file and one in a `.txt` file."""
+    fenced = (
+        "```markdown\n### [2026-12-01] Inside a fence\n- names `fenced_token`.\n```\n"
+    )
+    _write_tree(
+        snapshot,
+        {
+            _LEGACY: "# Learnings\n\nNothing yet.\n",
+            f"{_STORE}/README.md": _README,
+            f"{_STORE}/alpha-task.md": fenced
+            + "### Not an entry\n- names `bare_token`.\n",
+            f"{_STORE}/sub/x.md": _lesson_text(_S10[0]),
+            f"{_STORE}/notes.txt": _NOTES_TXT,
+        },
+    )
+
+
+@pytest.mark.parametrize("shape", ["empty", "no-entry-heading"])
+def test_a_snapshot_directory_holding_no_entry_exits_two(
+    repo: _Repo, tmp_path: Path, shape: str
+) -> None:
+    """learnings-storage-and-sharing#TC-139 (a). A folder with nothing in it, and one whose
+    headings are none of them an entry (G-4, G-5): nothing was measured, so exit 2 and the output
+    says the snapshot holds no entry, never a usage error and never exit 0. Red before the fix:
+    `snapshot not found`."""
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    if shape == "no-entry-heading":
+        _no_entry_tree(snapshot)
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "no entries found" in done.stdout, done.stdout
+    assert "usage:" not in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
+# (id, the path inside the snapshot that cannot be read, the lessons readable beside it): HELD,
+# a directory at a store file's path; a directory at the legacy buffer's path; and a file where the
+# store folder should be (G-3, CH-35).
+_UNREADABLE: tuple[tuple[str, str, tuple[_Lesson, ...]], ...] = (
+    ("held", f"{_STORE}/held.md", _S10),
+    ("buffer-is-a-folder", _LEGACY, _S10_STORE),
+    ("store-is-a-file", _STORE, _S10_LEGACY),
+)
+
+
+@pytest.mark.parametrize(
+    ("unreadable", "readable"),
+    [(path, lessons) for _, path, lessons in _UNREADABLE],
+    ids=[name for name, _, _ in _UNREADABLE],
+)
+def test_a_snapshot_directory_with_a_part_it_cannot_read_exits_two(
+    repo: _Repo, tmp_path: Path, unreadable: str, readable: tuple[_Lesson, ...]
+) -> None:
+    """learnings-storage-and-sharing#TC-139 (b). A part of the snapshot that cannot be read is
+    never skipped: exit 2, the output says the snapshot could not be read and names the part, and
+    no count is printed, since counts of the readable rest would read as a whole audit. Red before
+    the fix: `snapshot not found`."""
+    snapshot = tmp_path / "snapshot"
+    _write_tree(snapshot, _file_texts(readable))
+    if unreadable == _STORE:
+        (snapshot / _STORE).write_text("not a folder\n", encoding="utf-8")
+    else:
+        (snapshot / unreadable).mkdir(parents=True)
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "could not read the snapshot" in done.stdout, done.stdout
+    assert unreadable in done.stdout.replace("\\", "/"), done.stdout
+    assert "entries scanned" not in done.stdout, done.stdout
+    assert "usage:" not in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
+def test_a_fenced_heading_and_a_heading_without_a_bracket_are_not_entries(
+    repo: _Repo,
+) -> None:
+    """T4's G-5 criterion on the one-file snapshot: an entry is a `### [` heading outside a code
+    fence, as the lint reads one. A fenced `### [` heading inside the one entry and a `### `
+    heading without `[` after it are not entries, so 1 is scanned. Red before the fix: the
+    splitter took the fenced heading as a second entry, 2 scanned."""
+    text = (
+        "# Learnings\n\n"
+        "### [2026-12-01] The one entry\n- **Finding**: about `one_entry_token`.\n"
+        "```markdown\n### [2026-12-01] Inside a fence\n- names `fenced_token`.\n```\n\n"
+        "### Not an entry\n- names `bare_token`.\n"
+    )
+    snapshot = repo.root / ".ai" / "snapshot.md"
+    snapshot.write_text(text, encoding="utf-8")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout)["entries scanned"] == 1, done.stdout
+    assert _lost_titles(done.stdout) == {"[2026-12-01] The one entry"}, done.stdout
+
+
+# (id, the fixture's lessons, its count): S10, S10-legacy (no store folder) and S10-store (no
+# legacy buffer). `git archive` fails on a path the commit lacks, so the last two show that the
+# commands export a project that holds only one of the two paths.
+_FIXTURES: tuple[tuple[str, tuple[_Lesson, ...], int], ...] = (
+    ("S10", _S10, 10),
+    ("S10-legacy", _S10_LEGACY, 3),
+    ("S10-store", _S10_STORE, 7),
+    # A store file whose name git quotes by default (`core.quotePath`): the commands' check that
+    # every committed file reached the folder must read the name as the folder holds it.
+    (
+        "non-ascii-name",
+        (
+            _Lesson(
+                f"{_STORE}/2026-12-01-café-topic.md",
+                "[2026-12-01] Café topic",
+                "cafe_topic_token",
+            ),
+        ),
+        1,
+    ),
+    # A store file whose name `core.quotePath=false` still quotes: a quote, a backslash and two
+    # control characters, a tab and a newline. The check must read the names unquoted, NUL
+    # separated, since a newline ends a name for a reader of lines.
+    (
+        "quoted-name",
+        (
+            _Lesson(
+                f'{_STORE}/2026-12-01-a"b\\c\td\ne-topic.md',
+                "[2026-12-01] Quoted topic",
+                "quoted_topic_token",
+            ),
+        ),
+        1,
+    ),
+)
+# The characters Windows refuses in a file name, which only the quoted-name fixture holds.
+_NAME_CHARS_WINDOWS_REFUSES = '"\\\t\n'
+
+
+@pytest.mark.parametrize("errexit", _ERREXIT)
+@pytest.mark.parametrize(
+    ("lessons", "count"),
+    [(lessons, count) for _, lessons, count in _FIXTURES],
+    ids=[name for name, _, _ in _FIXTURES],
+)
+def test_the_docstring_s_commands_export_a_snapshot_of_either_path_or_both(
+    repo: _Repo,
+    tmp_path: Path,
+    lessons: tuple[_Lesson, ...],
+    count: int,
+    errexit: str,
+) -> None:
+    """The interface a drain and the consolidation critic cite: the docstring's commands export the
+    restore point to a folder that the audit reads whole, with both paths, the buffer alone or the
+    store alone, whether the shell keeps their `set -e` or ignores it (the control for the failure
+    cases below: the wrapper that ignores it does not fail a sound export). Red before the fix: the
+    docstring printed no such commands, and a directory was `snapshot not found`. The one-file form
+    still reads a buffer-only project, with the same count as its directory (T4: the single-file
+    snapshot still works). Red before the round-4 fix for the quoted name: the check read the name
+    git quoted, found no such file and exited 1, `not exported (export-ignore?)`."""
+    if os.name == "nt" and any(
+        char in lesson.path
+        for lesson in lessons
+        for char in _NAME_CHARS_WINDOWS_REFUSES
+    ):
+        pytest.skip("Windows refuses this file name: counted, never a pass")
+    restore = _commit_store(repo, lessons)
+    snapshot = _export_snapshot(repo, restore, tmp_path / "snapshot", errexit)
+    done = _run(repo, str(snapshot), restore)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout)["entries scanned"] == count, done.stdout
+    if all(lesson.path == _LEGACY for lesson in lessons):
+        assert not (snapshot / _STORE).exists()
+        one_file = tmp_path / "pre-drain-snapshot.md"
+        one_file.write_text(
+            _git(repo.root, "show", f"{restore}:{_LEGACY}") + "\n", encoding="utf-8"
+        )
+        single = _run(repo, str(one_file), restore)
+        assert single.returncode == 1, single.stdout + single.stderr
+        assert _counts(single.stdout)["entries scanned"] == count, single.stdout
+
+
+def _commit_attributes(repo: _Repo, line: str) -> None:
+    """Commit a `.gitattributes` holding `line`, as a project that keeps a folder out of its
+    release archives does."""
+    _write_tree(repo.root, {".gitattributes": f"{line}\n"})
+    _git(repo.root, "add", ".gitattributes")
+    _git(repo.root, "commit", "-q", "-m", "attributes")
+
+
+# (id, what the run meets): a committed `export-ignore` on the store folder, which `git archive`
+# leaves out with no error; the same on `.ai/`, which leaves the folder empty; a snapshot folder
+# that already exists, holding a stale file from an earlier drain; a restore commit that is no
+# commit at all, which the per-path guard would read as a commit holding neither path; and a `tar`
+# that writes every file and then fails, as on a write error at close, which the closing check
+# cannot see because every file is there.
+_EXPORT_FAILURES = (
+    "store-export-ignore",
+    "ai-export-ignore",
+    "folder-exists",
+    "not-a-commit",
+    "tar-fails",
+)
+_PLANTED_TAR_FAILURE = "tar: a planted failure after every file was written"
+
+
+def _failing_tar(folder: Path) -> dict[str, str]:
+    """An environment whose `tar` runs the real one and then exits 1. A PATH shim, only to fire the
+    export line's own guard: the real `tar` never fails on demand."""
+    real = shutil.which("tar")
+    assert real is not None, "the snapshot commands need tar, and none was found"
+    folder.mkdir()
+    shim = folder / "tar"
+    shim.write_text(
+        f'#!/bin/sh\n{shlex.quote(real)} "$@" || exit\n'
+        f"echo {shlex.quote(_PLANTED_TAR_FAILURE)} >&2\nexit 1\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    return {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+
+@pytest.mark.parametrize("errexit", _ERREXIT)
+@pytest.mark.parametrize("failure", _EXPORT_FAILURES)
+def test_the_docstring_s_commands_fail_when_the_folder_would_not_be_the_restore_point(
+    repo: _Repo, tmp_path: Path, failure: str, errexit: str
+) -> None:
+    """The commands stop with a non-zero exit, never with a folder that silently differs from the
+    restore point: the audit only reads the folder, so a store file the export left out, or a stale
+    file it left in, would never show. They stop so where the shell ignores their `set -e` as well,
+    as on the left of `||`. Red before the round-2 fix: each of the four exited 0 (the
+    export-ignore cases with the store, or every file, missing from the folder; an existing folder
+    extracted over; a mistyped commit an empty folder). Red before the round-3 fix where `set -e` is
+    ignored: the existing folder was extracted over, the mistyped commit made an empty folder, and
+    a failed `tar` went on to the check, which every file passed, all exit 0."""
+    if failure == "store-export-ignore":
+        _commit_attributes(repo, f"/{_STORE} export-ignore")
+    elif failure == "ai-export-ignore":
+        _commit_attributes(repo, "/.ai export-ignore")
+    restore = _commit_store(repo, _S10)
+    snapshot = tmp_path / "snapshot"
+    if failure == "folder-exists":
+        _write_tree(snapshot, {f"{_STORE}/old-task.md": _lesson_text(_S10[3])})
+    if failure == "not-a-commit":
+        restore = "no-such-restore-commit"
+    env = None
+    if failure == "tar-fails":
+        if os.name == "nt":
+            pytest.skip(
+                "a PATH shim for tar needs a POSIX system: counted, never a pass"
+            )
+        env = _failing_tar(tmp_path / "bin")
+    done = _run_snapshot_commands(repo, restore, snapshot, errexit, env)
+    assert done.returncode != 0, (
+        f"the commands exited 0 on {failure}: {done.stdout}{done.stderr}"
+    )
+    if failure.endswith("export-ignore"):
+        committed = {lesson.path for lesson in _S10} | {f"{_STORE}/README.md"}
+        assert any(path in done.stderr for path in committed), (
+            f"the failure names no file the export left out: {done.stderr}"
+        )
+    if failure == "folder-exists":
+        assert not (snapshot / _LEGACY).exists(), (
+            "the export went on into the old folder"
+        )
+    if failure == "not-a-commit":
+        assert not snapshot.exists(), (
+            "a folder was made for a commit that does not exist"
+        )
+    if failure == "tar-fails":
+        assert _PLANTED_TAR_FAILURE in done.stderr, (
+            f"the shim did not run: {done.stderr}"
+        )
+        assert (snapshot / _LEGACY).is_file(), "the shim wrote no file"
+
+
+_FENCE_OPENER = "[2026-12-01] Opens a fence that never closes"
+_FENCE_HIDDEN = "[2026-12-01] Hidden after the fence"
+# An entry whose own token was promoted and whose example opens a fence it never closes, then an
+# entry that landed nowhere: the lint reads the second heading as fenced text, so G-5 counts one
+# entry here, and the second is hidden from the audit.
+_FENCE_TEXT = (
+    f"### {_FENCE_OPENER}\n- **Finding**: about `fence_opener_token`, shown below.\n\n"
+    "```text\nan example its author never closed\n\n"
+    f"### {_FENCE_HIDDEN}\n- **Finding**: about `fence_hidden_token`, promoted nowhere.\n"
+)
+_FENCE_PAST = "[2026-12-01] Hidden past a closed block"
+# The same, then a code block its author closed, then one more entry that landed nowhere. Under the
+# lint's toggle the block's first marker closes the open fence and its last marker opens a new one,
+# so both later headings are fenced text, one before the block and one after it: no single marker
+# hides them, and a row that counts only the headings after the last marker loses the first.
+_FENCE_PAST_TEXT = (
+    _FENCE_TEXT
+    + "\n```python\nclosed_block = 1\n```\n\n"
+    + f"### {_FENCE_PAST}\n- **Finding**: about `fence_past_token`, promoted nowhere.\n"
+)
+# (id, the fenced file's text, the titles the fence reading hides in it)
+_FENCE_SHAPES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("fence-only", _FENCE_TEXT, (_FENCE_HIDDEN,)),
+    ("past-a-closed-block", _FENCE_PAST_TEXT, (_FENCE_HIDDEN, _FENCE_PAST)),
+)
+_FENCE_LANDED = _Lesson(
+    _LEGACY, "[2026-12-01] Landed before the fence", "fence_landed_token"
+)
+_FENCE_BETA = _Lesson(
+    f"{_STORE}/beta-task.md",
+    "[2026-12-01] Beta after the fenced file",
+    "fence_beta_token",
+)
+
+
+@dataclass(frozen=True)
+class _FenceRow:
+    file: str | None  # the file the row names
+    hides: int | None  # the count on its `hides` line
+    listed: tuple[tuple[int, str], ...]  # each heading it lists: its line and its title
+
+
+@dataclass(frozen=True)
+class _HiddenRow:
+    title: str  # the hidden heading's title, as the row's own line gives it
+    file: str | None  # the file the row names
+    line: int | None  # the heading's own line in that file
+
+
+def _fence_rows(output: str) -> list[_FenceRow]:
+    """Each `[FENCE?]` row of a file whose fence never closes: the file it names, the count it says
+    the fence reading hides, and the headings it lists under that count, one `line N: title` line
+    each."""
+    lines = output.splitlines()
+    rows: list[_FenceRow] = []
+    for index, line in enumerate(lines):
+        if (
+            re.fullmatch(r"\s*\[FENCE\?\] a code fence that never closes.*", line)
+            is None
+        ):
+            continue
+        follow = "\n".join(lines[index + 1 : index + 3])
+        named = re.search(r"^\s+file\s*:\s*(.+)$", follow, re.MULTILINE)
+        hides = re.search(r"^\s+hides\s*:\s*(\d+)\b", follow, re.MULTILINE)
+        listed: list[tuple[int, str]] = []
+        for later in lines[index + 3 :]:
+            heading = re.fullmatch(r"\s+line (\d+): (.+)", later)
+            if heading is None:
+                break
+            listed.append((int(heading.group(1)), heading.group(2).strip()))
+        rows.append(
+            _FenceRow(
+                named.group(1).strip() if named else None,
+                int(hides.group(1)) if hides else None,
+                tuple(listed),
+            )
+        )
+    return rows
+
+
+def _hidden_rows(output: str) -> list[_HiddenRow]:
+    """Each `[FENCE?]` row of one hidden heading that landed nowhere: its title (a `### [` heading's,
+    so it starts with `[`), and the file and the line the two lines under it name."""
+    lines = output.splitlines()
+    rows: list[_HiddenRow] = []
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"\s*\[FENCE\?\] (\[.*)", line)
+        if match is None:
+            continue
+        follow = "\n".join(lines[index + 1 : index + 3])
+        named = re.search(r"^\s+file\s*:\s*(.+)$", follow, re.MULTILINE)
+        number = re.search(r"^\s+line\s*:\s*(\d+)\b", follow, re.MULTILINE)
+        rows.append(
+            _HiddenRow(
+                match.group(1).strip(),
+                named.group(1).strip() if named else None,
+                int(number.group(1)) if number else None,
+            )
+        )
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("fenced_text", "hidden"),
+    [(text, hidden) for _, text, hidden in _FENCE_SHAPES],
+    ids=[name for name, _, _ in _FENCE_SHAPES],
+)
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_code_fence_that_never_closes_is_a_row_and_never_a_clean_audit(
+    repo: _Repo,
+    tmp_path: Path,
+    form: str,
+    fenced_text: str,
+    hidden: tuple[str, ...],
+) -> None:
+    """G-5's count is kept, and a fence that never closes is reported, never passed over: a landed
+    entry, then one that opens a fence with its own promoted token, then an entry that landed
+    nowhere, and in the second shape a closed code block and one more such entry. The lint reads
+    those later headings as fenced text, so they are no entries of the count; the run names the
+    file, lists every `### [` heading the fence reading hides in it with its line and title, gives
+    each hidden heading that landed nowhere a row of its own with its line, and exits 1, rows to
+    adjudicate. In the directory form a later store file is read whole, since a fence ends with its
+    file. Red before the round-2 fix: every counted entry landed and the run exited 0, a clean
+    audit with a lesson lost. Red before the round-3 fix in the second shape: the row counted only
+    the headings after the last marker, `hides : 1`, and the entry between the open fence and the
+    closed block was named nowhere. Red before the round-4 fix: no hidden heading had a row of its
+    own."""
+    head = "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        fenced_file, named = snapshot, str(snapshot)
+        fenced_text = head + fenced_text
+        snapshot.write_text(fenced_text, encoding="utf-8")
+        promoted, scanned = (_FENCE_LANDED.token, "fence_opener_token"), 2
+    else:
+        snapshot = tmp_path / "snapshot"
+        _write_tree(
+            snapshot,
+            {
+                _LEGACY: head,
+                f"{_STORE}/alpha-task.md": fenced_text,
+                _FENCE_BETA.path: _lesson_text(_FENCE_BETA),
+            },
+        )
+        fenced_file = snapshot / _STORE / "alpha-task.md"
+        named = f"{_STORE}/alpha-task.md"
+        promoted = (_FENCE_LANDED.token, "fence_opener_token", _FENCE_BETA.token)
+        scanned = 3
+    assert fenced_file.read_text(encoding="utf-8") == fenced_text
+    # Each hidden heading's line, found by its text and counted from 1 as an editor counts.
+    expected = tuple(
+        (fenced_text.splitlines().index(f"### {title}") + 1, title) for title in hidden
+    )
+    for token in promoted:
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _fence_rows(done.stdout) == [_FenceRow(named, len(hidden), expected)], (
+        done.stdout
+    )
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, number) for number, title in expected
+    ], done.stdout
+
+
+# Two entries of one file each open a fence and never close it (round 2's second reader, N1).
+# Under the lint's toggle the second opener closes the first, so the markers pair up, and every
+# `### [` heading between them is fenced text: no entry of the count, and no file with an odd count
+# of markers to name. The opener's own token was promoted, so its chunk, which runs over the
+# hidden text, lands; the two hidden lessons landed nowhere.
+_PAIRED_OPENER = "[2026-12-01] Opens a fence it never closes"
+_PAIRED_HIDDEN = "[2026-12-01] Hidden lesson"
+_PAIRED_SECOND = "[2026-12-01] Second author also forgets"
+_PAIRED_TEXT = (
+    f"### {_PAIRED_OPENER}\n- **Finding**: about `paired_opener_token`, shown below.\n\n"
+    "```text\nan example its author never closed\n\n"
+    f"### {_PAIRED_HIDDEN}\n- **Finding**: about `paired_hidden_token`, promoted nowhere.\n\n"
+    f"### {_PAIRED_SECOND}\n- **Finding**: about `paired_second_token`, promoted nowhere.\n\n"
+    "```python\nanother_example_never_closed = 1\n"
+)
+
+
+def _fenced_snapshot(
+    repo: _Repo, tmp_path: Path, form: str, fenced_text: str
+) -> tuple[Path, str, str, int]:
+    """A snapshot whose fenced file follows a landed legacy entry: in the one-file form the buffer
+    alone, in the directory form a store file between the buffer and a later store file. The
+    snapshot, the fenced file's text, the name a row gives that file, and the entries it holds
+    beside those of `fenced_text`."""
+    head = "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        snapshot.write_text(head + fenced_text, encoding="utf-8")
+        return snapshot, head + fenced_text, str(snapshot), 1
+    snapshot = tmp_path / "snapshot"
+    _write_tree(
+        snapshot,
+        {
+            _LEGACY: head,
+            f"{_STORE}/alpha-task.md": fenced_text,
+            _FENCE_BETA.path: _lesson_text(_FENCE_BETA),
+        },
+    )
+    return snapshot, fenced_text, f"{_STORE}/alpha-task.md", 2
+
+
+def _line_of(text: str, title: str) -> int:
+    """The line of a title's heading in a file's text, counted from 1 as an editor counts."""
+    return text.splitlines().index(f"### {title}") + 1
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_two_fences_left_open_in_one_file_never_hide_a_lesson_behind_a_clean_audit(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """G-5's count is kept, and a heading the fence reading hides is audited for a landing as an
+    entry is, whether the file's markers pair up or not. Two entries each leave a fence open, so
+    the markers pair up and the two lessons between them are fenced text: the entries counted all
+    land, and each hidden lesson with no landing is a `[FENCE?]` row naming its own line and title,
+    exit 1. No row says a fence never closes, since the count of markers is even. Red before the
+    round-4 fix: no row at all and exit 0, a clean audit with two lessons lost (the base gave both
+    as `[LOSS?]` rows, exit 1)."""
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, _PAIRED_TEXT
+    )
+    scanned = others + 1  # the opener: the two lessons after it are fenced text
+    for token in (_FENCE_LANDED.token, "paired_opener_token", _FENCE_BETA.token):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, _line_of(fenced_text, title))
+        for title in (_PAIRED_HIDDEN, _PAIRED_SECOND)
+    ], done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+
+
+_EXAMPLE_TITLE = "[2026-12-01] An example of the entry format"
+_EXAMPLE_PARENT = "[2026-12-01] Shows an example entry"
+# An entry that shows an example entry in a fence its author closed, then an entry that landed: the
+# lint reads the example's heading as fenced text, no entry, and the example's own text, up to the
+# next `### [` line, holds one token, `example_inner_token`, never the next entry's.
+_EXAMPLE_TEXT = (
+    f"### {_EXAMPLE_PARENT}\n"
+    "- **Finding**: about `example_parent_token`, with an example:\n\n"
+    "```markdown\n"
+    f"### {_EXAMPLE_TITLE}\n- **Finding**: names `example_inner_token`.\n"
+    "```\n\n"
+    "### [2026-12-01] After the example\n- **Finding**: about `example_after_token`.\n"
+)
+
+
+@pytest.mark.parametrize("home", ["in-a-home", "in-no-home"])
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_fenced_example_heading_is_a_row_only_when_its_text_landed_nowhere(
+    repo: _Repo, tmp_path: Path, form: str, home: str
+) -> None:
+    """A properly fenced example heading is audited as an entry is and is no entry of the count.
+    When the drain promoted its text with its entry, it gets no row and the audit is clean, exit 0:
+    a fenced example costs no row once it has a home (the control, green before the round-4 fix
+    too, which stops a fix that makes every fenced heading a row). When only its entry was
+    promoted, the example is a `[FENCE?]` row naming its line and title, exit 1 (the planted
+    positive, red before the round-4 fix: no row and exit 0), though the entry after it landed:
+    the example is probed on its own text."""
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, _EXAMPLE_TEXT
+    )
+    scanned = others + 2  # the entry that shows the example, and the one after it
+    promoted = [
+        _FENCE_LANDED.token,
+        "example_parent_token",
+        "example_after_token",
+        _FENCE_BETA.token,
+    ]
+    if home == "in-a-home":
+        promoted.append("example_inner_token")
+    for token in promoted:
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+    if home == "in-a-home":
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "[FENCE?]" not in done.stdout, done.stdout
+    else:
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert _hidden_rows(done.stdout) == [
+            _HiddenRow(_EXAMPLE_TITLE, named, _line_of(fenced_text, _EXAMPLE_TITLE))
+        ], done.stdout
+
+
+# --- each entry is probed on its own text, and every file is read as the lint reads it ---------
+
+
+def _lint_listing(snapshot: Path) -> list[tuple[str, int, str]]:
+    """Each entry the lint lists in a snapshot, as `(file, line, title)`: a directory through the
+    lint's own store reader (the snapshot is laid out as the project is), one file through the
+    lint's own reading of a file. The audit's count and lines are held to this."""
+    if snapshot.is_dir():
+        store = checks.read_learnings_store(snapshot)
+        assert not store.unreadable, store.unreadable
+        texts = list(store.texts)
+    else:
+        texts = [(str(snapshot), checks.read_text(snapshot))]
+    return [
+        (where, line, title.strip())
+        for where, text in texts
+        for line, title in checks.learning_entries(text)
+    ]
+
+
+def _lint_line(path: Path, title: str) -> int:
+    """The line of a title's heading in a file, numbered as the lint numbers lines: the file read
+    as the lint reads it, split on the newline alone, counted from 1."""
+    return checks.newline_lines(checks.read_text(path)).index(f"### {title}") + 1
+
+
+def _loss_probes(output: str) -> dict[str, list[str]]:
+    """Each `[LOSS?]` row's title and the probes the row prints under it."""
+    lines = output.splitlines()
+    rows: dict[str, list[str]] = {}
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"\s*\[LOSS\?\]\s+(.*)", line)
+        if match is None:
+            continue
+        for later in lines[index + 1 : index + 3]:
+            probes = re.fullmatch(r"\s+probes\s*:\s*(\[.*\])", later)
+            if probes is not None:
+                rows[match.group(1).strip()] = cast(
+                    list[str], ast.literal_eval(probes.group(1))
+                )
+                break
+    return rows
+
+
+@dataclass(frozen=True)
+class _BorrowCase:
+    text: str  # the fenced file's text, which follows a landed legacy entry
+    counted: int  # the entries of the text that G-5 counts
+    tokens: tuple[str, ...]  # every backticked token of the text
+    unpromoted: str  # the one token the drain promoted nowhere
+    lost: tuple[str, ...]  # each `[LOSS?]` row's title, probed on `unpromoted` alone
+    hidden: tuple[str, ...]  # the title of each hidden heading that landed nowhere
+
+
+_PAIRED_TOKENS = ("paired_opener_token", "paired_hidden_token", "paired_second_token")
+_EXAMPLE_TOKENS = ("example_parent_token", "example_inner_token", "example_after_token")
+_BORROW_CASES: dict[str, _BorrowCase] = {
+    # The opener's own lesson landed nowhere, and both lessons its fence hides landed.
+    "opener-lost": _BorrowCase(
+        _PAIRED_TEXT, 1, _PAIRED_TOKENS, "paired_opener_token", (_PAIRED_OPENER,), ()
+    ),
+    # The opener landed, and one of the lessons its fence hides landed nowhere.
+    "hidden-lost": _BorrowCase(
+        _PAIRED_TEXT, 1, _PAIRED_TOKENS, "paired_second_token", (), (_PAIRED_SECOND,)
+    ),
+    # The entry that shows a closed example landed nowhere, and the example's text landed.
+    "example-parent-lost": _BorrowCase(
+        _EXAMPLE_TEXT,
+        2,
+        _EXAMPLE_TOKENS,
+        "example_parent_token",
+        (_EXAMPLE_PARENT,),
+        (),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_BORROW_CASES))
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_an_entry_is_probed_on_its_own_text_never_on_a_heading_a_fence_hides(
+    repo: _Repo, tmp_path: Path, form: str, case: str
+) -> None:
+    """Each entry is probed on its own text, from its heading to the next `### [` line, fenced or
+    not, as each hidden heading is; G-5's count stays the lint's. An entry that opens a fence (or
+    shows a closed example) and landed nowhere is a `[LOSS?]` row probed on its own token alone,
+    though the lessons its fence hides landed: exit 1. Red before the fix (`opener-lost`,
+    `example-parent-lost`): the entry's probe ran to the next counted heading, took in the hidden
+    lessons' tokens and landed on them, so the run exited 0, a clean audit with a lesson lost. The
+    `hidden-lost` control, green before the fix too, keeps a lost hidden lesson reported while its
+    opener landed."""
+    borrow = _BORROW_CASES[case]
+    snapshot, fenced_text, named, others = _fenced_snapshot(
+        repo, tmp_path, form, borrow.text
+    )
+    promoted = [
+        _FENCE_LANDED.token,
+        _FENCE_BETA.token,
+        *(token for token in borrow.tokens if token != borrow.unpromoted),
+    ]
+    for token in promoted:
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    scanned = others + borrow.counted
+    assert len(_lint_listing(snapshot)) == scanned
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned - len(borrow.lost),
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": len(borrow.lost),
+    }, done.stdout
+    source = None if form == "one-file" else named
+    assert _loss_rows(done.stdout) == [(title, source) for title in borrow.lost], (
+        done.stdout
+    )
+    assert _loss_probes(done.stdout) == {
+        title: [borrow.unpromoted] for title in borrow.lost
+    }, done.stdout
+    assert _hidden_rows(done.stdout) == [
+        _HiddenRow(title, named, _line_of(fenced_text, title))
+        for title in borrow.hidden
+    ], done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+
+
+_BOM_FIRST = _Lesson(
+    f"{_STORE}/alpha-task.md", "[2026-12-01] First after the mark", "bom_first_token"
+)
+_BOM_SECOND = _Lesson(
+    f"{_STORE}/alpha-task.md", "[2026-12-01] Second after the mark", "bom_second_token"
+)
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_byte_order_mark_never_hides_the_first_entry_of_a_file(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """A file a Windows editor saved can start with a byte-order mark, and a store file starts
+    with its first entry. The lint reads every learnings file with `utf-8-sig`, so the heading
+    after the mark is an entry; the audit counts it as the lint does and audits it, and one that
+    landed nowhere is a `[LOSS?]` row, exit 1. Red before the fix: the mark stayed on the first
+    line, so that entry was neither counted nor audited, and the run exited 0, a clean audit with
+    a lesson lost."""
+    text = "\ufeff" + _lesson_text(_BOM_FIRST) + _lesson_text(_BOM_SECOND)
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        snapshot.write_bytes(text.encode("utf-8"))
+        named, others = None, 0
+    else:
+        snapshot = tmp_path / "snapshot"
+        _write_tree(
+            snapshot, {_LEGACY: "# Learnings\n\n" + _lesson_text(_FENCE_LANDED)}
+        )
+        (snapshot / _STORE).mkdir()
+        (snapshot / _BOM_FIRST.path).write_bytes(text.encode("utf-8"))
+        named, others = _BOM_FIRST.path, 1
+    for token in (_FENCE_LANDED.token, _BOM_SECOND.token):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 1, done.stdout + done.stderr
+    scanned = others + 2
+    assert len(_lint_listing(snapshot)) == scanned
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned - 1,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 1,
+    }, done.stdout
+    assert _loss_rows(done.stdout) == [(_BOM_FIRST.title, named)], done.stdout
+
+
+# Each character ends a line for `str.splitlines` and for no reader of the lint, which splits on the
+# newline alone (`checks.newline_lines`).
+_NOT_NEWLINES = {"form-feed": "\x0c", "line-separator": "\u2028"}
+_BREAK_EXAMPLE = "[2026-12-01] An example after the break"
+
+
+def _not_newline_text(shape: str, character: str) -> tuple[str, tuple[str, ...]]:
+    """A fenced file's text that holds `character` inside a line, and the tokens promoted. In
+    `shifts-a-line` it sits in an entry's body before a closed example whose text landed nowhere,
+    so a reader that breaks there puts the example's heading a line below the lint's. In
+    `splits-a-fence-marker` it stands before three backticks inside a line, so a reader that
+    breaks there reads a fence marker the lint does not, and the fence it opens hides the next
+    entry."""
+    if shape == "shifts-a-line":
+        return (
+            "### [2026-12-01] Says it twice\n"
+            f"- **Finding**: about `sep_shift_token`,{character}said twice.\n\n"
+            "```markdown\n"
+            f"### {_BREAK_EXAMPLE}\n- **Finding**: names `sep_example_token`.\n"
+            "```\n\n"
+            "### [2026-12-01] After the break\n- **Finding**: about `sep_after_token`.\n"
+        ), ("sep_shift_token", "sep_after_token")
+    return (
+        "### [2026-12-01] Names a fence inline\n"
+        f"- **Finding**: about `sep_inline_token`, see{character}```text for the shape.\n\n"
+        "### [2026-12-01] After the inline marker\n- **Finding**: about `sep_later_token`.\n"
+    ), ("sep_inline_token", "sep_later_token")
+
+
+@pytest.mark.parametrize("shape", ["shifts-a-line", "splits-a-fence-marker"])
+@pytest.mark.parametrize(
+    "character", list(_NOT_NEWLINES.values()), ids=list(_NOT_NEWLINES)
+)
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_lines_are_split_on_the_newline_alone_as_the_lint_splits_them(
+    repo: _Repo, tmp_path: Path, form: str, character: str, shape: str
+) -> None:
+    """The audit's count and every row's line are the lint's, which splits on the newline alone.
+    A form feed or a Unicode line separator inside a line ends no line: the example after it is a
+    `[FENCE?]` row at the lint's line, exit 1, and three backticks after it inside a line are no
+    fence marker, so both entries are counted and land, exit 0. Red before the fix: the audit split
+    with `str.splitlines`, so the row named the line below the lint's, and the inline backticks
+    opened a fence that hid the second entry, one entry counted and a fence that never closes."""
+    text, promoted = _not_newline_text(shape, character)
+    snapshot, _, named, others = _fenced_snapshot(repo, tmp_path, form, text)
+    fenced_file = (
+        snapshot if form == "one-file" else snapshot / _STORE / "alpha-task.md"
+    )
+    for token in (_FENCE_LANDED.token, _FENCE_BETA.token, *promoted):
+        _stage(repo, "AGENTS.md", f"A promoted rule names `{token}`.\n")
+    done = _run(repo, str(snapshot), repo.base)
+    scanned = len(_lint_listing(snapshot))
+    assert scanned == others + 2
+    assert _counts(done.stdout) == {
+        "entries scanned": scanned,
+        "landed (>=1 tok)": scanned,
+        "no probe tokens": 0,
+        "CANDIDATE LOSS": 0,
+    }, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+    if shape == "shifts-a-line":
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert _hidden_rows(done.stdout) == [
+            _HiddenRow(_BREAK_EXAMPLE, named, _lint_line(fenced_file, _BREAK_EXAMPLE))
+        ], done.stdout
+    else:
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "[FENCE?]" not in done.stdout, done.stdout
+
+
+_ALL_HIDDEN = (
+    "[2026-12-01] Example one inside a closed block",
+    "[2026-12-01] Example two inside the same block",
+)
+# Every `### [` heading of the file sits between fence markers that pair up: one example block its
+# author closed, holding two example entries.
+_ALL_HIDDEN_TEXT = (
+    "Two example entries, shown in one closed block:\n\n```markdown\n"
+    f"### {_ALL_HIDDEN[0]}\n- **Finding**: names `all_hidden_one_token`.\n\n"
+    f"### {_ALL_HIDDEN[1]}\n- **Finding**: names `all_hidden_two_token`.\n"
+    "```\n"
+)
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_snapshot_whose_every_heading_a_fence_hides_names_each_before_it_exits_two(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """When fence markers that pair up hide every `### [` heading of the snapshot, it holds no
+    entry, so nothing is measured and the run exits 2, as #TC-139 (a) asks; before the error it
+    names each hidden heading on a `[FENCE?]` row with its file and its own line, so the operator
+    is not told the snapshot holds nothing. Red before the fix: only the error line, no heading
+    named."""
+    if form == "one-file":
+        snapshot = repo.root / ".ai" / "snapshot.md"
+        text = "# Learnings\n\n" + _ALL_HIDDEN_TEXT
+        snapshot.write_text(text, encoding="utf-8")
+        named = str(snapshot)
+    else:
+        snapshot = tmp_path / "snapshot"
+        text = _ALL_HIDDEN_TEXT
+        _write_tree(
+            snapshot,
+            {_LEGACY: "# Learnings\n\nNothing yet.\n", f"{_STORE}/alpha-task.md": text},
+        )
+        named = f"{_STORE}/alpha-task.md"
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert _lint_listing(snapshot) == []
+    assert "ERROR: no entries found" in done.stdout, done.stdout
+    before = done.stdout.split("ERROR: no entries found", 1)[0]
+    assert _hidden_rows(before) == [
+        _HiddenRow(title, named, _line_of(text, title)) for title in _ALL_HIDDEN
+    ], done.stdout
+    assert "entries scanned" not in done.stdout, done.stdout
+    assert _fence_rows(done.stdout) == [], done.stdout
+
+
+def _one_file_of(repo: _Repo, restore: str, tmp_path: Path) -> Path:
+    """The legacy buffer as committed at the restore point, read through a scratch file."""
+    one_file = tmp_path / "pre-drain-snapshot.md"
+    one_file.write_text(
+        _git(repo.root, "show", f"{restore}:{_LEGACY}") + "\n", encoding="utf-8"
+    )
+    return one_file
+
+
+# (id, the restore point's lessons, what the live store holds at the audit, the mode, the exit):
+# the restore point holds a store and the drain removed every store file, so only the base ref
+# shows it; the restore point holds the buffer alone and a store file is live, under
+# --current-contents, which has no ref and reads the live folder; the same with a file where the
+# live store folder should be (G-3); and the controls: a buffer-only restore point beside a peer's
+# new live store file in the sound scan, and a store folder that holds only its `README.md`,
+# committed and live, in either scan, whose one-file snapshots are whole and still audit.
+_ONE_FILE_CASES: tuple[tuple[str, tuple[_Lesson, ...], str, str, int], ...] = (
+    ("drained-store-sound", _S10, "drained", "sound", 2),
+    ("live-store-current-contents", _S10_LEGACY, "peer-file", "current-contents", 2),
+    (
+        "live-store-is-a-file-current-contents",
+        _S10_LEGACY,
+        "a-file",
+        "current-contents",
+        2,
+    ),
+    ("peer-file-sound-control", _S10_LEGACY, "peer-file", "sound", 1),
+    ("readme-only-sound-control", _S10_LEGACY, "readme-only", "sound", 1),
+    (
+        "readme-only-current-contents-control",
+        _S10_LEGACY,
+        "readme-only",
+        "current-contents",
+        1,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("lessons", "live", "mode", "code"),
+    [case[1:] for case in _ONE_FILE_CASES],
+    ids=[case[0] for case in _ONE_FILE_CASES],
+)
+def test_a_one_file_snapshot_in_a_project_with_a_store_exits_two(
+    repo: _Repo,
+    tmp_path: Path,
+    lessons: tuple[_Lesson, ...],
+    live: str,
+    mode: str,
+    code: int,
+) -> None:
+    """The one-file form reads the legacy buffer alone, so in a project with a store it would leave
+    every store entry unaudited and could exit 0. It exits 2 and names the directory form instead.
+    The sound scan asks the base ref, the commit before the promotions, which a drain that removed
+    every store file cannot hide; --current-contents has no ref and asks the live store folder, and
+    a folder it cannot read is never no store. Red before the fix: the first three audited the
+    buffer alone and exited 1, saying nothing of the store. The controls stay green: a buffer-only
+    restore point is whole in one file whatever a peer adds later, and the store's `README.md` is
+    no store file."""
+    if live == "readme-only":
+        _write_tree(repo.root, {f"{_STORE}/README.md": _README})
+        _git(repo.root, "add", _STORE)
+        _git(repo.root, "commit", "-q", "-m", "the store's README")
+    restore = _commit_store(repo, lessons)
+    if live == "drained":
+        _drain(repo)
+        assert not list((repo.root / _STORE).glob("alpha*.md")), (
+            "the drain left a store file"
+        )
+    elif live == "peer-file":
+        _leave_untracked(
+            repo, f"{_STORE}/2026-12-02-peer-topic.md", _lesson_text(_S10[3])
+        )
+    elif live == "a-file":
+        _leave_untracked(repo, _STORE, "not a folder\n")
+    one_file = _one_file_of(repo, restore, tmp_path)
+    before, after = (
+        ((), (restore,)) if mode == "sound" else (("--current-contents",), ())
+    )
+    done = _run(repo, *before, str(one_file), *after)
+    assert done.returncode == code, done.stdout + done.stderr
+    if code == 2:
+        assert "one file" in done.stdout and "directory" in done.stdout, done.stdout
+        assert "entries scanned" not in done.stdout, done.stdout
+        assert "Traceback" not in done.stderr, done.stderr
+    else:
+        assert _counts(done.stdout)["entries scanned"] == len(lessons), done.stdout
+
+
+def test_a_ref_whose_store_cannot_be_listed_exits_two_for_a_one_file_snapshot(
+    repo: _Repo, tmp_path: Path
+) -> None:
+    """The guard's other half: when git can diff against the ref but cannot list the store folder
+    in it (a range, `A..B`, which `git diff` takes and `git ls-tree` does not), the one-file form
+    cannot be shown to be the whole store, so the run exits 2 rather than audit the buffer alone.
+    Red before the fix: the buffer alone was audited, exit 1."""
+    restore = _commit_store(repo, _S10_LEGACY)
+    one_file = _one_file_of(repo, restore, tmp_path)
+    done = _run(repo, str(one_file), f"{restore}..{restore}")
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "could not list" in done.stdout, done.stdout
+    assert "entries scanned" not in done.stdout, done.stdout
+
+
+_LINK_LESSONS: tuple[_Lesson, ...] = (
+    _Lesson(_LEGACY, "[2026-12-01] Promoted to a real home", "link_real_home_token"),
+    _Lesson(
+        _LEGACY, "[2026-12-01] Promoted to a linked home", "link_linked_home_token"
+    ),
+    _Lesson(
+        f"{_STORE}/alpha-task.md", "[2026-12-01] Kept in the store", "link_kept_token"
+    ),
+    _Lesson(
+        f"{_STORE}/beta-task.md", "[2026-12-01] Drained from beta", "link_beta_token"
+    ),
+)
+
+
+def test_a_file_link_into_the_live_store_or_the_snapshot_lands_nothing(
+    repo: _Repo, tmp_path: Path
+) -> None:
+    """Under --current-contents the scan reads every file the globs match from disk, a link among
+    them. A link in a target folder to a file of the live store, or to a file of the directory
+    snapshot, holds the entries themselves, so it lands none of them; a link to a real home outside
+    the globs still lands its entry, the planted positive that shows the rule refuses the holders
+    and not every link. Red before the fix: the holders were compared on the link's own path, so
+    both links landed the entries they hold, landed 4."""
+    real, linked, kept, drained = _LINK_LESSONS
+    snapshot = tmp_path / "snapshot"
+    _write_tree(snapshot, _file_texts(_LINK_LESSONS))
+    _write_tree(
+        repo.root,
+        {
+            kept.path: _lesson_text(kept),
+            "docs/real.md": f"A promoted rule names `{real.token}`.\n",
+            "notes/home.md": f"A promoted rule names `{linked.token}`.\n",
+        },
+    )
+    links = {
+        "docs/home-link.md": repo.root / "notes" / "home.md",
+        "docs/store-link.md": repo.root / kept.path,
+        "docs/snapshot-link.md": snapshot / drained.path,
+    }
+    try:
+        for relative, target in links.items():
+            (repo.root / relative).symlink_to(target)
+    except OSError as error:
+        pytest.skip(
+            f"no file symlinks here ({type(error).__name__}): counted, never a pass"
+        )
+    done = _run(repo, "--current-contents", str(snapshot))
+    assert done.returncode == 1, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert (counts["entries scanned"], counts["landed (>=1 tok)"]) == (4, 2), (
+        done.stdout
+    )
+    assert _lost_titles(done.stdout) == {kept.title, drained.title}, done.stdout
+
+
+@pytest.mark.parametrize("form", ["one-file", "directory"])
+def test_a_one_file_snapshot_under_current_contents_notes_what_the_live_folder_cannot_show(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """--current-contents has no ref, so the one-file guard asks the live store folder, and a drain
+    that removed every store file leaves nothing there: the buffer alone is audited, a known limit
+    of the unsound scan (the sound scan asks the base ref and exits 2). The run says so on a note,
+    and the directory form, which holds the store, prints none. Red before the fix: the one-file
+    run audited the 3 buffer entries, exit 1, and said nothing of the store."""
+    restore = _commit_store(repo, _S10)
+    if form == "one-file":
+        snapshot, scanned = _one_file_of(repo, restore, tmp_path), len(_S10_LEGACY)
+    else:
+        snapshot, scanned = _export_snapshot(repo, restore, tmp_path / "snapshot"), 10
+    _drain(repo)
+    note = str(getattr(_load(repo.script), "ONE_FILE_CURRENT_CONTENTS_NOTE", ""))
+    done = _run(repo, "--current-contents", str(snapshot))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _counts(done.stdout)["entries scanned"] == scanned, done.stdout
+    printed = bool(note) and _flat(note) in _flat(done.stdout)
+    assert printed == (form == "one-file"), f"note {note!r}:\n{done.stdout}"

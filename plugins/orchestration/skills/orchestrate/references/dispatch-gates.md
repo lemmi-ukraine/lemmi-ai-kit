@@ -19,9 +19,9 @@ write them as every folder another builder owns.
 
 A handover checklist verifies the initiative's *inputs* — tree clean, staging union, no double-claim,
 corpus present — and typically none of its *outputs*. Nothing in that path routes through
-`.ai/learnings.md`, the initiative's escalation file, or any deliverable's mtime, so a countermeasure
+the learnings store, the initiative's escalation file, or any deliverable's mtime, so a countermeasure
 recorded by a previous session has no delivery mechanism at takeover and the same collision recurs.
-When taking over an initiative, read the escalation surface and the learnings buffer before the first
+When taking over an initiative, read the escalation surface and the learnings store before the first
 dispatch, not the tree alone.
 
 ## 3. The forward plan is a wave-boundary DELIVERABLE, not a response to being asked

@@ -45,7 +45,7 @@ already written into always-loaded rules. Both were invisible until checked.
 
 | Input | Why it is needed |
 |---|---|
-| The pre-drain snapshot: a scratch file written from the buffer at the restore-point commit | C1 cannot run without it |
+| The pre-drain snapshot: a directory, the store (the legacy buffer and the files of `.ai/learnings/`) exported from the restore-point commit with `git archive`; in a project with only the legacy buffer, a scratch file written from the buffer at that commit | C1 cannot run without it |
 | `git diff HEAD` over the promotion targets | The actual change under review — not your memory of it |
 | The consolidation plan (`.ai/consolidation-plan-*.md`) | Promotions the plan promised but the drain never made |
 | The gate record (`.ai/consolidation-gates/<date>-plan-approved.md`) | The plan as recorded approved before any removal: a written claim C1 checks against the plan the operator saw |
@@ -61,31 +61,43 @@ Run all eight. Each names the failure it has actually caught.
 Removal verification proves entries left the buffer. It is **structurally blind** to the opposite
 failure: an entry removed whose knowledge reached no home. Run the audit that fits the state of the
 promotions, with the same `--surface` values as the consolidator's Phase 5 audit (`--surface <glob>`
-adds a home). It takes the pre-drain snapshot, a scratch file written from the buffer at the
-restore-point commit, and a base ref, which is mandatory (no ref exits 2):
+adds a home). It takes the pre-drain snapshot and a base ref, which is mandatory (no ref exits 2).
+The snapshot is a directory, `<snapshot-dir>`: the legacy buffer and the files of `.ai/learnings/`
+exported from the restore-point commit with `git archive`, laid out under it as in the project. The
+operator makes it in their own terminal, from the project root, with the block in the module
+docstring of `drain_audit.py`, its `<snapshot-dir>` filled in shell-quoted and its
+`<restore-commit>` with the bare commit id, which the block already quotes: the block names the
+buffer, and a session never names the buffer on a shell line. The block stops
+with a non-zero exit at the first step that fails, a file the export left out among them. In a
+project with only the legacy buffer the snapshot may stay one file, the buffer at that commit
+written to a scratch file (`<pre-drain-snapshot>.md`), passed in place of `<snapshot-dir>`; in a
+project with a store, a snapshot of one file exits 2:
 
 ```bash
 # Promotions still UNCOMMITTED: HEAD is the pre-promotion state.
 uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
-  <pre-drain-snapshot>.md HEAD
+  <snapshot-dir> HEAD
 
 # Promotions ALREADY COMMITTED: the commit before the promotion commit, never HEAD.
 uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
-  <pre-drain-snapshot>.md <promo-commit>~1
+  <snapshot-dir> <promo-commit>~1
 ```
 
-Exit 1 means rows to adjudicate, not a failed run. Adjudicate **every** `[LOSS?]` and no-probe-token
-row by hand. Expected-clean: ARCHIVED entries, and entries whose only tokens are incidental paths
-from their anecdote. Anything else is deleted knowledge — recover it from the snapshot and promote
-it before proceeding.
+Exit 1 means rows to adjudicate, not a failed run. Adjudicate **every** `[LOSS?]`, no-probe-token
+and `[FENCE?]` row by hand. Expected-clean: ARCHIVED entries, and entries whose only tokens are
+incidental paths from their anecdote; a `[FENCE?]` row is never clean: read each heading it lists
+in the snapshot file it names, since each may be an entry the audit did not see. Anything else is
+deleted knowledge — recover it from the snapshot and promote it before proceeding.
 
 **If no snapshot exists** (a drain that predates the Phase-5 restore point), reconstruct one from
-git into scratch: the operator writes the buffer's last committed contents to a scratch path in
-their own terminal (a session never names the buffer on a shell line), deliberately NOT the byte
-copy's path (the operator's local, never-committed copy of the buffer from Phase 5), so it cannot
-pass for that copy, and say in the report that it is a reconstruction: it is not evidence, and a
-snapshot rebuilt from the last commit misses anything appended since, so C1's coverage is partial
-and must be stated as partial, not clean.
+git into scratch: in their own terminal the operator exports the store's last committed contents
+with the same block, `<restore-commit>` naming that commit, or, in a project with only the legacy
+buffer, writes the buffer's last committed contents to a scratch path (a session never names the
+buffer on a shell line), deliberately NOT the byte copy's path (the operator's local,
+never-committed copy of the buffer from Phase 5), so it cannot pass for that copy, and say in the
+report that it is a reconstruction: it is not evidence, and a snapshot rebuilt from the last commit
+misses anything appended since, so C1's coverage is partial and must be stated as partial, not
+clean.
 
 Then check the plan: for each promotion it promised, confirm the target file actually exists and
 carries it. *A promotion assigned in the plan and skipped in execution is the most common loss* —
@@ -198,9 +210,11 @@ its hedge survived; none reads the rewritten paragraph beside the entry it came 
 paraphrase that changes the claim passes them all. A fresh reader carries the read, not you: the
 author of a paraphrase reads it as faithful. You spawn it, as `post-task-review` describes one for
 a fix round (section 2 of its fix-rounds reference, the planted false claim included), and brief it
-to read each promoted paragraph beside its source entry in the pre-drain snapshot and list every
-place it changes the claim: a narrative inverted, two techniques fused into one, a sentence
-addressed to the promoter left in committed text, a dropped qualifier such as "not run" or "only".
+to read each promoted paragraph beside its source entry in the pre-drain snapshot (in a snapshot
+directory, the file under it that holds the entry, named in the brief, since two store files may
+hold one title) and list every place it changes the claim: a narrative inverted, two techniques
+fused into one, a sentence addressed to the promoter left in committed text, a dropped qualifier
+such as "not run" or "only".
 A reader's brief carries at most four real claims, plus the planted one, so spawn one fresh reader
 per four promoted paragraphs. A promotion passes only when the read lists none. The read does not
 replace C1 to C8. A paragraph read beside its source entry when its batch was accepted (the
@@ -208,10 +222,11 @@ consolidator's delegated promotion) and unchanged since counts as read here, and
 line counts it.
 
 A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
-source entry of each of its paragraphs in its brief in place of the snapshot's path: the whole
-entry, heading to next heading, copied unedited from a Read of the snapshot, never summarised. A
-paragraph not read beside its source text does not pass and is listed as a Major `[UNRESOLVED]`; a
-bar on the entry text itself, not only on the file, leaves the read `not run`.
+source entry of each of its paragraphs in its brief in place of the snapshot's path, the
+directory's or the one file's: the whole entry, heading to next heading, copied unedited from a
+Read of the snapshot file that holds it, never summarised. A paragraph not read beside its source
+text does not pass and is listed as a Major `[UNRESOLVED]`; a bar on the entry text itself, not
+only on the file, leaves the read `not run`.
 
 > **Caught:** an undocumented provider default sourced from a single forum post whose author's
 > affiliation was explicitly unverifiable, promoted as fact into an auto-loaded skill — in a project
@@ -244,7 +259,10 @@ AGENTS.md § Commands prescribes, and read its verdict unfiltered.
 A gate that exits non-zero is attributed before it is read. Run the same command, unfiltered, on
 C1's base ref (`HEAD` for uncommitted promotions, `<promo-commit>~1` for committed ones), its files
 taken with `git show <base>:<path>` into a scratch project folder, never by a stash or a checkout of
-the shared tree (for `lint learnings` the base is the pre-drain snapshot C1 already takes). Report
+the shared tree (for `lint learnings` the base is the pre-drain snapshot C1 already takes: a
+snapshot directory lays the store out as the project does, so `--project` takes its absolute
+path; a one-file snapshot is read as `.ai/learnings.md` in a scratch project folder: the operator
+copies it there in their own terminal, and `--project` takes that folder's absolute path). Report
 `pre-existing: N, new: M`, where M counts the findings whose text, line number removed, occurs more
 often after the batch than before, and confirm it with a second instrument, because a finding the
 batch fixed and one it added with the same text cancel out: a finding on a line the batch added

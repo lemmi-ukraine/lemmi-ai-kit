@@ -68,7 +68,7 @@ Search the project to understand current state:
 1. **Find existing implementations**: Grep for patterns, classes, functions related
    to the topic. How does the project currently handle this?
 2. **Find existing conventions**: Check AGENTS.md, CLAUDE.md, existing skills, and
-   `.ai/learnings.md` for established patterns
+   the learnings store (`.ai/learnings/`) for established patterns
 3. **Identify gaps**: What problems exist that the skill should address? Where does
    the current approach fall short?
 4. **Map dependencies**: What other parts of the system does this topic touch?

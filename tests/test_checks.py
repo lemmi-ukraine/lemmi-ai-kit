@@ -2617,12 +2617,15 @@ def test_lint_exits_one_and_says_failed_on_findings(
 def test_lint_all_skips_a_missing_file_without_failing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A project that has not scaffolded every log yet has nothing to lint, not a failure."""
+    """A project that has not scaffolded every log yet has nothing to lint, not a failure.
+
+    The learnings store is not found only when neither the legacy buffer nor its folder is
+    there, so its line names both."""
     root = _project(tmp_path, changelog=_GOOD_CHANGELOG)
 
     assert main(["lint", "--project", str(root)]) == 0
     out = capsys.readouterr().out
-    assert ".ai/learnings.md: not found, skipped" in out
+    assert ".ai/learnings.md and .ai/learnings/: not found, skipped" in out
     assert "LINT PASSED" in out
 
 
@@ -3726,10 +3729,37 @@ def test_a_fenced_entry_before_any_heading_is_not_an_orphan() -> None:
 
 def test_the_inventory_attributes_entries_above_the_first_section() -> None:
     """Without the row, the per-section counts silently fail to add up to the total."""
-    lines = checks.inventory("# t\n\n### orphan\n\n## A\n\n### one\n", "x.md")
+    lines = checks.inventory(
+        "# t\n\n### [2026-01-01] orphan\n\n## A\n\n### [2026-01-02] one\n", "x.md"
+    )
 
     assert "  (above the first section)  entries=1" in lines
     assert "entries=2  sections=1" in lines[0]
+
+
+def test_the_learnings_inventory_lists_a_bracketed_heading_outside_a_fence_and_no_other() -> (
+    None
+):
+    """G-5: an entry of the learnings inventory is a `### [` heading outside a fenced block. A
+    fenced one, one without `[`, a deeper or an indented one, and a `## ` section heading inside
+    a fence are not listed or counted; the changelog's and the ledger's inventory keep reading
+    every `### ` line, since their entries carry no bracket."""
+    text = (
+        "## Common Pitfalls\n\n"
+        "### [2026-01-01] listed\n"
+        "```\n### [2026-01-02] fenced\n## Fenced Section\n```\n"
+        "### Not an entry\n"
+        "#### [2026-01-03] deeper\n"
+        "  ### [2026-01-04] indented\n"
+        "### [2026-01-05] also listed\n"
+    )
+
+    lines = checks.inventory(text, "x.md")
+
+    assert "entries=2  sections=1" in lines[0], lines
+    rows = lines[lines.index("--- ENTRIES ---") + 1 :]
+    assert rows == ["3\t[2026-01-01] listed", "11\t[2026-01-05] also listed"]
+    assert "entries=4  sections=2" in checks.heading_inventory(text, "x.md")[0]
 
 
 # --- explicit dispatch --------------------------------------------------------------------

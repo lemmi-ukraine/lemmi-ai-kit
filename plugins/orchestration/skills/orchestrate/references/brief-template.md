@@ -41,7 +41,7 @@ that names none means the project has none.
 - Stop line: <unit, number, and the command that measures it; for context size the command can be
   `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
   only reads and never stops or advises>
-- Ledgers: `.ai/learnings.md`, `.ai/ai-changelog.md` and, for appends only,
+- Ledgers: your task's own file in `.ai/learnings/` (the path `learnings-file` prints), `.ai/ai-changelog.md` and, for appends only,
   `.ai/improvement-hypotheses.md` stay open to your appends whatever the file set says (a Status or
   marker edit stays with the validator's run, not with you). <Where the project or the plan bars
   workers from these files, replace that sentence with the writer rule: the brief names one writer
@@ -101,8 +101,8 @@ an agent stopped before it returns loses only the work since.
    whatever the size of the task (a hand-written review does not replace it), if you have not
    already run it. Both run BEFORE the handoff. A worker without the Skill tool reads the skill's
    steps and says so in its closing message.
-3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings buffer, put
-   the lesson drafts in your handoff and say so in your closing message.
+3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings store (your
+   file in `.ai/learnings/`), put the lesson drafts in your handoff and say so in your closing message.
 4. Save everything into the handoff (the report file or return note your brief names).
 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
    language, no internal ids, with the review's step list and the lessons result in it, and say

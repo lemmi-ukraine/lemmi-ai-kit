@@ -156,7 +156,7 @@ period AND the data speaks. Report-only: statuses are the hypothesis-validator's
 
 {REQUIRED — fixed per-window trend table; consumed by hypothesis-validator and the
 learning-consolidator. Data: aggregate.json, git history of `.ai/` data files,
-`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`. One table — not a dashboard.}
+`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`; its exit 2 (a NOT CHECKED line, a store file or folder it cannot read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, no store at all) is a count not known, so the intake cells read "not measured", never 0. One table — not a dashboard.}
 
 | Metric | This window | Prior window |
 |--------|-------------|--------------|
@@ -204,7 +204,7 @@ actions are not configured or not counted writes that reason instead of the coun
 {Repeated manual tasks warranting a new skill}
 
 ### Priority 4: New Learnings
-{Findings to append to .ai/learnings.md — these feed /lemmi-ai-kit-core:learning-consolidator}
+{Findings recorded in this run's own store file under .ai/learnings/ (SKILL.md, Phase 7 step 2) — these feed /lemmi-ai-kit-core:learning-consolidator. When `learnings-file` refused (exit 1 or 2), list each item here as not recorded}
 
 ### Priority 5: Workflow Changes
 {Changes to the overall AI development workflow}

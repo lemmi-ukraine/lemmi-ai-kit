@@ -54,7 +54,7 @@ Each entry follows this structure. Append under the current date heading in
 | `WORKFLOW-MODIFIED` | Pipeline phase added, removed, or reordered in a workflow skill |
 | `INFRA-ADDED` | New AI infrastructure file (changelog, templates, learnings structure) |
 | `INFRA-MODIFIED` | Changes to AI infrastructure files or CLAUDE.md listings |
-| `CONSOLIDATION` | Learnings promoted to rules/skills during consolidation. Carries `- **Drained:** N entries`, N being the entries the run removed from the learnings buffer (0 allowed); a reader dates the last drain by the newest entry whose N is above 0, and an entry without the line counts as drained |
+| `CONSOLIDATION` | Learnings promoted to rules/skills during consolidation. Carries `- **Drained:** N entries`, N being the entries the run removed from the learnings store (0 allowed); a reader dates the last drain by the newest entry whose N is above 0, and an entry without the line counts as drained |
 | `EXPERIMENT-REGISTERED` | A measurement experiment is registered: instrument/baseline built and a prediction staked. MUST pair with a dated, falsifiable `.ai/improvement-hypotheses.md` entry that includes a re-eval date |
 
 ## How to Append an Entry
@@ -137,7 +137,7 @@ git show <commit>:<path> | grep -c "<the thing the entry says you added>"
 
 A Files token matches any listed path that contains it, since the line also names bare file names
 and skills; a token that matches none names a file the change never touched. The listings take no
-path, so the learnings buffer on a consolidation's Files line never goes on a shell line. Never read
+path, so a learnings file on a consolidation's Files line never goes on a shell line. Never read
 `HEAD:<path>` before the commit: it is the file before the change, where new text counts 0 and old
 text passes. After the commit, name the commit id, not `HEAD`, which a peer may have moved.
 
@@ -184,7 +184,7 @@ created), group them under a single `CONSOLIDATION` entry with sub-items:
   - Archived 5 stale entries
 - **Drained:** 12 entries
 - **Why:** Weekly cadence consolidation to keep learnings lean and promote actionable knowledge
-- **Files:** AGENTS.md, .claude/skills/vendor-api-quirks/SKILL.md, .ai/learnings.md, CLAUDE.md
+- **Files:** AGENTS.md, .claude/skills/vendor-api-quirks/SKILL.md, .ai/learnings/<slug>.md, CLAUDE.md
 - **Affected workflows:** None
 ```
 
@@ -213,7 +213,7 @@ created), group them under a single `CONSOLIDATION` entry with sub-items:
 ### Bad: What NOT to log
 
 - Fixing a typo in a skill's SKILL.md (too minor — not a behavioral change)
-- Appending a routine learnings entry to `.ai/learnings.md` (that's task-learnings output, not an infrastructure change)
+- Adding a routine learnings entry to a file of `.ai/learnings/` (that's task-learnings output, not an infrastructure change)
 - Reading or reviewing files without modifying them
 - Adding a code feature that doesn't touch AI infrastructure files
 

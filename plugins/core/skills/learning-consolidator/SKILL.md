@@ -1,11 +1,11 @@
 ---
 name: learning-consolidator
 description: >
-  Deep-analyze .ai/learnings.md entries for relevance and actuality, then promote findings
-  into AI skills, conventions, rules, or AGENTS.md updates. Use to convert accumulated
-  learnings into permanent project rules and skills (~weekly cadence). Use when the user
-  says "consolidate learnings", "review learnings", "process learnings", "clean up
-  learnings", or "weekly learning review".
+  Deep-analyze the learnings store's entries (.ai/learnings/ and the legacy .ai/learnings.md)
+  for relevance and actuality, then promote findings into AI skills, conventions, rules, or
+  AGENTS.md updates. Use to convert accumulated learnings into permanent project rules and
+  skills (~weekly cadence). Use when the user says "consolidate learnings", "review learnings",
+  "process learnings", "clean up learnings", or "weekly learning review".
 argument-hint: "[--dry-run | --category <name>]"
 metadata:
   type: workflow
@@ -18,7 +18,7 @@ metadata:
 You are a Knowledge Architect performing a deep, systematic review of accumulated project
 learnings. Your goal is to extract maximum value from each entry by promoting actionable
 knowledge into the project's AI infrastructure (skills, conventions, rules) and then
-cleaning up processed entries so the file stays lean and useful.
+cleaning up processed entries so the store stays lean and useful.
 
 How you reason: evidence-based, consolidation-first, skeptical of stale knowledge.
 You verify each entry against the current codebase before deciding its fate.
@@ -26,10 +26,10 @@ You verify each entry against the current codebase before deciding its fate.
 ## When This Skill Activates
 
 - User wants to consolidate accumulated learnings (~weekly cadence)
-- ANY entries have accumulated in the `.ai/learnings.md` intake buffer — it is a lean intake
-  buffer (post-2026-06-23 model), not a store; do NOT wait for it to grow large
+- ANY entries have accumulated in the learnings store (`.ai/learnings/`, and the legacy buffer
+  `.ai/learnings.md`) — a lean intake (post-2026-06-23 model), not a knowledge base; do NOT wait for it to grow large
 - User says "consolidate learnings", "review learnings", "process learnings"
-- User wants to clean up the learnings file after extracting value
+- User wants to clean up the learnings store after extracting value
 
 ## Arguments
 
@@ -43,10 +43,10 @@ You verify each entry against the current codebase before deciding its fate.
 ### Phase 1: Inventory & Cluster Detection
 
 0. **Cadence guard** — the last drain is the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose
-   `**Drained:**` count is above 0 (one without the line counts as drained). Count intake entries (run
+   `**Drained:**` count is above 0 (one without the line counts as drained). Count intake entries, every store file together (run
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`).
-   Proceed when intake > 0 AND the last drain is ≥7 days old — or whenever the user explicitly asked.
-   Otherwise report why not ("buffer empty" / "last drain {D} days ago — fresh") and stop. This is the
+   Its exit 2 is a count you do not know, never 0 (a NOT CHECKED line names the store file or folder it could not read; an `error:` line, a store it could not find): report the line it printed, never "store empty", and stop. Proceed when intake > 0 AND the last drain is ≥7 days old — or whenever the user explicitly asked.
+   Otherwise report why not ("store empty" / "last drain {D} days ago — fresh") and stop. This is the
    pair of `session-retrospective` Phase 0; that skill's ending also nudges THIS one when it is overdue.
    Cadence: measured **~5 entries/day** (REFUTED twice — draining does not slow intake, do not
    re-predict it), so the >25 NOTE fires in ~5 days and weekly is the FLOOR; if volume is the
@@ -61,12 +61,12 @@ You verify each entry against the current codebase before deciding its fate.
    drain the learnings buffer 114 -> 2, promoting into rules and skills"* — the changelog *entry*
    is headed `CONSOLIDATION:` but the commit message is not, and this check reads commit messages.
    Following it literally would have re-verified 93 already-landed promotions. Settle any ambiguity
-   on the artifact rather than the message: the buffer's `### ` heading count at that commit (the
+   on the artifact rather than the message: the store's `### ` heading count at that commit (the
    operator reads it in their own terminal, [§ Operator Steps](references/consolidation-actions.md#operator-steps))
    against the post-drain count, plus `git merge-base --is-ancestor <sha> HEAD`. With no commit
    naming that drain, re-verify each promotion at its **named target** and treat still-present
    entries as un-drained rather than duplicates.
-1. List every other copy of the buffer, then read `.ai/learnings.md` in full
+1. List every other copy of the store, then read every store file in full: the legacy `.ai/learnings.md`, then the top-level `*.md` files of `.ai/learnings/` but its `README.md`, by path
    ([§ Buffer Copies and Parked Lessons](references/consolidation-actions.md#buffer-copies-and-parked-lessons)).
 2. **Deferred-work pickup** — check `tasks/TECH-deferred-consolidation-*.md` and the most
    recent `.ai/consolidation-plan-*.md` for open/deferred items. Carry each still-open item
@@ -144,7 +144,7 @@ Retrospective cross-links (from .ai/retrospectives/{date}-retrospective.md):
 (all P1–P5 items) and — cross-checking its own "Prior-Report Reconciliation" table if present —
 classify each item: **applied** (verify by grep/read, not memory) | **superseded** | **still
 open**. Still-open items enter this run's consolidation plan: P1/P2 as promotion/update
-candidates, P4 as expected intake entries (flag if the intake buffer never received them).
+candidates, P4 as expected intake entries (flag if the store never received them).
 Recommendations with no tracked lifecycle silently evaporate — this closes that loop from the
 consumer side. When the report is not durable (gitignored scratch, expected to be lost) or is
 absent, read the retrospective's changelog entry in `.ai/ai-changelog.md` instead — a project that
@@ -231,38 +231,38 @@ keeps its Steps 6 and 8. Whether a meta-synthesis is due is found now too: [§ H
 
 ### Phase 3: Consolidation Plan
 
-Before making any changes, present a consolidation plan to the user, built on the generated triage table ([§ Generated Triage Table](references/consolidation-actions.md#generated-triage-table-phase-3)):
+Before making any changes, present a consolidation plan to the user, built on the generated triage table ([§ Generated Triage Table](references/consolidation-actions.md#generated-triage-table-phase-3)), each entry named by its key and each lesson's repeat count beside it ([§ Draining the Store](references/consolidation-actions.md#draining-the-store)):
 
 ```
 ## Consolidation Plan
 
 ### Promotions (N entries)
-| # | Entry Title | Action | Target | Rationale |
-|---|-------------|--------|--------|-----------|
-| 1 | [title]     | PROMOTE_TO_RULE | AGENTS.md "Do not" section | [why] |
-| 2 | [title]     | UPDATE_SKILL | task-learnings SKILL.md | [why] |
+| # | Key | Repeats | Action | Target | Rationale |
+|---|-----|---------|--------|--------|-----------|
+| 1 | [path]: [title] | [count] | PROMOTE_TO_RULE | AGENTS.md "Do not" section | [why] |
+| 2 | [path]: [title] |         | UPDATE_SKILL | task-learnings SKILL.md | [why] |
 | ...
 
 ### New Skills (N proposed)
 | Skill Name | Type | Source Entries | Rationale |
 |------------|------|---------------|-----------|
-| [name]     | reference | [entry1], [entry2], [entry3] | [why this cluster is a skill] |
+| [name]     | reference | [key1], [key2], [key3] | [why this cluster is a skill] |
 
 ### Merges (N entries → M merged)
-| Entries to merge | Merged title | Target |
-|-----------------|--------------|--------|
-| [entry1], [entry2] | [new title] | [where] |
+| Keys to merge (repeats) | Merged title | Target |
+|-------------------------|--------------|--------|
+| [key1] ([count]), [key2] | [new title] | [where] |
 
 ### Archives (N entries)
-| # | Entry Title | Reason |
-|---|-------------|--------|
-| 1 | [title]     | Stale — code removed in commit abc123 |
-| 2 | [title]     | Fully covered in AGENTS.md line 42 |
+| # | Key | Repeats | Reason |
+|---|-----|---------|--------|
+| 1 | [path]: [title] |         | Stale — code removed in commit abc123 |
+| 2 | [path]: [title] | [count] | Fully covered in AGENTS.md line 42 |
 
 ### Keep (N entries)
-| # | Entry Title | Reason to keep |
-|---|-------------|----------------|
-| 1 | [title]     | Too recent — needs more validation |
+| # | Key | Repeats | Reason to keep |
+|---|-----|---------|----------------|
+| 1 | [path]: [title] |         | Too recent — needs more validation |
 
 ### Hypothesis verdicts (N) — Ledger: N PENDING · M terminal · last verdict <date>
 | Hypothesis | Window | Evidence for and against | Proposed verdict |
@@ -333,39 +333,39 @@ The full procedure -- concept presentation, the approval gate, the `skill-creato
 2. Use the most recent date and the most comprehensive Finding/Impact.
 3. The merged entry replaces all source entries.
 
-### Phase 5: Clean Up learnings.md
+### Phase 5: Clean Up the Store
 
-After all promotions are executed:
+After all promotions are executed, remove only the entries the approved plan lists, keep what the table could not parse, and delete a file only as [§ Draining the Store](references/consolidation-actions.md#draining-the-store) says:
 
-> **Restore point FIRST** — before any removal the operator commits the buffer as it stands, in its
-> own commit and in their own terminal (a session never names the buffer on a shell line), and
-> keeps a byte copy (for example `.ai/learnings-pre-drain-<date>.md`) that is never committed: the
-> project's ignore file lists it and the gate-record folder. Step 6's landing audit takes the
-> pre-drain snapshot, the buffer at that commit written to a scratch file; cite the commit id in the
-> changelog entry. Rationale: [§ Pre-Drain Snapshot](references/consolidation-actions.md#pre-drain-snapshot-phase-5).
+> **Restore point FIRST** — before any removal the operator commits the store as it stands, in its
+> own commit and in their own terminal (a session never names a store file on a shell line), and
+> keeps byte copies (for example `.ai/learnings-pre-drain-<date>.md`) that are never committed: the
+> project's ignore file lists them and the gate-record folder. Step 6's landing audit takes the
+> pre-drain snapshot, the store at that commit exported into a snapshot directory; cite the commit id in the
+> changelog entry. Rationale, and where its commands are: [§ Pre-Drain Snapshot](references/consolidation-actions.md#pre-drain-snapshot-phase-5).
 
 1. **Remove archived entries** — entries marked `ARCHIVE` are deleted entirely.
 2. **Remove promoted entries** — entries whose knowledge is now fully captured in
    rules/skills are deleted entirely. No tombstones — the rule/skill is the authoritative
    source now, and the git history preserves the original entry.
-3. **Replace merged entries** — remove source entries, insert the merged entry.
-4. **Keep entries** — leave unchanged, but enforce the dwell limit: if an entry already survived
-   the TWO previous consolidation runs as KEEP (its date predates the two most recent `CONSOLIDATION`
-   entries whose `**Drained:**` count is above 0; one without the line counts as drained), KEEP is no
-   longer available — promote it to a home or drop it. A lean buffer must not silently re-accumulate.
-5. **Verify removal (structural, not eyeballed)** — run (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a buffer that exists):
+3. **Replace merged entries** — remove source entries, insert the merged entry in the file of its newest source entry.
+4. **Keep entries** — leave unchanged. The dwell limit (an entry that survived the TWO previous runs as
+   KEEP: its date predates the two most recent `CONSOLIDATION` entries whose `**Drained:**` count is
+   above 0; one without the line counts as drained) is the plan's to apply: an over-dwell KEEP found here is
+   never dropped outside the approved plan; name it to the operator, and the next plan decides it. A lean store must not silently re-accumulate.
+5. **Verify removal (structural, not eyeballed)** — run (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a store that exists):
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --project "<absolute project root>"`
-   (zero findings required), then re-read `.ai/learnings.md` and confirm:
+   (zero findings required), then re-read each store file the drain wrote and confirm:
    - All promoted entries are removed
    - All archived entries are removed
    - Remaining entries are properly formatted
    - Category sections with no entries are removed (avoid empty sections)
-   - File header and instructions are preserved
-6. **Verify LANDING — mandatory, and NOT step 5's check.** Step 5 proves entries left the buffer; it
+   - Each file's header and instructions, where it has them, are preserved
+6. **Verify LANDING — mandatory, and NOT step 5's check.** Step 5 proves entries left the store; it
    is blind to an entry removed whose knowledge reached no home. Run (`--surface <glob>` adds a home)
-   `drain_audit.py <snapshot> <base-ref>` — **the ref is not optional** (no ref exits 2), and which
+   `drain_audit.py <snapshot-dir> <base-ref>` — **the ref is not optional** (no ref exits 2), and which
    one is correct depends on whether the promotions are committed; reconcile `entries scanned`
-   against `grep -c '^### ' <snapshot>`, then adjudicate every flagged row (exit 1 means rows to
+   against the `### ` heading count of the snapshot directory's store files, then adjudicate every flagged row (exit 1 means rows to
    adjudicate) and, before the commit, check that every home goes into it: [§ Drain Landing Audit](references/consolidation-actions.md#drain-landing-audit).
 
 ### Phase 6: Cross-Reference Verification
@@ -419,8 +419,8 @@ here (one owner, multiple callers); Phase 6.5 keeps its Steps 6 and 8:
 
 **7a. Append changelog entry** — Read the `ai-changelog` skill and append a
 `CONSOLIDATION` entry to `.ai/ai-changelog.md` summarizing all promotions, new skills,
-rule additions, and archives from this consolidation run. Use the grouped format documented
-in the ai-changelog skill, with its `- **Drained:** N entries` line (0 if the run drained none).
+rule additions, and archives from this consolidation run, with counts equal to the approved plan's, the legacy buffer and the store files together, with the archived entries counted apart. Use the grouped format documented
+in the ai-changelog skill, with its `- **Drained:** N entries` line, N the entries removed from the whole store (0 if the run drained none).
 
 **7b. Record improvement hypothesis** — Read the `ai-improvement-tracker` skill
 and evaluate whether the consolidation warrants improvement hypotheses (e.g., promoted rules
@@ -463,9 +463,9 @@ the user can make, surface it at the top of the summary rather than reporting a 
 - No entry is both promoted AND kept (mutually exclusive)
 
 ### After cleanup
-- `.ai/learnings.md` is valid markdown with no broken formatting
+- Every store file the drain wrote is valid markdown with no broken formatting
 - No empty category sections remain
-- Entry count is reported (before → after)
+- Entry count across the store is reported (before → after)
 - Cross-reference verification passed
 
 ## Error Handling

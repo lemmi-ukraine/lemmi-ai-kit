@@ -1,15 +1,17 @@
-"""The nudge prints a line per arm that is due, the learnings buffer's and the retrospective's, and
+"""The nudge prints a line per arm that is due, the learnings store's and the retrospective's, and
 otherwise nothing.
 
 `plugins/core/hooks/nudge_learnings_drain.py` runs when a session opens. It is off until a project
 holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has two arms. The drain
-arm counts the entries of `.ai/learnings.md`, dates the last drain from `.ai/ai-changelog.md`, and
-prints one line when the buffer holds more than 25 entries, or holds any and the last drain is 7 or
-more days old. The retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
+arm counts the entries of the store, the legacy buffer `.ai/learnings.md` and the files
+`.ai/learnings/*.md` together, dates the last drain from `.ai/ai-changelog.md`, and prints one line
+when the store holds more than 25 entries, or holds any and the last drain is 7 or more days old. A
+part of the store it cannot read gives one line that says the store was not counted. The
+retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
 `YYYY-MM-DD-retrospective.md` name holds, and prints one line when that is 14 days or more ago, or there is none.
 
 The hook is registered for every adopter of Core, so what these tests pin is mostly silence: no
-switch file, a switch that says false, input it cannot read, files it cannot read, a changelog that
+switch file, a switch that says false, input it cannot read, no store at all, a changelog that
 records no drain, a retrospectives folder it cannot list. Each silent case sits beside the same
 project made due and switched on, which prints, so the probe is shown able to see what it reports
 as absent. The fixture project holds a recent report, so the retrospective arm is quiet in every test
@@ -119,18 +121,22 @@ def _report(project: Path, name: str) -> Path:
 def _project(
     root: Path,
     *,
-    entries: int = 100,
+    entries: int | None = 100,
     ledger: str | None = None,
     switch: str | bytes | None = _ON,
     report_age: int | None = 1,
     today: date = _TODAY,
 ) -> Path:
-    """A project folder: the buffer, optionally a changelog and a switch file, and a retrospective
-    report `report_age` days before `today` (none when it is None). The default report is recent,
-    so the retrospective arm is quiet in every test that does not ask for it."""
+    """A project folder: the legacy buffer holding `entries` entries (none when it is None),
+    optionally a changelog and a switch file, and a retrospective report `report_age` days before
+    `today` (none when it is None). The default report is recent, so the retrospective arm is
+    quiet in every test that does not ask for it."""
     ai = root / ".ai"
     ai.mkdir(parents=True, exist_ok=True)
-    (ai / "learnings.md").write_text(_buffer(entries), encoding="utf-8", newline="\n")
+    if entries is not None:
+        (ai / "learnings.md").write_text(
+            _buffer(entries), encoding="utf-8", newline="\n"
+        )
     if ledger is not None:
         (ai / "ai-changelog.md").write_text(ledger, encoding="utf-8", newline="\n")
     if switch is not None:
@@ -189,6 +195,85 @@ _RETRO_NONE = f"no retrospective recorded -> {_RETRO_ROUTE}"
 
 def _expected_retro(days: int) -> str:
     return f"no retrospective in {days} days -> {_RETRO_ROUTE}"
+
+
+def _not_counted(path: str) -> str:
+    """The line for a store that cannot be read, naming the part that could not be."""
+    return f"intake not counted: {path} cannot be read"
+
+
+def _lesson(title: str, context: str = "c", extra: str = "") -> str:
+    """One entry in today's grammar."""
+    return (
+        f"### [2026-03-01] {title}\n- **Context**: {context}\n- **Finding**: f\n"
+        f"- **Impact**: i\n- **Category**: pattern\n{extra}\n"
+    )
+
+
+def _store_text(entries: int, first: int = 0) -> str:
+    """A store file holding `entries` entries, numbered from `first`."""
+    body = "".join(
+        _lesson(f"Store entry {number}") for number in range(first, first + entries)
+    )
+    return f"# Lessons\n\n{body}"
+
+
+def _store(project: Path, files: dict[str, str]) -> Path:
+    """Files written under the project's store folder, `.ai/learnings/`, which is made when it is
+    not there; a name may hold a subfolder. Returns the folder."""
+    folder = project / ".ai" / "learnings"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    return folder
+
+
+# The store's README: prose and two example headings outside any fence, which no reader counts.
+_STORE_README = (
+    "# The learnings store\n\nOne file per task. An entry looks like this:\n\n"
+    "### [YYYY-MM-DD] A title\n\n### [YYYY-MM-DD] Another title\n"
+)
+
+
+def _s10(project: Path) -> None:
+    """S10 of the spec's test cases, the mixed store: 3 legacy entries in two sections, 7 in three
+    store files, and two files that hold none that count, the store's README (2 example headings)
+    and `notes.txt` (1 entry block). Entries: 10; a reader that counts only the legacy buffer gives
+    3, only the folder 7, `notes.txt` as well 11, the README as well 12."""
+    legacy = (
+        "# Learnings\n\nIntake buffer.\n\n## Architecture Decisions\n\n"
+        + _lesson("Legacy one", "alpha-task: c")
+        + _lesson("Legacy two", "delta-task: c")
+        + "\n## Pattern Discoveries\n\n"
+        + _lesson("Legacy three", "epsilon-task: c")
+    )
+    (project / ".ai").mkdir(parents=True, exist_ok=True)
+    (project / ".ai" / "learnings.md").write_text(
+        legacy, encoding="utf-8", newline="\n"
+    )
+    repeats = (
+        "- **Repeats**: .ai/learnings/alpha-task.md: Gate: appends stay unmatched\n"
+    )
+    _store(
+        project,
+        {
+            "alpha-task.md": _lesson("Gate: appends stay unmatched")
+            + "".join(_lesson(f"Alpha {number}") for number in range(3)),
+            "alpha-task--2.md": _lesson("Alpha part two"),
+            "2026-12-01-beta-topic.md": _lesson("Beta one", "alpha-task: c", repeats)
+            + _lesson("Beta two", "delta-task: c"),
+            "README.md": _STORE_README,
+            "notes.txt": _lesson("Not a store file"),
+        },
+    )
+
+
+_NOT_ROOT = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="file modes decide the case: POSIX only, and root ignores them",
+)
 
 
 def _run_as_script(
@@ -796,15 +881,23 @@ _BUFFERS: list[tuple[str, str, int]] = [
         2,
     ),
     (
-        "a heading inside a fence counts, as list-entries counts it",
-        "### a\n```\n### b\n```\n### c\n",
-        3,
+        "a heading inside a fence does not count, as list-entries does not count it",
+        "### [2026-03-01] a\n```\n### [2026-03-01] b\n```\n### [2026-03-01] c\n",
+        2,
     ),
-    ("deeper, indented and glued headings do not", "### a\n#### b\n  ### c\n###d\n", 1),
-    ("windows line endings", "### a\r\nbody\r\n### b\r\n", 2),
-    ("no newline at the end", "### a\n### b", 2),
+    (
+        "deeper, indented and glued headings do not",
+        "### [2026-03-01] a\n#### [2026-03-01] b\n  ### [2026-03-01] c\n###[2026-03-01] d\n",
+        1,
+    ),
+    ("windows line endings", "### [2026-03-01] a\r\nbody\r\n### [2026-03-01] b\r\n", 2),
+    ("no newline at the end", "### [2026-03-01] a\n### [2026-03-01] b", 2),
     ("an empty file", "", 0),
-    ("a heading with nothing after the marker", "### \n### x\n", 2),
+    (
+        "a heading with nothing after the marker or no bracket does not count",
+        "### \n### x\n### [2026-03-01] y\n",
+        1,
+    ),
 ]
 
 
@@ -844,6 +937,218 @@ def test_a_buffer_file_is_decoded_as_the_lint_decodes_it(
 
     assert counted == 30
     assert _line(_decide(project)) == _expected(30, 1)
+
+
+# (id, a text holding one entry). In a text already read, a line ends at "\n" alone, as the lint's
+# `newline_lines` splits it; `str.splitlines()` also ends one at each of these characters and would
+# count two. The carriage return here is one left in such a text: reading a FILE turns a lone CR
+# into a newline (the lint's `read_text`, the hook's `_decode`), which the line-endings fixture of
+# `test_learnings_store.py` holds every reader to.
+_ONE_LINE: list[tuple[str, str]] = [
+    ("a carriage return alone", "### [2026-03-01] a\r### [2026-03-02] b\r"),
+    ("a line separator in a title", "### [2026-03-01] a\u2028### [2026-03-02] b\n"),
+    ("a form feed in a title", "### [2026-03-01] a\x0c### [2026-03-02] b\n"),
+]
+
+
+@pytest.mark.parametrize(
+    "text", [text for _, text in _ONE_LINE], ids=[name for name, _ in _ONE_LINE]
+)
+def test_a_line_ends_at_a_newline_alone_as_list_entries_reads_it(text: str) -> None:
+    """Each text holds one line that starts with `### [` and a second `### [` after a character
+    that ends no line for the inventory. The hook and the lint read lines alike, so they agree."""
+    first = checks.inventory(text, "buffer")[0]
+    match = re.search(r"entries=(\d+)", first)
+    assert match is not None, first
+
+    assert int(match.group(1)) == 1  # the lint's instrument
+    assert cast(Callable[[str], int], _hook().count_entries)(text) == 1
+
+
+# -------------------------------------------------------------------- counting the store
+#
+# The store is the legacy buffer, `.ai/learnings.md`, and every top-level `*.md` under
+# `.ai/learnings/` but `README.md`. These tests have no recent report where a silent drain arm needs
+# a positive precondition: the retrospective line then shows that the nudge ran.
+
+
+def test_the_count_is_both_formats_together_on_todays_threshold(tmp_path: Path) -> None:
+    """TC-107: each format is under the threshold on its own, the legacy buffer at 20 and the store
+    files at 5 then 6, so only their sum can make the line speak, at 26 and not at 25."""
+    project = _project(tmp_path, entries=20, ledger=_drained(1), report_age=None)
+    folder = _store(
+        project,
+        {
+            "alpha-task.md": _store_text(3),
+            "alpha-task--2.md": _store_text(2, first=3),
+            "README.md": _STORE_README,
+        },
+    )
+
+    assert _line(_decide(project)) == _RETRO_NONE  # 20 + 5 = 25: not more than 25
+
+    (folder / "alpha-task--2.md").write_text(
+        _store_text(3, first=3), encoding="utf-8", newline="\n"
+    )
+    assert _line(_decide(project)) == f"{_expected(26, 1)}\n{_RETRO_NONE}"
+
+
+@pytest.mark.parametrize(("days", "speaks"), [(7, True), (6, False)])
+def test_one_store_entry_and_no_legacy_buffer_speak_once_the_last_drain_is_7_days_old(
+    days: int, speaks: bool, tmp_path: Path
+) -> None:
+    """TC-108: the age rule on a store with no legacy buffer, one file holding 1 entry."""
+    project = _project(tmp_path, entries=None, ledger=_drained(days), report_age=None)
+    _store(project, {"alpha-task.md": _store_text(1)})
+
+    drain = [_expected(1, days)] if speaks else []
+    assert _line(_decide(project)) == "\n".join([*drain, _RETRO_NONE])
+
+
+def test_a_store_that_is_due_is_silent_until_the_project_switches_the_nudge_on(
+    tmp_path: Path,
+) -> None:
+    """TC-109: S10 plus 100 more store entries, 110, with the last drain 30 days ago."""
+    project = _project(tmp_path, entries=None, ledger=_drained(30), switch=None)
+    _s10(project)
+    _store(project, {"2026-12-02-gamma-topic.md": _store_text(100)})
+
+    assert _decide(project) == ""
+    done = _run_as_script(_payload(project), project)
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+
+    # Switched on, the same store is due: the positive precondition for the silence above.
+    (project / ".ai" / _SWITCH_NAME).write_text(_ON, encoding="utf-8")
+    assert _line(_decide(project)) == _expected(110, 30)
+
+
+def test_only_entry_headings_outside_a_fence_in_a_top_level_store_file_count(
+    tmp_path: Path,
+) -> None:
+    """An entry is a `### [` heading outside a fenced block (G-5), in the legacy buffer or a
+    top-level store file (G-4). Three shapes are none: a fenced `### [` heading, a `### ` heading
+    without `[`, and a store file in a subfolder. The right count is 25, so counting any one shape
+    makes the line speak."""
+    fenced = "```markdown\n### [2026-12-01] Inside a fence\n- **Context**: alpha-task: c\n```\n\n"
+    not_an_entry = "### Not an entry\n- **Context**: alpha-task: c\n\n"
+    project = _project(tmp_path, entries=None, ledger=_drained(1), report_age=None)
+    (project / ".ai" / "learnings.md").write_text(
+        _buffer(23) + fenced + not_an_entry, encoding="utf-8", newline="\n"
+    )
+    folder = _store(
+        project,
+        {
+            "alpha-task.md": _store_text(2) + fenced + not_an_entry,
+            "sub/x.md": _store_text(1),
+        },
+    )
+
+    assert _line(_decide(project)) == _RETRO_NONE
+
+    # The control: one more entry in a top-level store file, and the line speaks at 26.
+    (folder / "alpha-task--2.md").write_text(
+        _store_text(1), encoding="utf-8", newline="\n"
+    )
+    assert _line(_decide(project)) == f"{_expected(26, 1)}\n{_RETRO_NONE}"
+
+
+@pytest.mark.parametrize(
+    "shape",
+    ["no store at all", "a store folder that holds only its README"],
+)
+def test_nothing_to_count_gives_no_drain_line_and_the_retrospective_arm_as_today(
+    shape: str, tmp_path: Path
+) -> None:
+    """CH-13: with no store, and with a store that holds no entry, the drain arm says nothing however
+    old the last drain, and the retrospective arm speaks as it does today."""
+    project = _project(tmp_path, entries=None, ledger=_drained(30), report_age=None)
+    if shape != "no store at all":
+        _store(project, {"README.md": _STORE_README})
+
+    assert _line(_decide(project)) == _RETRO_NONE
+
+    # The control: one store entry, and the drain line comes first.
+    _store(project, {"alpha-task.md": _store_text(1)})
+    assert _line(_decide(project)) == f"{_expected(1, 30)}\n{_RETRO_NONE}"
+
+
+@pytest.mark.parametrize("readable", [30, 0])
+def test_a_store_file_it_cannot_read_gives_one_line_and_exit_zero(
+    readable: int, tmp_path: Path
+) -> None:
+    """UC-03 E1: a folder where a store file is expected (HELD) cannot be read, beside 30 readable
+    entries or none. The line says the store was not counted: never the drain line for the 30, which
+    skipping the file gives, and never silence, which reading it as empty gives. The report is dated
+    from the real day, so the script's run, which reads the real clock, finds it recent too."""
+    project = _project(tmp_path, entries=None, ledger=_drained(1), today=date.today())
+    folder = _store(project, {"alpha-task.md": _store_text(readable)})
+    if readable > 25:
+        assert _line(_decide(project)) == _expected(readable, 1)  # due before HELD
+    (folder / "held.md").mkdir()
+
+    assert _line(_decide(project)) == _not_counted(".ai/learnings/held.md")
+    done = _run_as_script(_payload(project), project)
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert _line(done.stdout.decode("ascii")) == _not_counted(".ai/learnings/held.md")
+
+
+def test_a_store_it_cannot_read_costs_the_drain_arm_alone(tmp_path: Path) -> None:
+    """The retrospective arm is unchanged (CH-13): it still speaks after the not-counted line."""
+    project = _project(tmp_path, entries=None, ledger=_drained(1), report_age=None)
+    folder = _store(project, {"README.md": _STORE_README})
+    (folder / "held.md").mkdir()
+
+    assert (
+        _line(_decide(project))
+        == f"{_not_counted('.ai/learnings/held.md')}\n{_RETRO_NONE}"
+    )
+
+
+def test_a_file_where_the_store_folder_should_be_is_not_counted(tmp_path: Path) -> None:
+    """CH-35: a file at `.ai/learnings` is a store that cannot be read, never "no store", which
+    would give the drain line for the legacy buffer's 3 entries alone."""
+    project = _project(tmp_path, entries=3, ledger=_drained(30))
+    assert _line(_decide(project)) == _expected(3, 30)  # the legacy buffer alone is due
+
+    (project / ".ai" / "learnings").write_text("not a folder", encoding="utf-8")
+    assert (project / ".ai" / "learnings").is_file()
+
+    assert _line(_decide(project)) == _not_counted(".ai/learnings")
+
+
+@_NOT_ROOT
+def test_a_store_folder_it_cannot_list_is_not_counted(tmp_path: Path) -> None:
+    """CH-35 and G-3: a folder whose listing raises `PermissionError` is a store that cannot be read,
+    never the drain line for the legacy buffer's 3 entries alone."""
+    project = _project(tmp_path, entries=3, ledger=_drained(30))
+    folder = _store(project, {"alpha-task.md": _store_text(4)})
+    assert _line(_decide(project)) == _expected(7, 30)
+
+    folder.chmod(0)
+    try:
+        with pytest.raises(PermissionError):  # the precondition: the listing does fail
+            os.listdir(folder)
+        assert _line(_decide(project)) == _not_counted(".ai/learnings/")
+    finally:
+        folder.chmod(0o755)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a name holding a newline is POSIX only"
+)
+def test_the_not_counted_line_stays_one_printable_line_whatever_the_name(
+    tmp_path: Path,
+) -> None:
+    """A name is quoted from the disk, so a newline or a letter outside ASCII in it would break the
+    one line or reach the session raw: each becomes `?`."""
+    project = _project(tmp_path, entries=None, ledger=_drained(1))
+    folder = _store(project, {})
+    (folder / ("held\n" + _NOT_ASCII[0] + ".md")).mkdir()
+
+    line = _line(_decide(project))
+
+    assert "\n" not in line
+    assert line == _not_counted(".ai/learnings/held??.md")
 
 
 # ----------------------------------------------------------------------- the two numbers
@@ -1090,6 +1395,13 @@ def test_the_line_the_hook_and_the_readme_quote_is_the_line_it_prints() -> None:
     for text, placeholder in ((readme, "D"), (docstring, "{D}")):
         for form in _retro_quoted_forms(placeholder):
             assert _quotes(text, form), form
+    # The line for a store it cannot read, read back from the hook's own function, with the
+    # placeholder each copy uses.
+    not_counted_line = cast(Callable[[str], str], _hook().not_counted_line)
+    not_counted = not_counted_line("{path}")
+    assert not_counted == _not_counted("{path}")
+    assert _quotes(docstring, not_counted), not_counted
+    assert _quotes(readme, not_counted_line("<path>")), not_counted_line("<path>")
 
 
 def test_the_quoted_form_is_read_from_the_printed_line_and_flags_a_planted_copy() -> (
@@ -1226,16 +1538,22 @@ def test_the_environment_names_the_project_before_the_payload_does(
     )
 
 
-def test_a_buffer_that_is_missing_or_a_folder_is_silent(tmp_path: Path) -> None:
+def test_a_missing_buffer_is_silent_and_a_buffer_that_is_a_folder_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    """No store at all is no drain line (CH-13). A folder where the legacy buffer is expected is a
+    part of the store that cannot be read (G-3), so the line says the store was not counted, and
+    never the 7 entries of the store files beside it: reading the folder as a missing buffer gives
+    those, and the age rule makes them due."""
     missing = _project(tmp_path / "missing", ledger=_drained(30))
     (missing / ".ai" / "learnings.md").unlink()
-    folder = _project(tmp_path / "folder", ledger=_drained(30))
-    (folder / ".ai" / "learnings.md").unlink()
+    folder = _project(tmp_path / "folder", entries=None, ledger=_drained(30))
     (folder / ".ai" / "learnings.md").mkdir()
+    _store(folder, {"alpha-task.md": _store_text(7)})
     fine = _project(tmp_path / "fine", ledger=_drained(30))
 
     assert _decide(missing) == ""
-    assert _decide(folder) == ""
+    assert _line(_decide(folder)) == _not_counted(".ai/learnings.md")
     assert _line(_decide(fine)) == _expected(100, 30)  # the control
 
 

@@ -68,6 +68,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
 | `lint` | validate a project's `.ai/` pipeline data files |
+| `learnings-file` | print the learnings store file a session writes its lessons to: with `--task SLUG`, `.ai/learnings/<slug>.md` when it is absent or holds no change a commit does not hold, else the first free part file `<slug>--2.md` to `<slug>--9.md`; with `--topic TOPIC`, for a session with no task, the same for `<YYYY-MM-DD>-<topic>`. Takes `--project DIR`, found from the working directory when left out. Its only write is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent; exit 0 printed, 1 when the part files 2 to 9 are all taken (nothing written), 2 a usage error or a folder it cannot read or create |
 | `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
@@ -155,6 +156,12 @@ published or shipped text file, or every contributor document) that fails on wha
 file holds. A new scanner joins the set by putting the line
 `pytestmark = pytest.mark.whole_surface` after its imports, so the command below picks it
 up and no list here needs a new line.
+
+One of them, `tests/test_legacy_buffer_instructions.py`, reads every file git tracks under
+`plugins/`, and AGENTS.md, and fails on any line that names the legacy learnings buffer's
+path beside a word of the `append` family (the detector `lint learnings` uses for its note
+on a project's AGENTS.md), because lessons now go to the store, one file per task under
+`.ai/learnings/`.
 
 After any Markdown change, and after writing skill, reference, doc or ledger text, run
 the marked tests together before the text is approved or committed. A run of just the six

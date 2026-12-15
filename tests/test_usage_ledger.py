@@ -3032,7 +3032,7 @@ def test_tc_45_a_recorded_entry_is_never_recorded_again(
     assert (code, drained) == (0, ["usage lessons: recorded 0, already recorded 0"])
     buffer.unlink()
     code, absent = _run(capsys, _lessons_argv(folder))
-    assert (code, absent) == (0, ["usage lessons: no learnings buffer"])
+    assert (code, absent) == (0, ["usage lessons: no learnings buffer or store"])
     assert _sha(path) == written
 
     # The control: one new entry, and one whose key an earlier entry of the same run holds.
@@ -3857,6 +3857,259 @@ def test_a_hand_off_saved_with_a_byte_order_mark_lends_its_slug_to_a_lesson(
         slugs[name] = _lesson_slug_of(workspace, "[2026-11-02] zz a")
     assert slugs == {"plain": "child-task", "marked": "child-task"}
     assert not note.read_text(encoding="utf-8").startswith("Task:")
+
+
+# --- learnings-storage-and-sharing#T17: `usage lessons` reads the store, and counts what it cannot
+
+
+def _store_file(folder: Path, name: str, *entries: str) -> Path:
+    """A file of the learnings store, `<folder>/.ai/learnings/<name>`, in the legacy buffer's
+    grammar: a header, one `## ` section, then `entries`."""
+    return _write(folder / ".ai" / "learnings" / name, _buffer(*entries))
+
+
+_NOTE = {"Context": "zz-note", "Entity": "none"}
+_UNREADABLE_LINE = "usage lessons: skipped 1 unreadable source(s)"
+
+
+def _keys(folder: Path) -> list[object]:
+    return [record["key"] for record in _records(folder)]
+
+
+def test_t17_lessons_read_the_buffer_then_each_top_level_store_file_sorted_by_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17: a legacy buffer of 1 entry and a store of 3 entries in a
+    default file and its part file are 4 records, in the listing's order: the buffer, then
+    `alpha-task--2.md` before `alpha-task.md` (`-` sorts before `.`), each file in file order.
+    Beside them, five shapes no reader counts (G-4, G-5): `README.md`'s two example headings, an
+    entry in `notes.txt`, one in `sub/x.md`, a fenced `### [` heading and a `### ` heading without
+    `[`. Must not be 1 (the buffer alone), 3 (the store alone) or 5 to 9 (a shape counted); the
+    dates are out of listing order, so a reader that sorts entries by date fails the order."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    _buffer_file(folder, _entry("[2026-11-06] zz legacy", _NOTE))
+    _store_file(folder, "alpha-task--2.md", _entry("[2026-11-05] zz part", _NOTE))
+    fenced = "```markdown\n### [2026-11-20] zz fenced\n- **Context**: zz-note\n```\n\n"
+    _store_file(
+        folder,
+        "alpha-task.md",
+        _entry("[2026-11-02] zz default a", _NOTE) + fenced,
+        _entry("zz no bracket", _NOTE),
+        _entry("[2026-11-03] zz default b", _NOTE),
+    )
+    _store_file(
+        folder,
+        "README.md",
+        _entry("[2026-11-21] zz readme a", _NOTE),
+        _entry("[2026-11-22] zz readme b", _NOTE),
+    )
+    _store_file(folder, "notes.txt", _entry("[2026-11-23] zz notes", _NOTE))
+    _store_file(folder, "sub/x.md", _entry("[2026-11-24] zz nested", _NOTE))
+
+    code, out = _run(capsys, _lessons_argv(folder))
+
+    assert code == 0
+    assert out == ["usage lessons: recorded 4, already recorded 0"]
+    assert [record["entryDate"] for record in _records(folder)] == [
+        "2026-11-06",
+        "2026-11-05",
+        "2026-11-02",
+        "2026-11-03",
+    ]
+    assert _keys(folder) == [
+        entry_key("2026-11-06", "[2026-11-06] zz legacy"),
+        entry_key("2026-11-05", "[2026-11-05] zz part"),
+        entry_key("2026-11-02", "[2026-11-02] zz default a"),
+        entry_key("2026-11-03", "[2026-11-03] zz default b"),
+    ]
+
+
+def test_t17_lessons_record_a_store_without_a_buffer_and_say_when_there_is_neither(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17: with no legacy buffer, a store file of 2 entries is 2
+    records. A store holding only `README.md` is a store with no entry: 0 records, never "no
+    store". With neither the folder nor the buffer the run says so, exits 0 and writes nothing."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    store = _store_file(
+        folder,
+        "alpha-task.md",
+        _entry("[2026-11-02] zz a", _NOTE),
+        _entry("[2026-11-03] zz b", _NOTE),
+    )
+
+    code, out = _run(capsys, _lessons_argv(folder))
+
+    assert (code, out) == (0, ["usage lessons: recorded 2, already recorded 0"])
+    written = _sha(ledger_path(folder))
+    readme = _store_file(folder, "README.md", _entry("[2026-11-04] zz example", _NOTE))
+    store.unlink()
+    code, only_readme = _run(capsys, _lessons_argv(folder))
+    assert (code, only_readme) == (0, ["usage lessons: recorded 0, already recorded 0"])
+    readme.unlink()
+    readme.parent.rmdir()
+    code, neither = _run(capsys, _lessons_argv(folder))
+    assert (code, neither) == (0, ["usage lessons: no learnings buffer or store"])
+    assert _sha(ledger_path(folder)) == written
+
+
+@pytest.mark.parametrize("plant", ["a store file", "the legacy buffer"])
+def test_t17_a_folder_where_a_learnings_file_belongs_is_skipped_counted_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """learnings-storage-and-sharing#T17 (G-3): a folder standing where a file of the listing
+    belongs cannot be read, for any user: the other files' entries are recorded, and the line that
+    counts unreadable sources counts it, naming no path. The control, the folder gone, prints no
+    such line."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    if plant == "a store file":
+        _buffer_file(folder, _entry("[2026-11-02] zz legacy", _NOTE))
+        broken = folder / ".ai" / "learnings" / "zz-broken.md"
+    else:
+        _store_file(folder, "alpha-task.md", _entry("[2026-11-02] zz stored", _NOTE))
+        broken = folder / ".ai" / "learnings.md"
+    broken.mkdir(parents=True)
+
+    code, out = _run(capsys, _lessons_argv(folder))
+
+    assert code == 0
+    assert out == ["usage lessons: recorded 1, already recorded 0", _UNREADABLE_LINE]
+    text = "\n".join(out)
+    assert "zz-broken" not in text and str(tmp_path) not in text
+    broken.rmdir()
+    _, control = _run(capsys, _lessons_argv(folder))
+    assert control == ["usage lessons: recorded 0, already recorded 1"]
+
+
+def test_t17_a_file_where_the_store_folder_belongs_is_an_unreadable_store_never_no_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17 (G-3, CH-35): a file where the store folder belongs is a
+    store that cannot be read, one unreadable source: beside a legacy buffer the buffer's entry is
+    recorded and the store is counted; with no buffer the run counts it too, and never says there
+    is no store."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    buffer = _buffer_file(folder, _entry("[2026-11-02] zz legacy", _NOTE))
+    _write(
+        folder / ".ai" / "learnings",
+        _buffer(_entry("[2026-11-03] zz in a file", _NOTE)),
+    )
+
+    code, out = _run(capsys, _lessons_argv(folder))
+
+    assert code == 0
+    assert out == ["usage lessons: recorded 1, already recorded 0", _UNREADABLE_LINE]
+    buffer.unlink()
+    code, alone = _run(capsys, _lessons_argv(folder))
+    assert code == 0
+    assert alone == ["usage lessons: recorded 0, already recorded 0", _UNREADABLE_LINE]
+    assert _keys(folder) == [entry_key("2026-11-02", "[2026-11-02] zz legacy")]
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("plant", ["the store folder", "a store file"])
+def test_t17_a_store_part_a_user_cannot_read_is_skipped_counted_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """learnings-storage-and-sharing#T17 (G-3, CH-35): a store folder a user cannot list (mode 0)
+    is one unreadable source, and the legacy buffer's entry is still recorded; a store file a user
+    cannot read (mode 0) is one too, and its readable sibling is still recorded. No path is named.
+    A user who can read a mode-0 plant (root) cannot make it, so the case skips there."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    if plant == "the store folder":
+        _buffer_file(folder, _entry("[2026-11-02] zz readable", _NOTE))
+        _store_file(folder, "locked-task.md", _entry("[2026-11-03] zz locked", _NOTE))
+        locked, mode = folder / ".ai" / "learnings", 0o755
+    else:
+        _store_file(folder, "alpha-task.md", _entry("[2026-11-02] zz readable", _NOTE))
+        locked = _store_file(
+            folder, "locked-task.md", _entry("[2026-11-03] zz locked", _NOTE)
+        )
+        mode = 0o644
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a mode-0 plant, so it is readable")
+
+        code, out = _run(capsys, _lessons_argv(folder))
+    finally:
+        locked.chmod(mode)
+
+    assert code == 0
+    assert out == ["usage lessons: recorded 1, already recorded 0", _UNREADABLE_LINE]
+    assert _keys(folder) == [entry_key("2026-11-02", "[2026-11-02] zz readable")]
+    text = "\n".join(out)
+    assert "locked-task" not in text and str(tmp_path) not in text
+
+
+def test_t17_an_entry_recorded_from_the_buffer_is_already_recorded_in_a_store_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17: a key is made from an entry's date and heading only, so
+    an entry recorded from the legacy buffer is already recorded when the same date and heading
+    stand in a store file, the buffer drained. One entry in the buffer and in a store file in the
+    same run is recorded once, the buffer's copy first in the listing. The control, a new store
+    entry, is recorded."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    moved = _entry("[2026-11-02] zz moved", _NOTE)
+    buffer = _buffer_file(folder, moved)
+    assert _run(capsys, _lessons_argv(folder))[1] == [
+        "usage lessons: recorded 1, already recorded 0"
+    ]
+    buffer.write_text(_buffer(), encoding="utf-8")
+    _store_file(
+        folder,
+        "alpha-task.md",
+        _entry("[2026-11-02] zz moved", {"Context": "zz-other"}),
+    )
+
+    _, out = _run(capsys, _lessons_argv(folder))
+
+    assert out == ["usage lessons: recorded 0, already recorded 1"]
+    both = _entry("[2026-11-03] zz both", _NOTE)
+    buffer.write_text(_buffer(both), encoding="utf-8")
+    _store_file(
+        folder, "alpha-task.md", moved, both, _entry("[2026-11-04] zz new", _NOTE)
+    )
+    _, again = _run(capsys, _lessons_argv(folder))
+    assert again == ["usage lessons: recorded 2, already recorded 2"]
+    assert _keys(folder) == [
+        entry_key("2026-11-02", "[2026-11-02] zz moved"),
+        entry_key("2026-11-03", "[2026-11-03] zz both"),
+        entry_key("2026-11-04", "[2026-11-04] zz new"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("plant", "reason"),
+    [
+        ("a store file", "a learnings store file is not valid UTF-8"),
+        ("the legacy buffer", "the learnings buffer is not valid UTF-8"),
+    ],
+)
+def test_t17_a_learnings_file_that_is_not_utf_8_keeps_todays_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str, reason: str
+) -> None:
+    """learnings-storage-and-sharing#T17 (G-3: undecodable bytes keep today's handling): a file of
+    the listing that is not valid UTF-8 is today's refusal, whatever the other files hold: one
+    line naming which kind of file, no path, and nothing written. The control, the bytes fixed,
+    records both entries."""
+    folder = _repo(tmp_path / "repo", ignores_usage=True)
+    legacy = _buffer_file(folder, _entry("[2026-11-02] zz legacy", _NOTE))
+    stored = _store_file(
+        folder, "alpha-task.md", _entry("[2026-11-03] zz stored", _NOTE)
+    )
+    bad = stored if plant == "a store file" else legacy
+    good = bad.read_bytes()
+    bad.write_bytes(good + b"- **Finding**: \xff\xfe\n")
+
+    code, out = _run(capsys, _lessons_argv(folder))
+
+    assert (code, out) == (0, [f"{_NOT_RECORDED}{reason}"])
+    assert not ledger_path(folder).exists()
+    bad.write_bytes(good)
+    _, control = _run(capsys, _lessons_argv(folder))
+    assert control == ["usage lessons: recorded 2, already recorded 0"]
 
 
 # --- the cases that could not fail: a held lock, and a not-measured record ----------------------

@@ -22,10 +22,29 @@ the form the hand-off lint reads:
 It is `no` when a task path has uncommitted changes, or when the session declares work it started
 that still runs (`--running`, repeatable): its own background jobs and agents, which no command here
 can see. Notes, never a `no`: the commits not yet pushed, checked after a `git fetch` with prompts off
-and a 30-second limit (a fetch that fails or times out says the push state is unknown), and how many
-`.ai/learnings.md` entries name the slug in their Context. The operator pushes, and may keep that
-buffer uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
-another session's work in a shared checkout, is not the task's and does not count.
+and a 30-second limit (a fetch that fails or times out says the push state is unknown), and the
+task's lessons. The operator pushes, and may keep the lessons uncommitted, so neither is a reason to
+keep a session open. A file outside `--paths`, such as another session's work in a shared checkout,
+is not the task's and does not count.
+
+THE LESSONS NOTE
+----------------
+"N lesson(s) for <slug> in .ai/learnings.md and .ai/learnings/" counts the entries of the legacy
+buffer `.ai/learnings.md` whose Context opens with the slug, and every entry of the task's own store
+files, `.ai/learnings/<slug>.md` and every `.ai/learnings/<slug>--<n>.md`, whatever `n`. An entry
+is a `### [` heading outside a fenced block; a `### ` heading without `[` is not one. Each file is
+read as the lint reads it: one leading byte order mark dropped, a CRLF and a lone CR each the end
+of a line, then a line ends at the newline alone, so a line separator or a form feed inside a line
+ends nothing. Only those files are read, so another task's file that cannot be read leaves the
+count a number. A session with no task passes its file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`.
+
+When the legacy buffer or one of the task's files cannot be read (an `OSError`, a folder where the
+file should be, or a symbolic link that names nothing), or `.ai/learnings/` cannot be listed, is a
+file or is a link that names nothing, the note says "lesson count for <slug> unknown: <what could
+not be read>" and gives no number: a store that could not be read is never reported as empty. A
+missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself is a
+store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
+`NotADirectoryError`, which is never a missing file.
 
 A path git ignores (`.specs/` and `tasks/` in this repository, by ruling) cannot be committed, and it
 stays on disk when the session ends. It is named in the notes ("N task path(s) git-ignored (kept on
@@ -55,18 +74,27 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 FETCH_SECONDS = 30
-LEARNINGS = (".ai", "learnings.md")
+LEGACY = ".ai/learnings.md"
+STORE = ".ai/learnings"
+# The lint's fence: one toggle per marker line, the markers themselves inside (checks.FENCE_RE).
+FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+ENTRY_HEAD = "### ["
 TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 
 
 class Unmeasured(Exception):
     """Raised when git cannot answer: the line would be a guess, so nothing is printed."""
+
+
+class Unreadable(Exception):
+    """A lessons file or the store folder that cannot be read: the count is unknown, never 0."""
 
 
 def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -114,14 +142,102 @@ def classify_paths(
     return unmatched, ignored, measurable
 
 
+def entries(text: str) -> list[list[str]]:
+    """Each entry's unfenced lines, its heading first.
+
+    A `### [` heading outside a fenced block opens an entry; any other unfenced `## ` or `### `
+    heading closes it and opens none, so a `### ` heading without `[` is not an entry (G-5).
+    Lines are the store's one line model, the lint's: a CRLF and a lone CR each end a line, and
+    then a line ends at the newline alone, so a line separator or a form feed inside a line ends
+    nothing (`read_text` has already dropped a byte order mark)."""
+    found: list[list[str]] = []
+    current: list[str] | None = None
+    fenced = False
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if FENCE_RE.match(line) is not None:
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if line.startswith(("## ", "### ")):
+            current = [line] if line.startswith(ENTRY_HEAD) else None
+            if current is not None:
+                found.append(current)
+        elif current is not None:
+            current.append(line)
+    return found
+
+
+def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
+    """The file's text, as the lint reads it: one leading byte order mark dropped, bytes that are
+    not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. Nothing
+    at the path is "" when `missing_ok`: no file holds no lesson.
+
+    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file
+    at `.ai` (`NotADirectoryError`) and a symbolic link that names nothing (`lstat` sees it, and
+    opening it fails), each a store that cannot be read, among them."""
+    path = root / relative
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        if missing_ok and isinstance(exc, FileNotFoundError) and not path.is_symlink():
+            return ""
+        why = exc.strerror or type(exc).__name__
+        raise Unreadable(f"cannot read {relative} ({why})") from exc
+    text = data.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def task_files(root: Path, slug: str) -> list[str]:
+    """The task's own store files, sorted by path: `<slug>.md` and every `<slug>--<n>.md`.
+
+    A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
+    file; a file at `.ai/learnings`, where the folder should be, a symbolic link there that names
+    nothing, a folder that cannot be listed, or a file at `.ai`, under which the folder's path
+    raises `NotADirectoryError`, is a store that cannot be read, never "no store" (G-3, CH-35)."""
+    folder = root / STORE
+    try:
+        names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
+    except FileNotFoundError as exc:
+        if folder.is_symlink():
+            raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
+        return []
+    except OSError as exc:
+        why = exc.strerror or type(exc).__name__
+        raise Unreadable(f"cannot list {STORE}/ ({why})") from exc
+    if names is None:
+        raise Unreadable(f"{STORE} is a file where the store folder should be")
+    part = f"{slug}--"
+    return sorted(
+        f"{STORE}/{name}"
+        for name in names
+        if name == f"{slug}.md" or (name.startswith(part) and name.endswith(".md"))
+    )
+
+
 def lessons_for(root: Path, slug: str) -> int:
-    """The `.ai/learnings.md` entries whose Context line opens with the slug, quoted or not."""
-    path = root.joinpath(*LEARNINGS)
-    if not path.is_file():
-        return 0
-    text = path.read_bytes().decode("utf-8", errors="replace")
-    pattern = rf"^- \*\*Context\*\*:\s*[`'\"(\[]?{re.escape(slug)}(?![\w-])"
-    return len(re.findall(pattern, text, flags=re.MULTILINE))
+    """The task's lessons: the legacy buffer's entries whose Context opens with the slug, quoted
+    or not, and every entry of the task's own store files. Unreadable when any of them is."""
+    opens = re.compile(rf"- \*\*Context\*\*:\s*[`'\"(\[]?{re.escape(slug)}(?![\w-])")
+    count = 0
+    for entry in entries(read_text(root, LEGACY, missing_ok=True)):
+        context = next(
+            (line for line in entry if line.startswith("- **Context**:")), ""
+        )
+        if opens.match(context) is not None:
+            count += 1
+    for relative in task_files(root, slug):
+        count += len(entries(read_text(root, relative)))
+    return count
+
+
+def lessons_note(root: Path, slug: str) -> str:
+    """The lessons note; it names the store, and never gives a number it could not count."""
+    try:
+        count = lessons_for(root, slug)
+    except Unreadable as exc:
+        return f"lesson count for {slug} unknown: {exc}"
+    return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/"
 
 
 def push_note(root: Path, fetch: bool) -> str:
@@ -241,7 +357,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--slug", required=True, help="the task's slug")
+    parser.add_argument(
+        "--slug",
+        required=True,
+        help="the task's slug; a session with no task passes its lessons file's stem",
+    )
     parser.add_argument(
         "--paths", nargs="+", required=True, help="the task's own files, repository-relative"
     )
@@ -286,7 +406,7 @@ def report(args: argparse.Namespace) -> int:
     reasons += team_reasons(root)
     notes = [
         push_note(root, fetch=not args.no_fetch),
-        f"{lessons_for(root, args.slug)} lesson(s) for {args.slug} in .ai/learnings.md",
+        lessons_note(root, args.slug),
     ]
     if ignored:
         shown = ", ".join(ignored[:3]) + (

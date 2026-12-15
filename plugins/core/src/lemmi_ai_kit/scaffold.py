@@ -5,9 +5,9 @@ the plugin cache. This module places only the files a project owns and edits:
 
 - **managed** — owned by the kit and safe to update on upgrade. Overwritten only
   with `force`. Defined by rule rather than by a path list: everything placed under
-  `.ai/` that is neither one of the seeds below (the stateful logs and the
-  registers) nor the one adaptable file named after them. Today that is the spec
-  templates in `.ai/templates/`,
+  `.ai/` that is neither one of the seeds below (the stateful logs, the store's
+  README and the registers) nor the one adaptable file named after them. Today
+  that is the spec templates in `.ai/templates/`,
   `.ai/git-stacked-pr-workflow.md` **and** the self-ignoring `.gitignore` in each
   local-only folder (`_LOCAL_ONLY_FOLDERS`) — which is why naming the templates
   directory alone was wrong, and why a downstream document repeated it as
@@ -23,9 +23,14 @@ the plugin cache. This module places only the files a project owns and edits:
   unchanged in every mode. No attempt is made to recognise an unedited old kit
   version, because an old version can be the project's choice.
 - **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`,
-  the stateful `.ai/*.md` logs (learnings, changelog, hypotheses) and the
-  registers a project fills in (`_SEED_REGISTER_FILES`). Never touched on
-  re-scaffold unless `reseed` is passed explicitly.
+  the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
+  `.ai/learnings/README.md` and the registers a project fills in
+  (`_SEED_REGISTER_FILES`). Never touched on re-scaffold unless `reseed` is passed
+  explicitly.
+
+`.ai/learnings.md`, the legacy learnings buffer, is none of these: the scaffold never
+plans it (`_NOT_PLANNED`), so a new project does not get it and no mode, `reseed`
+included, touches a project's copy. Nor does it plan a lesson file of the store.
 
 A kept `AGENTS.md` or `CLAUDE.md` is also READ, never written, to say what it lacks of
 what kit-setup works on: the kit's sections, or the import of `AGENTS.md`
@@ -136,10 +141,20 @@ _MASKED = "\x00"
 _SEED_ENCODING = "utf-8-sig"
 
 _SEED_STATE_FILES: tuple[str, ...] = (
-    "learnings.md",
     "ai-changelog.md",
     "improvement-hypotheses.md",
 )
+
+# Relative to `assets/ai/`. The learnings store's README, a seed because a project may add
+# its own rules to it and `force` must keep them. The store's lesson files are the project's
+# and never planned.
+_SEED_STORE_FILES: tuple[str, ...] = ("learnings/README.md",)
+
+# Relative to `assets/ai/`. Payload files the scaffold never plans. `learnings.md` is the old
+# seed of the legacy buffer: lessons go to the store, and a project's `.ai/learnings.md` must
+# stay byte for byte in every mode, because rewriting it loses its entries. Planned, it would
+# fall to the managed rule, and `force` would replace a project's buffer with an empty one.
+_NOT_PLANNED: tuple[str, ...] = ("learnings.md",)
 
 # Relative to `assets/ai/`. Project-owned registers: the kit ships the structure and the
 # project fills in the rows, so they are seeds. As managed files, `force` would replace a
@@ -333,7 +348,7 @@ def kit_new_relative(relative: str) -> str:
 
 
 def _kind_inside_ai(rel_inside: str) -> Kind:
-    if rel_inside in _SEED_STATE_FILES or rel_inside in _SEED_REGISTER_FILES:
+    if rel_inside in (*_SEED_STATE_FILES, *_SEED_STORE_FILES, *_SEED_REGISTER_FILES):
         return "seed"
     if rel_inside in _ADAPTABLE_FILES:
         return "adaptable"
@@ -348,6 +363,8 @@ def plan(manifest: Manifest) -> list[PlannedFile]:
     ai_root = root / "ai"
     for path in _walk_files(ai_root):
         rel_inside = path.relative_to(ai_root).as_posix()
+        if rel_inside in _NOT_PLANNED:
+            continue
         kind = _kind_inside_ai(rel_inside)
         planned.append(PlannedFile(f".ai/{rel_inside}", path.read_bytes(), kind))
 

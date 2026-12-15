@@ -276,7 +276,7 @@ told to establish every fact from a real file and to leave an honest
 |---|---|---|
 | `AGENTS.md` | Your AI workflow rules. Commands, conventions, restart steps and project rules detected from the project | **yours** — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
-| `.ai/learnings.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | Empty intake and log files the learnings loop appends to | **yours** — never overwritten |
+| `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | The learnings store's README, beside which sessions write one lesson file per task, and the empty log files the learnings loop adds to | **yours** — never overwritten |
 | `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
@@ -487,7 +487,7 @@ in a file you own.
 ```
 
 `AGENTS.md` is also where the kit's own learnings loop deposits rules over time:
-`task-learnings` collects observations into `.ai/learnings.md`, and
+`task-learnings` collects observations into `.ai/learnings/`, one file per task, and
 `/lemmi-ai-kit-core:learning-consolidator` periodically promotes the durable ones
 into this section. So the section fills itself as you work, whether or not you
 seed it by hand.
@@ -700,7 +700,7 @@ git commit -m "Adopt lemmi-ai-kit"
 ```
 
 You are done. `### Project rules` starts as a stub and fills in over time — as
-you work, `task-learnings` writes observations to `.ai/learnings.md`, and running
+you work, `task-learnings` writes observations to `.ai/learnings/`, and running
 `/lemmi-ai-kit-core:learning-consolidator` every week or so promotes the durable
 ones into `AGENTS.md`. You do not have to seed it up front.
 
@@ -802,7 +802,7 @@ PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python
 That produces two independent `AGENTS.md` files with two independent
 `### Project rules` sections — verified to work. Two caveats, both real:
 
-- **Each target also gets its own `.ai/` tree** — two `learnings.md`, two
+- **Each target also gets its own `.ai/` tree** — two learnings stores, two
   changelogs. The learnings loop is per-directory, so the two teams accumulate
   rules separately. That is usually what you want here, but it is a duplication
   to be aware of rather than a surprise to discover.

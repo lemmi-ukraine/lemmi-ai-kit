@@ -452,7 +452,7 @@ Both templates: [references/output-templates.md](references/output-templates.md)
 
 ## Step 8 — Hand knowledge off; do not absorb it
 
-- **Invoke `task-learnings`** to extract findings into the `.ai/learnings.md` intake buffer.
+- **Invoke `task-learnings`** to extract findings into the learnings store's intake, `.ai/learnings/`.
 - **Ask the operator to run `/lemmi-ai-kit-core:learning-consolidator`** — do **not** invoke it. It is a workflow, and
   a workflow skill may not invoke another workflow skill (max one level of nesting).
 - AI-infrastructure changes go to `.ai/ai-changelog.md` via `ai-changelog`, with a hypothesis via

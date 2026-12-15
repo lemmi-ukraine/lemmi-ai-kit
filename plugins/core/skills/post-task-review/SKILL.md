@@ -297,7 +297,7 @@ Invoke the `task-learnings` skill to:
 1. Review the entire task for discoveries, surprises, and corrections
 2. Include findings from the review itself (steps 1–7) — if the review caught issues, those are learnings too
 3. Classify findings as project-level or task-specific
-4. Append project-level findings to `.ai/learnings.md`. If the brief or the routine that runs this review names
+4. Append project-level findings to the session's own file in the learnings store: the one path under `.ai/learnings/` that `learnings-file` printed when the session asked for it, once, at its first lesson, which may be this one. If the brief or the routine that runs this review names
    another writer for the learnings entry, the changelog entry, the hypothesis or a rule change, draft each in your
    return, name that writer, list each as not done, and append or edit none, whether or not infrastructure files changed.
 5. Update project rules if any convention gaps were found (unless item 4's other-writer rule applies)
@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed}
+{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`}
 ```
 
 ## Important Notes
@@ -495,5 +495,5 @@ See [references/review-checklist.md](references/review-checklist.md) for a quick
 ## State Contract
 
 - **State location:** Inline output (no persistent files created by default)
-- **Side effects:** May update `.ai/learnings.md`, documentation files, project rule files
+- **Side effects:** May update the session's own file in the learnings store (under `.ai/learnings/`), documentation files, project rule files
 - **Idempotency:** Safe to re-run; appends to learnings, updates docs to current state

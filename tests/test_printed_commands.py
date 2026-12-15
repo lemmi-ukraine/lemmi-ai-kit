@@ -560,6 +560,7 @@ def _module_problems(
             "team-map": "workspace",
             "cite-check": "project",
             "usage": "project",
+            "learnings-file": "project",
         }.get(subcommand)
         if project_flag and getattr(namespace, project_flag) is None:
             problems.append(
@@ -988,6 +989,7 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     ("no-project", _CORE, _fence(f"{_UV} scaffold")),
     ("no-project", _CORE, _fence(f"{_UV} publish-check")),
     ("no-project", _CORE, _fence(_CITE_CHECK_NO_PROJECT)),
+    ("no-project", _CORE, _fence(f"{_UV} learnings-file --task alpha-task")),
     (
         "relative-project",
         _CORE,
@@ -1081,6 +1083,12 @@ _CLEAN: tuple[tuple[str, str], ...] = (
         ),
     ),
     (_CORE, f'Run `{_UV} lint all --project "<absolute project root>"` now.\n'),
+    (
+        _CORE,
+        _fence(
+            f'{_UV} learnings-file --task <slug> --project "<absolute project root>"'
+        ),
+    ),
     (
         _CORE,
         'Run (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m\n'

@@ -127,7 +127,7 @@ assert manifest.skills and {entry.pack for entry in manifest.skills} == {'core'}
 owned = {
     'AGENTS.md': b'# project rules\\n',
     'CLAUDE.md': b'# project assistant\\n',
-    '.ai/learnings.md': b'# project history\\n',
+    '.ai/ai-changelog.md': b'# project history\\n',
 }
 for relative, content in owned.items():
     (target / relative).write_bytes(content)

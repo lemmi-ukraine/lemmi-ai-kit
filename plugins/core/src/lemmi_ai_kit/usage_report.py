@@ -4,7 +4,12 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
 `usage sweep` recorded the sessions no hand-off or close covered. It reads, and never writes:
 
 - the ledger of `--project` and of each repository directly inside it;
-- each of those folders' learnings buffer, for the entries the ledger holds no lesson record of;
+- each of those folders' learnings buffer and store, for the entries the ledger holds no lesson
+  record of, counted as `usage lessons` records them (`read_learnings`): the lint's entries less
+  four rules of its own, since a lesson is keyed by its date and heading. No entry whose title
+  has no real `[YYYY-MM-DD]` date, or no text after the date and whitespace (text glued to its `]` is none),
+  is counted, none above its file's first `## ` heading, and one date and heading two files hold
+  counts once;
 - each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
   sessions' first days, to name the days with no transcript left;
 - each folder's last sweep status (`.ai/tmp/usage-sweep/status.json`): its window, its state and
@@ -41,11 +46,11 @@ from typing import cast
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.usage_commands import (
-    LEARNINGS_RELATIVE_PATH,
     _known_slugs,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
     _relative_path_refusal,  # pyright: ignore[reportPrivateUsage]
     _short,  # pyright: ignore[reportPrivateUsage]
+    read_learnings,
 )
 from lemmi_ai_kit.usage_ledger import (
     LESSON_TYPE,
@@ -59,7 +64,6 @@ from lemmi_ai_kit.usage_ledger import (
     lesson_entities,
     lesson_slug,
     newest_session_records,
-    parse_learning_entries,
     read_ledger,
 )
 from lemmi_ai_kit.usage_sweep import (
@@ -402,11 +406,17 @@ def _status(folder: Path) -> SweepStatus | None:
 
 
 def _entries(folder: Path) -> tuple[LearningEntry, ...]:
-    try:
-        text = folder.joinpath(*LEARNINGS_RELATIVE_PATH).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return ()
-    return tuple(parse_learning_entries(text))
+    """The legacy buffer's entries, then the store's, as `usage lessons` reads them
+    (`read_learnings`), one per key (`entry_key`, the date and heading only): of two entries of
+    one key the first in that order is kept, as `usage lessons` records the first and holds the
+    other as already recorded, so an entry two files hold counts once before it is recorded as
+    after. A file it cannot read or decode adds none, as an unreadable buffer added none before
+    the store; the report only reads, so it refuses nothing. `_lessons` counts an entry a lesson
+    record holds by its record, whichever file holds it now."""
+    kept: dict[str, LearningEntry] = {}
+    for entry in read_learnings(folder).entries:
+        kept.setdefault(entry_key(entry.date, entry.heading), entry)
+    return tuple(kept.values())
 
 
 def _folder(folder: Path, label: str) -> Folder:

@@ -27,8 +27,15 @@ as 0; a session with no `kitUsage` that `unmeasured` lists is counted once, as n
 record's `date` is its session's own day (`session_own_day`), as the sweep dates it, so that a
 session is recorded in the window that holds its last day; its `at` is the run's clock.
 
-`usage lessons` records each learnings-buffer entry whose key the ledger does not hold. A hand-off
-or a ledger it cannot read is skipped and counted, never named.
+`usage lessons` records each learnings buffer and store entry whose key the ledger lacks. A hand-off
+or a ledger it cannot read is skipped and counted, never named. Its entries are the lint's (a
+`### [` heading outside a fence, read in the store's one line model), less four that its records
+cannot hold, because a record is keyed by the entry's date and heading (`entry_key`, which ledgers
+already hold): it records no entry whose title has no real `[YYYY-MM-DD]` date, or no text after
+the date and whitespace (text glued to its `]` is none), none above its file's first `## ` heading, and one
+record for one date and heading that two files hold, the first in the listing's order, counting
+the other as already recorded. So its count can be below `lint learnings --list-entries`' by
+exactly those entries.
 
 Both end with the share, whatever their own outcome, when `--project` is an absolute folder: if
 a team repository opts in for it, the records that repository lacks are copied there
@@ -54,6 +61,7 @@ from lemmi_ai_kit.usage_ledger import (
     SESSION_TYPE,
     AppendOutcome,
     AppendStatus,
+    LearningEntry,
     LedgerRead,
     LedgerRecord,
     append_records,
@@ -550,6 +558,94 @@ def append_usage(*, aggregate: str, project: str, slug: str, event: str) -> list
 
 # --- usage lessons ------------------------------------------------------------------------------
 
+# The learnings store: one file per task beside the legacy buffer, `.ai/learnings.md`.
+LEARNINGS_STORE_RELATIVE_PATH = (".ai", "learnings")
+_STORE_FILE_SUFFIX = ".md"
+# The store's README says what the store is; its example headings are no lessons.
+_STORE_README = "README.md"
+_BUFFER_NOT_UTF_8 = "the learnings buffer is not valid UTF-8"
+_STORE_FILE_NOT_UTF_8 = "a learnings store file is not valid UTF-8"
+
+
+@dataclass(frozen=True)
+class LearningsRead:
+    """What `read_learnings` found in one folder: whether the legacy buffer or anything at the
+    store's path is there at all (`found`), the entries of every file it could read, in the
+    listing's order, how many sources it could not read, and the reason of the first file whose
+    bytes are not UTF-8 (else "")."""
+
+    found: bool
+    entries: tuple[LearningEntry, ...]
+    unreadable: int
+    not_utf_8: str
+
+
+def _store_listing(folder: Path) -> tuple[list[Path], bool, int]:
+    """The store's files, sorted by name: every `*.md` directly in `<folder>/.ai/learnings/` but
+    `README.md`, a `*.md` in a subfolder being no store file (G-4). Then whether anything stands
+    at the store's path, and 1 when it is no folder that can be listed (a file where the folder
+    belongs, a link that names nothing, or a folder this user may not list: a store that cannot
+    be read, never no store), else 0."""
+    store = folder.joinpath(*LEARNINGS_STORE_RELATIVE_PATH)
+    try:
+        # Listed with iterdir, not glob: glob swallows a listing it may not read.
+        names = sorted(child.name for child in store.iterdir())
+    except FileNotFoundError:
+        # A link that names nothing is there for `lstat`, and listing through it fails.
+        return ([], True, 1) if store.is_symlink() else ([], False, 0)
+    except OSError:
+        return [], True, 1
+    files = [
+        store / name
+        for name in names
+        if name.endswith(_STORE_FILE_SUFFIX) and name != _STORE_README
+    ]
+    return files, True, 0
+
+
+def read_learnings(folder: Path) -> LearningsRead:
+    """Every lesson of `folder`, read in the one order every reader of the store lists its files
+    in: `.ai/learnings.md` if present, then the store's files (`_store_listing`), each file's
+    entries as `parse_learning_entries` reads them. A file is read in the store's one line
+    model, the lint's: one leading byte order mark dropped, a CRLF and a lone CR each the end
+    of a line, then lines split on the newline alone. A file that cannot be read (an `OSError`,
+    a folder where the file belongs or a link that names nothing among them) adds no entry and
+    is counted, as is a store that cannot be listed; a file whose bytes are not UTF-8 adds no
+    entry and gives `not_utf_8`, the reason `usage lessons` refuses with, as for the buffer
+    before the store.
+
+    `parse_learning_entries` keeps three rules of its own beside the lint's entry (a `### [`
+    heading outside a fence), because a lesson record is keyed by its date and heading
+    (`entry_key`): it reads no entry whose title has no real `[YYYY-MM-DD]` date, or no text
+    after the date and whitespace (text glued to its `]` is none), and none above its file's first `## `
+    heading. `usage lessons` then records one date and heading once, whichever files hold it:
+    the fourth rule."""
+    files, found, unreadable = _store_listing(folder)
+    buffer = folder.joinpath(*LEARNINGS_RELATIVE_PATH)
+    entries: list[LearningEntry] = []
+    not_utf_8 = ""
+    sources = [(buffer, _BUFFER_NOT_UTF_8)]
+    sources.extend((path, _STORE_FILE_NOT_UTF_8) for path in files)
+    for path, reason in sources:
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            # No legacy buffer is a project without one, but a link at its path that names
+            # nothing is a buffer that cannot be read. A store file listed and gone before it
+            # was read (a drain deleted it, a dangling link) could not be read.
+            if path != buffer or path.is_symlink():
+                unreadable += 1
+                found = True
+            continue
+        except UnicodeDecodeError:
+            not_utf_8 = not_utf_8 or reason
+        except OSError:
+            unreadable += 1
+        else:
+            entries.extend(parse_learning_entries(text))
+        found = True
+    return LearningsRead(found, tuple(entries), unreadable, not_utf_8)
+
 
 def _handoff_slugs(folder: Path) -> tuple[set[str], int]:
     """The value of every `Task:` line of `<folder>/.ai/handoffs/*.md` that is a task's slug, and
@@ -652,21 +748,22 @@ def _lessons(project: str) -> list[str]:
     folder = _project_folder(project)
     if folder is None:
         return _no_folder(project)
-    buffer = folder.joinpath(*LEARNINGS_RELATIVE_PATH)
-    try:
-        text = buffer.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return ["usage lessons: no learnings buffer"]
-    except UnicodeDecodeError:
-        return [f"{NOT_RECORDED}the learnings buffer is not valid UTF-8"]
-    entries = parse_learning_entries(text)
+    # The legacy buffer, then the store's files: a source it cannot read is counted with the
+    # slug sources below, never dropped in silence.
+    learnings = read_learnings(folder)
+    if not learnings.found:
+        return ["usage lessons: no learnings buffer or store"]
+    if learnings.not_utf_8:
+        return [f"{NOT_RECORDED}{learnings.not_utf_8}"]
+    entries = learnings.entries
     if not entries:
-        return ["usage lessons: recorded 0, already recorded 0"]
+        return _lesson_lines(0, 0, 0, learnings.unreadable)
     try:
         registry: Registry = load_manifest().registry
     except (ManifestError, tomllib.TOMLDecodeError) as error:
         return [f"{NOT_RECORDED}the registry could not be read: {_short(error)}"]
     known, unreadable = _known_slugs(folder)
+    unreadable += learnings.unreadable
     _, at = _clock()
     recorded = 0
     already = 0
@@ -683,6 +780,9 @@ def _lessons(project: str) -> list[str]:
         skipped = 0
         new: list[LedgerRecord] = []
         for entry in entries:
+            # The key is the entry's date and heading only, never the file that holds it: an
+            # entry recorded from the legacy buffer is already recorded when a store file holds
+            # the same date and heading, and ledgers keep the keys they hold.
             key = entry_key(entry.date, entry.heading)
             if key in held:
                 already += 1

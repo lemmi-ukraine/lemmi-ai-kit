@@ -30,6 +30,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from test_lint_learnings_store import (
+    commit_all,
+    s10_project,
+    s10_shapes_texts,
+    s10_texts,
+    write_files,
+)
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.cli import main
@@ -788,3 +795,132 @@ def test_a_note_whose_task_line_fails_gets_no_second_finding_for_its_name(
     assert ".md'" not in found[0].message, "the name was judged against a failing line"
     assert len(twin) == 1, twin
     assert f"'{_DAY}-example-task.md'" in twin[0].message
+
+
+# --- lesson titles against the whole learnings store (TC-166 to TC-169) -------------------------
+#
+# The store is the legacy buffer, then every top-level `*.md` of `.ai/learnings/` but `README.md`.
+# No changelog is written, so no drain is recorded and a title the store lacks is an error whatever
+# the note's date, as `test_with_no_drain_recorded_a_title_the_buffer_lacks_is_an_error` holds.
+
+_STORE_DAY = "2026-12-01"
+_IN_NO_FILE = "[2026-12-02] A title in no file"
+_GATE_TITLE = f"[{_STORE_DAY}] Gate: appends stay unmatched"
+
+
+def _store_note(root: Path, *titles: str) -> Path:
+    """A v3 note whose `Lessons:` names `titles`, or `none` when there are none."""
+    return _hand_off(root, "2026-11-10", "; ".join(titles) if titles else "none")
+
+
+def _title_errors(found: list[checks.LintFinding]) -> list[str]:
+    """The failing findings on the note's `Lessons:` line: the only line these notes can fail."""
+    return [f.message for f in found if not f.note and "'Lessons:'" in f.message]
+
+
+def test_a_title_in_any_store_file_passes_and_a_title_in_no_file_is_the_one_error(
+    tmp_path: Path,
+) -> None:
+    """TC-166: titles of the legacy buffer, a default file, a part file and a dated topic file
+    pass; the fifth, in no file, is the one error, the positive that the check runs."""
+    root = s10_project(tmp_path)
+    titles = (
+        f"[{_STORE_DAY}] Legacy pitfall one",
+        _GATE_TITLE,
+        f"[{_STORE_DAY}] Alpha part lesson",
+        f"[{_STORE_DAY}] Beta own lesson",
+        _IN_NO_FILE,
+    )
+
+    found = checks.lint_handoff_file(_store_note(root, *titles), root)
+
+    errors = _title_errors(found)
+    assert len(errors) == 1, found
+    assert _IN_NO_FILE in errors[0]
+    assert len(found) == 1, found
+
+
+def test_a_title_only_in_a_subfolder_a_text_file_or_a_fence_is_not_in_the_store(
+    tmp_path: Path,
+) -> None:
+    """TC-167: S10-shapes. The entry of `.ai/learnings/sub/x.md`, the fenced heading and the
+    entry of `notes.txt` are no store entries, so each is an error; the gate title passes."""
+    root = commit_all(write_files(tmp_path, s10_shapes_texts()))
+    outside = (
+        f"[{_STORE_DAY}] Subfolder lesson",
+        f"[{_STORE_DAY}] Inside a fence",
+        f"[{_STORE_DAY}] Notes text lesson",
+    )
+
+    found = checks.lint_handoff_file(_store_note(root, *outside, _GATE_TITLE), root)
+
+    errors = _title_errors(found)
+    assert len(errors) == 3, found
+    for title, error in zip(outside, errors, strict=True):
+        assert title in error, (title, error)
+    assert not [error for error in errors if _GATE_TITLE in error]
+
+
+def test_a_missing_legacy_buffer_is_no_finding_when_the_store_folder_exists(
+    tmp_path: Path,
+) -> None:
+    """TC-168 (a) and (b): no legacy buffer, so only titles are judged: (a) the folder holds S10's
+    store files, (b) only a README with a dated heading, which is no store entry. (c) neither the
+    buffer nor the folder: one error that names no title, and none for a note naming none."""
+    texts = s10_texts()
+    del texts[".ai/learnings.md"]
+    store = commit_all(write_files(tmp_path / "a", texts))
+    readme = commit_all(
+        write_files(
+            tmp_path / "b",
+            {
+                ".ai/learnings/README.md": "# The learnings store\n\n"
+                f"### [{_STORE_DAY}] Readme example\n\nprose\n\n"
+                "### [YYYY-MM-DD] Example heading two\n\nprose\n"
+            },
+        )
+    )
+    neither = tmp_path / "c"
+    (neither / ".ai").mkdir(parents=True)
+
+    found = checks.lint_handoff_file(
+        _store_note(store, _GATE_TITLE, _IN_NO_FILE), store
+    )
+    assert [_IN_NO_FILE in error for error in _title_errors(found)] == [True], found
+    assert not [f for f in found if "cannot be read" in f.message]
+
+    named = (_GATE_TITLE, _IN_NO_FILE, f"[{_STORE_DAY}] Readme example")
+    found = checks.lint_handoff_file(_store_note(readme, *named), readme)
+    errors = _title_errors(found)
+    assert len(errors) == 3, found
+    for title, error in zip(named, errors, strict=True):
+        assert title in error
+    assert not [f for f in found if "cannot be read" in f.message]
+
+    found = checks.lint_handoff_file(
+        _store_note(neither, _GATE_TITLE, _IN_NO_FILE), neither
+    )
+    assert len(found) == 1, found
+    assert not found[0].note
+    assert "cannot be read" in found[0].message
+    assert _GATE_TITLE not in found[0].message
+    assert _IN_NO_FILE not in found[0].message
+    assert checks.lint_handoff_file(_store_note(neither), neither) == []
+
+
+def test_an_unreadable_store_file_is_one_error_for_a_note_that_names_titles(
+    tmp_path: Path,
+) -> None:
+    """TC-169: S10 with HELD. A note naming a title of a readable file draws one error naming
+    HELD and not the title; a note naming none draws nothing."""
+    root = s10_project(tmp_path)
+    (root / ".ai" / "learnings" / "held.md").mkdir()
+
+    found = checks.lint_handoff_file(_store_note(root, _GATE_TITLE), root)
+
+    assert len(found) == 1, found
+    assert not found[0].note
+    assert "'Lessons:'" in found[0].message
+    assert ".ai/learnings/held.md" in found[0].message
+    assert _GATE_TITLE not in found[0].message
+    assert checks.lint_handoff_file(_store_note(root), root) == []

@@ -71,7 +71,7 @@ placeholders; do not improvise leaner prompts — the guardrails in them are the
   whole, and each rule block that is not retired enters the profile as written, with
   its id and severity (the commented-out block showing the shape is not a rule). Its
   owner already accepted those rules, so they skip the filter below. Then mine
-  `CLAUDE.md`, `AGENTS.md`, `.ai/learnings.md`, and nearby docs for invariants the
+  `CLAUDE.md`, `AGENTS.md`, the learnings store (`.ai/learnings/`), and nearby docs for invariants the
   register does not cover. Keep a mined candidate only if ALL hold (DoorDash's profile filter):
   - CI / typecheck / linters would NOT already catch violations of it;
   - it is NOT generic knowledge any strong model already applies;
@@ -107,8 +107,9 @@ passes that value. Uncertain → refuted. Only findings that survive are reporta
 - Medium/Low collapsed into a short appendix list; never more than **10 findings
   total** — drop the weakest, say you dropped them.
 - If nothing survived: say exactly that, plus what was checked. Do not pad.
-- Close the loop: when the user accepts or rejects findings, append what the
-  pipeline got right/wrong to `.ai/learnings.md` — rejected findings are future
+- Close the loop: when the user accepts or rejects findings, record what the
+  pipeline got right/wrong in this session's own `.ai/learnings/` file (the path
+  `learnings-file` prints) — rejected findings are future
   profile filters, missed bugs (found later) are future scout hints. A miss that a
   human raised and that states a reusable team agreement is drafted for the owner of
   `.ai/review-rules.md` as a rule block, with a bad and a good example from that

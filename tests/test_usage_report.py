@@ -40,6 +40,7 @@ from test_usage_ledger import (  # the usage cases' shared fixture and builders
     _one_session,  # pyright: ignore[reportPrivateUsage]
     _repo,  # pyright: ignore[reportPrivateUsage]
     _run,  # pyright: ignore[reportPrivateUsage]
+    _store_file,  # pyright: ignore[reportPrivateUsage]
     _tk_dict,  # pyright: ignore[reportPrivateUsage]
     _token_aggregate,  # pyright: ignore[reportPrivateUsage]
     _write,  # pyright: ignore[reportPrivateUsage]
@@ -1567,6 +1568,148 @@ def test_tc_83_the_share_of_lessons_under_none_derived_is_printed(
         _coverage(lines, "- lessons counted under")
         == "- lessons counted under none (derived): 1 of 4 lessons of the window"
     )
+
+
+# --- learnings-storage-and-sharing#T17: the table reads the store's lessons too ------------------
+
+_NAMED = {
+    "Context": "zz-note",
+    "Finding": "the task-learnings step ran",
+    "Impact": "zz",
+}
+_PLAIN = {"Context": "zz-note", "Finding": "nothing named here", "Impact": "zz"}
+_LESSONS_LINE = "- lessons counted under"
+
+
+def _lessons_line(derived: int, lessons: int) -> str:
+    return (
+        f"{_LESSONS_LINE} none (derived): {derived} of {lessons} lessons of the window"
+    )
+
+
+def test_t17_the_table_counts_the_store_entries_beside_the_buffer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17: the table's lessons are the legacy buffer's and those of
+    every top-level store file but `README.md`, as `usage lessons` reads them: 1 in the buffer and
+    2 in a default file and its part file are 3 lessons of the window, the one naming nothing
+    under none (derived). The shapes no reader counts, each naming nothing (`README.md`'s example,
+    `notes.txt`, `sub/x.md`, a fenced heading), add none. Must not be 1 (the buffer alone) or 4 to
+    7 (a shape counted)."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+    )
+    fenced = "```markdown\n### [2027-01-09] fenced zz\n- **Context**: zz-note\n```\n\n"
+    _write(
+        folder / ".ai" / "learnings.md",
+        _buffer(_entry("[2027-01-05] legacy zz", _NAMED)),
+    )
+    _store_file(
+        folder, "alpha-task.md", _entry("[2027-01-06] default zz", _NAMED) + fenced
+    )
+    _store_file(folder, "alpha-task--2.md", _entry("[2027-01-07] part zz", _PLAIN))
+    _store_file(folder, "README.md", _entry("[2027-01-08] readme zz", _PLAIN))
+    _store_file(folder, "notes.txt", _entry("[2027-01-10] notes zz", _PLAIN))
+    _store_file(folder, "sub/x.md", _entry("[2027-01-11] nested zz", _PLAIN))
+
+    lines = _table(capsys, folder)
+
+    assert _coverage(lines, _LESSONS_LINE) == _lessons_line(1, 3)
+
+
+def test_t17_an_entry_recorded_from_the_buffer_counts_once_when_a_store_file_holds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """learnings-storage-and-sharing#T17: an entry `usage lessons` recorded from the legacy buffer,
+    then drained and written in a store file under the same date and heading, counts once, by its
+    record: the key is the date and the heading only. Beside it, an unrecorded store entry naming
+    nothing: 2 lessons of the window, 1 under none (derived). Must not be 0 of 1 (the store
+    unread) or 2 of 3 (the moved entry counted from the store as well as from its record)."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+    )
+    buffer = folder / ".ai" / "learnings.md"
+    _write(buffer, _buffer(_entry("[2027-01-05] moved zz", _NAMED)))
+    _, recorded = _run(capsys, ["usage", "lessons", "--project", str(folder)])
+    _write(buffer, _buffer())
+    _store_file(
+        folder,
+        "alpha-task.md",
+        _entry("[2027-01-05] moved zz", _PLAIN),
+        _entry("[2027-01-06] new zz", _PLAIN),
+    )
+
+    lines = _table(capsys, folder)
+
+    assert recorded == ["usage lessons: recorded 1, already recorded 0"]
+    assert _coverage(lines, _LESSONS_LINE) == _lessons_line(1, 2)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("learnings.md", "learnings/alpha-task.md"),
+        ("learnings/a--2.md", "learnings/a.md"),
+    ],
+)
+def test_t17_an_unrecorded_entry_two_files_hold_counts_once_by_its_first_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], first: str, second: str
+) -> None:
+    """learnings-storage-and-sharing#T17: one date and heading in two files of the listing, never
+    recorded, is one lesson in the table, by the copy first in the listing order, as `usage
+    lessons` records it: the legacy buffer's before a store file's, a part file's before its
+    default file's (`-` sorts before `.`). The first copy names a step and the second names
+    nothing, so the line reads 0 of 1 before `usage lessons` runs and after it, which records 1 and
+    holds the other as already recorded. Must not be 1 of 2 (each copy counted) or 1 of 1 (the
+    second copy kept)."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+    )
+    _write(folder / ".ai" / first, _buffer(_entry("[2027-01-05] twice zz", _NAMED)))
+    _write(folder / ".ai" / second, _buffer(_entry("[2027-01-05] twice zz", _PLAIN)))
+
+    before = _coverage(_table(capsys, folder), _LESSONS_LINE)
+    _, recorded = _run(capsys, ["usage", "lessons", "--project", str(folder)])
+    after = _coverage(_table(capsys, folder), _LESSONS_LINE)
+
+    assert recorded == ["usage lessons: recorded 1, already recorded 1"]
+    assert (before, after) == (_lessons_line(0, 1), _lessons_line(0, 1))
+
+
+@pytest.mark.parametrize(
+    ("plant", "lessons"),
+    [("a folder where a store file belongs", 2), ("a file where the store belongs", 1)],
+)
+def test_t17_the_table_counts_the_readable_files_of_a_store_it_cannot_wholly_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str, lessons: int
+) -> None:
+    """learnings-storage-and-sharing#T17 (G-3, CH-35): a folder where a store file belongs adds no
+    lesson, and the buffer's and a readable store file's still count (2); a file where the store
+    folder belongs is a store that cannot be read, and the buffer's lesson still counts (1). The
+    table prints either way, as it does for an unreadable buffer."""
+    folder = _project(tmp_path)
+    _ledger(
+        folder, _rec(_sid(1), "sample-task", counts={"tools": {"main": {"Bash": 1}}})
+    )
+    _write(
+        folder / ".ai" / "learnings.md",
+        _buffer(_entry("[2027-01-05] legacy zz", _PLAIN)),
+    )
+    if plant == "a folder where a store file belongs":
+        _store_file(folder, "alpha-task.md", _entry("[2027-01-06] stored zz", _PLAIN))
+        (folder / ".ai" / "learnings" / "zz-broken.md").mkdir()
+    else:
+        _write(
+            folder / ".ai" / "learnings",
+            _buffer(_entry("[2027-01-06] in a file zz", _PLAIN)),
+        )
+
+    lines = _table(capsys, folder)
+
+    assert _coverage(lines, _LESSONS_LINE) == _lessons_line(lessons, lessons)
 
 
 # --- kit-usage-analytics#UC-03 step 6: the join diagnostics -----------------------------------------------------------

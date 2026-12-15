@@ -412,7 +412,7 @@ def test_a_run_shares_the_records_of_its_ledger_byte_for_byte_as_one_new_team_fi
     after = _utc_now()
 
     assert code == 0
-    assert out[0] == "usage lessons: no learnings buffer"
+    assert out[0] == "usage lessons: no learnings buffer or store"
     assert len(out) == 2, out
     match = _wrote(out[1])
     assert (match["label"], match["count"], match["extras"]) == (".", "5", "")
@@ -814,11 +814,13 @@ def test_a_run_shares_whatever_its_own_outcome_but_never_from_a_relative_project
     assert set(_team_paths(repo)) == before
 
 
-def test_a_lessons_run_whose_own_work_fails_with_an_os_error_still_shares(
+def test_a_lessons_run_that_cannot_read_the_buffer_still_shares(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A folder in the learnings buffer's place, so reading the buffer raises an OS error: the
-    run's own line says nothing was recorded, then the share writes the 2 records waiting."""
+    run counts it as a source it could not read (the learnings store's readers skip and count
+    such a part, never naming it) and records nothing, then the share writes the 2 records
+    waiting."""
     repo = _team_repository(tmp_path / "team")
     now = _utc_now()
     lines = [_line(_session(1, now - _SECOND)), _line(_session(2, now))]
@@ -828,8 +830,12 @@ def test_a_lessons_run_whose_own_work_fails_with_an_os_error_still_shares(
     code, out = _run(capsys, _lessons_argv(repo))
 
     assert code == 0
-    assert len(out) == 2 and out[0].startswith("usage not recorded: "), out
-    match = _wrote(out[1])
+    assert out[:2] == [
+        "usage lessons: recorded 0, already recorded 0",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ], out
+    assert len(out) == 3, out
+    match = _wrote(out[2])
     assert match["count"] == "2"
     assert _team_paths(repo) == [match["relative"]]
     assert (team_folder(repo) / match["relative"]).read_bytes() == _joined(lines)
