@@ -34,6 +34,9 @@ contract in `SKILL.md` and does not repeat them.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the
   [dispatch gates](dispatch-gates.md); a worker finds the same rule in its
   [worker preamble](../../agent-delegate/assets/worker-preamble.md).
+- **Name an option with the operator's own word for what they asked.** An option named "examples"
+  won a choice while the operator meant the diagrams they had asked for: when an option offers
+  something different, say so in its label ("example outputs, not diagrams").
 - **When the operator talks past a standing ask, rewrite it whole.** One ask stood in the "Needed
   from you" line of 7 later replies, 4 of them pointing back to an earlier message, until the operator
   said the questions were not understood. After one turn that ignores it, write the ask again with

@@ -70,7 +70,7 @@ half-finished state and also withholds the integration signal until the whole re
 
 ## 7. A gate on another initiative names its phase or its files
 
-Two sessions waited for "W4 landed" and planned it as its first phase, while its second phase edited
-the same four files, so the gate read as met one phase early. A gate that names a multi-phase
+Two sessions waited for another initiative to "land" and read its first phase as the whole, while its
+second phase edited the same four files, so the gate read as met one phase early. A gate that names a multi-phase
 initiative names the phase or the shared files, and a sequencing review lists every phase of each
 initiative that touches a shared file, not only the next one.
