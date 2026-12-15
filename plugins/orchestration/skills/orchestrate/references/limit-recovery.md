@@ -157,6 +157,43 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   checkpoint or tree should first change, compare those file times with `date` at each wake-up,
   stop a worker whose files have not moved for about three times that interval, and tell its
   replacement to write in pieces of about 80 lines.
+- **Write that down in a register at dispatch and let `watch_workers.py` read it.** The register is
+  a TOML file with one `[[worker]]` table per worker and absolute paths: `name`, `checkpoint`,
+  `tree`, `interval_minutes`, `dispatched_at` (ISO 8601, with a time zone), `session` (the session
+  that dispatched it) and, optionally, `done_file` (a path whose existence means the worker
+  finished). `tree` is a building worker's worktree or export, or a read-only worker's output
+  folder, where its draft report and findings land, because a checkpoint's write time alone is
+  not liveness; a worker whose brief bars every write keeps no checkpoint and is not registered.
+  Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
+  (`--stall-factor` changes the factor, 3 by default, a starting value, uncalibrated). It prints one
+  line per worker, ALIVE, LATE, STALLED, DONE or UNKNOWN (a live worker's line gives its newest
+  file, its age and the number of files it read, an UNKNOWN line the path it could not read), then a
+  summary line, and `all done` last when every worker is DONE. It writes nothing and stops nothing.
+  Exit 0 means nothing is STALLED or UNKNOWN, 1 that a worker is STALLED, and 2 that it could not
+  measure: a path it cannot read is UNKNOWN, never ALIVE, and 2 wins over 1. The script's own
+  docstring holds the register's format.
+- **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
+  [worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3, asks for the first
+  checkpoint within three tool calls and one at least every 15 tool calls after, and the register
+  counts minutes: write the measured minutes of 15 tool calls for that kind of work, or of the first
+  three calls plus the worker's start-up when that is longer (a starting value, uncalibrated:
+  replace it with your own measurement). The register's interval is the longest gap you expect
+  between two writes, the first included.
+- **Wait on the watcher with one Monitor.** Re-run the command from the Monitor at an interval well
+  under the shortest `interval_minutes`, on a ceiling you state, and stop waiting when it exits
+  non-zero or prints a line that starts with `all done`. Anchor that pattern to the start of a line
+  and run it once on the present state and once on a planted positive, as the waiter bullet above
+  says, and keep each report as the snapshot of that re-arm.
+- **Only the dispatching session acts, and only on a STALLED worker.** LATE is a prompt to look at
+  the worker's files, not to stop it: file times can mislead (a long read writes nothing), which is
+  why LATE comes before STALLED and the interval comes from the brief's own cadence. On STALLED, the
+  session named in the register stops the original first (a sub-agent or Workflow agent by its task
+  id, a headless peer by its process id, a peer the owner drives through the owner) and appends a
+  dated `reclaimed by <session> at <UTC time>` line to its checkpoint. Then it follows "After a
+  stop you made" in the [`agent-delegate` skill](../../agent-delegate/SKILL.md): a native sub-agent
+  is resumed in place with `SendMessage`, from its files read by command; a fresh copy is launched
+  only when that resume is refused, when the worker is a Workflow agent, or when it ended near its
+  window, and the copy gets its own checkpoint and output paths.
 - **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
   split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
 - **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
