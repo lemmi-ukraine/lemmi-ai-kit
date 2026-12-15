@@ -34,6 +34,18 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-15
 
+### INFRA-MODIFIED: `publish-check` no longer tells the person to discard a dirty or untracked file
+- **What:** the remedy text of the working-tree and untracked probes no longer offers `git restore`, `git clean -i` or "delete it". For a dirty
+  file the working-tree remedy says to keep it with a commit or, when it is not yours or not ready, to leave it and install or publish only
+  from a fresh clone of the commit (`git clone --no-local . <dir>`), never from this checkout, because an install copies the working tree with
+  the edit in it. The untracked remedy says to move a file outside the payload only if you wrote it. Exit codes, the ignored-files remedy
+  and every other probe are unchanged. A new test forbids the class of discard text in both blocks. Adopter action: none.
+- **Why:** in a checkout that several sessions share, a dirty or untracked file may be another session's uncommitted work, which no reflog
+  recovers, and the repository's shared-checkout rule says never to restore a path you do not own; a refusal that prints a destructive
+  command invites it to be pasted. No incident is recorded in this kit: the evidence is the conflict between the printed text and the rule.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `tests/test_publish_remedy_text.py` (new), Core's two `plugin.json` stamps
+- **Affected workflows:** `publish-check`, the push gate and the install gate
+
 ### CONSOLIDATION: Drain the learnings buffers into the texts that need each lesson (343 entries)
 - **What:** most lessons recorded since 2026-11-28 now sit in the step that needs each one; 33 stay in the buffer for a later drain. No command, flag or exit code changes: in the Python files only comments and docstrings did. What an adopter will notice:
   - `spec-driven-dev`: a change-log row may read `delegated (<ruling, date>)` in its Agreed cell, for a `design` change in a class of decisions the reviewer delegated. It goes ahead, it is never written as the reviewer's agreement, and the next reply and the pull request text name it in one plain line; a `scope` change still stops. A change that edits the text of an approved document is never a `detail`. New rules keep an approved spec true when its base moves.
