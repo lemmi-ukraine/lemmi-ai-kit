@@ -7,11 +7,13 @@ a marker was added, leaves the job green and nobody sees which test it was.
 command and every local run alike. `-r` replaces pytest's default `fE`, so `f` and `E`
 stay in the value to keep the FAILED and ERROR lines, and `--no-fold-skipped` makes the
 report one line per skipped test (`SKIPPED <node id> - <reason>`) instead of folding equal
-reasons into `SKIPPED [n] <file>: <reason>`, which carries no node id.
+reasons into `SKIPPED [n] <file>:<line>: <reason>`, which carries a count and no node id.
 
 This module runs the real pytest in a child process with the repository's `pyproject.toml`
 as its configuration, over a file it writes with two skipped tests and one failing test,
-and reads what the child prints. It runs code and reads output; it does not pin a sentence.
+and reads what the child prints. That run names the configuration file itself (`-c`), so a
+second test checks that pytest, started with no `-c` as CI starts it, would still choose
+`pyproject.toml`. It runs code and reads output; it does not pin a sentence.
 """
 
 import os
@@ -27,6 +29,18 @@ _CONFIG = _REPO_ROOT / "pyproject.toml"
 # A limit that guards a hang, not speed: the planted file runs in well under a second.
 _TIMEOUT_SECONDS = 120
 _TAIL_LINES = 40
+
+# Config files that pytest reads before `pyproject.toml` (its order: pytest.toml, .pytest.toml,
+# pytest.ini, .pytest.ini, pyproject.toml, tox.ini, setup.cfg; the first one found in the folder
+# it starts from is the whole configuration, even when it is empty). One added at the repository
+# root would make CI run with no `addopts` while the first test, which names `pyproject.toml`
+# itself, stays green.
+_CONFIG_FILES_READ_BEFORE_PYPROJECT = (
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+)
 
 _PLANTED_FILE = "test_planted.py"
 _FAILING_TEST = "test_failing_on_purpose"
@@ -133,4 +147,18 @@ def test_a_run_prints_one_line_per_skipped_test_and_keeps_the_failed_line(
     )
     assert any(failed.match(line) for line in run.lines), (
         f"the FAILED line for {_FAILING_TEST} is missing:\n{run.tail()}"
+    )
+
+
+def test_no_config_file_read_before_pyproject_hides_its_addopts() -> None:
+    hiding = [
+        name
+        for name in _CONFIG_FILES_READ_BEFORE_PYPROJECT
+        if (_REPO_ROOT / name).exists()
+    ]
+
+    assert not hiding, (
+        f"pytest would read {hiding} instead of pyproject.toml when CI runs a bare "
+        "`pytest` from the repository root, so the `addopts` that names every skipped "
+        "test would not apply: move its settings into that file or remove the file"
     )
