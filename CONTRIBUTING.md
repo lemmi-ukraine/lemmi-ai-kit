@@ -70,8 +70,9 @@ runs in strict mode over the folders its `include` list in `pyproject.toml` name
 `plugins/orchestration/skills/` and `tests/`, less the paths its `exclude` list names:
 the asset trees and the fixtures, which are data, and each hook or skill script that
 still fails the check, by its own path. It skips every dot-folder, whatever `include`
-says. The commit hook's checker, `tests/check_staged.py`, is type-checked because it
-lives in `tests/`; `.githooks/` holds only the shell wrapper. Every Python file git
+says. The hooks' checkers, `tests/check_staged.py` and `tests/check_pushed.py`, are
+type-checked because they live in `tests/`; `.githooks/` holds only the shell wrappers.
+Every Python file git
 tracks is checked, named in `exclude`, or named with its reason in `EXEMPT` in
 `tests/test_type_check_surface.py`, which fails on a file that is none of the three, so
 a new script outside those folders fails it until one of the lists names it.
@@ -149,15 +150,21 @@ by a bare name: Windows looks a bare name up in the current folder before PATH, 
 
 ### The commit hook
 
-An optional `pre-commit` hook (the shell wrapper `.githooks/pre-commit`, which runs
-`tests/check_staged.py`) runs ruff, the cheapest of the gates above, before the commit
-exists, so a formatting or lint failure is caught on your machine instead of in CI. It
-is **off until a clone turns it on**, and it only checks:
+Two optional hooks live in `.githooks/`, each a shell wrapper that runs a checker from
+`tests/`. The `pre-commit` hook (`.githooks/pre-commit`, which runs `tests/check_staged.py`)
+runs ruff, the cheapest of the gates above, before the commit exists, so a formatting or
+lint failure is caught on your machine instead of in CI. The `pre-push` hook
+(`.githooks/pre-push`, which runs `tests/check_pushed.py`) reads what a push is about to
+publish, because this repository is public and a pushed commit cannot be taken back; it
+has its own part, "The push gate", after the `pre-commit` notes. Both are **off until a
+clone turns them on**, one opt-in turns on both, and both only check:
 
 ```bash
-git config core.hooksPath .githooks     # opt in, for this clone
+git config core.hooksPath .githooks     # opt in, for this clone: both hooks
 git config --unset core.hooksPath       # opt out
 ```
+
+The first notes below describe `pre-commit`.
 
 - **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
   it reads each one from the index git hands the hook, never from the working tree, and
@@ -189,15 +196,62 @@ git config --unset core.hooksPath       # opt out
   anything or touches `uv.lock`. Run `uv sync --dev` after a dependency change, and
   once in each linked worktree you commit from: a worktree with no `.venv` is refused,
   not skipped.
-- **Opting in covers everyone who commits in that clone.** `core.hooksPath` is stored
-  in the clone's `.git/config`, so the hook runs for every session that commits there,
-  including other sessions sharing the checkout, and in every worktree of it. It also
-  replaces `.git/hooks`: while it is set, git runs no hook from that folder.
-- **Opting in runs code from whatever branch is checked out.** The hook is
-  `.githooks/pre-commit` and `tests/check_staged.py` as the checked-out branch has them.
-  Check out a branch you do not trust, a fork's pull request for example, only in a
-  clone that has not opted in, or read that branch's diff of those two files first.
-  Running that branch's tests carries the same exposure.
+- **Opting in covers everyone who commits or pushes in that clone.** `core.hooksPath` is
+  stored in the clone's `.git/config`, so the hooks run for every session that commits or
+  pushes there, including other sessions sharing the checkout, and in every worktree of
+  it. It also replaces `.git/hooks`: while it is set, git runs no hook from that folder.
+- **Opting in runs code from whatever branch is checked out.** The hooks are
+  `.githooks/pre-commit`, `.githooks/pre-push`, `tests/check_staged.py` and
+  `tests/check_pushed.py` as the checked-out branch has them. Check out a branch you do
+  not trust, a fork's pull request for example, only in a clone that has not opted in, or
+  read that branch's diff of those four files first. Running that branch's tests carries
+  the same exposure.
+
+#### The push gate
+
+The `pre-push` hook refuses a push whose commits hold text this repository must never
+publish. One opt-in turns it on with `pre-commit`, so a clone that opted in for
+`pre-commit` gets the gate when it updates, and **its first push is refused until the
+deny list below exists**.
+
+- **What it reads.** For each ref git gives it, the commits that push adds to the
+  remote: `git rev-list <local sha> --not <remote sha> --remotes`, so a commit any
+  remote-tracking branch already holds is not judged again, and a stacked branch or a
+  rebase is judged on its own commits only. A deleted ref is skipped. It reads each
+  commit on its own: the lines it adds, with adjacent added lines joined, and its message.
+  A text that a later commit of the same push removes is still refused, because the
+  earlier commit is what the push publishes. It does not read file paths, branch or tag
+  names, annotated-tag messages or binary files; its last line counts the binary files.
+- **What it refuses.** A name from your deny list, a home-folder or drive path, a
+  credential shape, a recorded session id, and an attribution trailer in a commit message
+  (`Co-Authored-By`, or a "Generated with" line naming a tool). It also refuses a source
+  project's name in a message. The patterns are the hygiene tests' own: it imports them
+  with each test's scope and allowlist, so a file a test allows is allowed here, and
+  the two cannot drift. A UUID shape outside the plugin payload is reported and never
+  refused, because tests carry synthetic ids. Each finding names the commit, the file or
+  message, the line and the class, and never prints the text it matched.
+- **The deny list.** The consumer names this public repository must never hold are
+  private, so the list is never in the tree: it is
+  `$(git rev-parse --git-common-dir)/info/push-deny-list`, one name per line, matched
+  without regard to case or separators (`two-words`, `Two_Words` and `two words` are one
+  name). An entry shaped like a UUID is also found when it is written as fragments.
+  **An absent list refuses the push and names the path. An empty file states that there
+  are no names**: the push then goes, and the gate says that no consumer names were given.
+  Create it once per clone, from any worktree of it:
+
+  ```bash
+  touch "$(git rev-parse --git-common-dir)/info/push-deny-list"    # none to forbid
+  printf '%s\n' 'a-consumer-name' >> "$(git rev-parse --git-common-dir)/info/push-deny-list"
+  ```
+
+- **If it cannot run, it refuses.** No deny list, a ref line it cannot parse, no `uv` or
+  no `.venv`, a hygiene test module it cannot import, or a remote commit this clone does
+  not have (run `git fetch`) exits 2 and names what it could not read. Exit 1 is a
+  finding. Either way git stops the push; `git push --no-verify` skips the gate, as it
+  skips any hook, and is for a refusal you have judged to be wrong.
+- **A branch without the hook pushes unscanned.** Git runs the hook as the checked-out
+  branch has it: a checkout whose branch has no `.githooks/pre-push` pushes without a
+  scan, and git says nothing. Push only from a branch that holds the hook.
 
 ## The hygiene contract — why a prose-only PR can fail CI
 
