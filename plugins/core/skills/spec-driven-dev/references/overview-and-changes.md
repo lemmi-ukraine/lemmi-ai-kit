@@ -209,9 +209,10 @@ Each of these left an approved spec saying something false while every checker p
   (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
   changed is not a test that was added.
 - **After a re-baseline, diff each document against its `*.approved.md` copy** and require every
-  changed hunk to sit under a marker or in a logged `detail` row, with each marker's CH row naming
-  the passage in its Updated cell. Work from the diff, never only from the change list: passes that
-  worked from the list missed three changed passages that only the diff showed.
+  changed hunk, progress ticks aside, to sit under a marker, with each marker's CH row naming the
+  passage in its Updated cell. A hunk that only a `detail` row covers was sorted too low: raise the
+  row to `design` or `scope` and add the marker. Work from the diff, never only from the change list:
+  passes that worked from the list missed three changed passages that only the diff showed.
 - **Name a version or schema step as "the next after the base's", never a number,** and at build
   start search every origin ref for the next number with a control hit on the current one.
 
