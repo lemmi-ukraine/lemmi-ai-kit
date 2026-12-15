@@ -145,11 +145,6 @@ Agreed cell records the reviewer's answer as an event:
 | `agreed <date> by <who>` | the reviewer agreed to a `design` or `scope` change |
 | `refused <date> by <who>` | the reviewer refused the change: the row stays as the record, and the work follows the approved text or stops |
 | empty | the reviewer has not answered yet: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
-| `delegated <date> (<ruling>)` | a `design` change in a class of decisions the owner delegated: it goes ahead as "stated, work continues", told to the owner in one plain line of the next reply and the pull request text, with `not objected by <date>` added after the owner's next turn |
-
-A delegation is never written as the reviewer's agreement: quote the owner's words in the
-question's own row, with the decision and its reason, and use the `delegated` form only for the
-class of decisions they named; a `scope` change still waits for the reviewer's own answer.
 
 ### Re-baselines and change-row upkeep
 
