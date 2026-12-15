@@ -6,14 +6,16 @@ remedy line has had it restored or deleted. So the remedy text of the two probes
 name such files may offer keeping, committing or moving a file, and leaving the checkout
 alone, but never a command or an instruction that destroys it.
 
-The forbidden class is: `git restore`, `git checkout` in any form but `-b` or `-B`,
-`git clean` in any form but `-X`, `git reset`, `git stash`, `rm` and `git rm`, and the
-words "delete it", "discard it", "remove it", "delete them", "discard them", "discard
-your changes", "delete the file" and "remove the file". These tests pin that class,
-never a sentence: the remedy can be reworded freely as long as it stays out of it. The
-ignored-files remedy is outside this scope, since `git clean -X` removes only what git
-already ignores. So is the closing `PUBLISH BLOCKED ...` line: `cli.py` prints it after
-the blocks, it is not read here, and another layer owns it.
+The forbidden class is: `git restore`, `git checkout` in any form but creating a branch
+with `-b` or `-B` (and not even that with `-f` or `--force`), `git clean` in any form but
+`-X`, `git reset`, `git stash`, `rm` and `git rm`, and the words "delete", "discard" or
+"remove" followed by "it" or "them", "delete the file", "remove the file" and "discard
+changes". These tests pin that class, never a sentence: the remedy can be reworded
+freely as long as it stays out of it. The class is a list of the spellings a regression
+would most plausibly print, not a proof that no other spelling exists, so a new one is
+added with a planted line. The ignored-files remedy is outside this scope, since `git
+clean -X` removes only what git already ignores. So is the closing `PUBLISH BLOCKED ...`
+line: `cli.py` prints it after the blocks, it is not read here, and another layer owns it.
 
 The two remedy tests build a real git repository and run the real command through the
 entry point, and neither fakes nor patches anything. The planted-line tests show that the
@@ -53,16 +55,20 @@ _UNTRACKED = "plugins/core/b.md"
 # A command that discards work, or words that tell the person to. `git clean -X` is the
 # one form that stays allowed: it removes only files git already ignores. Likewise every
 # `git checkout` is flagged (it overwrites a path from the index or a commit, or moves a
-# shared checkout to another branch) except `-b` and `-B`, which create a branch. The
-# `rm` alternative also covers `git rm`; the lookbehind keeps a word that merely ends in
-# "rm" (form, perform) and a hyphenated name from matching.
+# shared checkout to another branch) except `-b` and `-B`, which create a branch, and not
+# even those with `-f` or `--force`, which overwrite edited files. A sentence that merely
+# names `git checkout` is flagged too: reword it. The `rm` alternative also covers `git
+# rm`; the lookbehind keeps a word that merely ends in "rm" (form, perform) and a
+# hyphenated name from matching.
 _DISCARD_COMMAND = re.compile(
-    r"git restore|git checkout(?!\s+-[bB]\s)|git clean(?!\s+-X)|git reset|git stash"
-    r"|(?<![\w-])rm\s"
+    r"git restore|git checkout(?!\s+-[bB]\s)|git checkout\s+-[bB]\s.*\s(?:-f|--force)\b"
+    r"|git clean(?!\s+-X)|git reset|git stash|(?<![\w-])rm\s"
 )
+# The word boundaries keep "remove items" and "delete items" from matching "remove it".
 _DISCARD_WORDS = re.compile(
-    r"delete it|discard it|remove it|delete them|discard them|discard your changes"
-    r"|delete the file|remove the file",
+    r"\b(?:delete|discard|remove) (?:it|them)\b"
+    r"|\b(?:delete|remove) the file\b"
+    r"|\bdiscard (?:your |the |local )?changes\b",
     re.IGNORECASE,
 )
 
@@ -184,6 +190,8 @@ def _assert_a_real_remedy_naming(block: list[str], path: str) -> None:
         "git checkout HEAD <path>",
         "git checkout <path>",
         "git checkout .",
+        "git checkout -b <branch> -f",
+        "git checkout -b <branch> --force",
         "git clean -fd",
         "git clean -i",
         "git reset --hard",
@@ -195,7 +203,11 @@ def _assert_a_real_remedy_naming(block: list[str], path: str) -> None:
         "remove it",
         "delete them",
         "discard them",
+        "remove them",
         "discard your changes",
+        "discard the changes",
+        "discard local changes",
+        "discard changes",
         "delete the file",
         "remove the file",
     ],
@@ -214,6 +226,8 @@ def test_the_forbidden_class_fires_on_a_planted_line(line: str) -> None:
         "git checkout -b <branch>",
         "git checkout -B <branch>",
         "leave it",
+        "remove items",
+        "delete items",
         "perform the form",
     ],
 )
