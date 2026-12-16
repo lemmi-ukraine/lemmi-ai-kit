@@ -68,7 +68,7 @@ hand, so it stops being a workflow step and becomes a guardrail.
   open as drafts at the session-end boundary. See `parallel-session-safety` §10; topology
   planning (stacked spine vs sibling leaves, risk class, review lane) is the **`stacked-pr-planner`**
   skill, invoked by `orchestrate`'s plan step for a single session's work and by
-  **`initiative-planner`** step 2 for anything spanning several sessions. Review and comment
+  **`initiative-planner`** step 2 for anything spanning several slices. Review and comment
   resolution on the resulting
   PRs: `pr-review-concise` and `pr-comment-resolver` — the latter owns the rule that a fix goes in
   the branch that owns the code, never in a new top-of-stack PR.
@@ -451,7 +451,13 @@ the two staged files were committed and merged, and `<trunk>` had moved.
   compare page has been seen to take the commit message as its body, so a note that exists only in
   the prepared file (a merge order, a gate that was not run, a step before deploy) never reached the
   PR. Cite the live body in any brief or review, and put those notes in the commit message as well,
-  since that is the text the compare page took.
+  since that is the text the compare page took. When you post a body yourself, keep one order:
+  write it to a file, read the file with `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src"
+  python -B -m lemmi_ai_kit lint body "<absolute body file>" --project "<absolute project root>"`
+  (report-only: it names each finding's line and class and never quotes the text, and reads the
+  clone's own list of names from `info/pr-body-deny-list` in its git folder when there is one),
+  post it with `gh pr create --body-file <file>` or `gh pr edit <n> --body-file <file>`, then read
+  it back with `gh pr view <n> --json body --jq .body`.
 - **Re-read the base after any pause and before the commit.** Write the base commit down at the
   start and run `git fetch origin <trunk>` and then `git rev-parse origin/<trunk>` again after any
   pause (an approval, a long gate) and before `commit-tree`: when `origin/<trunk>` moved twice during

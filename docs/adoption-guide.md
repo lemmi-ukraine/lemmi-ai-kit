@@ -608,7 +608,9 @@ under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
 > `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
-> differs from the kit's, with fresh templates. There is no reason to pass it during adoption. (`--force` is
+> differs from the kit's, with fresh templates. It skips a file it would write through a
+> link (a `CLAUDE.md` that links to `AGENTS.md`, say) or outside the project, and lists it in
+> the report's last block. There is no reason to pass it during adoption. (`--force` is
 > milder — it touches only the kit-managed files, which are everything the scaffold
 > places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
 > `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
