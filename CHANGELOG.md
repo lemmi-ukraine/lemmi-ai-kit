@@ -34,6 +34,37 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: Thirteen shipped skill files lose the consumer project's names that the residue sweep listed, and one gains a pointer
+- **What:** some measured examples behind rules of the Orchestration, Python and Core skills carried one consumer project's file,
+  script, symbol and product names in the examples: spec and task-document names, script names, a class and a helper's symbol, a
+  validator's name, a package chain and features of its product. Each now says the general case ("a regeneration script", "one
+  shared helper's symbol", "a leaf schema module") and keeps every rule and number of its unit. Places: `initiative-cleanup`
+  (`SKILL.md`, `references/artifact-kinds.md`, `references/self-review-gate.md`, and the comments and four function docstrings of
+  `scripts/audit_cleanup_targets.py`, whose code is unchanged: its syntax tree with docstrings blanked is equal before and after);
+  `orchestrate`'s brief-contract item on definitions of done that demand zero hits; `branch-diff-review`
+  (`references/finding-verification.md`, `references/findings-report-format.md`); `stacked-pr-planner` (worked example 2 and two
+  pointers); `parallel-session-safety` (`references/shared-index-protocol.md`); `python-conventions`
+  (`references/coding-patterns.md`); `test-conventions` (`references/legacy-mock-suite.md`); and in Core `post-task-review` (two examples and one step) and
+  `ai-docs-lookup` (one example). `orchestrate/references/external-agents.md` also gains, at its two instructions to run only
+  inside an isolated worktree, a pointer to `parallel-session-safety` section 11, which says whether you may create one.
+- **Why:** `AGENTS.md` ("This repository is public") forbids a consumer project's name or internal identifier in a tracked file,
+  and every install copies shipped skill text to adopters. The earlier residue build removed one set of such names, and its
+  reviews found these after it was approved, in files its spec had not declared. Measured at `6f4479e1` with a pattern file of
+  57 fixed strings, one per name: 69 lines in 13 files, every string at least once; at the patch's tip none in the tracked tree
+  (`git grep -n -i -F -f`), none in any commit's added lines, any message or any untracked file with separators removed and lines
+  joined, while the same check over the removed text finds all 57 and over one name cut by markup and a line break finds it. How
+  often a reader was misled by these examples is not measured; the rule is a do-not of this repository, so the exposure is the
+  measure.
+- **Files:** the fourteen files named above, under `plugins/orchestration/skills/`, `plugins/python/skills/` and
+  `plugins/core/skills/`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the `plugin.json` stamps of Core,
+  Orchestration and Python (two manifests each)
+- **Affected workflows:** `initiative-cleanup`'s evidence, extraction and fundep gates (comments only), briefs written from
+  `orchestrate`'s contract, `branch-diff-review`'s per-finding verification, `stacked-pr-planner`'s worked example, and the Python
+  pack's pattern and legacy-mock references, `parallel-session-safety`'s shared-index protocol, and `post-task-review`'s
+  and `ai-docs-lookup`'s examples; nothing a skill decides changes. Other identifiers of the same project remain in examples
+  of these and other skills, which this sweep did not list; they are recorded for a later change
+- **Adopter action:** none; the skills read the same rules, with general words in place of the examples' names
+
 ### CONV-ADDED: The kit has a written release standard: what a commit must meet before a version tag names it, and who decides
 - **What:** `docs/working-on-the-kit.md` gains two sections at the end of "Versioning and releasing". "Release standard" lists what
   a release candidate, one commit of `main` named by its full id, must meet before it is tagged: the CI push run on `main` for that

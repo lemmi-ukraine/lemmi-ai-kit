@@ -12,6 +12,36 @@
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: Thirteen shipped skill files lose the consumer project's names that the residue sweep listed, and one gains a pointer
+- **What:** some measured examples behind rules of the Orchestration, Python and Core skills carried one consumer project's file,
+  script, symbol and product names in the examples: spec and task-document names, script names, a class and a helper's symbol, a
+  validator's name, a package chain and features of its product. Each now says the general case ("a regeneration script", "one
+  shared helper's symbol", "a leaf schema module") and keeps every rule and number of its unit. Places: `initiative-cleanup`
+  (`SKILL.md`, `references/artifact-kinds.md`, `references/self-review-gate.md`, and the comments and four function docstrings of
+  `scripts/audit_cleanup_targets.py`, whose code is unchanged: its syntax tree with docstrings blanked is equal before and after);
+  `orchestrate`'s brief-contract item on definitions of done that demand zero hits; `branch-diff-review`
+  (`references/finding-verification.md`, `references/findings-report-format.md`); `stacked-pr-planner` (worked example 2 and two
+  pointers); `parallel-session-safety` (`references/shared-index-protocol.md`); `python-conventions`
+  (`references/coding-patterns.md`); `test-conventions` (`references/legacy-mock-suite.md`); and in Core `post-task-review` (two examples and one step) and
+  `ai-docs-lookup` (one example). `orchestrate/references/external-agents.md` also gains, at its two instructions to run only
+  inside an isolated worktree, a pointer to `parallel-session-safety` section 11, which says whether you may create one.
+- **Why:** `AGENTS.md` ("This repository is public") forbids a consumer project's name or internal identifier in a tracked file,
+  and every install copies shipped skill text to adopters. The earlier residue build removed one set of such names, and its
+  reviews found these after it was approved, in files its spec had not declared. Measured at `6f4479e1` with a pattern file of
+  57 fixed strings, one per name: 69 lines in 13 files, every string at least once; at the patch's tip none in the tracked tree
+  (`git grep -n -i -F -f`), none in any commit's added lines, any message or any untracked file with separators removed and lines
+  joined, while the same check over the removed text finds all 57 and over one name cut by markup and a line break finds it. How
+  often a reader was misled by these examples is not measured; the rule is a do-not of this repository, so the exposure is the
+  measure.
+- **Files:** the fourteen files named above, under `plugins/orchestration/skills/`, `plugins/python/skills/` and
+  `plugins/core/skills/`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the `plugin.json` stamps of Core,
+  Orchestration and Python (two manifests each)
+- **Affected workflows:** `initiative-cleanup`'s evidence, extraction and fundep gates (comments only), briefs written from
+  `orchestrate`'s contract, `branch-diff-review`'s per-finding verification, `stacked-pr-planner`'s worked example, and the Python
+  pack's pattern and legacy-mock references, `parallel-session-safety`'s shared-index protocol, and `post-task-review`'s
+  and `ai-docs-lookup`'s examples; nothing a skill decides changes. Other identifiers of the same project remain in examples
+  of these and other skills, which this sweep did not list; they are recorded for a later change
+
 ### WORKFLOW-MODIFIED: The coordinating session removes the scratch copies, test-run trees and worktrees its work no longer needs
 - **What:** `orchestrate` gains `references/scratch-cleanup.md`, a duty of the session that dispatches the work. **Ownership:** every brief names one scratch folder per worker inside the coordinator's scratch area, plus any worktree the worker may create, and the coordinator writes each into its checkpoint at dispatch; it deletes only what it or its own workers made, never another session's folders, the shared checkout or what the operator keeps (a backup branch, a postponed worktree), and it asks when unsure. **When:** after each verified return, the worker's throwaway copies and the test-run trees of green runs, a failing run's tree once it has been read; a worktree once its branch is handed over and its tip is on the remote, by `git worktree remove` without `--force` and never deleting the branch, after checking the tip with `git ls-remote`, a clean status and the ignored files, which the remove deletes with no warning; at the close, a last sweep with the sizes before and after in the close record. **Prevention:** one `--basetemp` folder per worker, reused and cleared in the same command as a green run, and no new clone or virtualenv per run where one exists. **Disk check:** before a wave of builders or full test runs, below 10 GB free (a starting value, uncalibrated) the coordinator removes its own leftovers first and, if the disk is still low, tells the operator and does not start the wave. **The delete:** by a literal path written out, never `rm -rf` on a variable, and only inside the coordinator's own area, one folder no other session writes in, by resolved path. The safeguards of `parallel-session-safety` § 11 and `initiative-cleanup` Step 3 stand, and a sweep never runs `git clean`, `stash`, `reset` or `restore`. Pointers: `orchestrate` § 1b (line-neutral at 499); the brief template's Scratch folder line, report item 4 (what a worker leaves on disk, with sizes) and one dispatch rule; the worker preamble's `--basetemp` line, which now points at a folder of its own, never the scratch folder itself, because pytest empties it when a run starts, and keeps a failing run's folder until it has been read, and a return line that gives the sizes left on disk; step 10 of the close sequence in `post-task-review`'s `references/effort-weights.md`; `initiative-planner`'s operating rules take their free-disk floor from it and leave each dispatching session its own scratch, in place of a 3 GB floor and one janitor session per wave. Adopter action: none.
 - **Why:** measured on 2026-12-16 on one maintainer machine: one coordinator's scratch area reached 88 GB: about a dozen test-run trees of about 2 GB each that full pytest runs left under `--basetemp`, 171 repository copies and 11 virtualenvs; free disk fell to 2.9 GB and another session's gates could not run. The same day a second coordinator freed 2.7 GB of handed-over worktrees and 4.8 GB of its own scratch by hand. The skills said where a worker writes its scratch but not who removes it, and the preamble's one rule, to delete a `--basetemp` folder inside the command that made it, reached no clone, virtualenv or worktree. The operator ruled the same day that the coordinating session removes what its work no longer needs, as part of the skills' rules.

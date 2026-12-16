@@ -63,15 +63,15 @@ Every delegation gets a written brief. A good brief has exactly:
    observable behavior, a concrete artifact. **Before dispatch, walk every work item and DoD item
    against every limit the brief sets ([the limits](references/brief-template.md)), and run every
    zero-hit DoD grep against its required literals.** A brief that mandates a verbatim footer naming
-   "Pydantic/response-model ordering, GCS prompt ops, realtime-session lore" while its DoD demands
-   0 hits for `pydantic|GCS|realtime` in the same file is jointly unsatisfiable. A conflict found by
+   "alpha/beta ordering, gamma operations, delta lore" while its DoD demands
+   0 hits for `alpha|gamma|delta` in the same file is jointly unsatisfiable. A conflict found by
    the worker costs a round-trip; found by the author it costs nothing.
    **Presence-checks need tokens the OLD text cannot produce.** A precondition grep for
-   `must-have\|red.flag\|<section heading>\|motivation` predicted 0 hits on a pre-feature file
-   and returned **7** — `motivation` is an ordinary domain word the old file already used 7 times,
+   `<marker 1>\|<marker 2>\|<section heading>\|<ordinary word>` predicted 0 hits on a pre-feature file
+   and returned **7** — `<ordinary word>` is an ordinary domain word the old file already used 7 times,
    which reads as "someone already synced" and would have justified skipping the sync-and-backup
    jobs entirely. A marker can also fail the other way by naming the *spec's* vocabulary rather than
-   the *artifact's*: `red.flag` matched 0 in BOTH copies because the shipped feature was called
+   the *artifact's*: `<marker 1>` matched 0 in BOTH copies because the shipped feature was called
    something else. Pick discriminating tokens, verify by running the grep against the old copy
    and requiring 0, and report **per-pattern counts, never a combined total**, so one generic word
    cannot mask the others. A precondition that fails open ("nonzero ⇒ assume done ⇒ skip the
