@@ -129,8 +129,9 @@ because the sessions touching it ran only the tests.
 have drifted from the project they were extracted from. **A red X there does not mean
 your change broke something**, and there is nothing for you to fix.
 
-**The gates run on Linux only; a second job reports on Windows and macOS.** *Portability
-report* runs the suite there with the same Python. It cannot fail your pull request, and a
+**The gates run on Linux only; a second job reports on Windows, macOS and the newest Python.**
+*Portability report* runs the suite on Windows and macOS with the same Python, and on Linux
+with Python 3.15. It cannot fail your pull request, and a
 cell of it can be red before your change: what is yours to look at is a test that fails
 there, passes in the `checks` job and touches what you changed. The review criteria below
 lead with whether a change works in a fresh repo on another OS, so read those cells, and if

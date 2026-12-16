@@ -34,6 +34,20 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: CI's portability report also runs the suite on Linux with Python 3.15
+- **What:** the `portability` job gains a third cell, `ubuntu-latest` with Python `3.15`, shown as `Portability report
+  (ubuntu-latest, Python 3.15)`. It changes only its Python from `checks`, and takes the job's `--python` on both uv commands,
+  its `continue-on-error` flag and its step timeout: it reports as the other cells do, and nothing it finds fails a run. The
+  newest Python is the literal `3.15`, raised by hand. `docs/working-on-the-kit.md` ("The portability report") names the cell
+  and its standing: it is judged as a cell whose own failures were fixed, so after 10 counted runs in a row with no failure a
+  pull request may make it a gate. `CONTRIBUTING.md` names the third cell.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, and no CI job ran a Python newer than 3.11, so a
+  change that broke only there landed unseen. The eight tests that failed on 3.15 (the entry below) were found by the run this
+  cell makes, and kept it out of the report until they were fixed.
+- **Files:** `.github/workflows/ci.yaml`, `docs/working-on-the-kit.md`, `CONTRIBUTING.md`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, whose checks show one more report cell; nothing an adopter installs
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: The suite's deep-nesting guards and one spec-check case hold on every Python from 3.11
 - **What:** eight tests that failed on CPython 3.15 (all eight on 3.14 too, one since 3.12) pass on every Python from 3.11 to
   3.15, with no assertion removed and no shipped code changed. The seven deep-nesting guards, of `cite-check`, the shell-prefix
