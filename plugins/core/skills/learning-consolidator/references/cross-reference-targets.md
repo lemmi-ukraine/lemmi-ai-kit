@@ -44,12 +44,14 @@ so such a file is a second copy of a rule, and a second copy drifts: the 2026-06
 redistribution changed how learnings are consulted, updated `.cursor/rules/code-quality.md` and
 the Kiro steering, and missed `.cursor/rules/learnings.md` although this map then listed it.
 Where the project's AGENTS.md names an editor file as a home and the file exists, update it, and
-keep what you add a pointer of one or two lines to the skill or rule, never a summary.
+keep what you add a pointer of one or two lines to the skill or rule, never a summary. This is
+the rule of PROMOTE_TO_SKILL's execution step 5 in `consolidation-actions.md`: change both together.
 
-The kit still names `.cursor/` and `.kiro/` paths in two places, both to read and never to
+Besides that history, this skill names `.cursor/` and `.kiro/` paths only to read, never to
 create: Step 2's coverage check in SKILL.md greps `.cursor/rules/*.md` and `.kiro/steering/*.md`,
-and `scripts/drain_audit.py` counts those folders among its default homes. An older project may
-still hold such files, and a lesson already written there is covered, not lost.
+and `scripts/drain_audit.py` counts those folders among its default homes, as the Drain Landing
+Audit in `consolidation-actions.md` says. An older project may still hold such files, and a lesson
+already written there is covered, not lost.
 
 ## Verification Checklist
 
