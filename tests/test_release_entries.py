@@ -18,6 +18,8 @@ the check fails with "could not measure" and says what to fetch. CI checks out t
 history with every tag.
 """
 
+import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -123,3 +125,69 @@ def test_no_tag_or_a_shallow_clone_could_not_measure(
 ) -> None:
     with pytest.raises(ValueError, match="could not measure"):
         _missing_release_entries(_ENTRY, tags, shallow=shallow)
+
+
+# The git side: the tags read, a shallow clone seen as one, and the repository root.
+def _fixture_git(root: Path, *args: str) -> str:
+    """Run git to build a fixture, never through `_git`, so a mutant of `_git` cannot
+    write in the kit's own repository; for the same reason, a `GIT_DIR` that a git
+    hook sets is dropped."""
+    env = {
+        name: value for name, value in os.environ.items() if not name.startswith("GIT_")
+    }
+    result = subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+        cwd=root,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _tagged_repository(tmp_path: Path) -> Path:
+    """Two commits on HEAD: `v0.9.0` on the first, `1.0.0` and `backup/1.0.0` on the
+    second; `1.1.0` sits on a third commit that HEAD does not hold."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _fixture_git(origin, "init", "-q")
+    _fixture_git(origin, "config", "user.name", "fixture")
+    _fixture_git(origin, "config", "user.email", "fixture@example.invalid")
+    for number, tags in enumerate((("v0.9.0",), ("1.0.0", "backup/1.0.0"))):
+        (origin / "CHANGELOG.md").write_text(
+            f"# {number}\n", encoding="utf-8", newline="\n"
+        )
+        _fixture_git(origin, "add", "--", "CHANGELOG.md")
+        _fixture_git(
+            origin, "commit", "-q", "-m", f"commit {number}", "--", "CHANGELOG.md"
+        )
+        for tag in tags:
+            _fixture_git(origin, "tag", tag)
+    tree = _fixture_git(origin, "rev-parse", "HEAD^{tree}")
+    ahead = _fixture_git(origin, "commit-tree", tree, "-p", "HEAD", "-m", "not on HEAD")
+    _fixture_git(origin, "tag", "1.1.0", ahead)
+    return origin
+
+
+def test_the_tags_read_are_the_version_tags_head_holds(tmp_path: Path) -> None:
+    origin = _tagged_repository(tmp_path)
+    tags, shallow = _read_tags(origin)
+    assert (sorted(tags), shallow) == (["1.0.0", "v0.9.0"], False)
+    _fixture_git(tmp_path, "clone", "-q", "--depth", "1", origin.as_uri(), "shallow")
+    assert _read_tags(tmp_path / "shallow")[1] is True
+
+
+def test_the_repository_root_does_not_depend_on_the_working_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The working folder is process state the module could read by mistake: set it.
+    monkeypatch.chdir(tmp_path)
+    spec = importlib.util.spec_from_file_location("release_entries_elsewhere", __file__)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    root: object = module.__dict__["_REPO_ROOT"]
+    assert isinstance(root, Path)
+    assert (root / "tests" / Path(__file__).name).is_file()
+    assert (root / "tests" / Path(__file__).name).samefile(__file__)
