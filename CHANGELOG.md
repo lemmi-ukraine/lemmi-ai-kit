@@ -11,7 +11,7 @@ strictly reverse-chronological, and each one follows the structured format the
 - **Why:** what problem it solves, with the measurement behind it where there is one
 - **Files:** what was created, modified or deleted
 - **Affected workflows:** which skills or workflows this reaches
-- **Adopter action:** `none`, or the one step an adopter takes, in one line
+- **Adopter action:** {none, or the one step an adopter takes, in one line}
 ```
 
 Types are the `ai-changelog` vocabulary — `SKILL-ADDED`, `SKILL-MODIFIED`, `SKILL-REMOVED`,

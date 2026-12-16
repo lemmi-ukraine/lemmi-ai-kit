@@ -31,7 +31,10 @@ ADOPTED_ON = date(2026, 12, 16)
 _CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
 _FIELD_NAME = "Adopter action"
 
-_DATE_HEADING_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+# A heading may be indented up to three spaces, and a tab may follow its hashes, as in Markdown.
+_DATE_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})\s*$")
+_SECTION_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+")
+_ENTRY_HEADING_RE = re.compile(r"^ {0,3}###[ \t]+(?P<title>.*)$")
 _FIELD_RE = re.compile(r"^- \*\*" + _FIELD_NAME + r":\*\*(?P<value>.*)$")
 _FENCE_RE = re.compile(r"^ {0,3}(?P<mark>`{3,}|~{3,})(?P<info>.*)$")
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
@@ -108,10 +111,10 @@ def scan(text: str) -> _Scan:
         dated = _DATE_HEADING_RE.match(line)
         if dated is not None:
             day, dated_yet, current = _parse_day(dated[1]), True, None
-        elif line.startswith("## "):
+        elif _SECTION_HEADING_RE.match(line):
             day, current = None, None
-        elif line.startswith("### "):
-            current = Entry(line[4:].strip(), number, day)
+        elif (heading := _ENTRY_HEADING_RE.match(line)) is not None:
+            current = Entry(heading["title"].strip(), number, day)
             result.entries.append(current)
         elif current is not None:
             match = _FIELD_RE.match(line)
@@ -131,7 +134,7 @@ def _field_problem(entry: Entry) -> str | None:
     value = entry.fields[0][1]
     if not value:
         return f"has an empty '{_FIELD_NAME}' value; write 'none' or the step to take"
-    if _PLACEHOLDER_RE.fullmatch(value):
+    if _PLACEHOLDER_RE.fullmatch(value.strip("`. ")):
         return f"has the placeholder '{value}' as its '{_FIELD_NAME}' value; write 'none' or the step to take"
     return None
 
@@ -251,8 +254,17 @@ def test_tc01_an_entry_with_the_field_twice_fails_naming_it(tmp_path: Path) -> N
         "- **Adopter action:**    ",
         "- **Adopter action:** {what an adopter does}",
         "- **Adopter action:** {what an adopter does, or none}",
+        "- **Adopter action:** `{what an adopter does}`",
+        "- **Adopter action:** {step}.",
     ],
-    ids=["empty", "blank", "placeholder", "placeholder-with-comma"],
+    ids=[
+        "empty",
+        "blank",
+        "placeholder",
+        "placeholder-with-comma",
+        "placeholder-in-backticks",
+        "placeholder-with-period",
+    ],
 )
 def test_tc02_an_empty_or_placeholder_value_fails_naming_the_entry(
     tmp_path: Path, value_line: str
@@ -266,6 +278,26 @@ def test_tc02_an_empty_or_placeholder_value_fails_naming_the_entry(
     assert report.judged == 1
     assert len(report.findings) == 1, [str(f) for f in report.findings]
     assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+
+
+def test_tc02_the_headers_own_template_value_fails_when_copied_into_an_entry(
+    tmp_path: Path,
+) -> None:
+    header_lines = [
+        line
+        for line in scan(_CHANGELOG.read_text(encoding="utf-8")).header_fenced
+        if _FIELD_RE.match(line)
+    ]
+    assert len(header_lines) == 1, "the header's format block must show the field once"
+    title = "An entry that copied the header's template line"
+    text = _HEADER + _section("2031-05-20", _entry(title, header_lines[0]))
+
+    report = _check(tmp_path, text, date(2031, 5, 20))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "placeholder" in report.findings[0].problem
 
 
 # --- TC-03: earlier entries are not judged, and `none` passes (AC-03) ---------------------
@@ -335,7 +367,83 @@ def test_tc04_only_the_entry_without_the_field_is_named_and_a_fence_is_not_read(
     assert "fence" not in str(report.findings[0])
 
 
+# --- Headings as Markdown reads them ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "heading_line",
+    [" ### INFRA-ADDED: x", "   ### INFRA-ADDED: x", "###\tINFRA-ADDED: x"],
+    ids=["one-space", "three-spaces", "tab"],
+)
+def test_an_entry_heading_indented_up_to_three_spaces_or_with_a_tab_is_an_entry(
+    tmp_path: Path, heading_line: str
+) -> None:
+    good = _entry("The good one", "- **Adopter action:** none")
+    text = _HEADER + _section("2031-01-19", good, f"{heading_line}\n- **What:** x\n")
+
+    report = _check(tmp_path, text, date(2031, 1, 19))
+
+    assert report.seen == 2
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], "INFRA-ADDED: x", _line_of(text, heading_line))
+    assert "has no" in report.findings[0].problem
+
+
+@pytest.mark.parametrize(
+    "date_heading",
+    [" ## 2031-01-20", "   ## 2031-01-20", "##\t2031-01-20"],
+    ids=["one-space", "three-spaces", "tab"],
+)
+def test_a_date_heading_indented_up_to_three_spaces_or_with_a_tab_dates_its_entries(
+    tmp_path: Path, date_heading: str
+) -> None:
+    text = (
+        _HEADER
+        + _section("2031-01-10", _entry("Older, no field"))
+        + f"\n{date_heading}\n\n"
+        + _entry("Newer, no field")
+    )
+
+    report = _check(tmp_path, text, date(2031, 1, 15))
+
+    heading = "INFRA-MODIFIED: Newer, no field"
+    assert (report.seen, report.judged) == (2, 1)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+
+
 # --- A changelog the check cannot read fails instead of passing ---------------------------
+
+
+def test_a_backtick_line_inside_a_tilde_block_does_not_close_it(tmp_path: Path) -> None:
+    title = "The entry with no field of its own"
+    text = _HEADER + _section(
+        "2031-01-10", _entry(title) + "~~~\n```\n- **Adopter action:** none\n~~~\n"
+    )
+
+    report = _check(tmp_path, text, date(2031, 1, 10))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "has no" in report.findings[0].problem
+
+
+def test_an_entry_after_a_section_that_is_not_a_date_is_undated(tmp_path: Path) -> None:
+    title = "The entry after the notes"
+    text = (
+        _HEADER
+        + _section("2031-01-10", _entry("Before", "- **Adopter action:** none"))
+        + "\n## Notes\n\n"
+        + _entry(title, "- **Adopter action:** none")
+    )
+
+    report = _check(tmp_path, text, date(2031, 1, 10))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "under no" in report.findings[0].problem
 
 
 def test_an_entry_under_no_date_heading_fails_naming_it(tmp_path: Path) -> None:
@@ -369,7 +477,7 @@ def test_a_code_fence_that_never_closes_fails_naming_where_it_opened(
 def _count_entry_headings_outside_fences(text: str) -> int:
     """A second instrument for the scan surface: strip each fenced block, then count headings."""
     unfenced = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text)
-    return len(re.findall(r"(?m)^### ", unfenced))
+    return len(re.findall(r"(?m)^ {0,3}###[ \t]+", unfenced))
 
 
 def test_tc05_the_real_changelog_gives_every_judged_entry_an_adopter_action() -> None:
