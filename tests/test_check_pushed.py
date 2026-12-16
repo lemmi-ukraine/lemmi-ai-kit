@@ -38,6 +38,7 @@ import os
 import pty
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -45,6 +46,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2119,6 +2121,70 @@ def test_a_remote_that_does_not_answer_is_left_after_a_time(tmp_path: Path) -> N
     assert left == [], "what git started is still running"
 
 
+def _in_groups(groups: set[int]) -> list[int]:
+    """The processes of these process groups that are still there."""
+    listed = subprocess.run(
+        ["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True, check=True
+    ).stdout
+    rows = [line.split() for line in listed.splitlines()]
+    return [int(pid) for pid, group in rows if int(group) in groups]
+
+
+def test_an_interrupt_while_the_remote_is_asked_leaves_nothing_running(
+    tmp_path: Path,
+) -> None:
+    """Ctrl-C, as a terminal sends it, to every process of the hook while a stand-in for the
+    ssh program waits without end: the hook said what it waits for and how long, stops as an
+    interrupt and not as a verdict, and leaves no process of its own or of what git started.
+    (push-hygiene-gate#TC-03v)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    tip = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
+    program, started = tmp_path / "ssh", tmp_path / "started"
+    program.write_text(
+        f"#!/bin/sh\necho $$ $(ps -o pgid= -p $$) >> '{started}'\nexec sleep 100\n"
+    )
+    program.chmod(0o755)
+    env = {**lab.env, "GIT_SSH_COMMAND": str(program)}
+    output = tmp_path / "output"
+    with output.open("wb") as stream:
+        hook = subprocess.Popen(
+            [str(_HOOK), "origin", "git@example.invalid:x.git"],
+            cwd=lab.clone,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,  # a group of its own, as a terminal's foreground job
+        )
+    assert hook.stdin is not None
+    hook.stdin.write(_ref_line("refs/heads/topic", tip, _ZEROS).encode("ascii"))
+    hook.stdin.close()
+    groups = {hook.pid}
+    try:
+        until = time.monotonic() + 120
+        while not started.exists() and hook.poll() is None and time.monotonic() < until:
+            time.sleep(0.1)
+        assert started.exists(), output.read_text(encoding="utf-8")
+        time.sleep(0.5)
+        os.killpg(hook.pid, signal.SIGINT)
+        returncode = hook.wait(timeout=60)
+        groups |= {int(x.split()[1]) for x in started.read_text("utf-8").splitlines()}
+        until = time.monotonic() + 20
+        while (left := _in_groups(groups)) and time.monotonic() < until:
+            time.sleep(0.1)
+    finally:
+        for group in groups:
+            with suppress(OSError):
+                os.killpg(group, signal.SIGKILL)
+        hook.wait(timeout=60)
+    said = output.read_text(encoding="utf-8")
+
+    assert left == [], f"still running: {left}\n{said}"
+    assert "asking the remote, at most 30 s" in said, said
+    assert returncode not in (0, 1, 2), said
+    assert "KeyboardInterrupt" in said, said
+
+
 # --- AC-04: the gate cannot see its subject ----------------------------------------------
 
 
@@ -2240,6 +2306,101 @@ def test_a_remote_commit_this_clone_lacks_is_exit_two(tmp_path: Path) -> None:
     remedy = "run `git fetch origin '+refs/heads/*:refs/remotes/origin/*'` and push"
     assert remedy in outcome.output, outcome.output
     assert "Traceback" not in outcome.output, outcome.output
+
+
+def test_a_tags_remote_commit_this_clone_lacks_is_fetched_by_that_tag(
+    tmp_path: Path,
+) -> None:
+    """A forced push of a tag that the remote holds on a commit of no branch, so no fetch of
+    the branches brings it: the command given, run as printed, brings it and leaves this
+    clone's own tag as it was, and the push then goes. The tag's name holds a quote, which a
+    ref name may, so the command must quote it for the shell. (push-hygiene-gate#TC-04s)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    peer = _clone_of(lab, str(lab.remote), deny=None, folder="peer", hooks=False)
+    _git_ok(peer, "switch", "-q", "-c", "side")
+    theirs = _write_commit(peer, {"docs/peer.md": _lines("theirs")})
+    tag = "rel'1"
+    _git_ok(peer, "push", "-q", "origin", f"{theirs}:refs/tags/{tag}")
+    _git_ok(lab, "tag", tag, "main")
+    ours = _head(lab)
+    there = dataclasses.replace(lab, clone=lab.remote)
+
+    refused = _git(lab, "push", "-f", "origin", tag)
+    command = refused.output.partition("run `")[2].partition("`")[0]
+    fetched = _run(["sh", "-c", command], cwd=lab.clone, env=lab.env)
+    pushed = _git(lab, "push", "-f", "origin", tag)
+
+    assert refused.returncode != 0, refused.output
+    said = f"the remote's commit {theirs} for refs/tags/{tag} is not in this clone"
+    assert said in refused.output, refused.output
+    assert command.startswith("git fetch origin "), refused.output
+    assert fetched.returncode == 0, fetched.output
+    assert _git_ok(lab, "rev-parse", tag).strip() == ours, "the fetch moved the tag"
+    assert pushed.returncode == 0, pushed.output
+    assert _CLEAN in pushed.output, pushed.output
+    assert _git_ok(there, "rev-parse", f"refs/tags/{tag}").strip() == ours
+
+
+@pytest.mark.parametrize("cloned_from", ["there", "gone"])
+def test_an_object_a_partial_clone_lacks_is_exit_two_and_not_fetched(
+    tmp_path: Path, cloned_from: str
+) -> None:
+    """A clone without blobs lacks the old text of a file that a pushed commit changed. The
+    gate fetches it from nobody, whether the repository it was cloned from is there or gone:
+    the push is refused with exit 2, which says so and nothing of a work tree. The way it
+    gives, `git log -p` over the range it printed, then fetches the text, and the push goes.
+    (push-hygiene-gate#TC-04t)"""
+    origin = _make_lab(tmp_path, deny=None, hooks=False)
+    first = _head(origin)
+    _write_commit(origin, {"README.md": "# changed\n"})
+    _git_ok(origin, "push", "-q", "origin", "main")
+    there = dataclasses.replace(origin, clone=origin.remote)
+    _git_ok(there, "config", "uploadpack.allowFilter", "true")
+    public = _bare_repository(origin, "public.git")
+    _git_ok(origin, "push", "-q", str(public), f"{first}:refs/heads/main")
+    old_text = _git_ok(origin, "rev-parse", f"{first}:README.md").strip()
+    lab = _clone_of(origin, origin.remote.as_uri(), "--filter=blob:none", deny="")
+    tip = _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
+    if cloned_from == "gone":
+        origin.remote.rename(tmp_path / "gone.git")
+
+    refused = _git(lab, "push", str(public), "main")
+    hook = _run_hook(lab, _ref_line("refs/heads/main", tip, first), arguments=())
+    lacked = _git(lab, "--no-lazy-fetch", "cat-file", "-e", old_text).returncode
+
+    assert hook.returncode == 2, hook.output
+    assert lacked != 0, "the gate fetched the object"
+    for outcome in (refused, hook):
+        assert "work tree" not in outcome.output, outcome.output
+        assert "in a partial clone" in outcome.output, outcome.output
+        assert (
+            f"range refs/heads/main: {_short(first)}..{_short(tip)}" in outcome.output
+        )
+    assert _remote_branch(dataclasses.replace(lab, remote=public), "main") == first
+    if cloned_from == "there":
+        assert _git(lab, "log", "-p", f"{first}..{tip}").returncode == 0
+        pushed = _git(lab, "push", str(public), "main")
+        assert pushed.returncode == 0, pushed.output
+        assert _read_line(messages=2, added=3) in pushed.output, pushed.output
+
+
+def test_a_hook_run_outside_a_repository_says_where_to_run_it(tmp_path: Path) -> None:
+    """The one git failure that a work tree explains: no repository to read. The answer
+    speaks of that, and of no partial clone. (push-hygiene-gate#TC-04u)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    folder = tmp_path / "no-repository"
+    folder.mkdir()
+
+    outcome = _run(
+        [str(_HOOK), "origin", str(lab.remote)],
+        cwd=folder,
+        env=lab.env,
+        stdin=_ref_line("refs/heads/main", _head(lab), _ZEROS),
+    )
+
+    assert outcome.returncode == 2, outcome.output
+    assert "run this from inside a git work tree" in outcome.output, outcome.output
+    assert "partial clone" not in outcome.output, outcome.output
 
 
 def test_a_terminal_for_standard_input_is_exit_two(tmp_path: Path) -> None:

@@ -45,6 +45,7 @@ import importlib
 import importlib.util
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -113,6 +114,11 @@ _GIT_OPTIONS = ("--no-replace-objects", *_SETTINGS)
 _UNREAD_NAMED = 10  # how many paths of files not read are printed
 _ASK_SECONDS = 30  # for the remote to say what it holds: a starting value, uncalibrated
 _ADDRESS = "<the address pushed to>"  # printed for it, because it can hold a password
+_OUTSIDE = "run this from inside a git work tree, as git runs a hook"
+_UNFETCHED = (  # all git calls but `ls-remote` have GIT_NO_LAZY_FETCH set (`Git.run`)
+    "in a partial clone the gate fetches no object it lacks: `git log -p` of the commits "
+    "of each range above, run once outside it, does; then push again"
+)
 _ESCAPE_DIGITS = {"x": 2, "u": 4, "U": 8}  # how many follow the letter of an escape
 _BLANK_ESCAPES = "abfnrtv"  # a line break, a tab and the other control characters
 _CLOSING_MARKS = '`*_)]"'  # between a word and the apostrophe of its possessive
@@ -383,11 +389,9 @@ def places(text: str, wanted: str) -> Iterator[int]:
 class Git:
     program: str
 
-    def run(
-        self, *argv: str, stdin: bytes = b"", **settings: str
-    ) -> subprocess.CompletedProcess[bytes]:
+    def run(self, *argv: str, stdin: bytes = b"") -> subprocess.CompletedProcess[bytes]:
         command = [self.program, *_GIT_OPTIONS, *argv]
-        env = {**os.environ, **settings}
+        env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
         try:
             return subprocess.run(
                 command, input=stdin, capture_output=True, check=False, env=env
@@ -395,20 +399,19 @@ class Git:
         except OSError as error:
             raise CannotRun(f"`git {argv[0]}` could not start: {error}") from error
 
-    def ok(self, *argv: str, stdin: bytes = b"") -> bytes:
+    def ok(self, *argv: str, stdin: bytes = b"", why: str = _UNFETCHED) -> bytes:
         done = self.run(*argv, stdin=stdin)
         if done.returncode != 0:
             said = done.stderr.decode("utf-8", errors="replace").strip().split("\n")[0]
             raise CannotRun(
-                f"`git {' '.join(argv[:3])}` exited {done.returncode}: {said} "
-                "(run this from inside a git work tree, as git runs a hook)"
+                f"`git {' '.join(argv[:3])}` exited {done.returncode}: {said} ({why})"
             )
         return done.stdout
 
     def deny_list_path(self) -> Path:
         """In the folder all worktrees of the clone share, which git can give as relative."""
-        common = os.fsdecode(self.ok("rev-parse", "--git-common-dir").strip())
-        return Path.cwd() / common / "info" / "push-deny-list"
+        common = self.ok("rev-parse", "--git-common-dir", why=_OUTSIDE).strip()
+        return Path.cwd() / os.fsdecode(common) / "info" / "push-deny-list"
 
     def address_of(self, place: str, *options: str) -> str:
         """The address git asks when it is given this one, or the name of a remote."""
@@ -429,6 +432,7 @@ class Git:
             options = ("-c", f"url.{address}.insteadOf={address}")
             if self.address_of(address, *options) != address:
                 return None
+        say(f"asking the remote, at most {_ASK_SECONDS} s")
         with subprocess.Popen(
             [self.program, *options, "ls-remote", "--", address],
             stdin=subprocess.DEVNULL,
@@ -438,20 +442,25 @@ class Git:
         ) as asked:
             try:
                 answer = asked.communicate(timeout=_ASK_SECONDS)[0]
-            except subprocess.TimeoutExpired:
+            except BaseException as error:  # the time is up, or Ctrl-C
                 with suppress(AttributeError, OSError):  # Windows has no `killpg`
                     os.killpg(asked.pid, signal.SIGKILL)  # with what git started
                 asked.kill()
+                if not isinstance(error, subprocess.TimeoutExpired):
+                    raise
                 return None
         rows = [line.partition("\t") for line in os.fsdecode(answer).splitlines()]
         return None if asked.returncode else {ref: sha for sha, _, ref in rows}
 
-    def fetch_command(self, name: str, address: str) -> str:
-        """What brings every branch of the remote pushed to, in a clone of one branch too. It
-        names the remote if git was given a name and fetches from the same address by it."""
+    def fetch_command(self, name: str, address: str, ref: str = "refs/heads/") -> str:
+        """What brings every branch of the remote pushed to, in a clone of one branch too, or
+        another ref alone, which no branch need hold, into `FETCH_HEAD` and no ref. It names
+        the remote if git was given a name and fetches from the same address by it."""
         source, folder = _ADDRESS, "pushed-to"
         if name != address and ":" not in name and self.address_of(name) == address:
             source = folder = name
+        if not ref.startswith("refs/heads/"):
+            return f"git fetch {source} {shlex.quote(ref)}"
         return f"git fetch {source} '+refs/heads/*:refs/remotes/{folder}/*'"
 
     def commits_among(self, shas: Iterable[str]) -> set[str]:
@@ -460,7 +469,7 @@ class Git:
         asked = list(shas)
         wanted = "".join(f"{sha}^{{commit}}\n" for sha in asked).encode("ascii")
         check = ("cat-file", "--batch-check")
-        told = self.run(*check, stdin=wanted, GIT_NO_LAZY_FETCH="1").stdout.splitlines()
+        told = self.run(*check, stdin=wanted).stdout.splitlines()
         return {s for s, line in zip(asked, told, strict=True) if b" commit " in line}
 
     def log(self, shas: Sequence[str], *options: str) -> str:
@@ -712,7 +721,7 @@ def published_commits(
             raise CannotRun(
                 f"the remote's commit {ref.remote_sha} for {ref.remote_ref} is not in "
                 "this clone, so the pushed range cannot be worked out: run "
-                f"`{git.fetch_command(name, address)}` and push again"
+                f"`{git.fetch_command(name, address, ref.remote_ref)}` and push again"
             )
     if tips is None:
         say("published already: only the remote commit of each ref line")

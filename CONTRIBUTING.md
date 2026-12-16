@@ -221,21 +221,27 @@ deny list below exists**.
 
 - **What it reads.** The commits the push adds to that remote: what each pushed ref reaches,
   less what the remote says it holds. The gate asks it, with `git ls-remote` at the address
-  pushed to, and counts each branch, tag or other ref it names whose commit this clone has,
-  and the remote's commit of each pushed ref. What this clone remembers of a remote
-  (`refs/remotes/`) never counts, because git keeps it when the address changes. Each commit is
+  pushed to (the one connection the gate makes: in a partial clone it fetches no object), and
+  counts each branch, tag or other ref it names whose commit this clone has, and the remote's
+  commit of each pushed ref. What this clone remembers of a remote (`refs/remotes/`) never
+  counts, because git keeps it when the address changes. Each commit is
   read on its own, its message and the lines it adds with adjacent ones joined, so a text that a
   later commit of the same push removes is still refused.
-- **When it reads too much.** In two cases history that is public already can be judged again,
-  for a new branch from its first commit on. The gate then says so in the line before its last,
-  and why: end the cause, as below, and push again before you change a commit it names.
+- **When it reads too much.** In two cases history that is public already can be judged again.
+  The gate then says so in the line before its last, and why: end the cause, as below, and push
+  again before you change a commit it names.
   - A branch of the remote ends in a commit this clone does not have, as when somebody pushed
-    since your last fetch. The line counts such branches and gives the `git fetch` for them.
-  - The remote could not be asked: no network, no answer in 30 seconds, or an `insteadOf` rule
-    that sends the question to another address. On Linux and macOS a login is never asked for at
-    the terminal, so one that the remote wants must come from a credential helper, an ssh agent
-    or an askpass program. Then only the remote's commit of each pushed ref counts, until
-    `git ls-remote` with the address pushed to answers.
+    since your last fetch. A pushed commit that only such a branch holds is judged again. The
+    line counts such branches and gives the `git fetch` for them.
+  - The remote could not be asked: it is unreachable, which shows within seconds; it gives no
+    answer in 30 seconds (the gate prints `asking the remote, at most 30 s` before it waits);
+    it wants a login that no credential helper, ssh agent or askpass program gives, because on
+    Linux and macOS the gate never asks for one at the terminal; or the address git hands the
+    gate would go elsewhere if asked as it stands: an `insteadOf` rule matches the whole of it,
+    it is also the name of a remote, or it holds an `=` and a rule matches a part of it. A rule
+    for a part of an address without `=` is overruled, and that address is asked. Then only the
+    remote's commit of each pushed ref counts, so a new branch is judged from its first commit
+    on, until `git ls-remote` with the address pushed to answers.
 - **What it refuses.** In messages and in added lines: a name or a session id from your deny
   list, and a credential shape. In added lines: a home-folder or drive path and, inside the
   plugin payload, a session id or another internal reference; elsewhere a session id is only
@@ -282,11 +288,13 @@ deny list below exists**.
 
 - **If it cannot run, it refuses.** No deny list or one it cannot read as UTF-8, a ref line
   it cannot parse, a pushed object that is not a commit, no `uv` or no `.venv`, a hygiene
-  test module it cannot import, or a pushed branch whose remote commit this clone does not have
-  (it prints the `git fetch` that brings it) exits 2 and names what it could not read; so does
-  an output it cannot write to, which can then say nothing. Exit 1 is a finding. Either way git
-  stops the push; `git push --no-verify` skips the gate, as it skips any hook, and is for a
-  refusal you have judged to be wrong.
+  test module it cannot import, a pushed ref whose remote commit this clone does not have (it
+  prints the `git fetch` that brings it: of every branch, or for a tag or another ref outside
+  `refs/heads/`, of that ref alone), or, in a partial clone, an object that a pushed commit
+  needs and the clone lacks (the gate fetches none: it says how to) exits 2 and names what it
+  could not read; so does an output it cannot write to, which can then say nothing. Exit 1 is a
+  finding. Either way git stops the push; `git push --no-verify` skips the gate, as it skips
+  any hook, and is for a refusal you have judged to be wrong.
 - **A branch without the hook pushes unscanned.** Git runs the hook as the checked-out
   branch has it: a checkout whose branch has no `.githooks/pre-push` pushes without a
   scan, and git says nothing. Push only from a branch that holds the hook. The path
