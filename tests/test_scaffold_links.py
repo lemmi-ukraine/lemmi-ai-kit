@@ -1,0 +1,595 @@
+"""The scaffold never writes through a link or to a path that resolves outside the project.
+
+A write the scaffold would make (written, overwritten, seeded, kept-kit-new) to a path that
+is a symbolic link, a dangling one included, that is a hard link, or that resolves outside the
+project through a parent folder that is a link, is not made: the file is listed in the
+report's skipped-link block with its reason instead. A path the run would not write is not
+checked, so a plain run over a CLAUDE.md that links to AGENTS.md keeps the base's report
+(`tests/test_scaffold_foreign_seeds.py`), and a parent link that stays inside the project is
+followed. Every write goes to a temporary file beside its destination and then replaces it,
+so a failed write leaves the old bytes and no temporary file.
+
+Each case plants its links in pytest's temporary folders, asserts the plant before the run,
+and drives the real `scaffold` function or the real command in-process. Expected bytes come
+from `scaffold.plan`, never from the run's output. The block's heading and its reason texts
+are the code's constants, read when a case runs, so a case judges which file the block lists
+and with which reason, never a sentence's wording. A symlink case skips where the system
+refuses to make one; a permission case skips as root, which ignores mode bits, and on
+Windows, whose permission model differs.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from lemmi_ai_kit import cli, scaffold
+from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import load_manifest
+
+AGENTS = "AGENTS.md"
+CLAUDE = "CLAUDE.md"
+DESIGN = ".ai/templates/design.md"
+REQUIREMENTS = ".ai/templates/requirements.md"
+HANDOFF = ".ai/templates/handoff.md"
+HANDOFF_KIT_NEW = ".ai/templates/handoff.md.kit-new"
+CHANGELOG = ".ai/ai-changelog.md"
+TEMPLATES = ".ai/templates"
+DRY_RUN = "--dry-run"
+DRY_PREFIX = "[dry-run] "
+TEMPORARY_SUFFIX = ".lemmi-tmp"
+
+ADOPTER = b"# Our own instructions\n\nWritten by the project, not the kit.\n"
+OUTSIDE_BYTES = b"a file outside the project, which no run may change\n"
+EDIT = b"\n## Our own section\n"
+
+SYMBOLIC: scaffold.LinkReason = "symbolic link"
+HARD: scaffold.LinkReason = "hard link"
+OUTSIDE: scaffold.LinkReason = "outside the project"
+
+# The pattern `tests/test_cli.py` reads an absolute path with: a drive letter or a leading
+# slash that does not continue a word or a relative path.
+_ABSOLUTE_PATH_RE = re.compile(r"(?<![\w.])(?:[A-Za-z]:[\\/]|/)")
+_COUNTS_RE = re.compile(
+    r"written: (\d+)  seeded: (\d+)  overwritten: (\d+)  unchanged: (\d+)"
+)
+
+
+def _planned() -> dict[str, bytes]:
+    """Every file the scaffold plans, in plan order, with the bytes it would write."""
+    return {item.relative: item.content for item in scaffold.plan(load_manifest())}
+
+
+def _planned_ai() -> list[str]:
+    """The planned files under `.ai/`, in plan order; never empty, or the cases prove nothing."""
+    planned = [relative for relative in _planned() if relative.startswith(".ai/")]
+    assert planned, "the plan holds no .ai/ file"
+    return planned
+
+
+def _symlink(target: str | Path, link: Path, *, folder: bool = False) -> None:
+    """Make `link` a symbolic link to `target`; skip where the system refuses one."""
+    try:
+        os.symlink(target, link, target_is_directory=folder)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"this system refuses to create a symlink: {exc}")
+
+
+def _plant(root: Path, relative: str, content: bytes) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def _first_run(root: Path) -> None:
+    """Scaffold `root` once: the project the kit seeded."""
+    root.mkdir(parents=True, exist_ok=True)
+    scaffold.scaffold(root, load_manifest())
+
+
+def _run(
+    root: Path, capsys: pytest.CaptureFixture[str], *flags: str
+) -> tuple[int, str]:
+    code = main(["scaffold", str(root), *flags])
+    return code, capsys.readouterr().out
+
+
+def _result(report: scaffold.Report, relative: str) -> scaffold.FileResult:
+    found = [result for result in report.results if result.relative == relative]
+    assert len(found) == 1, f"{relative}: {found}"
+    return found[0]
+
+
+def _skipped_link_block(out: str, prefix: str = "") -> list[str] | None:
+    """The skipped-link block's lines, heading first, or None when the report prints none.
+
+    The block is the one whose heading is the code's heading for its own count of items, and
+    it must be the report's last: it is printed after every other block (spec, Technical
+    Approach 5), so every earlier block keeps its place.
+    """
+    blocks = out.split("\n\n")[1:]
+    for number, block in enumerate(blocks):
+        heading, *items = block.splitlines()
+        if heading != prefix + cli.SKIPPED_LINKS_HEADING.format(count=len(items)):
+            continue
+        assert number == len(blocks) - 1, f"the skipped-link block is not last:\n{out}"
+        return block.splitlines()
+    return None
+
+
+def _skipped_links(out: str, prefix: str = "") -> list[str] | None:
+    """The skipped-link block's items, as printed after the bullet, or None with no block."""
+    lines = _skipped_link_block(out, prefix)
+    if lines is None:
+        return None
+    items = lines[1:]
+    assert all(item.startswith("  - ") for item in items), lines
+    return [item.removeprefix("  - ") for item in items]
+
+
+def _item(relative: str, reason: scaffold.LinkReason) -> str:
+    return f"{relative}: {cli.LINK_REASON_TEXTS[reason]}"
+
+
+def _tree(root: Path) -> dict[str, tuple[str, bytes]]:
+    """Every entry under `root`, links not followed: a link's target, a file's bytes."""
+    entries: dict[str, tuple[str, bytes]] = {}
+    for folder, names, files in os.walk(root):
+        for name in [*names, *files]:
+            path = Path(folder) / name
+            relative = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                entries[relative] = ("link", os.fsencode(os.readlink(path)))
+            elif path.is_dir():
+                entries[relative] = ("folder", b"")
+            else:
+                entries[relative] = ("file", path.read_bytes())
+    return entries
+
+
+def _temporary_files(root: Path) -> list[str]:
+    """Every file under `root` named as the scaffold names a temporary file, links not followed."""
+    return sorted(
+        (Path(folder) / name).relative_to(root).as_posix()
+        for folder, _names, files in os.walk(root)
+        for name in files
+        if name.endswith(TEMPORARY_SUFFIX)
+    )
+
+
+def _ignores_mode_bits() -> bool:
+    """Root ignores a file's mode bits, and Windows has another permission model."""
+    if sys.platform == "win32":
+        return True
+    return os.geteuid() == 0
+
+
+_MODE_BITS = pytest.mark.skipif(
+    _ignores_mode_bits(),
+    reason="root ignores mode bits, and Windows has another permission model",
+)
+
+
+def _linked_pair(root: Path) -> None:
+    """AGENTS.md holds the adopter's text and CLAUDE.md is a symlink to it, as `ln -s` makes."""
+    _plant(root, AGENTS, ADOPTER)
+    _symlink(AGENTS, root / CLAUDE)
+    assert os.path.islink(root / CLAUDE)
+    assert os.readlink(root / CLAUDE) == AGENTS
+    assert not os.path.islink(root / AGENTS)
+
+
+# --- C-1: a seed reached through a symlink (AC-01, AC-07) -------------------------------------
+
+
+def test_reseed_writes_agents_md_and_skips_the_claude_md_symlink_to_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-01. The base wrote AGENTS.md, then CLAUDE.md's bytes through the link into it."""
+    _linked_pair(tmp_path)
+
+    code, out = _run(tmp_path, capsys, "--reseed")
+
+    assert (tmp_path / AGENTS).read_bytes() == _planned()[AGENTS]
+    assert os.path.islink(tmp_path / CLAUDE)
+    assert os.readlink(tmp_path / CLAUDE) == AGENTS
+    assert code == 0
+    assert _skipped_links(out) == [_item(CLAUDE, SYMBOLIC)], out
+
+
+def test_a_dry_run_lists_the_symlink_it_would_skip_and_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-07. The base's dry run said nothing of the link its real run writes through."""
+    _linked_pair(tmp_path)
+    before = _tree(tmp_path)
+    assert {AGENTS, CLAUDE} <= set(before)
+
+    code, out = _run(tmp_path, capsys, DRY_RUN, "--reseed")
+
+    assert _tree(tmp_path) == before
+    assert code == 0
+    assert _skipped_links(out, DRY_PREFIX) == [_item(CLAUDE, SYMBOLIC)], out
+
+
+def test_reseed_does_not_write_through_an_agents_md_symlink_that_leaves_the_project(
+    tmp_path: Path,
+) -> None:
+    """TC-14. A seed symlinked to a file outside: the outside file keeps its bytes."""
+    root = tmp_path / "project"
+    outside = _plant(tmp_path, "outside/AGENTS.md", OUTSIDE_BYTES)
+    root.mkdir()
+    _symlink(outside, root / AGENTS)
+    assert os.path.islink(root / AGENTS)
+
+    report = scaffold.scaffold(root, load_manifest(), reseed=True)
+
+    assert outside.read_bytes() == OUTSIDE_BYTES
+    assert os.path.islink(root / AGENTS)
+    result = _result(report, AGENTS)
+    assert (result.action, result.link_reason) == ("skipped-link", SYMBOLIC)
+
+
+# --- C-2: a hard-linked pair (AC-02, D-02) ------------------------------------------------------
+
+
+def test_reseed_skips_both_names_of_a_hard_linked_pair(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-02. Neither name is the real one, and a replace would split the pair."""
+    _plant(tmp_path, AGENTS, ADOPTER)
+    os.link(tmp_path / AGENTS, tmp_path / CLAUDE)
+    assert os.stat(tmp_path / AGENTS).st_nlink == 2
+    assert os.stat(tmp_path / CLAUDE).st_nlink == 2
+
+    code, out = _run(tmp_path, capsys, "--reseed")
+
+    assert os.path.samefile(tmp_path / AGENTS, tmp_path / CLAUDE)
+    assert (tmp_path / AGENTS).read_bytes() == ADOPTER
+    assert code == 0
+    assert _skipped_links(out) == [_item(AGENTS, HARD), _item(CLAUDE, HARD)], out
+
+
+# --- C-3: a dangling symlink at a planned path (AC-03) -----------------------------------------
+
+
+def test_a_dangling_symlink_at_a_planned_path_creates_nothing_at_its_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-03. The base created the link's target wherever it pointed."""
+    root = tmp_path / "project"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    absent = elsewhere / "design.md"
+    (root / TEMPLATES).mkdir(parents=True)
+    _symlink(absent, root / DESIGN)
+    assert os.path.lexists(root / DESIGN)
+    assert not os.path.exists(root / DESIGN)
+
+    code, out = _run(root, capsys)
+
+    assert not os.path.lexists(absent)
+    assert code == 0
+    assert _skipped_links(out) == [_item(DESIGN, SYMBOLIC)], out
+
+
+# --- C-4: `.ai` linked outside the project, every writing mode (AC-04, NFR-02, NFR-04) ---------
+
+
+def _ai_linked_outside(tmp_path: Path) -> tuple[Path, Path]:
+    """A project whose `.ai` is a symlink to an empty folder outside it: (project, outside)."""
+    root = tmp_path / "project"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    _symlink(outside, root / ".ai", folder=True)
+    assert os.path.islink(root / ".ai")
+    assert list(outside.iterdir()) == []
+    return root, outside
+
+
+@pytest.mark.parametrize("flags", [(), ("--force",), ("--reseed",)])
+def test_no_file_is_written_into_an_ai_folder_linked_outside_the_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    """TC-04. The base wrote every absent .ai/ file into the outside folder."""
+    root, outside = _ai_linked_outside(tmp_path)
+
+    code, out = _run(root, capsys, *flags)
+
+    assert list(outside.iterdir()) == []
+    assert code == 0
+    assert _skipped_links(out) == [
+        _item(relative, OUTSIDE) for relative in _planned_ai()
+    ], out
+
+
+def test_the_skipped_link_block_is_ascii_and_prints_no_absolute_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-13 (NFR-04): every line of the block, which follows the report's first line."""
+    root, outside = _ai_linked_outside(tmp_path)
+
+    _code, out = _run(root, capsys)
+
+    lines = _skipped_link_block(out)
+    assert lines is not None and len(lines) > 1, out
+    for line in lines:
+        assert line.isascii(), line
+        assert str(outside) not in line and str(outside.resolve()) not in line, line
+        assert str(root) not in line and str(root.resolve()) not in line, line
+        assert not _ABSOLUTE_PATH_RE.search(line), line
+
+
+# --- C-5: `.ai` linked inside the project (AC-05), the control ---------------------------------
+
+
+def test_an_ai_folder_linked_inside_the_project_is_followed(tmp_path: Path) -> None:
+    """TC-05. Green at the base too: a team may keep `.ai/` under another folder."""
+    (tmp_path / "config" / "ai").mkdir(parents=True)
+    _symlink(os.path.join("config", "ai"), tmp_path / ".ai", folder=True)
+    assert os.path.islink(tmp_path / ".ai")
+
+    report = scaffold.scaffold(tmp_path, load_manifest())
+
+    planned = _planned_ai()
+    placed = [
+        relative
+        for relative in planned
+        if (tmp_path / "config" / "ai" / relative.removeprefix(".ai/")).is_file()
+    ]
+    assert placed == planned
+    assert [r.relative for r in report.results if r.action == "skipped-link"] == []
+
+
+# --- C-6: the path written is a symlink (AC-08, D-01) ------------------------------------------
+
+
+def _edited_handoff(root: Path) -> None:
+    """A scaffolded project whose hand-off template differs from the kit's copy."""
+    _first_run(root)
+    (root / HANDOFF).write_bytes(_planned()[HANDOFF] + EDIT)
+
+
+def test_force_does_not_write_the_kits_copy_through_a_kit_new_symlink(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-08. The base wrote the kit's hand-off template into the outside file."""
+    twin = tmp_path / "twin"
+    _edited_handoff(twin)
+    control = scaffold.scaffold(twin, load_manifest(), force=True, dry_run=True)
+    assert _result(control, HANDOFF).action == "kept-kit-new"
+
+    root = tmp_path / "project"
+    _edited_handoff(root)
+    outside = _plant(tmp_path, "outside/handoff.md", OUTSIDE_BYTES)
+    _symlink(outside, root / HANDOFF_KIT_NEW)
+    assert os.path.islink(root / HANDOFF_KIT_NEW)
+
+    code, out = _run(root, capsys, "--force")
+
+    assert outside.read_bytes() == OUTSIDE_BYTES
+    assert os.path.islink(root / HANDOFF_KIT_NEW)
+    assert code == 0
+    assert _skipped_links(out) == [_item(HANDOFF_KIT_NEW, SYMBOLIC)], out
+
+
+def test_force_does_not_overwrite_a_managed_template_through_a_symlink(
+    tmp_path: Path,
+) -> None:
+    """TC-16. The base overwrote the outside file the template linked to."""
+    twin = tmp_path / "twin"
+    _first_run(twin)
+    (twin / DESIGN).write_bytes(OUTSIDE_BYTES)
+    control = scaffold.scaffold(twin, load_manifest(), force=True, dry_run=True)
+    assert _result(control, DESIGN).action == "overwritten"
+
+    root = tmp_path / "project"
+    _first_run(root)
+    outside = _plant(tmp_path, "outside/design.md", OUTSIDE_BYTES)
+    (root / DESIGN).unlink()
+    _symlink(outside, root / DESIGN)
+    assert os.path.islink(root / DESIGN)
+
+    report = scaffold.scaffold(root, load_manifest(), force=True)
+
+    assert outside.read_bytes() == OUTSIDE_BYTES
+    assert os.path.islink(root / DESIGN)
+    result = _result(report, DESIGN)
+    assert (result.action, result.link_reason) == ("skipped-link", SYMBOLIC)
+
+
+# --- C-7: the base's report where no link is involved (NFR-01) ---------------------------------
+
+
+def _every_block_project(root: Path) -> None:
+    """A scaffolded project whose plain run prints each of the base's blocks a plain run can
+    print: an edited managed template, an edited hand-off template, an edited seed kept, and
+    an AGENTS.md of the adopter's own, kept and diagnosed."""
+    _first_run(root)
+    (root / REQUIREMENTS).write_bytes(_planned()[REQUIREMENTS] + EDIT)
+    (root / HANDOFF).write_bytes(_planned()[HANDOFF] + EDIT)
+    (root / CHANGELOG).write_bytes(_planned()[CHANGELOG] + EDIT)
+    (root / AGENTS).write_bytes(ADOPTER)
+
+
+def test_the_skipped_link_block_comes_after_every_block_the_base_prints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-19 (spec Technical Approach 5, R-01): the blocks before it are the twin's, unmoved."""
+    twin = tmp_path / "twin"
+    _every_block_project(twin)
+    (twin / DESIGN).unlink()
+    _code, twin_out = _run(twin, capsys)
+    twin_blocks = twin_out.rstrip("\n").split("\n\n")[1:]
+    assert len(twin_blocks) >= 4, twin_out
+
+    root = tmp_path / "project"
+    _every_block_project(root)
+    (root / DESIGN).unlink()
+    _symlink(tmp_path / "absent.md", root / DESIGN)
+    assert os.path.lexists(root / DESIGN) and not os.path.exists(root / DESIGN)
+
+    code, out = _run(root, capsys)
+
+    assert code == 0
+    assert _skipped_links(out) == [_item(DESIGN, SYMBOLIC)], out
+    assert out.rstrip("\n").split("\n\n")[1:-1] == twin_blocks, out
+
+
+def test_force_and_reseed_over_edited_files_print_no_skipped_link_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-10. Files the runs write, and none of them a link."""
+    _first_run(tmp_path)
+    for relative in (DESIGN, REQUIREMENTS):
+        (tmp_path / relative).write_bytes(_planned()[relative] + EDIT)
+    (tmp_path / AGENTS).write_bytes(ADOPTER)
+
+    for flag in ("--force", "--reseed"):
+        code, out = _run(tmp_path, capsys, flag)
+        counts = _COUNTS_RE.search(out)
+        assert counts is not None, out
+        assert int(counts.group(2)) + int(counts.group(3)) > 0, out
+        assert code == 0
+        assert _skipped_links(out) is None, out
+
+
+# --- C-8: the atomic write (AC-09, NFR-03) -----------------------------------------------------
+
+
+def _edited_template(root: Path, relative: str = DESIGN) -> bytes:
+    """A scaffolded project with one managed template edited; returns the edited bytes."""
+    _first_run(root)
+    edited = _planned()[relative] + EDIT
+    (root / relative).write_bytes(edited)
+    return edited
+
+
+@_MODE_BITS
+def test_a_folder_that_refuses_new_files_stops_the_write_and_keeps_the_old_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-09. The base overwrote the template in place; now the write stops (D-05)."""
+    edited = _edited_template(tmp_path)
+    (tmp_path / DESIGN).chmod(0o644)
+    folder = tmp_path / TEMPLATES
+    folder.chmod(0o555)
+    try:
+        with pytest.raises(PermissionError) as raised:
+            scaffold.scaffold(tmp_path, load_manifest(), force=True)
+        failed = Path(str(raised.value.filename))
+        assert failed.parent == folder
+        assert Path(DESIGN).name in failed.name
+        assert (tmp_path / DESIGN).read_bytes() == edited
+        assert _temporary_files(folder) == []
+
+        code, _out = _run(tmp_path, capsys, "--force")
+
+        assert code != 0
+        assert (tmp_path / DESIGN).read_bytes() == edited
+    finally:
+        folder.chmod(0o755)
+
+
+@_MODE_BITS
+def test_an_overwritten_file_keeps_its_mode_and_a_read_only_one_still_stops_the_run(
+    tmp_path: Path,
+) -> None:
+    """TC-17. The base's refusal of a read-only file is kept, and so is a file's mode."""
+    writable = tmp_path / "writable"
+    _edited_template(writable)
+    (writable / DESIGN).chmod(0o600)
+
+    report = scaffold.scaffold(writable, load_manifest(), force=True)
+
+    assert _result(report, DESIGN).action == "overwritten"
+    assert (writable / DESIGN).read_bytes() == _planned()[DESIGN]
+    assert stat.S_IMODE(os.stat(writable / DESIGN).st_mode) == 0o600
+
+    read_only = tmp_path / "read-only"
+    edited = _edited_template(read_only)
+    (read_only / DESIGN).chmod(0o444)
+    try:
+        with pytest.raises(PermissionError):
+            scaffold.scaffold(read_only, load_manifest(), force=True)
+        assert (read_only / DESIGN).read_bytes() == edited
+    finally:
+        (read_only / DESIGN).chmod(0o644)
+
+
+def test_a_failed_replace_leaves_the_old_bytes_and_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-18. The clean-up after a write that fails between the temporary file and the replace."""
+    edited = _edited_template(tmp_path)
+    seen: list[Path] = []
+
+    def refuse(
+        source: str | os.PathLike[str], *_args: object, **_kwargs: object
+    ) -> None:
+        # Replaces a function to prove a guard bites (AGENTS.md, Testing model): no
+        # deterministic setup makes a real replace fail after the temporary file is written.
+        # The positive control: the temporary file it was handed exists, and carries the
+        # suffix the leftover check below looks for.
+        temporary = Path(source)
+        assert temporary.is_file(), temporary
+        seen.append(temporary)
+        raise OSError("the test refuses the replace")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError, match="the test refuses the replace"):
+        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+    monkeypatch.undo()
+
+    assert len(seen) == 1
+    assert seen[0].parent == tmp_path / TEMPLATES
+    assert seen[0].name.endswith(TEMPORARY_SUFFIX)
+    assert not os.path.lexists(seen[0])
+    assert (tmp_path / DESIGN).read_bytes() == edited
+    assert _temporary_files(tmp_path) == []
+
+
+def test_a_link_at_the_temporary_files_name_is_not_written_through(
+    tmp_path: Path,
+) -> None:
+    """TC-20 (spec Technical Approach 4): the temporary file is created exclusively, so an
+    entry already at its name, a link included, stops the write; it is not removed either,
+    because the run did not make it."""
+    edited = _edited_template(tmp_path)
+    outside = _plant(tmp_path, "outside/held.md", OUTSIDE_BYTES)
+    name = f".{Path(DESIGN).name}.{os.getpid()}{TEMPORARY_SUFFIX}"
+    planted = tmp_path / TEMPLATES / name
+    _symlink(outside, planted)
+    assert os.path.islink(planted)
+
+    with pytest.raises(FileExistsError):
+        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+
+    assert outside.read_bytes() == OUTSIDE_BYTES
+    assert os.path.islink(planted)
+    assert (tmp_path / DESIGN).read_bytes() == edited
+
+
+def test_a_first_scaffold_leaves_no_temporary_file(tmp_path: Path) -> None:
+    """TC-11."""
+    report = scaffold.scaffold(tmp_path, load_manifest())
+
+    assert report.count("written", "seeded") > 0
+    assert _temporary_files(tmp_path) == []
+
+
+def test_the_linked_pairs_reseed_leaves_no_temporary_file(tmp_path: Path) -> None:
+    """TC-12. The TC-01 project after its run."""
+    _linked_pair(tmp_path)
+
+    scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
+
+    assert (tmp_path / AGENTS).read_bytes() == _planned()[AGENTS]
+    assert _temporary_files(tmp_path) == []
