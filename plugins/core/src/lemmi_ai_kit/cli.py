@@ -16,10 +16,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   exit 0, or 2 for the root's instruction file or a config it cannot read (a global file it
   cannot read is a NOTE, and a budget of 0 puts the whole file past the cut).
   Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
-  of `lint all`): a literal backslash-n outside a code fence, a line of the clone's body deny list
+  of `lint all`): a literal backslash-n outside code (a fence or an indented block), a line of the
+  clone's body deny list
   (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
   verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
-  1 with `--strict`, 2 when it could not check (see `body_lint.py`).
+  1 with `--strict`, 2 when it could not read the body, the list or git's folder; with no list it
+  says names were not checked and exits 0, or 2 under `--strict` when there is no finding (see
+  `body_lint.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
@@ -227,7 +230,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
-            "the per-entry format checks. The 'instructions' target, part of 'all', "
+            "the per-entry format checks. The 'body' target, never part of 'all', reads "
+            "a pull request's text before it is posted. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget."
         ),
@@ -250,8 +254,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "with 'handoffs', check only this hand-off; with 'body', the file that holds "
             "the pull request's text; write it right after the target. A relative path "
-            "resolves against the project root, not the working directory; a README "
-            "named here is checked too"
+            "resolves against the project root, not the working directory; with "
+            "'handoffs', a README named here is checked too"
         ),
     )
     lint_p.add_argument(
@@ -336,15 +340,16 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "with 'body', exit 1 on a finding (the default is report-only, exit 0) and "
-            "exit 2 when no finding is left and the clone has no body deny list"
+            "exit 2 when no finding is left and the clone has no body deny list; a list "
+            "or a body that cannot be read exits 2 either way, unless a finding came first"
         ),
     )
     lint_p.add_argument(
         "--no-attribution",
         action="store_true",
         help=(
-            "with 'body', also report an attribution line (a Co-Authored-By trailer or a "
-            "'generated with <tool>' line); off by default, because that rule is the "
+            "with 'body', also report an attribution line (a co-author trailer, or a line "
+            "saying a tool generated the text); off by default, because that rule is the "
             "repository owner's, not every adopter's"
         ),
     )

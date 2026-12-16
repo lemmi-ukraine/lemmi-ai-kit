@@ -12,7 +12,8 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a linked
   worktree reads its main clone's), one entry per line, a blank line or a `#` line skipped (so is
   an entry with no letter or digit). It is never tracked: it holds the names the repository must
-  not carry. Part 1's matcher is the model (`tests/check_pushed.py` of the push gate): entry and
+  not carry. Part 1's matcher is the model (the push gate's `tests/check_pushed.py`, on the branch
+  `chore/pre-push-hygiene-gate`): entry and
   text are read as their letters and digits, in NFC and case-folded, and every run of other
   characters is a gap, so a hard wrap, a double space, markup, `_`, `-`, `.`, `/` or `@` does not
   hide a name. The text is read as written and with its percent, backslash and HTML escapes

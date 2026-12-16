@@ -79,7 +79,9 @@ _FEEDBACK_FORMS = (
     "feedback",
 )
 _TRAILER = _join("Co-Auth|ored-By: A Person <person@example.invalid>")
-_GENERATED = _join("🤖 Gener|ated with [Cla|ude Code](https://example.invalid/tool)")
+_GENERATED = _join(
+    "\N{ROBOT FACE} Gener|ated with [Cla|ude Code](https://example.invalid/tool)"
+)
 _CODEX_TRAILER = _join("co-auth|ored-by: Cod|ex <noreply@example.invalid>")
 _WIDER_ATTRIBUTION = (
     _join("Gener|ated with: Cla|ude"),
