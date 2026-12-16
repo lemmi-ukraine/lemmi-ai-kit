@@ -16,7 +16,8 @@ derived from the workflow:
 environment setup. Two kinds of step run commands and are not gates, and each is
 recognised by what it IS rather than by its name or position, so the rule survives a
 rename or a reorder: a step marked `continue-on-error: true` cannot fail the job
-whatever it prints, so it is a report; and `uv sync` prepares the environment the gates
+whatever it prints, so it is a report, and so is every step of a job that carries the
+same flag, which cannot fail the run; and `uv sync` prepares the environment the gates
 run in and has no opinion about the change. A step that only `uses:` an action runs no
 command, so it is neither. If a new setup command appears, this module fails by naming
 it as a gate, which is the loud direction: extend `_is_dependency_sync`, or document it.
@@ -24,7 +25,9 @@ it as a gate, which is the loud direction: extend `_is_dependency_sync`, or docu
 **Why a hand-written reader.** PyYAML is not a dev dependency and a test is no reason to
 add one. `_read_steps` understands the one shape the workflow uses, single-line `run:`
 values, and RAISES on anything else: a reader that cannot see a step must say so rather
-than return a shorter list, because cannot-measure is never a pass.
+than return a shorter list, because cannot-measure is never a pass. The same holds for
+the keys of the job that holds a `steps:` block, which it reads for the job's flag: a
+flag that is not a literal `true` or `false`, or a key line it cannot read, raises.
 
 **Scan surfaces.** Property 1 covers two documents and property 2 covers five, the two
 included. That overlap is deliberate: they are two questions about the same file, and
@@ -33,7 +36,7 @@ neither judges a file by a rule that does not apply to it.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -122,6 +125,46 @@ def _scalar(raw: str) -> str:
     return _TRAILING_COMMENT.sub("", value).strip()
 
 
+def _tolerates_failure(value: str | None, owner: str) -> bool:
+    """`continue-on-error` on a step or a job; `None` when the key is absent."""
+    flag = "false" if value is None else value.lower()
+    if flag not in ("true", "false"):
+        raise ValueError(
+            f"`continue-on-error: {flag}` on a {owner} is not a literal true or false, so "
+            "this reader cannot tell whether a failure there fails the run"
+        )
+    return flag == "true"
+
+
+def _job_tolerates_failure(lines: list[str], header: int, indent: int) -> bool:
+    """Whether the job that holds the `steps:` line at `header` reports and never gates.
+
+    The job's keys sit at the indent of `steps:`, above it and below it, between the
+    nearest lines further out on either side (the job's header, the next job's).
+    """
+    start = header
+    while start > 0 and not (
+        _is_content(lines[start - 1]) and _indent(lines[start - 1]) < indent
+    ):
+        start -= 1
+    end = header
+    while end < len(lines) and not (
+        _is_content(lines[end]) and _indent(lines[end]) < indent
+    ):
+        end += 1
+    flag: str | None = None
+    for line in lines[start:end]:
+        text = line[indent:]
+        if not _is_content(line) or _indent(line) != indent or text.startswith("- "):
+            continue
+        pair = _KEY_VALUE.match(text)
+        if pair is None:
+            raise ValueError(f"cannot read the workflow job line {text!r}")
+        if pair["key"] == "continue-on-error":
+            flag = _scalar(pair["value"] or "")
+    return _tolerates_failure(flag, "job")
+
+
 def _parse_step(lines: list[str], dash_indent: int) -> _Step:
     key_indent = dash_indent + 2
     texts = [lines[0].lstrip()[2:]]
@@ -140,15 +183,11 @@ def _parse_step(lines: list[str], dash_indent: int) -> _Step:
             )
         pairs[pair["key"]] = _scalar(raw)
         uses = raw.strip() if pair["key"] == "uses" else uses
-    tolerant = pairs.get("continue-on-error", "false").lower()
-    if tolerant not in ("true", "false"):
-        raise ValueError(
-            f"`continue-on-error: {tolerant}` is not a literal true or false, so this "
-            "reader cannot tell whether the step can fail the job"
-        )
     run = pairs.get("run")
     return _Step(
-        commands=(run,) if run else (), tolerates_failure=tolerant == "true", uses=uses
+        commands=(run,) if run else (),
+        tolerates_failure=_tolerates_failure(pairs.get("continue-on-error"), "step"),
+        uses=uses,
     )
 
 
@@ -178,6 +217,7 @@ def _read_steps(workflow: str) -> list[_Step]:
         if header is None:
             continue
         base = len(header["indent"])
+        reports = _job_tolerates_failure(lines, at - 1, base)
         block: list[str] = []
         while at < len(lines):
             line = lines[at]
@@ -189,7 +229,10 @@ def _read_steps(workflow: str) -> list[_Step]:
                     break
                 block.append(line)
             at += 1
-        steps += _parse_block(block)
+        steps += [
+            replace(step, tolerates_failure=True) if reports else step
+            for step in _parse_block(block)
+        ]
     return steps
 
 
@@ -284,6 +327,89 @@ def test_the_reader_keeps_the_gates_and_drops_setup_and_reports() -> None:
     assert _gate_commands(steps) == _PLANTED_GATES
     assert [step.tolerates_failure for step in steps].count(True) == 1
     assert [step.commands for step in steps].count(()) == 1
+
+
+# A job that reports: it carries the flag on the job, not on a step, as the portability job
+# in ci.yaml does, and runs a command no document names.
+_PLANTED_REPORT_JOB = """\
+  report:
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            python: "3.11"
+    steps:
+      - run: uv sync --dev --python ${{ matrix.python }}
+      - name: Epsilon
+        run: uv run --python ${{ matrix.python }} epsilon
+"""
+
+
+def test_a_job_that_tolerates_failure_reports_and_gates_nothing() -> None:
+    steps = _read_steps(_PLANTED_WORKFLOW + _PLANTED_REPORT_JOB)
+    assert _gate_commands(steps) == _PLANTED_GATES
+
+
+def test_a_report_job_before_the_gates_takes_none_of_them() -> None:
+    first = _PLANTED_WORKFLOW.replace("jobs:\n", "jobs:\n" + _PLANTED_REPORT_JOB)
+    assert first != _PLANTED_WORKFLOW
+    assert _gate_commands(_read_steps(first)) == _PLANTED_GATES
+
+
+def test_a_job_that_does_not_tolerate_failure_still_gates() -> None:
+    """The negative half: a reader that skipped every job with a matrix would fail here."""
+    strict = _PLANTED_REPORT_JOB.replace("error: true", "error: false")
+    assert strict != _PLANTED_REPORT_JOB
+    assert _gate_commands(_read_steps(_PLANTED_WORKFLOW + strict)) == [
+        *_PLANTED_GATES,
+        "uv run --python ${{ matrix.python }} epsilon",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("flag", "reason"),
+    [
+        ("continue-on-error: ${{ matrix.new }}", "job is not a literal true or false"),
+        ("continue-on-error:", "job is not a literal true or false"),
+        ('"continue-on-error": true', "cannot read the workflow job line"),
+        ("continue-on-error : true", "cannot read the workflow job line"),
+    ],
+    ids=["expression", "empty", "quoted-key", "space-before-colon"],
+)
+def test_a_job_flag_the_reader_cannot_judge_fails_loudly(
+    flag: str, reason: str
+) -> None:
+    unclear = _PLANTED_REPORT_JOB.replace("continue-on-error: true", flag)
+    assert unclear != _PLANTED_REPORT_JOB
+    with pytest.raises(ValueError, match=reason):
+        _read_steps(_PLANTED_WORKFLOW + unclear)
+
+
+def test_an_empty_flag_on_a_step_still_fails_loudly() -> None:
+    """A guard for a reader that would read an empty flag as `false`."""
+    empty = _PLANTED_WORKFLOW.replace("continue-on-error: true", "continue-on-error:")
+    assert empty != _PLANTED_WORKFLOW
+    with pytest.raises(ValueError, match="step is not a literal true or false"):
+        _read_steps(empty)
+
+
+@pytest.mark.parametrize("below_the_steps", [False, True], ids=["above", "below"])
+def test_the_gate_job_turned_into_a_report_falls_under_the_floor(
+    below_the_steps: bool,
+) -> None:
+    live = _WORKFLOW.read_text(encoding="utf-8")
+    head, rest = live.split("  checks:\n", 1)
+    # `checks` ends at the next job's header or at the end of the file.
+    following = re.search(r"^  [\w-]+:", rest, re.MULTILINE)
+    end = len(rest) if following is None else following.start()
+    body = rest[:end].rstrip("\n") + "\n"
+    flag = "    continue-on-error: true\n"
+    body = body + flag if below_the_steps else flag + body
+    mutant = f"{head}  checks:\n{body}{rest[end:]}"
+    assert len(_gate_commands(_read_steps(live))) >= _GATE_FLOOR
+    assert len(_gate_commands(_read_steps(mutant))) < _GATE_FLOOR
 
 
 @pytest.mark.parametrize(
