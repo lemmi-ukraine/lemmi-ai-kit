@@ -5883,7 +5883,7 @@ def test_two_reasons_group_their_services_in_the_order_of_their_rows(
 ) -> None:
     """team-map-provenance#TC-105 (team-map-provenance#AC-18, team-map-provenance#VF-03): W2
     with orders' entry deleted from the block by hand and billing's `proto` folder one the run
-    cannot enter (`refuse_stat`, which replaces code to simulate what Windows cannot make).
+    cannot enter (`refuse_stat`, which replaces code to prove a guard bites).
     One could-not-measure line holds two groups, billing's first because its row is, each with
     its own reason; exit 2."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
@@ -6702,10 +6702,10 @@ def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
 def refuse_stat(
     monkeypatch: pytest.MonkeyPatch, refused: Path, *, lstat: bool = True
 ) -> None:
-    """Make every stat and every listing of `refused` raise PermissionError, as a folder the run
-    may not look at does. Replaces code to prove a guard bites: the run's handling of such a
-    folder, on every system and Python, where the chmod cases above make one only where the
-    system allows it."""
+    """Make every stat and every `os.scandir` listing of `refused` raise PermissionError, as a
+    folder the run may not look at does. Replaces code to prove a guard bites: the run's
+    handling of such a folder, on every system and Python, where the chmod cases above make
+    one only where the system allows it."""
     named = os.path.normcase(os.path.abspath(refused))
 
     def refusing(
