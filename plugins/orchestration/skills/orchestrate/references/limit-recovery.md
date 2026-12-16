@@ -155,8 +155,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **A stalled agent can hold its workflow open for hours with no notice.** One retried "response cut
   off" turns for 2 h 26 min while the workflow reported running. Write down at launch when its
   checkpoint or tree should first change, compare those file times with `date` at each wake-up,
-  stop a worker whose files have not moved for about three times that interval, and tell its
-  replacement to write in pieces of about 80 lines.
+  treat a worker whose files have not moved for about three times that interval as stalled, act as
+  "Only the dispatching session acts" below says, and tell any replacement to write in pieces of
+  about 80 lines.
 - **Write that down in a register at dispatch and let `watch_workers.py` read it.** The register is
   a TOML file with one table per worker and absolute paths:
 
@@ -175,7 +176,7 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   draft report and findings land, because a checkpoint's write time alone is not liveness; do not
   register a worker whose brief bars every write. The tree and the folders of the checkpoint and the
   done file must exist at dispatch, and the brief names the done file when there is one. Each worker
-  has its own name, checkpoint, tree and done file, and no tree or checkpoint inside another
+  has its own name, checkpoint, tree and done file, and none of these places lies inside another
   worker's tree: one worker's writes would hide the other's death, so the script refuses such a
   register.
 - **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
@@ -197,20 +198,24 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   read writes nothing); LATE exits 0, so no Monitor wakes you for it: read the last report. UNKNOWN
   says nothing about the worker: correct what the line names (a missing folder, an earlier round's
   done file, a file dated in the future) and run it again. STALLED, quiet for three intervals
-  (`--stall-factor`, a starting value, uncalibrated): the last of these bullets.
+  (`--stall-factor`, a starting value, uncalibrated): follow "Only the dispatching session
+  acts" below.
 - **Keep the register true, or a worker that left reads STALLED.** When a worker returns, create its
   done file (with the key in its table) or remove its table before the next run. When you resume or
   relaunch one, replace its table: the new dispatch time, and a copy's own paths. Remove a table
   before you remove its tree: a missing tree reads UNKNOWN, and a register with no table left is
-  invalid.
+  invalid. Also remove the table of a worker that must wait (for a limit's reset, the owner, or a
+  Workflow run that goes on), because its STALLED line would end every wait at once and hide the next
+  stall, and put it back, with a new dispatch time, when it runs again.
 - **Only the dispatching session acts, and only on a STALLED worker.** When all running workers read
   STALLED at once, or the machine was [asleep](#sleep-reboots-and-power-loss), wait one interval and
   run it again first. Then stop the original: a sub-agent by its task id, a headless peer by its
   process id, a peer the owner drives through the owner. Stopping a Workflow agent ends every agent
   of its run: follow "Never stop a running workflow to change its pace" in
   [runtime hazards](../../agent-delegate/references/runtime-hazards.md), and launch no copy while
-  the run goes on. Append a dated `reclaimed by <session> at <UTC time>` line to the checkpoint and
-  follow "After a stop you made" in the [`agent-delegate` skill](../../agent-delegate/SKILL.md): a
+  the run goes on. Read the worker's files first, as "After a stop you made" in the
+  [`agent-delegate` skill](../../agent-delegate/SKILL.md) says, and only then append a dated
+  `reclaimed by <session> at <UTC time>` line to the checkpoint, which makes it the newest file. A
   native sub-agent is resumed in place with `SendMessage`, from its files read by command; a fresh
   copy is launched only when that resume is refused, when the worker is a Workflow agent, or when it
   ended near its window, and the copy gets its own checkpoint and output paths.

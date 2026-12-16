@@ -388,6 +388,26 @@ def test_tc05c_a_done_file_of_an_earlier_round_is_unknown(tmp_path: Path) -> Non
     assert "all done" not in out
 
 
+def test_tc05e_a_done_file_dated_in_the_future_is_unknown(tmp_path: Path) -> None:
+    """Its date cannot say whether the worker of this round or an earlier one wrote it."""
+    worker = _worker(tmp_path, "w1", tree_age=5, dispatched_ago=30)
+    done = _with_done_file(worker, tmp_path)
+    _age(done, -3)
+    out = _expect(_watch(tmp_path, [worker]), 2)
+    assert _state(out, "w1") == "UNKNOWN"
+    assert _fields(_line(out, "w1"))["path"] == str(done)
+
+
+def test_tc05f_a_done_file_that_is_a_folder_is_unknown(tmp_path: Path) -> None:
+    worker = _worker(tmp_path, "w1", tree_age=5, dispatched_ago=30)
+    folder = tmp_path / "w1" / "done"
+    folder.mkdir()
+    worker["done_file"] = str(folder)
+    out = _expect(_watch(tmp_path, [worker]), 2)
+    assert _state(out, "w1") == "UNKNOWN"
+    assert _fields(_line(out, "w1"))["path"] == str(folder)
+
+
 def test_tc05d_a_done_file_written_after_the_dispatch_counts_however_old(
     tmp_path: Path,
 ) -> None:
@@ -561,11 +581,17 @@ def test_tc06j_what_goes_away_during_the_walk_is_skipped(
     tree = tmp_path / "w1" / "tree"
     gone = tree / victim
     _touch(gone if gone.suffix else gone / "temporary.txt", 1)
+    # Neighbours on both sides of its name: whatever order the folder is listed in, some are still
+    # to be read when it goes away, so a walk that ends there counts too few files.
+    sides = [f"{side}{number}" for side in ("a", "z") for number in range(4)]
+    for name in sides:
+        beside = gone.parent / name
+        _touch(beside if gone.suffix else beside / "kept.txt", 30)
     out = _expect(_watch_while(tmp_path, worker, moment, gone, gone), 0)
     line = _line(out, "w1")
     assert _state(out, "w1") == "ALIVE"
     assert _fields(line)["newest"] == str(tree / "work" / "draft.txt")
-    assert _fields(line)["files"] == "1"
+    assert _fields(line)["files"] == str(1 + len(sides))
 
 
 @pytest.mark.parametrize(
@@ -751,6 +777,23 @@ def _one_done_file(one: dict[str, object], other: dict[str, object]) -> None:
     one["done_file"] = other["done_file"] = str(_tree(one).parent / "done")
 
 
+def _done_file_is_a_checkpoint(
+    one: dict[str, object], other: dict[str, object]
+) -> None:
+    one["done_file"] = other["checkpoint"]
+
+
+def _done_file_is_its_own_checkpoint(
+    one: dict[str, object], other: dict[str, object]
+) -> None:
+    del other  # each register has two workers; this fault is one worker's alone
+    one["done_file"] = one["checkpoint"]
+
+
+def _done_file_inside(one: dict[str, object], other: dict[str, object]) -> None:
+    one["done_file"] = str(_tree(other) / "done")
+
+
 _needs_links = pytest.mark.skipif(
     os.name == "nt", reason="symbolic links need a privilege on Windows"
 )
@@ -763,6 +806,17 @@ _needs_links = pytest.mark.skipif(
         pytest.param(_same("name"), "name", id="one-name"),
         pytest.param(_same("checkpoint"), "checkpoint", id="one-checkpoint"),
         pytest.param(_one_done_file, "done_file", id="one-done-file"),
+        pytest.param(
+            _done_file_is_a_checkpoint, "done_file", id="a-done-file-is-a-checkpoint"
+        ),
+        pytest.param(
+            _done_file_is_its_own_checkpoint,
+            "done_file",
+            id="a-done-file-is-its-own-checkpoint",
+        ),
+        pytest.param(
+            _done_file_inside, "done_file", id="a-done-file-in-another-workers-tree"
+        ),
         pytest.param(_same("tree"), "tree", id="one-tree"),
         pytest.param(_tree_spelled_another_way, "tree", id="one-tree-two-spellings"),
         pytest.param(_tree_inside, "tree", id="a-tree-inside-a-tree"),
@@ -792,6 +846,16 @@ def test_tc07d_two_workers_that_share_a_name_or_a_place_are_refused(
     assert re.search(rf"\bworker w[12]: key {key}\b", out), out
     assert len(set(out.splitlines())) == len(out.splitlines()), f"said twice: {out!r}"
     assert _state_lines(out) == [], f"the register was read: {out!r}"
+
+
+def test_tc07g_a_fault_names_its_worker_on_one_line(tmp_path: Path) -> None:
+    """A name with a line break must not print a line of its own, such as `all done`."""
+    one, other = _valid(tmp_path, "w1"), _valid(tmp_path, "w2")
+    one["name"], other["name"] = "w1\nall done", "w2\nall done"
+    other["tree"], other["checkpoint"] = one["tree"], one["checkpoint"]
+    out = _expect(_watch(tmp_path, [one, other]), 2)
+    assert "all done" not in out.splitlines()
+    assert all(line.startswith("NOT MEASURED: ") for line in out.splitlines()), out
 
 
 def test_tc07e_neighbours_that_share_nothing_are_read(tmp_path: Path) -> None:

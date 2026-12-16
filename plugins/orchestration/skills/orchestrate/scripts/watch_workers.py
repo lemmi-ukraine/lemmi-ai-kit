@@ -20,22 +20,23 @@ Every key but `done_file` is required, a key not listed here is an error, and ev
     session = "dispatching-session"              # the one session that may act on a stall
     done_file = "/abs/path/to/done.txt"          # optional; when it exists the worker is DONE
 
-Two workers never share a name, a checkpoint or a done file, and no tree or checkpoint lies in another
-worker's tree (symbolic links resolved): one worker's writes would keep the other ALIVE after its
-death, or make it DONE.
+Two workers never share a name, a checkpoint or a done file, no tree, checkpoint or done file lies in
+another worker's tree (symbolic links resolved), and no done file is a checkpoint: one worker's
+writes would keep the other ALIVE after its death, or make it DONE. Two spellings of one path that
+differ only in letter case are not recognised as one place.
 
 THE STATE of a worker comes from its newest change: the newest modification time among the
 checkpoint (when it exists) and every regular file under `tree` (folders named `.venv` or
 `node_modules`, and symbolic links, are skipped), never earlier than `dispatched_at`. Its age is the
 clock now minus that time:
 
-    DONE      the done file exists and is not older than `dispatched_at`, whatever the age
+    DONE      the done file exists, dated neither before `dispatched_at` nor ahead, whatever the age
     ALIVE     age is at most the interval
     LATE      age is over the interval and under the factor times the interval
     STALLED   age is at least the factor times the interval (`--stall-factor`, 3 by default)
     UNKNOWN   a tree, or the folder of a checkpoint or done file, does not exist; a folder or a file
               cannot be read; the done file is older than `dispatched_at` (an earlier round left it);
-              or the newest file is dated over a minute ahead: the line names the path and the reason
+              or it, or the newest file, is dated over a minute ahead: the line names path and reason
 
 UNKNOWN is never ALIVE: a path this script cannot read is reported, never skipped. Only what is gone
 from inside the tree when the walk reaches it is skipped: a busy worker deletes temporary files.
@@ -71,6 +72,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from itertools import permutations
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -249,6 +251,8 @@ def _read_worker(
         problems.append(f"{who}: key dispatched_at {why}")
     text_name = _check_text(raw, "name", problems, who)
     session = _check_text(raw, "session", problems, who)
+    if "done_file" in paths and _real(paths["done_file"]) == _real(paths["checkpoint"]):
+        problems.append(f"{who}: key done_file is its own checkpoint")
     if len(problems) > before or dispatched is None:
         return None
     return Worker(
@@ -262,6 +266,7 @@ def _read_worker(
     )
 
 
+@cache
 def _real(path: str) -> Path:
     """The path with symbolic links resolved, so that two spellings of one place are equal."""
     return Path(os.path.realpath(path))
@@ -285,6 +290,10 @@ def _shared(workers: list[Worker]) -> list[str]:
         done, others = one.done_file, other.done_file
         if done and others and _real(done) == _real(others):
             problems.append(f"{who}: key done_file is the done file {whose}")
+        if done and _real(done) == _real(other.checkpoint):
+            problems.append(f"{who}: key done_file is the checkpoint {whose}")
+        elif done and _real(done).is_relative_to(tree):
+            problems.append(f"{who}: key done_file lies in the tree {whose}")
     return list(dict.fromkeys(problems))
 
 
@@ -397,9 +406,13 @@ def _measure(worker: Worker, factor: float) -> Reading:
         _require_folder(os.path.dirname(worker.done_file), "folder of the done file")
         done = _stat(worker.done_file)
         if done is not None:
+            if not stat.S_ISREG(done.st_mode):
+                raise Unreadable(worker.done_file, "the done file is not a file")
             if done.st_mtime < worker.dispatched_at:
                 why = "the done file is older than dispatched_at: an earlier round's"
                 raise Unreadable(worker.done_file, why)
+            if done.st_mtime > time.time() + 60 * CLOCK_SLACK_MINUTES:
+                raise Unreadable(worker.done_file, "it is dated in the future")
             fields = (
                 f"session={plain(worker.session)} done_file={plain(worker.done_file)}"
             )
