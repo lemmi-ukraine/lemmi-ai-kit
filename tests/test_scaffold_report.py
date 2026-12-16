@@ -22,8 +22,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -271,7 +269,7 @@ def test_all_four_blocks_in_order_counted_and_ascii(
     )
     _plant(project, DESIGN, b"ours\n")
     (project / absent).unlink()
-    _plant(project, AGENTS, "# Ours — our own\n".encode())
+    _plant(project, AGENTS, "# Ours \u2014 our own\n".encode())
     (project / CLAUDE).unlink()
 
     code, out = _run(project, capsys, "--force", "--reseed")
@@ -422,34 +420,9 @@ def test_diff_without_force_or_reseed_is_refused(
 
 # --- C-5: text the diff must carry or explain ------------------------------------------------
 
-
-def test_a_line_outside_ascii_arrives_as_its_own_utf8_bytes_under_cp1252(
-    project: Path,
-) -> None:
-    """scaffold-report-names-files#TC-09 (AC-09, NFR-03). capsys captures in UTF-8, so only a
-    real process whose output encoding is cp1252 can show it."""
-    line = "# Правила — наші"
-    _plant(project, AGENTS, line.encode("utf-8") + b"\n")
-    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
-
-    done = subprocess.run(
-        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(project)]
-        + [DRY_RUN, "--reseed", "--diff"],
-        capture_output=True,
-        cwd=project,
-        env=env,
-        check=False,
-        timeout=120,
-    )
-
-    assert done.returncode == 0, done.stdout + done.stderr
-    lines = done.stdout.split(b"\n")
-    assert b"-" + line.encode("utf-8") in lines, done.stdout
-    heading = (DRY_PREFIX + cli.OVERWRITE_DIFF_HEADING.format(count=1)).encode()
-    report = done.stdout.split(b"\n" + heading + b"\n")[0]
-    assert report != done.stdout, done.stdout
-    after_first = report.split(b"\n", 1)[1]
-    assert after_first.isascii() and AGENTS.encode() in after_first, report
+# TC-09, which needs a console encoded as cp1252, is in `tests/test_scaffold.py`, beside the
+# process case of `--print-skills-index` (`tests/test_publication_hygiene.py` allows that file
+# to set the encoding).
 
 
 def test_a_file_that_is_not_utf8_gets_one_line_with_both_sizes(
@@ -498,13 +471,13 @@ def test_control_characters_are_shown_as_their_escapes(
 ) -> None:
     """scaffold-report-names-files#TC-12 (AC-12): an escape character and a no-break space
     escaped, a tab as it is."""
-    _plant(project, DESIGN, "a\x1b[2Jb\tc d\n".encode())
+    _plant(project, DESIGN, "a\x1b[2Jb\tc\u00a0d\n".encode())
 
     code, out = _run(project, capsys, DRY_RUN, "--force", "--diff")
 
     assert code == 0, out
     assert "-a\\x1b[2Jb\tc\\xa0d" in _diffs(out, DRY_PREFIX)[DESIGN], out
-    assert "\x1b" not in out and " " not in out
+    assert "\x1b" not in out and "\u00a0" not in out
 
 
 # --- C-6: the diff is whole, for each file, and cheap ----------------------------------------
