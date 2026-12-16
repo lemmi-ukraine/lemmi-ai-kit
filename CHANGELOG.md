@@ -34,6 +34,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: The extractor's schema reference no longer says that schema 11 moves no count
+- **What:** `references/extractor-output-schema.md` and the version comment in `scripts/extract_sessions.py` said that schema 11 "moves no count". Two fixes made within schema 11 on 2026-12-16 do: a forked session's `kitUsage` counts (responses, tokens, tool calls, skill loads) no longer include the records it copied, and a shell error count no longer includes a successful command whose output only quotes an exit code. Both now say that schema 11 renames and removes no key, that from the Core build that carries both fixes these counts are lower, and that they are not comparable with an aggregate made before, and point to the Forked sessions paragraph and the `errorTaxonomy` section. The schema version stays 11 (the version moves with keys, not with counts). Adopter action: none; a retrospective that compares with an aggregate made before this build says that those counts read higher.
+- **Why:** the sentence was true when it was written and false once the two fixes landed, and a reader who trusted it would compare a forked session's tokens or the shell error counts across the fixes as if nothing had moved.
+- **Files:** `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `scripts/extract_sessions.py` (a comment only); `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** every `session-retrospective` and `task-learnings` run that compares an aggregate, a report or a usage ledger record made before the build with one made after it
+
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
   before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file
