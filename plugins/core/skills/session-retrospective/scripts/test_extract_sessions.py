@@ -694,6 +694,106 @@ def test_exit_code_zero_is_not_an_error():
     assert ex.classify_error("Bash", False, "done\nExit code 0") is None
 
 
+# --- an exit code counts only where the harness writes it: the opening of the result --------
+# A failed shell call comes back marked is_error, and its first line is "Exit code N" and nothing
+# else; a result with no mark never opened that way in the store measured on 2026-12-16. A result
+# that is no error and quotes the words further in is data: a search of this file, a digest's
+# error line, a report's fenced block. Matched anywhere, 111 such results were counted as errors
+# in the 2026-12-15 retrospective's window, none of them marked.
+_QUOTED_EXIT_CODES = {
+    "a-search-of-a-test-file": (
+        'test_x.py:535:    ex.classify_error("Bash", False, "Exit code 1\\nruff failed")'
+    ),
+    "a-search-printing-it-mid-line": (
+        "match one\nlog: the runner returned Exit code 1 here\nmatch three"
+    ),
+    "a-digest-error-line": "12:  -> ERROR(runtime-exit): Exit code 1\nboom",
+    # at the start of a later line, so an anchor per line would still count it
+    "a-fenced-block-in-a-report": (
+        "## Errors\n\n```\nExit code 1\nFAILED tests/test_x.py::test_y\n```\n"
+    ),
+    "prose-with-a-colon": "the run passed; the earlier exit code: 2 was a flake",
+}
+
+
+@pytest.mark.parametrize("origin", sorted(ex.SHELL_TOOLS))
+@pytest.mark.parametrize("name", sorted(_QUOTED_EXIT_CODES))
+def test_a_successful_shell_result_that_quotes_an_exit_code_is_no_error(name, origin):
+    assert ex.classify_error(origin, False, _QUOTED_EXIT_CODES[name]) is None
+
+
+# The forms a real failing call took (2026-12-16): the code line alone, the code line and then the
+# output, a three-digit code, and the leading newline that an empty first block gives a
+# list-of-blocks result. Marked, each is an error by its mark; a record that carries no mark is
+# still one by its opening.
+_FAILING_OPENINGS = {
+    "the-code-line-alone": ("Exit code 1", "runtime-exit"),
+    "a-three-digit-code": ("Exit code 127\nzsh: command not found: x", "runtime-exit"),
+    "a-failing-test": (
+        "Exit code 1\nFAILED tests/test_x.py::test_y - AssertionError: boom",
+        "test-failure",
+    ),
+    "after-an-empty-first-block": ("\nExit code 2\nboom", "runtime-exit"),
+}
+
+
+@pytest.mark.parametrize("is_error", [True, False])
+@pytest.mark.parametrize("name", sorted(_FAILING_OPENINGS))
+def test_a_failing_shell_result_is_still_an_error(name, is_error):
+    text, category = _FAILING_OPENINGS[name]
+    assert ex.classify_error("Bash", is_error, text) == category
+
+
+def test_a_marked_shell_result_is_an_error_whatever_it_opens_with():
+    text = "log: the runner returned Exit code 1 here"
+    assert ex.classify_error("Bash", True, text) == "runtime-exit"
+
+
+def test_a_quoted_exit_code_adds_no_error_to_the_counts(tmp_path, monkeypatch):
+    """Both walks, the session's and a helper's: one quoting result and one failing call each,
+    so each taxonomy holds the failing call alone."""
+    sdir = tmp_path / "src"
+    sdir.mkdir()
+    sid = "eeeeeeee-1111-2222-3333-666666666666"
+    quoted = _QUOTED_EXIT_CODES["a-digest-error-line"]
+    failing = "Exit code 1\nboom"
+    calls = [
+        _tool_call("q1", "Bash", "grep -n ERROR digest.md"),
+        _tool_result("q1", quoted),
+        _tool_call("f1", "Bash", "make"),
+        _tool_result("f1", failing, is_error=True),
+    ]
+    _write_jsonl(
+        sdir / f"{sid}.jsonl",
+        [
+            {
+                "type": "user",
+                "timestamp": "2026-06-20T10:00:00Z",
+                "message": {"content": [{"type": "text", "text": "read the digest"}]},
+            },
+            *calls,
+        ],
+    )
+    subdir = sdir / sid / "subagents"
+    subdir.mkdir(parents=True)
+    _write_jsonl(
+        subdir / "agent-1.jsonl",
+        [
+            {
+                "type": "user",
+                "message": {"content": [{"type": "text", "text": "read the digest"}]},
+            },
+            *calls,
+        ],
+    )
+
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+
+    for taxonomy in ("errorTaxonomy", "subAgentErrorTaxonomy"):
+        counts = {c: n["count"] for c, n in agg[taxonomy]["byCategory"].items()}
+        assert {c: n for c, n in counts.items() if n} == {"runtime-exit": 1}, taxonomy
+
+
 # --- .NET build output is a build error -----------------------------------------------------
 # MSBuild stamps a failed build "Build FAILED." and the C# compiler writes "error CS" and four
 # digits, so a generic "failed" rule files a .NET build as a test failure and a bare compiler line
