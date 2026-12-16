@@ -196,12 +196,15 @@ the marked tests together before the text is approved or committed. A run of jus
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
-took 10 seconds. The full run confirms rather than discovers:
+took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
+your own outside every repository, with its path written out and short (a long one breaks the
+Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+and pytest empties it when the next run starts. A run beside another takes its own folder, and no
+`rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
+section 3):
 
 ```sh
-T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
-rm -rf "$T"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp /tmp/kit-pt-marked -m whole_surface && rm -rf /tmp/kit-pt-marked
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a

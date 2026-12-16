@@ -1,6 +1,7 @@
 # Scratch cleanup: the coordinator removes what its work no longer needs
 
-Read this before you write the first brief, at each worker's return and at the task's close. The
+Read this before you write the first brief, at each worker's return, at the task's close and when
+you start or take over an initiative another coordinator worked on (section 7). The
 session that dispatches the work owns its leftovers: the scratch copies, test-run trees and worktrees
 that it and its own workers made. In one coordinator's scratch area they reached 88 GB: about a dozen
 test-run trees of about 2 GB each that full test runs left behind, 171 repository copies and 11
@@ -23,7 +24,8 @@ which partitions every target into tracked, untracked and ignored files first (i
 - Every brief names the scratch folder its worker writes under: one folder per worker, inside the
   coordinator's own scratch area, plus any worktree the brief lets it create. Write each into your
   checkpoint when you dispatch, so the list of what you may delete exists before anything is deleted.
-- Delete only what you or your own workers created, as that list shows. Never another session's
+- Delete only what you or your own workers created, as that list shows, and what a closed
+  coordinator's close record or hand-off names for you to remove (section 7). Never another session's
   folders, the shared checkout, or anything the operator keeps: a backup branch or ref, a postponed
   worktree, a folder a hand-off names as kept.
 - When you are unsure whose a path is, or whether it is still needed, report it with its size and
@@ -50,7 +52,7 @@ b. **When a branch is handed over and its tip is on the remote:** remove its wor
 c. **At the task's close:** a last sweep of your scratch area. Results that the operator or the
    records still need (2a) stay, and the scratch area itself goes only when it holds none of them.
    The close record gives its size before and after (`du -sk <scratch area>`) and each path kept,
-   with its reason.
+   with its reason and who removes it (section 7).
 
 ## 3. Prevention
 
@@ -84,9 +86,32 @@ brief names.
   each, or `realpath`) and go on only when the target's resolved path starts with the area's, followed
   by `/`. A path that does not resolve is not deleted, and the area itself is not deleted while a
   worker may still write in it.
+- **A delete that stops part-way.** On Windows, `git worktree remove` and `rm -rf` can stop part-way
+  on a file another process holds open, such as an editor, an indexer, a virus scan or a test run
+  still going, and leave part of the folder. Do not add `--force` and do not end a process you did
+  not start. Report what is left, with its path and size (`du -sk`), and retry once the holding
+  process has ended. If `git worktree list` still shows the worktree, run the same
+  `git worktree remove` again and report a refusal rather than force it; if it no longer shows it,
+  delete what is left by the literal path the worktree had, after the resolved-path check above with
+  that path in place of your scratch area. Not tried on Windows.
 
 ## 6. What workers return
 
 Every worker's return says what it leaves on disk, with sizes from `du -sk`: its scratch folder, any
 worktree it made and any test-run tree it kept. A return without them gets one follow-up question
 before the sweep.
+
+## 7. What outlives you
+
+A coordinator that closes without naming who removes its leftovers leaves them to no one: a closed
+planning session's scratch area of 88 GB was found by a later coordinator of the same initiative
+only by chance, and removed with the operator's yes (observed once, 2026-12-16).
+
+- **At your close,** list in your close record or hand-off every scratch path and worktree you leave
+  behind, each with its size, why it stays, and who removes it and when; write "none" when nothing
+  stays. A worktree whose branch is not yet on the remote goes to the session that pushes the
+  branch, which removes it after the push under the checks of 2b.
+- **When you start or take over an initiative,** read the close records and hand-offs of its earlier
+  coordinators and remove what they list for you, under the checks of 2b and section 5, with the
+  listed scratch area in place of yours. Report anything else they left, with its size, and remove
+  it only with the operator's yes; a session that still runs keeps its own.

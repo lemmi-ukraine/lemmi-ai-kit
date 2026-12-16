@@ -13,11 +13,11 @@ uv run ruff check .
 uv run ruff format --check .
 uv run basedpyright
 
-# ALWAYS pass --basetemp. A bare `pytest` and a bare `ruff format --check .` both
-# trip on an unreadable .pytest-tmp/ — ruff exits 2 while printing "already
-# formatted", which reads as a pass. Say which invocation you ran. CI itself runs a
-# bare `uv run pytest`.
-T=$(mktemp -d); uv run pytest -q --basetemp "$T"; rm -rf "$T"
+# ALWAYS pass --basetemp, your own folder outside any repository. Bare `pytest`
+# and `ruff format --check .` trip on an unreadable .pytest-tmp/: ruff exits 2
+# printing "already formatted", a false pass. Say which invocation you ran. CI
+# runs bare `uv run pytest`.
+uv run pytest -q --basetemp /tmp/kit-pt && rm -rf /tmp/kit-pt
 
 # The skill audit. Its 500-line SKILL.md cap can be crossed by an ordinary edit while
 # every gate above stays green.
