@@ -75,7 +75,7 @@ Create a new skill or major skill component based on a cluster of related entrie
 2. Create using `/lemmi-ai-kit-skill-authoring:skill-creator` methodology (5-phase pipeline)
 3. Validate using `/lemmi-ai-kit-skill-authoring:skill-reviewer` checklist
 4. Register in CLAUDE.md, or hand the operator the line paste-ready when a sub-agent runs the apply (a harness may refuse its edit)
-5. Create thin cursor rule reference
+5. Create no editor-specific rule file (Execution, step 5)
 
 **When NOT to create a skill:**
 - Fewer than 3 related entries — use PROMOTE_TO_RULE instead
@@ -115,9 +115,10 @@ resources relative to that skill, not the current core plugin.
    - Run through all structural, description, invocation, and instruction checks
    - Fix any Blocker or Major findings before presenting
    - Report Minor findings to user
-5. **Cross-reference update** — Create corresponding entries in:
-   - `.cursor/rules/{skill-name}.md` (thin reference pointing to the skill)
-   - Update `.kiro/steering/development-conventions.md` if the skill affects conventions
+5. **Cross-reference update** — Create no editor-specific rule file. Where the project's AGENTS.md
+   names one as a home and the file exists, update it, and keep what you add a pointer of one or two
+   lines to the skill or rule, never a summary. `cross-reference-targets.md`, "Editor files a project
+   keeps", holds the same rule: change both together.
    - Update `AGENTS.md` workflow documentation if the skill changes the pipeline
 
 A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level

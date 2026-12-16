@@ -82,9 +82,9 @@ Facts about the environment that change the plan — not general good practice. 
 here only if removing it would change a decision in this document. Each row states the
 **consequence**, because a constraint with no consequence is trivia.
 
-Recurring ones in this repo: a shared multi-session checkout (declared disjoint file sets, never a
-new worktree); untracked deployment artifacts that never appear in a diff (no PR lane, no automatic
-regression catch); external CLI workers absent from PATH; the usage window.
+Recurring ones in this repo: a shared multi-session checkout (the project's isolation rule, and
+declared disjoint file sets: `parallel-session-safety` §11); untracked deployment artifacts that never
+appear in a diff (no PR lane, no automatic regression catch); external CLI workers absent from PATH; the usage window.
 
 **The usage window is a gate unless the project says otherwise.** If the project's AGENTS.md or its
 override documents say the usage window is not a gate, the row reads "usage window: not a gate

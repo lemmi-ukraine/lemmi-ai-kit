@@ -32,8 +32,9 @@ LOCK FREE 15:31 session-b: nothing is being landed; real HEAD <new id>, status =
   while the newest lock line names another session is a second writer, whatever its file set.
 - **One writer per tree, through the lock.** Every other session builds in its own clone or export
   and delivers a chain with a READY line, so a file partition is never the only guard.
-- **Sub-agents never write in the tree.** A sub-agent delivers a patch or an export; only the main
-  session that holds the lock lands it.
+- **Sub-agents never write in the tree.** A sub-agent delivers a patch, an export, or commits on a
+  branch in a worktree no other writer uses (`orchestrate` § 1b); only the main session that holds
+  the lock lands it in the tree.
 - **Transfer the lock only after the old owner confirms that it is idle.** Waiting for that answer
   is the control, not asking for it: the LOCK TRANSFERRED line is written after the confirmation.
 - **If the old owner was stopped and cannot answer, only the operator moves the lock.** A stopped

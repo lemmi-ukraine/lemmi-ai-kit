@@ -44,7 +44,239 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Affected workflows:** pushes from a clone of this repository that opted into `.githooks`, which now also ask the remote what it holds. None for an adopter.
 - **Adopter action:** none for an installed plugin, which does not carry the hook; a clone of this repository that set `core.hooksPath .githooks` creates the deny list before its next push, as the action line above says
 
+### INFRA-MODIFIED: A hook whose script is missing says so once per session, and the Core README says what each hook does on each host
+- **What:**
+  - Every registered hook command still runs its script and exits as before when the script is there. When it is missing (a plugin
+    folder removed while a session stays open, a damaged install, a copied registration that names an old version folder), the
+    command still exits 0 and now prints one `systemMessage` that names the script and says to start a new session, then to update
+    or reinstall the plugin if the message comes back. It says so once per session and script, kept to one by an empty folder named
+    by a hash of the session id and the script's path in the temporary folder (`TMPDIR`, else `TEMP`, else `/tmp`). With no session
+    id in the payload, or no such folder to be made, it prints nothing, as before. The code stays one line inside each command in
+    `hooks/hooks.json` and `hooks/claude-code-hooks.json`, with no character a shell reads specially.
+  - The Core README gains "Hooks per host": one row per hook script with its status on Claude Code and on Codex (`verified <date>,
+    <host version>` for one recorded run, or `unverified`) and what Codex's hooks page says differs there. The Claude Code cells
+    come from headless Claude Code 2.1.341 sessions in which a local stand-in for the model made the tool calls; in one with a
+    script deleted, the message reached Claude Code once, as a message for the user. Every Codex cell reads `unverified`. Recorded
+    under it: a new hook is registered for Claude Code only.
+  - The drain guard's docstring and the README's Registration section say that on Codex, by its documentation, a file edit arrives
+    as `apply_patch`, which the guard does not inspect. Both READMEs mark the bundled FFF file search "Codex: unverified".
+  - **Upgrading:** on Codex, by its documentation and not run here, a changed hook is skipped until you review and trust it again
+    (`/hooks` in the CLI, Review hooks in the app). If you copied the memory-lesson hook's registration into a settings file, copy
+    its command again to get the message. On Claude Code, start a new session.
+- **Why:** a guard whose script was gone exited 0 and printed nothing, so a protection that was off looked on: each of the five
+  commands, run at the base with its script missing, gave exit 0 and no output in sh and bash. No document said which host had
+  run which hook, and the drain guard inspects no file edit on Codex, which only its documentation shows.
+- **Files:** `plugins/core/hooks/hooks.json`, `plugins/core/hooks/claude-code-hooks.json`, `plugins/core/hooks/gate_learnings_drain.py`
+  and `plugins/core/hooks/gate_shell_prefix.py` (docstrings), `plugins/core/README.md`, `README.md`, `tests/test_hook_registration.py`,
+  Core's two `plugin.json` stamps
+- **Affected workflows:** every Core hook, on every tool call, prompt and session start it is registered for
+- **Adopter action:** on Codex, review and trust Core's hooks again (`/hooks` in the CLI); if you copied the memory-lesson registration
+  into a settings file, copy its command again
+
+### INFRA-ADDED: CI reports on Windows and macOS
+- **What:** a second CI job, `portability`, runs the suite on Windows and macOS with Python 3.11, on every pull request and every
+  push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and its matrix sets `fail-fast: false`.
+  `tests/test_ci_gates_documented.py` now reads that flag on a job as well as on a step, so a reporting job's command is never asked
+  of the contributor documents, and a job flag it cannot judge raises. `tests/test_ci_workflow_policy.py` now fails when a job whose
+  matrix names a `python` runs a `uv` command that is not `uv sync` or `uv run` with `--python ${{ matrix.python }}` before the
+  program, when a `UV_PYTHON` or `python-version` key appears in the workflow, and when it finds no such job, or no `uv run` in one.
+  It also fails when one `include` cell of such a job lacks the `python` key another has, when the job `portability` does not carry
+  `continue-on-error: true` itself or a step of it carries the flag, and when a cell of that job changes both its system and its
+  Python from `checks` (the Python `.python-version` pins), or neither. How to read a cell, and when one becomes a gate or goes away: `docs/working-on-the-kit.md`, "The portability report".
+- **Why:** the gates run on Linux only, while the kit's hooks and scripts run on every adopter's machine, Windows included, and no CI
+  job ran the suite's Windows branches. A cell that runs a bare `uv run` would test the Python `.python-version` pins under another
+  name, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.
+- **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_gates_documented.py`, `tests/test_ci_workflow_policy.py`, `CONTRIBUTING.md`,
+  `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, whose checks now show the report's cells beside `checks`; nothing an adopter installs
+- **Adopter action:** none
+
+### CONV-ADDED: The kit has a written release standard: what a commit must meet before a version tag names it, and who decides
+- **What:** `docs/working-on-the-kit.md` gains two sections at the end of "Versioning and releasing". "Release standard" lists what
+  a release candidate, one commit of `main` named by its full id, must meet before it is tagged: the CI push run on `main` for that
+  commit succeeded at its first attempt (RS-1), `project.version` in `pyproject.toml` equals the tag (RS-2), `CHANGELOG.md` at that
+  commit already holds the tag's `RELEASE` entry, under the date the tag will be made (RS-3), and the release pull request says that
+  each drawn flow whose skill changed was re-read (RS-4). The release owner decides, and there are no waivers. One command block
+  checks RS-1 to RS-3 before the tag, RS-3's date by eye, and passes only when its last line reads `success 1`. Because
+  `release-readiness` reads the standard at the previous version tag, the first release tagged after this lands comes out
+  `not-assessed` and is checked by hand; the one after it is the first the skill can assess. "Release profile" holds the answers
+  `release-readiness` would otherwise ask at every run. The section's first paragraph points to the standard.
+- **Why:** the kit ships `release-readiness`, which judges a release against a project's written release standard, and had none of
+  its own: the guide said nothing about which commit may be tagged, what must be true of it, or who decides. Three of the five
+  version tags had no `RELEASE` entry until the entry below backfilled them, and all four `1.x` tags sit on commits whose
+  `pyproject.toml` reads `0.2.0`.
+- **Files:** `docs/working-on-the-kit.md`
+- **Affected workflows:** tagging a release; `release-readiness` run on the kit itself, from the second release after this one.
+- **Adopter action:** none
+
+### INFRA-MODIFIED: The scaffold makes `.ai/usage/` ignore itself, so the usage ledger records with no line typed by hand
+- **What:**
+  - `scaffold` places a fourth self-ignoring `.gitignore` (`*`, then `!.gitignore`), in `.ai/usage/`, the usage ledger's folder, beside those of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. It is a kit-managed file like them: written when absent, left alone when edited, restored only with `--force`. The project's root `.gitignore` is still never touched. A first run now reports `written: 13` where it reported 12.
+  - When git would track the ledger or its lock, the ledger's refusal names both ways out: run the kit's scaffold, which places `.ai/usage/.gitignore` (with `--force` where that file already exists, because a plain run keeps a project's own copy; `--force` also overwrites the other managed files the project edited, which a run with only `--dry-run` lists first), or add the line `.ai/usage/` to the project's `.gitignore`. The refusal for a ledger git already tracks still says only `git rm --cached`. The ledger's check itself is unchanged: it writes nothing until git ignores both paths.
+  - `kit-setup`, the README, the adoption guide, the FAQ, the working guide and the team-sharing guide name the fourth folder, and the team-sharing guide asks for the `/.ai/usage/` line only where the folder has no ignore file of its own.
+  - **Upgrading:** a project gets `.ai/usage/.gitignore` on its next scaffold run; until then the ledger still asks for that run or for the line. Ignoring the folder is not consent to share: the records stay on the machine that made them, and a team shares them only through `share = true` in its team repository.
+- **Why:** the ledger records nothing in a git project until git ignores `.ai/usage/`, and that took a line typed by hand into the root `.gitignore`. The kit's own rollout skipped it: in an earlier analysis of four local repositories, not re-run for this change, three lacked the line, so every ledger write there was refused. The other three local-only folders already carried their own ignore file, which travels with the folder.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/usage_ledger.py` (the refusal's text only), `tests/test_scaffold_local_only_folders.py`, `tests/test_usage_ledger.py`, `plugins/core/skills/kit-setup/SKILL.md`, `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included; every write of the usage ledger (`usage append`, `usage lessons` and `usage sweep`, which `task-learnings` and `session-retrospective` run) in a project scaffolded from this change on
+- **Adopter action:** run `kit-setup` (or the scaffold) once more in each project whose `.gitignore` does not ignore `.ai/usage/`, so its usage ledger can record
+
+### INFRA-MODIFIED: The FAQ says how to remove the kit from a project, and the adoption guide where a project's own skills go
+- **What:** `docs/faq.md` has a new entry, "How do I remove the kit from a project?": one uninstall line per pack with Core last, the
+  scope each command reads and which of them edits the `.claude/settings.json` a team shares, what to keep of `CLAUDE.md`, `AGENTS.md`
+  and `.ai/` (the restart command to move out first, and the hidden files that `git rm -r .ai` would leave for the next `git add -A`),
+  and `git revert` of the setup commit as the undo, in place of a revert command. `docs/adoption-guide.md` has a new section 8, "Your
+  project's own skills, on both hosts": committed links, pointer files or a plugin of your own, each with what it costs; its gap row on
+  private packs now names only what is untested, a pack served from a private repository. Every Codex step is marked unverified.
+- **Why:** the only uninstall text was in the migration note for the retired plugin, and it declined to name a command; no adopter
+  document said how a project ships skills of its own to both hosts, which read different folders. On 2026-12-16 the text was replayed
+  with Claude Code 2.1.341 in clean configurations: the 27 printed commands other than Codex's ran as the text says, and the replay
+  failed on each of 13 planted old or broken texts. The 4 Codex commands were not run.
+- **Files:** `docs/faq.md`, `docs/adoption-guide.md`, `CHANGELOG.md`
+- **Affected workflows:** no skill or pack; an adopter who leaves the kit, or ships skills of their own, reads the two documents
+- **Adopter action:** none
+
+### WORKFLOW-MODIFIED: The coordinating session removes the scratch copies, test-run trees and worktrees its work no longer needs
+- **What:** `orchestrate` gains `references/scratch-cleanup.md`, a duty of the session that dispatches the work. **Ownership:** every brief names one scratch folder per worker inside the coordinator's scratch area, plus any worktree the worker may create, and the coordinator writes each into its checkpoint at dispatch; it deletes only what it or its own workers made, never another session's folders, the shared checkout or what the operator keeps (a backup branch, a postponed worktree), and it asks when unsure. **When:** after each verified return, the worker's throwaway copies and the test-run trees of green runs, a failing run's tree once it has been read; a worktree once its branch is handed over and its tip is on the remote, by `git worktree remove` without `--force` and never deleting the branch, after checking the tip with `git ls-remote`, a clean status and the ignored files, which the remove deletes with no warning; at the close, a last sweep with the sizes before and after in the close record. **Prevention:** one `--basetemp` folder per worker, reused and cleared in the same command as a green run, and no new clone or virtualenv per run where one exists. **Disk check:** before a wave of builders or full test runs, below 10 GB free (a starting value, uncalibrated) the coordinator removes its own leftovers first and, if the disk is still low, tells the operator and does not start the wave. **The delete:** by a literal path written out, never `rm -rf` on a variable, and only inside the coordinator's own area, one folder no other session writes in, by resolved path. The safeguards of `parallel-session-safety` § 11 and `initiative-cleanup` Step 3 stand, and a sweep never runs `git clean`, `stash`, `reset` or `restore`. Pointers: `orchestrate` § 1b (line-neutral at 499); the brief template's Scratch folder line, report item 4 (what a worker leaves on disk, with sizes) and one dispatch rule; the worker preamble's `--basetemp` line, which now points at a folder of its own, never the scratch folder itself, because pytest empties it when a run starts, and keeps a failing run's folder until it has been read, and a return line that gives the sizes left on disk; step 10 of the close sequence in `post-task-review`'s `references/effort-weights.md`; `initiative-planner`'s operating rules take their free-disk floor from it and leave each dispatching session its own scratch, in place of a 3 GB floor and one janitor session per wave. Adopter action: none.
+- **Why:** measured on 2026-12-16 on one maintainer machine: one coordinator's scratch area reached 88 GB: about a dozen test-run trees of about 2 GB each that full pytest runs left under `--basetemp`, 171 repository copies and 11 virtualenvs; free disk fell to 2.9 GB and another session's gates could not run. The same day a second coordinator freed 2.7 GB of handed-over worktrees and 4.8 GB of its own scratch by hand. The skills said where a worker writes its scratch but not who removes it, and the preamble's one rule, to delete a `--basetemp` folder inside the command that made it, reached no clone, virtualenv or worktree. The operator ruled the same day that the coordinating session removes what its work no longer needs, as part of the skills' rules.
+- **Files:** `plugins/orchestration/skills/orchestrate/references/scratch-cleanup.md` (new), `SKILL.md`, `references/brief-template.md`; `plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md`; `plugins/orchestration/skills/initiative-planner/references/operating-rules.md`; `plugins/core/skills/post-task-review/references/effort-weights.md`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`; the two `plugin.json` stamps of Orchestration and of Core
+- **Affected workflows:** `orchestrate` runs and every brief written from its template, `agent-delegate` delegations and their worker preamble, `initiative-planner`'s wave checks, and the close sequence of a batch in `post-task-review`
+
+### INFRA-ADDED: `lint body FILE` reads a pull request's text before it is posted, and reports without blocking
+- **What:** a new `lint` target in the support CLI, `lint body FILE [--strict] [--no-attribution]`, never part of `lint all`. It reads one body file and reports each finding by line and class id and never quotes the text: a literal backslash-n outside code (a fenced block or an indented code block), a line of the clone's own body deny list (`info/pr-body-deny-list` in its git folder, which git never tracks and which a linked worktree finds through `git rev-parse --git-common-dir`; a name is matched as the push gate matches one: the letters and digits of entry and text, in NFC and case-folded, with every run of other characters a gap (a hard wrap, spaces, markup, `_`, `-`, `.`, `/`, `@`), the text read as written and with its percent, backslash and HTML escapes decoded, across the lines of one paragraph; an entry of 6 or more letters and digits counts anywhere in a word, a shorter one, and any entry over a gap it does not have itself, only from the start of a word to the end of one), a role or relationship word, with an optional plural, beside a feedback verb in the forms the check lists (a starting list of 8 words and 5 verb families), on one line or in one sentence of a paragraph, and, only with `--no-attribution`, an attribution line (a co-author trailer, or "generated with, by or using" a tool). It is report-only: exit 0 with findings, exit 1 on a finding with `--strict`. It never passes what it could not read: a body file or a list it cannot read, or a git that cannot say where the clone's folder is, exits 2, and no list prints `names: NOT CHECKED (no list at <path>)`, the path relative to the project or as `<git common dir>/info/pr-body-deny-list`, and exits 0, or 2 under `--strict` when there is no finding. The stacked-PR workflow asset names the order for a body you post yourself: write it to a file, lint it, post it with `--body-file`, read it back.
+- **Why:** a pull-request body is the one text of a public pull request that nothing in this repository reads before it is public. `AGENTS.md` ("This repository is public") forbids a name, a role or a relationship of anyone who gave feedback in "a tracked file, a commit message or a pull request" and says to scan added lines for role words by hand, and it records that 29 of 96 unpushed commits were rewritten on 2026-11-04 for the same kind of text in commits; a search of `tests/` at `5fbb821b` for `pr view`, `--body-file`, `pull request body` and `pr body` finds no test that reads a body. Run over the 83 non-empty bodies of the repository's 84 pull requests (#1 to #90, from `gh pr list --repo lemmi-ukraine/lemmi-ai-kit --state all --limit 100 --json number,state,body` on 2026-12-16), with the name class not run for want of a list: 13 bodies hold an attribution line (among #19 to #49), 0 hold a role word beside a feedback verb, and 1 holds a literal backslash-n, which is `newline="\n"` inside a code span: the check reads a code span as prose, a limit its docstring states, so that is 1 false positive in 83. The same counts (13, 0 and 1) come out of the build after the first fix round, which widens the role words, verbs and attribution forms and exempts indented code, and again after the second, which matches names as the push gate does and pairs a role word with a feedback verb within a sentence.
+- **Files:** `plugins/core/src/lemmi_ai_kit/body_lint.py` (new), `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `tests/test_lint_body.py` (new), `tests/test_program_lookup.py`, `docs/working-on-the-kit.md`, `plugins/core/skills/session-retrospective/scripts/extract_sessions.py` (`KIT_LINT_OPTIONS`); `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`; Core's two `plugin.json` stamps
+- **Affected workflows:** a session or person who writes a pull-request body to a file before `gh ... --body-file`, and the stacked-PR workflow asset that `scaffold` seeds into a project; the session extractor's kit-usage pass, which now reads `--strict` and `--no-attribution` as the `lint` parser does, so a `lint body` run is counted under the target `body`; `lint all`, the other skills and the hooks are unchanged
+- **Adopter action:** none; the command is optional. A clone that wants its names checked writes one name per line in `info/pr-body-deny-list` under its git folder.
+
+### INFRA-ADDED: Every version tag has its `RELEASE` entry, and a test fails on a tag without one
+- **What:** `RELEASE` entries for `1.0.0`, `1.1.0` and `1.2.0`, backfilled under their tags' dates (2026-09-14, and 2026-12-04 for
+  both others) at the place in that date's section where the tagged commit's changelog ended; each says what its release held, taken
+  from its GitHub release and from the changelog's own entries. A `RELEASE` entry sits under its tag's date, not the date it was
+  written. `tests/test_release_entries.py` (new) reads the version tags merged into HEAD
+  (`git tag --list --merged HEAD '[0-9]*' 'v[0-9]*'`) and fails on each one with no heading line that starts ``### RELEASE: `<tag>` ``;
+  without git, in a shallow clone or with no version tag it fails with "could not measure".
+- **Why:** this file says each release tag is named in its own `RELEASE` entry, and nothing checked it: 3 of the kit's 5 version tags
+  had none, so a reader could not find where those releases begin.
+- **Files:** `CHANGELOG.md`, `tests/test_release_entries.py` (new)
+- **Affected workflows:** tagging a release: CI now fails on a version tag whose `RELEASE` entry is missing.
+- **Adopter action:** none
+
+### INFRA-ADDED: CI's supply-chain policy is a test, and CI's dependency sync refuses a stale lock
+- **What:** `tests/test_ci_workflow_policy.py` (new) reads every workflow under `.github/workflows/` and fails on a
+  `pull_request_target` trigger; on top-level permissions other than `contents: read`, or none; on any job-level `permissions:` its
+  allowlist (empty) does not name; on an action not pinned as `<action>@<40-hex commit SHA> # v<version>`, the form Dependabot writes;
+  and on a `uv sync` without `--locked`. It also fails when `.github/dependabot.yml` drops the `github-actions` or `uv` ecosystem, when
+  a `uses:` line of the sample workflow in `docs/sharing-usage-with-a-team.md` loses that pin shape, when it finds no workflow file,
+  and on each shape outside its reader that has been tried, a job's steps written as a flow list, an anchor or an alias among them;
+  the legal shapes it does not support yet (a local action, a quoted pin, inline permissions, among others) fail too, and the module's
+  docstring lists them. One shape passes unseen, and the docstring names it: a `run:` command continued on the lines below is read as
+  its first line only, so a `uv sync` written that way escapes the `--locked` check; keep each command on one line. Each check is
+  fired at a planted violation: the live file with one change, the live file as its control, or a short input of the test's own where
+  no live line reaches the branch (a job that calls a reusable workflow, an unreadable shape, the allowlist).
+  CI's sync step is now `uv sync --dev --locked`, so a `uv.lock` that no longer matches `pyproject.toml` fails
+  CI instead of being rewritten inside the runner; a local `uv sync --dev` still updates the lock for the contributor to commit.
+- **Why:** these rules held by comment only. On 2026-12-15, `pull_request_target`, `actions/checkout@v7` and `permissions: write-all`
+  planted in ci.yaml together passed all 17 cases of `tests/test_ci_gates_documented.py`, the only test that read the workflow, and
+  on a stale lock CI's `uv sync --dev` exited 0 and rewrote it, where `--locked` exits 1.
+- **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py` (new), `tests/test_ci_gates_documented.py`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, and any change to a workflow, to `.github/dependabot.yml` or to the docs' sample workflow
+- **Adopter action:** none
+
+### SKILL-MODIFIED: learning-consolidator no longer creates `.cursor` or `.kiro` rule copies
+- **What:** learning-consolidator's PROMOTE_TO_SKILL creates no editor-specific rule file: where the project's AGENTS.md names one as a
+  home and the file exists, the consolidator updates it with a pointer of one or two lines to the skill or rule, never a summary.
+  `references/cross-reference-targets.md` drops its `.cursor/` and `.kiro/` rows, its extension note, its Cursor rule template and their
+  checklist rows, and gains a section, "Editor files a project keeps", that says why the skill still names those paths: Step 2's coverage
+  check and `scripts/drain_audit.py` read such files where an older project still holds them, and create none. Phase 6 greps every home
+  the project's AGENTS.md names, its table's example row names a home that is not an editor file, and the skill's last "Do NOT" forbids
+  creating editor rule files. consolidation-critic's description no longer lists "cursor/kiro thin references".
+  - **Upgrading:** existing `.cursor/rules` or `.kiro/steering` files stay, but the consolidator updates one, or checks it for stale
+    references, only where your AGENTS.md names it; it no longer creates new ones.
+- **Why:** the consolidator asked every adopter for a `.cursor/rules/{skill-name}.md` copy of each skill it promoted, whether or not the
+  project used Cursor, and its Phase 6 made those copies completion evidence. Cursor's and Kiro's own pages, read raw on 2026-12-16, say
+  that both read AGENTS.md, and Cursor's says that a plain `.md` file in `.cursor/rules` is ignored by its Agents Window and loaded in full
+  every session by its Terminal UI. The two consumer projects measured that kept such copies both deleted them in September 2026, after
+  7 of one project's 12 had never been edited while its AGENTS.md took 15 commits.
+- **Files:** `plugins/core/skills/learning-consolidator/SKILL.md`, `references/consolidation-actions.md`,
+  `references/cross-reference-targets.md`; `plugins/core/skills/consolidation-critic/SKILL.md`; `docs/syncing-from-upstream.md`;
+  `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** learning-consolidator's PROMOTE_TO_SKILL, its PROMOTE_TO_RULE cross-reference step and its Phase 6 verification;
+  consolidation-critic's description, which decides when it is loaded
+- **Adopter action:** none; to keep an existing editor file current, name it as a home in your AGENTS.md
+
+### INFRA-MODIFIED: The scaffold never writes through a link or outside the project, and every write replaces its file whole
+- **What:**
+  - A file `scaffold` would write (written, overwritten, seeded, or the `.kit-new` copy of a kept hand-off template) is now left alone when its path is a symbolic link, a dangling one included, when it is a hard link, when a parent folder is a link that loops, or when it resolves outside the project through a parent folder that is a link. The report lists each such file, with that reason, in a block of its own, printed last and only when it lists a file; the counts line counts none of them. A hard-linked pair is skipped under both names; of a symlinked pair only the link is skipped, so `--reseed` over a `CLAUDE.md` that links to `AGENTS.md` writes `AGENTS.md` and leaves the link. A parent link that stays inside the project is followed, however its target spells the project folder (in other letter case on a disk that ignores it, say). A path a run would not write is not checked, so a run that writes nothing through a link prints the report it printed before.
+  - Every write goes to a temporary file created beside its destination and then replaces it, so a write that fails, or is stopped with Ctrl-C, leaves the old bytes and no temporary file. An overwritten file keeps its permission bits, and a read-only one still stops the run with the system's error. A folder that refuses new files now stops a write the scaffold used to make in place, with the system's error naming the file it was writing, and changes nothing.
+  - `kit-setup` names the block and says to report each file to the user, never to retry with `--force` or `--reseed`.
+  - **Upgrading:** a project whose `.ai/` folder is a link to a folder outside the project now gets every `.ai/` file listed as resolving outside the project, and none written there; move the folder inside the project, or link to one inside it, to have them written.
+- **Why:** `scaffold --reseed` over a `CLAUDE.md` that links to `AGENTS.md`, the layout Claude Code's memory documentation suggests, wrote the kit's `AGENTS.md` and then the rendered `CLAUDE.md` through the link into the same file: both link kinds, run against the released payload, ended with an `AGENTS.md` that imports itself and none of the adopter's lines, while the report said nothing was overwritten. By the same code, a plain run wrote `.ai/` files into a folder outside the project when `.ai` linked there, and a dangling link created its target wherever it pointed.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_scaffold_links.py` (new), `plugins/core/skills/kit-setup/SKILL.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included
+- **Adopter action:** none, unless the project's `.ai/` folder is a link to a folder outside it: then move that folder into the project, or link to one inside it (see Upgrading)
+
+### WORKFLOW-MODIFIED: One coordinator session runs a large initiative end to end by default
+- **What:** the Orchestration pack's default for an initiative of several slices moves from a session per slice to one coordinator session that runs every slice as a sub-agent with its own context. A slice gets a session of its own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request: `orchestrate`'s description, § 1b and its roster, `agent-delegate`'s cross-session mode, `initiative-planner`'s description and step 3 with its execution-plan template, where a session is now a unit of approval, `product-brief`'s route to the planner, and the root README's card for it. Where the project's isolation rule chooses worktrees (`parallel-session-safety` § 11), a sub-agent that writes may commit in one no other writer uses and run the gates with their output in log files; the coordinator checks it by bounded commands (the tip, `git status`, the changed files against the declared set, the gates' exit codes, a scan of each log), never by reading the whole patch or log, and a fresh reviewer reads the diff; pushes, pull requests and merges stay where they were (`orchestrate` § 1b and § 3, the landing queue of `parallel-session-safety`). A gate, test or diff the coordinator runs itself writes to a log and prints its exit code and at most 20 lines. A filling context no longer means a hand-over: the coordinator divides its context growth by the items each wave returned, moves what grew it to sub-agents, re-reads its checkpoint and git after a compaction and carries on, and hands over to a successor only when it cannot shrink its own growth any more or the operator asks. A brief's report is capped at 200 words, a workflow's result field too, and lists each step done or skipped; the coordinator carries every skipped step into its checkpoint and its next reply. `limit-recovery.md` offers one one-shot continuation per expected reset when the operator says they will be away. The worker preamble lets a coordinator, and only a coordinator, carry on through a compaction. `fan-out-budget.md` § 4, which kept one coordinator as a measured alternative "to be confirmed on a second initiative", records the confirmation. The question limit of `operator-questions.md` is unchanged. This repository's `AGENTS.md` verifies a sub-agent's output against the definition of done by bounded commands and a fresh reviewer, no longer by reading every file it wrote. Adopter action: none; the seeded `AGENTS.md` template is unchanged.
+- **Why:** measured on 2026-12-16 over one maintainer machine's transcripts from 2026-12-14 on, forked copies excluded: in two initiatives run by one coordinator whose sub-agents did the work, the coordinator ran 7 test runs and at most one commit while its sub-agents ran 224 and 118 test runs and made the commits, and neither session compacted, over 36 and 12 hours; its context grew by about 10K tokens per sub-agent in one and about 30K in the other, which put over three times as much shell output into its own thread and set no length cap on returns. Two planning sessions that did their parts in their own thread filled their context in under three active hours and were handed over on the operator's ruling, and a coordinator that applied 17 patches and ran 37 test runs itself compacted once. In the heavy coordinators, calls that printed over 5K characters made 76 to 81% of the shell output; a capped return took about 0.5K characters and an uncapped one about 4.9K. A skipped-step report that one coordinator did not relay cost a rerun the next morning. The operator ruled on 2026-12-16 that a sub-agent may commit in a worktree no other writer uses, checked by bounded commands, and that the question limit stays.
+- **Files:** `plugins/orchestration/skills/orchestrate/SKILL.md`, `references/fan-out-budget.md`, `references/brief-template.md`, `references/limit-recovery.md`; `plugins/orchestration/skills/agent-delegate/SKILL.md`, `assets/worker-preamble.md`; `plugins/orchestration/skills/initiative-planner/SKILL.md`, `references/execution-plan-template.md`; `plugins/orchestration/skills/parallel-session-safety/references/landing-queue.md`; `plugins/core/skills/product-brief/SKILL.md`; `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` and `CLAUDE.md` (the planner's one-line summary); `git-stacked-pr-workflow.md`, the Core asset and this repository's own copy; `AGENTS.md`; `README.md`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`; the two `plugin.json` stamps of Orchestration and of Core
+- **Affected workflows:** `orchestrate` runs and every brief written from its template, `initiative-planner` plans and `product-brief`'s route to them, `agent-delegate` delegations and their worker preamble, the landing queue of `parallel-session-safety`, and this repository's own sub-agent rule
+
+### SKILL-MODIFIED: The extractor's schema reference no longer says that schema 11 moves no count
+- **What:** `references/extractor-output-schema.md` and the version comment in `scripts/extract_sessions.py` said that schema 11 "moves no count". Two fixes made within schema 11 on 2026-12-16 do: a forked session's `kitUsage` counts (responses, tokens, tool calls, skill loads) no longer include the records it copied, and a shell error count no longer includes a successful command whose output only quotes an exit code. Both now say that schema 11 renames and removes no key, that from the Core build that carries both fixes these counts are lower, and that they are not comparable with an aggregate made before, and point to the Forked sessions paragraph and the `errorTaxonomy` section. The schema version stays 11 (the version moves with keys, not with counts). Adopter action: none; those counts read higher in an aggregate made before this build: the report template says so for the shell error counts, and `references/kit-usage.md` for a fork's usage ledger record.
+- **Why:** the sentence was true when it was written and false once the two fixes landed, and a reader who trusted it would compare a forked session's tokens or the shell error counts across the fixes as if nothing had moved.
+- **Files:** `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `scripts/extract_sessions.py` (a comment only); `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** every `session-retrospective` and `task-learnings` run that compares an aggregate, a report or a usage ledger record made before the build with one made after it
+
+### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
+- **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
+  before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file
+  or a digest's error line, are output, and a result the harness did not mark is then data. `references/extractor-output-schema.md`
+  says what a shell non-zero exit is, and the report template's Pipeline Health says that error counts from this build on are not
+  comparable with earlier reports. The schema version stays 11 and no key moves. Adopter action: none; a retrospective that compares
+  with a report made before this build says that its shell error counts read higher.
+- **Why:** the 2026-12-15 retrospective found 111 shell results (34 on the main thread, 77 in sub-agents, in 22 sessions) counted as
+  errors because their text held "exit code N" somewhere; the harness had marked none of them, and none opened with it. In the
+  transcript store measured on 2026-12-16, every shell result that opened with `Exit code N` was also marked `is_error`, and no
+  unmarked result opened that way, so a real failed call is still counted.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`,
+  `references/extractor-output-schema.md`, `references/report-template.md`; `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** every session-retrospective and task-learnings extractor run: the shell error categories (`runtime-exit`,
+  `test-failure`, `build-compile`) and what reads their sum (`agentsWithErrors`, the deep-dive ranks, the digest gate) count no
+  result that only quotes an exit code
+
+### SKILL-MODIFIED: The close line never says no for the task's lessons
+- **What:** `post-task-review`'s `close_state.py` leaves a lessons path out of the task's paths before git is asked: the legacy buffer
+  `.ai/learnings.md`, the store `.ai/learnings/` or any path in it, read from the repository root. Passed in `--paths`, such a path is
+  never named as uncommitted and never makes the line `no`, and one not written yet is no refusal; a folder passed whole, such as `.ai`
+  or `.`, is measured without the lessons in it. A path that only looks like one (`docs/learnings.md`, `.ai/learnings.md.bak`) still
+  counts. The line's format and its lessons note are unchanged, and the skill's close step says a session need not pass a lessons path.
+  Adopter action: none.
+- **Why:** the script's own text says the task's lessons are never a reason to keep a session open, yet a session that listed the lessons
+  file got "Safe to close: no" whenever the file held uncommitted lessons: in the kit's 2026-12-15 retrospective 213 of 281 runs listed
+  it, and 98 of 115 `no` lines named it.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`,
+  `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** `post-task-review`'s close line, and the `Safe to close:` line of every hand-off
+
+### INFRA-MODIFIED: The usage counts leave out what a forked session copied from the session it was forked from
+- **What:** the session extractor's kit-usage pass skips each user and assistant record that carries Claude Code's `forkedFrom` marker, the copies a fork's transcript starts with. A fork's `kitUsage` (tokens, tool calls, skill loads and their spans, commands and load versions) now holds only what the fork did, and `usage append`, `usage sweep`, `usage table` and the table over a team's files count each copied response, call and load once, in the session it came from. A copy is skipped whether or not the source's transcript is still on disk, so a fork's figures never depend on which other transcripts are left. A copied skill listing still counts as the fork's exposure. The session's other figures, which the retrospective reads (`counts`, `toolsUsed`, `errorsByCategory`), still count the copies. The schema stays 11 and no key changes. Adopter action: none for new records; a fork recorded by an older build keeps its double count until the extractor and `usage append` run on it again under the same task while its transcript is left.
+- **Why:** each session is measured from its own file and the table adds sessions up, so every copied response was counted twice. Measured on 2026-12-15 over one maintainer machine's transcripts: 514 counted responses were copies, which put main-thread output 3.39% too high over all transcripts and 12.03% too high for that day alone, and skill loads 2.21% and tool calls 0.73% too high.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/run-design.md`; `tests/test_usage_forked_sessions.py` (new); `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; Core's two `plugin.json` stamps
+- **Affected workflows:** every `session-retrospective` and `task-learnings` extractor run, `usage append` at each hand-off and close, `usage sweep`, and `usage table` with or without team files
+
+### INFRA-ADDED: `tests/resolve_logs_by_date.py` resolves a conflict in a dated log by keeping both sides, or refuses
+- **What:** a maintainers' tool in `tests/`, beside `check_staged.py` and `upstream_sync.py`: it ships in no pack, it touches no `.gitattributes`, and a person runs it; it is not a git merge driver. While the merge or rebase is open, `uv run python -B tests/resolve_logs_by_date.py <file>` takes one conflicted `CHANGELOG.md`, `.ai/ai-changelog.md` or `.ai/improvement-hypotheses.md`. Both sides become one run of dated sections, newest first, with git's `ours` above `theirs` under a date both hold. It writes nothing unless the whole result agrees with the three versions in git's index: each date has one heading, and every other line that is not blank stands under its date and its entry (two entries with one title count as one) as often as in ours plus theirs less the base. Otherwise it refuses (exit 1, `REFUSE <code>` on stderr) and the file stays as it was: for an entry that a side edited, renamed, deleted or dated anew inside the conflict, a line both sides added that git kept once, more than one conflict in the file, a side that is not a run of dated sections, dates that repeat or ascend, a conflict that cuts a code fence or has a base part (diff3), text that is not UTF-8 or mixes line endings, and a file with no merge open on it. `.ai/git-stacked-pr-workflow.md` says when to run it. Adopter action: none.
+- **Why:** every branch adds entries at the top of these three logs, so merges of one branch into the next often conflict there. Each conflict was settled by hand or with a script written for its own shape, where nobody sees a line that is lost or lands under another date. Of the 130 two-parent merges this change is built on, rebuilt with `git merge`, 82 log files conflict, in 35 of the merges: the tool resolves 76, 70 of them exactly as recorded and 6 with the same lines in another order, and refuses 6.
+- **Files:** `tests/resolve_logs_by_date.py` (new), `tests/test_resolve_logs_by_date.py` (new), `.ai/git-stacked-pr-workflow.md`
+- **Affected workflows:** merges and restacks of this repository's own branches; no skill, no pack, no adopter
+
 ## 2026-12-15
+
+### SKILL-MODIFIED: The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
+- **What:** `parallel-session-safety` section 11 no longer forbids every new git worktree. A project writes its isolation rule in its `AGENTS.md`: one worktree per branch, or one checkout, with a declared disjoint file set for each writer in both cases. With no rule written, the default is as it was: disjoint file sets, pinned stack layers, one writer at a time where sets overlap, and no worktree on a session's own initiative. The places that repeated the ban in the Orchestration pack, and `branch-switch` in Core, now point to that section; `session-retrospective` defers to the project's rule and the user; `agent-delegate`'s worker preamble is unchanged, because it already matched the default. The examples that held one consumer's container name, port, file paths, branch names and class names are general now; the rules they illustrate are kept. Some file, script and symbol names in `initiative-cleanup` stay for a follow-up. Adopter action: none: with no isolation rule in your `AGENTS.md` the default is unchanged; to use a worktree per branch, write that rule there.
+- **Why:** the ban was one operator's dated rule shipped as everyone's, while another shipped skill offered a worktree as an isolation choice, so an agent read two rules. The names should not have been in a public repository.
+- **Files:** Orchestration: `parallel-session-safety` (`SKILL.md`, `references/shared-index-protocol.md`), `orchestrate/SKILL.md`, `agent-delegate/SKILL.md`, `initiative-planner` (`SKILL.md`, `references/roadmap-template.md`), `pr-comment-resolver/SKILL.md`, `stacked-pr-planner/SKILL.md`, `initiative-cleanup/scripts/audit_cleanup_targets.py` (a comment and three docstrings); Core: `branch-switch/SKILL.md`, `session-retrospective/SKILL.md`; `AGENTS.md`; both packs' `plugin.json` stamps
+- **Affected workflows:** every workflow that runs parallel sessions or sub-agents: `orchestrate`, `agent-delegate`, `initiative-planner`, `pr-comment-resolver`; and `branch-switch` and `session-retrospective`
 
 ### INFRA-MODIFIED: Every pytest run of the kit's own suite names the tests it skipped
 - **What:** `pyproject.toml` sets `addopts = "-rfEs --no-fold-skipped"` for pytest, so a run prints one `SKIPPED <node id> - <reason>` line per skipped test and keeps its `FAILED` and `ERROR` lines, where a bare `pytest` printed only a count. `tests/test_skip_report.py` runs the real pytest over a planted file with two skipped tests and one failing test and reads the report, and it fails when a `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini` at the repository root would be read in place of `pyproject.toml`.
@@ -462,11 +694,64 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_cli.py`, `docs/syncing-from-upstream.md`, `plugins/orchestration/README.md`, `plugins/skill-authoring/README.md`, `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `plugins/skill-authoring/.claude-plugin/plugin.json`, `plugins/skill-authoring/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** any CI step that runs `audit-skills --fail-on`, and `skill-reviewer`'s quality audit when run with it; the kit's own gate scans the bundled fleet and is unchanged
 
+### RELEASE: `1.2.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.2.0`, published on GitHub as "1.2.0: Citation checks, safer hand-offs and
+  lessons built into the skills" on 2026-12-04, after `1.1.0` the same day. The `SECURITY` and `audit-skills --fail-on` entries above
+  it on this date landed after the tag. Its entries, from `git diff 1.1.0 1.2.0 -- CHANGELOG.md`, sit under their own dates: under
+  2026-12-04: "Drain the learnings buffer into the skills that need each lesson (118 lessons)"; under 2026-12-03: "Compute the
+  close-state line from git (`close_state.py`)", "The retrospective sees what it missed: a gate that measures Workflow fan-outs, a
+  typo-tolerant sweep, a cut that says what it left out, a nudge that counts only its own reports", "Close, decision-style and
+  sub-agent rules in this repository's AGENTS.md", "Grow a wave as agents return when no usage reading exists, schedule resumes from
+  the printed reset, and trigger five skills at the agent's own moment", "Hand-off notes record their documents' digests, and the
+  hand-off lint checks them", "`spec-check` and `brief-check` judge a run against a file of accepted findings", "cite-check resolves a
+  document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as
+  tasks", "The session extractor counts reads of the kit's knowledge files"; under 2026-12-02: "post-task-review's Step 0 gives its
+  ratio as its two numbers give it", "The kit CLI exits 2 when a command stops on an unexpected error", "`spec-check` says it could
+  not measure when it read nothing", "The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
+
 ### CONSOLIDATION: Drain the learnings buffer into the skills that need each lesson (118 lessons)
 - **What:** 74 lessons recorded since 2026-11-28, with 14 more merged into them, now sit in the step that needs each one; of the other 30, 24 were already covered where they belong and 6 became planned work, and 8 more stay in the buffer for a later drain. `branch-switch` resolves an append-only log by inserting whole entries and judges the result by a check, never by an exit code; `post-task-review`'s fix rounds, fixture design, gate traps and claim boundaries gain the cases measured since; `plan-critic` makes the second run of a plan that carries approved wording a fresh reader, and its record quotes each fix and the diff's result; `spec-driven-dev` reads a bare "proceed" as no answer to an open question; `task-learnings`, the session extractor's schema and the hand-off templates take the session id from the transcript file's name, never from the scratchpad folder; `ai-improvement-tracker`'s signal rules take a new meta-synthesis; `orchestrate`'s brief template, limit recovery and dispatch gates, `agent-delegate`'s resume and salvage notes, `parallel-session-safety`'s shared-index protocol (a new subsection 12p, whose printed commands a test now runs) and landing queue, `initiative-planner`'s roadmap template and the three skill-authoring skills take the rest. This repository's own AGENTS.md gains five clauses.
 - **Why:** The buffer held 126 lessons dated 2026-11-28 to 2026-12-04, and the 2026-12-03 retrospective asked for the drain: a lesson kept in the buffer reaches no session, and each now sits where a session acting on it reads. Every promoted paragraph was read beside its source lesson by a fresh reader whose brief carried one planted false claim, 35 readers in all as paragraphs changed after a read went to new readers, and one cold read of the whole change carried another; all 36 plants were caught, and the cold read corrected a tool-behaviour claim that a probe showed false.
 - **Files:** `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_shared_tree_recipes.py`, `tests/test_pack_isolation.py`, `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`; skill files under `plugins/core/skills/` (ai-improvement-tracker, branch-switch, plan-critic, post-task-review, session-retrospective, spec-driven-dev, task-learnings), `plugins/orchestration/skills/` (agent-delegate, initiative-planner, orchestrate, parallel-session-safety) and `plugins/skill-authoring/skills/` (skill-content-reviewer, skill-creation-workflow, skill-creator); the learnings buffer, the hypothesis ledger and `.ai/ai-changelog.md` record the run.
 - **Affected workflows:** fix rounds and their readers, plan reviews, spec gates, append-log merges, delegated workers and their briefs, waves under usage limits, landing in a shared checkout, skill creation and review, and hypothesis tracking. Adopters get the skill changes on the next plugin update.
+
+### RELEASE: `1.1.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.1.0`, published on GitHub as "1.1.0: QA workflows and multi-service specs" on
+  2026-12-04: QA skills in Core, specs that span several service repositories, and verification planning for a single ticket. None of
+  this date's entries above it is in it: they landed after the tag. Its entries, from `git diff 1.0.0 1.1.0 -- CHANGELOG.md`, sit
+  under their own dates, beside the ones `1.2.0` added: under 2026-12-03: "The team map is looked up on demand instead of loaded in
+  every session", "A consumer project's open change requests land in the kit"; under 2026-12-02: "A converter runs a skill's eval
+  prompts with Claude Code's plugin eval runner, and flow-mapping's six were run once", "The adoption guide recommends floorplan,
+  optional and never a dependency, for a map of an app that people read", "kit-setup's workspace mode says copied values are not
+  checked for secrets, and that a personal `CLAUDE.local.md` stops `AGENTS.md` loading", "Keep everyone who gave feedback or source
+  material anonymous", "Add release-readiness, an assessment of one release candidate against the project's own written standard",
+  "Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts", "The
+  review skills read the change before judging it, apply the team's review rules, give test code its own pass, and post through a
+  checked protocol", "A count of produced artifacts is never a quality signal or a target"; under 2026-12-01: "Add test-case-review, a
+  review of test cases others wrote, against the requirements they were designed from", "requirements-review grades severity against
+  any next activity and records it in the report", "Every Medium and Large spec gets an overview, a change log in three kinds and
+  planned doc updates, and each team records what happens to a shipped spec", "`service-index` lists AsyncAPI operations and
+  sibling-package dependencies as evidence, never written", "The scaffold names a kept `AGENTS.md` or `CLAUDE.md` that lacks what the
+  kit adds, and `kit-setup` offers it", "Add requirements-review, a review of requirements others wrote, before design and test
+  design", "A single sub-agent that a Core skill names is not an Orchestration workflow", "A spec can span several service
+  repositories", "Three subcommands read a team's workspace: `spec-check`, `brief-check` and `service-index`", "`kit-setup` gains a
+  workspace mode, and proposes a `Test command:` line on every project's next run", "`flow-mapping` reads C#, Go and TypeScript, and
+  the first check over them downloads four packages"; under 2026-11-30: "Never ask for a credential in the conversation, write one
+  into a file, or pass one on a command line", "plan-critic asks more of a spec and reports its newest checks instead of fixing them,
+  and requirements get a wider sweep and a scenario probe", "test-planner designs verification for a single ticket, and a project can
+  keep its critical journeys and review rules", "One folder holds everything a spec produces, and a spec can name its ticket"; under
+  2026-11-29: "The checks stop without a project, a forced setup keeps your hand-off template"; under 2026-11-28: "A consumer
+  project's first kit report lands in the kit"; under 2026-11-10: "Learning is extracted per task, from every session and sub-agent of
+  it"; under 2026-11-04: "Four more scaffold files, and what a re-run leaves alone", "Two command hooks that stay off until a project
+  switches them on", "Review and learnings run at every completion event; the probe stamp counts differently", "New rules and helper
+  scripts for long and multi-session work"; under 2026-10-15: "Teach Testcontainers integration testing in the Python pack", "Remove
+  legacy test defaults from Core, Orchestration and Python skills".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
 
 ## 2026-12-03
 
@@ -1450,6 +1735,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
   rewrites only its marked blocks).
 
 ## 2026-09-14
+
+### RELEASE: `1.0.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.0.0`, published on GitHub as "1.0.0 Initial version" on 2026-09-14, the first
+  release after the `v0.1.0-preview.1` preview: skills for day-to-day engineering work, from carrying out one task to leading an
+  initiative. Its entries, from `git diff v0.1.0-preview.1 1.0.0 -- CHANGELOG.md`, are every entry of this date and the ones below it
+  down to the preview: under 2026-09-14: "Share portable flow mapping through Core", "Describe the research workflows and flow-mapping
+  port status", "Guide and measure agent-led installation", "Bundle FFF with Core", "Distribute workflow families as optional native
+  plugins", "`metric-validity-check`", "Six reference files carried from the 2026-09-13 upstream consolidation",
+  "`parallel-session-safety` and `scout-review`", "Smaller carries across ten skills", "The kit's own `CLAUDE.md` index matches the
+  manifest again"; under 2026-09-13: "The kit's first hook surface, gating learnings drains", "The hex-redaction exemption is tested
+  for the first time", "`probe_checker.py` gains `--expect-positive-exact`", "Brief-contract item 10, and the count that made item 9
+  stale", "`kit-setup` no longer claims project copies shadow the plugin", "Hand-written step counts retired across skills and the
+  scaffold template"; under 2026-08-31: "The hygiene contract extended to commit messages", "Content-safety gate over shipped prose
+  and scripts", "CI hardened for a public repository that accepts contributions", "Private-project references rewritten out of history
+  before publication".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-09-14.
 
 ### SKILL-ADDED: Share portable flow mapping through Core
 - **What:** Registered flow-mapping in Core with its schema, five reusable tools and synthetic self-certification project. Tool paths stay inside the plugin; consumer roots and code directories are explicit. Nested probes propagate the no-bytecode flag into every subprocess. Preserved authored projection columns and made missing corpus inputs fail visibly. Comment checking distinguishes docstrings from executable string expressions.
