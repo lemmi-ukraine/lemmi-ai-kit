@@ -1,0 +1,45 @@
+## Common Pitfalls
+
+### [2026-12-16] A parser of a hand-written field is run over every real file before the spec's grammar is frozen
+- **Context**: plan-progress-board, the reader of `tasks.md` `Depends on` values. The approved spec said the value is split at commas.
+- **Finding**: Run over the 136 real plans at the build, commas alone refused 10 files that a semicolon separates (`T3; the owner's word`), and an indented `> Changed after approval` quote under a bullet, which the shared bullet reader joins to the bullet's value as a continuation, put a change note's task references into the value. At the first fix round the same run showed that the review's narrower rule for text after `None` would refuse a correct plan that writes `None. <sentence>; <sentence>`; the second fix round refused it after all, because a note that runs on past a separator also swallowed a real dependency (`None. Docs only; Task 1`), and the run named the one plan the change costs. Each came from grouping the run's refusals by reason, not from the cases the test plan derived from the spec.
+- **Impact**: Before freezing a parser of hand-written text, run it over every real instance, group its refusals by reason and read each group: a group of plain, correct text is a grammar gap to close, a group of ambiguous text is a refusal to keep.
+- **Category**: pitfall
+- **Entity**: LAK-C014
+- **Home**: skill:test-planner
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/plan_board.py (`SEPARATORS`, `_below`, `NONE_NOTE_RE`)
+- **Scope**: durable
+
+### [2026-12-16] A reader of one Markdown bullet refuses what Markdown attaches to the bullet that the reader does not parse
+- **Context**: plan-progress-board, the fix rounds after two pairs of blind reviews of the board.
+- **Finding**: The first build read a `Depends on` bullet's own line and its indented continuation, and read past the rest: a list nested under the bullet, a line at the margin that Markdown joins to it (a lazy continuation, a table row, HTML), a note in parentheses that names a task, task headings under a later `##` heading or indented or quoted, a None note that ran on past a comma, and a task inside an HTML comment. Each hid a dependency or a task, and the board printed a ready task or a count that the file does not support, with exit 0. A pattern that took a note from the first parenthesis to the last also read `Task 6 (...) and Task 3 (...)` as task 6 alone, on a real plan.
+- **Impact**: For each line below a parsed field, classify it as Markdown does (continues, ends, nested, joined) and refuse every case the reader does not parse, rather than reading past it; match headings as Markdown does (up to three spaces, inside a quote); split a value at its separators before judging any part; match a note to its own closing parenthesis, not the last one.
+- **Category**: pitfall
+- **Entity**: LAK-C014
+- **Home**: none
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/plan_board.py (`_below`, `_fields`, `_outside_the_list`, `_closes_at_end`)
+- **Scope**: durable
+
+### [2026-12-16] A median of the gaps between closing times reads 0 h when tasks close in one batch
+- **Context**: plan-progress-board, the estimate from `[x] Done <UTC stamp>` closing times.
+- **Finding**: The one real plan with several closing stamps had all 7 at the same minute, a batch closed at once, so every gap was 0 and the median times the open tasks would print "about 0 h left" for any work left. A zero gap measures no work; dropping it (the first fix) left a batch closed after a gap counted as one task, and a gap of a minute or two still rounded to "about 0 h left" until the fix round set a floor of 0.1 h while a task is open.
+- **Impact**: Let tasks closed together share the gap before them, each counted once in the median, rather than add zero gaps or drop them; give no estimate without one non-zero gap, take a closing time as the latest stamp in the field, never print zero time left while work is open, and print the median gap and the open count on a line after the estimate so a reader can see what it rests on; pin each with a test.
+- **Category**: pitfall
+- **Entity**: LAK-C014
+- **Home**: none
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/plan_board.py (`_estimate`)
+- **Scope**: durable
+
+### [2026-12-16] In a build that commits nothing, a whole-surface test fails on a new file until git lists it
+- **Context**: plan-progress-board, a builder's patch made in a scratch clone with no commit.
+- **Finding**: The `-m whole_surface` run failed one test, the payload walk that `tests/test_program_lookup.py` checks against `git ls-files`, only because the new module was untracked. `git add -N` on the new files, intent to add and no commit, made git list them; the run passed, and `git diff <base>` then carried both new files into the patch with mode 100644. In a fresh clone, `git apply --index` does the same.
+- **Impact**: In a scratch clone, mark new files intent-to-add before the whole-surface run and before cutting the patch, rather than reading the failure as a defect of the change.
+- **Category**: pitfall
+- **Entity**: LAK-S028
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Verify-at**: tests/test_program_lookup.py (`test_every_start_in_the_payload_takes_its_program_from_a_resolver`)
+- **Scope**: durable
